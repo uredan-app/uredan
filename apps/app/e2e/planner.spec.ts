@@ -2790,18 +2790,38 @@ test("renders Markdown task text and applies selected smart capture directives",
   await details.focus();
   await details.press("Enter");
   const inspector = plannerTaskInspector(page);
+  await expect(inspector.getByRole("toolbar", { name: "Notes formatting" })).toBeVisible();
   const notes = inspector.getByRole("textbox", { name: /^Notes/ });
-  await notes.fill(
-    "## Ready\n\n- [x] Verify links\n\nRead [the launch brief](https://example.com/brief)."
-  );
-  await notes.blur();
-  await inspector.getByRole("button", { name: "Preview" }).click();
+  await notes.pressSequentially("## Ready");
+  await notes.press("Enter");
+  await notes.pressSequentially("- [ ] Verify **formatted** notes");
   await expect(inspector.getByRole("heading", { name: "Ready" })).toBeVisible();
-  await expect(inspector.getByRole("checkbox", { name: "Completed checklist item" })).toBeChecked();
-  await expect(inspector.getByRole("link", { name: "the launch brief" })).toHaveAttribute(
-    "href",
-    "https://example.com/brief"
+  await expect(inspector.getByText("formatted", { exact: true })).toHaveJSProperty(
+    "tagName",
+    "STRONG"
   );
+  const editorChecklistItem = inspector.getByRole("checkbox", {
+    name: "Mark complete: Verify formatted notes"
+  });
+  await expect(editorChecklistItem).not.toBeChecked();
+  await editorChecklistItem.click();
+  await expect(
+    inspector.getByRole("checkbox", { name: "Mark incomplete: Verify formatted notes" })
+  ).toBeChecked();
+  await notes.blur();
+  await inspector.locator("[data-task-inspector-close]").click();
+  const reopenedDetails = page.getByRole("button", { name: `View details for ${rawTitle}` });
+  await reopenedDetails.focus();
+  await reopenedDetails.press("Enter");
+  const reopenedInspector = plannerTaskInspector(page);
+  await expect(reopenedInspector.getByRole("heading", { name: "Ready" })).toBeVisible();
+  await expect(reopenedInspector.getByText("formatted", { exact: true })).toHaveJSProperty(
+    "tagName",
+    "STRONG"
+  );
+  await expect(
+    reopenedInspector.getByRole("checkbox", { name: "Mark incomplete: Verify formatted notes" })
+  ).toBeChecked();
 });
 
 test("inserts contextual day and Braindump captures directly below their composers", async ({

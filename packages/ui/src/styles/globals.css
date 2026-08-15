@@ -1,6 +1,7 @@
 @import "tailwindcss";
 
 @source "../../../../apps/**/*.{ts,tsx}";
+@source "../../../../node_modules/@blocknote/shadcn";
 @source "../../../brand/src/**/*.{ts,tsx}";
 @source "../**/*.{ts,tsx}";
 
@@ -181,6 +182,54 @@ body {
 
 .uredan-notification-toaster[data-sonner-toaster] {
   z-index: 60;
+}
+
+.uredan-markdown-editor,
+.uredan-markdown-editor .bn-editor {
+  background: transparent;
+  color: var(--foreground);
+  font-family: inherit;
+}
+
+.uredan-markdown-editor .bn-editor {
+  min-height: 9rem;
+  padding: 0.75rem;
+}
+
+.uredan-markdown-editor .bn-block-content,
+.uredan-markdown-editor .bn-inline-content {
+  font-family: inherit;
+}
+
+.uredan-markdown-editor .bn-block-content[data-content-type="heading"] {
+  color: var(--foreground);
+}
+
+.uredan-markdown-editor-toolbar .bn-toolbar {
+  width: 100%;
+  max-width: 100%;
+  flex-wrap: wrap;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  padding: 0.25rem 0.5rem;
+  box-shadow: none;
+}
+
+.uredan-markdown-editor .bn-side-menu button,
+.uredan-markdown-editor .bn-toolbar button,
+.uredan-markdown-editor .bn-suggestion-menu button {
+  min-width: 2rem;
+  min-height: 2rem;
+}
+
+@media (pointer: coarse) {
+  .uredan-markdown-editor .bn-side-menu button,
+  .uredan-markdown-editor .bn-toolbar button,
+  .uredan-markdown-editor .bn-suggestion-menu button {
+    min-width: 2.75rem;
+    min-height: 2.75rem;
+  }
 }
 
 @keyframes uredan-side-panel-in-left {

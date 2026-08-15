@@ -51,7 +51,7 @@ Current standard steps:
 | Apply a property with a visible picker |                   open picker, choose |                   open picker, choose |                 0 |
 | Apply a matching title directive       |                           unavailable |                   type prefix, choose |      new shortcut |
 | Edit notes                             | open details, focus Notes, type, blur | open details, focus Notes, type, blur |                 0 |
-| Preview rendered notes                 |                           unavailable |                        choose Preview |       optional +1 |
+| See rendered notes while editing       |                        choose Preview |                  visible while typing |                -1 |
 | Open a link from a card                |                           unavailable |             activate the visible link | new direct action |
 
 ## Current pattern evidence
@@ -70,9 +70,16 @@ Current standard steps:
 - [Linear's editor guide](https://linear.app/docs/editor) was reviewed on
   2026-08-15. It combines Markdown input, a formatting toolbar, keyboard
   shortcuts, clickable URLs, lists, tables, and code in one editor. Uredan uses
-  a smaller Write/Preview control appropriate to single-user task notes rather
-  than adopting collaborative rich-text state, slash commands, mentions, or
-  automatic embeds.
+  the same direct-formatting principle for task-sized notes without adopting
+  collaborative document state, mentions, or automatic embeds.
+- [BlockNote's Markdown interoperability guide](https://www.blocknotejs.org/docs/foundations/supported-formats)
+  and [Markdown import guide](https://www.blocknotejs.org/docs/features/import/markdown)
+  were reviewed on 2026-08-15. Its common CommonMark/GFM subset covers the
+  structures Uredan renders in notes, but Markdown import and export are
+  explicitly lossy for dialect-specific or editor-only structures. Uredan
+  therefore keeps Markdown as the canonical task value and constrains the
+  editor UI to Markdown-representable blocks and styles instead of exposing
+  BlockNote-only formatting.
 
 Official documentation was used instead of signed-in competitor accounts.
 These products are pattern evidence, not visual or terminology templates.
@@ -88,22 +95,49 @@ These products are pattern evidence, not visual or terminology templates.
 3. Put formatting and property controls in a new creation modal. Rejected
    because it slows the standard capture journey and duplicates Quick Add and
    contextual composers.
-4. Use inline Markdown rendering, a shared GFM notes editor, and an anchored
-   directive list that applies only an explicit selection. Selected because it
-   preserves the existing fields and standard steps, keeps manual controls
-   complete, and makes cancellation lossless.
+4. Keep the split source textarea and Preview mode. Rejected for Notes because
+   formatting remains invisible during the frequent editing step and preview
+   adds a mode switch.
+5. Show source and rendered preview side by side. Rejected because it halves
+   the useful width in the existing task-details surface and is especially
+   disruptive at 375 px.
+6. Use a constrained BlockNote editor for the common GFM contract, serialize
+   every accepted edit back to Markdown, and keep an ordinary Markdown fallback
+   when the rich editor cannot initialize. Selected because it preserves the
+   existing field, autosave boundary, and standard step count while making the
+   formatting result immediate.
 
 ## Recommended integration and before/after steps
 
 Task titles accept a compact Markdown subset: strong, emphasis,
 strikethrough, inline code, authored links, and bare autolinks. Cards render
 that subset without headings or block layout. Notes remain Markdown source in
-the existing Notes field and gain a small formatting toolbar plus **Write** and
-**Preview** modes. Preview renders GitHub-flavored Markdown including headings,
-paragraphs, strong/emphasis/strikethrough, links, images, blockquotes, ordered
-and unordered lists, task lists, tables, horizontal rules, and fenced or inline
-code. Raw HTML stays escaped; no script, iframe, style, or embedded third-party
-widget is executed.
+the existing Notes field and use one direct-formatting BlockNote surface: text,
+headings, paragraphs, strong/emphasis/strikethrough, links, images,
+blockquotes, ordered and unordered lists, task lists, tables, horizontal rules,
+and fenced or inline code render while the person edits. The floating formatting
+toolbar and slash menu expose only structures that serialize to this portable
+Markdown contract; underline, colors, alignment, toggle blocks, arbitrary
+files, audio, video, and other BlockNote-only structures stay unavailable.
+Raw HTML stays escaped; no script, iframe, style, or embedded third-party widget
+is executed.
+
+Opening task details still takes one action, focus still moves into Notes on
+one action, and leaving the complete editor still triggers the existing save.
+The Markdown-safe formatting toolbar remains visible above the notes surface,
+including before the editor has focus, so formatting and block controls are
+discoverable without selecting text first. Activating a toolbar control keeps
+the editor selection and remains inside the same composite editing surface;
+leaving the complete editor still triggers the existing save. Typing `/` opens
+the bounded block menu. Escape closes a BlockNote menu before it reaches the
+surrounding task-details surface. Read-only details render the saved Markdown
+without editing chrome. If the client-only rich editor cannot mount, an
+ordinary source textarea remains available so notes are not blocked.
+
+"Markdown support" means the portable CommonMark/GFM structures named above,
+not lossless support for every Markdown dialect or editor-only feature.
+Canonical storage remains the Markdown string so browser, MCP, imports, search,
+offline sync, conflicts, and existing clients retain one value contract.
 
 Authored `[short text](https://example.com/long/path)` links keep their short
 text. Bare URLs render a compact hostname/path label with a visible external-
@@ -137,19 +171,19 @@ the same Markdown strings and structured List, Label, and priority fields.
 
 ## State, responsive, accessibility, and data contract
 
-| Concern              | Required behavior                                                                                                                                                                                                                  |
-| -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Empty and loading    | An empty title remains focused and usable. An unavailable Label/List catalog omits those suggestions without blocking title capture; priority remains local.                                                                       |
-| Keyboard and focus   | The suggestion surface uses listbox/option semantics, exposes the active option, preserves the caret, and lets Escape unwind it before the surrounding surface. Toolbar buttons have names and Ctrl/Cmd+B, I, and K work in Notes. |
-| Pointer and touch    | Suggestions and Markdown controls use existing 44 px mobile targets and compact desktop sizing. Links win over the card details target.                                                                                            |
-| Mobile               | The list stays within the 375 px viewport and above the software keyboard; the notes toolbar wraps without horizontal overflow; Preview is readable in the existing full-screen details dialog.                                    |
-| Read-only            | Saved Markdown renders and links remain usable. Editing, toolbar mutation, and directives are unavailable with the existing fields disabled.                                                                                       |
-| Offline              | Existing title-only offline Quick Add remains title-only. Metadata suggestions are not offered while the related catalog/mutation path is offline, and directive-like text stays raw. Cached Markdown continues to render.         |
-| Error and rollback   | A failed task or notes save restores the existing draft/error behavior. A failed post-create Label assignment retains its existing retry action. Rendering failure falls back to readable source text.                             |
-| Disabled             | A disabled title or Notes editor exposes no suggestion list or formatting command.                                                                                                                                                 |
-| Destructive          | No destructive action is introduced. Clearing or applying a directive is local draft editing and remains undoable with the native text undo history before submit.                                                                 |
-| Reduced motion       | No new motion is required; opening, highlighting, and switching preview use immediate state changes.                                                                                                                               |
-| Security and privacy | Rendered links allow only safe URL protocols. Raw HTML is escaped. External links use `noopener noreferrer`; remote images use lazy loading and no-referrer behavior. No content enters logs.                                      |
+| Concern              | Required behavior                                                                                                                                                                                                                                                                                                                                                       |
+| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Empty and loading    | An empty title remains focused and usable. Notes show one editable empty paragraph with the existing placeholder; the client-only editor fallback remains a source textarea. An unavailable Label/List catalog omits those suggestions without blocking title capture; priority remains local.                                                                          |
+| Keyboard and focus   | The suggestion surfaces expose their active option, preserve the caret, and let Escape unwind before the surrounding surface. The visible toolbar precedes the editor in DOM order, keeps native selection and undo, names its controls, supports documented block shortcuts, and keeps Ctrl/Cmd+B, I, and K available. Leaving the complete editor triggers save once. |
+| Pointer and touch    | Suggestions and Markdown controls use existing 44 px mobile targets and compact desktop sizing. The persistent toolbar stays inside the bordered Notes surface and does not cover content or require a text selection. Links win over the card details target.                                                                                                          |
+| Mobile               | The toolbar wraps within the 375 px viewport, menus stay above the software keyboard, and the direct-formatting notes surface uses the full available width without a split preview or horizontal overflow.                                                                                                                                                             |
+| Read-only            | Saved Markdown renders and links remain usable without BlockNote editing chrome. Editing, toolbar mutation, slash commands, and directives are unavailable with the existing fields disabled.                                                                                                                                                                           |
+| Offline              | Existing title-only offline Quick Add remains title-only. Metadata suggestions are not offered while the related catalog/mutation path is offline, and directive-like text stays raw. Cached Markdown continues to render.                                                                                                                                              |
+| Error and rollback   | A failed task or notes save preserves the existing draft/error behavior and recoverable Markdown value. A failed post-create Label assignment retains its existing retry action. Rich-editor initialization failure falls back to the Markdown source textarea.                                                                                                         |
+| Disabled             | A disabled title or Notes editor exposes no suggestion list, formatting command, block handle, or editable content.                                                                                                                                                                                                                                                     |
+| Destructive          | No destructive action is introduced. Clearing or applying a directive is local draft editing and remains undoable with the native text undo history before submit.                                                                                                                                                                                                      |
+| Reduced motion       | No new motion is required; opening, highlighting, and switching preview use immediate state changes.                                                                                                                                                                                                                                                                    |
+| Security and privacy | Rendered links allow only safe URL protocols. Raw HTML is escaped. External links use `noopener noreferrer`; remote images use lazy loading and no-referrer behavior. No content enters logs.                                                                                                                                                                           |
 
 The database, task schemas, limits, ownership predicates, idempotency keys,
 offline protocol, imports, and existing application/MCP capability versions do
@@ -162,16 +196,16 @@ input an MCP client already supplies directly.
 - Unit-test inline title parsing/rendering, safe protocols, authored and bare
   URL labels, full GFM notes output, raw-HTML escaping, and formatting commands.
 - Add shared Storybook stories and interactions for title Markdown, external
-  links, notes Write/Preview, long content, toolbar focus, 375 px wrapping,
-  read-only state, and reduced motion.
+  links, direct notes formatting, block insertion, long content, toolbar focus,
+  375 px wrapping, read-only state, fallback, and reduced motion.
 - Unit-test `@`, `#`, and `!` matching; caret-token boundaries; keyboard and
   pointer selection; unmatched-text preservation; List-scoped Label filtering;
   manual property changes; offline/read-only suppression; and submit/error
   restoration in both composer variants.
 - End-to-end create one Markdown/link title with each directive type, verify
   canonical title and properties, open the external link without opening task
-  details, edit and preview GFM notes, reload, and re-run ordinary title-only
-  creation and details autosave.
+  details, visually format GFM notes, verify the saved Markdown after reload,
+  and re-run ordinary title-only creation and details autosave.
 - Inspect the completed Planner and task-details journey at desktop and 375 px,
   with keyboard-only capture and link activation, then run formatting,
   architecture, MCP, lint, typecheck, relevant tests, Storybook, and app build.

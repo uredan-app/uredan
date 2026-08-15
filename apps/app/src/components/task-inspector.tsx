@@ -371,9 +371,7 @@ function TaskInspector({
     }
   }
 
-  function clipboardAttachmentDrafts(
-    event: ClipboardEvent<HTMLInputElement | HTMLTextAreaElement>
-  ): TaskAttachmentDraft[] {
+  function clipboardAttachmentDrafts(event: ClipboardEvent<HTMLElement>): TaskAttachmentDraft[] {
     const files = Array.from(event.clipboardData.files);
     if (files.length > 0) {
       return files.map((file) => ({
@@ -395,7 +393,7 @@ function TaskInspector({
     }
   }
 
-  function handleAttachmentPaste(event: ClipboardEvent<HTMLInputElement | HTMLTextAreaElement>) {
+  function handleAttachmentPaste(event: ClipboardEvent<HTMLElement>) {
     if (readOnly || !online || mode !== "live" || !ownerId) return;
     const drafts = clipboardAttachmentDrafts(event);
     if (drafts.length === 0) return;
@@ -403,7 +401,7 @@ function TaskInspector({
     void addAttachments(drafts);
   }
 
-  function handleAttachmentDrop(event: DragEvent<HTMLTextAreaElement>) {
+  function handleAttachmentDrop(event: DragEvent<HTMLElement>) {
     if (readOnly || !online || mode !== "live" || !ownerId) return;
     const drafts = draftsFromDataTransfer(event.dataTransfer);
     if (drafts.length === 0) return;
@@ -413,7 +411,7 @@ function TaskInspector({
     requestAnimationFrame(() => input.focus());
   }
 
-  function allowAttachmentDrop(event: DragEvent<HTMLTextAreaElement>) {
+  function allowAttachmentDrop(event: DragEvent<HTMLElement>) {
     if (
       readOnly ||
       !online ||
@@ -949,7 +947,7 @@ function TaskInspector({
               clearFieldError("notes");
               setHasSaved(false);
             }}
-            onBlur={(event) => void saveNotes(event.currentTarget.value)}
+            onBlur={(notes) => void saveNotes(notes)}
             onPaste={handleAttachmentPaste}
             onDragOver={allowAttachmentDrop}
             onDrop={handleAttachmentDrop}
