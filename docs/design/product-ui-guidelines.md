@@ -1272,11 +1272,15 @@ never render a private Blob URL or third-party pasted image URL directly.
 
 ## Task details dialog and Back behavior
 
-Opening a task creates one same-document history entry and opens the accepted
-task-details dialog. Browser or system Back, Escape, outside press on desktop,
-and the labelled Close action all dismiss the same dialog without changing the
-URL or the planner's horizontal scroll position. Browser Forward may restore a
-still-existing task; a stale or deleted task removes its history marker.
+Opening a task navigates to one same-document history entry whose existing
+Planner or Tasks URL gains the selected `task` query parameter, then opens the
+accepted task-details dialog. Browser or system Back, Escape, outside press on
+desktop, and the labelled Close action all dismiss the same dialog and restore
+the prior URL without changing the planner's horizontal scroll position.
+Browser Forward may restore a still-existing task. A directly opened task URL
+creates a local base entry before showing details so its first Back dismisses
+the dialog instead of leaving Uredan. A stale or deleted task removes both the
+query parameter and its history marker.
 
 The task-details header keeps **Task details** at the leading edge and groups
 **Open in Codex** immediately before Close or Back. The Codex action uses the

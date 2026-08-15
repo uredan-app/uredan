@@ -57,8 +57,8 @@ import {
 } from "@/lib/planner-replica";
 import {
   taskInspectorHistoryTaskId,
-  withTaskInspectorHistory,
-  withoutTaskInspectorHistory
+  taskInspectorUrlHasTask,
+  taskInspectorUrlTaskId
 } from "@/lib/task-inspector-history";
 import { useActivePageRevalidation } from "@/hooks/use-active-page-revalidation";
 import { useDesktopFinePointer } from "@/hooks/use-desktop-fine-pointer";
@@ -250,9 +250,12 @@ import { WeeklyReviewStep } from "./weekly-review-step";
 import { useTaskClientSelection } from "./task-client/use-task-client-selection";
 import {
   blurTaskInspectorFocus,
+  clearTaskInspectorHistory,
   consumeTaskInspectorHistory,
+  establishTaskInspectorHistory,
   focusTaskInspectorClose,
-  openTaskInspectorHistory
+  openTaskInspectorHistory,
+  replaceTaskInspectorHistory
 } from "./task-client/task-client-inspector-history";
 import { duplicateCanonicalTask } from "./task-client/task-client-duplication";
 import { taskClientConflict } from "./task-client/task-client-conflict";
@@ -1288,7 +1291,10 @@ export function PlannerClient({
     if (mode !== "live" || offlineRestore) return;
     const onTaskSystemChanged = (event: Event) => {
       const closedTaskId = (event as CustomEvent<{ closedTaskId?: string }>).detail?.closedTaskId;
-      if (closedTaskId && activeInspectedTask?.id === closedTaskId) setInspectedTask(null);
+      if (closedTaskId && activeInspectedTask?.id === closedTaskId) {
+        setInspectedTask(null);
+        consumeTaskInspectorHistory();
+      }
       setLabelRefreshRevision((current) => current + 1);
       requestPlannerRevalidation();
     };
@@ -1819,15 +1825,19 @@ export function PlannerClient({
       return true;
     }
 
-    function handlePopState(event: PopStateEvent) {
-      const historyTaskId = taskInspectorHistoryTaskId(event.state);
-      if (historyTaskId) {
-        if (restoreInspectorFromHistory(historyTaskId)) return;
-        window.history.replaceState(
-          withoutTaskInspectorHistory(event.state),
-          "",
-          window.location.href
-        );
+    function handlePopState() {
+      const urlHasTask = taskInspectorUrlHasTask(window.location.href);
+      const urlTaskId = taskInspectorUrlTaskId(window.location.href);
+      if (urlTaskId) {
+        if (restoreInspectorFromHistory(urlTaskId)) {
+          if (taskInspectorHistoryTaskId(window.history.state) !== urlTaskId) {
+            replaceTaskInspectorHistory(urlTaskId);
+          }
+          return;
+        }
+        clearTaskInspectorHistory();
+      } else if (urlHasTask || taskInspectorHistoryTaskId(window.history.state)) {
+        clearTaskInspectorHistory();
       }
 
       const closingTask = inspectedTaskRef.current;
@@ -1844,26 +1854,27 @@ export function PlannerClient({
     }
 
     window.addEventListener("popstate", handlePopState);
-    const initialTaskId = taskInspectorHistoryTaskId(window.history.state);
-    if (initialTaskId && !restoreInspectorFromHistory(initialTaskId)) {
-      window.history.replaceState(
-        withoutTaskInspectorHistory(window.history.state),
-        "",
-        window.location.href
-      );
+    const initialUrlHasTask = taskInspectorUrlHasTask(window.location.href);
+    const initialTaskId = taskInspectorUrlTaskId(window.location.href);
+    if (initialTaskId) {
+      if (!restoreInspectorFromHistory(initialTaskId)) {
+        clearTaskInspectorHistory();
+      } else if (taskInspectorHistoryTaskId(window.history.state) !== initialTaskId) {
+        establishTaskInspectorHistory(initialTaskId);
+      }
+    } else if (initialUrlHasTask || taskInspectorHistoryTaskId(window.history.state)) {
+      clearTaskInspectorHistory();
     }
     return () => window.removeEventListener("popstate", handlePopState);
   }, [focusTask, focusTimelineTask, setInspectedTask]);
 
   useEffect(() => {
     const activeTaskId = activeInspectedTask?.id;
+    const urlTaskId = taskInspectorUrlTaskId(window.location.href);
     const historyTaskId = taskInspectorHistoryTaskId(window.history.state);
-    if (!activeTaskId || !historyTaskId || activeTaskId === historyTaskId) return;
-    window.history.replaceState(
-      withTaskInspectorHistory(window.history.state, activeTaskId),
-      "",
-      window.location.href
-    );
+    if (!activeTaskId || !urlTaskId) return;
+    if (activeTaskId === urlTaskId && activeTaskId === historyTaskId) return;
+    replaceTaskInspectorHistory(activeTaskId);
   }, [activeInspectedTask?.id]);
 
   async function createTask(

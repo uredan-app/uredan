@@ -2989,7 +2989,9 @@ test("uses the compact default List action for an unassigned task", async ({ pag
   await expectNoAxeViolations(page, '[data-task-id="demo-focus"]');
 });
 
-test("browser Back closes task details before leaving the planner", async ({ page }, testInfo) => {
+test("task URL navigation makes Back close details before leaving the planner", async ({
+  page
+}, testInfo) => {
   test.skip(!runsInteractionChecks(testInfo), "Runs on the browser/form-factor reference matrix.");
   await page.goto(`${APP_URL}/offline`);
   await gotoPlanner(page);
@@ -3010,6 +3012,9 @@ test("browser Back closes task details before leaving the planner", async ({ pag
 
   const inspector = plannerTaskInspector(page);
   await expect(inspector).toBeVisible();
+  const taskUrl = new URL(plannerUrl);
+  taskUrl.searchParams.set("task", "demo-focus");
+  await expect(page).toHaveURL(taskUrl.href);
   const historyAfterOpen = await page.evaluate(() => ({
     length: window.history.length,
     state: window.history.state as unknown
@@ -3032,7 +3037,7 @@ test("browser Back closes task details before leaving the planner", async ({ pag
   await expect(taskCard.locator(":focus")).toHaveCount(1);
 
   await page.evaluate(() => window.history.forward());
-  await expect(page).toHaveURL(plannerUrl);
+  await expect(page).toHaveURL(taskUrl.href);
   await expect(inspector).toBeVisible();
   const close = inspector.getByRole("button", {
     name: isCompactLayout(page) ? "Back" : "Close"
@@ -3055,6 +3060,15 @@ test("browser Back closes task details before leaving the planner", async ({ pag
     )
     .toBeNull();
 
+  await page.goBack();
+  await expect(page).toHaveURL(`${APP_URL}/offline`);
+
+  await page.goto(taskUrl.href);
+  await expect(page.locator('[data-planner-ready="true"]')).toBeVisible();
+  await expect(plannerTaskInspector(page)).toBeVisible();
+  await page.goBack();
+  await expect(page).toHaveURL(plannerUrl);
+  await expect(plannerTaskInspector(page)).toBeHidden();
   await page.goBack();
   await expect(page).toHaveURL(`${APP_URL}/offline`);
 });

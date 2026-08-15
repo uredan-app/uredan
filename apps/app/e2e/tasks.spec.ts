@@ -497,6 +497,9 @@ test("opens Task Library details, saves changes, and restores row focus", async 
 }, testInfo) => {
   test.skip(!runsInteractionChecks(testInfo), "Runs on the browser/form-factor reference matrix.");
   await gotoTasks(page);
+  const tasksUrl = page.url();
+  const taskUrl = new URL(tasksUrl);
+  taskUrl.searchParams.set("task", "demo-review");
 
   const details = page.getByRole("button", { name: "View details for Review launch notes" });
   if (isCompactLayout(page)) {
@@ -505,6 +508,14 @@ test("opens Task Library details, saves changes, and restores row focus", async 
     await clickNonInteractiveTaskCardSpace(page, details);
   }
   const inspector = page.locator("[data-task-inspector]");
+  await expect(inspector.getByRole("heading", { name: "Task details" })).toBeVisible();
+  await expect(page).toHaveURL(taskUrl.href);
+  await page.goBack();
+  await expect(page).toHaveURL(tasksUrl);
+  await expect(inspector).toBeHidden();
+  await expect(details).toBeFocused();
+  await page.goForward();
+  await expect(page).toHaveURL(taskUrl.href);
   await expect(inspector.getByRole("heading", { name: "Task details" })).toBeVisible();
   await expect(inspector.getByRole("button", { name: "Open in Codex" })).toBeVisible();
   await expect(
@@ -538,6 +549,7 @@ test("opens Task Library details, saves changes, and restores row focus", async 
 
   await inspector.locator("[data-task-inspector-close]").click();
   await expect(inspector).toHaveCount(0);
+  await expect(page).toHaveURL(tasksUrl);
   await expect(page.getByRole("button", { name: `View details for ${longTitle}` })).toBeFocused();
 });
 
