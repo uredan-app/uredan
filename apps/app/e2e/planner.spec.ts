@@ -470,6 +470,39 @@ test("opens task details from non-interactive task-card space", async ({ page },
   ).toBeFocused();
 });
 
+test("offers Remove from plan in task details only after a task is planned", async ({
+  page
+}, testInfo) => {
+  test.skip(
+    !["chromium-mobile-375", "chromium-desktop-1280"].includes(testInfo.project.name),
+    "Chromium mobile and desktop cover the responsive task-details field."
+  );
+  await gotoPlanner(page);
+  await openBraindumpOnCompactLayout(page);
+
+  await plannerTaskDetails(
+    page,
+    "demo-idea",
+    "Capture ideas for the quarterly reset",
+    "braindump"
+  ).click();
+  const inspector = plannerTaskInspector(page);
+  await expect(inspector).toBeVisible();
+
+  const unplannedField = inspector.getByRole("button", { name: /^Change task date/ });
+  await expect(unplannedField).toHaveAccessibleName("Change task date");
+  await unplannedField.click();
+  const dayPicker = plannerTaskDayPicker(page);
+  await expect(dayPicker.getByRole("button", { name: "Remove from plan" })).toHaveCount(0);
+  await dayPicker.getByRole("button", { name: "Today" }).click();
+  await expect(dayPicker).toBeHidden();
+  await expect(unplannedField).toHaveAccessibleName("Change task date: Today");
+  await unplannedField.click();
+  await expect(
+    plannerTaskDayPicker(page).getByRole("button", { name: "Remove from plan" })
+  ).toBeVisible();
+});
+
 test("consumes the first outside press when dismissing a task property popover", async ({
   page
 }, testInfo) => {

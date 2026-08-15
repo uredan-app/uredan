@@ -238,6 +238,9 @@ function TaskInspector({
   const [attachmentsLoading, setAttachmentsLoading] = useState(mode === "live" && online);
   const [attachmentError, setAttachmentError] = useState<string | null>(null);
   const selectedList = listOptions.find(({ id }) => id === draft.listId);
+  const planningOptions = dayOptions.filter(
+    (option) => option.value !== null || draft.placementGroup !== null
+  );
   const [hasSaved, setHasSaved] = useState(false);
   const scheduledTimeSavedBeforeBlurRef = useRef(false);
   const dueTimeSavedBeforeBlurRef = useRef(false);
@@ -1208,7 +1211,7 @@ function TaskInspector({
           <span className="block text-sm font-medium">Plan for</span>
           <TaskDayPicker
             value={draft.placementGroup}
-            options={dayOptions}
+            options={planningOptions}
             disabled={readOnly || planningDisabled}
             triggerLabel="Change task date"
             onSelect={moveTask}
