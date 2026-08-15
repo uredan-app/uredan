@@ -161,7 +161,9 @@ export function MarkdownContent({ children, variant = "notes", className }: Mark
       data-slot="markdown-content"
       data-variant={variant}
       className={cn(
-        compact ? "inline break-words" : "block text-sm leading-6 text-foreground",
+        compact
+          ? "block min-w-0 max-w-full break-words"
+          : "block text-sm leading-6 text-foreground",
         className
       )}
     >
