@@ -1313,7 +1313,7 @@ function TaskInspector({
           readOnly={readOnly}
           online={online}
           prepareTask={prepareTask}
-          list={selectedList ? { id: selectedList.id, name: selectedList.name } : null}
+          list={selectedList ?? null}
           labelOptions={labelOptions}
           onSetLabels={onSetLabels}
           onSuggestLabels={onSuggestLabels}

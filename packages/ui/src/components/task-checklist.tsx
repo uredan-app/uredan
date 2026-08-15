@@ -71,6 +71,14 @@ export type TaskChecklistProps = {
   onConvert?: (item: TaskChecklistItem) => void | Promise<void>;
   onCopy?: (items: readonly TaskChecklistItem[]) => void | Promise<void>;
   onUndo?: () => void | Promise<void>;
+  renderItem?: (
+    item: TaskChecklistItem,
+    controls: Readonly<{
+      disabled: boolean;
+      reorderControl: ReactNode;
+      actionsControl: ReactNode;
+    }>
+  ) => ReactNode;
   className?: string;
 };
 
@@ -94,6 +102,7 @@ type ChecklistRowProps = {
   onMove: TaskChecklistProps["onMove"];
   onOpenTask?: TaskChecklistProps["onOpenTask"];
   onConvert?: TaskChecklistProps["onConvert"];
+  renderItem?: TaskChecklistProps["renderItem"];
   instructionsId: string;
   onActionComplete: (message: string, removedIndex?: number) => void;
 };
@@ -109,6 +118,7 @@ function ChecklistRow({
   onMove,
   onOpenTask,
   onConvert,
+  renderItem,
   instructionsId,
   onActionComplete
 }: ChecklistRowProps) {
@@ -173,123 +183,143 @@ function ChecklistRow({
     }
   }
 
+  const reorderControl = (
+    <Button
+      ref={handleRef}
+      type="button"
+      variant="ghost"
+      size="icon-sm"
+      disabled={disabled || itemCount < 2}
+      aria-label={`Reorder ${item.title}`}
+      aria-describedby={instructionsId}
+      className="shrink-0 cursor-grab touch-none active:cursor-grabbing"
+    >
+      <GripVerticalIcon aria-hidden="true" />
+    </Button>
+  );
+  const actionsControl = (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        disabled={disabled}
+        title={`More actions for ${item.title}`}
+        className="inline-flex size-8 min-h-11 min-w-11 shrink-0 items-center justify-center rounded-md text-muted-foreground outline-none hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 sm:min-h-8 sm:min-w-8"
+      >
+        <EllipsisIcon aria-hidden="true" />
+        <span className="sr-only">More actions for {item.title}</span>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        {item.taskId && onOpenTask ? (
+          <DropdownMenuItem
+            onClick={() => {
+              void Promise.resolve(onOpenTask(item))
+                .then(() => onActionComplete(`Opened task details for ${item.title}.`))
+                .catch(() => undefined);
+            }}
+          >
+            <PanelRightOpenIcon aria-hidden="true" />
+            Open task details
+          </DropdownMenuItem>
+        ) : onConvert ? (
+          <DropdownMenuItem
+            onClick={() => {
+              void Promise.resolve(onConvert(item))
+                .then(() => onActionComplete(`Converted ${item.title} to a task.`, index))
+                .catch(() => undefined);
+            }}
+          >
+            <ListChecksIcon aria-hidden="true" />
+            Convert to task
+          </DropdownMenuItem>
+        ) : null}
+        <DropdownMenuSeparator />
+        <DropdownMenuItem
+          disabled={index === 0}
+          onClick={() => {
+            void Promise.resolve(onMove(item, index - 1))
+              .then(() => onActionComplete(`Moved ${item.title} up.`))
+              .catch(() => undefined);
+          }}
+        >
+          <ArrowUpIcon aria-hidden="true" />
+          Move up
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          disabled={index === itemCount - 1}
+          onClick={() => {
+            void Promise.resolve(onMove(item, index + 1))
+              .then(() => onActionComplete(`Moved ${item.title} down.`))
+              .catch(() => undefined);
+          }}
+        >
+          <ArrowDownIcon aria-hidden="true" />
+          Move down
+        </DropdownMenuItem>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem
+          variant="destructive"
+          onClick={() => {
+            void Promise.resolve(onDelete(item))
+              .then(() => onActionComplete(`Deleted ${item.title}.`, index))
+              .catch(() => undefined);
+          }}
+        >
+          <Trash2Icon aria-hidden="true" />
+          Delete
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+  const renderedItem = renderItem?.(item, {
+    disabled,
+    reorderControl,
+    actionsControl
+  });
+
   return (
     <li
       ref={ref}
       data-checklist-item-id={item.id}
       data-task-id={item.taskId ?? undefined}
+      data-checklist-task-card={renderedItem ? true : undefined}
       data-dragging={isDragging || undefined}
       data-dropping={isDropping || undefined}
       className={cn(
-        "flex min-h-11 items-start gap-1 rounded-md border border-border bg-background px-1.5 py-1 transition-opacity motion-reduce:transition-none",
+        "min-w-0 transition-opacity motion-reduce:transition-none",
+        renderedItem
+          ? "rounded-lg"
+          : "flex min-h-11 items-start gap-1 rounded-md border border-border bg-background px-1.5 py-1",
         (isDragging || isDropping) && "opacity-70"
       )}
     >
-      <Button
-        ref={handleRef}
-        type="button"
-        variant="ghost"
-        size="icon-sm"
-        disabled={disabled || itemCount < 2}
-        aria-label={`Reorder ${item.title}`}
-        aria-describedby={instructionsId}
-        className="mt-0.5 shrink-0 cursor-grab touch-none active:cursor-grabbing"
-      >
-        <GripVerticalIcon aria-hidden="true" />
-      </Button>
-      <Checkbox
-        checked={item.completed}
-        disabled={disabled}
-        aria-label={`${item.completed ? "Mark incomplete" : "Complete"}: ${item.title}`}
-        onCheckedChange={(checked) => {
-          void Promise.resolve(onToggle(item, checked)).catch(() => undefined);
-        }}
-      />
-      <Textarea
-        ref={titleRef}
-        rows={1}
-        value={title}
-        maxLength={500}
-        disabled={disabled}
-        aria-label={`Checklist item ${index + 1}`}
-        className={cn(
-          "min-h-11 min-w-0 flex-1 resize-none overflow-hidden whitespace-pre-wrap break-words border-transparent bg-transparent px-2 py-2.5 shadow-none",
-          item.completed && "text-muted-foreground line-through"
-        )}
-        onChange={(event) => setTitle(event.currentTarget.value)}
-        onBlur={commitTitle}
-        onKeyDown={handleTitleKeyDown}
-      />
-      <DropdownMenu>
-        <DropdownMenuTrigger
-          disabled={disabled}
-          title={`More actions for ${item.title}`}
-          className="mt-0.5 inline-flex size-8 min-h-11 min-w-11 shrink-0 items-center justify-center rounded-md text-muted-foreground outline-none hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 sm:min-h-8 sm:min-w-8"
-        >
-          <EllipsisIcon aria-hidden="true" />
-          <span className="sr-only">More actions for {item.title}</span>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end">
-          {item.taskId && onOpenTask ? (
-            <DropdownMenuItem
-              onClick={() => {
-                void Promise.resolve(onOpenTask(item))
-                  .then(() => onActionComplete(`Opened task details for ${item.title}.`))
-                  .catch(() => undefined);
-              }}
-            >
-              <PanelRightOpenIcon aria-hidden="true" />
-              Open task details
-            </DropdownMenuItem>
-          ) : onConvert ? (
-            <DropdownMenuItem
-              onClick={() => {
-                void Promise.resolve(onConvert(item))
-                  .then(() => onActionComplete(`Converted ${item.title} to a task.`, index))
-                  .catch(() => undefined);
-              }}
-            >
-              <ListChecksIcon aria-hidden="true" />
-              Convert to task
-            </DropdownMenuItem>
-          ) : null}
-          <DropdownMenuSeparator />
-          <DropdownMenuItem
-            disabled={index === 0}
-            onClick={() => {
-              void Promise.resolve(onMove(item, index - 1))
-                .then(() => onActionComplete(`Moved ${item.title} up.`))
-                .catch(() => undefined);
+      {renderedItem ?? (
+        <>
+          <span className="mt-0.5 shrink-0">{reorderControl}</span>
+          <Checkbox
+            checked={item.completed}
+            disabled={disabled}
+            aria-label={`${item.completed ? "Mark incomplete" : "Complete"}: ${item.title}`}
+            onCheckedChange={(checked) => {
+              void Promise.resolve(onToggle(item, checked)).catch(() => undefined);
             }}
-          >
-            <ArrowUpIcon aria-hidden="true" />
-            Move up
-          </DropdownMenuItem>
-          <DropdownMenuItem
-            disabled={index === itemCount - 1}
-            onClick={() => {
-              void Promise.resolve(onMove(item, index + 1))
-                .then(() => onActionComplete(`Moved ${item.title} down.`))
-                .catch(() => undefined);
-            }}
-          >
-            <ArrowDownIcon aria-hidden="true" />
-            Move down
-          </DropdownMenuItem>
-          <DropdownMenuSeparator />
-          <DropdownMenuItem
-            variant="destructive"
-            onClick={() => {
-              void Promise.resolve(onDelete(item))
-                .then(() => onActionComplete(`Deleted ${item.title}.`, index))
-                .catch(() => undefined);
-            }}
-          >
-            <Trash2Icon aria-hidden="true" />
-            Delete
-          </DropdownMenuItem>
-        </DropdownMenuContent>
-      </DropdownMenu>
+          />
+          <Textarea
+            ref={titleRef}
+            rows={1}
+            value={title}
+            maxLength={500}
+            disabled={disabled}
+            aria-label={`Checklist item ${index + 1}`}
+            className={cn(
+              "min-h-11 min-w-0 flex-1 resize-none overflow-hidden whitespace-pre-wrap break-words border-transparent bg-transparent px-2 py-2.5 shadow-none",
+              item.completed && "text-muted-foreground line-through"
+            )}
+            onChange={(event) => setTitle(event.currentTarget.value)}
+            onBlur={commitTitle}
+            onKeyDown={handleTitleKeyDown}
+          />
+          <span className="mt-0.5 shrink-0">{actionsControl}</span>
+        </>
+      )}
     </li>
   );
 }
@@ -311,6 +341,7 @@ function TaskChecklist({
   onConvert,
   onCopy,
   onUndo,
+  renderItem,
   className
 }: TaskChecklistProps) {
   const formId = useId();
@@ -487,6 +518,7 @@ function TaskChecklist({
                 onMove={onMove}
                 onOpenTask={onOpenTask}
                 onConvert={onConvert}
+                renderItem={renderItem}
                 onActionComplete={actionComplete}
               />
             ))}

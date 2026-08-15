@@ -67,12 +67,22 @@ popover. It starts collapsed per rendered parent instance and expands the
 children immediately below that parent. Expansion is presentation-only. The
 control exposes progress, `aria-expanded`, and `aria-controls`.
 
-Expanded rows retain the existing fast completion, inline title, reorder, and
-remove interactions. A linked row adds **Open task details**, which uses the
-ordinary details dialog for duration, priority, placement, due date, labels,
-reminder, notes, status, and attachments. The inherited List is readable but
-not editable. Repeat and Checklist controls are absent from linked-child
-details.
+Each linked child renders with the ordinary compact task-card anatomy inside
+the expanded region. Completion, planned time, priority, status, due date,
+labels, placement, inherited List metadata, reminder summary, and task details
+reuse the same controls and accessible names as an ordinary task card. The
+child's title or **Open task details** action opens the existing details dialog
+for notes, reminder editing, attachments, and the complete field set. The
+inherited List is readable but not editable. Repeat and Checklist controls are
+absent from linked-child cards and details.
+
+Checklist ordering remains relationship ordering rather than Planner
+placement. The existing labelled pointer, touch, and keyboard reorder handle
+wraps each child card, while Move up and Move down remain in its More menu.
+The card also keeps an explicit placement control because dragging within the
+expanded checklist reorders children and must not ambiguously move work between
+Planner destinations. Ordinary scheduled projections retain the standard
+Planner card-surface drag behavior.
 
 No global expand setting, top-level destination, new modal, project hierarchy,
 or nesting mode is added.

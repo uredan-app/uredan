@@ -2591,9 +2591,25 @@ export function PlannerClient({
     [setMutationState]
   );
 
+  const mergeChecklistTaskChange = useCallback(
+    (changedTask: PlannerTask) => {
+      setMutationState((current) => ({
+        ...current,
+        authoritative: applyPlannerChange(current.authoritative, {
+          kind: "create",
+          task: changedTask
+        })
+      }));
+      const current = inspectedTaskRef.current;
+      if (current?.id === changedTask.id) setInspectedTask({ ...current, ...changedTask });
+    },
+    [setInspectedTask, setMutationState]
+  );
+
   function renderTaskChecklistControl(task: PlannerTask, disabled: boolean): ReactNode {
     const progress = task.checklistProgress;
     if (!progress) return null;
+    const list = quickAddLists.find((candidate) => candidate.id === task.listId) ?? null;
     return (
       <TaskAdvancedProperties
         task={task}
@@ -2604,8 +2620,15 @@ export function PlannerClient({
         online={mode === "mock" || offlineQuickAdd.online}
         display="checklist"
         prepareTask={prepareTaskForCanonicalMutation}
+        list={list}
+        planningOptions={taskDayOptions}
+        dueOptions={quickAddDueOptions}
+        currentMinutes={currentLocalMinutes}
+        aiSuggestionsEnabled={aiTaskSuggestionsEnabled && !quickAddOffline}
+        labelOptions={allTaskLabels}
         onTaskCreated={mergeChecklistCreatedTask}
         onOpenTask={(child) => openInspectTask(child, taskGroup(task))}
+        onChecklistTaskChange={mergeChecklistTaskChange}
         onTaskMetadataChange={updateAdvancedTaskMetadata}
       />
     );
