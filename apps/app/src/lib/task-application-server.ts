@@ -431,9 +431,13 @@ export function createBrowserTaskApplication(
     await activeRepositories.taskChecklistRepository.replace(ownerId, parent.id, {
       expectedTaskVersion: parent.version,
       expectedItemVersions: Object.fromEntries(items.map(({ id, version }) => [id, version])),
-      items: items.map((item) =>
-        item.id === current.id ? { ...item, title, completed, version: item.version + 1 } : item
-      )
+      items: items.map((item) => ({
+        id: item.id,
+        linkedTaskId: item.linkedTaskId,
+        title: item.id === current.id ? title : item.title,
+        completed: item.id === current.id ? completed : item.completed,
+        version: item.id === current.id ? item.version + 1 : item.version
+      }))
     });
     checklistParents.set(linkedTaskId, parent.id);
   }
