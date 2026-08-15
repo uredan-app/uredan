@@ -19,6 +19,7 @@ export type TaskSystemTaskPayload = {
   completedAt: string | null;
   rolloverCount: number;
   sortKey: number;
+  createdAt?: string;
   version: number;
   listId: string | null;
   organizationSortKey: number;
@@ -64,6 +65,7 @@ export function taskSystemTaskToPlannerTask(task: TaskSystemTaskPayload): Planne
     completedAt: task.completedAt,
     rolloverCount: task.rolloverCount,
     sortKey: task.sortKey,
+    ...(task.createdAt ? { createdAt: task.createdAt } : {}),
     version: task.version,
     listId: task.listId,
     organizationSortKey: task.organizationSortKey,

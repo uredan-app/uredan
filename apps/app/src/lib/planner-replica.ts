@@ -858,6 +858,7 @@ export function syncTasksToPlannerTasks(tasks: SyncTask[]): PlannerTask[] {
       completedAt: task.completedAt,
       rolloverCount: task.rolloverCount,
       sortKey: (index + 1) * 1024,
+      createdAt: task.createdAt,
       version: task.version,
       listId: task.listId,
       organizationSortKey: task.organizationSortKey ?? (index + 1) * 1024,
@@ -1130,7 +1131,7 @@ export class PlannerReplica {
       reminder: task.reminder ?? null,
       origin: task.origin ?? null,
       revision: "0",
-      createdAt: at,
+      createdAt: task.createdAt ?? at,
       updatedAt: at
     };
   }

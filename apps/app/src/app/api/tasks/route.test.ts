@@ -87,6 +87,7 @@ describe("planner task range route", () => {
         expect.objectContaining({
           id: taskId,
           completed: false,
+          createdAt: "2026-08-01T08:00:00.000Z",
           checklistProgress: { completed: 1, total: 2 },
           labels: ["Focus"],
           labelIds: ["33333333-3333-4333-8333-333333333333"],

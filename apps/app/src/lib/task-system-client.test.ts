@@ -19,6 +19,7 @@ const task: TaskSystemTaskPayload = {
   completedAt: null,
   rolloverCount: 0,
   sortKey: 1024,
+  createdAt: "2026-08-01T08:00:00.000Z",
   version: 3,
   listId: null,
   organizationSortKey: 1024,
@@ -33,6 +34,7 @@ describe("task-system client mapping", () => {
   it("preserves quiet checklist, label, and recurrence metadata from canonical query payloads", () => {
     expect(taskSystemTaskToPlannerTask(task)).toMatchObject({
       id: task.id,
+      createdAt: "2026-08-01T08:00:00.000Z",
       checklistProgress: { completed: 2, total: 3 },
       labels: ["Release"],
       labelIds: ["22222222-2222-4222-8222-222222222222"],
