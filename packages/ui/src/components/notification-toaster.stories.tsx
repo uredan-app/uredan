@@ -61,6 +61,47 @@ export const FailedAction: Story = {
   }
 };
 
+export const SeverityVariants: Story = {
+  render: () => (
+    <>
+      <NotificationToaster />
+      <div className="flex gap-3">
+        <Button
+          type="button"
+          onClick={() =>
+            notifications.warning("A filter is unavailable", {
+              id: "storybook-warning"
+            })
+          }
+        >
+          Show warning
+        </Button>
+        <Button
+          type="button"
+          onClick={() =>
+            notifications.success("Import is ready", {
+              id: "storybook-success"
+            })
+          }
+        >
+          Show success
+        </Button>
+      </div>
+    </>
+  ),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const documentBody = within(canvasElement.ownerDocument.body);
+
+    await userEvent.click(canvas.getByRole("button", { name: "Show warning" }));
+    const warning = await documentBody.findByText("A filter is unavailable");
+    await waitFor(() => expect(warning).toBeVisible());
+    await userEvent.click(canvas.getByRole("button", { name: "Show success" }));
+    const success = await documentBody.findByText("Import is ready");
+    await waitFor(() => expect(success).toBeVisible());
+  }
+};
+
 export const SyncFailureRecovery: Story = {
   render: () => (
     <>

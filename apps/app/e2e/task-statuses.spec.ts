@@ -1,6 +1,13 @@
 import { expect, test } from "@playwright/test";
 
-import { APP_URL, gotoPlanner, plannerTask, runsInteractionChecks } from "./helpers";
+import {
+  APP_URL,
+  gotoPlanner,
+  installSoundFeedbackProbe,
+  plannerTask,
+  runsInteractionChecks,
+  soundFeedbackOscillatorCount
+} from "./helpers";
 
 test.use({ serviceWorkers: "block" });
 
@@ -8,6 +15,10 @@ test("changes task Status from the task card with a full touch target", async ({
   page
 }, testInfo) => {
   test.skip(!runsInteractionChecks(testInfo), "Runs on the browser/form-factor reference matrix.");
+  const verifiesDesktopSound = testInfo.project.name.endsWith("desktop-1280");
+  if (verifiesDesktopSound) {
+    await installSoundFeedbackProbe(page);
+  }
   await gotoPlanner(page);
 
   const task = plannerTask(page, "demo-focus", "2026-07-27");
@@ -30,6 +41,17 @@ test("changes task Status from the task card with a full touch target", async ({
       name: "Status for Shape the day before it shapes you: Doing"
     })
   ).toBeVisible();
+
+  if (verifiesDesktopSound) {
+    await task
+      .getByRole("button", { name: "Status for Shape the day before it shapes you: Doing" })
+      .click();
+    await picker.getByRole("button", { name: "Done" }).click();
+    await expect(
+      task.getByRole("button", { name: "Reopen: Shape the day before it shapes you" })
+    ).toBeVisible();
+    await expect.poll(() => soundFeedbackOscillatorCount(page)).toBe(2);
+  }
 });
 
 test("edits global statuses and enables a custom List workflow in Settings", async ({

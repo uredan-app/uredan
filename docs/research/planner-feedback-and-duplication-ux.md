@@ -1,16 +1,16 @@
 # Planner feedback, day-plan emphasis, and duplication UX impact
 
-Reviewed: 2026-08-07
+Reviewed: 2026-08-16
 
 ## User outcome and frequency
 
-Completing a task gives a brief, optional sense of progress without delaying the
-next action. Planner failures remain visible and recoverable without pushing the
-day rail down. Opening Plan for today starts flexible unfinished work at the next
-available planning increment from now, while deliberately fixed work remains
-visually and textually distinct. Dense day columns keep the Completed disclosure
-below the final active task. A desktop user can duplicate one task from its
-existing context menu.
+Completing a task gives brief, optional visual and audible feedback without
+delaying the next action. Planner failures remain visible and recoverable
+without pushing the day rail down. Opening Plan for today starts flexible
+unfinished work at the next available planning increment from now, while
+deliberately fixed work remains visually and textually distinct. Dense day
+columns keep the Completed disclosure below the final active task. A desktop
+user can duplicate one task from its existing context menu.
 
 Completion and timeline review are frequent. Sync recovery and duplication are
 occasional. The entry points remain the task completion control, Planner header
@@ -19,17 +19,21 @@ existing desktop task context menu. No destination, modal, recurring step, or
 permanent task-card control is added.
 
 Success means a confirmed completion creates one non-interactive confetti spray
-from the activated completion button when enabled; the same completion remains
-quiet when the device setting is off or reduced motion is requested. Notices never alter Planner geometry. Automatic
-today blocks begin no earlier than now, fixed blocks retain their exact saved
-times, the Completed disclosure never overlaps a card, and Duplicate creates one
-active copy without changing the source.
+from the activated completion button and plays the supplied short Sonaut tone
+when their independent device settings are enabled. The completion remains
+visually quiet when confetti is off or reduced motion is requested, and remains
+audibly quiet when sound is off or Web Audio is unavailable. Notices never
+alter Planner geometry. Automatic today blocks begin no earlier than now, fixed
+blocks retain their exact saved times, the Completed disclosure never overlaps
+a card, and Duplicate creates one active copy without changing the source.
 
 ## Existing journey and regression surface
 
 The current completion control applies an optimistic state, waits for the local
 durable replica or server-authoritative mutation, rolls back on failure, and
-announces the result. Planner also mounts a shared Sonner toaster, but generic
+announces the result. Confirmed Planner completions currently trigger the
+shared confetti boundary, while Tasks and status-driven completion share the
+same lifecycle semantics without that visual feedback. Planner also mounts a shared Sonner toaster, but generic
 `notice` text and the persistent replica sync state still render as rows above
 the day rail. Those rows cause the supplied desktop captures to shift vertically.
 
@@ -53,13 +57,18 @@ were also inspected. Production itself was not modified or used for writes.
 ## Current pattern evidence
 
 - [Todoist task completion](https://www.todoist.com/help/articles/introduction-to-tasks-080OAXric)
-  (reviewed 2026-08-06) makes completion feedback optional in Settings and keeps
-  separate desktop/web and mobile preferences. This supports a device-specific
-  presentation preference rather than a task-data mutation.
+  (revalidated 2026-08-16) keeps the task-complete tone optional in Settings and
+  distinguishes desktop/web from mobile. This supports a device-specific sound
+  preference rather than a task-data mutation.
 - [Asana celebrations](https://asana.com/de/inside-asana/new-celebrations)
-  (reviewed 2026-08-06) makes task-completion celebrations optional and
+  (revalidated 2026-08-16) makes task-completion celebrations optional and
   occasional. Uredan uses the requested single short confetti spray and does not
   add gamification, scores, or a new productivity system.
+- [Sonaut](https://procedural-sounds.vercel.app/) and its
+  [open-source player](https://github.com/m1ckc3s/procedural-sounds/blob/main/lib/audio/export/snippet.ts)
+  (reviewed 2026-08-16) define one dependency-free Web Audio player reused by
+  plain sound recipes. Uredan copies that player once and keeps the supplied
+  `success-cggrg` recipe as data rather than adding an audio asset or dependency.
 - [`react-confetti-boom`](https://github.com/almond-bongbong/react-confetti-boom)
   (reviewed 2026-08-07) exposes a bounded one-shot boom with viewport-relative
   `x` and `y` coordinates. Uredan keeps its existing celebration boundary and
@@ -105,19 +114,39 @@ were also inspected. Production itself was not modified or used for writes.
    Selected because it changes only rendering, accepts the button center as
    viewport-relative coordinates, and leaves preference, confirmation, focus,
    and lifecycle ownership in Uredan.
+10. Play the completion tone unconditionally. Rejected because sound is more
+    interruptive than visual decoration and needs an immediate device-local
+    opt-out independent of confetti and reduced-motion preference.
+11. Export and load a WAV asset. Rejected because the supplied Sonaut recipe is
+    designed for one reusable dependency-free player, and a bundled file would
+    add preload, decode, and asset-cache behavior without improving this short
+    two-layer tone.
+12. Copy the Sonaut player once and play the supplied recipe after the existing
+    confirmed-completion boundary. Selected because it adds no workflow step,
+    keeps failures non-blocking, and covers pointer, touch, keyboard, menu,
+    status, checklist-task, recurring, and batch completion consistently.
 
 ## Recommended integration and before/after steps
 
 - Completion remains **activate completion -> confirmed state**. After
   confirmation, the app emits one pointer-transparent confetti spray from the
-  activated completion button. Menu and batch paths, which activate no button,
-  use a neutral viewport-center fallback. Step delta is zero. Reopen and failed
-  completion never celebrate.
-- Settings adds one checked-by-default **Task completion confetti on this
-  device** checkbox under Appearance. Changing it is immediate and reversible.
-- The existing shared celebration component remains the only reusable primitive.
-  The brand and product UI guides were revalidated: no new token, gradient,
-  control, elevation, sound, or identity treatment is introduced.
+  activated completion button and plays the supplied short tone. Menu and batch
+  paths, which activate no button, use a neutral viewport-center fallback for
+  confetti; one batch command plays one tone even when it completes several
+  tasks. Step delta is zero. Reopen and failed completion produce neither
+  effect.
+- Settings keeps the checked-by-default **Task completion confetti on this
+  device** checkbox and an independent checked-by-default **Sound feedback on
+  this device** checkbox under Appearance. Sound feedback controls confirmed
+  task-completion and in-app notification tones. Changing either is immediate
+  and reversible.
+- The existing shared celebration component remains the only reusable visual
+  primitive. The presentation-only Sonaut player and accepted recipes are
+  exported from `@uredan/ui` so production and the Storybook sound-palette
+  audition share one source; the app still owns the device preference and
+  confirmed-completion semantics. The brand and product UI guides were
+  revalidated: no new token, gradient, elevation, or identity treatment is
+  introduced.
 - Generic Planner notices and replica states use the existing toaster. Passive
   feedback follows the normal timeout. Offline or failing sync with pending work
   stays persistent and exposes Retry or Review. Returning to idle dismisses it.
@@ -140,20 +169,27 @@ were also inspected. Production itself was not modified or used for writes.
 - **Reduced motion:** `prefers-reduced-motion: reduce` always suppresses
   confetti even when the checkbox is enabled. The effect is `aria-hidden`,
   pointer-transparent, non-focusable, and removed after a bounded duration.
+  Reduced motion does not override the independent sound preference.
 - **Responsive/touch:** confetti spans the visual viewport without overflow or
   safe-area controls and uses the same completion-button center on mouse, touch,
-  and keyboard activation. Notifications retain existing desktop/mobile offsets.
-  Duplicate remains in the desktop context menu; mobile retains its established
-  details and ellipsis actions without a new long-press gesture.
+  and keyboard activation. The same short sound follows confirmed completion on
+  desktop and mobile without adding layout. Notifications retain existing
+  desktop/mobile offsets. Duplicate remains in the desktop context menu; mobile
+  retains its established details and ellipsis actions without a new long-press
+  gesture.
 - **Keyboard/focus:** keyboard completion uses the focused button's center;
-  completion focus and announcements do not change. Toasts
+  completion focus and announcements do not change, and sound adds no live-region
+  message. Toasts
   do not steal focus and their Retry/Review action remains keyboard reachable.
   Plan blocks retain arrow and resize commands. Duplicate returns focus through
   the existing menu and announces the created copy.
-- **Loading/empty:** no celebration occurs without a confirmed completion. An
-  empty Plan remains empty. Preference loading defaults to enabled and resolves
-  synchronously from local storage on the client.
-- **Error/rollback:** completion rollback emits no confetti. Duplicate failure
+- **Loading/empty:** no completion feedback occurs without a confirmed
+  completion. An empty Plan remains empty. Both preference reads default to
+  enabled and resolve synchronously from local storage on the client. The Audio
+  context is created lazily on first eligible playback.
+- **Error/rollback:** completion rollback emits no confetti or sound. Audio
+  creation, resume, or playback failure is swallowed because it must not turn a
+  confirmed task mutation into an error. Duplicate failure
   leaves the source unchanged and reports one error notification. A copy created
   before optional label/checklist follow-up fails remains visible and the
   notification states which metadata needs retry; no source data is removed.
@@ -161,8 +197,10 @@ were also inspected. Production itself was not modified or used for writes.
   Duplicate is disabled while canonical metadata cannot be loaded offline;
   existing offline capture and completion remain unchanged. Fixed Plan controls
   keep their existing per-task pending state.
-- **Data:** the confetti setting is a device-local presentation preference. It
-  stores no task content and needs no server or MCP capability. Duplicate is a
+- **Data:** the confetti and sound settings are device-local presentation
+  preferences. They store no task content and need no server or MCP capability.
+  Server or MCP completions do not create browser sound; only a confirmed
+  completion initiated in the current browser does. Duplicate is a
   browser composition of the existing versioned create, label assignment, and
   checklist capabilities; authentication, ownership, entitlement,
   idempotency, and server versions stay authoritative.
@@ -172,15 +210,22 @@ were also inspected. Production itself was not modified or used for writes.
 ## Verification plan
 
 - Shared unit/Storybook coverage: confetti trigger, button-origin normalization,
-  expiry, disabled and reduced motion; timeline now rounding, fixed/flexible visual and textual distinction,
+  expiry, disabled and reduced motion; app unit coverage for the exact two-layer
+  Sonaut recipe, lazy shared Audio context, independent default-on preference,
+  opt-out, and unavailable audio; timeline now rounding, fixed/flexible visual and textual distinction,
   narrow layout, keyboard controls; dense DayColumn with a visible non-overlapped
   Completed disclosure.
-- App tests: device preference default/toggle persistence; sync notification
+- App tests: both device preferences' default/toggle persistence; one sound after
+  confirmed direct, status, checklist-task, recurring, and batch completion;
+  silence on reopen, rollback, disabled sound, and Web Audio failure; sync notification
   deduplication, persistent Retry/Review, sanitized raw failure, and idle cleanup;
   confirmed completion versus failure/reopen celebration; duplicate payload,
   reset fields, labels/checklist follow-up, read-only and offline disabled states.
-- Planner E2E at desktop and 375 px: complete a task and observe one bounded
-  celebration launched from the completion button without layout shift; disable the setting and verify no effect;
+- Planner and Tasks E2E at desktop and 375 px: complete a task and observe one
+  sound invocation without layout shift; in Planner, also observe the existing
+  bounded celebration. Use the keyboard completion shortcut, a Complete status,
+  and mobile completion control; disable the sound setting and verify subsequent
+  completion is silent; disable confetti and verify its independent opt-out;
   induce a sync/generic failure and verify the rail geometry stays fixed;
   open Plan today and verify automatic starts from now while fixed tasks retain
   their highlighted exact time; fill a day and verify Completed follows the last

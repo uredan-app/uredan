@@ -211,6 +211,7 @@ import type { SetStateAction } from "react";
 
 import type { UpdateTaskInput } from "./planner-types";
 import { patchTask, patchTimelineStart } from "./planner/planner-core";
+import { playTaskCompletionSound, prepareTaskCompletionSound } from "@/lib/task-completion-sound";
 import { ListLabelManager, type ListLabelManagerLabel } from "./list-label-manager";
 import { TaskAdvancedProperties } from "./task-advanced-properties";
 import { TaskInspector } from "./task-inspector";
@@ -903,7 +904,7 @@ export function TasksClient({
       ...(labelCount > 0 ? [`${labelCount} label ${labelCount === 1 ? "filter" : "filters"}`] : [])
     ].join(" and ");
     showTasksNotification(() => {
-      notifications.info(
+      notifications.warning(
         unavailableCount === 1 ? "A filter is unavailable" : "Some filters are unavailable",
         {
           id: "tasks-unavailable-filters",
@@ -2942,11 +2943,15 @@ export function TasksClient({
   async function toggleSelectedTasksCompletion() {
     const selectedTasks = selectedTasksInVisibleOrder();
     const completed = !selectedTasks.every((task) => task.completed);
+    if (completed) prepareTaskCompletionSound();
+    let changed = false;
     for (const task of selectedTasks) {
       if (task.completed !== completed) {
-        await mutateTask(task, "complete", { completed }, false);
+        changed =
+          (await mutateTask(task, "complete", { completed }, false, true, false)) || changed;
       }
     }
+    if (completed && changed) playTaskCompletionSound();
     clearTaskSelection();
   }
 
@@ -4860,6 +4865,8 @@ export function TasksClient({
     const revision = (taskStatusMutationRevisionRef.current.get(task.id) ?? 0) + 1;
     taskStatusMutationRevisionRef.current.set(task.id, revision);
     const completed = status.category === "complete";
+    const becameCompleted = completed && !currentTask.completed;
+    if (becameCompleted) prepareTaskCompletionSound();
     mergeTaskLocally({
       ...currentTask,
       status,
@@ -4887,6 +4894,7 @@ export function TasksClient({
             );
       if (taskStatusMutationRevisionRef.current.get(task.id) === revision) {
         mergeTaskLocally(saved);
+        if (becameCompleted) playTaskCompletionSound();
       }
       setError(null);
       setStatusMessage(`${currentTask.title} moved to ${status.name}.`);
@@ -5095,7 +5103,8 @@ export function TasksClient({
     action: "complete" | "trash" | "restore",
     values: Record<string, unknown> = {},
     viewScoped = true,
-    surfaceFailure = true
+    surfaceFailure = true,
+    sound = true
   ): Promise<boolean> {
     const mutationDisabled = viewScoped
       ? destructiveChangesDisabled
@@ -5106,6 +5115,9 @@ export function TasksClient({
       (action === "restore" && mode === "live" && !offlineQuickAdd.online)
     ) {
       return false;
+    }
+    if (action === "complete" && values.completed === true && sound) {
+      prepareTaskCompletionSound();
     }
     const showAuthoritativeProgress = action === "restore" || Boolean(task.recurrenceStatus);
     if (showAuthoritativeProgress) setPendingTaskId(task.id);
@@ -5177,7 +5189,10 @@ export function TasksClient({
               })
             );
             setRefreshRevision((current) => current + 1);
-            if (action === "complete") clearTaskSelection();
+            if (action === "complete") {
+              if (sound) playTaskCompletionSound();
+              clearTaskSelection();
+            }
             return true;
           }
         }
@@ -5242,7 +5257,10 @@ export function TasksClient({
             ? `Moved ${task.title} to Trash.`
             : `Restored ${task.title}.`
       );
-      if (action === "complete") clearTaskSelection();
+      if (action === "complete") {
+        if (values.completed === true && sound) playTaskCompletionSound();
+        clearTaskSelection();
+      }
       return true;
     } catch (mutationError) {
       if (!reconcileTaskSystemConflict(mutationError, { surfaceError: surfaceFailure })) {
@@ -5425,7 +5443,7 @@ export function TasksClient({
       setStatusMessage(`Duplicated ${task.title}.`);
       if (metadataFailures.length > 0) {
         showTasksNotification(() => {
-          notifications.error("Task duplicated with fewer details", {
+          notifications.warning("Task duplicated with fewer details", {
             id: "tasks-task-duplicate",
             description: `Its ${metadataFailures.join(" and ")} could not be copied. The original task was not changed.`
           });

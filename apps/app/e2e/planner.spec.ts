@@ -9,6 +9,7 @@ import {
   expectNoAxeViolations,
   expectNoDocumentOverflow,
   gotoPlanner,
+  installSoundFeedbackProbe,
   isCompactLayout,
   openBraindumpOnCompactLayout,
   openPlannerTaskPlanning,
@@ -21,7 +22,8 @@ import {
   plannerTaskDayOption,
   plannerTaskDetails,
   plannerTaskInspector,
-  runsInteractionChecks
+  runsInteractionChecks,
+  soundFeedbackOscillatorCount
 } from "./helpers";
 
 test.use({ serviceWorkers: "block" });
@@ -739,6 +741,7 @@ test("runs frequent actions and opens the full task menu from a focused card", a
     "One desktop reference covers focused-task shortcut mutations and clipboard access."
   );
   await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin: APP_URL });
+  await installSoundFeedbackProbe(page);
   await gotoPlanner(page);
 
   const title = "Shape the day before it shapes you";
@@ -786,6 +789,7 @@ test("runs frequent actions and opens the full task menu from a focused card", a
       name: `Reopen: ${title}`
     })
   ).toBeVisible();
+  await expect.poll(() => soundFeedbackOscillatorCount(page)).toBe(2);
   const completedDetails = plannerTaskDetails(page, "demo-focus", title, "2026-07-27");
   await completedDetails.focus();
   await page.keyboard.press("e");
@@ -794,6 +798,8 @@ test("runs frequent actions and opens the full task menu from a focused card", a
       name: `Complete: ${title}`
     })
   ).toBeVisible();
+  await expect(plannerActionStatus(page)).toContainText(`${title} marked incomplete.`);
+  expect(await soundFeedbackOscillatorCount(page)).toBe(2);
 
   const reviewTitle = "Review launch notes";
   await plannerTaskDetails(page, "demo-review", reviewTitle, "2026-07-27").focus();
@@ -1698,13 +1704,12 @@ test("configures the working window and planning increment", async ({ page }, te
   await expect(increment).toHaveValue("60");
 });
 
-test("celebrates confirmed completion and persists the device opt-out", async ({
-  page
-}, testInfo) => {
+test("celebrates confirmed completion from the activated control", async ({ page }, testInfo) => {
   test.skip(
     testInfo.project.name !== "chromium-desktop-1280",
     "One desktop reference covers the device-local celebration preference."
   );
+  await installSoundFeedbackProbe(page);
   await gotoPlanner(page);
 
   const completeButton = plannerTask(page, "demo-focus").getByRole("button", {
@@ -1720,6 +1725,7 @@ test("celebrates confirmed completion and persists the device opt-out", async ({
   await expect(celebration).toHaveAttribute("aria-hidden", "true");
   await expect(celebration).toHaveCSS("pointer-events", "none");
   await expect(celebration.locator("canvas")).toBeVisible();
+  expect(await soundFeedbackOscillatorCount(page)).toBe(2);
   expect(Number(await celebration.getAttribute("data-celebration-origin-x"))).toBeCloseTo(
     (buttonBounds!.x + buttonBounds!.width / 2) / viewport!.width,
     3
@@ -1729,18 +1735,44 @@ test("celebrates confirmed completion and persists the device opt-out", async ({
     3
   );
   await expect(celebration).toBeHidden({ timeout: 3_000 });
+});
+
+test("persists device opt-outs for confetti and sound feedback", async ({ page }, testInfo) => {
+  test.skip(
+    !["chromium-desktop-1280", "chromium-mobile-375"].includes(testInfo.project.name),
+    "Desktop and 375 px references cover the device-local feedback preferences."
+  );
+  await installSoundFeedbackProbe(page);
+  const activatePreference = async (preference: Locator) => {
+    if (testInfo.project.name === "chromium-mobile-375") {
+      await preference.tap();
+      return;
+    }
+    await preference.focus();
+    await expect(preference).toBeFocused();
+    await page.keyboard.press("Space");
+  };
 
   await page.goto(`${APP_URL}/settings/appearance`);
   const preference = page.getByRole("checkbox", {
     name: /Task completion confetti on this device/
   });
   await expect(preference).toBeChecked();
-  await preference.click();
+  await activatePreference(preference);
   await expect(preference).not.toBeChecked();
   await page.reload();
   await expect(preference).not.toBeChecked();
+  const soundPreference = page.getByRole("checkbox", {
+    name: /Sound feedback on this device/
+  });
+  await expect(soundPreference).toBeChecked();
+  await activatePreference(soundPreference);
+  await expect(soundPreference).not.toBeChecked();
+  await page.reload();
+  await expect(soundPreference).not.toBeChecked();
 
   await gotoPlanner(page);
+  const celebration = page.locator('[data-slot="task-completion-celebration"]');
   await plannerTask(page, "demo-review")
     .getByRole("button", {
       name: "Complete: Review launch notes"
@@ -1748,6 +1780,7 @@ test("celebrates confirmed completion and persists the device opt-out", async ({
     .click();
   await expect(plannerActionStatus(page)).toContainText("Review launch notes marked complete.");
   await expect(celebration).toHaveCount(0);
+  expect(await soundFeedbackOscillatorCount(page)).toBe(0);
 });
 
 test("keeps Today inset in a continuous dated rail and supports earlier days", async ({
@@ -2455,11 +2488,18 @@ test("keeps completed Braindump thoughts collapsed and reopens them in place", a
   page
 }, testInfo) => {
   test.skip(!runsInteractionChecks(testInfo), "Runs on the browser/form-factor reference matrix.");
+  const verifiesMobileSound = testInfo.project.name.endsWith("mobile-375");
+  if (verifiesMobileSound) {
+    await installSoundFeedbackProbe(page);
+  }
   await gotoPlanner(page);
   await openBraindumpOnCompactLayout(page);
 
   const braindump = page.getByRole("complementary", { name: "Braindump" });
   await braindump.getByRole("button", { name: "Complete: Book the dentist appointment" }).click();
+  if (verifiesMobileSound) {
+    await expect.poll(() => soundFeedbackOscillatorCount(page)).toBe(2);
+  }
   const completed = braindump.getByRole("button", { name: "Completed, 1" });
   await expect(completed).toHaveAttribute("aria-expanded", "false");
   await expect(
@@ -4429,6 +4469,7 @@ test("rolls back a failed completion and reports it as one notification", async 
 }, testInfo) => {
   test.skip(!runsInteractionChecks(testInfo), "Runs on the browser/form-factor reference matrix.");
 
+  await installSoundFeedbackProbe(page);
   await gotoPlanner(page, { failMutations: true });
   const rail = page.locator("[data-planner-scroll-container]");
   const railBefore = await rail.boundingBox();
@@ -4444,6 +4485,7 @@ test("rolls back a failed completion and reports it as one notification", async 
   const notification = appNotification(page, /Task wasn’t changed/);
   await expect(notification).toHaveCount(1);
   await expect(notification).toContainText("Your latest planner changes were kept. Try again.");
+  await expect.poll(() => soundFeedbackOscillatorCount(page)).toBe(2);
   await expect(completion).toHaveAccessibleName("Complete: Shape the day before it shapes you");
   await expect(completion).toBeFocused();
   await expect.poll(async () => (await rail.boundingBox())?.y ?? null).toBe(railBefore!.y);
@@ -4474,6 +4516,7 @@ test("rolls back a failed completion and reports it as one notification", async 
 
 test("moves a task to Trash directly and offers Undo", async ({ page }, testInfo) => {
   test.skip(!runsInteractionChecks(testInfo), "Runs on the browser/form-factor reference matrix.");
+  await installSoundFeedbackProbe(page);
   await gotoPlanner(page);
 
   const taskCard = page.locator('[data-task-id="demo-review"]');
@@ -4491,6 +4534,7 @@ test("moves a task to Trash directly and offers Undo", async ({ page }, testInfo
   await expect(taskCard).toHaveCount(0);
   const trashNotification = appNotification(page, /Moved Review launch notes to Trash/);
   await expect(trashNotification).toBeVisible();
+  await expect.poll(() => soundFeedbackOscillatorCount(page)).toBe(2);
   await expect(plannerTask(page, "demo-focus").locator(":focus")).toHaveCount(1);
   await expect
     .poll(() =>

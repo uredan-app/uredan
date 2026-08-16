@@ -2071,26 +2071,42 @@ launch failure, and recoverable destructive actions such as Move to Trash.
   notification surface is fully opaque in light and dark modes so the ambient
   app canvas cannot show through its copy or actions. Preserve reduced-motion
   behavior.
+- When **Sound feedback on this device** is enabled, publish one short tone from
+  the shared notification boundary: the accepted error tone for error
+  notifications, warning tone for warnings, and standard tone for neutral,
+  information, success, and action notifications. A stable-ID update within the
+  default notification window stays silent, and a modal-scoped toaster never
+  duplicates the global sound. Audio availability never changes notification
+  publication, focus, live-region, dismissal, or recovery behavior. Background
+  push notifications do not use this Web Audio feedback.
 
 The complete decision and verification contract is recorded in
 `docs/research/action-notifications-ux.md`.
 
-### Task completion celebration
+### Task completion feedback
 
 A confirmed task completion may emit one short confetti spray from the center
-of the completion button that was activated. Mouse, touch, and keyboard
-activation use the same button bounds; completion paths without an activated
-button use the visual viewport center. The effect is a pointer-transparent,
-`aria-hidden` presentation layer and never delays mutation confirmation,
-changes focus, repeats the status announcement, or alters Planner geometry.
-Reopening a task, an optimistic state that later rolls back, and a failed
-completion do not celebrate.
+of the completion button that was activated and play one short completion
+tone. Mouse, touch, and keyboard activation use the same button bounds for the
+visual effect; completion paths without an activated button use the visual
+viewport center. The confetti is a pointer-transparent, `aria-hidden`
+presentation layer, and the tone adds no announcement or focus behavior.
+Neither effect delays mutation confirmation, changes focus, repeats the status
+announcement, or alters Planner geometry. Reopening a task, an optimistic
+state that later rolls back, and a failed completion produce neither effect.
+A batch completion plays the tone once for the confirmed command rather than
+once per task.
 
-Settings exposes **Task completion confetti on this device**, enabled by
-default. This is a device-local presentation preference rather than task or
-account data. `prefers-reduced-motion: reduce` always suppresses the effect even
-when the device setting remains enabled. The effect removes itself after its
-bounded animation and never introduces sound, scores, streaks, or a recurring
+Settings exposes **Task completion confetti on this device** and **Sound
+feedback on this device** controls, both enabled by default. These are
+device-local presentation preferences rather than task or account data. The
+sound preference governs confirmed task-completion and in-app notification
+tones. `prefers-reduced-motion: reduce` always suppresses confetti even when its
+device setting remains enabled; it does not silently change the independent
+sound preference. The confetti removes itself after its bounded animation. The
+sound uses accepted short Sonaut recipes through one lazily created Web Audio
+player, tolerates unavailable or blocked audio without changing task success or
+notification feedback, and never introduces scores, streaks, or a recurring
 prompt.
 
 ### Offline and synchronization

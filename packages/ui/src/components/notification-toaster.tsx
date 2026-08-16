@@ -15,6 +15,25 @@ type ActionNotificationOptions = Omit<ExternalToast, "action"> & {
   };
 };
 
+type NotificationFeedbackKind = "standard" | "warning" | "error";
+type NotificationFeedbackEvent = {
+  id: string | number;
+  kind: NotificationFeedbackKind;
+};
+type NotificationFeedbackListener = (event: NotificationFeedbackEvent) => void;
+
+const notificationFeedbackListeners = new Set<NotificationFeedbackListener>();
+
+function publishNotificationFeedback(kind: NotificationFeedbackKind, id: string | number): void {
+  for (const listener of notificationFeedbackListeners) {
+    try {
+      listener({ id, kind });
+    } catch {
+      // Presentation feedback must never prevent a notification from publishing.
+    }
+  }
+}
+
 function withDefaultDuration(options: ExternalToast | undefined, duration: number): ExternalToast {
   return {
     ...options,
@@ -23,17 +42,41 @@ function withDefaultDuration(options: ExternalToast | undefined, duration: numbe
 }
 
 const notifications = {
+  subscribe(listener: NotificationFeedbackListener) {
+    notificationFeedbackListeners.add(listener);
+    return () => {
+      notificationFeedbackListeners.delete(listener);
+    };
+  },
   message(message: ReactNode, options?: ExternalToast) {
-    return toast(message, withDefaultDuration(options, DEFAULT_NOTIFICATION_DURATION));
+    const id = toast(message, withDefaultDuration(options, DEFAULT_NOTIFICATION_DURATION));
+    publishNotificationFeedback("standard", id);
+    return id;
   },
   info(message: ReactNode, options?: ExternalToast) {
-    return toast.info(message, withDefaultDuration(options, DEFAULT_NOTIFICATION_DURATION));
+    const id = toast.info(message, withDefaultDuration(options, DEFAULT_NOTIFICATION_DURATION));
+    publishNotificationFeedback("standard", id);
+    return id;
+  },
+  success(message: ReactNode, options?: ExternalToast) {
+    const id = toast.success(message, withDefaultDuration(options, DEFAULT_NOTIFICATION_DURATION));
+    publishNotificationFeedback("standard", id);
+    return id;
+  },
+  warning(message: ReactNode, options?: ExternalToast) {
+    const id = toast.warning(message, withDefaultDuration(options, DEFAULT_NOTIFICATION_DURATION));
+    publishNotificationFeedback("warning", id);
+    return id;
   },
   error(message: ReactNode, options?: ExternalToast) {
-    return toast.error(message, withDefaultDuration(options, DEFAULT_NOTIFICATION_DURATION));
+    const id = toast.error(message, withDefaultDuration(options, DEFAULT_NOTIFICATION_DURATION));
+    publishNotificationFeedback("error", id);
+    return id;
   },
   action(message: ReactNode, options: ActionNotificationOptions) {
-    return toast(message, withDefaultDuration(options, DEFAULT_NOTIFICATION_DURATION));
+    const id = toast(message, withDefaultDuration(options, DEFAULT_NOTIFICATION_DURATION));
+    publishNotificationFeedback("standard", id);
+    return id;
   },
   dismiss(id?: string | number) {
     return toast.dismiss(id);

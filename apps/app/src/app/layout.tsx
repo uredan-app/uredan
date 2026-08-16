@@ -123,7 +123,7 @@ export default function RootLayout({ children }: Readonly<{ children: ReactNode 
           </Suspense>
           <PwaRegistration />
           <AuthenticatedProductShell>{children}</AuthenticatedProductShell>
-          <AppNotificationToaster />
+          <AppNotificationToaster audible />
         </ThemeRuntime>
       </body>
     </html>
