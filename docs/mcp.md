@@ -174,6 +174,11 @@ pnpm --filter @uredan/app test
 generated registration boundaries, forbidden transport-to-repository imports,
 and client/server package isolation.
 
+Every production-registered tool input and output must also convert to JSON
+Schema. Same-type canonicalization in a published schema must use a
+schema-preserving refinement or overwrite rather than a type-changing transform;
+the MCP tool tests enforce this for stable, task, and calendar registrations.
+
 ## Rollout and rollback
 
 ### Production configuration

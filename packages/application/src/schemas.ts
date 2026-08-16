@@ -58,7 +58,7 @@ export const ianaTimezoneSchema = z
     },
     { message: "Expected a valid IANA timezone, such as Europe/Zagreb." }
   )
-  .transform(
+  .overwrite(
     (value) => new Intl.DateTimeFormat("en", { timeZone: value }).resolvedOptions().timeZone
   );
 
