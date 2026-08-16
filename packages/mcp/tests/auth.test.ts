@@ -9,6 +9,7 @@ import {
   verifyWorkosMcpToken
 } from "../src/auth";
 import type { MockMcpConfig, WorkosMcpConfig } from "../src/config";
+import { McpProviderError } from "../src/workos";
 
 const ownerId = "674025ac-5930-46d2-98e1-4fb9f6b61c8d";
 const workosConfig: WorkosMcpConfig = {
@@ -109,7 +110,11 @@ describe("MCP bearer verification", () => {
         resolveOwnerId: vi.fn(async () => "not-an-owner-uuid"),
         verifyJwt: vi.fn(async () => payload({ "urn:uredan:owner_id": undefined }))
       })
-    ).rejects.toBeInstanceOf(McpAuthenticationError);
+    ).rejects.toMatchObject({
+      reason: "owner_resolution_failed",
+      providerOperation: null,
+      providerStatus: null
+    });
   });
 
   it("ignores standard OAuth scopes while retaining Uredan capabilities", async () => {
@@ -216,11 +221,16 @@ describe("MCP bearer verification", () => {
         grantStore: grantStore(),
         introspect: vi.fn(async () => introspection()),
         resolveAuthorization: vi.fn(async () => {
-          throw new Error("provider unavailable");
+          throw new McpProviderError("list-authorized-applications", 503);
         }),
         verifyJwt: vi.fn(async () => payload({ scope: "openid offline_access" }))
       })
-    ).rejects.toBeInstanceOf(McpAuthenticationError);
+    ).rejects.toMatchObject({
+      message: "Invalid bearer token.",
+      reason: "provider_authorization_failed",
+      providerOperation: "list-authorized-applications",
+      providerStatus: 503
+    });
   });
 
   it.each([
@@ -248,7 +258,7 @@ describe("MCP bearer verification", () => {
         introspect: vi.fn(async () => introspection()),
         verifyJwt: vi.fn(async () => payload())
       })
-    ).rejects.toBeInstanceOf(McpAuthenticationError);
+    ).rejects.toMatchObject({ reason: "local_grant_revoked" });
   });
 
   it("supports deterministic mock tokens only through mock config", async () => {

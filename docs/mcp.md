@@ -145,6 +145,14 @@ The event never includes the owner, email, external authorization ID, exception
 message, provider response body, redirect, OAuth code, or credential. Unknown
 codes, identifiers, and malformed provider bodies are discarded.
 
+Bearer verification failures emit the `mcp_auth_verification_failed` runtime
+event with only a validated Vercel request ID, elapsed milliseconds, an
+allowlisted verification reason, an allowlisted provider-operation token, and a
+valid provider HTTP status when available. The event never includes the token,
+claims, owner, client, grant, provider response, exception message, network
+address, or request body. The public response remains the same generic OAuth
+invalid-token challenge.
+
 ## Development
 
 Local and CI tests use the deterministic mock OAuth adapter. Production may
