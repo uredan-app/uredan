@@ -16,8 +16,6 @@ const config: WorkosMcpConfig = {
   authMode: "workos",
   enabled: true,
   grantHashSecret: "g".repeat(32),
-  introspectionClientId: "client_introspection",
-  introspectionClientSecret: "secret",
   issuer: "https://auth.uredan.test",
   jwksUrl: "https://auth.uredan.test/oauth2/jwks",
   resourceUrl: "https://app.uredan.test/mcp"

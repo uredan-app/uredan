@@ -120,8 +120,6 @@ const workosConfig = {
   apiKey: "sk_test",
   authKitDomain: "https://auth.uredan.test",
   authMode: "workos" as const,
-  introspectionClientId: "client_introspection",
-  introspectionClientSecret: "s".repeat(32),
   issuer: "https://auth.uredan.test",
   jwksUrl: "https://auth.uredan.test/oauth2/jwks"
 };

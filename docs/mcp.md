@@ -109,15 +109,14 @@ vendor submission, later updates, and the additional release blockers.
 Neon Auth remains the Uredan login authority. WorkOS Standalone Connect handles
 third-party OAuth. The server validates token signature, exact issuer and
 resource audience, expiry, client identity, scopes, and provider-active state.
-When the verified token and introspection response do not expose a Uredan
-capability scope, the server resolves exactly one active WorkOS authorized
-application using the verified subject, client ID, and resource and admits only
-its allowlisted granted scopes. It accepts a valid namespaced Uredan owner claim
-when present; otherwise, only after JWT and introspection agreement, it resolves
-the WorkOS token subject through the server-authenticated User Management API to
-the external owner ID assigned from the validated Neon session. A valid
-owner-scoped local grant is still required before constructing an application
-principal.
+After JWT verification, the server resolves exactly one active WorkOS
+authorized application using the signed subject and client ID plus the exact
+resource. It admits only the intersection of allowlisted token scopes and that
+active grant, or the grant's allowlisted scopes when WorkOS omits capability
+scopes from the JWT. The same provider lookup resolves the external owner ID
+assigned from the validated Neon session and checks a namespaced owner claim
+when present. A valid owner-scoped local grant is still required before
+constructing an application principal.
 
 Protected-resource metadata includes `offline_access` so compatible clients can
 receive and store a refresh token. This standard OAuth scope never becomes an
@@ -181,12 +180,11 @@ Client ID Metadata Document discovery are both enabled so standards-based MCP
 clients can negotiate OAuth without a Uredan-specific registration path.
 
 The `uredan-app` Vercel project keeps `WORKOS_API_KEY`,
-`WORKOS_AUTHKIT_DOMAIN`, `WORKOS_MCP_INTROSPECTION_CLIENT_ID`,
-`WORKOS_MCP_INTROSPECTION_CLIENT_SECRET`, `UREDAN_MCP_AUTH_MODE`,
-`UREDAN_MCP_RESOURCE_URL`, and `UREDAN_MCP_ENABLED` scoped to Production.
-WorkOS secrets are never shared with Preview or Development. Environment
-changes take effect only through a new protected production release; changing
-Vercel configuration alone does not activate the runtime.
+`WORKOS_AUTHKIT_DOMAIN`, `UREDAN_MCP_AUTH_MODE`, `UREDAN_MCP_RESOURCE_URL`, and
+`UREDAN_MCP_ENABLED` scoped to Production. WorkOS secrets are never shared with
+Preview or Development. Environment changes take effect only through a new
+protected production release; changing Vercel configuration alone does not
+activate the runtime.
 
 Keep the feature flag off until the complete root validation, disposable
 database contract suite, protected-resource discovery, OAuth failure paths,

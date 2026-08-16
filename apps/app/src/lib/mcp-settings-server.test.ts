@@ -40,8 +40,6 @@ const workosConfig: WorkosMcpConfig = {
   authMode: "workos",
   enabled: true,
   grantHashSecret: "s".repeat(32),
-  introspectionClientId: "introspection-client",
-  introspectionClientSecret: "introspection-secret",
   issuer: "https://auth.uredan.example",
   jwksUrl: "https://auth.uredan.example/oauth2/jwks",
   resourceUrl: "https://app.uredan.example/mcp"
@@ -240,9 +238,7 @@ describe("Settings MCP revocation", () => {
         UREDAN_MCP_RESOURCE_URL: workosConfig.resourceUrl,
         RATE_LIMIT_SECRET: workosConfig.grantHashSecret,
         WORKOS_API_KEY: workosConfig.apiKey,
-        WORKOS_AUTHKIT_DOMAIN: workosConfig.authKitDomain,
-        WORKOS_MCP_INTROSPECTION_CLIENT_ID: workosConfig.introspectionClientId,
-        WORKOS_MCP_INTROSPECTION_CLIENT_SECRET: workosConfig.introspectionClientSecret
+        WORKOS_AUTHKIT_DOMAIN: workosConfig.authKitDomain
       },
       {
         repository: store,
@@ -268,9 +264,7 @@ describe("Settings MCP revocation", () => {
           UREDAN_MCP_RESOURCE_URL: workosConfig.resourceUrl,
           RATE_LIMIT_SECRET: workosConfig.grantHashSecret,
           WORKOS_API_KEY: workosConfig.apiKey,
-          WORKOS_AUTHKIT_DOMAIN: workosConfig.authKitDomain,
-          WORKOS_MCP_INTROSPECTION_CLIENT_ID: workosConfig.introspectionClientId,
-          WORKOS_MCP_INTROSPECTION_CLIENT_SECRET: workosConfig.introspectionClientSecret
+          WORKOS_AUTHKIT_DOMAIN: workosConfig.authKitDomain
         },
         {
           repository: store,

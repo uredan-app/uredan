@@ -19,8 +19,6 @@ const workosConfig: WorkosMcpConfig = {
   authMode: "workos",
   enabled: true,
   grantHashSecret: "g".repeat(32),
-  introspectionClientId: "client_introspection",
-  introspectionClientSecret: "secret",
   issuer: "https://auth.uredan.test",
   jwksUrl: "https://auth.uredan.test/oauth2/jwks",
   resourceUrl: "https://app.uredan.test/mcp"
@@ -41,37 +39,38 @@ function grantStore(revoked = false): McpGrantStore {
 
 function payload(overrides: JWTPayload = {}): JWTPayload {
   return {
-    sub: "user_workos",
+    client_id: "client_123",
+    exp: Math.floor(Date.now() / 1000) + 300,
     sid: "app_consent_123",
     scope: "tasks:read tasks:write preferences:read",
+    sub: "user_workos",
     "urn:uredan:owner_id": ownerId,
     ...overrides
   };
 }
 
-function introspection(overrides = {}) {
+function authorization(overrides: { ownerId?: string; scopes?: string[] } = {}) {
   return {
-    active: true,
-    aud: "https://app.uredan.test/mcp",
-    client_id: "client_123",
-    exp: Math.floor(Date.now() / 1000) + 300,
-    iss: "https://auth.uredan.test",
-    sid: "app_consent_123",
-    sub: "user_workos",
-    token_type: "access_token",
+    ownerId,
+    scopes: ["tasks:read", "tasks:write", "preferences:read"],
     ...overrides
   };
 }
 
 describe("MCP bearer verification", () => {
-  it("derives the principal only after JWT, introspection, and local grant checks", async () => {
+  it("derives the principal only after JWT, exact provider authorization, and local grant checks", async () => {
     const store = grantStore();
+    const resolveAuthorization = vi.fn(async () => authorization());
     const result = await verifyWorkosMcpToken("signed.jwt.value", workosConfig, {
       grantStore: store,
-      introspect: vi.fn(async () => introspection()),
+      resolveAuthorization,
       verifyJwt: vi.fn(async () => payload())
     });
 
+    expect(resolveAuthorization).toHaveBeenCalledWith({
+      clientId: "client_123",
+      providerUserId: "user_workos"
+    });
     expect(result).toMatchObject({
       clientId: "client_123",
       grantId: "grant-1",
@@ -89,29 +88,30 @@ describe("MCP bearer verification", () => {
 
   it("resolves a missing custom owner claim from the verified WorkOS subject", async () => {
     const store = grantStore();
-    const resolveOwnerId = vi.fn(async () => ownerId);
+    const resolveAuthorization = vi.fn(async () => authorization());
     const result = await verifyWorkosMcpToken("signed.jwt.value", workosConfig, {
       grantStore: store,
-      introspect: vi.fn(async () => introspection()),
-      resolveOwnerId,
+      resolveAuthorization,
       verifyJwt: vi.fn(async () => payload({ "urn:uredan:owner_id": undefined }))
     });
 
-    expect(resolveOwnerId).toHaveBeenCalledWith("user_workos");
+    expect(resolveAuthorization).toHaveBeenCalledWith({
+      clientId: "client_123",
+      providerUserId: "user_workos"
+    });
     expect(result.ownerId).toBe(ownerId);
     expect(store.authorize).toHaveBeenCalledWith(expect.objectContaining({ ownerId }));
   });
 
-  it("rejects an invalid provider owner mapping", async () => {
+  it("rejects an invalid provider authorization response", async () => {
     await expect(
       verifyWorkosMcpToken("signed.jwt.value", workosConfig, {
         grantStore: grantStore(),
-        introspect: vi.fn(async () => introspection()),
-        resolveOwnerId: vi.fn(async () => "not-an-owner-uuid"),
+        resolveAuthorization: vi.fn(async () => authorization({ ownerId: "not-an-owner-uuid" })),
         verifyJwt: vi.fn(async () => payload({ "urn:uredan:owner_id": undefined }))
       })
     ).rejects.toMatchObject({
-      reason: "owner_resolution_failed",
+      reason: "provider_authorization_failed",
       providerOperation: null,
       providerStatus: null
     });
@@ -121,7 +121,7 @@ describe("MCP bearer verification", () => {
     const store = grantStore();
     const result = await verifyWorkosMcpToken("signed.jwt.value", workosConfig, {
       grantStore: store,
-      introspect: vi.fn(async () => introspection()),
+      resolveAuthorization: vi.fn(async () => authorization()),
       verifyJwt: vi.fn(async () =>
         payload({ scope: "openid profile tasks:read offline_access email tasks:read" })
       )
@@ -136,11 +136,11 @@ describe("MCP bearer verification", () => {
     );
   });
 
-  it("retains only scopes asserted by both the token and introspection", async () => {
+  it("retains only scopes asserted by both the token and active provider authorization", async () => {
     const result = await verifyWorkosMcpToken("signed.jwt.value", workosConfig, {
       grantStore: grantStore(),
-      introspect: vi.fn(async () =>
-        introspection({ scope: "tasks:read preferences:read calendar:read" })
+      resolveAuthorization: vi.fn(async () =>
+        authorization({ scopes: ["tasks:read", "preferences:read", "calendar:read"] })
       ),
       verifyJwt: vi.fn(async () => payload({ scope: "tasks:read tasks:write" }))
     });
@@ -152,7 +152,7 @@ describe("MCP bearer verification", () => {
     const store = grantStore();
     const result = await verifyWorkosMcpToken("signed.jwt.value", workosConfig, {
       grantStore: store,
-      introspect: vi.fn(async () => introspection()),
+      resolveAuthorization: vi.fn(async () => authorization({ scopes: ["calendar:read"] })),
       verifyJwt: vi.fn(async () => payload({ scope: "openid calendar:read" }))
     });
 
@@ -170,7 +170,6 @@ describe("MCP bearer verification", () => {
     }));
     const result = await verifyWorkosMcpToken("signed.jwt.value", workosConfig, {
       grantStore: grantStore(),
-      introspect: vi.fn(async () => introspection()),
       resolveAuthorization,
       verifyJwt: vi.fn(async () =>
         payload({
@@ -191,7 +190,6 @@ describe("MCP bearer verification", () => {
     await expect(
       verifyWorkosMcpToken("signed.jwt.value", workosConfig, {
         grantStore: grantStore(),
-        introspect: vi.fn(async () => introspection()),
         resolveAuthorization: vi.fn(async () => ({
           ownerId,
           scopes: ["openid", "profile", "offline_access", "email"]
@@ -205,7 +203,6 @@ describe("MCP bearer verification", () => {
     await expect(
       verifyWorkosMcpToken("signed.jwt.value", workosConfig, {
         grantStore: grantStore(),
-        introspect: vi.fn(async () => introspection()),
         resolveAuthorization: vi.fn(async () => ({
           ownerId: "71de2008-c053-40c2-8543-993544f0c588",
           scopes: ["tasks:read"]
@@ -219,7 +216,6 @@ describe("MCP bearer verification", () => {
     await expect(
       verifyWorkosMcpToken("signed.jwt.value", workosConfig, {
         grantStore: grantStore(),
-        introspect: vi.fn(async () => introspection()),
         resolveAuthorization: vi.fn(async () => {
           throw new McpProviderError("list-authorized-applications", 503);
         }),
@@ -234,28 +230,37 @@ describe("MCP bearer verification", () => {
   });
 
   it.each([
-    ["inactive", { active: false }],
-    ["wrong issuer", { iss: "https://other.test" }],
-    ["wrong audience", { aud: "https://other.test/mcp" }],
-    ["wrong subject", { sub: "another_user" }],
-    ["wrong session", { sid: "another_session" }],
-    ["expired", { exp: Math.floor(Date.now() / 1000) - 1 }],
-    ["ID token", { token_type: "id_token" }]
-  ])("rejects %s introspection", async (_name, override) => {
+    ["missing client", { client_id: undefined }],
+    ["missing subject", { sub: undefined }],
+    ["missing session", { sid: undefined }],
+    ["expired", { exp: Math.floor(Date.now() / 1000) - 1 }]
+  ])("rejects JWT claims with %s", async (_name, override) => {
     await expect(
       verifyWorkosMcpToken("signed.jwt.value", workosConfig, {
         grantStore: grantStore(),
-        introspect: vi.fn(async () => introspection(override)),
-        verifyJwt: vi.fn(async () => payload())
+        resolveAuthorization: vi.fn(async () => authorization()),
+        verifyJwt: vi.fn(async () => payload(override))
       })
-    ).rejects.toBeInstanceOf(McpAuthenticationError);
+    ).rejects.toMatchObject({ reason: "jwt_rejected" });
+  });
+
+  it("rejects a JWT that fails cryptographic or issuer/resource verification", async () => {
+    await expect(
+      verifyWorkosMcpToken("signed.jwt.value", workosConfig, {
+        grantStore: grantStore(),
+        resolveAuthorization: vi.fn(async () => authorization()),
+        verifyJwt: vi.fn(async () => {
+          throw new Error("JWT verification failed.");
+        })
+      })
+    ).rejects.toMatchObject({ reason: "jwt_rejected" });
   });
 
   it("rejects a locally revoked provider consent", async () => {
     await expect(
       verifyWorkosMcpToken("signed.jwt.value", workosConfig, {
         grantStore: grantStore(true),
-        introspect: vi.fn(async () => introspection()),
+        resolveAuthorization: vi.fn(async () => authorization()),
         verifyJwt: vi.fn(async () => payload())
       })
     ).rejects.toMatchObject({ reason: "local_grant_revoked" });
