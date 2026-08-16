@@ -6,6 +6,8 @@ import { NotificationToaster, notifications } from "./notification-toaster";
 
 const undoMove = fn();
 const timedUndoMove = fn();
+const retrySync = fn();
+const retrySyncNarrow = fn();
 
 const meta = {
   title: "Primitives/NotificationToaster",
@@ -56,6 +58,58 @@ export const FailedAction: Story = {
       expect(documentBody.queryByText("Task wasn’t completed")).not.toBeInTheDocument();
     });
     await waitFor(() => expect(trigger).toHaveFocus());
+  }
+};
+
+export const SyncFailureRecovery: Story = {
+  render: () => (
+    <>
+      <NotificationToaster />
+      <Button
+        type="button"
+        onClick={() => {
+          notifications.error("1 change could not sync yet", {
+            id: "storybook-sync-failure-recovery",
+            description: "Your changes are still saved on this device.",
+            duration: Number.POSITIVE_INFINITY,
+            action: {
+              label: "Retry",
+              onClick: retrySync
+            }
+          });
+        }}
+      >
+        Show sync failure
+      </Button>
+    </>
+  ),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const documentBody = within(canvasElement.ownerDocument.body);
+
+    await userEvent.click(canvas.getByRole("button", { name: "Show sync failure" }));
+    const title = await documentBody.findByText("1 change could not sync yet");
+    const notification = title.closest<HTMLElement>("[data-sonner-toast]");
+    const icon = notification?.querySelector<HTMLElement>("[data-icon]");
+    const content = notification?.querySelector<HTMLElement>("[data-content]");
+    const retry = await documentBody.findByRole("button", { name: "Retry" });
+
+    await waitFor(() => expect(notification).toBeVisible());
+    await expect(notification).toHaveStyle({ display: "grid" });
+    await expect(getComputedStyle(icon!).gridColumnStart).toBe("1");
+    await expect(getComputedStyle(content!).gridColumnStart).toBe("2");
+    await expect(getComputedStyle(retry).gridColumnStart).toBe("2");
+    await expect(getComputedStyle(icon!).gridRowStart).toBe("1");
+    await expect(getComputedStyle(content!).gridRowStart).toBe("1");
+    await expect(getComputedStyle(retry).gridRowStart).toBe("2");
+    await expect(
+      Math.abs(icon!.getBoundingClientRect().top - content!.getBoundingClientRect().top)
+    ).toBeLessThanOrEqual(2);
+    await expect(retry.getBoundingClientRect().top).toBeGreaterThanOrEqual(
+      content!.getBoundingClientRect().bottom
+    );
+    await userEvent.click(retry);
+    await expect(retrySync).toHaveBeenCalledTimes(1);
   }
 };
 
@@ -281,5 +335,63 @@ export const Narrow: Story = {
     await expect(bounds?.right).toBeLessThanOrEqual(
       canvasElement.ownerDocument.defaultView!.innerWidth
     );
+  }
+};
+
+export const NarrowSyncFailureRecovery: Story = {
+  parameters: { viewport: { defaultViewport: "mobile1" } },
+  render: () => (
+    <>
+      <NotificationToaster />
+      <Button
+        type="button"
+        onClick={() => {
+          notifications.error("1 change could not sync yet", {
+            id: "storybook-narrow-sync-failure-recovery",
+            description: "Your changes are still saved on this device.",
+            duration: Number.POSITIVE_INFINITY,
+            action: {
+              label: "Retry",
+              onClick: retrySyncNarrow
+            }
+          });
+        }}
+      >
+        Show sync failure
+      </Button>
+    </>
+  ),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const documentBody = within(canvasElement.ownerDocument.body);
+
+    await userEvent.click(canvas.getByRole("button", { name: "Show sync failure" }));
+    const title = await documentBody.findByText("1 change could not sync yet");
+    const notification = title.closest<HTMLElement>("[data-sonner-toast]");
+    const icon = notification?.querySelector<HTMLElement>("[data-icon]");
+    const content = notification?.querySelector<HTMLElement>("[data-content]");
+    const retry = await documentBody.findByRole("button", { name: "Retry" });
+
+    await waitFor(() => expect(notification).toBeVisible());
+    await expect(getComputedStyle(icon!).gridColumnStart).toBe("1");
+    await expect(getComputedStyle(content!).gridColumnStart).toBe("2");
+    await expect(getComputedStyle(retry).gridColumnStart).toBe("2");
+    await expect(getComputedStyle(icon!).gridRowStart).toBe("1");
+    await expect(getComputedStyle(content!).gridRowStart).toBe("1");
+    await expect(getComputedStyle(retry).gridRowStart).toBe("2");
+    await expect(
+      Math.abs(icon!.getBoundingClientRect().top - content!.getBoundingClientRect().top)
+    ).toBeLessThanOrEqual(2);
+    await expect(retry.getBoundingClientRect().top).toBeGreaterThanOrEqual(
+      content!.getBoundingClientRect().bottom
+    );
+    await expect(retry.getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
+    const bounds = notification?.getBoundingClientRect();
+    await expect(bounds?.left).toBeGreaterThanOrEqual(0);
+    await expect(bounds?.right).toBeLessThanOrEqual(
+      canvasElement.ownerDocument.defaultView!.innerWidth
+    );
+    await userEvent.click(retry);
+    await expect(retrySyncNarrow).toHaveBeenCalledTimes(1);
   }
 };
