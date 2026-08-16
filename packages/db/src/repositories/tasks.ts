@@ -952,6 +952,28 @@ export function createTaskRepository<TQueryResult extends PgQueryResultHKT = PgQ
   }
 
   return {
+    async listRecentDurationExamples(
+      ownerId: string,
+      limit = 40
+    ): Promise<{ title: string; plannedMinutes: number }[]> {
+      const parsedLimit = z.number().int().min(1).max(100).parse(limit);
+      const rows = await database
+        .select({ title: tasks.title, plannedMinutes: tasks.plannedMinutes })
+        .from(tasks)
+        .leftJoin(
+          taskTrash,
+          and(eq(taskTrash.taskId, tasks.id), eq(taskTrash.ownerId, tasks.ownerId))
+        )
+        .where(
+          and(eq(tasks.ownerId, ownerId), isNull(taskTrash.taskId), isNotNull(tasks.plannedMinutes))
+        )
+        .orderBy(desc(tasks.updatedAt), desc(tasks.createdAt), desc(tasks.id))
+        .limit(parsedLimit);
+      return rows.flatMap(({ title, plannedMinutes }) =>
+        plannedMinutes === null ? [] : [{ title, plannedMinutes }]
+      );
+    },
+
     async getAllForOwner(ownerId: string): Promise<Task[]> {
       return database
         .select()

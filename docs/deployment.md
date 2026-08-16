@@ -405,8 +405,9 @@ event projections, credential keys, or provider-identity keys to Preview.
 
 ### AI task-suggestion rollout gate
 
-Duration, existing-label, and grouping-title suggestions use
-`openai/gpt-5.6-luna` through Vercel AI Gateway. They remain absent unless both
+Manual duration, existing-label, grouping-title, and automatic new-task
+duration suggestions use `openai/gpt-5.6-luna` through Vercel AI Gateway.
+Generation remains absent unless both
 `UREDAN_AI_TASK_SUGGESTIONS_ENABLED=true` and the dedicated
 `UREDAN_TASK_SUGGESTIONS_AI_GATEWAY_API_KEY` are present. Create task-suggestion
 keys separately for Production and nonproduction; never reuse them for chat or
@@ -421,13 +422,15 @@ Before enabling either environment:
    policy and do not send Gateway ZDR or no-training routing filters. Standard
    abuse-monitoring retention, currently up to 30 days unless legally required
    longer, may apply;
-3. verify the 20-request-per-owner-per-minute browser limit plus the MCP read
-   limit, eight-second timeout, 128-output-token budget, and content-free
-   telemetry;
+3. verify the manual-suggestion 20-request-per-owner-per-minute browser limit,
+   the task-mutation and MCP limits, the general eight-second timeout and
+   128-output-token budget, the automatic-duration 2.5-second timeout with no
+   retry and a 24-output-token ceiling, and content-free telemetry;
 4. run a structured-output smoke with synthetic task text only, then test
-   duration review-and-save, manual label application, grouping-title edit
-   protection, offline/read-only absence, version conflict, provider failure,
-   and flag rollback.
+   duration review-and-save, automatic duration with similar synthetic history,
+   explicit-duration and owner-preference bypass, manual label application,
+   grouping-title edit protection, offline/read-only behavior, version
+   conflict, provider failure, and flag rollback.
 
 If any gate fails, leave the flag `false` or remove it. Removing the flag is the
 rollback: the existing manual task controls and stored data remain unchanged.

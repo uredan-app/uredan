@@ -1908,6 +1908,16 @@ matching active owner labels without applying them. Group as checklist may
 prefill its existing required parent-title field, but never overwrites user
 input or submits the recoverable-destructive operation.
 
+When **Set duration automatically for new tasks** is enabled in Planning
+settings, creating a task without a supplied duration may return that task with
+one server-generated planned duration. This adds no composer control, prompt,
+confirmation, or capture step. A duration chosen before submission always wins;
+the generated value uses the ordinary editable duration control and can be
+changed or cleared immediately. Disabling the account-level preference affects
+future creation only. Inference failure or timeout still creates the task with
+duration unset, and offline creation keeps the local duration unset until a
+server acknowledgement supplies an estimate.
+
 The duration and label affordances use the same borderless Sparkles icon action
 in compact task controls and task details. Keep **Suggest time** and **Suggest
 labels** as their accessible names and tooltip text instead of rendering a
@@ -1917,12 +1927,13 @@ disable or move the surrounding manual controls.
 
 Do not add another task-card action, planner-header AI control, chat panel,
 assistant destination, streaming prose, provider branding, glow, gradient, or
-automatic background mutation. Manual controls remain enabled during inference.
-Use one quiet inline unavailable message, keep focus in the current control,
-and let Escape retain its existing focus-return behavior. Suggestions are
-absent while offline, read-only, or disabled by rollout configuration. The
-complete context, responsive, privacy, state, and regression contract is
-recorded in `docs/research/ai-task-suggestions-ux.md`.
+automatic background mutation beyond the bounded new-task duration rule above.
+Manual controls remain enabled during inference. Use one quiet inline
+unavailable message, keep focus in the current control, and let Escape retain
+its existing focus-return behavior. Suggestions are absent while offline,
+read-only, or disabled by rollout configuration. The complete context,
+responsive, privacy, state, and regression contract is recorded in
+`docs/research/ai-task-suggestions-ux.md`.
 
 ## Public AI access explanation
 

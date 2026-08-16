@@ -140,7 +140,8 @@ function createDatabaseProfileAuthority(
         timezone: profile?.timezone ?? "UTC",
         workingHoursStartMinutes: profile?.workingHoursStartMinutes ?? 540,
         workingHoursEndMinutes: profile?.workingHoursEndMinutes ?? 1020,
-        planningIncrementMinutes: profile?.planningIncrementMinutes ?? 5
+        planningIncrementMinutes: profile?.planningIncrementMinutes ?? 5,
+        automaticDurationEnabled: profile?.automaticDurationEnabled ?? true
       };
     },
     async updateWorkingHours({ ownerId, startMinutes, endMinutes }) {
@@ -153,6 +154,11 @@ function createDatabaseProfileAuthority(
     async updatePlanningIncrement({ ownerId, planningIncrementMinutes }) {
       assertProfileOwner(ownerId);
       return repository.updatePreferences(ownerId, { planningIncrementMinutes });
+    },
+    async updateAutomaticDuration({ ownerId, automaticDurationEnabled }) {
+      assertProfileOwner(ownerId);
+      const profile = await repository.updatePreferences(ownerId, { automaticDurationEnabled });
+      return { automaticDurationEnabled: profile.automaticDurationEnabled ?? true };
     }
   };
 }
@@ -665,7 +671,8 @@ export function createBrowserTaskApplication(
           timezone: "UTC",
           workingHoursStartMinutes: 540,
           workingHoursEndMinutes: 1020,
-          planningIncrementMinutes: 5
+          planningIncrementMinutes: 5,
+          automaticDurationEnabled: true
         };
       }
     },
@@ -898,6 +905,10 @@ export function createBrowserTaskApplication(
         );
         if (preview) attachmentPreviews.set(taskId, preview);
         return cacheTask(task);
+      },
+      async listRecentDurationExamples(ownerId, limit) {
+        assertOwner(ownerId);
+        return activeRepositories.taskRepository.listRecentDurationExamples(ownerId, limit);
       },
       async create(ownerId, input) {
         assertOwner(ownerId);

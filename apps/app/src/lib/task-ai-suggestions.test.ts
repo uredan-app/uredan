@@ -35,7 +35,8 @@ describe("task AI suggestions", () => {
     await expect(
       port?.generate("owner-private-id", {
         kind: "duration",
-        task: { title: "Prepare weekly review", notes: "Collect the open decisions" }
+        task: { title: "Prepare weekly review", notes: "Collect the open decisions" },
+        previousDurations: [{ title: "Prepare monthly review", minutes: 60 }]
       })
     ).resolves.toEqual({ kind: "duration", minutes: 45 });
 
@@ -43,10 +44,10 @@ describe("task AI suggestions", () => {
     expect(aiMocks.generateText).toHaveBeenCalledWith(
       expect.objectContaining({
         model: { model: "openai/gpt-5.6-luna" },
-        maxOutputTokens: 128,
-        maxRetries: 1,
+        maxOutputTokens: 24,
+        maxRetries: 0,
         reasoning: "none",
-        timeout: 8_000,
+        timeout: 2_500,
         telemetry: { isEnabled: false },
         providerOptions: {
           gateway: expect.objectContaining({
@@ -62,6 +63,11 @@ describe("task AI suggestions", () => {
       providerOptions: { gateway: Record<string, unknown> };
     };
     expect(call.prompt).not.toContain("owner-private-id");
+    expect(JSON.parse(call.prompt.replace(/^TASK_DATA\n/, ""))).toEqual({
+      kind: "duration",
+      task: { title: "Prepare weekly review", notes: "Collect the open decisions" },
+      previousDurations: [{ title: "Prepare monthly review", minutes: 60 }]
+    });
     expect(call.providerOptions.gateway).not.toHaveProperty("zeroDataRetention");
     expect(call.providerOptions.gateway).not.toHaveProperty("disallowPromptTraining");
   });

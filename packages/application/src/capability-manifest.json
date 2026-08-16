@@ -82,6 +82,26 @@
       "exemption": null
     },
     {
+      "id": "tasks.create_v3",
+      "description": "Create a task and, when enabled, estimate an omitted duration from bounded owner context.",
+      "application": "tasks.create_v3",
+      "authentication": "required",
+      "data": "user",
+      "mode": "write",
+      "inputSchema": "tasks.create_v3.input.v1",
+      "outputSchema": "tasks.create_v3.output.v1",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/task-system/tasks/route.ts",
+        "operation": "POST"
+      },
+      "mcp": {
+        "tool": "tasks_create_v3",
+        "scope": "tasks:write"
+      },
+      "exemption": null
+    },
+    {
       "id": "attachments.list",
       "description": "List owner-scoped task photos and files across active, completed, and trashed tasks.",
       "application": "attachments.list",
@@ -397,6 +417,46 @@
       },
       "mcp": {
         "tool": "planning_increment_update",
+        "scope": "preferences:write"
+      },
+      "exemption": null
+    },
+    {
+      "id": "planning.auto_duration_read",
+      "description": "Read whether new tasks without a duration receive an automatic estimate.",
+      "application": "planning.auto_duration_read",
+      "authentication": "required",
+      "data": "user",
+      "mode": "read",
+      "inputSchema": "planning.auto_duration_read.input.v1",
+      "outputSchema": "planning.auto_duration_read.output.v1",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/preferences/automatic-duration/route.ts",
+        "operation": "GET"
+      },
+      "mcp": {
+        "tool": "planning_auto_duration_read",
+        "scope": "preferences:read"
+      },
+      "exemption": null
+    },
+    {
+      "id": "planning.auto_duration_update",
+      "description": "Enable or disable automatic duration estimates for newly created tasks.",
+      "application": "planning.auto_duration_update",
+      "authentication": "required",
+      "data": "user",
+      "mode": "write",
+      "inputSchema": "planning.auto_duration_update.input.v1",
+      "outputSchema": "planning.auto_duration_update.output.v1",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/preferences/automatic-duration/route.ts",
+        "operation": "PATCH"
+      },
+      "mcp": {
+        "tool": "planning_auto_duration_update",
         "scope": "preferences:write"
       },
       "exemption": null

@@ -1655,13 +1655,13 @@ test("keeps the desktop Plan action visible when hover is unavailable", async ({
   await expect(planAction).toHaveCSS("opacity", "1");
 });
 
-test("configures the working window and planning increment", async ({ page }, testInfo) => {
+test("configures planning time and automatic duration", async ({ page }, testInfo) => {
   test.skip(!runsInteractionChecks(testInfo), "Runs on the browser/form-factor reference matrix.");
   await page.goto(`${APP_URL}/settings/planning`);
   await expect(page.getByRole("heading", { name: "Settings" })).toBeVisible();
 
-  const start = page.getByLabel("Start", { exact: true });
-  const end = page.getByLabel("End", { exact: true });
+  const start = page.getByRole("textbox", { name: "Start", exact: true });
+  const end = page.getByRole("textbox", { name: "End", exact: true });
   await expect(start).toHaveValue("09:00");
   await expect(end).toHaveValue("17:00");
   await start.fill("08:00");
@@ -1675,10 +1675,10 @@ test("configures the working window and planning increment", async ({ page }, te
   await expect((await response).status()).toBe(200);
   await expect(page.getByRole("status").filter({ hasText: "Working hours saved." })).toBeVisible();
 
-  const increment = page.getByLabel("Round to");
-  await expect(increment).toHaveValue("5");
-  await expect(increment.getByRole("option", { name: "1 hour" })).toHaveAttribute("value", "60");
-  await increment.selectOption("60");
+  const increment = page.getByRole("combobox", { name: "Planning increment" });
+  await expect(increment).toContainText("5 minutes");
+  await increment.click();
+  await page.getByRole("option", { name: "1 hour" }).click();
   const incrementResponse = page.waitForResponse(
     (candidate) =>
       candidate.request().method() === "PATCH" &&
@@ -1689,7 +1689,36 @@ test("configures the working window and planning increment", async ({ page }, te
   await expect(
     page.getByRole("status").filter({ hasText: "Planning increment saved." })
   ).toBeVisible();
-  await expect(increment).toHaveValue("60");
+  await expect(increment).toContainText("1 hour");
+
+  const automaticDuration = page.getByRole("checkbox", {
+    name: "Set duration automatically for new tasks"
+  });
+  await expect(automaticDuration).toBeChecked();
+  const automaticDurationResponse = page.waitForResponse(
+    (candidate) =>
+      candidate.request().method() === "PATCH" &&
+      new URL(candidate.url()).pathname === "/api/preferences/automatic-duration"
+  );
+  await automaticDuration.click();
+  await expect((await automaticDurationResponse).status()).toBe(200);
+  await expect(automaticDuration).not.toBeChecked();
+  await expect(
+    page.getByRole("status").filter({ hasText: "Automatic duration disabled." })
+  ).toBeVisible();
+
+  await page.route("**/api/preferences/automatic-duration", async (route) => {
+    await route.fulfill({
+      status: 503,
+      contentType: "application/json",
+      body: JSON.stringify({ error: "Automatic duration setting could not be updated." })
+    });
+  });
+  await automaticDuration.click();
+  await expect(automaticDuration).not.toBeChecked();
+  await expect(
+    page.getByRole("alert").filter({ hasText: "Your previous setting has been restored." })
+  ).toBeVisible();
 });
 
 test("celebrates confirmed completion from the activated control", async ({ page }, testInfo) => {

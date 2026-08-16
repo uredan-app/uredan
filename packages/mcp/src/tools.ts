@@ -130,7 +130,8 @@ const taskApplicationDispatch: Record<
   "tasks.query": (application, principal, input) => application.query(principal, input),
   "tasks.get_v2": (application, principal, input) => application.get(principal, input),
   "tasks.suggest": (application, principal, input) => application.suggest(principal, input),
-  "tasks.create_v2": (application, principal, input) => application.create(principal, input),
+  "tasks.create_v2": (application, principal, input) => application.createV2(principal, input),
+  "tasks.create_v3": (application, principal, input) => application.create(principal, input),
   "tasks.update_v2": (application, principal, input) => application.update(principal, input),
   "tasks.set_completion_v2": (application, principal, input) =>
     application.setCompleted(principal, input),
@@ -153,6 +154,10 @@ const taskApplicationDispatch: Record<
     application.getPlanningIncrement(principal, input),
   "planning.increment_update": (application, principal, input) =>
     application.updatePlanningIncrement(principal, input),
+  "planning.auto_duration_read": (application, principal, input) =>
+    application.getAutomaticDuration(principal, input),
+  "planning.auto_duration_update": (application, principal, input) =>
+    application.updateAutomaticDuration(principal, input),
   "tasks.clear_due": (application, principal, input) => application.clearDue(principal, input),
   "tasks.trash": (application, principal, input) => application.trash(principal, input),
   "tasks.restore": (application, principal, input) => application.restore(principal, input),
@@ -270,6 +275,7 @@ const taskTitles: Record<TaskCapabilityId, string> = {
   "tasks.get_v2": "Get task",
   "tasks.suggest": "Suggest task details",
   "tasks.create_v2": "Create task",
+  "tasks.create_v3": "Create task with automatic duration",
   "tasks.update_v2": "Update task",
   "tasks.set_completion_v2": "Set task completion",
   "tasks.move_v2": "Move task",
@@ -283,6 +289,8 @@ const taskTitles: Record<TaskCapabilityId, string> = {
   "planning.working_hours_update": "Update working hours",
   "planning.increment_read": "Read planning increment",
   "planning.increment_update": "Update planning increment",
+  "planning.auto_duration_read": "Read automatic duration setting",
+  "planning.auto_duration_update": "Update automatic duration setting",
   "tasks.clear_due": "Clear task due date",
   "tasks.trash": "Move task to Trash",
   "tasks.restore": "Restore task",

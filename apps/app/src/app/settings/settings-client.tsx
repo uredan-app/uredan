@@ -145,6 +145,7 @@ export type SettingsClientProps = {
   timezone: string;
   workingHours: { startMinutes: number; endMinutes: number };
   planningIncrementMinutes: 5 | 10 | 15 | 30 | 60;
+  automaticDurationEnabled: boolean;
   statusSettings: {
     catalog: StatusCatalogView;
     lists: StatusSettingsList[];
@@ -256,6 +257,7 @@ export function SettingsClient({
   timezone,
   workingHours,
   planningIncrementMinutes,
+  automaticDurationEnabled,
   statusSettings,
   calendarAccess,
   mcpAccess,
@@ -305,6 +307,11 @@ export function SettingsClient({
   const [planningIncrementPending, setPlanningIncrementPending] = useState(false);
   const [planningIncrementError, setPlanningIncrementError] = useState<string | null>(null);
   const [planningIncrementMessage, setPlanningIncrementMessage] = useState<string | null>(null);
+  const [automaticDuration, setAutomaticDuration] = useState(automaticDurationEnabled);
+  const [savedAutomaticDuration, setSavedAutomaticDuration] = useState(automaticDurationEnabled);
+  const [automaticDurationPending, setAutomaticDurationPending] = useState(false);
+  const [automaticDurationError, setAutomaticDurationError] = useState<string | null>(null);
+  const [automaticDurationMessage, setAutomaticDurationMessage] = useState<string | null>(null);
   const [mismatchDismissed, setMismatchDismissed] = useState(false);
   const [savedAppearance, setSavedAppearance] = useState(() =>
     normalizeAppearancePreferences(appearance)
@@ -644,6 +651,43 @@ export function SettingsClient({
     }
   }
 
+  async function saveAutomaticDuration(enabled: boolean) {
+    if (automaticDurationPending || enabled === savedAutomaticDuration) return;
+    const previous = savedAutomaticDuration;
+    setAutomaticDuration(enabled);
+    setAutomaticDurationPending(true);
+    setAutomaticDurationError(null);
+    setAutomaticDurationMessage(null);
+    try {
+      const response = await fetch("/api/preferences/automatic-duration", {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ automaticDurationEnabled: enabled })
+      });
+      const payload = (await response.json()) as {
+        automaticDurationEnabled?: boolean;
+        error?: string;
+      };
+      if (!response.ok || payload.automaticDurationEnabled === undefined) {
+        throw new Error(payload.error ?? "Automatic duration setting could not be updated.");
+      }
+      setAutomaticDuration(payload.automaticDurationEnabled);
+      setSavedAutomaticDuration(payload.automaticDurationEnabled);
+      setAutomaticDurationMessage(
+        payload.automaticDurationEnabled
+          ? "Automatic duration enabled."
+          : "Automatic duration disabled."
+      );
+    } catch (error) {
+      setAutomaticDuration(previous);
+      setAutomaticDurationError(
+        errorMessage(error, "Automatic duration setting could not be updated.")
+      );
+    } finally {
+      setAutomaticDurationPending(false);
+    }
+  }
+
   async function saveAppearance(
     property: "colorMode" | "visualTheme",
     value: ColorMode | VisualTheme
@@ -959,6 +1003,40 @@ export function SettingsClient({
                 </p>
               ) : null}
             </form>
+
+            <fieldset className="mt-5 max-w-xl border-t pt-5">
+              <legend className="text-sm font-medium">Automatic duration</legend>
+              <label className="mt-3 flex cursor-pointer items-start gap-3 rounded-lg border bg-background/85 px-4 py-3 outline-none transition-colors hover:bg-accent has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring has-[:focus-visible]:ring-offset-2 has-[:focus-visible]:ring-offset-background motion-reduce:transition-none">
+                <Checkbox
+                  checked={automaticDuration}
+                  disabled={automaticDurationPending}
+                  onCheckedChange={(checked) => void saveAutomaticDuration(checked)}
+                  aria-describedby="automatic-duration-description"
+                />
+                <span className="min-w-0">
+                  <span className="block text-sm font-medium">
+                    Set duration automatically for new tasks
+                  </span>
+                  <span
+                    id="automatic-duration-description"
+                    className="mt-0.5 block text-xs leading-5 text-muted-foreground"
+                  >
+                    When you do not choose a duration, Uredan uses the task text and a few similar
+                    past estimates. You can edit or clear the result at any time.
+                  </span>
+                </span>
+              </label>
+              {automaticDurationError ? (
+                <p className="mt-2 text-sm text-error-foreground" role="alert">
+                  {automaticDurationError} Your previous setting has been restored.
+                </p>
+              ) : null}
+              {automaticDurationMessage ? (
+                <p className="mt-2 text-sm text-muted-foreground" role="status" aria-live="polite">
+                  {automaticDurationMessage}
+                </p>
+              ) : null}
+            </fieldset>
 
             {timezoneMismatch && browserTimezone ? (
               <aside className="mt-4 rounded-lg border bg-muted/70 p-4 text-sm text-foreground">

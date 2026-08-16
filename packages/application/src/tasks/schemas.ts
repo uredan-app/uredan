@@ -656,6 +656,14 @@ export const updatePlanningIncrementInputSchema = z
   .object({ planningIncrementMinutes: planningIncrementSchema })
   .strict();
 export const updatePlanningIncrementOutputSchema = getPlanningIncrementOutputSchema;
+export const getAutomaticDurationInputSchema = z.object({}).strict();
+export const getAutomaticDurationOutputSchema = z
+  .object({ automaticDurationEnabled: z.boolean() })
+  .strict();
+export const updateAutomaticDurationInputSchema = z
+  .object({ automaticDurationEnabled: z.boolean() })
+  .strict();
+export const updateAutomaticDurationOutputSchema = getAutomaticDurationOutputSchema;
 
 const versionedTaskMutationSchema = z
   .object({
@@ -999,6 +1007,10 @@ export const capabilitySchemasById = {
     input: createTaskInputSchema,
     output: createTaskOutputSchema
   },
+  "tasks.create_v3": {
+    input: createTaskInputSchema,
+    output: createTaskOutputSchema
+  },
   "tasks.update_v2": {
     input: updateTaskInputSchema,
     output: updateTaskOutputSchema
@@ -1050,6 +1062,14 @@ export const capabilitySchemasById = {
   "planning.increment_update": {
     input: updatePlanningIncrementInputSchema,
     output: updatePlanningIncrementOutputSchema
+  },
+  "planning.auto_duration_read": {
+    input: getAutomaticDurationInputSchema,
+    output: getAutomaticDurationOutputSchema
+  },
+  "planning.auto_duration_update": {
+    input: updateAutomaticDurationInputSchema,
+    output: updateAutomaticDurationOutputSchema
   },
   "tasks.clear_due": {
     input: clearTaskDueInputSchema,
@@ -1155,6 +1175,7 @@ export type CoreTaskReadCapabilityId =
   | "planning.timeline_read"
   | "planning.working_hours_read"
   | "planning.increment_read"
+  | "planning.auto_duration_read"
   | "lists.list"
   | "lists.list_v2"
   | "lists.list_v3";
