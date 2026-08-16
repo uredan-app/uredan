@@ -1,4 +1,4 @@
-import { getPlannerWeekStart } from "@/lib/planner";
+import { getPlannerWeekStart, weeklyBacklogGroup } from "@/lib/planner";
 import { addDays, format, parseISO } from "date-fns";
 import type { PointerEvent as ReactPointerEvent, UIEvent, Dispatch, SetStateAction } from "react";
 
@@ -18,7 +18,7 @@ import {
 type PlannerRef<T> = { current: T };
 
 type CreatePlannerNavigationHandlersOptions = {
-  alignPlannerDate: (date: string) => void;
+  alignPlannerGroup: (group: string) => void;
   clearTaskSelection: () => void;
   dates: string[];
   desktopFinePointer: boolean;
@@ -29,7 +29,7 @@ type CreatePlannerNavigationHandlersOptions = {
   plannerScrollLeftRef: PlannerRef<number>;
   scrollRecycleLockedRef: PlannerRef<boolean>;
   scrollRecycleRef: PlannerRef<{ left: number } | null>;
-  scrollTargetDateRef: PlannerRef<string | null>;
+  scrollTargetGroupRef: PlannerRef<string | null>;
   selectedDate: string;
   selectedDateRef: PlannerRef<string>;
   selectedTaskCount: number;
@@ -46,7 +46,7 @@ type CreatePlannerNavigationHandlersOptions = {
 };
 
 export function createPlannerNavigationHandlers({
-  alignPlannerDate,
+  alignPlannerGroup,
   clearTaskSelection,
   dates,
   desktopFinePointer,
@@ -57,7 +57,7 @@ export function createPlannerNavigationHandlers({
   plannerScrollLeftRef,
   scrollRecycleLockedRef,
   scrollRecycleRef,
-  scrollTargetDateRef,
+  scrollTargetGroupRef,
   selectedDate,
   selectedDateRef,
   selectedTaskCount,
@@ -76,12 +76,13 @@ export function createPlannerNavigationHandlers({
     const daysToAdd = weeksToAdd * 7;
     const nextStart = format(addDays(parseISO(startDate), daysToAdd), "yyyy-MM-dd");
     const nextSelected = nextStart;
-    scrollTargetDateRef.current = nextSelected;
+    const nextBacklog = weeklyBacklogGroup(nextStart);
+    scrollTargetGroupRef.current = nextBacklog;
     selectedDateRef.current = nextSelected;
     setStartDate(nextStart);
     setSelectedDate(nextSelected);
     setShowWeeklyBacklog(false);
-    if (nextStart === startDate) requestAnimationFrame(() => alignPlannerDate(nextSelected));
+    if (nextStart === startDate) requestAnimationFrame(() => alignPlannerGroup(nextBacklog));
   }
 
   function shiftSelectedDay(daysToAdd: number) {
@@ -97,7 +98,8 @@ export function createPlannerNavigationHandlers({
 
   function returnToToday() {
     const todayWeekStart = getPlannerWeekStart(today);
-    scrollTargetDateRef.current = today;
+    const todayWeekBacklog = weeklyBacklogGroup(todayWeekStart);
+    scrollTargetGroupRef.current = todayWeekBacklog;
     selectedDateRef.current = today;
     setStartDate(todayWeekStart);
     setSelectedDate(today);
@@ -105,8 +107,8 @@ export function createPlannerNavigationHandlers({
     setMobileView("planner");
     if (todayWeekStart === startDate) {
       requestAnimationFrame(() => {
-        scrollTargetDateRef.current = null;
-        alignPlannerDate(today);
+        scrollTargetGroupRef.current = null;
+        alignPlannerGroup(todayWeekBacklog);
       });
     }
   }

@@ -3,7 +3,8 @@
 - Status: Accepted
 - Date: 2026-07-31
 - Amended: 2026-08-10 (bounded desktop Today alignment, mounted-week Backlog
-  disclosure, and empty-disclosure behavior)
+  disclosure, and empty-disclosure behavior); 2026-08-16 (week-first desktop
+  alignment)
 - Partially supersedes:
   [ADR 0013](./0013-personal-task-system-and-navigation.md)
 - Partially superseded by:
@@ -28,20 +29,21 @@ The interaction evidence and regression plan are recorded in
 
 ## Decision
 
-On desktop, the planner uses one horizontally scrolling, continuous day rail.
-Opening the planner and activating the centered Today control align Today as
-the first visible day column with one 12 px inter-column gutter inward from the
-visible rail edge. Mounted earlier days end at or before that edge so none of
-their cards remain visible. Previous and next controls move by seven days,
-while horizontal scrolling loads later day columns in week-sized increments.
+On desktop, the planner uses one horizontally scrolling, continuous week rail.
+Opening the planner, activating the centered Today control, and using the
+previous or next week controls align the destination week's Backlog first with
+one 12 px inter-column gutter inward from the visible rail edge. Monday through
+Sunday follow in chronological order. Today remains the selected date when the
+current week is restored, but it may begin off-screen later in the week.
+Previous and next controls move by seven days, while horizontal scrolling loads
+later day columns in week-sized increments.
 The client keeps a bounded 28-day DOM and data window and recycles elapsed
 columns at the far edge so the interaction can continue without unbounded
 memory growth. Recycling preserves the user's visual scroll anchor and focus.
 
-The current week's earlier days may remain mounted before Today so a user can
-navigate backward without losing context, but they begin outside the viewport.
 Mobile retains the accepted one-selected-day view, weekday strip, swipe
-shortcut, and week-boundary loading.
+shortcut, Today recovery, and week-boundary loading. Its fixed Backlog segment
+and selected weekday strip do not inherit the desktop scroll anchor.
 
 When the optional desktop Timeline inspector from ADR 0022 is open, its day
 context follows horizontal rail navigation. The day crossing a small probe just
@@ -58,9 +60,9 @@ inertia, and stops without snapping. Touch and coarse pointers retain the
 mobile day-swipe and native scrolling contracts instead.
 
 Weekly Backlog remains week-scoped. In the continuous desktop rail, the
-Backlog for the active range remains before its day columns and changes when
-the range advances by a week. This does not turn Backlog into a top-level
-destination or change its canonical `backlog_week_start` placement.
+Backlog for the active range is the visible start of that week before Monday
+and changes when the range advances by a week. This does not turn Backlog into
+a top-level destination or change its canonical `backlog_week_start` placement.
 
 For every later Monday already mounted in the bounded desktop range, a compact
 week-boundary Backlog disclosure appears immediately before that Monday. It
@@ -100,7 +102,9 @@ legibility.
 ## Consequences
 
 - Planning across a week boundary no longer requires a navigation action.
-- Today has a stable recovery position after navigation or scroll recycling.
+- Every explicit desktop week entry has a stable Backlog -> Monday -> ... ->
+  Sunday recovery position; Today remains selected when the current week is
+  restored.
 - The DOM, range query, pagination cursor, and drag snapshot stay bounded even
   though the perceived rail is continuous.
 - Week navigation remains available as a coarse seven-day jump and for

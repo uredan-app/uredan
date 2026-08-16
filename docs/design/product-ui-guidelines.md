@@ -151,18 +151,20 @@ People can scan and navigate the Planner with less repeated instructional text
 and less horizontal pressure in its most frequent controls. Success means an
 unassigned task's compact Status action is icon-only, the Braindump header says
 only **Braindump**, and the centered week control is a small circle that always
-returns the Planner to Today. Assigned Status names remain visible.
+returns the Planner to the current week with Today selected. Assigned Status
+names remain visible.
 
 ### Existing journey and regression surface
 
 The current task-card Status action opens one anchored picker, the Braindump
 header precedes the same composer and task list, and the centered range label
-returns to Today between the existing previous- and next-week actions. All
+returns to the current week with Today selected between the existing previous-
+and next-week actions. All
 three journeys retain the same activation and completion steps, so the
 standard-flow step delta is zero. The regression surface is compact task-card
 wrapping, Status accessible names and focus return, assigned and unassigned
 Status recognition, Braindump header height and panel states, centered week
-navigation, desktop Today alignment, mobile date selection, keyboard focus,
+navigation, desktop week-first alignment, mobile date selection, keyboard focus,
 touch targets, and narrow authenticated-header layout.
 
 ### Current pattern evidence
@@ -191,7 +193,8 @@ would not change their insertion points or behavior.
    week picker.
 4. Use an icon-only circle with a stable **Return to Today** name while keeping
    the surrounding week arrows. Selected because it preserves the direct reset
-   action and centered control tier with the smallest visual footprint.
+   action and centered control tier with the smallest visual footprint. Today
+   remains selected while desktop restores the complete week from Backlog.
 
 ### Recommended integration and before/after steps
 
@@ -208,8 +211,10 @@ retry, and footer behavior are unchanged.
 
 The week picker remains previous week -> Today reset -> next week. Its middle
 control renders one circle, is named and titled **Return to Today**, and returns
-to the saved-timezone Today from every loaded week or horizontal rail position.
-The visible day and date labels continue to provide range context.
+to the saved-timezone current week from every loaded week or horizontal rail
+position. Today remains selected; desktop aligns the week's Backlog first,
+followed by Monday through Sunday, while mobile brings Today into view. The
+visible day and date labels continue to provide range context.
 
 ### State, responsive, accessibility, and data contract
 
@@ -238,7 +243,8 @@ The visible day and date labels continue to provide range context.
   and Collapse journeys remain intact.
 - At 1280 px and 375 px, verify the circle is centered between the week arrows,
   retains the shared control size, exposes **Return to Today**, and restores
-  Today from another week and from a horizontally scrolled rail.
+  the current week from another week and from a horizontally scrolled rail.
+  Desktop starts at Backlog before Monday; mobile brings Today into view.
 - Re-run focused Planner, layout, shared UI, Storybook accessibility, format,
   architecture, MCP, lint, typecheck, and app build gates.
 
@@ -671,7 +677,11 @@ Desktop planner:
   Do not repeat the Uredan wordmark beside the mark in authenticated navigation.
   Its translucent semantic surface and restrained backdrop blur let the
   ambient canvas remain visible without weakening foreground contrast.
-  Activating the circle returns to Today and left-aligns its day column.
+  Activating the circle selects Today and restores the current week with its
+  Backlog left-aligned before Monday. Initial desktop entry and both week arrows
+  use the same Backlog -> Monday -> ... -> Sunday alignment. Today may therefore
+  begin off-screen later in the week; horizontal scrolling remains the direct
+  route to it.
 
 Mobile planner:
 
