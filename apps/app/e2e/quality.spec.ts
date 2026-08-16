@@ -154,6 +154,7 @@ test("matches the approved planner, date picker, task details, and website visua
   }
   await expect(page).toHaveScreenshot("task-day-picker.png", denseOverlayScreenshotOptions);
   await page.keyboard.press("Escape");
+  if (isCompactLayout(page)) await page.keyboard.press("Escape");
 
   if (!(await plannerTaskInspector(page).isVisible())) {
     await plannerTaskDetails(page, "demo-focus", "Shape the day before it shapes you").click();

@@ -940,7 +940,6 @@ function TaskInspector({
             value={draft.notes}
             maxLength={TASK_NOTES_MAX_LENGTH}
             disabled={readOnly}
-            placeholder="A useful next step, link, or reminder"
             className="min-h-28"
             onValueChange={(notes) => {
               setDraft((current) => ({ ...current, notes }));

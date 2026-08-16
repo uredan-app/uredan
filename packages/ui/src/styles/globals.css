@@ -193,7 +193,9 @@ body {
 
 .uredan-markdown-editor .bn-editor {
   min-height: 9rem;
+  outline: none;
   padding: 0.75rem;
+  box-shadow: none;
 }
 
 .uredan-markdown-editor .bn-block-content,
@@ -216,6 +218,11 @@ body {
   background: transparent;
   padding: 0.25rem 0.5rem;
   box-shadow: none;
+}
+
+.uredan-markdown-editor-toolbar {
+  border: 0;
+  background: transparent;
 }
 
 .uredan-markdown-toolbar-group {
@@ -274,6 +281,13 @@ body {
   outline-offset: 2px;
 }
 
+.uredan-markdown-editor-toolbar [data-slot="select-trigger"] svg,
+.uredan-markdown-editor-toolbar button.bn-button svg {
+  width: 1rem;
+  height: 1rem;
+  stroke-width: 2;
+}
+
 .uredan-markdown-editor-toolbar button.uredan-markdown-editor-insert {
   width: auto;
   gap: 0.25rem;
@@ -284,8 +298,8 @@ body {
 }
 
 .uredan-markdown-editor-toolbar button.uredan-markdown-editor-insert svg:last-child {
-  width: 0.875rem;
-  height: 0.875rem;
+  width: 1rem;
+  height: 1rem;
   color: var(--muted-foreground);
 }
 

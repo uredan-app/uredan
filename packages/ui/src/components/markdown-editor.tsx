@@ -5,26 +5,38 @@ import {
   createHeadingBlockSpec,
   defaultBlockSpecs,
   defaultInlineContentSpecs,
-  defaultStyleSpecs
+  defaultStyleSpecs,
+  formatKeyboardShortcut,
+  isTableCellSelection
 } from "@blocknote/core";
-import { getDefaultSlashMenuItems } from "@blocknote/core/extensions";
+import {
+  FormattingToolbarExtension,
+  getDefaultSlashMenuItems,
+  ShowSelectionExtension
+} from "@blocknote/core/extensions";
 import { en } from "@blocknote/core/locales";
 import {
-  BasicTextStyleButton,
   BlockNoteViewEditor,
   BlockTypeSelect,
   blockTypeSelectItems,
-  CreateLinkButton,
+  EditLinkMenuItems,
   FormattingToolbar,
   useBlockNoteEditor,
   useComponentsContext,
   useCreateBlockNote,
-  useEditorState
+  useDictionary,
+  useEditorDOMElement,
+  useEditorState,
+  useExtension
 } from "@blocknote/react";
 import { BlockNoteView } from "@blocknote/shadcn";
 import {
+  BoldIcon,
   ChevronDownIcon,
+  CodeIcon,
   ImageIcon,
+  ItalicIcon,
+  LinkIcon,
   ListChecksIcon,
   ListIcon,
   ListOrderedIcon,
@@ -32,6 +44,7 @@ import {
   QuoteIcon,
   SeparatorHorizontalIcon,
   SquareCodeIcon,
+  StrikethroughIcon,
   Table2Icon
 } from "lucide-react";
 import {
@@ -41,6 +54,7 @@ import {
   type FocusEvent,
   type ReactNode,
   useEffect,
+  useId,
   useRef,
   useState
 } from "react";
@@ -83,7 +97,16 @@ const markdownBlockTypeItems = [
 type MarkdownTransformBlockType =
   "bulletListItem" | "numberedListItem" | "checkListItem" | "quote" | "codeBlock";
 
+type MarkdownTextStyle = "bold" | "italic" | "strike" | "code";
+
 type InsertBlockKey = "table" | "divider" | "image";
+
+const markdownTextStyleIcons: Record<MarkdownTextStyle, ReactNode> = {
+  bold: <BoldIcon aria-hidden="true" />,
+  italic: <ItalicIcon aria-hidden="true" />,
+  strike: <StrikethroughIcon aria-hidden="true" />,
+  code: <CodeIcon aria-hidden="true" />
+};
 
 const insertBlockIcons: Record<InsertBlockKey, ReactNode> = {
   table: <Table2Icon aria-hidden="true" />,
@@ -211,6 +234,143 @@ function MarkdownBlockStyleButton({
   );
 }
 
+function MarkdownTextStyleButton({ style }: { style: MarkdownTextStyle }) {
+  const Components = useComponentsContext()!;
+  const editor = useBlockNoteEditor(markdownSchema);
+  const dictionary = useDictionary();
+  const state = useEditorState({
+    editor,
+    selector: ({ editor }) => {
+      const selectedBlocks = editor.getSelection()?.blocks || [
+        editor.getTextCursorPosition().block
+      ];
+      if (!editor.isEditable || !selectedBlocks.some((block) => block.content !== undefined)) {
+        return undefined;
+      }
+      return { active: style in editor.getActiveStyles() };
+    }
+  });
+
+  if (state === undefined) return null;
+
+  const tooltip = dictionary.formatting_toolbar[style];
+  return (
+    <Components.FormattingToolbar.Button
+      className="bn-button"
+      isSelected={state.active}
+      label={tooltip.tooltip}
+      mainTooltip={tooltip.tooltip}
+      secondaryTooltip={formatKeyboardShortcut(
+        tooltip.secondary_tooltip,
+        dictionary.generic.ctrl_shortcut
+      )}
+      onClick={() => {
+        editor.focus();
+        editor.toggleStyles({ [style]: true } as never);
+      }}
+      icon={markdownTextStyleIcons[style]}
+    />
+  );
+}
+
+function MarkdownCreateLinkButton() {
+  const Components = useComponentsContext()!;
+  const editor = useBlockNoteEditor(markdownSchema);
+  const editorDOMElement = useEditorDOMElement();
+  const dictionary = useDictionary();
+  const formattingToolbar = useExtension(FormattingToolbarExtension);
+  const { showSelection } = useExtension(ShowSelectionExtension);
+  const [showPopover, setShowPopover] = useState(false);
+  const popoverTitleId = useId();
+  const state = useEditorState({
+    editor,
+    selector: ({ editor }) => {
+      const selectedBlocks = editor.getSelection()?.blocks || [
+        editor.getTextCursorPosition().block
+      ];
+      if (
+        !editor.isEditable ||
+        isTableCellSelection(editor.prosemirrorState.selection) ||
+        !selectedBlocks.some((block) => block.content !== undefined)
+      ) {
+        return undefined;
+      }
+      return {
+        url: editor.getSelectedLinkUrl(),
+        text: editor.getSelectedText(),
+        range: {
+          from: editor.prosemirrorState.selection.from,
+          to: editor.prosemirrorState.selection.to
+        }
+      };
+    }
+  });
+
+  useEffect(() => {
+    showSelection(showPopover, "createLinkButton");
+    return () => showSelection(false, "createLinkButton");
+  }, [showPopover, showSelection]);
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: A changed editor selection closes the contextual link form.
+  useEffect(() => setShowPopover(false), [state]);
+
+  useEffect(() => {
+    if (!showPopover) return;
+    const frame = requestAnimationFrame(() => {
+      const title = editorDOMElement?.ownerDocument.getElementById(popoverTitleId);
+      title?.closest('[role="dialog"]')?.setAttribute("aria-labelledby", popoverTitleId);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [editorDOMElement, popoverTitleId, showPopover]);
+
+  useEffect(() => {
+    const handleShortcut = (event: KeyboardEvent) => {
+      if ((event.ctrlKey || event.metaKey) && event.key === "k") {
+        setShowPopover(true);
+        event.preventDefault();
+      }
+    };
+    editorDOMElement?.addEventListener("keydown", handleShortcut);
+    return () => editorDOMElement?.removeEventListener("keydown", handleShortcut);
+  }, [editorDOMElement]);
+
+  if (state === undefined) return null;
+
+  const tooltip = dictionary.formatting_toolbar.link;
+  return (
+    <Components.Generic.Popover.Root open={showPopover} onOpenChange={setShowPopover}>
+      <Components.Generic.Popover.Trigger>
+        <Components.FormattingToolbar.Button
+          className="bn-button"
+          label={tooltip.tooltip}
+          mainTooltip={tooltip.tooltip}
+          secondaryTooltip={formatKeyboardShortcut(
+            tooltip.secondary_tooltip,
+            dictionary.generic.ctrl_shortcut
+          )}
+          icon={<LinkIcon aria-hidden="true" />}
+          onClick={() => setShowPopover((open) => !open)}
+        />
+      </Components.Generic.Popover.Trigger>
+      <Components.Generic.Popover.Content
+        className="bn-popover-content bn-form-popover"
+        variant="form-popover"
+      >
+        <h2 id={popoverTitleId} className="sr-only">
+          Create link
+        </h2>
+        <EditLinkMenuItems
+          url={state.url || ""}
+          text={state.text}
+          range={state.range}
+          showTextField={false}
+          setToolbarOpen={(open) => formattingToolbar.store.setState(open)}
+        />
+      </Components.Generic.Popover.Content>
+    </Components.Generic.Popover.Root>
+  );
+}
+
 function MarkdownInsertBlockMenu() {
   const Components = useComponentsContext()!;
   const editor = useBlockNoteEditor(markdownSchema);
@@ -252,11 +412,11 @@ function MarkdownFormattingToolbar() {
         <BlockTypeSelect items={markdownBlockTypeItems} />
       </div>
       <div role="group" aria-label="Text styles" className="uredan-markdown-toolbar-group">
-        <BasicTextStyleButton basicTextStyle="bold" />
-        <BasicTextStyleButton basicTextStyle="italic" />
-        <BasicTextStyleButton basicTextStyle="strike" />
-        <BasicTextStyleButton basicTextStyle="code" />
-        <CreateLinkButton />
+        <MarkdownTextStyleButton style="bold" />
+        <MarkdownTextStyleButton style="italic" />
+        <MarkdownTextStyleButton style="strike" />
+        <MarkdownTextStyleButton style="code" />
+        <MarkdownCreateLinkButton />
       </div>
       <div role="group" aria-label="Block styles" className="uredan-markdown-toolbar-group">
         <MarkdownBlockStyleButton
@@ -302,7 +462,7 @@ function RichMarkdownEditor(props: MarkdownEditorProps) {
     onDragOver,
     onDrop,
     label = "Notes",
-    placeholder = "Add notes",
+    placeholder = "",
     maxLength,
     className
   } = props;
@@ -449,7 +609,7 @@ function RichMarkdownEditor(props: MarkdownEditorProps) {
             data-slot="markdown-editor-toolbar"
             role="toolbar"
             aria-label={`${label} formatting`}
-            className="uredan-markdown-editor-toolbar border-b border-border bg-muted/30"
+            className="uredan-markdown-editor-toolbar"
           >
             <MarkdownFormattingToolbar />
           </div>
