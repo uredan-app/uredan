@@ -660,13 +660,13 @@ export function PlannerClient({
       mode === "mock" || offlineRestore ? "loaded" : "idle"
     );
   const completedBraindumpLoadRef = useRef<Promise<void> | null>(null);
-  const scrollTargetDateRef = useRef<string | null>(initialToday);
+  const scrollTargetGroupRef = useRef<string | null>(weeklyBacklogGroup(initialWeekStart));
   const scrollRecycleRef = useRef<{ left: number } | null>(null);
   const scrollRecycleLockedRef = useRef(false);
 
-  const alignPlannerDate = useCallback((date: string) => {
+  const alignPlannerGroup = useCallback((group: string) => {
     const container = plannerScrollRef.current;
-    const target = container?.querySelector<HTMLElement>(`[data-task-group="${date}"]`);
+    const target = container?.querySelector<HTMLElement>(`[data-task-group="${group}"]`);
     if (!container || !target) return;
 
     const containerRect = container.getBoundingClientRect();
@@ -858,17 +858,17 @@ export function PlannerClient({
       }
       plannerScrollLeftRef.current = container.scrollLeft;
     } else {
-      const targetDate = scrollTargetDateRef.current;
-      if (targetDate) {
-        scrollTargetDateRef.current = null;
-        alignPlannerDate(targetDate);
+      const targetGroup = scrollTargetGroupRef.current;
+      if (targetGroup) {
+        scrollTargetGroupRef.current = null;
+        alignPlannerGroup(targetGroup);
       }
     }
 
     requestAnimationFrame(() => {
       scrollRecycleLockedRef.current = false;
     });
-  }, [alignPlannerDate, mountedRangeStart, replicaStartupReady]);
+  }, [alignPlannerGroup, mountedRangeStart, replicaStartupReady]);
 
   useLayoutEffect(() => {
     if (
@@ -3889,7 +3889,7 @@ export function PlannerClient({
     shiftSelectedDay,
     shiftWeek
   } = createPlannerNavigationHandlers({
-    alignPlannerDate,
+    alignPlannerGroup,
     clearTaskSelection,
     dates,
     desktopFinePointer,
@@ -3900,7 +3900,7 @@ export function PlannerClient({
     plannerScrollLeftRef,
     scrollRecycleLockedRef,
     scrollRecycleRef,
-    scrollTargetDateRef,
+    scrollTargetGroupRef,
     selectedDate,
     selectedDateRef,
     selectedTaskCount: selectedTaskIds.size,

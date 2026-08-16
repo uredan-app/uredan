@@ -645,22 +645,23 @@ Reviewed: 2026-08-16
 
 ### User outcome and frequency
 
-Planner opens with Today ready first on an ordinary visit instead of building
-every task card in the bounded 28-day rail before the user can interact. As a
-desktop user scrolls horizontally, the next day or week Backlog mounts just
-before it reaches the viewport. A mobile user mounts only the selected day or
-the explicitly selected Backlog. This affects every Planner entry and every
+Planner opens with the current week ready instead of building every task card
+in the bounded 28-day rail before the user can interact. As a desktop user
+scrolls horizontally, the next day or week Backlog mounts just before it
+reaches the viewport. A mobile user mounts only the selected day or the
+explicitly selected Backlog. This affects every Planner entry and every
 horizontal date traversal. Success means off-screen columns retain their exact
 rail geometry without retaining their complete interactive card trees.
 
 ### Existing journey and regression surface
 
 The current implementation keeps the accepted 28-day data and DOM bound, aligns
-Today at the leading desktop edge, and hides non-selected mobile days with CSS.
+the current week's Backlog at the leading desktop edge, and hides non-selected
+mobile days with CSS.
 It still constructs every `DayColumn`, task card, composer, drag target, and
-later-week Backlog in React, including the earlier days mounted to the left of
-Today and all mobile-hidden dates. The normal journey remains **open Planner ->
-scan or edit Today -> scroll or choose another date when needed**. The
+later-week Backlog in React, including off-screen days and all mobile-hidden
+dates. The normal journey remains **open Planner -> scan the week from Backlog
+-> scroll to or choose a date when needed**. The
 standard-flow step delta is zero.
 
 The regression surface is Today alignment, seven-day recycling, previous and
@@ -681,7 +682,7 @@ comparison would not change the insertion point.
 1. Keep all 28 interactive trees and rely on CSS `content-visibility`.
    Rejected because it may skip browser layout and paint work but still creates
    every React component, task-card hook, and drag registration.
-2. Remove off-screen columns from the rail entirely. Rejected because Today
+2. Remove off-screen columns from the rail entirely. Rejected because week
    alignment, scroll width, week jumps, recycling anchors, and direct horizontal
    discovery depend on stable chronological geometry.
 3. Keep one size-preserving item for every bounded day or Backlog, and mount its
@@ -696,11 +697,10 @@ Each bounded day and week-Backlog position keeps its existing width, height,
 snap position, chronological key, and date-group marker. An
 `IntersectionObserver` rooted in the Planner scroller mounts the interactive
 column within one day-column of the viewport and unmounts it after it leaves
-that render window. On normal entry the selected date is mounted immediately;
-because normal entry selects Today and aligns it before paint, earlier days
-remain placeholders until the user scrolls backward. A requested historical
-week still mounts its explicitly selected date first rather than silently
-returning to Today.
+that render window. On normal desktop entry the selected Today content remains
+an eager target while the Backlog and Monday mount as the leading week columns.
+A requested historical week still retains its explicitly selected date rather
+than silently returning to Today.
 
 Mobile renders the selected day synchronously and keeps every other day as a
 non-rendered, hidden placeholder. Selecting Backlog mounts that one Backlog;
@@ -740,13 +740,103 @@ behavior by mounting all bounded items.
   stays a placeholder, intersection mounts it, leaving the overscan unmounts
   it, focus prevents premature unmounting, and missing observer support falls
   back safely.
-- At 1280 px, assert Today has interactive content on initial entry while an
-  earlier mounted day does not; scroll backward and assert its day/cards mount.
-  Recheck the 12 px Today inset, forward recycling, previous/next week, Return
-  to Today, Timeline follow, and desktop drag.
+- At 1280 px, assert the current Backlog and Monday have interactive content on
+  initial entry while a later off-screen day remains a placeholder; scroll
+  forward and assert its day/cards mount. Recheck the 12 px Backlog inset,
+  forward recycling, previous/next week, Return to Today, Timeline follow, and
+  desktop drag.
 - At 375 px, assert only the selected day has a mounted `DayColumn`; selecting
   and swiping mounts the next day and unmounts the prior day, while Backlog and
   bottom navigation remain unchanged.
 - Re-run focused Planner accessibility and interaction coverage, format,
   architecture, MCP, lint, typecheck, app tests, application build, and the
   relevant desktop/mobile Playwright matrix.
+
+## Narrow follow-up: week-first desktop entry
+
+Reviewed: 2026-08-16
+
+### User outcome and frequency
+
+A desktop user enters any week with its planning structure intact: Backlog,
+then Monday through Sunday. This affects every Planner entry, both week arrows,
+and recovery through **Return to Today**. Success means a late-week Today never
+becomes an isolated first column followed by the next week's Backlog and Monday.
+Mobile continues to show one selected date and its fixed Backlog segment.
+
+### Existing journey and regression surface
+
+The rail already renders the canonical order Backlog -> Monday -> ... -> Sunday
+for every bounded week. The confusing state is caused by aligning the horizontal
+viewport to Today on entry and recovery, which hides the active week's Backlog
+and earlier weekdays. On Sunday this exposes **Today -> next-week Backlog ->
+Tomorrow**, even though the underlying DOM order is correct.
+
+The standard desktop journey changes from **open Planner -> start at Today** to
+**open Planner -> start at the week's Backlog -> scan Monday through Sunday**.
+This adds no action or modal, but it can place Today off-screen later in the
+week. The regression surface is initial layout, both week arrows, current-week
+recovery, pinned and collapsed Braindump widths, bounded recycling, Timeline
+scroll-follow, virtualization, keyboard and pointer navigation, and mobile date
+selection.
+
+The supplied authenticated Planner state and the accepted continuous-rail and
+Weekly Backlog research were revalidated on 2026-08-16. They already establish
+Backlog as the week boundary immediately before Monday and mobile as a separate
+selected-day interaction. The reported product decision resolves which of
+those existing anchors should own desktop entry, so another external-product
+comparison would not change the integration choice.
+
+### Options and rejected alternatives
+
+1. Keep Today left-aligned and move the next week's Backlog after Monday.
+   Rejected because it breaks the canonical week boundary and separates Monday
+   from its flexible work.
+2. Keep Today left-aligned and hide the Backlog until explicitly opened.
+   Rejected because week-level work becomes undiscoverable and the week still
+   begins outside the viewport.
+3. Align the active week's Backlog before Monday on every explicit desktop week
+   entry while retaining Today as the selected date. Chosen because it changes
+   only the viewport anchor and preserves task placement, focus, and mobile
+   behavior.
+
+### Recommended integration and before/after steps
+
+Use the active week's canonical `backlog:<week-start>` group as the desktop
+alignment target on initial load, previous/next week navigation, and **Return
+to Today**. Keep the 12 px leading inset and existing scroll mechanics. Both
+week arrows still select Monday in the destination week; **Return to Today**
+still selects Today. The desktop viewport simply starts at Backlog so Monday
+through Sunday follow in one stable sequence.
+
+Do not reorder tasks, duplicate Backlogs, add a destination, move focus, or
+persist scroll state. Mobile continues to center the selected date in its strip
+and shows Backlog through the existing fixed segment.
+
+### State, responsive, accessibility, and data contract
+
+- **Desktop, mobile, pointer, and touch:** desktop entry and explicit week jumps
+  align Backlog; horizontal pan, wheel, scrollbar, and drag behavior stay native.
+  Mobile date buttons, swipe, Backlog segment, and Today recovery are unchanged.
+- **Keyboard and focus:** the existing week controls keep their names and focus.
+  Alignment moves only scroll position; it never focuses Backlog, Monday, or
+  Today. Chronological DOM and tab order remain Backlog before Monday.
+- **Loading, empty, error, disabled, read-only, and offline:** the canonical
+  Backlog column owns its existing loading, empty, retry, entitlement, and
+  replica states and remains the anchor in each case.
+- **Reduced motion:** alignment remains immediate and introduces no animation.
+- **Rollback and destructive behavior:** no mutation or destructive action is
+  introduced, so rollback behavior does not change.
+- **Data and parity:** no task, placement, schema, owner, application capability,
+  browser route, or MCP contract changes. This is presentation-only.
+
+### Verification plan
+
+- At 1280 px with a late-week Today, assert Backlog has the 12 px leading inset,
+  Monday follows it, and Today remains later in the same week.
+- Assert initial load, next week, previous week, and **Return to Today** use the
+  same desktop anchor with Braindump expanded and collapsed.
+- At 375 px, retain Monday selection for week arrows and Today selection for
+  recovery; Backlog remains a fixed separate segment.
+- Re-run Planner unit and browser coverage, formatting, architecture, MCP, lint,
+  typecheck, and the app build.
