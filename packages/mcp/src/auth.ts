@@ -13,6 +13,7 @@ const providerIdSchema = z.string().trim().min(1).max(500);
 const ownerClaimSchema = z.uuid();
 const scopeSchema = z.enum(uredanMcpScopes);
 const scopeClaimSchema = z.union([z.string(), z.array(z.string())]);
+const workosIdentityScopeSchema = z.enum(["openid", "profile", "email", "offline_access"]);
 const resolvedAuthorizationSchema = z.object({
   ownerId: ownerClaimSchema,
   scopes: z.array(z.string())
@@ -135,6 +136,17 @@ function parseScopes(payload: object): readonly z.output<typeof scopeSchema>[] {
   ];
 }
 
+function resolveProviderScopes(scopes: readonly string[]): readonly z.output<typeof scopeSchema>[] {
+  const capabilityScopes = parseScopes({ scopes });
+  if (capabilityScopes.length > 0) return capabilityScopes;
+
+  const identityScopes = [...new Set(scopes)];
+  const isStandardIdentityGrant =
+    identityScopes.includes("openid") &&
+    identityScopes.every((scope) => workosIdentityScopeSchema.safeParse(scope).success);
+  return isStandardIdentityGrant ? uredanMcpScopes : [];
+}
+
 async function defaultVerifyJwt(token: string, config: WorkosMcpConfig): Promise<JWTPayload> {
   const jwks = createRemoteJWKSet(new URL(config.jwksUrl), {
     timeoutDuration: 5_000,
@@ -183,7 +195,7 @@ export async function verifyWorkosMcpToken(
       throw authenticationFailure("provider_authorization_failed", error);
     }
 
-    const providerScopes = parseScopes({ scopes: resolved.scopes });
+    const providerScopes = resolveProviderScopes(resolved.scopes);
     if (providerScopes.length === 0) {
       throw new McpAuthenticationError("provider_scope_missing");
     }
