@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { PlannerTask } from "@/lib/planner";
 import type { PlannerReplicaSnapshot } from "@/lib/planner-replica";
 import { taskLibraryPageCount } from "@/lib/task-library-views";
+import type { TaskLibraryUrlState } from "./tasks/task-library-core";
 
 import {
   archivedLabelFocusAfterRemoval,
@@ -25,11 +26,185 @@ import {
   taskLibraryQueryParameters,
   taskLibraryTaskReadOnly,
   taskLibraryUrl,
+  taskViewComposerConfiguration,
   urlStateFromSavedView
 } from "./tasks-client";
 
 const firstLabelId = "11111111-1111-4111-8111-111111111111";
 const secondLabelId = "22222222-2222-4222-8222-222222222222";
+
+function taskViewState(overrides: Partial<TaskLibraryUrlState> = {}): TaskLibraryUrlState {
+  return {
+    query: "",
+    priorities: [],
+    listIds: [],
+    placement: "any" as const,
+    due: "any" as const,
+    plannedDate: null,
+    dueDate: null,
+    completion: "any" as const,
+    labelIds: [],
+    labelMatch: "any" as const,
+    sort: "default" as const,
+    savedViewId: null,
+    ...overrides
+  };
+}
+
+describe("Tasks view contextual capture", () => {
+  const today = "2026-08-16";
+
+  it("inherits deterministic Smart View and List properties", () => {
+    expect(taskViewComposerConfiguration("all", taskViewState(), today, "All tasks")).toMatchObject(
+      {
+        destinationLabel: "All tasks",
+        inheritedDraft: {
+          priority: "none",
+          listId: null,
+          dueDate: null,
+          labelIds: []
+        },
+        plannedDestination: null
+      }
+    );
+    expect(taskViewComposerConfiguration("today", taskViewState(), today, "Today")).toMatchObject({
+      plannedDestination: today
+    });
+    expect(
+      taskViewComposerConfiguration("important", taskViewState(), today, "Important")
+    ).toMatchObject({ inheritedDraft: { priority: "high" } });
+    expect(
+      taskViewComposerConfiguration(`list:${firstLabelId}`, taskViewState(), today, "Gredice")
+    ).toMatchObject({
+      inheritedDraft: { listId: firstLabelId },
+      plannedDestination: null
+    });
+  });
+
+  it("uses a due-today task when an unscheduled Today filter excludes planning", () => {
+    expect(
+      taskViewComposerConfiguration(
+        "today",
+        taskViewState({ placement: "unscheduled" as const }),
+        today,
+        "Today"
+      )
+    ).toMatchObject({
+      inheritedDraft: { dueDate: today },
+      plannedDestination: null
+    });
+  });
+
+  it("inherits conjunctive labels and exact dates from a saved filter", () => {
+    const configuration = taskViewComposerConfiguration(
+      "upcoming",
+      taskViewState({
+        due: "upcoming" as const,
+        dueDate: { operator: "on" as const, date: "2026-08-20" },
+        labelIds: [firstLabelId, secondLabelId],
+        labelMatch: "all" as const,
+        savedViewId: "saved-view"
+      }),
+      today,
+      "Upcoming focus"
+    );
+
+    expect(configuration).toMatchObject({
+      destinationLabel: "Upcoming focus",
+      inheritedDraft: {
+        dueDate: "2026-08-20",
+        labelIds: [firstLabelId, secondLabelId]
+      }
+    });
+    expect(configuration?.destinationId).toContain("saved=saved-view");
+  });
+
+  it("rejects projections that cannot become one valid active task", () => {
+    expect(
+      taskViewComposerConfiguration("all", taskViewState({ query: "launch" }), today, "Search")
+    ).toBeNull();
+    expect(
+      taskViewComposerConfiguration(
+        "all",
+        taskViewState({ priorities: ["low", "high"] }),
+        today,
+        "Priority alternatives"
+      )
+    ).toBeNull();
+    expect(
+      taskViewComposerConfiguration(
+        "all",
+        taskViewState({ labelIds: [firstLabelId, secondLabelId] }),
+        today,
+        "Label alternatives"
+      )
+    ).toBeNull();
+    expect(
+      taskViewComposerConfiguration(
+        "all",
+        taskViewState({ placement: "backlog" as const }),
+        today,
+        "Backlog"
+      )
+    ).toBeNull();
+    expect(
+      taskViewComposerConfiguration("upcoming", taskViewState(), today, "Upcoming")
+    ).toBeNull();
+    expect(taskViewComposerConfiguration("overdue", taskViewState(), today, "Overdue")).toBeNull();
+    expect(
+      taskViewComposerConfiguration("completed", taskViewState(), today, "Completed")
+    ).toBeNull();
+    expect(
+      taskViewComposerConfiguration(
+        "important",
+        taskViewState({ priorities: ["low"] }),
+        today,
+        "Contradictory priority"
+      )
+    ).toBeNull();
+    expect(
+      taskViewComposerConfiguration(
+        `list:${firstLabelId}`,
+        taskViewState({ listIds: [secondLabelId] }),
+        today,
+        "Contradictory List"
+      )
+    ).toBeNull();
+  });
+
+  it("rejects unavailable Lists and Labels outside the inherited List scope", () => {
+    expect(
+      taskViewComposerConfiguration(
+        `list:${firstLabelId}`,
+        taskViewState(),
+        today,
+        "Unavailable List",
+        { activeListIds: [], activeLabels: [] }
+      )
+    ).toBeNull();
+    expect(
+      taskViewComposerConfiguration(
+        "all",
+        taskViewState({ labelIds: [firstLabelId] }),
+        today,
+        "Unavailable Label",
+        { activeListIds: [], activeLabels: [] }
+      )
+    ).toBeNull();
+    expect(
+      taskViewComposerConfiguration(
+        `list:${firstLabelId}`,
+        taskViewState({ labelIds: [secondLabelId] }),
+        today,
+        "Wrong List Label",
+        {
+          activeListIds: [firstLabelId],
+          activeLabels: [{ id: secondLabelId, listId: secondLabelId }]
+        }
+      )
+    ).toBeNull();
+  });
+});
 
 describe("Tasks saved-view URL adapter", () => {
   it("keeps every supported filter stable in the URL and stored definition", () => {

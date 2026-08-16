@@ -135,6 +135,7 @@ import {
   type QuickAddValue,
   type BraindumpCompletedStatus,
   type TaskCardTask,
+  type TaskComposerDraftValue,
   type TaskComposerOperationKeys,
   type TaskComposerSubmitOptions,
   type TaskDayOption,
@@ -549,6 +550,140 @@ export const VIEW_COPY: Record<
     description: "Restore tasks or permanently delete them."
   }
 };
+
+export type TaskViewComposerConfiguration = {
+  destinationId: string;
+  destinationLabel: string;
+  inheritedDraft: TaskComposerDraftValue;
+  plannedDestination: string | null;
+};
+
+export type TaskViewComposerMetadata = {
+  activeListIds: readonly string[];
+  activeLabels: ReadonlyArray<Pick<TaskLibraryLabel, "id" | "listId">>;
+};
+
+function taskViewComposerCandidate(
+  view: TaskLibraryView,
+  state: TaskLibraryUrlState,
+  today: string,
+  seed: { plannedDate: string | null; dueDate: string | null }
+): { draft: TaskComposerDraftValue; plannedDestination: string | null } | null {
+  const priority = state.priorities[0] ?? (view === "important" ? "high" : "none");
+  const listId = state.listIds[0] ?? (view.startsWith("list:") ? view.slice("list:".length) : null);
+  const plannedDate =
+    state.plannedDate?.operator === "on" ? state.plannedDate.date : seed.plannedDate;
+  const dueDate = state.dueDate?.operator === "on" ? state.dueDate.date : seed.dueDate;
+  const task: PlannerTask = {
+    id: "task-view-composer-candidate",
+    title: "New task",
+    priority,
+    plannedDate: state.placement === "unscheduled" ? null : plannedDate,
+    backlogWeekStart: null,
+    listId,
+    dueDate: state.due === "none" ? null : state.due === "today" ? today : dueDate,
+    dueTime: null,
+    labelIds: state.labelIds,
+    labels: [],
+    completed: false,
+    rolloverCount: 0,
+    sortKey: 1024,
+    organizationSortKey: 1024,
+    version: 1
+  };
+
+  if (
+    filterMockTasks([task], view, "", today, {
+      priorities: state.priorities,
+      listIds: state.listIds,
+      placement: state.placement,
+      due: state.due,
+      plannedDate: state.plannedDate,
+      dueDate: state.dueDate,
+      completion: state.completion,
+      labelIds: state.labelIds,
+      labelMatch: state.labelMatch,
+      sort: state.sort
+    }).length === 0
+  ) {
+    return null;
+  }
+
+  return {
+    draft: {
+      title: "",
+      priority,
+      plannedMinutes: null,
+      listId,
+      dueDate: task.dueDate ?? null,
+      labelIds: [...state.labelIds]
+    },
+    plannedDestination: task.plannedDate ?? null
+  };
+}
+
+export function taskViewComposerConfiguration(
+  view: TaskLibraryView,
+  state: TaskLibraryUrlState,
+  today: string,
+  destinationLabel: string,
+  metadata?: TaskViewComposerMetadata
+): TaskViewComposerConfiguration | null {
+  if (
+    view === "files" ||
+    view === "archived" ||
+    view === "trash" ||
+    view === "completed" ||
+    state.query.trim() ||
+    state.priorities.length > 1 ||
+    state.listIds.length > 1 ||
+    state.placement === "backlog" ||
+    state.completion === "completed" ||
+    (state.labelMatch === "any" && state.labelIds.length > 1)
+  ) {
+    return null;
+  }
+
+  const seeds =
+    view === "today"
+      ? [
+          { plannedDate: today, dueDate: null },
+          { plannedDate: null, dueDate: today }
+        ]
+      : [{ plannedDate: null, dueDate: null }];
+  const candidate = seeds
+    .map((seed) => taskViewComposerCandidate(view, state, today, seed))
+    .find((result) => result !== null);
+  if (!candidate) return null;
+  if (
+    candidate.draft.listId &&
+    metadata &&
+    !metadata.activeListIds.includes(candidate.draft.listId)
+  ) {
+    return null;
+  }
+  if (metadata) {
+    const activeLabelsById = new Map(metadata.activeLabels.map((label) => [label.id, label]));
+    const inheritedLabels = candidate.draft.labelIds.map((labelId) =>
+      activeLabelsById.get(labelId)
+    );
+    if (
+      inheritedLabels.some(
+        (label) =>
+          !label || (label.listId && label.listId !== (candidate.draft.listId ?? undefined))
+      )
+    ) {
+      return null;
+    }
+  }
+
+  return {
+    destinationId: `tasks-view:${taskLibraryUrl(view, state)}`,
+    destinationLabel,
+    inheritedDraft: candidate.draft,
+    plannedDestination: candidate.plannedDestination
+  };
+}
 
 export function isTaskLabelColorToken(value: string | null): value is TaskLabelColorToken {
   return TASK_LABEL_COLOR_TOKENS.some((token) => token === value);
