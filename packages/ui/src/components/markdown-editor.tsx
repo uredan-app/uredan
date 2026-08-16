@@ -52,6 +52,7 @@ import {
   type ClipboardEventHandler,
   type DragEventHandler,
   type FocusEvent,
+  type PointerEvent as ReactPointerEvent,
   type ReactNode,
   useEffect,
   useId,
@@ -186,7 +187,7 @@ function SourceFallback({
       onPaste={onPaste}
       onDragOver={onDragOver}
       onDrop={onDrop}
-      className={cn("min-h-36 resize-y", className)}
+      className={cn("min-h-28 max-h-72 resize-y", className)}
     />
   );
 }
@@ -580,6 +581,20 @@ function RichMarkdownEditor(props: MarkdownEditorProps) {
     onBlur?.(markdown);
   }
 
+  function focusEditorFromBlankBody(event: ReactPointerEvent<HTMLDivElement>) {
+    const target = event.target;
+    if (!(target instanceof Element)) return;
+    if (
+      target.closest(
+        '[contenteditable="true"], a, button, input, textarea, select, [role="button"], [role="checkbox"]'
+      )
+    ) {
+      return;
+    }
+    event.preventDefault();
+    editor.focus();
+  }
+
   if (!ready) return <SourceFallback {...props} />;
 
   return (
@@ -603,7 +618,7 @@ function RichMarkdownEditor(props: MarkdownEditorProps) {
           renderEditor={false}
           formattingToolbar={false}
           sideMenu={false}
-          className="uredan-markdown-editor min-h-36 bg-transparent text-foreground"
+          className="uredan-markdown-editor bg-transparent text-foreground"
         >
           <div
             data-slot="markdown-editor-toolbar"
@@ -613,7 +628,13 @@ function RichMarkdownEditor(props: MarkdownEditorProps) {
           >
             <MarkdownFormattingToolbar />
           </div>
-          <BlockNoteViewEditor />
+          <div
+            data-slot="markdown-editor-body"
+            className="uredan-markdown-editor-body"
+            onPointerDown={focusEditorFromBlankBody}
+          >
+            <BlockNoteViewEditor />
+          </div>
         </BlockNoteView>
       </div>
       {limitExceeded ? (

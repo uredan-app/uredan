@@ -116,11 +116,38 @@ export const EmptyFocused: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const editor = await canvas.findByRole("textbox", { name: "Notes" });
-    await userEvent.click(editor);
+    const body = canvasElement.querySelector<HTMLElement>('[data-slot="markdown-editor-body"]')!;
+    await expect(body.getBoundingClientRect().height).toBe(72);
+    await expect(getComputedStyle(body).maxHeight).toBe("288px");
+    await expect(getComputedStyle(body).overflowY).toBe("auto");
+    await userEvent.pointer({ keys: "[MouseLeft]", target: body });
     await expect(editor).toHaveFocus();
     await expect(editor).not.toHaveAttribute("placeholder");
     const placeholder = canvasElement.querySelector<HTMLElement>("[data-placeholder]");
     await expect(placeholder?.getAttribute("data-placeholder") ?? "").toBe("");
+
+    await userEvent.keyboard(
+      "First line{Enter}Second line{Enter}Third line{Enter}Fourth line{Enter}Fifth line"
+    );
+    await waitFor(() => expect(body.getBoundingClientRect().height).toBeGreaterThan(72));
+    await expect(body.getBoundingClientRect().height).toBeLessThanOrEqual(288);
+  }
+};
+
+export const LongContentIsBounded: Story = {
+  args: {
+    value: Array.from(
+      { length: 30 },
+      (_, index) => `Paragraph ${index + 1} keeps long notes readable.`
+    ).join("\n\n")
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await canvas.findByRole("textbox", { name: "Notes" });
+    const body = canvasElement.querySelector<HTMLElement>('[data-slot="markdown-editor-body"]')!;
+    await waitFor(() => expect(body.getBoundingClientRect().height).toBe(288));
+    await expect(body.scrollHeight).toBeGreaterThan(body.clientHeight);
+    await expect(canvas.getByRole("toolbar", { name: "Notes formatting" })).toBeVisible();
   }
 };
 

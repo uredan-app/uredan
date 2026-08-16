@@ -973,7 +973,6 @@ function TaskInspector({
             value={draft.notes}
             maxLength={TASK_NOTES_MAX_LENGTH}
             disabled={readOnly}
-            className="min-h-28"
             onValueChange={(notes) => {
               setDraft((current) => ({ ...current, notes }));
               clearFieldError("notes");

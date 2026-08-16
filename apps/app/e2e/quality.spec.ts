@@ -175,3 +175,34 @@ test("matches the approved planner, date picker, task details, and website visua
     maxDiffPixelRatio: 0.012
   });
 });
+
+test("keeps the Markdown editor compact and focuses its complete body", async ({
+  page
+}, testInfo) => {
+  test.skip(
+    !runsQualityReferenceChecks(testInfo),
+    "Runs once per browser engine across mobile and desktop references."
+  );
+
+  await gotoPlanner(page);
+  await plannerTaskDetails(page, "demo-focus", "Shape the day before it shapes you").click();
+  const inspector = plannerTaskInspector(page);
+  const notes = inspector.getByRole("textbox", { name: /^Notes/ });
+  const editorBody = notes
+    .locator("xpath=ancestor::*[@data-slot='markdown-editor'][1]")
+    .locator('[data-slot="markdown-editor-body"]');
+  await expect(editorBody).toHaveCSS("min-height", "72px");
+  await expect(editorBody).toHaveCSS("max-height", "288px");
+  await expect(editorBody).toHaveCSS("overflow-y", "auto");
+  const bodyBox = await editorBody.boundingBox();
+  expect(bodyBox).not.toBeNull();
+  expect(bodyBox!.height).toBe(72);
+
+  const position = { x: bodyBox!.width / 2, y: bodyBox!.height - 8 };
+  if (isCompactLayout(page)) {
+    await editorBody.tap({ position });
+  } else {
+    await editorBody.click({ position });
+  }
+  await expect(notes).toBeFocused();
+});

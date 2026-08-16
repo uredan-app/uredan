@@ -192,10 +192,18 @@ body {
 }
 
 .uredan-markdown-editor .bn-editor {
-  min-height: 9rem;
+  min-height: 4.5rem;
   outline: none;
   padding: 0.75rem;
   box-shadow: none;
+}
+
+.uredan-markdown-editor-body {
+  min-height: 4.5rem;
+  max-height: 18rem;
+  overflow-y: auto;
+  cursor: text;
+  overscroll-behavior: contain;
 }
 
 .uredan-markdown-editor .bn-block-content,

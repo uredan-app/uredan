@@ -2948,8 +2948,18 @@ test("renders Markdown task text and applies selected smart capture directives",
   await expect(toolbar).toBeVisible();
   const notes = inspector.getByRole("textbox", { name: /^Notes/ });
   const editorSurface = notes.locator("xpath=ancestor::*[@data-slot='markdown-editor'][1]");
+  const editorBody = editorSurface.locator('[data-slot="markdown-editor-body"]');
   await expect(inspector.locator('[data-placeholder]:not([data-placeholder=""])')).toHaveCount(0);
-  await notes.click();
+  await expect(editorBody).toHaveCSS("min-height", "72px");
+  await expect(editorBody).toHaveCSS("max-height", "288px");
+  await expect(editorBody).toHaveCSS("overflow-y", "auto");
+  const emptyEditorBodyBox = await editorBody.boundingBox();
+  expect(emptyEditorBodyBox).not.toBeNull();
+  await page.mouse.click(
+    emptyEditorBodyBox!.x + emptyEditorBodyBox!.width / 2,
+    emptyEditorBodyBox!.y + emptyEditorBodyBox!.height - 8
+  );
+  await expect(notes).toBeFocused();
   await expect(toolbar).toHaveCSS("border-bottom-width", "0px");
   await expect(notes).toHaveCSS("outline-style", "none");
   await expect(editorSurface).not.toHaveCSS("box-shadow", "none");
@@ -2970,6 +2980,10 @@ test("renders Markdown task text and applies selected smart capture directives",
   await notes.pressSequentially("## Ready");
   await notes.press("Enter");
   await notes.pressSequentially("- [ ] Verify **formatted** notes");
+  await expect
+    .poll(async () => (await editorBody.boundingBox())?.height ?? 0)
+    .toBeGreaterThan(emptyEditorBodyBox!.height);
+  expect((await editorBody.boundingBox())!.height).toBeLessThanOrEqual(288);
   await expect(inspector.getByRole("heading", { name: "Ready" })).toBeVisible();
   await expect(inspector.getByText("formatted", { exact: true })).toHaveJSProperty(
     "tagName",
