@@ -96,7 +96,9 @@ test("planner contains mobile overflow and uses full-page desktop scrolling", as
   await expect(page.getByRole("complementary", { name: "Alpha notice" })).toContainText(
     "Access is free with no time limit until subscriptions launch."
   );
-  await expectTranslucentBackdrop(page.locator("header").first());
+  const authenticatedHeader = page.locator("header").first();
+  await expectTranslucentBackdrop(authenticatedHeader);
+  await expect(authenticatedHeader.locator(":scope > div")).toHaveCSS("height", "48px");
 
   if (isCompactLayout(page)) {
     await expectNoDocumentVerticalOverflow(page);
@@ -115,6 +117,24 @@ test("planner contains mobile overflow and uses full-page desktop scrolling", as
     await expect(planningLists).toBeVisible();
     await expectTranslucentBackdrop(planningLists);
     await expectTranslucentBackdrop(mobileNavigation);
+    const [planningListsBox, mobileNavigationBox, mobileNavigationItemBoxes] = await Promise.all([
+      planningLists.boundingBox(),
+      mobileNavigation.boundingBox(),
+      mobileNavigation.locator(":scope > *").evaluateAll((items) =>
+        items.map((item) => {
+          const bounds = item.getBoundingClientRect();
+          return { height: bounds.height, width: bounds.width };
+        })
+      )
+    ]);
+    expect(planningListsBox?.height).toBeCloseTo(52, 0);
+    expect(mobileNavigationBox?.height).toBeCloseTo(56, 0);
+    expect(mobileNavigationBox!.width).toBeLessThan(page.viewportSize()!.width - 24);
+    expect(mobileNavigationItemBoxes).toHaveLength(3);
+    for (const itemBox of mobileNavigationItemBoxes) {
+      expect(itemBox.height).toBeGreaterThanOrEqual(48);
+      expect(itemBox.width).toBeGreaterThanOrEqual(44);
+    }
     await expectNoDocumentVerticalOverflow(page);
   } else {
     const braindump = page.getByRole("complementary", { name: "Braindump" });
@@ -606,6 +626,7 @@ test("mobile planner opts into and clears the device safe area", async ({ page }
   const header = page.locator("header").first();
   await expect(header).toHaveCSS("padding-top", "24px");
   const headerContent = header.locator(":scope > div");
+  await expect(headerContent).toHaveCSS("height", "48px");
   await expect(headerContent).toHaveCSS("padding-left", "18px");
   await expect(headerContent).toHaveCSS("padding-right", "18px");
 
@@ -616,7 +637,7 @@ test("mobile planner opts into and clears the device safe area", async ({ page }
   await expectTranslucentBackdrop(navigation);
   await expectTranslucentBackdrop(planningNavigation);
   await expect(planningNavigation).toHaveCSS("position", "sticky");
-  await expect(planningNavigation).toHaveCSS("top", "88px");
+  await expect(planningNavigation).toHaveCSS("top", "72px");
   const notice = page.getByRole("complementary", { name: "Alpha notice" });
   if (await notice.isVisible()) {
     await notice.getByRole("button", { name: "Dismiss alpha notice" }).click();
@@ -628,6 +649,7 @@ test("mobile planner opts into and clears the device safe area", async ({ page }
   ]);
   expect(headerBox).not.toBeNull();
   expect(planningBox).not.toBeNull();
+  expect(planningBox!.height).toBeCloseTo(52, 0);
   expect(Math.abs(planningBox!.y - (headerBox!.y + headerBox!.height))).toBeLessThanOrEqual(1);
   const metrics = await navigation.evaluate((element) => {
     const style = getComputedStyle(element);
@@ -640,17 +662,20 @@ test("mobile planner opts into and clears the device safe area", async ({ page }
     };
   });
   expect(metrics).toEqual({
-    bottom: "0px",
-    paddingBottom: 34,
-    paddingLeft: 18,
-    paddingRight: 18,
-    height: 102
+    bottom: "34px",
+    paddingBottom: 4,
+    paddingLeft: 4,
+    paddingRight: 4,
+    height: 56
   });
 
   const box = await navigation.boundingBox();
   expect(box?.y).toBeGreaterThanOrEqual(0);
-  expect((box?.y ?? 0) + (box?.height ?? 0)).toBeLessThanOrEqual(
-    (page.viewportSize()?.height ?? 0) + 1
+  expect(box?.x).toBeCloseTo(18, 0);
+  expect(box?.width).toBeCloseTo(339, 0);
+  expect((box?.y ?? 0) + (box?.height ?? 0)).toBeCloseTo(
+    (page.viewportSize()?.height ?? 0) - 34,
+    0
   );
 });
 

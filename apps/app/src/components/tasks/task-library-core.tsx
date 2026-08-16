@@ -270,7 +270,7 @@ export const COMPLETION_FILTER_VALUE_LABELS: Record<TaskLibraryCompletionFilter,
 };
 
 export const TASK_LIBRARY_EDITOR_CLASS_NAME =
-  "fixed inset-x-3 bottom-[calc(5rem+env(safe-area-inset-bottom))] z-50 mx-auto grid max-h-[min(32rem,calc(100dvh-7rem))] w-auto max-w-md gap-3 overflow-y-auto rounded-xl border border-border bg-popover p-4 text-popover-foreground shadow-xl outline-none motion-safe:animate-in motion-safe:fade-in-0 motion-safe:zoom-in-95 md:inset-x-auto md:bottom-auto md:right-5 md:top-[calc(5rem+env(safe-area-inset-top))] md:w-[24rem]";
+  "fixed inset-x-3 bottom-[var(--uredan-mobile-navigation-clearance)] z-50 mx-auto grid max-h-[min(32rem,calc(100dvh-7rem))] w-auto max-w-md gap-3 overflow-y-auto rounded-xl border border-border bg-popover p-4 text-popover-foreground shadow-xl outline-none motion-safe:animate-in motion-safe:fade-in-0 motion-safe:zoom-in-95 md:inset-x-auto md:bottom-auto md:right-5 md:top-[calc(4rem+env(safe-area-inset-top))] md:w-[24rem]";
 
 export type TaskLoadRequest = {
   key: string;

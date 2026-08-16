@@ -193,7 +193,7 @@ function TaskLibrary({
       data-slot="task-library"
       data-read-only={readOnly || undefined}
       className={cn(
-        "grid min-h-[calc(100dvh-5rem)] min-w-0 grid-cols-1 bg-transparent md:min-h-[calc(100dvh-5.5rem-env(safe-area-inset-top))] md:grid-cols-[15rem_minmax(0,1fr)] md:gap-3",
+        "grid min-h-[calc(100dvh-4rem)] min-w-0 grid-cols-1 bg-transparent md:min-h-[calc(100dvh-4.5rem-env(safe-area-inset-top))] md:grid-cols-[15rem_minmax(0,1fr)] md:gap-3",
         className
       )}
     >
@@ -201,7 +201,7 @@ function TaskLibrary({
         data-slot="task-library-navigation"
         className="hidden p-3 md:block md:rounded-xl md:border md:border-border md:bg-background/80 md:backdrop-blur-xl"
       >
-        <nav aria-label="Task views" className="sticky top-20 grid gap-5">
+        <nav aria-label="Task views" className="sticky top-16 grid gap-5">
           {sections.map((section) => (
             <div key={section.id}>
               <div className="mb-1 flex min-h-8 items-center justify-between gap-2 px-2">
@@ -281,7 +281,7 @@ function TaskLibrary({
         data-slot="task-library-content"
         className="min-w-0 md:overflow-clip md:rounded-xl md:border md:border-border md:bg-background/80 md:backdrop-blur-xl"
       >
-        <div className="sticky top-[calc(4rem+env(safe-area-inset-top))] z-20 border-b border-border bg-background/95 px-3 py-3 backdrop-blur md:px-6">
+        <div className="sticky top-[calc(3rem+env(safe-area-inset-top))] z-20 border-b border-border bg-background/95 px-3 py-3 backdrop-blur md:px-6">
           <div className="mb-3 flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between lg:gap-4">
             <div className="min-w-0">
               <h1 className="truncate text-lg font-semibold tracking-tight">{title}</h1>
@@ -443,7 +443,10 @@ function TaskLibrary({
           ) : null}
         </div>
 
-        <div data-task-library-results className="mx-auto w-full max-w-4xl p-3 pb-24 md:p-6">
+        <div
+          data-task-library-results
+          className="mx-auto w-full max-w-4xl p-3 pb-[var(--uredan-mobile-navigation-clearance,6rem)] md:p-6"
+        >
           {readOnly ? (
             <p className="mb-3 rounded-lg border border-border bg-background px-3 py-2 text-sm text-muted-foreground">
               Your tasks remain available, but changes are disabled until write access is restored.

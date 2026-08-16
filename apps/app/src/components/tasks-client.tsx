@@ -6639,7 +6639,7 @@ export function TasksClient({
       data-task-selection-scope="tasks"
       data-tasks-ready={clientReady ? "true" : "false"}
       data-uredan-theme-scope
-      className="uredan-app-canvas min-h-[calc(100dvh-4rem-env(safe-area-inset-top))] w-full max-w-full overflow-x-clip text-foreground"
+      className="uredan-app-canvas min-h-[calc(100dvh-3rem-env(safe-area-inset-top))] w-full max-w-full overflow-x-clip text-foreground"
     >
       <ProductShellActions>
         <>
@@ -7206,7 +7206,7 @@ export function TasksClient({
         )}
       >
         {!braindumpCollapsed ? (
-          <div className="hidden md:sticky md:top-20 md:block md:h-[calc(100dvh-5.5rem-env(safe-area-inset-top))] md:min-h-0">
+          <div className="hidden md:sticky md:top-16 md:block md:h-[calc(100dvh-4.5rem-env(safe-area-inset-top))] md:min-h-0">
             <BraindumpPanel
               id="tasks-desktop-braindump"
               destinationId={BRAINDUMP_GROUP}

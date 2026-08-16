@@ -56,11 +56,11 @@ export function PlannerMobileDayNavigation({
     <nav
       aria-label="Choose a planning list"
       className={cn(
-        "sticky top-[calc(4rem+env(safe-area-inset-top))] z-30 -mx-2 flex border-b border-border bg-background/80 backdrop-blur-xl md:hidden",
+        "sticky top-[calc(var(--uredan-authenticated-header-height)+env(safe-area-inset-top))] z-30 -mx-2 flex bg-background/80 shadow-[inset_0_-1px_0_var(--border)] backdrop-blur-xl md:hidden",
         (mobileView !== "planner" || activeInspector) && "hidden"
       )}
     >
-      <div className="shrink-0 border-r border-border px-2 py-2">
+      <div className="shrink-0 border-r border-border px-1 py-1">
         <button
           type="button"
           aria-label={`Weekly backlog for ${format(parseISO(startDate), "MMMM d, yyyy")}`}
@@ -72,17 +72,17 @@ export function PlannerMobileDayNavigation({
           aria-current={showWeeklyBacklog ? "page" : undefined}
           onClick={onSelectBacklog}
           className={cn(
-            "w-[5.25rem] rounded-lg px-3 py-2.5 text-center outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
+            "min-h-11 w-[5.25rem] rounded-md px-2 py-1 text-center outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none",
             showWeeklyBacklog
               ? "bg-primary text-primary-foreground"
               : "bg-transparent text-muted-foreground hover:bg-accent"
           )}
         >
-          <span className="block text-xs font-semibold">Backlog</span>
+          <span className="block text-[0.6875rem] font-semibold leading-4">Backlog</span>
           <span
             aria-hidden="true"
             className={cn(
-              "mt-0.5 block text-[0.6875rem] tabular-nums",
+              "block text-[0.625rem] leading-3.5 tabular-nums",
               showWeeklyBacklog ? "text-primary-foreground/75" : "text-muted-foreground"
             )}
           >
@@ -95,7 +95,7 @@ export function PlannerMobileDayNavigation({
       <div
         ref={mobileDayStripRef}
         data-mobile-day-strip
-        className="scrollbar-none flex min-w-0 flex-1 snap-x gap-1 overflow-x-auto px-2 py-2"
+        className="scrollbar-none flex min-w-0 flex-1 snap-x gap-1 overflow-x-auto px-1 py-1"
       >
         {mobileDates.map((date) => {
           const active = !showWeeklyBacklog && date === selectedDate;
@@ -112,11 +112,13 @@ export function PlannerMobileDayNavigation({
               : `${formatPlannedDuration(remainingMinutes, "long")} remaining planned time`;
           const content = (
             <>
-              <span className="block text-xs font-semibold">{getPlannerDayLabel(date, today)}</span>
+              <span className="block text-[0.6875rem] font-semibold leading-4">
+                {getPlannerDayLabel(date, today)}
+              </span>
               <span
                 aria-hidden="true"
                 className={cn(
-                  "mt-0.5 block text-[0.6875rem] font-normal tabular-nums",
+                  "block text-[0.625rem] font-normal leading-3.5 tabular-nums",
                   active ? "text-primary-foreground/75" : "text-muted-foreground"
                 )}
               >

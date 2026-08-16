@@ -294,7 +294,7 @@ export function AuthenticatedProductShell({ children }: { children: ReactNode })
           data-authenticated-product-shell
           className="sticky top-0 z-40 border-b border-border bg-background/80 pt-[env(safe-area-inset-top)] backdrop-blur-xl"
         >
-          <div className="relative flex h-16 items-center gap-3 pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))] sm:pl-[max(1.25rem,env(safe-area-inset-left))] sm:pr-[max(1.25rem,env(safe-area-inset-right))]">
+          <div className="relative flex h-12 items-center gap-2 pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))] sm:gap-1 sm:pl-[max(1.25rem,env(safe-area-inset-left))] sm:pr-[max(1.25rem,env(safe-area-inset-right))]">
             <span
               id={AUTHENTICATED_PRODUCT_IDENTITY_ID}
               data-alpha-notice-focus-target
@@ -303,9 +303,9 @@ export function AuthenticatedProductShell({ children }: { children: ReactNode })
             >
               <Link
                 href="/planner"
-                className="grid size-9 place-items-center rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="grid size-11 place-items-center rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring sm:size-8"
               >
-                <Logo appearance={logoAppearance} size={30} title="Uredan" />
+                <Logo appearance={logoAppearance} size={28} title="Uredan" />
               </Link>
               {settingsPath ? (
                 <Link
@@ -393,7 +393,7 @@ export function AuthenticatedProductShell({ children }: { children: ReactNode })
                   <DropdownMenuTrigger
                     data-product-shell-account-trigger
                     disabled={!accountActionCurrent}
-                    className="grid size-9 place-content-center rounded-full border border-border bg-muted text-xs font-semibold outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
+                    className="grid size-11 place-content-center rounded-full border border-border bg-muted text-xs font-semibold outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring sm:size-8"
                     aria-label={`Open account menu for ${accountAction.email}`}
                   >
                     {accountInitials(accountAction.name, accountAction.email)}
@@ -435,16 +435,16 @@ export function AuthenticatedProductShell({ children }: { children: ReactNode })
         <nav
           aria-label="Mobile navigation"
           data-authenticated-mobile-navigation
-          className="fixed inset-x-0 bottom-0 z-50 grid h-[calc(4.25rem+env(safe-area-inset-bottom))] grid-cols-3 border-t border-border bg-background/80 pb-[env(safe-area-inset-bottom)] pl-[max(0.5rem,env(safe-area-inset-left))] pr-[max(0.5rem,env(safe-area-inset-right))] backdrop-blur-xl md:hidden"
+          className="fixed bottom-[var(--uredan-mobile-navigation-offset)] left-[max(1rem,env(safe-area-inset-left))] right-[max(1rem,env(safe-area-inset-right))] z-50 mx-auto grid h-[var(--uredan-mobile-navigation-height)] w-auto max-w-sm grid-cols-3 rounded-full border border-border bg-background/80 p-1 shadow-lg backdrop-blur-xl md:hidden"
         >
           {tasksPath || settingsPath ? (
             <Link
               href="/planner?view=braindump"
               onClick={() => setMobilePlannerView("braindump")}
-              className="relative mx-1 my-1 flex flex-col items-center justify-center gap-1 rounded-lg text-[0.6875rem] font-medium text-muted-foreground outline-none transition-colors hover:bg-accent/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+              className="relative flex min-h-12 min-w-0 items-center justify-center gap-1.5 rounded-full px-2 text-[0.6875rem] font-medium text-muted-foreground outline-none transition-colors hover:bg-accent/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none"
             >
-              <InboxIcon className="size-5" aria-hidden="true" />
-              Braindump
+              <InboxIcon className="size-4 shrink-0" aria-hidden="true" />
+              <span className="truncate">Braindump</span>
             </Link>
           ) : (
             <button
@@ -452,19 +452,21 @@ export function AuthenticatedProductShell({ children }: { children: ReactNode })
               aria-current={activeMobileDestination === "braindump" ? "page" : undefined}
               onClick={() => setMobilePlannerView("braindump")}
               className={cn(
-                "relative mx-1 my-1 flex flex-col items-center justify-center gap-1 rounded-lg text-[0.6875rem] font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
+                "relative flex min-h-12 min-w-0 items-center justify-center gap-1.5 rounded-full px-2 text-[0.6875rem] font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none",
                 activeMobileDestination === "braindump"
                   ? "bg-accent text-accent-foreground"
                   : "text-muted-foreground hover:bg-accent/60 hover:text-foreground"
               )}
             >
-              <InboxIcon className="size-5" aria-hidden="true" />
-              Braindump
-              {braindumpCount > 0 ? (
-                <span className="absolute left-1/2 top-1 ml-2 grid min-w-4 place-content-center rounded-full bg-primary px-1 text-[0.625rem] leading-4 text-primary-foreground">
-                  {braindumpCount}
-                </span>
-              ) : null}
+              <span className="relative shrink-0">
+                <InboxIcon className="size-4" aria-hidden="true" />
+                {braindumpCount > 0 ? (
+                  <span className="absolute -right-2.5 -top-2 grid min-w-4 place-content-center rounded-full bg-primary px-1 text-[0.625rem] leading-4 text-primary-foreground">
+                    {braindumpCount}
+                  </span>
+                ) : null}
+              </span>
+              <span className="truncate">Braindump</span>
             </button>
           )}
 
@@ -472,10 +474,10 @@ export function AuthenticatedProductShell({ children }: { children: ReactNode })
             <Link
               href="/planner"
               onClick={() => setMobilePlannerView("planner")}
-              className="mx-1 my-1 flex flex-col items-center justify-center gap-1 rounded-lg text-[0.6875rem] font-medium text-muted-foreground outline-none transition-colors hover:bg-accent/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+              className="flex min-h-12 min-w-0 items-center justify-center gap-1.5 rounded-full px-2 text-[0.6875rem] font-medium text-muted-foreground outline-none transition-colors hover:bg-accent/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none"
             >
-              <CalendarDaysIcon className="size-5" aria-hidden="true" />
-              Planner
+              <CalendarDaysIcon className="size-4 shrink-0" aria-hidden="true" />
+              <span className="truncate">Planner</span>
             </Link>
           ) : (
             <button
@@ -483,14 +485,14 @@ export function AuthenticatedProductShell({ children }: { children: ReactNode })
               aria-current={activeMobileDestination === "planner" ? "page" : undefined}
               onClick={() => setMobilePlannerView("planner")}
               className={cn(
-                "mx-1 my-1 flex flex-col items-center justify-center gap-1 rounded-lg text-[0.6875rem] font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
+                "flex min-h-12 min-w-0 items-center justify-center gap-1.5 rounded-full px-2 text-[0.6875rem] font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none",
                 activeMobileDestination === "planner"
                   ? "bg-accent text-accent-foreground"
                   : "text-muted-foreground hover:bg-accent/60 hover:text-foreground"
               )}
             >
-              <CalendarDaysIcon className="size-5" aria-hidden="true" />
-              Planner
+              <CalendarDaysIcon className="size-4 shrink-0" aria-hidden="true" />
+              <span className="truncate">Planner</span>
             </button>
           )}
 
@@ -498,14 +500,14 @@ export function AuthenticatedProductShell({ children }: { children: ReactNode })
             href="/tasks/today"
             aria-current={activeMobileDestination === "tasks" ? "page" : undefined}
             className={cn(
-              "mx-1 my-1 flex flex-col items-center justify-center gap-1 rounded-lg text-[0.6875rem] font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
+              "flex min-h-12 min-w-0 items-center justify-center gap-1.5 rounded-full px-2 text-[0.6875rem] font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none",
               activeMobileDestination === "tasks"
                 ? "bg-accent text-accent-foreground"
                 : "text-muted-foreground hover:bg-accent/60 hover:text-foreground"
             )}
           >
-            <ListTodoIcon className="size-5" aria-hidden="true" />
-            Tasks
+            <ListTodoIcon className="size-4 shrink-0" aria-hidden="true" />
+            <span className="truncate">Tasks</span>
           </Link>
         </nav>
       ) : null}

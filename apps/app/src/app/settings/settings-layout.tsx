@@ -91,7 +91,7 @@ export function SettingsLayout({
 
   return (
     <main
-      className="uredan-app-canvas min-h-[calc(100dvh-4rem-env(safe-area-inset-top))]"
+      className="uredan-app-canvas min-h-[calc(100dvh-3rem-env(safe-area-inset-top))]"
       data-settings-layout
       data-settings-ready={ready}
       data-settings-section={activeSection}
@@ -105,7 +105,7 @@ export function SettingsLayout({
         focusTargetId={AUTHENTICATED_PRODUCT_IDENTITY_ID}
       />
 
-      <div className="mx-auto w-full max-w-6xl pb-[calc(5.75rem+env(safe-area-inset-bottom))] pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] pt-8 sm:pl-[max(1.5rem,env(safe-area-inset-left))] sm:pr-[max(1.5rem,env(safe-area-inset-right))] md:pb-[max(2.5rem,env(safe-area-inset-bottom))]">
+      <div className="mx-auto w-full max-w-6xl pb-[var(--uredan-mobile-navigation-clearance)] pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] pt-8 sm:pl-[max(1.5rem,env(safe-area-inset-left))] sm:pr-[max(1.5rem,env(safe-area-inset-right))] md:pb-[max(2.5rem,env(safe-area-inset-bottom))]">
         <header data-settings-header>
           <h1 className="text-3xl font-semibold tracking-tight">Settings</h1>
           <p className="mt-2 text-sm text-muted-foreground">

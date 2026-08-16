@@ -49,6 +49,15 @@
   --radius-4xl: calc(var(--radius) * 2.6);
 }
 
+:root {
+  --uredan-authenticated-header-height: 3rem;
+  --uredan-mobile-navigation-height: 3.5rem;
+  --uredan-mobile-navigation-offset: max(0.5rem, env(safe-area-inset-bottom));
+  --uredan-mobile-navigation-clearance: calc(
+    var(--uredan-mobile-navigation-height) + var(--uredan-mobile-navigation-offset) + 0.75rem
+  );
+}
+
 @layer base {
   * {
     @apply border-border outline-ring/50;

@@ -760,7 +760,6 @@ export function SettingsClient({
       <ProductShellActions>
         <RouteQuickAdd
           {...quickAdd}
-          mobileTriggerClassName="bottom-[calc(5.25rem+env(safe-area-inset-bottom))]"
           portalMobileTrigger
           productShellDesktopTrigger
           onOfflineQueueStateChange={handleOfflineQueueStateChange}

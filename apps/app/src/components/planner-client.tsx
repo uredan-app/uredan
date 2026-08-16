@@ -4929,7 +4929,7 @@ export function PlannerClient({
     >
       <div
         ref={plannerSelectionScopeRef}
-        className="uredan-app-canvas flex min-h-[calc(100dvh-4rem-env(safe-area-inset-top))] flex-col text-foreground md:h-[calc(100dvh-4rem-env(safe-area-inset-top))] md:min-h-0 md:overflow-hidden"
+        className="uredan-app-canvas flex min-h-[calc(100dvh-3rem-env(safe-area-inset-top))] flex-col text-foreground md:h-[calc(100dvh-3rem-env(safe-area-inset-top))] md:min-h-0 md:overflow-hidden"
         data-task-selection-scope="planner"
         data-uredan-theme-scope
         data-color-mode={plannerAppearance.colorMode}
@@ -5043,7 +5043,7 @@ export function PlannerClient({
           </DialogContent>
         </Dialog>
 
-        <main className="mx-auto flex w-full max-w-[192rem] flex-col gap-3 pb-[calc(5.25rem+env(safe-area-inset-bottom))] pl-[max(0.5rem,env(safe-area-inset-left))] pr-[max(0.5rem,env(safe-area-inset-right))] pt-0 sm:pl-[max(1rem,env(safe-area-inset-left))] sm:pr-[max(1rem,env(safe-area-inset-right))] md:min-h-0 md:flex-1 md:pb-4 md:pt-3">
+        <main className="mx-auto flex w-full max-w-[192rem] flex-col gap-3 pb-[var(--uredan-mobile-navigation-clearance)] pl-[max(0.5rem,env(safe-area-inset-left))] pr-[max(0.5rem,env(safe-area-inset-right))] pt-0 sm:pl-[max(1rem,env(safe-area-inset-left))] sm:pr-[max(1rem,env(safe-area-inset-right))] md:min-h-0 md:flex-1 md:pb-4 md:pt-3">
           {billingMode === "live" && entitlement.state !== "active" ? (
             <TrialBanner
               status={entitlement.state}
@@ -5188,7 +5188,7 @@ export function PlannerClient({
                         (isNarrowViewport && mobileView !== "braindump")
                       }
                       className={cn(
-                        "md:sticky md:left-0 md:top-[5.75rem] md:z-30 md:block md:h-full md:min-h-0",
+                        "md:sticky md:left-0 md:top-[4.75rem] md:z-30 md:block md:h-full md:min-h-0",
                         mobileView === "braindump" ? "block" : "hidden"
                       )}
                     >
@@ -5708,7 +5708,7 @@ export function PlannerClient({
         {!activeInspectedTask ? (
           <div
             data-mobile-planner-actions
-            className="fixed bottom-[calc(5.25rem+env(safe-area-inset-bottom))] right-[max(1rem,env(safe-area-inset-right))] z-30 flex items-center gap-2 md:hidden"
+            className="fixed bottom-[var(--uredan-mobile-navigation-clearance)] right-[max(1rem,env(safe-area-inset-right))] z-30 flex items-center gap-2 md:hidden"
           >
             {plannerMode === "tasks" && mobileView === "planner" && !showWeeklyBacklog ? (
               <>
@@ -5758,7 +5758,7 @@ export function PlannerClient({
           <button
             type="button"
             onClick={openPricing}
-            className="fixed bottom-[calc(5.4rem+env(safe-area-inset-bottom))] left-[max(1rem,env(safe-area-inset-left))] z-30 inline-flex items-center gap-1.5 rounded-full border border-border bg-background px-3 py-2 text-xs font-medium shadow-md outline-none focus-visible:ring-2 focus-visible:ring-ring md:hidden"
+            className="fixed bottom-[var(--uredan-mobile-navigation-clearance)] left-[max(1rem,env(safe-area-inset-left))] z-30 inline-flex items-center gap-1.5 rounded-full border border-border bg-background px-3 py-2 text-xs font-medium shadow-md outline-none focus-visible:ring-2 focus-visible:ring-ring md:hidden"
           >
             <SparklesIcon className="size-3.5" aria-hidden="true" />
             Restore access
