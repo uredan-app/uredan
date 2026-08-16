@@ -263,17 +263,17 @@ There is no Uredan-rendered layout or interaction change. Desktop, 375 px
 mobile, keyboard, touch, focus, reduced motion, loading, empty, disabled,
 read-only, rollback, and destructive behavior remain as accepted above. WorkOS
 continues to own requested-scope consent; Uredan does not silently broaden a
-grant. Provider completion, user-resolution, JWT, introspection, scope, and
-local-grant failures retain the same generic unavailable response and disclose
-no identity or provider body.
+grant. Provider completion, user-resolution, JWT, exact provider authorization,
+scope, and local-grant failures retain the same generic unavailable response and
+disclose no identity or provider body.
 
 The validated Neon session still supplies the owner UUID and email to
 completion. WorkOS stores that UUID as the user's external ID. On MCP requests,
-the signed token subject and active introspection result must match before a
-missing owner claim can be resolved to that external ID. The external ID must
-be a UUID, and the existing owner-scoped local grant remains required. No
-client input supplies an owner, no stored Uredan data changes, and rollback
-remains the production MCP feature flag.
+the signed token subject and client ID must match one exact active provider
+authorization before a missing owner claim can be resolved to that external ID.
+The external ID must be a UUID, and the existing owner-scoped local grant
+remains required. No client input supplies an owner, no stored Uredan data
+changes, and rollback remains the production MCP feature flag.
 
 ### Verification plan
 
@@ -335,25 +335,24 @@ only when authorization requests include `offline_access`.
    boundary.
 3. Infer permissions from the OAuth client registration. Rejected because
    configured application scopes are not the same as the owner's active grant.
-4. When the verified token and introspection response omit Uredan capability
-   scopes, resolve the matching active WorkOS authorized application by the
-   already-verified subject, client ID, and exact resource, and use only its
-   allowlisted `granted_scopes`. Also advertise `offline_access` for client token
-   persistence while continuing to exclude it from application capabilities.
-   Selected because it uses provider-authoritative consent without broadening a
-   token, preserves revocation, and enables the refresh flow Codex already
-   supports.
+4. Resolve the matching active WorkOS authorized application by the signed
+   subject and client ID plus the exact resource, and use only its allowlisted
+   `granted_scopes` when the token omits Uredan capability scopes. Also advertise
+   `offline_access` for client token persistence while continuing to exclude it
+   from application capabilities. Selected because it uses provider-authoritative
+   consent without broadening a token, preserves revocation, and enables the
+   refresh flow Codex already supports.
 
 ### Recommended integration and before/after steps
 
 Before: complete the existing OAuth steps, return to Codex, receive an immediate
 401 when the WorkOS access token omits a custom scope claim, then see Reconnect;
 later token expiry also has no guaranteed refresh token. After: complete the
-same OAuth steps, verify signature, issuer, audience, expiry, introspection,
-subject, session, and client, resolve the exact active provider grant only when
-the token supplies no Uredan scopes, persist the same owner-scoped local grant,
-and continue. Codex requests `offline_access` with the resource scopes and can
-refresh normally. No Uredan UI or external consent step is added.
+same OAuth steps, verify signature, issuer, audience, expiry, subject, session,
+and signed client identity, resolve the exact active provider grant, persist the
+same owner-scoped local grant, and continue. Codex requests `offline_access` with
+the resource scopes and can refresh normally. No Uredan UI or external consent
+step is added.
 
 ### State, responsive, accessibility, and data contract
 
@@ -363,13 +362,13 @@ destructive presentation behavior remains unchanged. The external client owns
 its existing loading and reconnect presentation. Provider or network failure
 remains a generic 401/503 without exposing credentials or identity.
 
-JWT and introspection agreement remains mandatory before provider grant lookup.
-The lookup must match one WorkOS user, the verified OAuth client ID, and the
-exact Uredan resource. Only known Uredan capability scopes enter the application
-principal; `openid`, `profile`, `email`, and `offline_access` never become tool
-permissions. The validated WorkOS external owner ID and the active local grant
-remain required. Revocation stays server-authoritative, and rollback remains
-`UREDAN_MCP_ENABLED=false`.
+JWT verification and exact client/resource provider authorization remain
+mandatory. The lookup must match one WorkOS user, the signed OAuth client ID,
+and the exact Uredan resource. Only known Uredan capability scopes enter the
+application principal; `openid`, `profile`, `email`, and `offline_access` never
+become tool permissions. The validated WorkOS external owner ID and the active
+local grant remain required. Revocation stays server-authoritative, and rollback
+remains `UREDAN_MCP_ENABLED=false`.
 
 ### Verification plan
 
@@ -380,7 +379,7 @@ remain required. Revocation stays server-authoritative, and rollback remains
   grant contains an allowlisted Uredan scope.
 - Reject missing, mismatched, duplicated, revoked, wrong-resource, unknown-only,
   and provider-unavailable grants; retain the narrower intersection when the
-  token or introspection response does assert Uredan scopes.
+  token and provider authorization both assert Uredan scopes.
 - Re-run metadata, WorkOS adapter, bearer verification, MCP route and protocol,
   Settings revocation, parity, architecture, formatting, lint, typecheck, tests,
   and production builds.
@@ -411,19 +410,19 @@ authenticated MCP requests. Codex persisted and rotated five-minute access
 tokens, but Uredan returned 401 for a newly refreshed credential whose issuer,
 resource audience, client, subject, and session were structurally present.
 
-The regression surface is limited to JWT verification, provider introspection,
-exact client/resource authorization, owner resolution, the owner-scoped local
-grant, the 401 discovery challenge, revocation, and content-free operational
-logging. Planner, Settings layout, consent, connection revocation, and task
-capabilities do not change.
+The regression surface is limited to JWT verification, exact client/resource
+authorization, owner resolution, the owner-scoped local grant, the 401 discovery
+challenge, revocation, and content-free operational logging. Planner, Settings
+layout, consent, connection revocation, and task capabilities do not change.
 
 The current [Codex MCP guidance](https://developers.openai.com/codex/mcp)
 continues to support OAuth for Streamable HTTP servers and shared local MCP
 credentials. The current [WorkOS MCP guidance](https://workos.com/docs/authkit/mcp)
-requires a 401 challenge with `resource_metadata`, and its token and authorized-
-application references keep provider token activity and the exact granted
-scopes authoritative. This is an exact correction to the accepted MCP recovery
-pattern, so new external workflow research would not change the integration.
+requires a 401 challenge with `resource_metadata` and verifies MCP access tokens
+as signed JWTs using exact issuer and audience. Its authorized-applications API
+provides the exact current client, resource, and granted scopes. This is an exact
+correction to the accepted MCP recovery pattern, so new external workflow
+research would not change the integration.
 
 ### Options and rejected alternatives
 
@@ -437,18 +436,33 @@ pattern, so new external workflow research would not change the integration.
 4. Preserve every verification and grant requirement, add bounded stage and
    provider-operation reasons to the existing generic failure, and use that
    production evidence to correct only the failing authorization branch.
-   Selected because it keeps the public response private and fail closed while
-   making the recovery defect diagnosable.
+   Selected for diagnosis because it keeps the public response private and fail
+   closed.
+5. After live telemetry identifies the branch, verify WorkOS tokens according
+   to the current MCP guidance, bind the signed `client_id` to exactly one active
+   authorized application for the signed subject and exact resource, and remove
+   the separate application-credential introspection gate. Selected for the fix
+   because a dynamically registered public Codex client does not share its
+   credential with Uredan, while JWT plus current exact authorization retains
+   expiry, client, consent, scopes, owner, revocation, and local-grant checks.
 
 ### Recommended integration and before/after steps
 
-Before and after, the owner takes no additional action. The server verifies the
-same credential and returns the same generic invalid-token response on failure.
-Internally, a rejected bearer records only an allowlisted verification reason,
-an allowlisted provider operation, a valid provider HTTP status, the Vercel
-request ID, and elapsed time. It never records credential, identity, client,
-grant, resource content, provider response, or exception text. The existing
-protected-resource metadata remains the only discovery target in the challenge.
+The diagnostic merge was promoted through protected production release
+31945726272 on 2026-08-16. Every current Codex request then recorded
+`token_inactive`: the separate WorkOS application credential reported a freshly
+refreshed, correctly signed, resource-bound Codex token inactive. Codex continued
+to persist a replacement five-minute token, proving why another reconnect could
+not recover the loop.
+
+Before and after, the owner takes no additional action. The fixed server verifies
+the token signature, exact issuer, resource audience, expiry, signed subject,
+session, and client ID, then requires exactly one active provider authorization
+for that subject, client, and resource. The token/provider scope intersection,
+external owner mapping, and local grant remain mandatory. A rejected bearer
+records only the existing bounded event and returns the same generic invalid-token
+challenge. No introspection credential, credential value, identity, provider
+body, or exception text enters logs.
 
 ### State, responsive, accessibility, and data contract
 
@@ -465,9 +479,12 @@ the existing `UREDAN_MCP_ENABLED=false` production gate.
 - Unit-test every privacy-safe bearer failure category and assert that callbacks
   and logs contain no token, identity, client, owner, grant, provider body, or
   raw exception.
-- Retain success, missing-scope, exact resource/client, owner, revocation, and
-  local-grant coverage; assert the 401 challenge points to canonical protected-
-  resource metadata.
+- Accept a signed token only when it contains the required client, subject,
+  session, and expiry claims and exactly one current provider authorization
+  matches that signed client and the canonical resource.
+- Retain success, missing-scope, scope intersection, owner mismatch, provider
+  failure, revocation, and local-grant coverage; assert the 401 challenge points
+  to canonical protected-resource metadata.
 - Run MCP parity, architecture, formatting, lint, typecheck, package and app
   tests, and production builds.
 - After the protected release, use the current Codex connection to identify and

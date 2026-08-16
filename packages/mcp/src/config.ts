@@ -13,8 +13,6 @@ export interface McpEnvironment {
   readonly VERCEL_ENV?: string;
   readonly WORKOS_API_KEY?: string;
   readonly WORKOS_AUTHKIT_DOMAIN?: string;
-  readonly WORKOS_MCP_INTROSPECTION_CLIENT_ID?: string;
-  readonly WORKOS_MCP_INTROSPECTION_CLIENT_SECRET?: string;
 }
 
 interface McpConfigBase {
@@ -40,8 +38,6 @@ export interface WorkosMcpConfig extends McpConfigBase {
   readonly authMode: "workos";
   readonly enabled: true;
   readonly grantHashSecret: string;
-  readonly introspectionClientId: string;
-  readonly introspectionClientSecret: string;
   readonly issuer: string;
   readonly jwksUrl: string;
 }
@@ -167,15 +163,6 @@ export function resolveMcpConfig(environment: McpEnvironment = process.env): Mcp
     authMode,
     enabled: true,
     grantHashSecret,
-    introspectionClientId: requiredSecret(
-      environment.WORKOS_MCP_INTROSPECTION_CLIENT_ID,
-      "WORKOS_MCP_INTROSPECTION_CLIENT_ID"
-    ),
-    introspectionClientSecret: requiredSecret(
-      environment.WORKOS_MCP_INTROSPECTION_CLIENT_SECRET,
-      "WORKOS_MCP_INTROSPECTION_CLIENT_SECRET",
-      16
-    ),
     issuer: authKitDomain,
     jwksUrl: new URL("/oauth2/jwks", authKitDomain).toString(),
     resourceUrl: canonicalResourceUrl

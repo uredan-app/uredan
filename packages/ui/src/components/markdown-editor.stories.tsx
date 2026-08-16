@@ -46,7 +46,11 @@ export const DirectFormatting: Story = {
     const bold = within(toolbar).getByRole("button", { name: /bold/i });
     await expect(bold).toBeVisible();
     const editor = await canvas.findByRole("textbox", { name: "Notes" });
+    await new Promise<void>((resolve) =>
+      requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+    );
     await userEvent.click(editor);
+    await expect(editor).toHaveFocus();
     await userEvent.keyboard("{Control>}a{/Control}");
     await userEvent.click(bold);
     await waitFor(() =>

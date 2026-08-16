@@ -39,8 +39,6 @@
         "WEB_PUSH_VAPID_SUBJECT",
         "WORKOS_API_KEY",
         "WORKOS_AUTHKIT_DOMAIN",
-        "WORKOS_MCP_INTROSPECTION_CLIENT_ID",
-        "WORKOS_MCP_INTROSPECTION_CLIENT_SECRET",
         "VERCEL_ENV"
       ],
       "outputs": [".next/**", "!.next/cache/**"]

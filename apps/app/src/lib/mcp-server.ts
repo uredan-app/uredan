@@ -47,8 +47,6 @@ const MCP_RESUME_VERSION = 1;
 const AUDIT_REASON_PATTERN = /^[a-z0-9][a-z0-9._-]{0,79}$/;
 const MCP_AUTH_PROVIDER_OPERATIONS = new Set([
   "request",
-  "introspect",
-  "introspect-response",
   "get-user",
   "get-user-response",
   "list-authorized-applications",

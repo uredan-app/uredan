@@ -98,9 +98,7 @@ describe("resolveMcpConfig", () => {
         UREDAN_MCP_ENABLED: "true",
         UREDAN_MCP_AUTH_MODE: "workos",
         WORKOS_API_KEY: "sk_test",
-        WORKOS_AUTHKIT_DOMAIN: "https://auth.uredan.test",
-        WORKOS_MCP_INTROSPECTION_CLIENT_ID: "client_introspection",
-        WORKOS_MCP_INTROSPECTION_CLIENT_SECRET: "s".repeat(32)
+        WORKOS_AUTHKIT_DOMAIN: "https://auth.uredan.test"
       })
     ).toMatchObject({
       authKitDomain: "https://auth.uredan.test",
