@@ -867,14 +867,15 @@ No action, destination, focus transition, or completion step changes.
   and horizontal overflow, followed by UI tests, Storybook accessibility,
   formatting, lint, typecheck, and relevant builds.
 
-### Task-card note wrapping UX impact
+### Task-card note preview UX impact
 
 #### User outcome and frequency
 
-People can read the title and visible note excerpt while scanning any task card,
-including narrow Planner columns and mobile layouts. This is part of every task
-scan. Success means both lines wrap inside the card instead of clipping at its
-edge or creating horizontal overflow.
+People can read the title and enough of the visible note excerpt to recognize a
+task while scanning any card, including narrow Planner columns and mobile
+layouts. This is part of every task scan. Success means titles wrap in full,
+while notes show at most two wrapped lines with an ellipsis and never overflow
+the card.
 
 #### Existing journey and regression surface
 
@@ -890,46 +891,51 @@ action-row wrapping, 375 px layouts, 200% zoom, and card-surface activation.
 
 The accepted compact task-card guidance already requires long titles and action
 metadata to wrap without horizontal overflow, and the shared Markdown renderer
-already bounds compact content and breaks long links. The current note wrapper
-instead applies a single-line truncation rule, so its behavior diverges from
-the accepted card contract. This is a narrow correction to that existing
-pattern; external workflow research would not change the insertion point or
-information hierarchy.
+already bounds compact content and breaks long links. The earlier single-line
+note treatment clipped useful context, while an unlimited note preview lets a
+long note dominate the compact card stack. This is a narrow density decision
+inside that existing pattern; external workflow research would not change the
+insertion point or information hierarchy.
 
 #### Options and rejected alternatives
 
-1. Keep clipping note excerpts to one line. Rejected because the visible text
-   can end without an ellipsis and forces details to recover ordinary context.
+1. Keep note excerpts to one line. Rejected because the visible text exposes
+   too little context in ordinary task cards.
 2. Hide notes from compact cards. Rejected because it removes existing scanning
    context from every projection.
-3. Let title and note content wrap within the existing bounded text column.
-   Selected because it preserves the same content, controls, and activation
-   path while allowing the card to grow only when its text needs more space.
+3. Let note content wrap without a line limit. Rejected because long notes can
+   dominate a compact day or task list.
+4. Clamp note content to two wrapped lines with an ellipsis. Selected because
+   it preserves useful scanning context and a predictable card rhythm while
+   the existing details action retains the complete note.
 
 #### Recommended integration and before/after steps
 
 Keep the existing title-first card anatomy and note position. Replace only the
-note excerpt's single-line truncation with normal whitespace and word breaking
-for canonical cards and passive planned-repeat previews. Scanning, opening
-details, and every mutation keep the same action count and focus behavior.
+note excerpt's single-line or unlimited presentation with a two-line clamp and
+word breaking for canonical cards and passive planned-repeat previews. Scanning,
+opening details, and every mutation keep the same action count and focus
+behavior.
 
 #### State, responsive, accessibility, and data contract
 
 - Desktop, 375 px mobile, touch, keyboard, focus, and reduced-motion behavior
-  do not change; long text grows vertically inside the card at every width.
-- Markdown links and unbroken tokens remain contained, while ordinary sentence
-  whitespace wraps naturally. Attachment thumbnails and action controls retain
-  their current space and effective touch targets.
+  do not change; the note preview grows to at most two lines at every width.
+- Markdown links and unbroken tokens remain contained, ordinary sentence
+  whitespace wraps naturally, and overflowing note content ends with an
+  ellipsis. Attachment thumbnails and action controls retain their current
+  space and effective touch targets. The complete note remains available in
+  task details and in the card's existing accessible metadata.
 - Loading, empty, error, disabled, read-only, completed, rollback, destructive,
   ownership, entitlement, persistence, browser route, capability, and MCP
   behavior do not change.
 
 #### Verification plan
 
-- Extend the shared narrow-card and planned-repeat stories with multi-line note
-  assertions and host-level horizontal-overflow checks.
-- Retain static component coverage for the wrapping classes and rerun the
-  existing long-title Planner layout check at desktop and 375 px.
+- Extend the shared narrow-card and planned-repeat stories with two-line clamp,
+  hidden-overflow, and host-level horizontal-overflow assertions.
+- Retain static component coverage for the clamp and wrapping classes and rerun
+  the existing long-title Planner layout check at desktop and 375 px.
 - Run focused shared UI and Storybook tests plus formatting, architecture, MCP,
   lint, typecheck, and relevant build gates.
 

@@ -21,6 +21,8 @@ import { TaskStatusIndicator, type TaskStatusOption } from "./task-status-picker
 
 const taskCardSurfaceClassName =
   "group relative flex min-h-0 max-w-full flex-col overflow-x-clip rounded-lg border border-transparent bg-card px-2 py-0 text-card-foreground shadow-sm transition-[border-color,background-color,box-shadow,opacity] hover:border-border-strong hover:shadow-md motion-reduce:transition-none";
+const taskCardNotesClassName =
+  "mt-0.5 line-clamp-2 w-full min-w-0 whitespace-normal break-words text-xs leading-4 text-muted-foreground";
 const taskCardUnsetControlClassName =
   "uredan-task-card-unset-control transition-opacity motion-reduce:transition-none";
 const taskCardDetailsExcludedSelector =
@@ -330,10 +332,7 @@ function TaskCard({
         <MarkdownContent variant="title">{task.title}</MarkdownContent>
       </span>
       {task.notes ? (
-        <span
-          data-slot="task-card-notes"
-          className="mt-0.5 block w-full min-w-0 whitespace-normal break-words text-xs leading-4 text-muted-foreground"
-        >
+        <span data-slot="task-card-notes" className={taskCardNotesClassName}>
           <MarkdownContent variant="excerpt">{task.notes}</MarkdownContent>
         </span>
       ) : null}
@@ -696,10 +695,7 @@ function PlannedRepeatTaskCard({ preview }: { preview: PlannedRepeatPreview }) {
               {preview.title}
             </span>
             {preview.notes ? (
-              <span
-                data-slot="task-card-notes"
-                className="mt-0.5 block w-full min-w-0 whitespace-normal break-words text-xs leading-4 text-muted-foreground"
-              >
+              <span data-slot="task-card-notes" className={taskCardNotesClassName}>
                 {preview.notes}
               </span>
             ) : null}
