@@ -186,18 +186,61 @@ describe("MCP bearer verification", () => {
     expect(result).toMatchObject({ ownerId, scopes: ["tasks:read"] });
   });
 
-  it("rejects a provider authorization without any Uredan capability scope", async () => {
-    await expect(
-      verifyWorkosMcpToken("signed.jwt.value", workosConfig, {
-        grantStore: grantStore(),
-        resolveAuthorization: vi.fn(async () => ({
-          ownerId,
-          scopes: ["openid", "profile", "offline_access", "email"]
-        })),
-        verifyJwt: vi.fn(async () => payload({ scope: "openid profile offline_access email" }))
-      })
-    ).rejects.toBeInstanceOf(McpAuthenticationError);
+  it("maps an exact standard WorkOS identity grant to the fixed Uredan capability policy", async () => {
+    const store = grantStore();
+    const result = await verifyWorkosMcpToken("signed.jwt.value", workosConfig, {
+      grantStore: store,
+      resolveAuthorization: vi.fn(async () => ({
+        ownerId,
+        scopes: ["openid", "profile", "offline_access", "email"]
+      })),
+      verifyJwt: vi.fn(async () => payload({ scope: "openid profile offline_access email" }))
+    });
+
+    expect(result.scopes).toEqual([
+      "tasks:read",
+      "tasks:write",
+      "tasks:delete",
+      "calendar:read",
+      "calendar:write",
+      "preferences:read",
+      "preferences:write"
+    ]);
+    expect(store.authorize).toHaveBeenCalledWith(
+      expect.objectContaining({ scopes: result.scopes })
+    );
   });
+
+  it("retains a narrower Uredan capability asserted by the token over the standard grant", async () => {
+    const result = await verifyWorkosMcpToken("signed.jwt.value", workosConfig, {
+      grantStore: grantStore(),
+      resolveAuthorization: vi.fn(async () => ({
+        ownerId,
+        scopes: ["openid", "profile", "offline_access", "email"]
+      })),
+      verifyJwt: vi.fn(async () => payload({ scope: "openid tasks:read offline_access" }))
+    });
+
+    expect(result.scopes).toEqual(["tasks:read"]);
+  });
+
+  it.each([
+    ["empty", []],
+    ["standard without openid", ["profile", "email", "offline_access"]],
+    ["unknown only", ["unknown:scope"]],
+    ["mixed unknown", ["openid", "unknown:scope"]]
+  ])(
+    "rejects a %s provider authorization without a valid capability policy",
+    async (_name, scopes) => {
+      await expect(
+        verifyWorkosMcpToken("signed.jwt.value", workosConfig, {
+          grantStore: grantStore(),
+          resolveAuthorization: vi.fn(async () => ({ ownerId, scopes })),
+          verifyJwt: vi.fn(async () => payload({ scope: "openid profile offline_access email" }))
+        })
+      ).rejects.toMatchObject({ reason: "provider_scope_missing" });
+    }
+  );
 
   it("rejects a provider authorization that disagrees with the token owner claim", async () => {
     await expect(

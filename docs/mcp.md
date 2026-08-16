@@ -115,9 +115,14 @@ resolves the corresponding WorkOS user by that external ID, then requires
 exactly one active authorized application for the signed client ID and exact
 resource. It admits only the intersection of allowlisted token scopes and that
 active grant, or the grant's allowlisted scopes when WorkOS omits capability
-scopes from the JWT. A namespaced owner claim, when present, must agree with the
-signed subject and provider mapping. A valid owner-scoped local grant is still
-required before constructing an application principal.
+scopes from the JWT. WorkOS CIMD applications currently expose only the standard
+`openid`, `profile`, `email`, and `offline_access` grant. When that exact
+resource-bound grant contains `openid` and no unknown scope, the server maps it
+to the fixed allowlisted Uredan capability policy; an explicit Uredan scope set
+remains narrower and authoritative when WorkOS provides one. A namespaced owner
+claim, when present, must agree with the signed subject and provider mapping. A
+valid owner-scoped local grant is still required before constructing an
+application principal.
 
 Protected-resource metadata includes `offline_access` so compatible clients can
 receive and store a refresh token. This standard OAuth scope never becomes an

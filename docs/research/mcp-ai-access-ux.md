@@ -457,6 +457,22 @@ research would not change the integration.
    completion receives Uredan's validated owner UUID as `user.id`; the resource
    server must validate that signed owner subject and resolve the WorkOS user by
    its external ID before checking the exact grant.
+7. Require WorkOS to provide Uredan capability scopes for the current Codex CIMD
+   client. Rejected after protected release 31948316122 because exact-resource
+   authorization succeeded but every request failed with
+   `provider_scope_missing`. Production WorkOS authorization-server metadata
+   exposes only `openid`, `profile`, `email`, and `offline_access`; the current
+   immutable Codex CIMD document declares no scopes, and the production Connect
+   configuration supports registration-mechanism toggles but no custom CIMD
+   scope policy.
+8. Treat one exact current owner/client/resource authorization containing only
+   WorkOS standard identity scopes and `openid` as the coarse resource grant,
+   then map it to the fixed allowlisted Uredan adapter scopes. Selected because
+   the signed JWT, exact resource audience, external owner mapping, signed CIMD
+   client, current provider authorization, provider revocation, and local grant
+   remain mandatory. Explicit Uredan provider scopes stay narrower and
+   authoritative if WorkOS later supplies them; missing, unknown, mixed,
+   duplicated, wrong-resource, or revoked grants still fail closed.
 
 ### Recommended integration and before/after steps
 
@@ -471,8 +487,10 @@ Before and after, the owner takes no additional action. The fixed server verifie
 the token signature, exact issuer, resource audience, expiry, signed owner
 subject, session, and client ID, resolves the WorkOS user by that external owner
 ID, then requires exactly one active provider authorization for its internal
-user, signed client, and resource. The token/provider scope intersection,
-external owner mapping, and local grant remain mandatory. A rejected bearer
+user, signed client, and resource. Explicit capability scopes retain the
+token/provider intersection. A standard-only WorkOS identity grant must contain
+`openid` and no unknown scope before it receives the fixed Uredan adapter policy.
+External owner mapping and the local grant remain mandatory. A rejected bearer
 records only the existing bounded event and returns the same generic invalid-token
 challenge. No introspection credential, credential value, identity, provider
 body, or exception text enters logs.
@@ -498,6 +516,9 @@ the existing `UREDAN_MCP_ENABLED=false` production gate.
 - Retain success, missing-scope, scope intersection, owner mismatch, provider
   failure, revocation, and local-grant coverage; assert the 401 challenge points
   to canonical protected-resource metadata.
+- Accept the exact current standard-only WorkOS grant as the fixed Uredan
+  capability policy; reject empty, missing-`openid`, unknown-only, and mixed
+  unknown grants, while retaining explicit Uredan scope narrowing.
 - Run MCP parity, architecture, formatting, lint, typecheck, package and app
   tests, and production builds.
 - After the protected release, use the current Codex connection to identify and
