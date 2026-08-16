@@ -2590,6 +2590,37 @@ export function PlannerClient({
     }
   }
 
+  async function unlinkTaskCalendarOrigin(task: PlannerTask): Promise<void> {
+    if (!ensureWritable() || !task.origin) return;
+    const selectedTask = currentTask(task);
+    const keys = [
+      taskQueueKey(selectedTask.id),
+      plannerListKey(selectedTask.plannedDate, selectedTask.backlogWeekStart)
+    ];
+    const mutationId = beginMutation({ kind: "update", taskId: selectedTask.id, values: {} }, keys);
+
+    try {
+      const saved = await enqueueMutationRef.current(keys, async () =>
+        mode === "mock"
+          ? {
+              ...selectedTask,
+              origin: undefined,
+              version: (selectedTask.version ?? 0) + 1
+            }
+          : patchTask(selectedTask, { action: "unlink_calendar_origin" })
+      );
+      confirmMutation(mutationId, [saved]);
+      mergeInspectedTaskResult(saved);
+      if (usesReplica) void syncReplica();
+      requestCalendarEventsRefresh();
+      setActionAnnouncement(`Unlinked ${selectedTask.title} from Google Calendar.`);
+    } catch (error) {
+      failMutation(mutationId);
+      reconcileTaskSystemConflict(error, { contextual: true });
+      throw error instanceof Error ? error : new Error("Calendar unlink failed");
+    }
+  }
+
   const updateAdvancedTaskMetadata = useCallback(
     (
       taskId: string,
@@ -5668,6 +5699,7 @@ export function PlannerClient({
                   notifyFailure: false
                 })
               }
+              onUnlinkCalendar={unlinkTaskCalendarOrigin}
               onDelete={requestDeleteTask}
             />
           </TaskDetailsDialog>

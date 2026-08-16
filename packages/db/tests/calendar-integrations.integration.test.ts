@@ -11,6 +11,8 @@ import {
   CalendarProviderSubjectQuarantinedError,
   CalendarSelectionLimitError,
   CalendarStorageLimitError,
+  TaskNotFoundError,
+  TaskVersionConflictError,
   calendarEventObservations,
   calendarEvents,
   calendarExternalIdHash,
@@ -579,6 +581,60 @@ describePostgres("calendar integration persistence", () => {
         expect.objectContaining({ id: busyEvent.id, plannerDisposition: "visible" })
       ])
     });
+
+    const linkedAgain = await repository.createTaskFromEvent(
+      ownerId,
+      busyEvent.id,
+      "2026-08-10",
+      now
+    );
+    const linkedAgainTask = (await tasks.getById(ownerId, linkedAgain.taskId))!;
+    const epochBeforeUnlink = await repository.getCalendarProjectionEpoch(ownerId);
+
+    await expect(
+      tasks.unlinkCalendarOrigin(otherOwnerId, linkedAgainTask.id, {
+        expectedVersion: linkedAgainTask.version
+      })
+    ).rejects.toBeInstanceOf(TaskNotFoundError);
+    await expect(
+      tasks.unlinkCalendarOrigin(ownerId, linkedAgainTask.id, {
+        expectedVersion: linkedAgainTask.version + 1
+      })
+    ).rejects.toBeInstanceOf(TaskVersionConflictError);
+
+    const unlinked = await tasks.unlinkCalendarOrigin(ownerId, linkedAgainTask.id, {
+      expectedVersion: linkedAgainTask.version
+    });
+    expect(unlinked).toMatchObject({
+      id: linkedAgainTask.id,
+      originKind: null,
+      originUrl: null,
+      originEventId: null
+    });
+    expect(unlinked.version).not.toBe(linkedAgainTask.version);
+    expect(await repository.getCalendarProjectionEpoch(ownerId)).not.toBe(epochBeforeUnlink);
+    await expect(
+      repository.listEvents(ownerId, {
+        startDate: "2026-08-10",
+        endDate: "2026-08-10",
+        now
+      })
+    ).resolves.toMatchObject({
+      events: expect.arrayContaining([
+        expect.objectContaining({ id: busyEvent.id, plannerDisposition: "visible" })
+      ])
+    });
+    const recreatedAfterUnlink = await repository.createTaskFromEvent(
+      ownerId,
+      busyEvent.id,
+      "2026-08-10",
+      now
+    );
+    expect(recreatedAfterUnlink).toMatchObject({
+      eventId: busyEvent.id,
+      plannerDisposition: "task_created"
+    });
+    expect(recreatedAfterUnlink.taskId).not.toBe(linkedAgainTask.id);
   });
 
   it("takes over an expired pending cohort and rejects its stale page writer", async () => {

@@ -11,6 +11,7 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
+  GoogleCalendarIcon,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
@@ -706,13 +707,7 @@ export function CalendarIntegrationsSection({
 
       <div className="mt-5 border-t pt-5" aria-busy={connectionsStatus === "loading"}>
         <div className="flex items-start gap-3">
-          <img
-            src="/providers/google-calendar.svg"
-            alt=""
-            width={36}
-            height={36}
-            className="size-9 shrink-0"
-          />
+          <GoogleCalendarIcon width={36} height={36} className="size-9" />
           <div className="min-w-0">
             <h3
               ref={providerHeadingRef}

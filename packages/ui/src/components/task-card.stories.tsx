@@ -561,7 +561,10 @@ export const GoogleCalendarOrigin: Story = {
       name: `Open source event for ${task.title} in Google Calendar`
     });
     await expect(link).toBeVisible();
-    await expect(link).toHaveTextContent("Google Calendar");
+    await expect(link).toHaveTextContent("");
+    await expect(
+      link.querySelector('img[src="/providers/google-calendar.svg"]')
+    ).toBeInTheDocument();
     await expect(canvas.getByRole("article")).toHaveAttribute("data-completed", "true");
   }
 };

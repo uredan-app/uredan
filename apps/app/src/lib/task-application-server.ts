@@ -569,6 +569,7 @@ export function createBrowserTaskApplication(
     if (
       operation === "tasks.create" ||
       operation === "tasks.update" ||
+      operation === "tasks.unlink_calendar_origin" ||
       operation === "tasks.set_completed" ||
       operation === "tasks.move" ||
       operation === "tasks.set_due" ||
@@ -941,6 +942,14 @@ export function createBrowserTaskApplication(
           });
         }
         return cacheTask(task);
+      },
+      async unlinkCalendarOrigin(ownerId, input) {
+        assertOwner(ownerId);
+        return cacheTask(
+          await activeRepositories.taskRepository.unlinkCalendarOrigin(ownerId, input.taskId, {
+            expectedVersion: input.expectedVersion
+          })
+        );
       },
       async setCompleted(ownerId, input) {
         assertOwner(ownerId);

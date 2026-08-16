@@ -180,30 +180,37 @@ Reviewed: 2026-08-12
 ### User outcome and frequency
 
 After explicitly creating a task from an event, the user can still recognize
-the task as originating in Google Calendar and can open the exact source event.
-Conversion remains occasional and gains no additional step. Success means the
-origin is visible on task cards and in task details across Planner and Tasks,
-including after the task is moved or completed.
+the task as originating in Google Calendar, open the exact source event, or
+intentionally sever that association. Conversion remains occasional and gains
+no additional step. Success means the origin is visible on task cards and at
+the bottom of task details across Planner and Tasks, including after the task
+is moved or completed, until the owner unlinks it.
 
 ### Existing journey and regression surface
 
 The current one-click conversion copies title, selected day, scheduled start,
-and duration, then hides the external Planner card. The resulting task has no
-visible provenance, although conversion started from a validated Google event
-URL. The affected surface is the shared task card, task inspector, browser task
-payload, offline replica, conversion transaction, and additive task
-persistence. Manual tasks, event cards, task editing, Google Calendar read-only
-behavior, and conversion idempotency must remain unchanged.
+and duration, then hides the external Planner card. Its resulting task shows a
+compact source link on cards and a larger **Created from** notice near the top
+of task details, but offers no way to sever the association. The affected
+surface is the shared task card, task inspector, browser task payload, offline
+replica, conversion transaction, and additive task persistence. Manual tasks,
+event cards, task editing, Google Calendar read-only behavior, and conversion
+idempotency must remain unchanged.
 
 ### Current pattern evidence
 
 The first-party evidence already accepted above remains directly applicable:
 Sunsama preserves source-calendar context after explicit import, while
-Structured keeps imported events legible in its task hierarchy. Additional
-competitive research would not change this narrow provenance correction. The
-existing Uredan task metadata row already communicates List, labels,
-recurrence, reminder, and rollover without adding a new surface; provenance
-belongs in that same quiet hierarchy.
+Structured keeps imported events legible in its task hierarchy. Notion's
+[relation guidance](https://www.notion.com/en-gb/help/relations-and-rollups)
+places removal beside the related item, and Linear's
+[Intercom integration guidance](https://linear.app/docs/intercom) exposes
+**Unlink** with the integration relationship instead of moving it to account
+settings. Reviewed 2026-08-16. These patterns support a local relationship
+action; Uredan adds a confirmation because unlinking also changes which event
+projection may reappear. The existing task metadata row already communicates
+List, labels, recurrence, reminder, and rollover without adding a new surface;
+provenance belongs in that same quiet hierarchy.
 
 ### Options and rejected alternatives
 
@@ -218,27 +225,51 @@ belongs in that same quiet hierarchy.
 4. Persist a bounded task origin and render one shared Google Calendar link in
    card metadata and details. Chosen because it is durable, direct, and does
    not imply two-way synchronization.
+5. Keep the large **Created from** block near the title and add Unlink there.
+   Rejected because it gives occasional provenance priority over task content.
+6. Remove provenance when the owner selects Unlink without confirmation.
+   Rejected because the association cannot be restored directly and the source
+   event may reappear beside the still-existing task.
+7. Keep the compact provider link on cards, and put a bottom-of-details provider
+   row with a contextual Unlink confirmation. Selected because it keeps the
+   relationship inspectable without interrupting ordinary editing.
 
 ### Recommended integration and before/after steps
 
-Before: choose **Create task**, then see an ordinary task with no source
-explanation. After: choose **Create task**, then see the same task with a quiet
-calendar icon and **Google Calendar** link. Opening the link is optional and
-uses the existing validated external URL. Task title, notes, time, completion,
-movement, and deletion retain their current behavior and never modify Google.
-The standard flow remains one action with no focus or step-count change.
+Before: choose **Create task**, then see a compact source link on the task and a
+larger **Created from** notice near the top of task details. After: the compact
+link uses the official Google Calendar mark, while task details replace the
+notice with the same source link and **Unlink** action after the task
+properties, immediately before inspector status and errors. Opening the source
+is optional and uses the existing validated external URL. Unlink opens one
+confirmation explaining that the Uredan task and Google event remain unchanged
+while the event may appear again. Confirming clears only the owner-scoped task
+association and refreshes calendar projections. Cancelling returns focus to
+**Unlink**. Task title, notes, time, completion, movement, and deletion retain
+their current behavior and never modify Google. Ordinary editing keeps the same
+step count; intentional unlinking takes two actions.
 
 ### State, responsive, accessibility, and data contract
 
-- The shared origin link uses visible text plus a calendar icon, never color
-  alone. Its accessible name identifies both the task and Google Calendar.
+- The shared origin link uses the official colored Google Calendar mark rather
+  than a grayscale generic-calendar glyph or repeated provider/external-link
+  text. Its accessible name identifies both the task and Google Calendar, so
+  provider identity and purpose never depend on the mark alone.
 - Cards wrap the origin with existing metadata at desktop and 375 px without
-  horizontal overflow. The inspector displays the same read-only link. Touch
-  uses the surrounding card/detail geometry; no gesture, hover-only action, or
-  motion is introduced.
-- A missing or invalid external URL keeps the visible **Google Calendar** origin
-  as non-interactive text. Loading, read-only entitlement, completion, Trash,
-  and offline display do not hide provenance. There is no destructive state.
+  horizontal overflow. Task details use a wrapping bottom row. The icon-only
+  link and Unlink control retain 44 px touch targets and 32 px desktop targets;
+  no gesture, hover-only action, or motion is introduced.
+- A missing or invalid external URL keeps the accessible Google Calendar origin
+  as a non-interactive mark while Unlink remains available when the canonical
+  origin exists. Read-only, offline, or pending state disables Unlink without
+  hiding provenance. A failed mutation leaves the association intact, keeps
+  the dialog open, focuses retry, and reports an inline error. Success removes
+  the row, announces the result, and focuses the stable completion control.
+- Unlinking clears `origin_kind`, `origin_url`, and `origin_event_id` together,
+  releases the matching Planner projection state, advances the owner projection
+  epoch, and increments the task version in one owner-scoped transaction. The
+  provider event is not changed. A missing task, another owner, a stale version,
+  or a task without an origin fails closed.
 - Additive nullable task columns retain only the provider kind and previously
   validated external URL. Existing tasks remain null. Browser payloads and the
   offline replica receive presentation-safe origin metadata; task create and
@@ -254,12 +285,17 @@ The standard flow remains one action with no focus or step-count change.
   origin and remains idempotent.
 - Browser and replica tests prove origin survives task serialization and local
   caching while manual tasks remain unchanged.
-- Shared Storybook interaction and accessibility coverage verifies linked and
-  link-unavailable variants, keyboard access, completed state, and narrow
-  overflow. Inspector coverage verifies the read-only source treatment.
+- Shared Storybook interaction and accessibility coverage verifies the
+  official-mark linked and link-unavailable variants, accessible provider and
+  task names, 32/44 px targets, keyboard access, completed state, and narrow
+  overflow. Inspector coverage verifies bottom placement, confirmation,
+  cancellation, pending, read-only/offline, failure, success, and focus return.
+- Database and application tests verify owner and version predicates, atomic
+  origin clearing, projection release, idempotent replay, browser/MCP parity,
+  and that Google provider data is never mutated.
 - The existing end-to-end journey verifies Dismiss/Undo and one-click conversion
   remain unchanged; the shared browser story verifies the resulting task shows
-  **Google Calendar** and can open the exact validated event URL.
+  the Google Calendar icon and can open the exact validated event URL.
 
 ## Linked-task recovery and Timeline deduplication amendment
 

@@ -318,7 +318,7 @@ export const taskActionMutationSchema = z.discriminatedUnion("action", [
     .object({
       mutationId: mutationIdSchema,
       expectedVersion: taskVersionSchema,
-      action: z.enum(["clear_due", "trash", "restore"])
+      action: z.enum(["clear_due", "trash", "restore", "unlink_calendar_origin"])
     })
     .strict()
 ]);
@@ -1024,6 +1024,7 @@ export async function mutateTask(
   const operations: Record<TaskActionMutation["action"], string> = {
     complete: "tasks.set_completed",
     update: "tasks.update",
+    unlink_calendar_origin: "tasks.unlink_calendar_origin",
     move: "tasks.move",
     set_due: "tasks.set_due",
     clear_due: "tasks.clear_due",
@@ -1071,32 +1072,16 @@ export async function mutateTask(
                   );
                 }
               )
-            : input.action === "move"
-              ? await taskRepository.move(
-                  context.ownerId,
-                  taskId,
-                  input.values,
-                  options,
-                  async (database, updatedTask) => {
-                    await reschedulePlannedStartRelativeReminder(
-                      context.repositoriesFor(database).taskReminderRepository,
-                      context.ownerId,
-                      updatedTask,
-                      context.now
-                    );
-                  }
-                )
-              : input.action === "set_due"
-                ? await taskRepository.setDue(
+            : input.action === "unlink_calendar_origin"
+              ? await taskRepository.unlinkCalendarOrigin(context.ownerId, taskId, options)
+              : input.action === "move"
+                ? await taskRepository.move(
                     context.ownerId,
                     taskId,
-                    {
-                      dueDate: input.dueDate,
-                      dueTime: input.dueTime
-                    },
+                    input.values,
                     options,
                     async (database, updatedTask) => {
-                      await rescheduleDueRelativeReminder(
+                      await reschedulePlannedStartRelativeReminder(
                         context.repositoriesFor(database).taskReminderRepository,
                         context.ownerId,
                         updatedTask,
@@ -1104,34 +1089,52 @@ export async function mutateTask(
                       );
                     }
                   )
-                : input.action === "clear_due"
-                  ? await taskRepository.clearDue(
+                : input.action === "set_due"
+                  ? await taskRepository.setDue(
                       context.ownerId,
                       taskId,
+                      {
+                        dueDate: input.dueDate,
+                        dueTime: input.dueTime
+                      },
                       options,
-                      async (database) => {
-                        await cancelDueRelativeReminder(
+                      async (database, updatedTask) => {
+                        await rescheduleDueRelativeReminder(
                           context.repositoriesFor(database).taskReminderRepository,
                           context.ownerId,
-                          taskId
+                          updatedTask,
+                          context.now
                         );
                       }
                     )
-                  : input.action === "trash"
-                    ? await taskRepository.trash(
+                  : input.action === "clear_due"
+                    ? await taskRepository.clearDue(
                         context.ownerId,
                         taskId,
                         options,
                         async (database) => {
-                          await cancelTaskLifecycleReminder(
+                          await cancelDueRelativeReminder(
                             context.repositoriesFor(database).taskReminderRepository,
                             context.ownerId,
-                            taskId,
-                            "task_trashed"
+                            taskId
                           );
                         }
                       )
-                    : await taskRepository.restore(context.ownerId, taskId, options);
+                    : input.action === "trash"
+                      ? await taskRepository.trash(
+                          context.ownerId,
+                          taskId,
+                          options,
+                          async (database) => {
+                            await cancelTaskLifecycleReminder(
+                              context.repositoriesFor(database).taskReminderRepository,
+                              context.ownerId,
+                              taskId,
+                              "task_trashed"
+                            );
+                          }
+                        )
+                      : await taskRepository.restore(context.ownerId, taskId, options);
       return {
         value: task,
         resources: [{ id: task.id, version: task.version }]

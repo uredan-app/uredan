@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-08-09
+- Amended: 2026-08-16 (explicit task-origin unlinking and projection recovery)
 - Amended: 2026-08-12 (Planner projection, explicit task creation, Busy time, task provenance, and linked-task recovery)
 - Amended: 2026-08-13 (provider-led Settings, separate account/preferences layout,
   and calendar-colored event presentation)
@@ -53,10 +54,13 @@ An event:
 - becomes a canonical Uredan task only after an explicit owner action, which
   copies its bounded title, selected local day, and available scheduled
   time/duration into a new task; the task retains a read-only Google Calendar
-  origin label and validated source link without synchronizing later edits in
-  either direction; creation is idempotent while any linked task remains active,
-  but moving every linked task to Trash or permanently deleting it makes the
-  event eligible for another explicit task creation;
+  origin and validated source link without synchronizing later edits in either
+  direction; the owner may explicitly unlink that origin from Task details,
+  which changes no Google data, leaves the Uredan task intact, and makes the
+  source event eligible to appear and create a task again; creation is
+  idempotent while any linked task remains active, but unlinking, moving every
+  linked task to Trash, or permanently deleting it makes the event eligible for
+  another explicit task creation;
 - may be dismissed from the ordinary Planner through a reversible owner-scoped
   preference without disappearing from Plan/Timeline or changing the provider;
 - cannot be edited, accepted, declined, deleted, or created through Uredan;

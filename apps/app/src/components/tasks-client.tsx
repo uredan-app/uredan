@@ -1130,6 +1130,25 @@ export function TasksClient({
     mergeBraindumpTaskLocally(task);
   }
 
+  async function unlinkTaskCalendarOrigin(task: PlannerTask): Promise<void> {
+    if (!task.origin || taskViewReadOnly || selectedView === "trash") return;
+    try {
+      const saved =
+        mode === "mock"
+          ? { ...task, origin: undefined, version: (task.version ?? 0) + 1 }
+          : await patchTask(task, { action: "unlink_calendar_origin" });
+      mergeTaskLocally(saved);
+      setRefreshRevision((current) => current + 1);
+      setError(null);
+      setStatusMessage(`Unlinked ${task.title} from Google Calendar.`);
+    } catch (unlinkError) {
+      if (!reconcileTaskSystemConflict(unlinkError)) {
+        setRefreshRevision((current) => current + 1);
+      }
+      throw unlinkError instanceof Error ? unlinkError : new Error("Calendar unlink failed");
+    }
+  }
+
   function updateTaskMetadata(
     taskId: string,
     values: Partial<
@@ -8429,6 +8448,7 @@ export function TasksClient({
               onToggleComplete={(task) =>
                 mutateTask(task, "complete", { completed: !task.completed }, true, false)
               }
+              onUnlinkCalendar={unlinkTaskCalendarOrigin}
               onDelete={trashInspectedTask}
             />
           </TaskDetailsDialog>

@@ -31,13 +31,17 @@ export const Linked: Story = {
     const link = canvas.getByRole("link", {
       name: "Open source event for Weekly product review in Google Calendar"
     });
-    await expect(link).toHaveTextContent("Google Calendar");
+    await expect(link).toHaveTextContent("");
+    await expect(
+      link.querySelector('img[src="/providers/google-calendar.svg"]')
+    ).toBeInTheDocument();
     await expect(link).toHaveAttribute(
       "href",
       "https://calendar.google.com/calendar/event?eid=opaque"
     );
     await userEvent.tab();
     await expect(link).toHaveFocus();
+    await expect(link.getBoundingClientRect().width).toBeGreaterThanOrEqual(32);
     await expect(link.getBoundingClientRect().height).toBeGreaterThanOrEqual(32);
   }
 };
@@ -46,6 +50,7 @@ export const NarrowTouchTarget: Story = {
   parameters: { viewport: { defaultViewport: "mobile1" } },
   play: async ({ canvasElement }) => {
     const link = within(canvasElement).getByRole("link");
+    await expect(link.getBoundingClientRect().width).toBeGreaterThanOrEqual(44);
     await expect(link.getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
     await expect(canvasElement.scrollWidth).toBeLessThanOrEqual(canvasElement.clientWidth);
   }
@@ -61,5 +66,6 @@ export const MissingOrUnsafeLink: Story = {
     await expect(
       canvas.getByRole("img", { name: "Created from Google Calendar: Weekly product review" })
     ).toBeVisible();
+    await expect(canvas.getByRole("img")).toHaveTextContent("");
   }
 };
