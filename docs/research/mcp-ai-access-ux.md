@@ -473,6 +473,14 @@ research would not change the integration.
    remain mandatory. Explicit Uredan provider scopes stay narrower and
    authoritative if WorkOS later supplies them; missing, unknown, mixed,
    duplicated, wrong-resource, or revoked grants still fail closed.
+9. Keep a type-changing Zod transform in the shared IANA-timezone schema.
+   Rejected after the authorization fix reached production: authenticated
+   `POST /mcp` requests succeeded, but Codex rejected `tools/list` because eight
+   task, preference, and calendar definitions could not be represented as JSON
+   Schema. Use a schema-preserving overwrite for same-type timezone
+   canonicalization and convert every production-registered tool definition in
+   tests. This changes no accepted input, canonical output, capability, scope,
+   or visible step.
 
 ### Recommended integration and before/after steps
 
@@ -519,6 +527,9 @@ the existing `UREDAN_MCP_ENABLED=false` production gate.
 - Accept the exact current standard-only WorkOS grant as the fixed Uredan
   capability policy; reject empty, missing-`openid`, unknown-only, and mixed
   unknown grants, while retaining explicit Uredan scope narrowing.
+- Convert the input and output definition for every stable, task, and calendar
+  tool to JSON Schema so authenticated `tools/list` cannot fail after the
+  OAuth handshake.
 - Run MCP parity, architecture, formatting, lint, typecheck, package and app
   tests, and production builds.
 - After the protected release, use the current Codex connection to identify and

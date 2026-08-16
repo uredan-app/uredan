@@ -12,6 +12,7 @@ import {
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { AuthInfo } from "@modelcontextprotocol/sdk/server/auth/types.js";
 import { describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 
 import {
   registerUredanMcpTools,
@@ -281,6 +282,31 @@ describe("MCP tool enforcement", () => {
         }
       });
     }
+  });
+
+  it("publishes JSON Schema-compatible definitions for every registered tool", () => {
+    const { configs, server } = captureTools();
+    registerUredanMcpTools(server, {
+      application: applicationReturningPreferences(),
+      audit: auditSink(),
+      calendarApplicationFor: async () => ({}) as CalendarApplication,
+      rateLimiter: rateLimiter(),
+      taskApplicationFor: async () => ({}) as TaskApplication,
+      taskMutationLimiter: async () => undefined
+    });
+
+    const failures: string[] = [];
+    for (const [name, config] of configs) {
+      for (const key of ["inputSchema", "outputSchema"] as const) {
+        try {
+          z.toJSONSchema(config[key] as z.ZodType);
+        } catch {
+          failures.push(`${name}:${key}`);
+        }
+      }
+    }
+
+    expect(failures).toEqual([]);
   });
 
   it("injects the shared task application with a branded OAuth client principal", async () => {
