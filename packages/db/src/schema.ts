@@ -45,6 +45,7 @@ export const profiles = pgTable(
     workingHoursStartMinutes: integer("working_hours_start_minutes"),
     workingHoursEndMinutes: integer("working_hours_end_minutes"),
     planningIncrementMinutes: integer("planning_increment_minutes"),
+    automaticDurationEnabled: boolean("automatic_duration_enabled"),
     weeklyReviewCompletedWeekStart: date("weekly_review_completed_week_start", {
       mode: "string"
     }),

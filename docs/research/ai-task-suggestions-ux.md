@@ -260,3 +260,131 @@ names are sent. No new capability, mutation, owner input, provider, retention,
 or destructive behavior is introduced. Verification asserts exact active names
 and opaque refs reach generation, archived labels and database IDs do not, and
 provider output still resolves only to existing owner label IDs.
+
+## Automatic new-task duration follow-up
+
+Reviewed: 2026-08-16
+
+### User outcome and frequency
+
+Every ordinary new task that omits planned time can receive one useful estimate
+without another capture action. The estimate uses the task text and, when
+available, a few similar durations from the same owner's history. Success means
+the created task appears through the existing flow with an editable duration,
+an explicit duration is never replaced, and the owner can restore the prior
+behavior from Planning settings.
+
+### Existing journey and regression surface
+
+The standard journey remains focus a contextual or global composer -> enter a
+title and optional properties -> submit -> continue capture. The step-count
+delta is zero and successful submission returns focus exactly as before. The
+new server work is bounded inside the authoritative create request. Failure,
+timeout, disabled rollout, or unavailable history still creates the task with
+no duration.
+
+The adjacent regression surface is contextual and global Quick Add, task-system
+and legacy creation, MCP creation, offline outbox reconciliation, explicit
+duration entry, duplicate/import/calendar/recurrence creation, idempotent
+retries, task versions and sync revisions, rate limits, owner scoping, Settings
+rollback, and provider latency. No new card, popover, modal, navigation item,
+focus stop, gesture, or recurring prompt is introduced.
+
+### Current pattern evidence
+
+[Notion AI Autofill](https://www.notion.com/help/autofill) was revalidated on
+2026-08-16. Basic Autofill can run on page creation or edits, uses the current
+row/page rather than browsing the workspace, and supports leaving a property
+alone when it is already filled. Uredan adopts the create trigger, blank-only
+guard, and bounded local context while rejecting a configurable prompt,
+workspace search, and automatic refresh after later edits.
+
+[ClickUp AI Fields](https://help.clickup.com/hc/en-us/articles/18450100382871-What-are-AI-Fields)
+was revalidated on 2026-08-16. Its AI fields can run automatically when tasks
+are created, use task data and List context for sizing, and keep generated
+results editable or regenerable. Uredan adopts automatic blank-field creation
+and editable output while rejecting a persistent AI field, bulk generation,
+periodic refresh, broad List context, and prompt customization.
+
+The original Uredan suggestion research remains applicable for local property
+ownership, provider-neutral treatment, manual duration editing, bounded errors,
+and rollback. This follow-up intentionally changes its rejected automatic-
+mutation option only for one nullable new-task duration under the explicit
+product direction recorded in ADR 0023.
+
+### Options and rejected alternatives
+
+1. Keep duration suggestions only behind **Suggest time**. Rejected because it
+   does not satisfy automatic estimation and adds an action to every use.
+2. Infer duration in the browser after creation. Rejected because offline,
+   browser, and MCP paths could diverge and provider secrets would not remain at
+   the server boundary.
+3. Run broad semantic search or send a large task-history window. Rejected
+   because it increases latency, token cost, and privacy exposure for a small
+   numeric decision.
+4. Add one owner-level preference, select recent candidates locally by title
+   similarity, send at most four bounded examples to the existing low-reasoning
+   duration adapter, and fall back to an unset duration without failing create.
+   Chosen because it preserves one canonical create path and keeps the request
+   small and reversible.
+
+### Recommended integration and before/after steps
+
+Before: type a title -> optionally set duration -> submit.
+
+After with an explicit duration or the preference disabled: unchanged. After
+with no duration and the preference enabled: type a title -> submit -> receive
+the created task with a server-selected duration when inference succeeds. The
+user can open the existing duration picker to edit or clear it; there is no AI
+badge or separate approval step.
+
+Place **Set duration automatically for new tasks** in the existing Planning
+settings card after planning increment. Describe that task text and a few
+similar past estimates may be used and that the value remains editable. The
+checkbox saves immediately. Pending disables only that checkbox; failure
+restores its last confirmed value, keeps focus, and reports one adjacent error.
+
+### State, responsive, accessibility, and data contract
+
+- Desktop, 375 px mobile, touch, keyboard, focus, and reduced-motion behavior
+  of every composer remains unchanged. The Settings row wraps, retains a 44 px
+  effective checkbox target, and has a programmatically associated description.
+- Loading uses the composer's existing submission state. A short server timeout
+  bounds added latency; no AI-specific spinner, progress copy, or focus movement
+  is introduced.
+- Empty title remains invalid. No matching history is a valid empty-history
+  state and lets the model use bounded current text only.
+- Provider, configuration, history-read, output-validation, or conflict failure
+  creates the task with no duration. The manual duration path remains complete;
+  there is no destructive or optimistic rollback state.
+- An explicit `plannedMinutes` value, including one staged offline, always wins.
+  Duplicate, import, calendar-created, recurrence-materialized, and existing
+  tasks are excluded. Offline null-duration creation may gain the authoritative
+  value only when its queued create reaches the server.
+- The preference is owner-scoped, defaults enabled, and has browser/MCP
+  read-update parity under preference scopes. The server session derives the
+  owner; clients never supply an owner or history examples.
+- Candidate selection reads recent non-trashed owner tasks with durations,
+  ranks title overlap locally, and includes at most four bounded title/minute
+  pairs. The prompt excludes IDs, dates, Lists, labels, completion state,
+  attachments, reminders, recurrence, comments, and unrelated task fields.
+- The duration request uses no reasoning, no retry, at most 24 output tokens,
+  and a bounded current-text/history payload. Application and Gateway logging
+  stays content-free. The shared rollout flag and the owner preference are
+  independent rollback controls.
+
+### Verification plan
+
+- Unit-test title-similarity ranking, history caps and bounds, explicit-duration
+  bypass, disabled preference, no-history inference, structured-output limits,
+  timeout/failure fallback, idempotent replay, and versioned sync output.
+- Cover the additive profile migration, default-enabled preference, owner-
+  scoped read/update, invalid input, Settings pending/success/failure rollback,
+  and browser/MCP schema parity.
+- Exercise contextual creation, Quick Add, MCP creation, and queued offline
+  creation with and without an explicit duration; verify duplicate, import,
+  calendar, recurrence, existing-task update, and manual **Suggest time** paths
+  remain unchanged.
+- Verify Planning settings at 375 px and 1280 px with pointer and keyboard,
+  followed by format, architecture, MCP, database, lint, typecheck, unit,
+  Storybook, build, and focused browser gates.

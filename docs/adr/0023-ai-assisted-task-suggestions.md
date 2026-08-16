@@ -62,10 +62,39 @@ available immediately; a late response never overwrites user-entered text.
 Grouping still requires the explicit Create parent task submit that states the
 recoverable Trash consequence.
 
-No chat UI, planner header action, top-level destination, recurring prompt,
-automatic suggestion on ordinary task creation, or provider-branded visual
-treatment is added. Suggestions remain absent while offline, read-only, or
-disabled by rollout configuration.
+No chat UI, planner header action, top-level destination, recurring prompt, or
+provider-branded visual treatment is added. Apart from the bounded automatic
+duration amendment below, suggestions remain user-requested and advisory.
+Suggestions remain absent while offline, read-only, or disabled by rollout
+configuration.
+
+#### Automatic new-task duration amendment (2026-08-16)
+
+When the owner-level **Set duration automatically for new tasks** preference is
+enabled, ordinary task creation may fill one otherwise-null planned duration as
+part of the authoritative create result. The preference defaults to enabled and
+lives in existing Planning settings with browser and MCP read/update parity. An
+explicit duration always wins, and disabling the preference prevents inference
+for subsequent tasks without changing existing tasks.
+
+Automatic duration uses the new task's bounded title and notes plus at most four
+locally selected examples from the owner's recent non-trashed tasks that already
+have planned durations. The application selects examples by title similarity;
+the model receives only each bounded example title and planned-minute value. It
+does not receive IDs, dates, completion state, Lists, labels, or unrelated task
+fields. If no useful lexical match exists, the request uses the new task text
+without history examples.
+
+The duration request uses the existing reviewed Luna model and dedicated key,
+but has a smaller request budget: no reasoning, no retry, a 24-token structured
+output ceiling, a short timeout, and a bounded prompt context. Provider failure,
+timeout, missing configuration, invalid output, or an update conflict never
+fails task creation; the new task remains valid with no planned duration and the
+manual duration control remains complete. Offline creation keeps the local
+duration unset until server acknowledgement; successful reconciliation may add
+the server-authoritative estimate. No label, grouping, existing-task, recurring-
+task, calendar-created-task, duplicate, or imported-task duration is changed by
+this amendment.
 
 ### Application and transport boundary
 
@@ -114,12 +143,15 @@ or ZDR route later remains a compatible privacy hardening change.
 The model receives only the minimum context for the selected kind:
 
 - duration and labels receive the task title plus a bounded prefix of notes;
+- automatic duration may additionally receive at most four bounded titles and
+  planned-minute values selected from the owner's recent non-trashed task
+  history as described above;
 - labels additionally receive active label names represented by request-local
   opaque references rather than database IDs; and
 - grouping receives only the ordered source titles.
 
 Email, owner ID, task IDs, label IDs, dates, Lists, reminders, recurrence,
-comments, attachments, completed history, and unrelated tasks are excluded.
+comments, attachments, completion state, and unrelated tasks are excluded.
 Application and Gateway logs must not contain prompt or completion content.
 Uredan sends only a one-way owner pseudonym for abuse controls and content-free
 tags for environment, feature, and suggestion kind.
@@ -150,14 +182,19 @@ The initial rollout remains off until the dedicated Gateway key, no-content-log
 setting, provider restriction, budget, preview smoke, rate-limit behavior, and
 production environment isolation are verified.
 
-Rollback disables the shared flag. Manual duration, label, and grouping flows
-remain complete. The change adds no task-data column and requires no data
-rollback; content-free usage records may remain for operational accounting.
+Rollback disables the shared flag. Owners may independently disable automatic
+new-task duration in Planning settings. Manual duration, label, and grouping
+flows remain complete. The preference adds one backward-compatible profile
+column whose default is enabled; rollback may leave that inert value in place.
+Content-free usage records may remain for operational accounting.
 
 ## Consequences
 
 - Three small decisions gain optional assistance without introducing a general
   assistant or changing the day-first information architecture.
+- New tasks without an explicit duration can receive one editable estimate
+  without adding a capture step, while an owner-level preference restores the
+  prior no-inference behavior.
 - Users review every proposal before any canonical mutation.
 - Task titles, bounded notes, and active label names become a new explicitly
   limited external-processing surface.

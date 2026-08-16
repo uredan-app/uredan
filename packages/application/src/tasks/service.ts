@@ -33,6 +33,8 @@ import {
   getTaskOutputSchema,
   getTimelineInputSchema,
   getTimelineOutputSchema,
+  getAutomaticDurationInputSchema,
+  getAutomaticDurationOutputSchema,
   getPlanningIncrementInputSchema,
   getPlanningIncrementOutputSchema,
   getWorkingHoursInputSchema,
@@ -77,6 +79,8 @@ import {
   taskSuggestionOutputSchema,
   updateWorkingHoursInputSchema,
   updateWorkingHoursOutputSchema,
+  updateAutomaticDurationInputSchema,
+  updateAutomaticDurationOutputSchema,
   updatePlanningIncrementInputSchema,
   updatePlanningIncrementOutputSchema,
   trashTaskInputSchema,
@@ -144,6 +148,7 @@ export type TaskProfilePort = {
     workingHoursStartMinutes?: number | null;
     workingHoursEndMinutes?: number | null;
     planningIncrementMinutes?: number | null;
+    automaticDurationEnabled?: boolean | null;
   }>;
   updateWorkingHours?(input: {
     ownerId: string;
@@ -154,6 +159,10 @@ export type TaskProfilePort = {
     ownerId: string;
     planningIncrementMinutes: 5 | 10 | 15 | 30 | 60;
   }): Promise<{ planningIncrementMinutes: number | null }>;
+  updateAutomaticDuration?(input: {
+    ownerId: string;
+    automaticDurationEnabled: boolean;
+  }): Promise<{ automaticDurationEnabled: boolean }>;
 };
 
 export type TaskEntitlementPort = {
@@ -183,6 +192,10 @@ export type TaskRepositoryPort = {
     input: QueryTasksInput & { localToday: string }
   ): Promise<QueryTasksOutput>;
   get(ownerId: string, taskId: string): Promise<Task | null>;
+  listRecentDurationExamples?(
+    ownerId: string,
+    limit: number
+  ): Promise<readonly { title: string; plannedMinutes: number }[]>;
   create(ownerId: string, input: WithoutMutationId<CreateTaskInput>): Promise<Task>;
   update(ownerId: string, input: WithoutMutationId<UpdateTaskInput>): Promise<Task | null>;
   setCompleted(
@@ -251,6 +264,7 @@ export type TaskSuggestionContext =
   | {
       kind: "duration";
       task: { title: string; notes: string | null };
+      previousDurations: readonly { title: string; minutes: number }[];
     }
   | {
       kind: "labels";
@@ -355,13 +369,73 @@ function suggestionTaskContext(task: Task): { title: string; notes: string | nul
   };
 }
 
+const DURATION_TITLE_MAX_LENGTH = 160;
+const DURATION_NOTES_MAX_LENGTH = 240;
+const DURATION_EXAMPLE_TITLE_MAX_LENGTH = 80;
+const DURATION_EXAMPLE_CANDIDATE_LIMIT = 40;
+const DURATION_EXAMPLE_LIMIT = 4;
+const durationStopWords = new Set([
+  "and",
+  "for",
+  "from",
+  "into",
+  "the",
+  "this",
+  "that",
+  "with",
+  "your"
+]);
+
+function durationTitleTokens(title: string): Set<string> {
+  return new Set(
+    (
+      title
+        .normalize("NFKC")
+        .toLocaleLowerCase("en")
+        .match(/[\p{L}\p{N}]+/gu) ?? []
+    ).filter((token) => token.length >= 3 && !durationStopWords.has(token))
+  );
+}
+
+function selectSimilarDurationExamples(
+  title: string,
+  candidates: readonly { title: string; plannedMinutes: number }[]
+): { title: string; minutes: number }[] {
+  const requestedTokens = durationTitleTokens(title);
+  if (requestedTokens.size === 0) return [];
+  return candidates
+    .map((candidate, index) => {
+      const candidateTokens = durationTitleTokens(candidate.title);
+      const shared = [...requestedTokens].filter((token) => candidateTokens.has(token)).length;
+      const exact =
+        candidate.title.trim().toLocaleLowerCase("en") === title.trim().toLocaleLowerCase("en");
+      return {
+        candidate,
+        index,
+        score: exact ? 2 : shared / Math.max(requestedTokens.size, candidateTokens.size, 1)
+      };
+    })
+    .filter(({ score }) => score > 0)
+    .sort((left, right) => right.score - left.score || left.index - right.index)
+    .slice(0, DURATION_EXAMPLE_LIMIT)
+    .map(({ candidate }) => ({
+      title: candidate.title.slice(0, DURATION_EXAMPLE_TITLE_MAX_LENGTH),
+      minutes: candidate.plannedMinutes
+    }));
+}
+
 export function createTaskApplication(ports: TaskApplicationPorts) {
   const now = () => ports.clock?.() ?? new Date();
 
   async function prepare(
     principal: ApplicationPrincipal,
     scope: TaskScope
-  ): Promise<{ localToday: string; timezone: string; now: string }> {
+  ): Promise<{
+    automaticDurationEnabled: boolean;
+    localToday: string;
+    timezone: string;
+    now: string;
+  }> {
     requireTaskScope(principal, scope);
     const requestTime = now();
     const profile = await ports.profiles.ensure({
@@ -388,7 +462,29 @@ export function createTaskApplication(ports: TaskApplicationPorts) {
       }
     }
 
-    return { localToday, timezone: profile.timezone, now: requestTime.toISOString() };
+    return {
+      automaticDurationEnabled: profile.automaticDurationEnabled ?? true,
+      localToday,
+      timezone: profile.timezone,
+      now: requestTime.toISOString()
+    };
+  }
+
+  async function durationSuggestionContext(
+    ownerId: string,
+    task: Pick<Task, "title" | "notes">
+  ): Promise<Extract<TaskSuggestionContext, { kind: "duration" }>> {
+    const candidates = ports.tasks.listRecentDurationExamples
+      ? await ports.tasks.listRecentDurationExamples(ownerId, DURATION_EXAMPLE_CANDIDATE_LIMIT)
+      : [];
+    return {
+      kind: "duration",
+      task: {
+        title: task.title.slice(0, DURATION_TITLE_MAX_LENGTH),
+        notes: task.notes?.slice(0, DURATION_NOTES_MAX_LENGTH) ?? null
+      },
+      previousDurations: selectSimilarDurationExamples(task.title, candidates)
+    };
   }
 
   async function mutation<
@@ -556,8 +652,7 @@ export function createTaskApplication(ports: TaskApplicationPorts) {
 
       if (parsedInput.kind === "duration") {
         const draft = await suggestionPort.generate(principal.ownerId, {
-          kind: "duration",
-          task: suggestionTaskContext(task)
+          ...(await durationSuggestionContext(principal.ownerId, task))
         });
         if (draft.kind !== "duration") {
           throw new ApplicationError("UNAVAILABLE", "AI suggestions are currently unavailable.");
@@ -609,7 +704,7 @@ export function createTaskApplication(ports: TaskApplicationPorts) {
       });
     },
 
-    create(principal: ApplicationPrincipal, input: unknown) {
+    createV2(principal: ApplicationPrincipal, input: unknown) {
       return mutation({
         principal,
         scope: "tasks:write",
@@ -621,6 +716,48 @@ export function createTaskApplication(ports: TaskApplicationPorts) {
           return { task: await ports.tasks.create(ownerId, payload) };
         }
       });
+    },
+
+    async create(principal: ApplicationPrincipal, input: unknown) {
+      const parsedInput = parseInput(createTaskInputSchema, input);
+      const context = await prepare(principal, "tasks:write");
+      const { mutationId, ...payload } = parsedInput;
+      const created = await ports.idempotency.execute(
+        {
+          ownerId: principal.ownerId,
+          mutationId,
+          operation: "tasks.create",
+          payload
+        },
+        async () => ({ task: await ports.tasks.create(principal.ownerId, payload) })
+      );
+      let task = parseOutput(createTaskOutputSchema, created).task;
+      const suggestionPort = ports.suggestions;
+      if (
+        task.plannedMinutes !== null ||
+        payload.plannedMinutes !== null ||
+        !context.automaticDurationEnabled ||
+        !suggestionPort
+      ) {
+        return { task };
+      }
+
+      try {
+        const draft = await suggestionPort.generate(
+          principal.ownerId,
+          await durationSuggestionContext(principal.ownerId, task)
+        );
+        if (draft.kind !== "duration") return { task };
+        const updated = await ports.tasks.update(principal.ownerId, {
+          taskId: task.id,
+          expectedVersion: task.version,
+          changes: { plannedMinutes: draft.minutes }
+        });
+        if (updated) task = updated;
+      } catch {
+        // Duration enrichment is best effort. Authoritative task creation must still succeed.
+      }
+      return parseOutput(createTaskOutputSchema, { task });
     },
 
     update(principal: ApplicationPrincipal, input: unknown) {
@@ -808,6 +945,31 @@ export function createTaskApplication(ports: TaskApplicationPorts) {
       return parseOutput(updatePlanningIncrementOutputSchema, {
         planningIncrementMinutes: profile.planningIncrementMinutes ?? 5
       });
+    },
+
+    async getAutomaticDuration(principal: ApplicationPrincipal, input: unknown) {
+      parseInput(getAutomaticDurationInputSchema, input);
+      principal.requireScope("preferences:read");
+      const profile = await ports.profiles.ensure({ ownerId: principal.ownerId, now: now() });
+      return parseOutput(getAutomaticDurationOutputSchema, {
+        automaticDurationEnabled: profile.automaticDurationEnabled ?? true
+      });
+    },
+
+    async updateAutomaticDuration(principal: ApplicationPrincipal, input: unknown) {
+      const parsedInput = parseInput(updateAutomaticDurationInputSchema, input);
+      principal.requireScope("preferences:write");
+      if (!ports.profiles.updateAutomaticDuration) {
+        throw new ApplicationError(
+          "UNAVAILABLE",
+          "Automatic duration settings are temporarily unavailable."
+        );
+      }
+      const profile = await ports.profiles.updateAutomaticDuration({
+        ownerId: principal.ownerId,
+        ...parsedInput
+      });
+      return parseOutput(updateAutomaticDurationOutputSchema, profile);
     },
 
     trash(principal: ApplicationPrincipal, input: unknown) {

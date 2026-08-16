@@ -1,0 +1,1 @@
+ALTER TABLE "profiles" ADD COLUMN "automatic_duration_enabled" boolean;

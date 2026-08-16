@@ -31,7 +31,8 @@ const applicationMethodByCapability = {
   "tasks.query": "query",
   "tasks.get_v2": "get",
   "tasks.suggest": "suggest",
-  "tasks.create_v2": "create",
+  "tasks.create_v2": "createV2",
+  "tasks.create_v3": "create",
   "tasks.update_v2": "update",
   "tasks.set_completion_v2": "setCompleted",
   "tasks.move_v2": "move",
@@ -46,6 +47,8 @@ const applicationMethodByCapability = {
   "planning.working_hours_update": "updateWorkingHours",
   "planning.increment_read": "getPlanningIncrement",
   "planning.increment_update": "updatePlanningIncrement",
+  "planning.auto_duration_read": "getAutomaticDuration",
+  "planning.auto_duration_update": "updateAutomaticDuration",
   "tasks.trash": "trash",
   "tasks.restore": "restore",
   "tasks.delete_v2": "delete",
@@ -164,13 +167,15 @@ function createPorts(): TaskApplicationPorts {
         timezone: "Europe/Zagreb",
         workingHoursStartMinutes: 540,
         workingHoursEndMinutes: 1020,
-        planningIncrementMinutes: 5
+        planningIncrementMinutes: 5,
+        automaticDurationEnabled: true
       }),
       updateWorkingHours: vi.fn().mockResolvedValue({
         workingHoursStartMinutes: 540,
         workingHoursEndMinutes: 1020
       }),
-      updatePlanningIncrement: vi.fn().mockResolvedValue({ planningIncrementMinutes: 5 })
+      updatePlanningIncrement: vi.fn().mockResolvedValue({ planningIncrementMinutes: 5 }),
+      updateAutomaticDuration: vi.fn().mockResolvedValue({ automaticDurationEnabled: true })
     },
     entitlements: {
       evaluate: vi.fn().mockResolvedValue({ canWrite: true })
@@ -196,6 +201,7 @@ function createPorts(): TaskApplicationPorts {
         total: 1
       }),
       get: vi.fn().mockResolvedValue(task),
+      listRecentDurationExamples: vi.fn().mockResolvedValue([]),
       create: vi.fn().mockResolvedValue(task),
       update: vi.fn().mockResolvedValue(task),
       setCompleted: vi.fn().mockResolvedValue({

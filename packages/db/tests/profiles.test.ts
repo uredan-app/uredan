@@ -13,6 +13,7 @@ const existingProfile: Profile = {
   workingHoursStartMinutes: null,
   workingHoursEndMinutes: null,
   planningIncrementMinutes: null,
+  automaticDurationEnabled: true,
   trialStartedAt: new Date("2026-07-27T08:00:00.000Z"),
   trialEndsAt: new Date("2026-07-30T08:00:00.000Z"),
   rolloverCheckpoint: "2026-07-27",
@@ -153,6 +154,32 @@ describe("profile preferences", () => {
       visualTheme: "time",
       rolloverCheckpoint: "2026-07-27"
     });
+  });
+
+  it("persists the owner automatic-duration preference without changing planning fields", async () => {
+    const returning = vi.fn().mockResolvedValue([
+      {
+        ...existingProfile,
+        automaticDurationEnabled: false
+      }
+    ]);
+    const where = vi.fn(() => ({ returning }));
+    let profileUpdate: Record<string, unknown> | undefined;
+    const set = vi.fn((update: Record<string, unknown>) => {
+      profileUpdate = update;
+      return { where };
+    });
+    const database = { update: vi.fn(() => ({ set })) } as unknown as Database;
+
+    const profile = await createProfileRepository(database).updatePreferences(
+      existingProfile.userId,
+      { automaticDurationEnabled: false }
+    );
+
+    expect(profileUpdate).toMatchObject({ automaticDurationEnabled: false });
+    expect(profileUpdate).not.toHaveProperty("planningIncrementMinutes");
+    expect(profileUpdate).not.toHaveProperty("workingHoursStartMinutes");
+    expect(profile.automaticDurationEnabled).toBe(false);
   });
 
   it("validates and writes only a Monday weekly review completion", async () => {

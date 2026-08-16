@@ -113,6 +113,7 @@ function createPorts(overrides: Partial<TaskApplicationPorts> = {}): TaskApplica
         total: 1
       }),
       get: vi.fn().mockResolvedValue(task),
+      listRecentDurationExamples: vi.fn().mockResolvedValue([]),
       create: vi.fn().mockResolvedValue(task),
       update: vi.fn().mockResolvedValue(task),
       setCompleted: vi.fn().mockResolvedValue({
@@ -240,13 +241,15 @@ describe("task application service", () => {
           timezone: "Europe/Zagreb",
           workingHoursStartMinutes: null,
           workingHoursEndMinutes: null,
-          planningIncrementMinutes: null
+          planningIncrementMinutes: null,
+          automaticDurationEnabled: null
         }),
         updateWorkingHours: vi.fn().mockResolvedValue({
           workingHoursStartMinutes: 480,
           workingHoursEndMinutes: 960
         }),
-        updatePlanningIncrement: vi.fn().mockResolvedValue({ planningIncrementMinutes: 60 })
+        updatePlanningIncrement: vi.fn().mockResolvedValue({ planningIncrementMinutes: 60 }),
+        updateAutomaticDuration: vi.fn().mockResolvedValue({ automaticDurationEnabled: false })
       }
     });
     const application = createTaskApplication(ports);
@@ -276,6 +279,12 @@ describe("task application service", () => {
     await expect(
       application.updatePlanningIncrement(principal, { planningIncrementMinutes: 60 })
     ).resolves.toEqual({ planningIncrementMinutes: 60 });
+    await expect(application.getAutomaticDuration(principal, {})).resolves.toEqual({
+      automaticDurationEnabled: true
+    });
+    await expect(
+      application.updateAutomaticDuration(principal, { automaticDurationEnabled: false })
+    ).resolves.toEqual({ automaticDurationEnabled: false });
   });
 
   it("derives the owner and local day from a validated principal before reads", async () => {
@@ -540,6 +549,126 @@ describe("task application service", () => {
       placement: { kind: "none" },
       due: null
     });
+  });
+
+  it("adds a bounded history-aware duration to a new task when the owner preference is enabled", async () => {
+    const created = {
+      ...task,
+      version: 1,
+      title: "Prepare weekly review",
+      notes: "Collect decisions",
+      plannedMinutes: null
+    };
+    const updated = { ...created, version: 2, plannedMinutes: 45 };
+    const generate = vi.fn().mockResolvedValue({ kind: "duration", minutes: 45 });
+    const ports = createPorts({
+      profiles: {
+        ensure: vi.fn().mockResolvedValue({
+          timezone: "Europe/Zagreb",
+          automaticDurationEnabled: true
+        })
+      },
+      tasks: {
+        ...createPorts().tasks,
+        create: vi.fn().mockResolvedValue(created),
+        update: vi.fn().mockResolvedValue(updated),
+        listRecentDurationExamples: vi.fn().mockResolvedValue([
+          { title: "Prepare monthly review", plannedMinutes: 60 },
+          { title: "Buy garden soil", plannedMinutes: 20 },
+          { title: "Prepare review notes", plannedMinutes: 35 },
+          { title: "Prepare weekly review", plannedMinutes: 40 },
+          { title: "Review weekly metrics", plannedMinutes: 50 },
+          { title: "Prepare weekly review agenda", plannedMinutes: 55 }
+        ])
+      },
+      suggestions: {
+        listActiveLabels: vi.fn().mockResolvedValue([]),
+        generate
+      }
+    });
+
+    await expect(
+      createTaskApplication(ports).create(createBrowserPrincipal(ownerId), {
+        mutationId,
+        title: "Prepare weekly review",
+        notes: "Collect decisions"
+      })
+    ).resolves.toEqual({ task: updated });
+
+    expect(ports.tasks.listRecentDurationExamples).toHaveBeenCalledWith(ownerId, 40);
+    expect(generate).toHaveBeenCalledWith(ownerId, {
+      kind: "duration",
+      task: { title: "Prepare weekly review", notes: "Collect decisions" },
+      previousDurations: [
+        { title: "Prepare weekly review", minutes: 40 },
+        { title: "Prepare weekly review agenda", minutes: 55 },
+        { title: "Prepare monthly review", minutes: 60 },
+        { title: "Prepare review notes", minutes: 35 }
+      ]
+    });
+    expect(ports.tasks.update).toHaveBeenCalledWith(ownerId, {
+      taskId,
+      expectedVersion: 1,
+      changes: { plannedMinutes: 45 }
+    });
+  });
+
+  it("preserves explicit, disabled, failed, and v2 creation without automatic duration", async () => {
+    const created = { ...task, version: 1, plannedMinutes: null };
+    const generate = vi.fn().mockRejectedValue(new Error("provider unavailable"));
+    const failurePorts = createPorts({
+      tasks: { ...createPorts().tasks, create: vi.fn().mockResolvedValue(created) },
+      suggestions: { listActiveLabels: vi.fn().mockResolvedValue([]), generate }
+    });
+    await expect(
+      createTaskApplication(failurePorts).create(createBrowserPrincipal(ownerId), {
+        mutationId,
+        title: created.title
+      })
+    ).resolves.toEqual({ task: created });
+
+    const disabledGenerate = vi.fn();
+    const disabledPorts = createPorts({
+      profiles: {
+        ensure: vi.fn().mockResolvedValue({
+          timezone: "Europe/Zagreb",
+          automaticDurationEnabled: false
+        })
+      },
+      tasks: { ...createPorts().tasks, create: vi.fn().mockResolvedValue(created) },
+      suggestions: { listActiveLabels: vi.fn().mockResolvedValue([]), generate: disabledGenerate }
+    });
+    await createTaskApplication(disabledPorts).create(createBrowserPrincipal(ownerId), {
+      mutationId,
+      title: created.title
+    });
+    expect(disabledGenerate).not.toHaveBeenCalled();
+
+    const explicitGenerate = vi.fn();
+    const explicitPorts = createPorts({
+      tasks: {
+        ...createPorts().tasks,
+        create: vi.fn().mockResolvedValue({ ...created, plannedMinutes: 25 })
+      },
+      suggestions: { listActiveLabels: vi.fn().mockResolvedValue([]), generate: explicitGenerate }
+    });
+    await createTaskApplication(explicitPorts).create(createBrowserPrincipal(ownerId), {
+      mutationId,
+      title: created.title,
+      plannedMinutes: 25
+    });
+    expect(explicitGenerate).not.toHaveBeenCalled();
+
+    const v2Generate = vi.fn();
+    const v2Ports = createPorts({
+      tasks: { ...createPorts().tasks, create: vi.fn().mockResolvedValue(created) },
+      suggestions: { listActiveLabels: vi.fn().mockResolvedValue([]), generate: v2Generate }
+    });
+    await createTaskApplication(v2Ports).createV2(createBrowserPrincipal(ownerId), {
+      mutationId,
+      title: created.title
+    });
+    expect(v2Generate).not.toHaveBeenCalled();
   });
 
   it("preserves reads while rejecting every mutation in read-only mode", async () => {
