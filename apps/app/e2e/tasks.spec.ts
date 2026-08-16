@@ -1,7 +1,13 @@
 import { expect, test } from "@playwright/test";
 import type { Locator, Page } from "@playwright/test";
 
-import { APP_URL, isCompactLayout, runsInteractionChecks } from "./helpers";
+import {
+  APP_URL,
+  installSoundFeedbackProbe,
+  isCompactLayout,
+  runsInteractionChecks,
+  soundFeedbackOscillatorCount
+} from "./helpers";
 
 type ElementBounds = { x: number; y: number; width: number; height: number };
 
@@ -701,6 +707,7 @@ test("shows completed label and List tasks when completion is Any", async ({ pag
     !["chromium-mobile-375", "chromium-desktop-1280"].includes(testInfo.project.name),
     "One desktop and one narrow viewport cover metadata-view completion filtering."
   );
+  await installSoundFeedbackProbe(page);
   await gotoTasks(page);
 
   await page.getByRole("button", { name: "Create a List" }).click();
@@ -720,7 +727,15 @@ test("shows completed label and List tasks when completion is Any", async ({ pag
   await selectTask(page, "Review launch notes");
   await page.getByRole("combobox", { name: "Add label to selected tasks" }).click();
   await page.getByRole("option", { name: "Lifecycle review" }).click();
-  await page.getByRole("button", { name: "Complete: Review launch notes" }).click();
+  const completeTask = page.getByRole("button", { name: "Complete: Review launch notes" });
+  if (isCompactLayout(page)) {
+    await completeTask.evaluate((button) => {
+      button.scrollIntoView({ block: "end" });
+      window.scrollBy({ top: 120 });
+    });
+  }
+  await completeTask.click();
+  await expect.poll(() => soundFeedbackOscillatorCount(page)).toBe(2);
 
   await selectTaskView(page, "Completion review");
   await openTaskFilters(page);
@@ -1253,6 +1268,7 @@ test("keeps reminder landing inside the app-global Quick Add shell", async ({ pa
 
 test("creates, renames, archives, undoes, and restores a List", async ({ page }, testInfo) => {
   test.skip(!runsInteractionChecks(testInfo), "Runs on the browser/form-factor reference matrix.");
+  await installSoundFeedbackProbe(page);
   await gotoTasks(page);
 
   await page.getByRole("button", { name: "Create a List" }).click();
@@ -1360,6 +1376,8 @@ test("creates, renames, archives, undoes, and restores a List", async ({ page },
   await selectTaskView(page, "Focus");
   await openTaskViewActions(page);
   await page.getByRole("menuitem", { name: "Archive List" }).click();
+  await expect(page.getByRole("heading", { name: "All tasks", exact: true })).toBeVisible();
+  const soundCountBeforeWarning = await soundFeedbackOscillatorCount(page);
   const focusListId = decodeURIComponent(new URL(focusListUrl).pathname.split("/").at(-1)!).replace(
     /^list:/,
     ""
@@ -1372,6 +1390,7 @@ test("creates, renames, archives, undoes, and restores a List", async ({ page },
   await expect(unavailableListNotification).toContainText(
     "1 List filter remains active, and results were not broadened."
   );
+  await expect.poll(() => soundFeedbackOscillatorCount(page)).toBe(soundCountBeforeWarning + 2);
   await selectTaskView(page, "Archived items");
   await expect(page.getByText("Focus", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Open Focus", exact: true }).click();

@@ -10,6 +10,8 @@ Action placement amended: 2026-08-12
 
 Auto-dismiss amended: 2026-08-13
 
+Audible feedback amended: 2026-08-16
+
 Placement-move feedback amended: 2026-08-02 by
 [ADR 0019](../adr/0019-exclusive-braindump-placement.md)
 
@@ -665,3 +667,169 @@ steps do not change.
 - Re-run Planner and Tasks lifecycle notification coverage plus formatting,
   architecture, MCP, lint, typecheck, UI/app tests, Storybook, browser smoke,
   and production builds.
+
+## Narrow follow-up: severity-aware audible feedback
+
+Reviewed: 2026-08-16
+
+### User outcome and frequency
+
+When an in-app notification appears away from the user's current control, one
+short tone makes its severity recognizable without adding a prompt, focus move,
+or acknowledgement step. Errors use the supplied `error-wmrpf` tone, warnings
+use `warning-c5yv5`, and neutral, information, success, and action notifications
+use `notification-r4pbj`. Notifications remain occasional and the standard-flow
+step delta stays zero.
+
+### Existing journey and regression surface
+
+Every app notification already enters through the shared `notifications`
+helper and renders through a global Sonner toaster or the pricing dialog's
+scoped toaster. Task completion already uses one lazily reused Sonaut Web Audio
+player and one checked-by-default device preference. The regression surface is
+notification severity, stable-ID deduplication, global and scoped toasters,
+task-completion sound, pointer/touch/keyboard activation, background sync,
+Settings, unavailable or blocked Web Audio, and local-storage failure.
+
+The accepted notification research above and the device-local Sonaut decision
+in `planner-feedback-and-duplication-ux.md` were revalidated. This is a narrow
+extension of those exact patterns, so another external product comparison would
+not change the integration choice.
+
+### Options and rejected alternatives
+
+1. Play sound independently in every notification producer. Rejected because
+   Planner, Tasks, Settings, and future producers would drift or play twice.
+2. Play when each toaster renders. Rejected because the global and modal-scoped
+   toasters may coexist and one notification could become audible twice.
+3. Publish one typed feedback event from the shared notification helper and let
+   the global app toaster use the existing Sonaut player. Selected because the
+   helper owns severity and stable IDs, while the app owns Web Audio and the
+   device preference.
+
+### Recommended integration and before/after steps
+
+The existing sequence remains **action or system state -> notification**. After
+the helper publishes the notification, the one global app listener plays the
+matching tone when **Sound feedback on this device** is enabled. A repeated
+stable notification ID within the five-second default window updates visually
+without repeating its tone. The modal-scoped toaster renders the same event but
+does not register another sound listener.
+
+The existing task-completion sound preference is generalized to **Sound
+feedback on this device** rather than adding another toggle. It controls
+confirmed task-completion and in-app notification tones together, remains on by
+default, and is immediately reversible. Browser or operating-system push
+notifications remain outside this Web Audio behavior.
+
+### State, responsive, accessibility, and data contract
+
+- Error, warning, standard, scoped-dialog, persistent, and actionable
+  notifications keep their existing visual, timing, live-region, focus,
+  dismissal, and recovery behavior; only the nonverbal tone differs.
+- Pointer, touch, and keyboard gestures prime the one shared AudioContext. A
+  later asynchronous notification attempts playback without delaying its
+  visual publication. Programmatic notifications remain valid when autoplay is
+  blocked.
+- Turning sound feedback off, unavailable Web Audio, a rejected context resume,
+  or unavailable local storage never blocks, delays, replaces, or converts a
+  notification into an error.
+- Reduced motion continues to govern animation only. Sound has its own explicit
+  preference and introduces no speech, score, streak, repeated alarm, or
+  color-only status.
+- Loading, empty, read-only, rollback, destructive authority, ownership,
+  entitlement, server, database, browser-route, application, and MCP contracts
+  do not change. Background push delivery does not use these sounds.
+
+### Verification plan
+
+- Unit-test the three recipes exactly, severity mapping, one shared player,
+  disabled and failed playback, storage failure, and stable-ID sound
+  deduplication.
+- Shared UI tests cover message, info, success, warning, error, and action event
+  publication while dismiss remains silent. Storybook retains all notification
+  variants and adds warning/success coverage.
+- App tests cover one global subscription despite a scoped toaster and the
+  renamed default-on device preference.
+- Production browser checks cover error, warning, and standard notification
+  sounds in Chromium and WebKit, plus opt-out persistence at desktop and 375 px
+  without focus or layout changes.
+
+## Narrow follow-up: Storybook sound-palette audition
+
+Reviewed: 2026-08-16
+
+### User outcome and frequency
+
+A designer or developer can hear the standard notification, warning, error,
+and confirmed-completion tones individually or as one paced sequence in a
+single Storybook page. This is an occasional design-system review surface, not
+an application destination. Success means the page always plays the same
+recipes as production so their pitch, length, spacing, and relative intensity
+can be judged together.
+
+### Existing journey and regression surface
+
+The four accepted recipes and one dependency-free Sonaut player currently live
+inside the authenticated app, while Storybook intentionally scans only the
+shared brand and UI packages. Existing notification and completion journeys do
+not change. The regression surface is the shared recipe source, package
+boundaries, individual and sequenced playback, keyboard and touch controls,
+Storybook desktop and 375 px layouts, unavailable Web Audio, sequence cleanup,
+and the production app imports.
+
+The accepted audible-feedback and completion research above remains exact.
+This adds a review surface for those decisions and no new product workflow, so
+additional external product research would not change the insertion point or
+interaction.
+
+### Options and rejected alternatives
+
+1. Copy the recipes and player into a Storybook-only file. Rejected because the
+   audition could drift from production while appearing authoritative.
+2. Make the Storybook application import source from `apps/app`. Rejected
+   because applications must not reach into another application's source.
+3. Move the presentation-only player and four recipes to `@uredan/ui`, keep
+   production preference and event semantics in the app, and build one
+   colocated Storybook story from those exports. Selected because Storybook and
+   production then exercise one source without changing runtime ownership.
+
+### Recommended integration and before/after steps
+
+Add **Brand / Sound feedback** to the existing Storybook navigation. The
+page leads with **Play all sounds**, followed by one labelled card and direct
+play button for standard notification, warning, error, and task completed. The
+sequence plays those four sounds in that order with a short pause between them,
+shows which sound is active, disables overlapping playback controls, and offers
+**Stop sequence**. Individual playback remains one activation. The app's
+ordinary action, notification, completion, and Settings step counts remain
+unchanged.
+
+### State, responsive, accessibility, and data contract
+
+- Desktop uses a restrained two-column comparison grid; 375 px stacks the same
+  cards without horizontal overflow. Buttons retain the shared 44 px touch
+  target and visible focus treatment.
+- Pointer, touch, Enter, and Space activate the same controls. Visible polite
+  status text identifies individual playback, sequence progress, completion,
+  stop, and unavailable-audio states; sound is never the only feedback.
+- While a sequence runs, Play controls are disabled and Stop remains enabled.
+  Starting another sequence is impossible, and unmounting cancels every pending
+  timer so a left Storybook page cannot keep emitting sounds.
+- Loading, empty, read-only, rollback, destructive, ownership, entitlement,
+  persistence, browser-route, application-capability, and MCP states do not
+  apply. Web Audio failure leaves the page usable and displays a concise error.
+- Reduced motion changes nothing because the page adds no animation. It never
+  reads or changes the production device preference and stores no data.
+
+### Verification plan
+
+- Unit-test the shared exact recipes plus sine, reverb, and delay player paths
+  after the package move; retain production severity, deduplication, preference,
+  and failure tests.
+- Storybook interaction coverage exercises every direct Play control, the
+  paced sequence, disabled state, Stop cleanup, focus, and unavailable-audio
+  feedback.
+- Inspect the rendered story at desktop and 375 px, including keyboard-only
+  playback and horizontal overflow, then run format, architecture, MCP, lint,
+  typecheck, UI/app tests, Storybook build/tests, and product builds.

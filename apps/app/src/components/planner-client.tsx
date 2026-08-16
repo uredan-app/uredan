@@ -103,6 +103,7 @@ import { sharedTaskListId } from "@/lib/task-label-context";
 import { canSortUnscheduledDayTasks, sortUnscheduledDayTasks } from "@/lib/day-task-sort";
 import { millisecondsUntilNextDateInTimeZone } from "@/lib/zoned-date";
 import { useCompletionCelebrationPreference } from "@/lib/completion-celebration-preference";
+import { playTaskCompletionSound, prepareTaskCompletionSound } from "@/lib/task-completion-sound";
 import { move } from "@dnd-kit/helpers";
 import {
   DragDropProvider,
@@ -1545,14 +1546,16 @@ export function PlannerClient({
   async function toggleSelectedTasksCompletion() {
     const selectedTasks = selectedTasksInVisibleOrder();
     const completed = !selectedTasks.every((task) => task.completed);
+    if (completed) prepareTaskCompletionSound();
     let changed = false;
     for (const task of selectedTasks) {
       if (task.completed !== completed) {
-        changed = (await toggleTask(task, { celebrate: false })) || changed;
+        changed = (await toggleTask(task, { celebrate: false, sound: false })) || changed;
       }
     }
     if (completed && changed) {
       setCompletionCelebration((current) => ({ burst: current.burst + 1 }));
+      playTaskCompletionSound();
     }
   }
 
@@ -2459,7 +2462,7 @@ export function PlannerClient({
 
       if (metadataFailures.length > 0) {
         showPlannerNotification(() => {
-          notifications.error("Task duplicated with fewer details", {
+          notifications.warning("Task duplicated with fewer details", {
             id: "planner-task-duplicate",
             description: `Its ${metadataFailures.join(" and ")} could not be copied. The original task was not changed.`
           });
@@ -2698,12 +2701,14 @@ export function PlannerClient({
       celebrationOrigin?: TaskCompletionOrigin;
       focusFailure?: boolean;
       notifyFailure?: boolean;
+      sound?: boolean;
     } = {}
   ): Promise<boolean> {
     if (!ensureWritable()) return false;
 
     const selectedTask = currentTask(task);
     const completed = !selectedTask.completed;
+    if (completed && options.sound !== false) prepareTaskCompletionSound();
     const keys = [taskQueueKey(selectedTask.id)];
     const mutationId = beginMutation(
       { kind: "update", taskId: selectedTask.id, values: { completed } },
@@ -2768,11 +2773,14 @@ export function PlannerClient({
           ? `${selectedTask.title} marked complete. The next occurrence was created.`
           : `${selectedTask.title} marked ${completed ? "complete" : "incomplete"}.`
       );
-      if (completed && options.celebrate !== false) {
-        setCompletionCelebration((current) => ({
-          burst: current.burst + 1,
-          origin: options.celebrationOrigin
-        }));
+      if (completed) {
+        if (options.celebrate !== false) {
+          setCompletionCelebration((current) => ({
+            burst: current.burst + 1,
+            origin: options.celebrationOrigin
+          }));
+        }
+        if (options.sound !== false) playTaskCompletionSound();
       }
       clearTaskSelection();
       return true;
@@ -2885,6 +2893,8 @@ export function PlannerClient({
     const selectedTask = currentTask(task);
     if (selectedTask.status?.id === status.id) return;
     const completed = status.category === "complete";
+    const becameCompleted = completed && !selectedTask.completed;
+    if (becameCompleted) prepareTaskCompletionSound();
     const keys = [taskQueueKey(selectedTask.id)];
     const mutationId = beginMutation(
       {
@@ -2919,6 +2929,10 @@ export function PlannerClient({
       mergeInspectedTaskResult(saved);
       if (mode === "live" && usesReplica && !selectedTask.parentTaskId) void syncReplica();
       setActionAnnouncement(`${selectedTask.title} moved to ${status.name}.`);
+      if (becameCompleted) {
+        setCompletionCelebration((current) => ({ burst: current.burst + 1 }));
+        playTaskCompletionSound();
+      }
     } catch (error) {
       failMutation(mutationId);
       reconcileTaskSystemConflict(error, { contextual: true });

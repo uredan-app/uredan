@@ -80,6 +80,10 @@ import {
   setCompletionCelebrationEnabled,
   useCompletionCelebrationPreference
 } from "@/lib/completion-celebration-preference";
+import {
+  setSoundFeedbackEnabled,
+  useSoundFeedbackPreference
+} from "@/lib/sound-feedback-preference";
 import { NotificationSettings } from "./notification-settings";
 import {
   StatusSettingsSection,
@@ -264,6 +268,7 @@ export function SettingsClient({
   const visualThemeDescriptionId = useId();
   const themeRuntime = useThemeRuntime();
   const completionCelebration = useCompletionCelebrationPreference();
+  const soundFeedback = useSoundFeedbackPreference();
   const [checkoutPlan, setCheckoutPlan] = useState<PricingPlanKey | null>(null);
   const [portalPending, setPortalPending] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -1122,6 +1127,26 @@ export function SettingsClient({
                 >
                   Show a brief confetti burst from the completed task. Reduced-motion settings
                   always suppress the effect.
+                </span>
+              </span>
+            </label>
+          </fieldset>
+
+          <fieldset className="mt-6 border-t pt-5">
+            <legend className="text-sm font-medium">Sound feedback</legend>
+            <label className="mt-3 flex max-w-xl cursor-pointer items-start gap-3 rounded-lg border bg-background/85 px-4 py-3 outline-none transition-colors hover:bg-accent has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring has-[:focus-visible]:ring-offset-2 has-[:focus-visible]:ring-offset-background motion-reduce:transition-none">
+              <Checkbox
+                checked={soundFeedback}
+                onCheckedChange={(checked) => setSoundFeedbackEnabled(checked)}
+                aria-describedby="sound-feedback-description"
+              />
+              <span className="min-w-0">
+                <span className="block text-sm font-medium">Sound feedback on this device</span>
+                <span
+                  id="sound-feedback-description"
+                  className="mt-0.5 block text-xs leading-5 text-muted-foreground"
+                >
+                  Play short tones for confirmed task completion and in-app notifications.
                 </span>
               </span>
             </label>

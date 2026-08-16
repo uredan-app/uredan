@@ -204,6 +204,17 @@ Uredan is clear, gentle, and brief.
 - Never shame users for overdue, rolled-over, or incomplete work.
 - Use sentence case for interface copy.
 
+## Audible feedback
+
+Audible feedback is brief, nonverbal, optional, and subordinate to visible text
+and accessible status announcements. Use only the accepted short Sonaut recipes:
+the completion tone for confirmed task completion, error and warning tones for
+their matching in-app notification severities, and the standard tone for
+neutral, information, success, and action notifications. One device-local
+**Sound feedback** preference controls these tones. Do not add speech, melodies,
+repeated alarms, scores, streaks, or audio-only meaning. Playback failure must
+remain silent and must never change task or notification success.
+
 ## Personal task system extension
 
 The Tasks destination, Lists, due metadata, smart views, Trash, and global

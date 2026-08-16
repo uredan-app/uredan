@@ -67,3 +67,4 @@ export * from "./components/tooltip";
 export * from "./components/trial-banner";
 export * from "./lib/utils";
 export * from "./lib/task-content-limits";
+export * from "./lib/feedback-sounds";

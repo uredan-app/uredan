@@ -37,6 +37,36 @@ export function isCompactLayout(page: Page): boolean {
   return (page.viewportSize()?.width ?? 0) < 768;
 }
 
+export async function installSoundFeedbackProbe(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    type ProbeWindow = Window &
+      typeof globalThis & {
+        __uredanTaskCompletionOscillatorCount: number;
+        webkitAudioContext?: typeof AudioContext;
+      };
+    const audioWindow = window as ProbeWindow;
+    audioWindow.__uredanTaskCompletionOscillatorCount = 0;
+    const Context = audioWindow.AudioContext ?? audioWindow.webkitAudioContext;
+    if (!Context) return;
+    const createOscillator = Context.prototype.createOscillator;
+    Object.defineProperty(Context.prototype, "createOscillator", {
+      configurable: true,
+      value(this: AudioContext) {
+        audioWindow.__uredanTaskCompletionOscillatorCount += 1;
+        return createOscillator.call(this);
+      }
+    });
+  });
+}
+
+export async function soundFeedbackOscillatorCount(page: Page): Promise<number> {
+  return page.evaluate(
+    () =>
+      (window as Window & { __uredanTaskCompletionOscillatorCount?: number })
+        .__uredanTaskCompletionOscillatorCount ?? 0
+  );
+}
+
 export function plannerTask(page: Page, taskId: string, group?: string): Locator {
   const scope = group ? page.locator(`[data-task-group="${group}"]`) : page;
   return scope.locator(`[data-task-id="${taskId}"]:not([aria-hidden="true"])`);
