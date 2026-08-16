@@ -245,16 +245,18 @@ additional one-choice selector does not represent a user decision.
 1. Keep the dynamic one-choice account option. Rejected because the observed
    production authorization sessions reject it and it adds no meaningful
    choice.
-2. Remove the option and use the WorkOS token `sub` directly as the Uredan owner
-   ID. Rejected because `sub` is a WorkOS user ID, not the owner UUID.
+2. Remove the option and trust the token `sub` without checking the active
+   provider grant. Rejected because Standalone Connect signs the supplied
+   Uredan owner ID into `sub`, but the current client, resource, scopes, and
+   revocation still require provider-authoritative verification.
 3. Depend on a dashboard-only JWT template for the owner claim. Rejected as the
    only path because it would make owner isolation depend on mutable external
    configuration that is not represented by the protected repository release.
-4. Omit the optional dynamic option, retain a valid namespaced owner claim when
-   present, and otherwise resolve the verified WorkOS subject through the
-   server-authenticated User Management API to the external ID assigned from
-   the validated Neon owner during completion. Selected because it removes only
-   the incompatible presentation input while keeping owner resolution
+4. Omit the optional dynamic option, validate the signed subject as the owner ID
+   supplied during completion, resolve the WorkOS user by that external ID, and
+   require its exact current authorized-application grant. Retain a matching
+   namespaced owner claim when present. Selected because it removes only the
+   incompatible presentation input while keeping owner and grant resolution
    server-authoritative and fail closed.
 
 ### State, accessibility, and data contract
@@ -268,21 +270,24 @@ scope, and local-grant failures retain the same generic unavailable response and
 disclose no identity or provider body.
 
 The validated Neon session still supplies the owner UUID and email to
-completion. WorkOS stores that UUID as the user's external ID. On MCP requests,
-the signed token subject and client ID must match one exact active provider
-authorization before a missing owner claim can be resolved to that external ID.
-The external ID must be a UUID, and the existing owner-scoped local grant
-remains required. No client input supplies an owner, no stored Uredan data
-changes, and rollback remains the production MCP feature flag.
+completion. Standalone Connect signs that supplied user ID into `sub`, and
+WorkOS exposes the matching user by external ID. On MCP requests, the signed
+subject must be a UUID, the resolved WorkOS user must retain that external ID,
+and the signed client ID must match one exact active provider authorization.
+The existing owner-scoped local grant remains required. No client input supplies
+an owner, no stored Uredan data changes, and rollback remains the production MCP
+feature flag.
 
 ### Verification plan
 
 - Assert completion sends only the external authorization ID and validated
   owner identity, without `user_consent_options`.
-- Assert a token without the custom owner claim resolves its verified WorkOS
-  subject to the expected external owner ID before local-grant authorization.
-- Reject missing, malformed, or non-UUID external IDs and retain legacy valid
-  namespaced claims without a provider lookup.
+- Assert a token without the custom owner claim validates its signed Standalone
+  subject as the expected owner, resolves the WorkOS user by external ID, and
+  checks the exact grant before local-grant authorization.
+- Reject missing, malformed, or non-UUID signed subjects and mismatched
+  namespaced claims; require the provider lookup and exact active grant in all
+  cases.
 - Re-run the WorkOS adapter, bearer verification, completion route, MCP parity,
   architecture, formatting, lint, typecheck, tests, and production builds.
 - After protected production promotion, retry real authorization, confirm the
@@ -375,8 +380,9 @@ remains `UREDAN_MCP_ENABLED=false`.
 - Assert protected-resource metadata includes `offline_access` alongside every
   Uredan capability scope, while capability parsing still ignores it.
 - Accept a verified active WorkOS token without a custom scope claim only when
-  exactly one provider grant matches its subject, client, and resource and that
-  grant contains an allowlisted Uredan scope.
+  its signed owner subject resolves one WorkOS external user and exactly one
+  provider grant matches the signed client and resource with an allowlisted
+  Uredan scope.
 - Reject missing, mismatched, duplicated, revoked, wrong-resource, unknown-only,
   and provider-unavailable grants; retain the narrower intersection when the
   token and provider authorization both assert Uredan scopes.
@@ -445,6 +451,12 @@ research would not change the integration.
    because a dynamically registered public Codex client does not share its
    credential with Uredan, while JWT plus current exact authorization retains
    expiry, client, consent, scopes, owner, revocation, and local-grant checks.
+6. Treat the signed subject as a WorkOS-internal user ID. Rejected after protected
+   release 31947559178 because every fresh Codex request failed the User
+   Management lookup with privacy-safe `get-user` 404 telemetry. Standalone
+   completion receives Uredan's validated owner UUID as `user.id`; the resource
+   server must validate that signed owner subject and resolve the WorkOS user by
+   its external ID before checking the exact grant.
 
 ### Recommended integration and before/after steps
 
@@ -456,9 +468,10 @@ to persist a replacement five-minute token, proving why another reconnect could
 not recover the loop.
 
 Before and after, the owner takes no additional action. The fixed server verifies
-the token signature, exact issuer, resource audience, expiry, signed subject,
-session, and client ID, then requires exactly one active provider authorization
-for that subject, client, and resource. The token/provider scope intersection,
+the token signature, exact issuer, resource audience, expiry, signed owner
+subject, session, and client ID, resolves the WorkOS user by that external owner
+ID, then requires exactly one active provider authorization for its internal
+user, signed client, and resource. The token/provider scope intersection,
 external owner mapping, and local grant remain mandatory. A rejected bearer
 records only the existing bounded event and returns the same generic invalid-token
 challenge. No introspection credential, credential value, identity, provider

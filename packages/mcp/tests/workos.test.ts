@@ -91,7 +91,7 @@ describe("WorkOS Standalone Connect adapter", () => {
     });
   });
 
-  it("resolves scopes only from the exact subject, client, and resource authorization", async () => {
+  it("resolves scopes only from the exact owner, client, and resource authorization", async () => {
     const request = vi
       .fn<typeof fetch>()
       .mockResolvedValueOnce(
@@ -128,7 +128,7 @@ describe("WorkOS Standalone Connect adapter", () => {
     await expect(
       resolveStandaloneConnectAuthorization(
         config,
-        { providerUserId: "user_workos", clientId: "client_123" },
+        { ownerId: "674025ac-5930-46d2-98e1-4fb9f6b61c8d", clientId: "client_123" },
         request
       )
     ).resolves.toEqual({
@@ -136,7 +136,7 @@ describe("WorkOS Standalone Connect adapter", () => {
       scopes: ["tasks:read", "offline_access"]
     });
     expect(request.mock.calls.map(([url]) => String(url))).toEqual([
-      "https://api.workos.com/user_management/users/user_workos",
+      "https://api.workos.com/user_management/users/external_id/674025ac-5930-46d2-98e1-4fb9f6b61c8d",
       "https://api.workos.com/user_management/users/user_workos/authorized_applications?limit=100"
     ]);
   });
@@ -168,7 +168,7 @@ describe("WorkOS Standalone Connect adapter", () => {
       await expect(
         resolveStandaloneConnectAuthorization(
           config,
-          { providerUserId: "user_workos", clientId: "client_123" },
+          { ownerId: "674025ac-5930-46d2-98e1-4fb9f6b61c8d", clientId: "client_123" },
           request
         )
       ).rejects.toMatchObject({
@@ -177,6 +177,26 @@ describe("WorkOS Standalone Connect adapter", () => {
         status: 200
       });
     }
+  });
+
+  it("fails closed when the signed owner has no WorkOS external user", async () => {
+    const request = vi.fn(async () => json({ message: "not found" }, 404));
+
+    await expect(
+      resolveStandaloneConnectAuthorization(
+        config,
+        { ownerId: "674025ac-5930-46d2-98e1-4fb9f6b61c8d", clientId: "client_123" },
+        request
+      )
+    ).rejects.toMatchObject({
+      name: "McpProviderError",
+      operation: "get-user",
+      status: 404
+    });
+    expect(request).toHaveBeenCalledWith(
+      "https://api.workos.com/user_management/users/external_id/674025ac-5930-46d2-98e1-4fb9f6b61c8d",
+      expect.objectContaining({ method: "GET" })
+    );
   });
 
   it("rejects a provider-controlled off-origin redirect", async () => {

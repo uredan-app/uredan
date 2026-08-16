@@ -24,7 +24,7 @@ const verifiedWorkosTokenSchema = z
     sid: providerIdSchema,
     scope: scopeClaimSchema.optional(),
     scopes: scopeClaimSchema.optional(),
-    sub: providerIdSchema
+    sub: ownerClaimSchema
   })
   .passthrough();
 
@@ -55,7 +55,7 @@ export interface WorkosTokenVerifierDependencies {
   readonly grantStore: McpGrantStore;
   readonly resolveAuthorization?: (input: {
     readonly clientId: string;
-    readonly providerUserId: string;
+    readonly ownerId: string;
   }) => Promise<unknown>;
   readonly verifyJwt?: (token: string, config: WorkosMcpConfig) => Promise<JWTPayload>;
 }
@@ -177,7 +177,7 @@ export async function verifyWorkosMcpToken(
         await (
           dependencies.resolveAuthorization ??
           ((input) => resolveStandaloneConnectAuthorization(config, input))
-        )({ providerUserId: payload.sub, clientId: payload.client_id })
+        )({ ownerId: payload.sub, clientId: payload.client_id })
       );
     } catch (error) {
       throw authenticationFailure("provider_authorization_failed", error);

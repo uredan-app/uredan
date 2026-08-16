@@ -43,7 +43,7 @@ function payload(overrides: JWTPayload = {}): JWTPayload {
     exp: Math.floor(Date.now() / 1000) + 300,
     sid: "app_consent_123",
     scope: "tasks:read tasks:write preferences:read",
-    sub: "user_workos",
+    sub: ownerId,
     "urn:uredan:owner_id": ownerId,
     ...overrides
   };
@@ -69,7 +69,7 @@ describe("MCP bearer verification", () => {
 
     expect(resolveAuthorization).toHaveBeenCalledWith({
       clientId: "client_123",
-      providerUserId: "user_workos"
+      ownerId
     });
     expect(result).toMatchObject({
       clientId: "client_123",
@@ -86,7 +86,7 @@ describe("MCP bearer verification", () => {
     });
   });
 
-  it("resolves a missing custom owner claim from the verified WorkOS subject", async () => {
+  it("resolves a missing custom owner claim from the signed Standalone owner subject", async () => {
     const store = grantStore();
     const resolveAuthorization = vi.fn(async () => authorization());
     const result = await verifyWorkosMcpToken("signed.jwt.value", workosConfig, {
@@ -97,7 +97,7 @@ describe("MCP bearer verification", () => {
 
     expect(resolveAuthorization).toHaveBeenCalledWith({
       clientId: "client_123",
-      providerUserId: "user_workos"
+      ownerId
     });
     expect(result.ownerId).toBe(ownerId);
     expect(store.authorize).toHaveBeenCalledWith(expect.objectContaining({ ownerId }));
@@ -181,7 +181,7 @@ describe("MCP bearer verification", () => {
 
     expect(resolveAuthorization).toHaveBeenCalledWith({
       clientId: "client_123",
-      providerUserId: "user_workos"
+      ownerId
     });
     expect(result).toMatchObject({ ownerId, scopes: ["tasks:read"] });
   });
@@ -232,6 +232,7 @@ describe("MCP bearer verification", () => {
   it.each([
     ["missing client", { client_id: undefined }],
     ["missing subject", { sub: undefined }],
+    ["non-owner subject", { sub: "user_workos" }],
     ["missing session", { sid: undefined }],
     ["expired", { exp: Math.floor(Date.now() / 1000) - 1 }]
   ])("rejects JWT claims with %s", async (_name, override) => {

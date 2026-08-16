@@ -220,30 +220,15 @@ async function getAuthorizedApplicationsForUser(
 
 export async function resolveStandaloneConnectAuthorization(
   config: WorkosMcpConfig,
-  input: { readonly providerUserId: string; readonly clientId: string },
+  input: { readonly ownerId: string; readonly clientId: string },
   request: typeof fetch = fetch
 ): Promise<ResolvedStandaloneConnectAuthorization> {
-  const providerUserId = providerIdSchema.parse(input.providerUserId);
+  const ownerId = ownerIdSchema.parse(input.ownerId);
   const clientId = providerIdSchema.parse(input.clientId);
-  const response = await workosRequest(
-    config,
-    `https://api.workos.com/user_management/users/${encodeURIComponent(providerUserId)}`,
-    { method: "GET" },
-    request
-  );
-  if (!response.ok) throw new McpProviderError("get-user", response.status);
-
-  let user: z.output<typeof workosUserSchema>;
-  try {
-    user = workosUserSchema.parse(await response.json());
-    if (user.id !== providerUserId) throw new Error("Unexpected WorkOS user.");
-  } catch {
-    throw new McpProviderError("get-user-response", response.status);
-  }
-
-  const ownerId = ownerIdSchema.safeParse(user.external_id);
-  if (!ownerId.success) {
-    throw new McpProviderError("get-user-response", response.status);
+  const user = await getWorkosUser(config, ownerId, request);
+  if (!user) throw new McpProviderError("get-user", 404);
+  if (user.external_id !== ownerId) {
+    throw new McpProviderError("get-user-response", 200);
   }
   const grants = await getAuthorizedApplicationsForUser(config, user.id, request);
   const matches = grants.filter(
@@ -251,11 +236,11 @@ export async function resolveStandaloneConnectAuthorization(
       grant.oauth_resource === config.resourceUrl && grant.application.client_id === clientId
   );
   if (matches.length !== 1) {
-    throw new McpProviderError("resolve-authorization-response", response.status);
+    throw new McpProviderError("resolve-authorization-response", 200);
   }
 
   return {
-    ownerId: ownerId.data,
+    ownerId,
     scopes: matches[0]!.granted_scopes
   };
 }
