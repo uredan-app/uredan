@@ -638,3 +638,115 @@ preference.
   document overflow at 375 px; inspect desktop light and dark screenshots.
 - Run formatting, architecture, MCP parity, lint, typecheck, application tests,
   focused Planner/theme Playwright coverage, and the app build.
+
+## Narrow follow-up: visibility-driven day rendering
+
+Reviewed: 2026-08-16
+
+### User outcome and frequency
+
+Planner opens with Today ready first on an ordinary visit instead of building
+every task card in the bounded 28-day rail before the user can interact. As a
+desktop user scrolls horizontally, the next day or week Backlog mounts just
+before it reaches the viewport. A mobile user mounts only the selected day or
+the explicitly selected Backlog. This affects every Planner entry and every
+horizontal date traversal. Success means off-screen columns retain their exact
+rail geometry without retaining their complete interactive card trees.
+
+### Existing journey and regression surface
+
+The current implementation keeps the accepted 28-day data and DOM bound, aligns
+Today at the leading desktop edge, and hides non-selected mobile days with CSS.
+It still constructs every `DayColumn`, task card, composer, drag target, and
+later-week Backlog in React, including the earlier days mounted to the left of
+Today and all mobile-hidden dates. The normal journey remains **open Planner ->
+scan or edit Today -> scroll or choose another date when needed**. The
+standard-flow step delta is zero.
+
+The regression surface is Today alignment, seven-day recycling, previous and
+next week navigation, the current and later-week Backlogs, desktop pointer pan,
+trackpad and scrollbar navigation, Timeline scroll-follow, pointer and keyboard
+drag, task-card focus and focus return, per-day loading/error/empty/read-only
+states, mobile swipe and weekday selection, and offline-replica startup.
+
+The deterministic mock product and focused desktop/mobile continuous-rail test
+were re-run before implementation on 2026-08-16. Both reference journeys
+passed. The existing Uredan research and ADR already define the exact continuous
+rail, Today recovery, selected-day mobile, focus, and recycling patterns; this
+change adds no workflow or information hierarchy, so another external product
+comparison would not change the insertion point.
+
+### Options and rejected alternatives
+
+1. Keep all 28 interactive trees and rely on CSS `content-visibility`.
+   Rejected because it may skip browser layout and paint work but still creates
+   every React component, task-card hook, and drag registration.
+2. Remove off-screen columns from the rail entirely. Rejected because Today
+   alignment, scroll width, week jumps, recycling anchors, and direct horizontal
+   discovery depend on stable chronological geometry.
+3. Keep one size-preserving item for every bounded day or Backlog, and mount its
+   interactive contents only inside a viewport plus one-column horizontal
+   overscan. Selected mobile content is mounted synchronously. Chosen because it
+   preserves the accepted rail while deferring card construction until the
+   content is about to be useful.
+
+### Recommended integration and before/after steps
+
+Each bounded day and week-Backlog position keeps its existing width, height,
+snap position, chronological key, and date-group marker. An
+`IntersectionObserver` rooted in the Planner scroller mounts the interactive
+column within one day-column of the viewport and unmounts it after it leaves
+that render window. On normal entry the selected date is mounted immediately;
+because normal entry selects Today and aligns it before paint, earlier days
+remain placeholders until the user scrolls backward. A requested historical
+week still mounts its explicitly selected date first rather than silently
+returning to Today.
+
+Mobile renders the selected day synchronously and keeps every other day as a
+non-rendered, hidden placeholder. Selecting Backlog mounts that one Backlog;
+weekday buttons and swipes mount the newly selected day in the same state
+transition. During an active pointer or keyboard drag, mounted destinations are
+retained so scroll-assisted movement cannot remove a source, focus target, or
+drop target. Browsers without `IntersectionObserver` retain the safe existing
+behavior by mounting all bounded items.
+
+### State, responsive, accessibility, and data contract
+
+- **Desktop, mobile, pointer, and touch:** visible layout and controls do not
+  change. Desktop receives one-column overscan; mobile mounts only its selected
+  Planner destination. Scroll, pan, swipe, week controls, Today, and Backlog
+  selection retain their existing input ownership.
+- **Keyboard and focus:** chronological placeholder order stays stable.
+  Focused column content remains mounted until focus leaves, and active drag
+  retains its mounted destinations. Week navigation and Today mount the target
+  before programmatic alignment. Off-screen placeholders contain no focus stop
+  or duplicate accessible day content.
+- **Loading, empty, error, disabled, read-only, and offline:** the existing
+  column-specific state renders when that column enters the render window.
+  Virtualization adds no spinner, global loading phase, retry, entitlement
+  rule, or network requirement. The replica and server remain authoritative.
+- **Reduced motion:** mounting is immediate and adds no animation or scroll
+  transition.
+- **Rollback and destructive behavior:** task mutation, optimistic rollback,
+  deletion, and recovery semantics are unchanged. No destructive action is
+  introduced.
+- **Data and parity:** the bounded 28-day date window, range pagination,
+  browser/application/MCP capabilities, owner predicates, and persisted
+  date-only values do not change. This is presentation-only.
+
+### Verification plan
+
+- Unit-test that the selected item renders immediately, an off-screen item
+  stays a placeholder, intersection mounts it, leaving the overscan unmounts
+  it, focus prevents premature unmounting, and missing observer support falls
+  back safely.
+- At 1280 px, assert Today has interactive content on initial entry while an
+  earlier mounted day does not; scroll backward and assert its day/cards mount.
+  Recheck the 12 px Today inset, forward recycling, previous/next week, Return
+  to Today, Timeline follow, and desktop drag.
+- At 375 px, assert only the selected day has a mounted `DayColumn`; selecting
+  and swiping mounts the next day and unmounts the prior day, while Backlog and
+  bottom navigation remain unchanged.
+- Re-run focused Planner accessibility and interaction coverage, format,
+  architecture, MCP, lint, typecheck, app tests, application build, and the
+  relevant desktop/mobile Playwright matrix.

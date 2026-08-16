@@ -392,9 +392,12 @@ export function plannerKeyboardAnchorLeft(container: HTMLElement): number {
 
 export function plannerGroupIsHiddenLeft(element: HTMLElement, container: HTMLElement): boolean {
   const group = element.closest<HTMLElement>("[data-task-group]");
-  return Boolean(
-    group && group.getBoundingClientRect().right <= plannerKeyboardAnchorLeft(container) + 1
-  );
+  if (!group) return false;
+  const bounds = group.getBoundingClientRect();
+  const anchorLeft = plannerKeyboardAnchorLeft(container);
+  return group.dataset.taskGroup === BRAINDUMP_GROUP
+    ? bounds.right <= anchorLeft + 1
+    : bounds.left < anchorLeft - 1;
 }
 
 export function leadingVisiblePlannerDay(
@@ -414,6 +417,20 @@ export function leadingVisiblePlannerDay(
   );
 }
 
+export function plannerDayEntryTarget(day: HTMLElement): HTMLElement | null {
+  return (
+    Array.from(
+      day.querySelectorAll<HTMLElement>(
+        "[data-task-composer-title]:not([disabled]), [data-task-composer] input:not([disabled])"
+      )
+    ).find(isVisibleTabStop) ??
+    Array.from(day.querySelectorAll<HTMLElement>(PLANNER_TABBABLE_SELECTOR)).find(
+      isVisibleTabStop
+    ) ??
+    day.querySelector<HTMLElement>('[data-slot="day-column"]')
+  );
+}
+
 export function focusLeadingVisiblePlannerDay(
   container: HTMLElement,
   dates: readonly string[]
@@ -421,10 +438,7 @@ export function focusLeadingVisiblePlannerDay(
   const leadingDay = leadingVisiblePlannerDay(container, dates);
   if (!leadingDay) return false;
 
-  const target =
-    Array.from(leadingDay.querySelectorAll<HTMLElement>(PLANNER_TABBABLE_SELECTOR)).find(
-      isVisibleTabStop
-    ) ?? leadingDay.querySelector<HTMLElement>('[data-slot="day-column"]');
+  const target = plannerDayEntryTarget(leadingDay);
   if (!target) return false;
   target.focus({ preventScroll: true });
   return true;
