@@ -935,6 +935,7 @@ test("uses Apple shortcut notation and icons throughout the Planner task menu", 
   await gotoPlanner(page);
 
   const title = "Shape the day before it shapes you";
+  await page.locator('[data-planner-virtual-item="2026-07-27"]').scrollIntoViewIfNeeded();
   await plannerTaskDetails(page, "demo-focus", title, "2026-07-27").focus();
   await page.keyboard.press("Shift+F10");
 
@@ -1813,7 +1814,10 @@ test("keeps Today inset in a continuous dated rail and supports earlier days", a
         .locator('[data-task-group="2026-07-27"]')
         .getByLabel("1 hour 10 minutes remaining planned time")
     ).toHaveText("1h 10m");
-    await expect(page.locator('[data-task-group="2026-08-01"]')).toContainText("August 1");
+    await expect(page.locator('[data-planner-virtual-item="2026-08-01"]')).toHaveAttribute(
+      "data-planner-virtual-state",
+      "placeholder"
+    );
 
     const todayInset = () => plannerDayInset(page, "2026-07-27");
     const expectTodayAligned = async () => {
@@ -1879,6 +1883,50 @@ test("keeps Today inset in a continuous dated rail and supports earlier days", a
   }
 });
 
+test("mounts Planner days only as they approach the visible rail", async ({ page }, testInfo) => {
+  test.skip(!runsInteractionChecks(testInfo), "Runs on the browser/form-factor reference matrix.");
+  await page.goto(`${APP_URL}/planner?start=2026-07-29`);
+  await expect(page.locator('[data-planner-ready="true"]')).toBeVisible();
+
+  const dayItem = (date: string) => page.locator(`[data-planner-virtual-item="${date}"]`);
+
+  if (isCompactLayout(page)) {
+    await expect(dayItem("2026-07-29")).toHaveAttribute("data-planner-virtual-state", "mounted");
+    await expect(dayItem("2026-07-28")).toHaveAttribute(
+      "data-planner-virtual-state",
+      "placeholder"
+    );
+    await expect(
+      page.locator(
+        '[data-planner-virtual-item]:not([data-planner-virtual-item^="backlog:"])[data-planner-virtual-state="mounted"]'
+      )
+    ).toHaveCount(1);
+
+    await page.getByRole("button", { name: "Thursday, July 30, 2026", exact: true }).click();
+    await expect(dayItem("2026-07-30")).toHaveAttribute("data-planner-virtual-state", "mounted");
+    await expect(dayItem("2026-07-29")).toHaveAttribute(
+      "data-planner-virtual-state",
+      "placeholder"
+    );
+    await expect(
+      page.locator(
+        '[data-planner-virtual-item]:not([data-planner-virtual-item^="backlog:"])[data-planner-virtual-state="mounted"]'
+      )
+    ).toHaveCount(1);
+    return;
+  }
+
+  await expect(dayItem("2026-07-29")).toHaveAttribute("data-planner-virtual-state", "mounted");
+  await expect(dayItem("2026-07-27")).toHaveAttribute("data-planner-virtual-state", "placeholder");
+  await expect(dayItem("2026-07-27").locator('[data-slot="day-column"]')).toHaveCount(0);
+
+  await page.locator("[data-planner-scroll-container]").evaluate((element) => {
+    element.scrollLeft = 0;
+  });
+  await expect(dayItem("2026-07-27")).toHaveAttribute("data-planner-virtual-state", "mounted");
+  await expect(dayItem("2026-07-27").locator('[data-slot="day-column"]')).toBeVisible();
+});
+
 test("switches both week directions to Monday from a midweek Today", async ({
   page,
   context
@@ -1927,6 +1975,7 @@ test("keeps an empty following-week Backlog compact until it has a task", async 
   const emptyBacklog = page.getByRole("group", {
     name: "Backlog for week of August 3, 2026"
   });
+  await page.locator('[data-planner-virtual-item="backlog:2026-08-03"]').scrollIntoViewIfNeeded();
   await emptyBacklog.scrollIntoViewIfNeeded();
   await expect(emptyBacklog).toBeVisible();
   await expect(emptyBacklog).toHaveAttribute("aria-description", "No tasks in this Backlog");
@@ -1946,12 +1995,22 @@ test("keeps an empty following-week Backlog compact until it has a task", async 
   await expectNoAxeViolations(page, '[data-week-backlog-boundary="2026-08-03"]');
 
   const title = "Shape the day before it shapes you";
+  const todayVirtualItem = page.locator('[data-planner-virtual-item="2026-07-27"]');
+  await todayVirtualItem.evaluate((element) => {
+    element.scrollIntoView({ block: "nearest", inline: "center" });
+  });
+  await expect(todayVirtualItem).toHaveAttribute("data-planner-virtual-state", "mounted");
   await plannerTaskDetails(page, "demo-focus", title, "2026-07-27").focus();
   await page.keyboard.press("b");
   await expect(plannerActionStatus(page)).toContainText(
     "Moved Shape the day before it shapes you to Backlog for the week of August 3."
   );
 
+  const followingWeekVirtualItem = page.locator('[data-planner-virtual-item="backlog:2026-08-03"]');
+  await followingWeekVirtualItem.evaluate((element) => {
+    element.scrollIntoView({ block: "nearest", inline: "center" });
+  });
+  await expect(followingWeekVirtualItem).toHaveAttribute("data-planner-virtual-state", "mounted");
   const showBacklog = page.getByRole("button", {
     name: "Show Backlog for week of August 3, 2026"
   });
@@ -3326,8 +3385,12 @@ test("opening task details preserves the desktop horizontal day position", async
   );
   await gotoPlanner(page);
 
+  const futureVirtualItem = page.locator('[data-planner-virtual-item="2026-08-03"]');
+  await futureVirtualItem.evaluate((element) => {
+    element.scrollIntoView({ block: "nearest", inline: "center" });
+  });
+  await expect(futureVirtualItem).toHaveAttribute("data-planner-virtual-state", "mounted");
   const futureComposer = plannerComposer(page, "2026-08-03");
-  await futureComposer.scrollIntoViewIfNeeded();
   const title = futureComposer.getByRole("textbox", {
     name: "Add task to Monday, August 3, 2026"
   });
