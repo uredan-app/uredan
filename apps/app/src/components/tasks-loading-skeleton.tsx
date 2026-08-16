@@ -21,7 +21,7 @@ function BraindumpSkeleton() {
   return (
     <aside
       data-loading-region="tasks-braindump"
-      className="hidden h-[calc(100dvh-5.5rem-env(safe-area-inset-top))] rounded-xl border border-border bg-background/80 p-3 backdrop-blur-xl md:block"
+      className="hidden h-[calc(100dvh-4.5rem-env(safe-area-inset-top))] rounded-xl border border-border bg-background/80 p-3 backdrop-blur-xl md:block"
       aria-hidden="true"
     >
       <div className="flex min-h-10 items-center justify-between gap-3">
@@ -63,7 +63,7 @@ function NavigationSkeleton() {
 export function TasksLoadingSkeleton() {
   return (
     <main
-      className="uredan-app-canvas min-h-[calc(100dvh-4rem-env(safe-area-inset-top))] w-full max-w-full overflow-x-clip text-foreground"
+      className="uredan-app-canvas min-h-[calc(100dvh-3rem-env(safe-area-inset-top))] w-full max-w-full overflow-x-clip text-foreground"
       data-uredan-theme-scope
       aria-label="Loading Tasks"
     >
@@ -72,7 +72,7 @@ export function TasksLoadingSkeleton() {
 
         <section
           data-loading-region="task-library"
-          className="grid min-h-[calc(100dvh-5rem)] min-w-0 grid-cols-1 md:min-h-[calc(100dvh-5.5rem-env(safe-area-inset-top))] md:grid-cols-[15rem_minmax(0,1fr)] md:gap-3"
+          className="grid min-h-[calc(100dvh-4rem)] min-w-0 grid-cols-1 md:min-h-[calc(100dvh-4.5rem-env(safe-area-inset-top))] md:grid-cols-[15rem_minmax(0,1fr)] md:gap-3"
           aria-hidden="true"
         >
           <NavigationSkeleton />
@@ -91,7 +91,7 @@ export function TasksLoadingSkeleton() {
               <div className={`mt-3 h-10 w-full rounded-md md:hidden ${PULSE}`} />
             </div>
 
-            <div className="mx-auto grid w-full max-w-4xl gap-2 p-3 pb-24 md:p-6">
+            <div className="mx-auto grid w-full max-w-4xl gap-2 p-3 pb-[var(--uredan-mobile-navigation-clearance)] md:p-6">
               {Array.from({ length: 5 }, (_, index) => (
                 <TaskRowSkeleton key={index} />
               ))}

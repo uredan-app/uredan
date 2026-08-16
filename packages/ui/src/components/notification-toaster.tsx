@@ -108,7 +108,8 @@ function NotificationToaster({
           left: "max(1rem, env(safe-area-inset-left), env(safe-area-inset-right))"
         }
       : {
-          bottom: "calc(5rem + env(safe-area-inset-bottom))",
+          bottom:
+            "var(--uredan-mobile-navigation-clearance, calc(5rem + env(safe-area-inset-bottom)))",
           right: "max(1rem, env(safe-area-inset-left), env(safe-area-inset-right))",
           left: "max(1rem, env(safe-area-inset-left), env(safe-area-inset-right))"
         });

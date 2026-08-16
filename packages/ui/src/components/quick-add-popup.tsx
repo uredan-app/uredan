@@ -75,7 +75,7 @@ function QuickAddPopup({ children, className, onOpenChange, returnFocusRef }: Qu
           finalFocus={false}
           style={desktopPosition ?? undefined}
           className={cn(
-            "fixed inset-x-3 bottom-[calc(5rem+env(safe-area-inset-bottom))] z-50 mx-auto max-w-xl outline-none md:inset-x-auto md:bottom-auto md:right-5 md:top-28 md:w-[28rem]",
+            "fixed inset-x-3 bottom-[var(--uredan-mobile-navigation-clearance,calc(5rem+env(safe-area-inset-bottom)))] z-50 mx-auto max-w-xl outline-none md:inset-x-auto md:bottom-auto md:right-5 md:top-28 md:w-[28rem]",
             className
           )}
         >

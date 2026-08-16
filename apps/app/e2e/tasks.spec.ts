@@ -1691,6 +1691,7 @@ test("keeps mobile navigation ordered and highlights Tasks", async ({ page }, te
   const navigation = page.getByRole("navigation", { name: "Mobile navigation" });
   await expect(navigation).toHaveClass(/bg-background\/80/);
   await expect(navigation).toHaveClass(/backdrop-blur-xl/);
+  await expect(navigation).toHaveClass(/rounded-full/);
   const navigationItems = navigation.locator(":scope > *");
   await expect(navigationItems).toHaveCount(3);
   await expect(navigationItems.nth(0)).toContainText("Braindump");
@@ -1701,6 +1702,8 @@ test("keeps mobile navigation ordered and highlights Tasks", async ({ page }, te
   const tasksItem = navigation.getByRole("link", { name: "Tasks" });
   await expect(tasksItem).toHaveAttribute("aria-current", "page");
   await expect(tasksItem).toHaveClass(/bg-accent/);
+  await expect(tasksItem).toContainText("Tasks");
+  expect((await tasksItem.boundingBox())?.height).toBeGreaterThanOrEqual(48);
   await expect(navigation.getByRole("link", { name: "Account" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: /Open account menu for/ })).toBeVisible();
 });

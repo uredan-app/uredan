@@ -486,6 +486,107 @@ information fills derived from the existing semantic pairs.
 
 ## Layout and spacing
 
+### Compact authenticated chrome UX impact
+
+#### User outcome and frequency
+
+People should reach Planner content sooner on every device and keep more of the
+selected day visible on a phone. This affects every authenticated visit and
+every mobile day change. Success means the shared header uses a 48 px content
+height, the mobile planning strip fits its existing two-line information into
+52 px, and the mobile primary navigation becomes a centered floating capsule
+without changing any destination or task action.
+
+#### Existing journey and regression surface
+
+The ordinary journey remains header identity and week controls -> mobile
+planning list when applicable -> page content -> Braindump, Planner, or Tasks
+navigation. Entry, completion, cancellation, route persistence, focus return,
+and the standard-flow step count do not change. The regression surface is the
+shared Planner, Tasks, and Settings header; sticky mobile and Tasks chrome;
+desktop Braindump rails; loading shells; mobile Quick Add, Sort, Plan, read-only,
+popup, and notification clearance; safe areas; and active navigation state.
+
+#### Current pattern evidence
+
+The supplied 375 px production capture reviewed on 2026-08-16 shows the 64 px
+header and roughly 68 px planning strip consuming substantial space before the
+first task surface. The referenced 21st.dev Bottom Nav Bar demonstrates that a
+bounded pill can keep persistent destinations reachable without an edge-to-edge
+bar, but its inactive-label hiding and Framer Motion dependency are ornamental,
+not required interaction. ADR 0013 already fixes Braindump, Planner, and Tasks
+as the three mobile destinations, and the accepted local-first shell research
+requires that navigation to remain mounted across route changes. This is a
+narrow geometry refinement of those accepted patterns, so additional workflow
+research would not change the information hierarchy.
+
+#### Options and rejected alternatives
+
+1. Reduce visible height by shrinking mobile targets below 44 px. Rejected
+   because it would trade space for touch and keyboard usability.
+2. Copy the reference component, hide inactive labels, and add Framer Motion.
+   Rejected because Braindump is not self-explanatory as an icon, hidden labels
+   reduce discoverability, the license is unspecified, and the existing token
+   and transition system can carry the result.
+3. Keep all labels and semantics, shorten the shared header and planning strip,
+   and place the three destinations in a floating capsule above the safe area.
+   Selected because it removes ornamental chrome without moving or hiding a
+   capability.
+
+#### Recommended integration and before/after steps
+
+The shared authenticated header changes from 64 px to 48 px excluding the
+platform top safe area. Mobile identity and account targets remain 44 px;
+tablet and desktop controls retain the accepted 32 px compact tier. Planner
+week controls stay centered and route actions stay aligned.
+
+The mobile planning strip changes from its padded roughly 68 px treatment to a
+52 px row. Backlog and each day remain one 44 px target containing the same day
+label and remaining-time line. Selection, scrolling, date progress disclosure,
+and sticky behavior do not change.
+
+The bottom navigation remains fixed for reliable reachability but no longer
+paints edge to edge. It is a 56 px high, safe-area-aware, centered capsule with
+a 48 px target for each visible icon-and-label item. The active item keeps a
+contrast-reviewed semantic surface and `aria-current="page"`; Braindump keeps
+its count. A shared mobile-navigation clearance value positions route content,
+Quick Add and Planner actions, read-only recovery, popups, menus, and
+notifications above the capsule.
+
+Before and after both use one activation to change destination or selected
+planning list. The step-count delta is zero.
+
+#### State, responsive, accessibility, and data contract
+
+- At 375 px and below 768 px, the compact planning strip and floating
+  navigation retain horizontal scrolling only where the existing day rail owns
+  it, avoid document overflow, and respect all safe-area insets. At 768, 1280,
+  and 1440 px, only the shared header height changes.
+- Pointer, touch, keyboard, focus rings, active states, route persistence, and
+  focus return remain unchanged. Touch targets are at least 44 px and all three
+  navigation labels remain visible. Reduced motion removes the existing color
+  transitions without adding positional animation.
+- Loading, empty, error, disabled, read-only, rollback, destructive, offline,
+  and entitlement behavior is unchanged. Compact chrome never hides recovery
+  actions or claims more vertical space when an error appears.
+- No task, date, ownership, entitlement, persistence, browser-route,
+  application-capability, or MCP contract changes.
+
+#### Verification plan
+
+- At 375 px with deterministic top, side, and bottom safe areas, assert the
+  48 px header content, 52 px planning strip, 56 px capsule, inset capsule
+  bounds, 44/48 px targets, content/action clearance, no document overflow,
+  and the existing Braindump -> Planner -> Tasks order and active semantics.
+- Exercise Planner -> Braindump -> Planner -> Tasks and back with touch and
+  keyboard; assert the shared shell and navigation remain mounted.
+- Verify loading, empty, dense, read-only, Quick Add open, Tasks menus,
+  notifications, light/dark themes, reduced motion, 200% zoom, 767 px, 768 px,
+  1280 px, and 1440 px behavior.
+- Update the mobile and desktop Planner visual references and run focused
+  layout, Planner, Tasks, themes, accessibility, format, architecture, MCP,
+  lint, typecheck, tests, and app build gates.
+
 Use a 4 px base unit and prefer the 8 px rhythm for visible layout:
 
 - 4 px: close icon/text adjustment only.
@@ -701,10 +802,12 @@ Mobile planner:
   scrollable Monday-Sunday strip. On mobile Planner entry and after date
   navigation, bring the selected date into view without moving focus. Use no
   vertical gutter between the authenticated header and this planning strip.
-  Keep the strip sticky immediately below the header, including the device's
+  Keep the compact 52 px strip sticky immediately below the header, including the device's
   top safe-area inset, and use their shared edge as a single divider. A visible
   dismissible notice may temporarily sit between the two surfaces. Use bottom
-  navigation in the fixed order Braindump, Planner, Tasks. Planner
+  navigation in the fixed order Braindump, Planner, Tasks. Render those
+  destinations as one centered 56 px floating capsule above the bottom safe
+  area, with three visible icon-and-label targets and a semantic active pill. Planner
   remains the default view when `/planner` opens. Keep Account in the
   authenticated header instead of duplicating it in bottom navigation.
   The planning strip and bottom navigation use the same translucent semantic

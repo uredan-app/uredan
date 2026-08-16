@@ -432,7 +432,7 @@ export function RouteQuickAdd({
       aria-expanded={open}
       disabled={readOnly}
       className={cn(
-        "fixed bottom-[max(1rem,env(safe-area-inset-bottom))] right-[max(1rem,env(safe-area-inset-right))] z-30 size-12 rounded-full shadow-lg sm:hidden",
+        "fixed bottom-[var(--uredan-mobile-navigation-clearance)] right-[max(1rem,env(safe-area-inset-right))] z-30 size-12 rounded-full shadow-lg sm:hidden",
         mobileTriggerClassName
       )}
       onClick={(event) => {
@@ -495,7 +495,7 @@ export function RouteQuickAdd({
         <QuickAddPopup
           onOpenChange={setOpen}
           returnFocusRef={triggerRef}
-          className="bottom-[calc(1rem+env(safe-area-inset-bottom))] md:top-20"
+          className="bottom-[var(--uredan-mobile-navigation-clearance)] md:top-16"
         >
           <QuickAddPanel
             listOptions={lists}
@@ -520,7 +520,7 @@ export function RouteQuickAdd({
       {offlineDeleteUndo ? (
         <div
           role="status"
-          className="fixed inset-x-3 bottom-[calc(1rem+env(safe-area-inset-bottom))] z-50 mx-auto flex max-w-md items-center justify-between gap-3 rounded-lg border border-border bg-background px-3 py-2 text-sm shadow-lg"
+          className="fixed inset-x-3 bottom-[var(--uredan-mobile-navigation-clearance)] z-50 mx-auto flex max-w-md items-center justify-between gap-3 rounded-lg border border-border bg-background px-3 py-2 text-sm shadow-lg"
         >
           <span className="min-w-0 truncate">
             Deleted device-local capture “{offlineDeleteUndo.title}”.
@@ -534,7 +534,7 @@ export function RouteQuickAdd({
       {error ? (
         <p
           role="alert"
-          className="fixed inset-x-3 bottom-[calc(1rem+env(safe-area-inset-bottom))] z-40 mx-auto max-w-md rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-950 shadow-sm"
+          className="fixed inset-x-3 bottom-[var(--uredan-mobile-navigation-clearance)] z-40 mx-auto max-w-md rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-950 shadow-sm"
         >
           {error}
         </p>
