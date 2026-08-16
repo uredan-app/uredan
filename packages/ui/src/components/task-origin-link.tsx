@@ -1,8 +1,7 @@
 "use client";
 
-import { CalendarDaysIcon, ExternalLinkIcon } from "lucide-react";
-
 import { cn } from "../lib/utils";
+import { GoogleCalendarIcon } from "./google-calendar-icon";
 
 export type TaskOrigin = Readonly<{
   kind: "google_calendar";
@@ -35,15 +34,9 @@ function safeGoogleCalendarEventHref(value: string | null): string | null {
 
 function TaskOriginLink({ origin, taskTitle, className }: TaskOriginLinkProps) {
   const href = safeGoogleCalendarEventHref(origin.externalHref);
-  const content = (
-    <>
-      <CalendarDaysIcon className="size-3.5 shrink-0" aria-hidden="true" />
-      <span>Google Calendar</span>
-      {href ? <ExternalLinkIcon className="size-3 shrink-0" aria-hidden="true" /> : null}
-    </>
-  );
+  const content = <GoogleCalendarIcon />;
   const classes = cn(
-    "inline-flex min-h-11 items-center gap-1 rounded-md px-1.5 text-[0.6875rem] text-muted-foreground sm:min-h-8",
+    "inline-flex size-11 shrink-0 items-center justify-center rounded-md text-muted-foreground sm:size-8",
     className
   );
 

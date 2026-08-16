@@ -10,6 +10,7 @@ const routeMocks = vi.hoisted(() => ({
     setCompleted: vi.fn(),
     setDue: vi.fn(),
     trash: vi.fn(),
+    unlinkCalendarOrigin: vi.fn(),
     update: vi.fn()
   },
   getReadableBrowserTaskApplication: vi.fn(),
@@ -71,6 +72,7 @@ describe("consolidated strict task mutation route", () => {
       "setCompleted",
       "setDue",
       "trash",
+      "unlinkCalendarOrigin",
       "update"
     ] as const) {
       routeMocks.application[method].mockResolvedValue({
@@ -124,6 +126,11 @@ describe("consolidated strict task mutation route", () => {
     },
     { body: { action: "clear_due" }, method: "clearDue", mapped: {} },
     { body: { action: "trash" }, method: "trash", mapped: {} },
+    {
+      body: { action: "unlink_calendar_origin" },
+      method: "unlinkCalendarOrigin",
+      mapped: {}
+    },
     { body: { action: "restore" }, method: "restore", mapped: {} }
   ])("maps $body.action to application.$method exactly once", async ({ body, method, mapped }) => {
     const response = await PATCH(

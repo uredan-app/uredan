@@ -116,6 +116,7 @@ function createPorts(overrides: Partial<TaskApplicationPorts> = {}): TaskApplica
       listRecentDurationExamples: vi.fn().mockResolvedValue([]),
       create: vi.fn().mockResolvedValue(task),
       update: vi.fn().mockResolvedValue(task),
+      unlinkCalendarOrigin: vi.fn().mockResolvedValue({ ...task, version: 4 }),
       setCompleted: vi.fn().mockResolvedValue({
         ...task,
         version: 4,
@@ -723,6 +724,33 @@ describe("task application service", () => {
       taskId,
       expectedVersion: 3,
       changes: { title: "Updated" }
+    });
+  });
+
+  it("unlinks a calendar origin through the owner-scoped versioned mutation boundary", async () => {
+    const ports = createPorts();
+    const application = createTaskApplication(ports);
+
+    await expect(
+      application.unlinkCalendarOrigin(createBrowserPrincipal(ownerId), {
+        mutationId,
+        taskId,
+        expectedVersion: 3
+      })
+    ).resolves.toEqual({ task: { ...task, version: 4 } });
+
+    expect(ports.idempotency.execute).toHaveBeenCalledWith(
+      {
+        ownerId,
+        mutationId,
+        operation: "tasks.unlink_calendar_origin",
+        payload: { taskId, expectedVersion: 3 }
+      },
+      expect.any(Function)
+    );
+    expect(ports.tasks.unlinkCalendarOrigin).toHaveBeenCalledWith(ownerId, {
+      taskId,
+      expectedVersion: 3
     });
   });
 

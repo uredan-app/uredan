@@ -492,6 +492,15 @@ export const updateTaskInputSchema = z
   .strict();
 export const updateTaskOutputSchema = taskResultSchema;
 
+export const unlinkTaskCalendarOriginInputSchema = z
+  .object({
+    mutationId: mutationIdSchema,
+    taskId: taskIdSchema,
+    expectedVersion: taskVersionSchema
+  })
+  .strict();
+export const unlinkTaskCalendarOriginOutputSchema = taskResultSchema;
+
 export const setTaskCompletedInputSchema = z
   .object({
     mutationId: mutationIdSchema,
@@ -1015,6 +1024,10 @@ export const capabilitySchemasById = {
     input: updateTaskInputSchema,
     output: updateTaskOutputSchema
   },
+  "tasks.unlink_calendar_origin": {
+    input: unlinkTaskCalendarOriginInputSchema,
+    output: unlinkTaskCalendarOriginOutputSchema
+  },
   "tasks.set_completion_v2": {
     input: setTaskCompletedInputSchema,
     output: setTaskCompletedOutputSchema
@@ -1182,6 +1195,7 @@ export type CoreTaskReadCapabilityId =
 export type TaskMutationCapabilityId =
   | "tasks.create"
   | "tasks.update"
+  | "tasks.unlink_calendar_origin"
   | "tasks.set_completed"
   | "tasks.move"
   | "tasks.reorder"

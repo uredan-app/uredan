@@ -86,6 +86,8 @@ import {
   trashTaskInputSchema,
   trashTaskOutputSchema,
   updateTaskInputSchema,
+  unlinkTaskCalendarOriginInputSchema,
+  unlinkTaskCalendarOriginOutputSchema,
   updateTaskListInputSchema,
   updateTaskListOutputSchema,
   updateTaskListV2InputSchema,
@@ -107,6 +109,7 @@ type QueryTasksInput = z.output<typeof queryTasksInputSchema>;
 type QueryTasksOutput = z.output<typeof queryTasksOutputSchema>;
 type CreateTaskInput = z.output<typeof createTaskInputSchema>;
 type UpdateTaskInput = z.output<typeof updateTaskInputSchema>;
+type UnlinkTaskCalendarOriginInput = z.output<typeof unlinkTaskCalendarOriginInputSchema>;
 type SetTaskCompletedInput = z.output<typeof setTaskCompletedInputSchema>;
 type MoveTaskInput = z.output<typeof moveTaskInputSchema>;
 type ReorderTaskInput = z.output<typeof reorderTaskInputSchema>;
@@ -198,6 +201,10 @@ export type TaskRepositoryPort = {
   ): Promise<readonly { title: string; plannedMinutes: number }[]>;
   create(ownerId: string, input: WithoutMutationId<CreateTaskInput>): Promise<Task>;
   update(ownerId: string, input: WithoutMutationId<UpdateTaskInput>): Promise<Task | null>;
+  unlinkCalendarOrigin(
+    ownerId: string,
+    input: WithoutMutationId<UnlinkTaskCalendarOriginInput>
+  ): Promise<Task | null>;
   setCompleted(
     ownerId: string,
     input: WithoutMutationId<SetTaskCompletedInput>
@@ -770,6 +777,20 @@ export function createTaskApplication(ports: TaskApplicationPorts) {
         input,
         async execute(ownerId, payload) {
           return { task: requireTask(await ports.tasks.update(ownerId, payload)) };
+        }
+      });
+    },
+
+    unlinkCalendarOrigin(principal: ApplicationPrincipal, input: unknown) {
+      return mutation({
+        principal,
+        scope: "tasks:write",
+        operation: "tasks.unlink_calendar_origin",
+        schema: unlinkTaskCalendarOriginInputSchema,
+        outputSchema: unlinkTaskCalendarOriginOutputSchema,
+        input,
+        async execute(ownerId, payload) {
+          return { task: requireTask(await ports.tasks.unlinkCalendarOrigin(ownerId, payload)) };
         }
       });
     },

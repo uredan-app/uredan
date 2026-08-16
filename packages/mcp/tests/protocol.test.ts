@@ -34,6 +34,7 @@ const applicationMethodByCapability = {
   "tasks.create_v2": "createV2",
   "tasks.create_v3": "create",
   "tasks.update_v2": "update",
+  "tasks.unlink_calendar_origin": "unlinkCalendarOrigin",
   "tasks.set_completion_v2": "setCompleted",
   "tasks.move_v2": "move",
   "tasks.reorder_v2": "reorder",
@@ -205,6 +206,7 @@ function createPorts(): TaskApplicationPorts {
       listRecentDurationExamples: vi.fn().mockResolvedValue([]),
       create: vi.fn().mockResolvedValue(task),
       update: vi.fn().mockResolvedValue(task),
+      unlinkCalendarOrigin: vi.fn().mockResolvedValue({ ...task, version: 4 }),
       setCompleted: vi.fn().mockResolvedValue({
         ...task,
         version: 4,

@@ -17,6 +17,7 @@ export * from "./components/day-timeline";
 export * from "./components/dialog";
 export * from "./components/dropdown-menu";
 export * from "./components/empty-state";
+export * from "./components/google-calendar-icon";
 export * from "./components/input";
 export * from "./components/inline-error";
 export * from "./components/markdown-content";

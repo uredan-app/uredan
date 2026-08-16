@@ -133,6 +133,8 @@ const taskApplicationDispatch: Record<
   "tasks.create_v2": (application, principal, input) => application.createV2(principal, input),
   "tasks.create_v3": (application, principal, input) => application.create(principal, input),
   "tasks.update_v2": (application, principal, input) => application.update(principal, input),
+  "tasks.unlink_calendar_origin": (application, principal, input) =>
+    application.unlinkCalendarOrigin(principal, input),
   "tasks.set_completion_v2": (application, principal, input) =>
     application.setCompleted(principal, input),
   "tasks.move_v2": (application, principal, input) => application.move(principal, input),
@@ -279,6 +281,7 @@ const taskTitles: Record<TaskCapabilityId, string> = {
   "tasks.create_v2": "Create task",
   "tasks.create_v3": "Create task with automatic duration",
   "tasks.update_v2": "Update task",
+  "tasks.unlink_calendar_origin": "Unlink task from Google Calendar",
   "tasks.set_completion_v2": "Set task completion",
   "tasks.move_v2": "Move task",
   "tasks.reorder_v2": "Reorder planner tasks",

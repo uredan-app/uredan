@@ -1,7 +1,13 @@
+// @vitest-environment happy-dom
+
+import { act } from "react";
+import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 
 import type { PlannerTask } from "@/lib/planner";
+
+Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
 vi.mock("@uredan/ui", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@uredan/ui")>();
@@ -43,14 +49,20 @@ const task: PlannerTask = {
   labels: []
 };
 
-function renderInspector(suggestions: boolean, inspectedTask = task, readOnly = false): string {
-  return renderToStaticMarkup(
+function inspectorElement(
+  suggestions: boolean,
+  inspectedTask = task,
+  readOnly = false,
+  onUnlinkCalendar = vi.fn(async () => undefined),
+  online = true
+) {
+  return (
     <TaskInspector
       task={inspectedTask}
       today="2026-08-08"
       timeZone="Europe/Zagreb"
       mode="mock"
-      online
+      online={online}
       dayOptions={[
         { label: "Today", value: "2026-08-08" },
         { label: "Tomorrow", value: "2026-08-09" },
@@ -71,9 +83,14 @@ function renderInspector(suggestions: boolean, inspectedTask = task, readOnly = 
       onAssignList={vi.fn(async () => undefined)}
       onAdvancedMetadataChange={vi.fn()}
       onToggleComplete={vi.fn(async () => true)}
+      onUnlinkCalendar={onUnlinkCalendar}
       onDelete={vi.fn()}
     />
   );
+}
+
+function renderInspector(suggestions: boolean, inspectedTask = task, readOnly = false): string {
+  return renderToStaticMarkup(inspectorElement(suggestions, inspectedTask, readOnly));
 }
 
 describe("TaskInspector AI suggestions", () => {
@@ -123,7 +140,7 @@ describe("TaskInspector AI suggestions", () => {
     expect(codexButton).not.toMatch(/\sdisabled(?:=|\s|>)/);
   });
 
-  it("explains and links the source of a Google Calendar task", () => {
+  it("puts the Google Calendar mark and unlink action at the bottom of task details", () => {
     const html = renderInspector(false, {
       ...task,
       origin: {
@@ -132,10 +149,121 @@ describe("TaskInspector AI suggestions", () => {
       }
     });
 
-    expect(html).toContain("Created from");
-    expect(html).toContain("Google Calendar");
-    expect(html).toContain("Task changes do not update Google Calendar.");
+    const sourceIndex = html.indexOf('aria-label="Google Calendar source"');
+    expect(sourceIndex).toBeGreaterThan(html.indexOf("Scheduled time"));
+    expect(sourceIndex).toBeLessThan(html.indexOf("data-task-inspector-completion"));
+    expect(html).not.toContain("Created from");
+    expect(html).not.toContain("Task changes do not update Google Calendar.");
+    expect(html).toContain('src="/providers/google-calendar.svg"');
+    expect(html).toContain("Unlink");
     expect(html).toContain('href="https://calendar.google.com/calendar/event?eid=weekly-review"');
+  });
+
+  it("requires confirmation before unlinking the calendar origin", async () => {
+    const linkedTask: PlannerTask = {
+      ...task,
+      origin: {
+        kind: "google_calendar",
+        externalHref: "https://calendar.google.com/calendar/event?eid=weekly-review"
+      }
+    };
+    const onUnlinkCalendar = vi.fn(async () => undefined);
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+
+    try {
+      await act(async () => {
+        root.render(inspectorElement(false, linkedTask, false, onUnlinkCalendar));
+      });
+      const trigger = [...container.querySelectorAll("button")].find(
+        (button) => button.textContent?.trim() === "Unlink"
+      );
+      expect(trigger).toBeDefined();
+
+      await act(async () => trigger!.click());
+      expect(onUnlinkCalendar).not.toHaveBeenCalled();
+      const dialog = document.querySelector('[role="alertdialog"]');
+      expect(dialog?.textContent).toContain("Unlink this task from Google Calendar?");
+      expect(dialog?.textContent).toContain("The task and Google event will stay unchanged");
+
+      const confirm = [...document.querySelectorAll("button")].find(
+        (button) => button.textContent?.trim() === "Unlink task"
+      );
+      expect(confirm).toBeDefined();
+      await act(async () => confirm!.click());
+      expect(onUnlinkCalendar).toHaveBeenCalledWith(linkedTask);
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
+
+  it("keeps the origin linked and offers retry when unlinking fails", async () => {
+    const linkedTask: PlannerTask = {
+      ...task,
+      origin: {
+        kind: "google_calendar",
+        externalHref: "https://calendar.google.com/calendar/event?eid=weekly-review"
+      }
+    };
+    const onUnlinkCalendar = vi.fn(async () => {
+      throw new Error("Calendar unlink failed");
+    });
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+
+    try {
+      await act(async () => {
+        root.render(inspectorElement(false, linkedTask, false, onUnlinkCalendar));
+      });
+      const trigger = [...container.querySelectorAll("button")].find(
+        (button) => button.textContent?.trim() === "Unlink"
+      );
+      await act(async () => trigger!.click());
+      const confirm = [...document.querySelectorAll("button")].find(
+        (button) => button.textContent?.trim() === "Unlink task"
+      );
+      await act(async () => confirm!.click());
+
+      const dialog = document.querySelector('[role="alertdialog"]');
+      expect(dialog?.textContent).toContain("Calendar unlink failed");
+      expect(dialog?.textContent).toContain("Try unlinking again");
+      expect(container.querySelector('[aria-label="Google Calendar source"]')).not.toBeNull();
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
+
+  it("disables unlink while task details are read only or offline", () => {
+    const linkedTask: PlannerTask = {
+      ...task,
+      origin: {
+        kind: "google_calendar",
+        externalHref: "https://calendar.google.com/calendar/event?eid=weekly-review"
+      }
+    };
+    const readOnlyHtml = renderToStaticMarkup(inspectorElement(false, linkedTask, true));
+    const offlineHtml = renderToStaticMarkup(
+      inspectorElement(
+        false,
+        linkedTask,
+        false,
+        vi.fn(async () => undefined),
+        false
+      )
+    );
+
+    const readOnlySource = readOnlyHtml.match(
+      /<section aria-label="Google Calendar source"[\s\S]*?<\/section>/
+    )?.[0];
+    const offlineSource = offlineHtml.match(
+      /<section aria-label="Google Calendar source"[\s\S]*?<\/section>/
+    )?.[0];
+    expect(readOnlySource).toContain("disabled");
+    expect(offlineSource).toContain("disabled");
   });
 
   it("keeps scheduled time visible and disables it until the task has a planned day", () => {

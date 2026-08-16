@@ -1468,6 +1468,64 @@ export function createTaskRepository<TQueryResult extends PgQueryResultHKT = PgQ
       });
     },
 
+    async unlinkCalendarOrigin(
+      ownerId: string,
+      taskId: string,
+      options: TaskMutationOptions = {}
+    ): Promise<TaskView> {
+      const parsedOptions = taskMutationOptionsSchema.parse(options);
+      return runTaskTransaction(database, async (taskDatabase) => {
+        await reconcileOwnerTaskChanges(taskDatabase, ownerId);
+        const existing = await requireCurrentTaskVersion(
+          taskDatabase,
+          ownerId,
+          taskId,
+          parsedOptions.expectedVersion
+        );
+        if (existing.originKind !== "google_calendar") {
+          throw new TaskConflictError("The task is not linked to Google Calendar.");
+        }
+
+        const updatedAt = new Date();
+        const revision = await allocateOwnerTaskRevision(taskDatabase, ownerId);
+        const [updated] = await taskDatabase
+          .update(tasks)
+          .set({
+            originKind: null,
+            originUrl: null,
+            originEventId: null,
+            revision,
+            version: nextTaskVersion(),
+            updatedAt
+          })
+          .where(
+            and(
+              activeTaskCondition(ownerId),
+              eq(tasks.id, taskId),
+              eq(tasks.originKind, "google_calendar"),
+              expectedTaskVersionCondition(parsedOptions.expectedVersion)
+            )
+          )
+          .returning();
+        if (!updated) throw new TaskConflictError("The calendar link changed before unlinking.");
+
+        const plannerLinkCondition = existing.originEventId
+          ? or(
+              eq(calendarEventPlannerStates.eventId, existing.originEventId),
+              eq(calendarEventPlannerStates.taskId, taskId)
+            )
+          : eq(calendarEventPlannerStates.taskId, taskId);
+        await taskDatabase
+          .delete(calendarEventPlannerStates)
+          .where(and(eq(calendarEventPlannerStates.ownerId, ownerId), plannerLinkCondition));
+        await recordOwnerTaskChanges(taskDatabase, ownerId, revision, [
+          { taskId, changeKind: "upsert", changedAt: updatedAt }
+        ]);
+        await bumpLinkedCalendarProjectionEpoch(taskDatabase, ownerId, existing, updatedAt);
+        return getRequiredActiveView(taskDatabase, ownerId, taskId);
+      });
+    },
+
     async move(
       ownerId: string,
       taskId: string,

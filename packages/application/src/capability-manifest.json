@@ -182,6 +182,26 @@
       "exemption": null
     },
     {
+      "id": "tasks.unlink_calendar_origin",
+      "description": "Remove an owned task's Google Calendar origin without changing either record's content.",
+      "application": "tasks.unlink_calendar_origin",
+      "authentication": "required",
+      "data": "user",
+      "mode": "write",
+      "inputSchema": "tasks.unlink_calendar_origin.input.v1",
+      "outputSchema": "tasks.unlink_calendar_origin.output.v1",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/task-system/tasks/[taskId]/route.ts",
+        "operation": "PATCH:unlink_calendar_origin"
+      },
+      "mcp": {
+        "tool": "tasks_unlink_calendar_origin",
+        "scope": "tasks:write"
+      },
+      "exemption": null
+    },
+    {
       "id": "tasks.set_completion_v2",
       "description": "Mark a task complete or return it to active work.",
       "application": "tasks.set_completion_v2",

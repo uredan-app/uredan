@@ -21,6 +21,15 @@ import {
 import { taskSystemConflictMessage } from "@/lib/task-system-request";
 import {
   Button,
+  buttonVariants,
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
   draftsFromDataTransfer,
   InlineError,
   Input,
@@ -55,6 +64,7 @@ import {
   ExternalLinkIcon,
   FileIcon,
   LoaderCircleIcon,
+  Link2OffIcon,
   PaperclipIcon,
   RotateCcwIcon,
   Trash2Icon,
@@ -130,6 +140,7 @@ type TaskInspectorProps = {
   onTaskCreated?: (task: PlannerTask) => void | Promise<void>;
   onOpenTask?: (task: PlannerTask) => void | Promise<void>;
   onToggleComplete: (task: PlannerTask, origin: TaskCompletionOrigin) => Promise<boolean>;
+  onUnlinkCalendar: (task: PlannerTask) => Promise<void>;
   onDelete: (task: PlannerTask) => void | Promise<void>;
 };
 
@@ -214,6 +225,7 @@ function TaskInspector({
   onTaskCreated,
   onOpenTask,
   onToggleComplete,
+  onUnlinkCalendar,
   onDelete
 }: TaskInspectorProps) {
   const effectiveStatus = effectivePlannerTaskStatus(task);
@@ -229,6 +241,11 @@ function TaskInspector({
   const [saveError, setSaveError] = useState<TaskInspectorSaveError | null>(null);
   const [completionError, setCompletionError] = useState<string | null>(null);
   const [completionPending, setCompletionPending] = useState(false);
+  const completionButtonRef = useRef<HTMLButtonElement>(null);
+  const unlinkSucceededRef = useRef(false);
+  const [unlinkOpen, setUnlinkOpen] = useState(false);
+  const [unlinkPending, setUnlinkPending] = useState(false);
+  const [unlinkError, setUnlinkError] = useState<string | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [codexPending, setCodexPending] = useState(false);
   const [codexError, setCodexError] = useState<string | null>(null);
@@ -259,6 +276,12 @@ function TaskInspector({
   useEffect(() => {
     advancedMetadataChangeRef.current = onAdvancedMetadataChange;
   }, [onAdvancedMetadataChange]);
+
+  useEffect(() => {
+    if (task.origin || !unlinkSucceededRef.current) return;
+    unlinkSucceededRef.current = false;
+    completionButtonRef.current?.focus();
+  }, [task.origin]);
 
   const updateAttachmentPreview = useCallback(
     (next: readonly ClientTaskAttachmentItem[]) => {
@@ -722,6 +745,28 @@ function TaskInspector({
     }
   }
 
+  async function unlinkCalendarOrigin(): Promise<void> {
+    if (readOnly || !online || unlinkPending || !task.origin) return;
+    setUnlinkError(null);
+    setUnlinkPending(true);
+    unlinkSucceededRef.current = true;
+    try {
+      await onUnlinkCalendar(task);
+      setUnlinkOpen(false);
+      setHasSaved(true);
+    } catch (unlinkFailure) {
+      unlinkSucceededRef.current = false;
+      setUnlinkError(
+        taskInspectorError(
+          unlinkFailure,
+          "The task could not be unlinked from Google Calendar. Try again."
+        )
+      );
+    } finally {
+      setUnlinkPending(false);
+    }
+  }
+
   async function toggleCompletion(event: MouseEvent<HTMLButtonElement>): Promise<void> {
     if (readOnly || completionPending) return;
 
@@ -918,18 +963,6 @@ function TaskInspector({
             onDrop={handleAttachmentDrop}
           />
         </div>
-
-        {task.origin ? (
-          <section aria-labelledby={`${titleId}-origin-heading`} className="space-y-1.5">
-            <h3 id={`${titleId}-origin-heading`} className="text-sm font-medium">
-              Created from
-            </h3>
-            <TaskOriginLink origin={task.origin} taskTitle={task.title} />
-            <p className="text-xs leading-5 text-muted-foreground">
-              Task changes do not update Google Calendar.
-            </p>
-          </section>
-        ) : null}
 
         <div className="space-y-2">
           <label htmlFor={notesId} className="text-sm font-medium">
@@ -1321,6 +1354,69 @@ function TaskInspector({
           onTaskMetadataChange={onAdvancedMetadataChange}
         />
 
+        {task.origin ? (
+          <section
+            aria-label="Google Calendar source"
+            className="flex min-h-11 flex-wrap items-center justify-between gap-2 border-t border-border pt-4 sm:min-h-8"
+          >
+            <TaskOriginLink origin={task.origin} taskTitle={task.title} />
+            <Dialog
+              open={unlinkOpen}
+              dismissible={!unlinkPending}
+              onOpenChange={(open) => {
+                setUnlinkOpen(open);
+                if (!open) setUnlinkError(null);
+              }}
+            >
+              <DialogTrigger
+                render={
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    disabled={readOnly || !online}
+                    className="text-muted-foreground"
+                  />
+                }
+              >
+                <Link2OffIcon aria-hidden="true" />
+                Unlink
+              </DialogTrigger>
+              <DialogContent role="alertdialog" closeButtonDisabled={unlinkPending}>
+                <DialogHeader>
+                  <DialogTitle>Unlink this task from Google Calendar?</DialogTitle>
+                  <DialogDescription>
+                    The task and Google event will stay unchanged, but the event may appear beside
+                    this task again. This link cannot be restored directly.
+                  </DialogDescription>
+                </DialogHeader>
+                {unlinkError ? <InlineError>{unlinkError}</InlineError> : null}
+                <DialogFooter>
+                  <DialogClose
+                    disabled={unlinkPending}
+                    className={buttonVariants({ variant: "outline", className: "min-h-11" })}
+                  >
+                    Keep linked
+                  </DialogClose>
+                  <Button
+                    type="button"
+                    variant="destructive"
+                    className="min-h-11"
+                    disabled={unlinkPending}
+                    onClick={() => void unlinkCalendarOrigin()}
+                  >
+                    {unlinkPending
+                      ? "Unlinking…"
+                      : unlinkError
+                        ? "Try unlinking again"
+                        : "Unlink task"}
+                  </Button>
+                </DialogFooter>
+              </DialogContent>
+            </Dialog>
+          </section>
+        ) : null}
+
         {readOnly ? (
           <p className="text-sm leading-6 text-muted-foreground">
             Task changes and moving to Trash are unavailable while the planner is read-only.
@@ -1340,6 +1436,7 @@ function TaskInspector({
         </p>
         <div className="flex flex-wrap items-center justify-end gap-2">
           <Button
+            ref={completionButtonRef}
             data-task-inspector-completion
             type="button"
             size="sm"
