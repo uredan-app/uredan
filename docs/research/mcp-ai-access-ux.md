@@ -389,6 +389,91 @@ remain required. Revocation stays server-authoritative, and rollback remains
   Do not claim refresh success until a controlled expired-token refresh or an
   equivalent provider/client test succeeds.
 
+## Production reconnect failure diagnostics and recovery
+
+Reviewed: 2026-08-16
+
+### User outcome and frequency
+
+An owner with an active Uredan connection can keep using MCP in Codex without a
+repeating Reconnect message. This remains the same occasional setup and recovery
+journey accepted above. Success means a fresh or refreshed provider token reaches
+the existing MCP tools, while an actually invalid or revoked token receives the
+standard protected-resource challenge and no Uredan data is exposed.
+
+### Existing journey and regression surface
+
+The existing journey and every visible step remain unchanged: Codex discovers
+Uredan, the owner completes the existing WorkOS authorization, and Codex calls
+`POST /mcp`. The standard-flow step delta is zero. Production evidence at
+13:19:47 Europe/Zagreb on 2026-08-16 showed repeated discovery followed by
+authenticated MCP requests. Codex persisted and rotated five-minute access
+tokens, but Uredan returned 401 for a newly refreshed credential whose issuer,
+resource audience, client, subject, and session were structurally present.
+
+The regression surface is limited to JWT verification, provider introspection,
+exact client/resource authorization, owner resolution, the owner-scoped local
+grant, the 401 discovery challenge, revocation, and content-free operational
+logging. Planner, Settings layout, consent, connection revocation, and task
+capabilities do not change.
+
+The current [Codex MCP guidance](https://developers.openai.com/codex/mcp)
+continues to support OAuth for Streamable HTTP servers and shared local MCP
+credentials. The current [WorkOS MCP guidance](https://workos.com/docs/authkit/mcp)
+requires a 401 challenge with `resource_metadata`, and its token and authorized-
+application references keep provider token activity and the exact granted
+scopes authoritative. This is an exact correction to the accepted MCP recovery
+pattern, so new external workflow research would not change the integration.
+
+### Options and rejected alternatives
+
+1. Ask the owner to reconnect repeatedly. Rejected because live evidence shows
+   Codex already refreshes and persists the credential before Uredan rejects it.
+2. Accept every active WorkOS token or infer all configured client scopes.
+   Rejected because either choice bypasses explicit least-privilege consent.
+3. Log raw tokens, claims, provider bodies, client IDs, owner IDs, or exception
+   messages. Rejected because those values are unnecessary and violate the
+   existing content-free telemetry boundary.
+4. Preserve every verification and grant requirement, add bounded stage and
+   provider-operation reasons to the existing generic failure, and use that
+   production evidence to correct only the failing authorization branch.
+   Selected because it keeps the public response private and fail closed while
+   making the recovery defect diagnosable.
+
+### Recommended integration and before/after steps
+
+Before and after, the owner takes no additional action. The server verifies the
+same credential and returns the same generic invalid-token response on failure.
+Internally, a rejected bearer records only an allowlisted verification reason,
+an allowlisted provider operation, a valid provider HTTP status, the Vercel
+request ID, and elapsed time. It never records credential, identity, client,
+grant, resource content, provider response, or exception text. The existing
+protected-resource metadata remains the only discovery target in the challenge.
+
+### State, responsive, accessibility, and data contract
+
+There is no Uredan-rendered UI, so desktop, 375 px mobile, keyboard, touch,
+focus, reduced motion, loading, empty, disabled, read-only, rollback, and
+destructive presentation behavior does not change. Codex retains its current
+loading and recovery presentation. Provider and local authorization remain
+server-authoritative; no schema or stored task data changes. Failure is still
+generic to the client, revocation still rejects immediately, and rollback is
+the existing `UREDAN_MCP_ENABLED=false` production gate.
+
+### Verification plan
+
+- Unit-test every privacy-safe bearer failure category and assert that callbacks
+  and logs contain no token, identity, client, owner, grant, provider body, or
+  raw exception.
+- Retain success, missing-scope, exact resource/client, owner, revocation, and
+  local-grant coverage; assert the 401 challenge points to canonical protected-
+  resource metadata.
+- Run MCP parity, architecture, formatting, lint, typecheck, package and app
+  tests, and production builds.
+- After the protected release, use the current Codex connection to identify and
+  correct only the observed failing branch, then prove an authenticated tool
+  read and a controlled token refresh without another Reconnect loop.
+
 ## Plugin marketplace distribution extension
 
 Status: Accepted implementation brief

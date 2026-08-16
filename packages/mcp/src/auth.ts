@@ -6,7 +6,11 @@ import { z } from "zod";
 
 import type { EnabledMcpConfig, WorkosMcpConfig } from "./config";
 import { uredanMcpScopes } from "./metadata";
-import { resolveStandaloneConnectAuthorization, resolveStandaloneConnectOwnerId } from "./workos";
+import {
+  McpProviderError,
+  resolveStandaloneConnectAuthorization,
+  resolveStandaloneConnectOwnerId
+} from "./workos";
 
 const digestSchema = z.string().regex(/^[a-f0-9]{64}$/);
 const providerIdSchema = z.string().trim().min(1).max(500);
@@ -69,11 +73,53 @@ export interface WorkosTokenVerifierDependencies {
   readonly verifyJwt?: (token: string, config: WorkosMcpConfig) => Promise<JWTPayload>;
 }
 
+export const mcpAuthenticationFailureReasons = [
+  "credential_invalid",
+  "jwt_rejected",
+  "introspection_failed",
+  "token_inactive",
+  "token_binding_invalid",
+  "scope_mismatch",
+  "provider_authorization_failed",
+  "provider_scope_missing",
+  "owner_resolution_failed",
+  "local_grant_failed",
+  "local_grant_revoked",
+  "internal"
+] as const;
+
+export type McpAuthenticationFailureReason = (typeof mcpAuthenticationFailureReasons)[number];
+
 export class McpAuthenticationError extends Error {
-  constructor() {
+  readonly providerOperation: string | null;
+  readonly providerStatus: number | null;
+  readonly reason: McpAuthenticationFailureReason;
+
+  constructor(
+    reason: McpAuthenticationFailureReason = "credential_invalid",
+    details: {
+      readonly providerOperation?: string | null;
+      readonly providerStatus?: number | null;
+    } = {}
+  ) {
     super("Invalid bearer token.");
     this.name = "McpAuthenticationError";
+    this.providerOperation = details.providerOperation ?? null;
+    this.providerStatus = details.providerStatus ?? null;
+    this.reason = reason;
   }
+}
+
+function authenticationFailure(
+  reason: McpAuthenticationFailureReason,
+  cause?: unknown
+): McpAuthenticationError {
+  return new McpAuthenticationError(
+    reason,
+    cause instanceof McpProviderError
+      ? { providerOperation: cause.operation, providerStatus: cause.status }
+      : undefined
+  );
 }
 
 function opaqueDigest(value: string, secret: string, purpose: string): string {
@@ -141,8 +187,12 @@ async function defaultIntrospect(token: string, config: WorkosMcpConfig): Promis
     redirect: "error",
     signal: AbortSignal.timeout(5_000)
   });
-  if (!response.ok) throw new McpAuthenticationError();
-  return response.json();
+  if (!response.ok) throw new McpProviderError("introspect", response.status);
+  try {
+    return await response.json();
+  } catch {
+    throw new McpProviderError("introspect-response", response.status);
+  }
 }
 
 export async function verifyWorkosMcpToken(
@@ -151,28 +201,42 @@ export async function verifyWorkosMcpToken(
   dependencies: WorkosTokenVerifierDependencies
 ): Promise<VerifiedMcpPrincipal> {
   if (!token || token.length > 16_384 || /\s/.test(token)) {
-    throw new McpAuthenticationError();
+    throw new McpAuthenticationError("credential_invalid");
   }
 
   try {
-    const payload = await (dependencies.verifyJwt ?? defaultVerifyJwt)(token, config);
-    const sub = providerIdSchema.parse(payload.sub);
-    const sid = providerIdSchema.parse(payload.sid);
+    let payload: JWTPayload;
+    let sub: string;
+    let sid: string;
+    try {
+      payload = await (dependencies.verifyJwt ?? defaultVerifyJwt)(token, config);
+      sub = providerIdSchema.parse(payload.sub);
+      sid = providerIdSchema.parse(payload.sid);
+    } catch (error) {
+      throw authenticationFailure("jwt_rejected", error);
+    }
     const jwtScopes = parseScopes(payload);
 
-    const rawIntrospection = await (
-      dependencies.introspect ?? ((value) => defaultIntrospect(value, config))
-    )(token);
-    const introspection = introspectionSchema.parse(rawIntrospection);
+    let introspection: z.output<typeof introspectionSchema>;
+    try {
+      const rawIntrospection = await (
+        dependencies.introspect ?? ((value) => defaultIntrospect(value, config))
+      )(token);
+      introspection = introspectionSchema.parse(rawIntrospection);
+    } catch (error) {
+      throw authenticationFailure("introspection_failed", error);
+    }
+    if (!introspection.active) {
+      throw new McpAuthenticationError("token_inactive");
+    }
     if (
-      !introspection.active ||
       introspection.iss !== config.issuer ||
       !audienceContains(introspection.aud, config.resourceUrl) ||
       introspection.sub !== sub ||
       introspection.sid !== sid ||
       introspection.exp <= Math.floor(Date.now() / 1000)
     ) {
-      throw new McpAuthenticationError();
+      throw new McpAuthenticationError("token_binding_invalid");
     }
 
     const introspectionScopes = parseScopes(introspection);
@@ -183,47 +247,65 @@ export async function verifyWorkosMcpToken(
           ? jwtScopes
           : introspectionScopes;
     if (jwtScopes.length > 0 && introspectionScopes.length > 0 && scopes.length === 0) {
-      throw new McpAuthenticationError();
+      throw new McpAuthenticationError("scope_mismatch");
     }
 
     const ownerClaim = payload["urn:uredan:owner_id"];
     let ownerId: string;
     if (scopes.length === 0) {
-      const resolved = resolvedAuthorizationSchema.parse(
-        await (
-          dependencies.resolveAuthorization ??
-          ((input) => resolveStandaloneConnectAuthorization(config, input))
-        )({ providerUserId: sub, clientId: introspection.client_id })
-      );
+      let resolved: z.output<typeof resolvedAuthorizationSchema>;
+      try {
+        resolved = resolvedAuthorizationSchema.parse(
+          await (
+            dependencies.resolveAuthorization ??
+            ((input) => resolveStandaloneConnectAuthorization(config, input))
+          )({ providerUserId: sub, clientId: introspection.client_id })
+        );
+      } catch (error) {
+        throw authenticationFailure("provider_authorization_failed", error);
+      }
       scopes = parseScopes({ scopes: resolved.scopes });
-      if (scopes.length === 0) throw new McpAuthenticationError();
+      if (scopes.length === 0) throw new McpAuthenticationError("provider_scope_missing");
       ownerId = resolved.ownerId;
-      if (ownerClaim !== undefined && ownerClaimSchema.parse(ownerClaim) !== ownerId) {
-        throw new McpAuthenticationError();
+      try {
+        if (ownerClaim !== undefined && ownerClaimSchema.parse(ownerClaim) !== ownerId) {
+          throw new Error("Owner claim mismatch.");
+        }
+      } catch (error) {
+        throw authenticationFailure("owner_resolution_failed", error);
       }
     } else {
-      ownerId = ownerClaimSchema.parse(
-        ownerClaim === undefined
-          ? await (
-              dependencies.resolveOwnerId ??
-              ((providerUserId) => resolveStandaloneConnectOwnerId(config, providerUserId))
-            )(sub)
-          : ownerClaim
-      );
+      try {
+        ownerId = ownerClaimSchema.parse(
+          ownerClaim === undefined
+            ? await (
+                dependencies.resolveOwnerId ??
+                ((providerUserId) => resolveStandaloneConnectOwnerId(config, providerUserId))
+              )(sub)
+            : ownerClaim
+        );
+      } catch (error) {
+        throw authenticationFailure("owner_resolution_failed", error);
+      }
     }
 
     const tokenSubjectHash = digestSchema.parse(
       opaqueDigest(sub, config.grantHashSecret, "subject")
     );
     const sessionIdHash = digestSchema.parse(opaqueDigest(sid, config.grantHashSecret, "session"));
-    const grant = await dependencies.grantStore.authorize({
-      clientId: introspection.client_id,
-      ownerId,
-      scopes,
-      sessionIdHash,
-      tokenSubjectHash
-    });
-    if (grant.revoked) throw new McpAuthenticationError();
+    let grant: McpGrantAuthorization;
+    try {
+      grant = await dependencies.grantStore.authorize({
+        clientId: introspection.client_id,
+        ownerId,
+        scopes,
+        sessionIdHash,
+        tokenSubjectHash
+      });
+    } catch (error) {
+      throw authenticationFailure("local_grant_failed", error);
+    }
+    if (grant.revoked) throw new McpAuthenticationError("local_grant_revoked");
 
     const authInfo: AuthInfo = {
       token,
@@ -246,7 +328,7 @@ export async function verifyWorkosMcpToken(
     };
   } catch (error) {
     if (error instanceof McpAuthenticationError) throw error;
-    throw new McpAuthenticationError();
+    throw authenticationFailure("internal", error);
   }
 }
 

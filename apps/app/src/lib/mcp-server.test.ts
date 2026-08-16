@@ -34,6 +34,25 @@ vi.mock("@uredan/db", async (importOriginal) => {
 
 vi.mock("@uredan/mcp/server", async () => {
   const { z } = await import("zod");
+  class McpAuthenticationError extends Error {
+    readonly providerOperation: string | null;
+    readonly providerStatus: number | null;
+    readonly reason: string;
+
+    constructor(
+      reason: string,
+      details: {
+        readonly providerOperation?: string | null;
+        readonly providerStatus?: number | null;
+      } = {}
+    ) {
+      super("Invalid bearer token.");
+      this.name = "McpAuthenticationError";
+      this.providerOperation = details.providerOperation ?? null;
+      this.providerStatus = details.providerStatus ?? null;
+      this.reason = reason;
+    }
+  }
   return {
     createUredanMcpPostHandler: mcpServerMocks.createHandler,
     externalAuthIdSchema: z
@@ -42,6 +61,7 @@ vi.mock("@uredan/mcp/server", async () => {
       .min(1)
       .max(200)
       .regex(/^[A-Za-z0-9._~-]+$/),
+    McpAuthenticationError,
     protectedResourceMetadata: mcpServerMocks.protectedMetadata,
     proxyAuthorizationServerMetadata: mcpServerMocks.proxyMetadata,
     resolveMcpConfig: mcpServerMocks.resolveConfig,
@@ -333,6 +353,38 @@ describe("MCP server adapter", () => {
       { subject: ownerId },
       {}
     );
+  });
+
+  it("logs only allowlisted bearer failure diagnostics", async () => {
+    const errorLog = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const { McpAuthenticationError } = await import("@uredan/mcp/server");
+    mcpServerMocks.resolveConfig.mockReturnValue(workosConfig);
+    mcpServerMocks.verifyWorkosToken.mockRejectedValue(
+      new McpAuthenticationError("provider_authorization_failed", {
+        providerOperation: "list-authorized-applications",
+        providerStatus: 503
+      })
+    );
+    const request = mcpRequest(workosConfig.resourceUrl, {
+      authorization: "Bearer private-token",
+      "x-vercel-id": "fra1::safe-request-id"
+    });
+
+    await handleMcpPost(request);
+    const dependencies = mcpServerMocks.createHandler.mock.calls[0]![0] as {
+      verifyToken(request: Request, token: string): Promise<unknown>;
+    };
+    await expect(dependencies.verifyToken(request, "private-token")).resolves.toBeUndefined();
+
+    expect(errorLog).toHaveBeenCalledWith("mcp_auth_verification_failed", {
+      event: "mcp_auth_verification_failed",
+      requestId: "fra1::safe-request-id",
+      durationMs: expect.any(Number),
+      reason: "provider_authorization_failed",
+      providerOperation: "list-authorized-applications",
+      providerStatus: 503
+    });
+    expect(JSON.stringify(errorLog.mock.calls)).not.toContain("private-token");
   });
 
   it("does not register a calendar application factory while the platform is disabled", async () => {

@@ -18,6 +18,7 @@ import {
 import {
   createUredanMcpPostHandler,
   externalAuthIdSchema,
+  McpAuthenticationError,
   protectedResourceMetadata,
   proxyAuthorizationServerMetadata,
   resolveMcpConfig,
@@ -44,6 +45,16 @@ const MCP_RESUME_TTL_SECONDS = 10 * 60;
 const MCP_RESUME_COOKIE_NAME = "uredan_mcp_resume";
 const MCP_RESUME_VERSION = 1;
 const AUDIT_REASON_PATTERN = /^[a-z0-9][a-z0-9._-]{0,79}$/;
+const MCP_AUTH_PROVIDER_OPERATIONS = new Set([
+  "request",
+  "introspect",
+  "introspect-response",
+  "get-user",
+  "get-user-response",
+  "list-authorized-applications",
+  "list-authorized-applications-response",
+  "resolve-authorization-response"
+]);
 const TASK_MUTATION_CAPABILITIES = new Set<CapabilityId>([
   "tasks.create",
   "tasks.update",
@@ -419,15 +430,36 @@ export async function boundedMcpRequest(request: Request): Promise<Request | Res
 
 function bearerVerifier(config: EnabledMcpConfig) {
   const grantStore = createGrantStore();
-  return async (_request: Request, bearerToken?: string) => {
+  return async (request: Request, bearerToken?: string) => {
     if (!bearerToken) return undefined;
+    const startedAt = Date.now();
     try {
       const verified =
         config.authMode === "mock"
           ? await verifyMockMcpToken(bearerToken, config, grantStore)
           : await verifyWorkosMcpToken(bearerToken, config, { grantStore });
       return verified.authInfo;
-    } catch {
+    } catch (error) {
+      if (config.authMode === "workos" && error instanceof McpAuthenticationError) {
+        const requestId = request.headers.get("x-vercel-id");
+        console.error("mcp_auth_verification_failed", {
+          event: "mcp_auth_verification_failed",
+          requestId: requestId && /^[A-Za-z0-9_.:-]{1,128}$/.test(requestId) ? requestId : null,
+          durationMs: Date.now() - startedAt,
+          reason: error.reason,
+          providerOperation:
+            error.providerOperation && MCP_AUTH_PROVIDER_OPERATIONS.has(error.providerOperation)
+              ? error.providerOperation
+              : null,
+          providerStatus:
+            error.providerStatus !== null &&
+            Number.isInteger(error.providerStatus) &&
+            error.providerStatus >= 100 &&
+            error.providerStatus <= 599
+              ? error.providerStatus
+              : null
+        });
+      }
       return undefined;
     }
   };
