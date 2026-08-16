@@ -2,7 +2,7 @@
 
 Status: product design gate
 
-Last updated: 2026-08-11
+Last updated: 2026-08-16
 
 ## Product principle
 
@@ -27,12 +27,17 @@ recreate brand gradients.
 Task titles keep card density and support only inline Markdown emphasis, code,
 strikethrough, links, and bare autolinks. Task notes use portable
 GitHub-flavored Markdown source with a shared, direct-formatting BlockNote
-editor. Keep its Markdown-safe formatting toolbar visible above the editable
-surface so controls remain discoverable before text selection, and let it wrap
-without horizontal overflow on narrow screens. Constrain its block menu and
-formatting controls to Markdown-representable headings, paragraphs, emphasis,
-strike, code, links, images, quotes, ordered, unordered, and task lists, tables,
-and horizontal rules. Do not expose editor-only colors, alignment, underline,
+editor. Present the toolbar and editable content as one bordered field with one
+shared focus treatment; do not add an inner editor outline or a dividing border
+that makes them read as separate fields. Keep its Markdown-safe formatting
+toolbar visible above the editable surface so controls remain discoverable
+before text selection, use one 16 px icon box and consistent 2 px stroke weight,
+and let it wrap without horizontal overflow on narrow screens. The visible
+Notes label supplies the empty-field context, so the task-details editor does
+not repeat it with placeholder copy. Constrain its block menu and formatting
+controls to Markdown-representable headings, paragraphs, emphasis, strike,
+code, links, images, quotes, ordered, unordered, and task lists, tables, and
+horizontal rules. Do not expose editor-only colors, alignment, underline,
 toggles, files, audio, or video that would be lost when the canonical value is
 serialized to Markdown.
 Raw HTML is escaped. Rendered links are visibly interactive, expose their full

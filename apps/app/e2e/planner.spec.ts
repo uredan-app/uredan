@@ -2889,8 +2889,29 @@ test("renders Markdown task text and applies selected smart capture directives",
   await details.focus();
   await details.press("Enter");
   const inspector = plannerTaskInspector(page);
-  await expect(inspector.getByRole("toolbar", { name: "Notes formatting" })).toBeVisible();
+  const toolbar = inspector.getByRole("toolbar", { name: "Notes formatting" });
+  await expect(toolbar).toBeVisible();
   const notes = inspector.getByRole("textbox", { name: /^Notes/ });
+  const editorSurface = notes.locator("xpath=ancestor::*[@data-slot='markdown-editor'][1]");
+  await expect(inspector.locator('[data-placeholder]:not([data-placeholder=""])')).toHaveCount(0);
+  await notes.click();
+  await expect(toolbar).toHaveCSS("border-bottom-width", "0px");
+  await expect(notes).toHaveCSS("outline-style", "none");
+  await expect(editorSurface).not.toHaveCSS("box-shadow", "none");
+  const toolbarIconStyles = await toolbar.locator("button.bn-button svg").evaluateAll((icons) =>
+    icons.map((icon) => {
+      const bounds = icon.getBoundingClientRect();
+      return {
+        width: bounds.width,
+        height: bounds.height,
+        strokeWidth: getComputedStyle(icon).strokeWidth
+      };
+    })
+  );
+  expect(toolbarIconStyles.length).toBeGreaterThan(0);
+  expect(new Set(toolbarIconStyles.map((icon) => icon.width))).toEqual(new Set([16]));
+  expect(new Set(toolbarIconStyles.map((icon) => icon.height))).toEqual(new Set([16]));
+  expect(new Set(toolbarIconStyles.map((icon) => icon.strokeWidth))).toEqual(new Set(["2px"]));
   await notes.pressSequentially("## Ready");
   await notes.press("Enter");
   await notes.pressSequentially("- [ ] Verify **formatted** notes");

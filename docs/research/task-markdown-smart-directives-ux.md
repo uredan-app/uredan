@@ -2,7 +2,7 @@
 
 Status: implementation gate
 
-Reviewed: 2026-08-15
+Reviewed: 2026-08-16
 
 ## User outcome and frequency
 
@@ -292,3 +292,83 @@ colors, alignment, toggles, arbitrary files, audio, or video.
 - Visually inspect the shared editor in light and dark mode, then run focused
   UI tests, Storybook, format, architecture, MCP, lint, typecheck, and the
   relevant app build.
+
+## 2026-08-16 single-surface editor refinement
+
+### User outcome and frequency
+
+People editing task Notes should see one calm field, one focus boundary, and a
+toolbar whose symbols share one visual weight. An empty field should remain
+quiet because the visible **Notes optional** label already names it. Notes
+editing keeps the same open, focus, type, format, and blur-to-save journey, so
+the standard-flow step delta remains zero.
+
+### Existing journey and regression surface
+
+The production task-details screenshot supplied on 2026-08-16 shows the
+focused Notes editor with the toolbar and document body reading as two outlined
+regions. The shared component currently combines an outer focus-within ring, a
+toolbar dividing border and muted fill, and BlockNote's nested editor surface.
+Task details also supplies **A useful next step, link, or reminder** inside the
+already labelled empty editor. Finally, BlockNote-provided text-style controls
+and Uredan's explicit Lucide block controls render with different intrinsic SVG
+dimensions, which makes adjacent symbols appear uneven.
+
+This is a narrow visual correction to the exact direct-formatting pattern
+researched above. It introduces no workflow or information-hierarchy change,
+so another external product comparison would not change the insertion point.
+The regression surface is the complete editor focus boundary, toolbar command
+semantics, empty Notes, fallback editing, autosave on leaving the complete
+editor, 375 px wrapping, 44 px coarse-pointer targets, read-only rendering,
+dark mode, and Markdown serialization.
+
+### Options and rejected alternatives
+
+1. Keep the nested visual boundaries and only change their colors. Rejected
+   because the toolbar and document would still read as separate fields.
+2. Remove every focus indicator. Rejected because keyboard focus would become
+   unclear and would violate the shared accessibility treatment.
+3. Keep one outer field boundary and shared focus ring, remove the toolbar
+   divider and nested editor outline, omit redundant task-details placeholder
+   copy, and normalize toolbar glyphs to the shared 16 px, 2 px-stroke icon
+   geometry. Selected because it fixes the hierarchy without changing any
+   command, focus transition, or saved value.
+
+### Recommended integration and before/after steps
+
+Render the toolbar and document on one background inside the existing rounded
+field. The complete component owns the only persistent border and the only
+focus-within ring; toolbar controls retain their individual temporary keyboard
+focus rings. Remove the toolbar's separator and nested editor outline. Keep the
+same grouped controls, accessible names, pressed states, menus, shortcuts, and
+wrap behavior while giving every toolbar SVG the same 16 px box and 2 px stroke
+weight. Task details stops passing placeholder copy, and the shared rich editor
+uses no default placeholder; the source fallback follows the same empty state.
+
+### State, responsive, accessibility, and data contract
+
+- Desktop and 375 px layouts keep the current field height and toolbar wrap.
+  Compact controls stay 32 px and coarse-pointer targets stay at least 44 px.
+- Pointer, touch, keyboard, selection preservation, menu Escape/focus return,
+  tooltip, pressed, and disabled semantics do not change. The outer ring remains
+  visible whenever focus is anywhere in the editor composite.
+- Empty Notes show an editable empty paragraph without helper copy. Read-only
+  empty Notes keep the existing **No notes.** state; initialization failure
+  keeps the ordinary textarea fallback without a placeholder.
+- Loading, error, offline, rollback, destructive, and reduced-motion behavior
+  does not change. No animation or destructive action is added.
+- Canonical storage remains the same Markdown string. No task schema,
+  ownership, entitlement, browser route, application capability, or MCP
+  contract changes.
+
+### Verification plan
+
+- Add shared Storybook interaction assertions for one outer border/ring, no
+  toolbar divider or nested editor outline, empty-placeholder absence, and
+  consistent toolbar SVG dimensions and stroke weight.
+- Recheck toolbar commands, pressed states, autosave, read-only suppression,
+  fallback behavior, 375 px wrapping, coarse-pointer targets, keyboard focus,
+  and light/dark rendering.
+- Re-run the task-details browser journey at desktop and 375 px, then focused
+  UI tests, Storybook accessibility, format, architecture, MCP, lint,
+  typecheck, and the relevant app build.

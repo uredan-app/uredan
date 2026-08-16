@@ -22,16 +22,15 @@ const meta = {
   render: (args) => <ControlledEditor {...args} />,
   decorators: [
     (Story) => (
-      <div className="w-[min(36rem,calc(100vw-1rem))]">
+      <main className="w-[min(36rem,calc(100vw-1rem))]">
         <Story />
-      </div>
+      </main>
     )
   ],
   args: {
     value: "Remember the launch brief.",
     onValueChange: () => undefined,
-    label: "Notes",
-    placeholder: "Add notes"
+    label: "Notes"
   }
 } satisfies Meta<typeof MarkdownEditor>;
 
@@ -74,9 +73,8 @@ export const BlockToolbarControls: Story = {
 
     await expect(blockType).toBeVisible();
     await expect(getComputedStyle(blockType).boxShadow).toBe("none");
-    blockType.focus();
+    await userEvent.tab();
     await expect(blockType).toHaveFocus();
-    await expect(getComputedStyle(blockType).outlineWidth).toBe("2px");
     await expect(bulletedList).toBeVisible();
     await expect(insertBlock).toBeVisible();
     await expect(
@@ -86,9 +84,19 @@ export const BlockToolbarControls: Story = {
       await expect(getComputedStyle(button).borderWidth).toBe("0px");
       await expect(getComputedStyle(button).boxShadow).toBe("none");
     }
+    await expect(getComputedStyle(toolbar).borderBottomWidth).toBe("0px");
+    for (const icon of toolbar.querySelectorAll("button.bn-button svg")) {
+      const bounds = icon.getBoundingClientRect();
+      await expect(bounds.width).toBe(16);
+      await expect(bounds.height).toBe(16);
+      await expect(getComputedStyle(icon).strokeWidth).toBe("2px");
+    }
 
     const editor = await canvas.findByRole("textbox", { name: "Notes" });
     await userEvent.click(editor);
+    const editorContainer = editor.closest<HTMLElement>("[data-slot='markdown-editor']");
+    await expect(getComputedStyle(editor).outlineStyle).toBe("none");
+    await expect(getComputedStyle(editorContainer!).boxShadow).not.toBe("none");
     await userEvent.keyboard("{Control>}a{/Control}");
     await userEvent.click(bulletedList);
     await waitFor(() =>
@@ -100,6 +108,43 @@ export const BlockToolbarControls: Story = {
     const divider = await documentBody.findByRole("menuitem", { name: "Divider" });
     await userEvent.click(divider);
     await waitFor(() => expect(canvas.getByTestId("markdown-value")).toHaveTextContent("***"));
+  }
+};
+
+export const EmptyFocused: Story = {
+  args: { value: "" },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const editor = await canvas.findByRole("textbox", { name: "Notes" });
+    await userEvent.click(editor);
+    await expect(editor).toHaveFocus();
+    await expect(editor).not.toHaveAttribute("placeholder");
+    const placeholder = canvasElement.querySelector<HTMLElement>("[data-placeholder]");
+    await expect(placeholder?.getAttribute("data-placeholder") ?? "").toBe("");
+  }
+};
+
+export const LinkControl: Story = {
+  args: { value: "Open the launch brief" },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const documentBody = within(canvasElement.ownerDocument.body);
+    const editor = await canvas.findByRole("textbox", { name: "Notes" });
+    await userEvent.click(editor);
+    await userEvent.keyboard("{Control>}a{/Control}");
+    await userEvent.click(
+      within(canvas.getByRole("toolbar", { name: "Notes formatting" })).getByRole("button", {
+        name: "Create link"
+      })
+    );
+    await expect(documentBody.getByRole("dialog", { name: "Create link" })).toBeVisible();
+    const url = await documentBody.findByPlaceholderText("Edit URL");
+    await userEvent.type(url, "https://example.com/brief{Enter}");
+    await waitFor(() =>
+      expect(canvas.getByTestId("markdown-value")).toHaveTextContent(
+        "[Open the launch brief](https://example.com/brief)"
+      )
+    );
   }
 };
 
