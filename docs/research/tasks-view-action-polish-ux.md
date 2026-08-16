@@ -179,3 +179,145 @@ destination.
 - Run migration-chain checks, architecture and MCP registry checks, format,
   lint, typecheck, unit/integration tests, Storybook tests/build, application
   build, and focused responsive Tasks/Planner Playwright coverage.
+
+## Follow-up: direct capture in task views
+
+Reviewed: 2026-08-16
+
+### User outcome and frequency
+
+A person can capture a task without leaving the smart, saved, List, or label
+view that supplies its useful context. The new task inherits every
+single-valued, constructive property expressed by that view, so it remains in
+the current result set without re-entering the same List, Label, priority, or
+exact date. Capture in a working view may be frequent. Success is title ->
+Enter, the same two actions as the existing contextual composer, with the
+current view and result position preserved.
+
+### Existing journey and regression surface
+
+The production Tasks view supplied on 2026-08-16 exposes the global **New
+task** action, which intentionally defaults to Braindump, but no result-local
+composer. A person adding a task to the selected **Gredice** List must open
+Quick Add, reveal List, choose Gredice, and submit. Planner day, Backlog, List,
+and Braindump guidance already establishes a top-mounted `TaskComposer` that
+inherits its containing destination, submits with Enter, remains available for
+another capture, restores drafts, and keeps optional properties progressive.
+
+After this change, a constructible Tasks view places that same composer first
+in the result pane. The List example becomes title -> Enter, reducing the
+standard flow from four actions to two. Global Quick Add remains page-neutral
+and still defaults to Braindump. The regression surface is smart/List/label and
+saved-view navigation; URL filters and Back; empty, loading, error, read-only,
+and offline states; draft partitioning; List-scoped Labels; exact task
+eligibility after creation; result ordering; task details focus; 375 px layout;
+and the existing Planner, Braindump, and global Quick Add composers.
+
+The supplied authenticated desktop app state and the repository code, shared
+component stories, and mock Playwright journeys were inspected on 2026-08-16.
+The production account was not mutated, and no physical touch device was used;
+the 375 px mock journey supplies the reproducible narrow and touch-target
+coverage.
+
+### Current pattern evidence
+
+[GitHub Projects filtering](https://docs.github.com/en/issues/planning-and-tracking-with-projects/customizing-views-in-your-project/filtering-projects)
+was reviewed on 2026-08-16. GitHub applies filtered metadata to an item added
+inside a filtered view, which preserves the local result context. Its same-
+field multi-value syntax is explicitly OR, demonstrating why an arbitrary
+alternative must not be selected silently.
+
+[Linear project guidance](https://linear.app/docs/projects) was reviewed on
+2026-08-16. Creating from a project view carries project context, while
+[Linear custom views](https://linear.app/docs/custom-views) remain filtered
+projections. Uredan adopts direct contextual capture and visible property
+defaults, but rejects a modal issue form and does not guess a value for a
+projection that expresses multiple or relative possibilities.
+
+### Options and rejected alternatives
+
+1. Reuse the authenticated header's global Quick Add and infer the page behind
+   it. Rejected because ADR 0013 deliberately makes that surface page-neutral
+   and Braindump-defaulting.
+2. Add a **New task** button that opens a prefilled modal. Rejected because it
+   adds interruption and duplicates the existing title-first composer.
+3. Render the existing `TaskComposer` above every Tasks result and let
+   non-matching creations disappear. Rejected because search, sort, OR filters,
+   relative ranges, Overdue, and Completed are not safely writable task
+   properties.
+4. Render the existing inline composer only when the current view has one
+   deterministic, valid task-property assignment. Selected because the common
+   List, Label, Important, Today, All, and exact saved-view paths become direct
+   without inventing data.
+
+### Recommended integration and before/after steps
+
+- Put one inline `TaskComposer` above the task groups in each constructible
+  Tasks result. It is not a header button, modal, new navigation item, or second
+  capture component.
+- A List view inherits that List. A label view and an all-label criterion
+  inherit the applicable Labels. A single priority criterion inherits its
+  priority, and Important inherits High. Today inherits a planned date of
+  Today unless another exact compatible criterion requires the due-date path.
+  An exact planned or due date inherits that date. Explicit Active, No
+  priority, No due date, and Unscheduled criteria use the canonical default
+  values they already describe.
+- A same-field OR with multiple Lists, priorities, or any-of Labels is
+  ambiguous. Search and sort are projections, not properties. Backlog without
+  a week, relative or ranged dates without another exact satisfying default,
+  Upcoming or Overdue without an exact satisfying date, Completed, Trash,
+  Files, Archived items, unavailable metadata, and contradictory criteria do
+  not render a local composer. Global Quick Add remains available.
+- Keep a separate persisted contextual draft for the exact selected view and
+  filter identity. Apply inherited defaults when the first title text appears,
+  preserving the existing idle one-row composer and progressive property row.
+  Successful submission or Escape clears that draft; the next title receives
+  the same current-view defaults.
+- Insert a created matching task through the existing local-first creation and
+  query reconciliation path. Keep surviving task IDs in their current order
+  and retain the query-defined insertion behavior.
+
+### State, responsive, accessibility, and data contract
+
+- **Desktop, mobile, pointer, and touch:** the composer uses the existing
+  bounded raised surface, wraps without horizontal overflow, and retains 32 px
+  compact controls with 44 px effective touch targets. It precedes the first
+  result group at 1280 px and 375 px.
+- **Keyboard and focus:** the title is the first result focus target. Enter
+  creates and restores title focus; Escape clears the local draft. Existing
+  property picker focus return and screen-reader names identify the selected
+  view as the destination.
+- **Loading and error:** the route-shaped loading or contextual retry surface
+  remains authoritative; no editable composer appears in place of unresolved
+  results or metadata needed by inherited properties.
+- **Empty:** a constructible empty view keeps the composer as its immediate
+  action and retains the existing plain explanation below it. No illustration
+  or second add button is introduced.
+- **Disabled and read-only:** the result and inherited context remain visible,
+  while the composer uses the existing disabled controls and the task-library
+  write-access explanation. Archived Lists and lifecycle-management views do
+  not gain creation.
+- **Offline and rollback:** the composer uses the existing owner/session-bound
+  replica, durable draft, semantic outbox, and field-scoped follow-up behavior.
+  Missing metadata disables that contextual path rather than silently dropping
+  an inherited List or Label. A failed create restores the complete title and
+  inherited property draft.
+- **Reduced motion and destructive behavior:** no motion or destructive action
+  is added.
+- **Authority and parity:** the browser calls the existing owner-scoped task
+  creation, List assignment, and Label assignment capabilities. View-to-draft
+  derivation is presentation context; it adds no task field, route payload,
+  database migration, or MCP-only behavior.
+
+### Verification plan
+
+- Unit-test deterministic defaults for All, Today, Important, List, Label, and
+  exact saved filters; reject search, OR alternatives, relative-only dates,
+  completion, lifecycle views, contradictions, and unavailable scoped Labels.
+- Browser-test direct creation in a List and filtered view, inherited visible
+  properties, retained result eligibility and focus, empty results, 375 px
+  overflow, and absence from Completed, Trash, Files, and Archived items.
+- Re-run global Quick Add, Tasks navigation/filter/history, Braindump capture,
+  task details, local-first synchronization, read-only/offline behavior,
+  shared `TaskComposer` interaction/accessibility stories, format,
+  architecture, MCP, lint, typecheck, focused tests, Storybook, and app build.

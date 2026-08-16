@@ -345,6 +345,56 @@ test("anchors the New label editor to its visible section action", async ({ page
   await expect(createLabel).toBeFocused();
 });
 
+test("adds tasks inside constructible views with inherited properties", async ({
+  page
+}, testInfo) => {
+  test.skip(
+    !["chromium-mobile-375", "chromium-desktop-1280"].includes(testInfo.project.name),
+    "One desktop and one narrow viewport cover direct view capture."
+  );
+  await gotoTasks(page);
+
+  await page.getByRole("button", { name: "Create a List" }).click();
+  await page.getByRole("textbox", { name: "List name" }).fill("Direct capture");
+  await page.getByRole("button", { name: "Create List" }).click();
+  await expect(page.getByRole("heading", { name: "Direct capture", exact: true })).toBeVisible();
+
+  const listComposer = page.getByRole("textbox", { name: "Add task to Direct capture" });
+  await expect(listComposer).toBeVisible();
+  await listComposer.fill("Created in its List");
+  await expect(
+    page.getByRole("combobox", { name: "List for new task: Direct capture" })
+  ).toBeVisible();
+  await listComposer.press("Enter");
+  await expect(
+    page
+      .getByRole("region", { name: "Tasks", exact: true })
+      .last()
+      .getByText("Created in its List", { exact: true })
+  ).toBeVisible();
+  await expect(listComposer).toBeFocused();
+  await expect(listComposer).toHaveValue("");
+
+  await selectTaskView(page, "Important");
+  const importantComposer = page.getByRole("textbox", { name: "Add task to Important" });
+  await importantComposer.fill("Inherited high priority");
+  await expect(page.getByRole("button", { name: "Priority: High priority" })).toBeVisible();
+  await importantComposer.press("Enter");
+  await expect(
+    page
+      .getByRole("region", { name: "Tasks", exact: true })
+      .last()
+      .getByText("Inherited high priority", { exact: true })
+  ).toBeVisible();
+  await expect(importantComposer).toBeFocused();
+
+  await selectTaskView(page, "Upcoming");
+  await expect(page.getByRole("textbox", { name: "Add task to Upcoming" })).toHaveCount(0);
+  await expect
+    .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth))
+    .toBe(true);
+});
+
 test("reorders Lists and labels by dragging desktop sidebar rows", async ({ page }, testInfo) => {
   test.skip(
     testInfo.project.name !== "chromium-desktop-1280",

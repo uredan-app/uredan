@@ -1335,6 +1335,19 @@ Escape clears and leaves the composer. A successful ordinary submit restores
 title focus even when its revealed submit control was activated; an async
 completion never steals focus after the user moves elsewhere.
 
+The Tasks result pane may reuse that inline composer above a smart, saved,
+List, or label result only when the complete current query has one
+deterministic task-property assignment. Inherit exact List, Label, priority,
+planned-date, and due-date values plus the constructive Today and Important
+defaults. Do not guess among OR alternatives, search text, sort order, relative
+or ranged dates, an unspecified Backlog week, Overdue, Upcoming, or Completed.
+Contradictory, unavailable, Files, Archived-items, and Trash contexts keep the
+global Quick Add path instead. Partition the local draft by exact view/filter
+identity, keep inherited values visible in the existing property controls once
+a title is entered, and ensure a submitted task remains eligible for the view.
+The complete responsive, state, accessibility, and regression contract is in
+[`tasks-view-action-polish-ux.md`](../research/tasks-view-action-polish-ux.md).
+
 Persist every unfinished inline-composer title and serializable option in the
 active owner-and-session-bound browser replica. Braindump shares one draft
 between its Planner and Tasks projections; every planned day and Weekly Backlog
