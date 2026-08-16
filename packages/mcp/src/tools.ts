@@ -209,6 +209,8 @@ const taskApplicationDispatch: Record<
     application.applyChecklist(principal, input),
   "checklists.apply_v2": (application, principal, input) =>
     application.applyChecklistTasks(principal, input),
+  "checklists.promote_legacy": (application, principal, input) =>
+    application.promoteLegacyChecklistItems(principal, input),
   "checklists.convert_to_task": (application, principal, input) =>
     application.convertChecklistItemToTask(principal, input),
   "tasks.group_as_checklist": (application, principal, input) =>
@@ -327,6 +329,7 @@ const taskTitles: Record<TaskCapabilityId, string> = {
   "checklists.get_v2": "Get canonical checklist tasks",
   "checklists.apply": "Apply checklist command",
   "checklists.apply_v2": "Apply canonical checklist task command",
+  "checklists.promote_legacy": "Promote legacy checklist rows to task cards",
   "checklists.convert_to_task": "Convert checklist item to task",
   "tasks.group_as_checklist": "Group tasks as checklist",
   "labels.list": "List labels",

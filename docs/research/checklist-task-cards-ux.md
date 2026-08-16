@@ -2,7 +2,7 @@
 
 Status: implementation gate
 
-Reviewed: 2026-08-15
+Reviewed: 2026-08-16
 
 Decision: [ADR 0034](../adr/0034-canonical-checklist-tasks-and-expandable-cards.md)
 
@@ -59,6 +59,15 @@ label authority, status catalogs, Planner order and totals, Timeline placement,
 reminder lifecycle, recurrence creation, child removal and Undo, existing
 legacy checklist items, grouping, details history/focus, search,
 offline/read-only behavior, narrow wrapping, and optimistic rollback.
+
+The production follow-up for Uredan task
+`7cd5ce7b-4090-4558-8e98-635c98e589db` exposed a transition gap. The task and
+its checklist were created before canonical checklist children shipped. PR 301
+correctly renders rows that already have a canonical `taskId` as task cards,
+but nullable legacy rows still take the compatibility renderer and therefore
+remain title fields with checkboxes. The accepted no-read-side-effect rule left
+those existing rows without any path to acquire the canonical fields. This is
+a data-shape distinction rather than a deployment or task-card styling failure.
 
 ## Current pattern evidence
 
@@ -120,6 +129,18 @@ no longer fits this task.
    Rejected after implementation review because the expanded result still reads
    as a text checklist, hides the feature's defining capabilities, and adds a
    details-dialog round trip to routine planning.
+9. Promote legacy rows automatically when a parent is read or expanded.
+   Rejected because a presentation-only read would silently create user tasks,
+   make offline and read-only expansion behave differently, and leave failure
+   without an intentional recovery point.
+10. Keep legacy rows permanently basic or require one conversion per row.
+    Rejected because existing checklists would never satisfy the full-task
+    outcome, while the existing Convert action detaches the item from its
+    parent and repeats work for every row.
+11. Offer one direct **Upgrade to task cards** action for all current legacy
+    rows. Selected. The owner-triggered mutation preserves titles, completion,
+    and order, creates unplaced canonical children under the inherited List,
+    and replaces the rows in place without a modal or destination change.
 
 ## Recommended integration and before/after steps
 
@@ -138,6 +159,21 @@ list means checklist reorder; scheduled copies elsewhere in Planner retain the
 ordinary card-surface placement drag. Legacy unlinked rows keep their existing
 inline title editor and Convert to task action.
 
+When a checklist contains legacy rows, show one quiet transition message before
+the list: the rows were created before task cards and can be upgraded to gain
+planning, priority, labels, and reminders. **Upgrade _n_ items** performs one
+owner-scoped batch mutation. It does not run on load, expansion, or ordinary
+editing. On success, the message and basic rows disappear and focus moves to
+the first upgraded card's details action. On failure, every legacy row and its
+completion state remain unchanged, the action stays reachable, and the existing
+inline checklist error explains that nothing was upgraded.
+
+Canonical children use the same compact task-card renderer both below an
+expanded parent card and in the parent's Checklist section in task details.
+Opening a parent dialog must not fall back to the legacy row anatomy merely
+because the checklist is inside a modal. The dialog supplies the same Plan and
+Due choices and child-details transition as the parent-card expansion.
+
 Opening a child uses the existing details dialog and same-document history. A
 child scheduled for a day or Backlog also appears there as a normal task card.
 Unscheduled children do not become a second Braindump or ordinary All/List row.
@@ -149,21 +185,21 @@ task behavior remain unchanged in this increment.
 
 ## State, responsive, accessibility, and data contract
 
-| Concern            | Required behavior                                                                                                                                                                                                     |
-| ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Desktop            | Disclosure expands children below the parent without covering adjacent cards. Linked children reuse compact task-card geometry, property controls, and one restrained Stone nesting cue.                              |
-| Mobile/touch       | The same inline expansion uses one indentation cue, no horizontal nesting or overflow, at least 44 px targets, and touch scrolling before the labelled reorder handle activates.                                      |
-| Keyboard           | Disclosure is a button with `aria-expanded`/`aria-controls`. Tab enters each card and property control in normal task-card order. Reorder uses the labelled handle; Escape from details returns to the invoking card. |
-| Focus              | Existing add and remove focus rules remain. The disclosure retains focus when toggled.                                                                                                                                |
-| Loading            | Preserve the parent card and progress while each linked card keeps its title in a bounded card-shaped loading surface. No route spinner or layout replacement.                                                        |
-| Empty              | No disclosure is rendered for zero children. Details keeps one Add checklist task action.                                                                                                                             |
-| Error              | Failed child-card metadata keeps its checklist title and an inline Retry. Failed property or lifecycle changes roll back only the affected card and keep its control reachable.                                       |
-| Disabled/read-only | Expansion and reading remain available. Child mutations are disabled with the same surface-level reason as ordinary tasks.                                                                                            |
-| Offline            | The cached parent and its progress remain visible. Loading or changing canonical children requires the server and shows the existing reconnect/error guidance; no optimistic offline child mutation is added.         |
-| Rollback           | Creation/linking and parent-List cascade use the existing owner-locked mutation boundary. No half-linked visible state is returned.                                                                                   |
-| Destructive        | Removing a child moves it to recoverable Trash and removes the active link; the checklist Undo action restores both. Parent Trash behavior is unchanged.                                                              |
-| Reduced motion     | Expansion changes immediately under reduced motion; otherwise use only the existing 120 ms disclosure opacity/height treatment without layout springing.                                                              |
-| Recurrence         | A checklist task cannot own recurrence or a checklist. A recurring parent does not copy canonical child tasks into its next occurrence. Existing legacy title-only templates remain readable during transition.       |
+| Concern            | Required behavior                                                                                                                                                                                                                                                                                     |
+| ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Desktop            | Disclosure expands children below the parent without covering adjacent cards. Linked children reuse compact task-card geometry, property controls, and one restrained Stone nesting cue.                                                                                                              |
+| Mobile/touch       | The same inline expansion uses one indentation cue, no horizontal nesting or overflow, at least 44 px targets, and touch scrolling before the labelled reorder handle activates.                                                                                                                      |
+| Keyboard           | Disclosure is a button with `aria-expanded`/`aria-controls`. Tab enters each card and property control in normal task-card order. Reorder uses the labelled handle; Escape from details returns to the invoking card.                                                                                 |
+| Focus              | Existing add and remove focus rules remain. The disclosure retains focus when toggled.                                                                                                                                                                                                                |
+| Loading            | Preserve the parent card and progress while each linked card keeps its title in a bounded card-shaped loading surface. No route spinner or layout replacement.                                                                                                                                        |
+| Empty              | No disclosure is rendered for zero children. Details keeps one Add checklist task action.                                                                                                                                                                                                             |
+| Error              | Failed child-card metadata keeps its checklist title and an inline Retry. A failed legacy upgrade creates and links no children, leaves every basic row unchanged, and keeps Upgrade reachable. Failed property or lifecycle changes roll back only the affected card and keep its control reachable. |
+| Disabled/read-only | Expansion and reading remain available. Child mutations are disabled with the same surface-level reason as ordinary tasks.                                                                                                                                                                            |
+| Offline            | The cached parent and its progress remain visible. Loading or changing canonical children requires the server and shows the existing reconnect/error guidance; no optimistic offline child mutation is added.                                                                                         |
+| Rollback           | Creation/linking, legacy batch upgrade, and parent-List cascade use the existing owner-locked mutation boundary. No half-linked visible state is returned.                                                                                                                                            |
+| Destructive        | Removing a child moves it to recoverable Trash and removes the active link; the checklist Undo action restores both. Parent Trash behavior is unchanged.                                                                                                                                              |
+| Reduced motion     | Expansion changes immediately under reduced motion; otherwise use only the existing 120 ms disclosure opacity/height treatment without layout springing.                                                                                                                                              |
+| Recurrence         | A checklist task cannot own recurrence or a checklist. A recurring parent does not copy canonical child tasks into its next occurrence. Existing legacy title-only templates remain readable during transition.                                                                                       |
 
 The additive nullable child reference reuses the existing owner-scoped
 checklist row, stable order, and version. A child remains a row in
@@ -180,9 +216,12 @@ checklist mutation reject a linked child. Presentation-only expanded state is
 device-local and needs no MCP capability.
 
 Legacy title-only checklist rows remain readable. They are promoted to canonical
-children only through an explicit owner mutation (first rich edit or detach),
-not through a database-migration backfill or a read side effect. New items are
-canonical from creation.
+children only through the explicit batch upgrade mutation, not through a
+database-migration backfill or a read side effect. The command validates the
+complete legacy-row count, every item version, the parent task version, unique
+client-generated child IDs, ownership, and the one-level constraint before it
+creates or links anything. Browser and MCP adapters expose the same
+`checklists.promote_legacy` capability. New items remain canonical from creation.
 
 ## Verification plan
 
@@ -195,11 +234,12 @@ canonical from creation.
   reminder behavior, child remove/Undo, and expand-only migration/forward-fix
   behavior.
 - Shared stories cover collapsed, loading, expanded canonical task cards,
-  legacy rows, long titles, completed, read-only, error, 375 px, keyboard
-  focus, touch targets, and reduced motion.
+  legacy rows and their batch upgrade, long titles, completed, read-only,
+  error, 375 px, keyboard focus, touch targets, and reduced motion.
 - End to end, create children, expand/collapse a parent, complete and edit one,
   assign priority/labels/duration/reminder, schedule it, verify its day
-  projection, change the parent List, remove/Undo,
+  projection, upgrade a pre-existing legacy checklist in one action, confirm
+  full cards in parent details, change the parent List, remove/Undo,
   and reload at desktop and 375 px.
 - Re-run parent card drag/selection/details, checklist progress, List-label and
   status pickers, Timeline totals/order, recurrence, reminder delivery state,

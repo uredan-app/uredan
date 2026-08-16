@@ -116,7 +116,13 @@ Add an owner-scoped parent/child reference through an expand-only schema
 change. Existing checklist rows remain valid as legacy title-only items because
 the canonical child reference is nullable. The migration performs no data
 backfill, drops no storage, and creates no user records. Legacy promotion is an
-explicit idempotent owner mutation, never a read side effect.
+explicit idempotent owner mutation, never a read side effect. When an existing
+checklist contains legacy rows, the browser and MCP adapters may invoke one
+`checklists.promote_legacy` batch capability. It validates the parent version,
+the complete legacy-row count, every row version, unique caller-supplied child
+IDs, ownership, and the one-level constraint, then atomically creates unplaced
+canonical children with the parent List and links them without changing title,
+completion, or checklist order. A failure leaves every legacy row unchanged.
 
 The schema is compatible with the previously deployed application before new
 linked rows are written. New linked-child writes create a rollback data

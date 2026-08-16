@@ -441,7 +441,7 @@ function TaskAdvancedProperties({
   }, [prepareTask, task]);
 
   useEffect(() => {
-    if (display !== "checklist") return;
+    if (display === "recurrence") return;
     // Retry and cross-surface task events intentionally restart this load.
     void checklistTaskLoadRevision;
     const linkedItems = checklist.filter((item): item is TaskChecklistItem & { taskId: string } =>
@@ -594,7 +594,7 @@ function TaskAdvancedProperties({
   ]);
 
   useEffect(() => {
-    if (display !== "checklist" || mode !== "live") return;
+    if (display === "recurrence" || mode !== "live") return;
     const onTaskSystemChanged = (event: Event) => {
       const changedTaskId = (event as CustomEvent<{ taskId?: string }>).detail?.taskId;
       if (changedTaskId && !checklistRef.current.some(({ taskId }) => taskId === changedTaskId)) {
@@ -1030,6 +1030,54 @@ function TaskAdvancedProperties({
       idempotencyKey: createUuid(),
       items: titles.map((title) => ({ id: createUuid(), title }))
     });
+  }
+
+  async function upgradeLegacyChecklistItems(items: readonly TaskChecklistItem[]) {
+    if (!beginSectionMutation("checklist")) return;
+    try {
+      if (mode === "live") await ensureTaskPrepared();
+      if (mode === "mock") {
+        const taskIds = new Map(items.map((item) => [item.id, createUuid()]));
+        const next = checklistRef.current.map((item) => {
+          const taskId = taskIds.get(item.id);
+          return taskId ? { ...item, taskId, version: item.version + 1 } : item;
+        });
+        commitChecklist(next, expectedTaskVersion() + 1);
+        setChecklistUndo(null);
+        return;
+      }
+
+      const payload = await readJson<ChecklistPayload>(
+        await fetch(
+          `/api/task-system/tasks/${encodeURIComponent(task.id)}/checklist-tasks/promote`,
+          {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({
+              idempotencyKey: createUuid(),
+              expectedTaskVersion: expectedTaskVersion(),
+              expectedLegacyItemCount: items.length,
+              items: items.map((item) => ({
+                itemId: item.id,
+                expectedVersion: item.version,
+                taskId: createUuid()
+              }))
+            })
+          }
+        )
+      );
+      commitChecklist(payload.items, payload.taskVersion);
+      setChecklistUndo(null);
+    } catch (error) {
+      await handleAdvancedFailure(
+        "checklist",
+        error,
+        "The checklist items could not be upgraded. Nothing changed."
+      );
+      throw error;
+    } finally {
+      finishSectionMutation();
+    }
   }
 
   function toggleChecklistItem(item: TaskChecklistItem, completed: boolean) {
@@ -1983,97 +2031,94 @@ function TaskAdvancedProperties({
       onMove={moveChecklistItem}
       onOpenTask={onOpenTask ? openChecklistTask : undefined}
       onConvert={onTaskCreated ? convertChecklistItem : undefined}
+      onUpgradeLegacy={upgradeLegacyChecklistItems}
       onCopy={copyChecklist}
       onUndo={restoreChecklistItem}
-      renderItem={
-        display !== "checklist"
-          ? undefined
-          : (item, { disabled, reorderControl, actionsControl }) => {
-              if (!item.taskId) return null;
-              const checklistTask = checklistTasks[item.taskId];
-              const loadError = checklistTaskErrors[item.taskId];
-              if (!checklistTask) {
-                const loadingTask: PlannerTask = {
-                  id: item.taskId,
-                  parentTaskId: task.id,
-                  title: item.title,
-                  priority: "none",
-                  plannedDate: null,
-                  backlogWeekStart: null,
-                  completed: item.completed,
-                  completedAt: item.completed ? new Date().toISOString() : null,
-                  rolloverCount: 0,
-                  sortKey: task.sortKey,
-                  version: item.version,
-                  listId: task.listId ?? null,
-                  organizationSortKey: task.organizationSortKey ?? task.sortKey,
-                  dueDate: null,
-                  dueTime: null,
-                  checklistProgress: null,
-                  checklistItems: []
-                };
-                return (
-                  <div
-                    role={loadError ? undefined : "status"}
-                    aria-label={loadError ? undefined : `Loading task details for ${item.title}`}
-                    className="space-y-1"
-                  >
-                    <TaskCard
-                      task={{
-                        ...loadingTask,
-                        listName: list?.name ?? null,
-                        listIcon: list?.icon ?? null,
-                        listColorToken: list?.colorToken ?? null
-                      }}
-                      readOnly
-                      className="border-border bg-card shadow-none"
-                      planningControl={
-                        <div className="flex items-center gap-0.5">
-                          {reorderControl}
-                          {actionsControl}
-                        </div>
-                      }
-                    />
-                    {loadError ? (
-                      <div className="flex flex-wrap items-center justify-between gap-2 px-1">
-                        <InlineError>{loadError}</InlineError>
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="xs"
-                          onClick={() => setChecklistTaskLoadRevision((current) => current + 1)}
-                        >
-                          Retry
-                        </Button>
-                      </div>
-                    ) : null}
+      renderItem={(item, { disabled, reorderControl, actionsControl }) => {
+        if (!item.taskId) return null;
+        const checklistTask = checklistTasks[item.taskId];
+        const loadError = checklistTaskErrors[item.taskId];
+        if (!checklistTask) {
+          const loadingTask: PlannerTask = {
+            id: item.taskId,
+            parentTaskId: task.id,
+            title: item.title,
+            priority: "none",
+            plannedDate: null,
+            backlogWeekStart: null,
+            completed: item.completed,
+            completedAt: item.completed ? new Date().toISOString() : null,
+            rolloverCount: 0,
+            sortKey: task.sortKey,
+            version: item.version,
+            listId: task.listId ?? null,
+            organizationSortKey: task.organizationSortKey ?? task.sortKey,
+            dueDate: null,
+            dueTime: null,
+            checklistProgress: null,
+            checklistItems: []
+          };
+          return (
+            <div
+              role={loadError ? undefined : "status"}
+              aria-label={loadError ? undefined : `Loading task details for ${item.title}`}
+              className="space-y-1"
+            >
+              <TaskCard
+                task={{
+                  ...loadingTask,
+                  listName: list?.name ?? null,
+                  listIcon: list?.icon ?? null,
+                  listColorToken: list?.colorToken ?? null
+                }}
+                readOnly
+                className="border-border bg-card shadow-none"
+                planningControl={
+                  <div className="flex items-center gap-0.5">
+                    {reorderControl}
+                    {actionsControl}
                   </div>
-                );
-              }
-              return (
-                <ChecklistTaskCard
-                  task={checklistTask}
-                  today={today}
-                  currentMinutes={currentMinutes}
-                  mode={mode}
-                  readOnly={disabled}
-                  online={online}
-                  aiSuggestionsEnabled={aiSuggestionsEnabled}
-                  list={list}
-                  planningOptions={planningOptions}
-                  dueOptions={dueOptions}
-                  labelOptions={labels}
-                  reorderControl={reorderControl}
-                  actionsControl={actionsControl}
-                  onToggleComplete={async (completed) => {
-                    await toggleChecklistItem(item, completed);
-                  }}
-                  onOpenTask={onOpenTask}
-                  onTaskChange={commitChecklistTaskChange}
-                />
-              );
-            }
-      }
+                }
+              />
+              {loadError ? (
+                <div className="flex flex-wrap items-center justify-between gap-2 px-1">
+                  <InlineError>{loadError}</InlineError>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="xs"
+                    onClick={() => setChecklistTaskLoadRevision((current) => current + 1)}
+                  >
+                    Retry
+                  </Button>
+                </div>
+              ) : null}
+            </div>
+          );
+        }
+        return (
+          <ChecklistTaskCard
+            task={checklistTask}
+            today={today}
+            currentMinutes={currentMinutes}
+            mode={mode}
+            readOnly={disabled}
+            online={online}
+            aiSuggestionsEnabled={aiSuggestionsEnabled}
+            list={list}
+            planningOptions={planningOptions}
+            dueOptions={dueOptions}
+            labelOptions={labels}
+            reorderControl={reorderControl}
+            actionsControl={actionsControl}
+            onToggleComplete={async (completed) => {
+              await toggleChecklistItem(item, completed);
+            }}
+            onOpenTask={onOpenTask}
+            onTaskChange={commitChecklistTaskChange}
+          />
+        );
+      }}
     />
   );
 

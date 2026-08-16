@@ -178,4 +178,56 @@ describe("canonical checklist task persistence", () => {
       expect.objectContaining({ id: itemId, taskId: null, title: "Legacy checklist item" })
     ]);
   });
+
+  it("promotes the complete legacy set through the atomic task repository boundary", async () => {
+    const childTaskId = "55555555-5555-4555-8555-555555555555";
+    const promoteLegacyChecklistItems = vi.fn().mockResolvedValue({
+      taskVersion: 4,
+      items: [
+        {
+          id: itemId,
+          taskId: parentId,
+          ownerId,
+          linkedTaskId: childTaskId,
+          title: "Legacy checklist item",
+          completed: true,
+          sortKey: 1,
+          version: 3,
+          createdAt: new Date("2026-08-14T08:00:00.000Z"),
+          updatedAt: new Date("2026-08-16T08:00:00.000Z")
+        }
+      ]
+    });
+    const repositories = {
+      tasks: { promoteLegacyChecklistItems }
+    } as unknown as AdvancedRepositories;
+    const port = createAdvancedTaskPersistencePort({ repositories });
+    const input = {
+      idempotencyKey: "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+      taskId: parentId,
+      expectedTaskVersion: 3,
+      expectedLegacyItemCount: 1,
+      items: [{ itemId, expectedVersion: 2, taskId: childTaskId }]
+    };
+
+    await expect(port.promoteLegacyChecklistItems(ownerId, input)).resolves.toEqual({
+      taskId: parentId,
+      taskVersion: 4,
+      items: [
+        expect.objectContaining({
+          id: itemId,
+          taskId: childTaskId,
+          title: "Legacy checklist item",
+          completed: true,
+          version: 3
+        })
+      ],
+      undo: null
+    });
+    expect(promoteLegacyChecklistItems).toHaveBeenCalledWith(ownerId, parentId, {
+      expectedTaskVersion: 3,
+      expectedLegacyItemCount: 1,
+      items: input.items
+    });
+  });
 });

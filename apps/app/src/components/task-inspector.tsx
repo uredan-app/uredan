@@ -1311,6 +1311,8 @@ function TaskInspector({
           online={online}
           prepareTask={prepareTask}
           list={selectedList ?? null}
+          planningOptions={dayOptions}
+          dueOptions={dueDayOptions}
           labelOptions={labelOptions}
           onSetLabels={onSetLabels}
           onSuggestLabels={onSuggestLabels}

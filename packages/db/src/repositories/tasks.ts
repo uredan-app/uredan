@@ -256,6 +256,25 @@ const plannerRangePageInputSchema = plannerRangeInputSchema
   })
   .strict();
 
+const promoteLegacyChecklistItemsInputSchema = z
+  .object({
+    expectedTaskVersion: z.number().int().nonnegative(),
+    expectedLegacyItemCount: z.number().int().positive().max(100),
+    items: z
+      .array(
+        z
+          .object({
+            itemId: z.uuid(),
+            expectedVersion: z.number().int().nonnegative(),
+            taskId: z.uuid()
+          })
+          .strict()
+      )
+      .min(1)
+      .max(100)
+  })
+  .strict();
+
 function listCondition(ownerId: string, placement: TaskPlacement) {
   return and(
     activeTaskCondition(ownerId),
@@ -678,6 +697,7 @@ export function createTaskRepository<TQueryResult extends PgQueryResultHKT = PgQ
       organizationSortKey?: number;
       dueDate: string | null;
       dueTime: string | null;
+      completedAt?: Date | null;
       originKind?: "google_calendar" | null;
       originUrl?: string | null;
       originEventId?: string | null;
@@ -735,6 +755,7 @@ export function createTaskRepository<TQueryResult extends PgQueryResultHKT = PgQ
           priority: parsed.priority,
           plannedDate: parsed.plannedDate,
           backlogWeekStart: parsed.backlogWeekStart,
+          completedAt: metadata.completedAt ?? null,
           sortKey,
           positionKey: positionKeyFromLegacySortKey(sortKey),
           revision,
@@ -1231,6 +1252,127 @@ export function createTaskRepository<TQueryResult extends PgQueryResultHKT = PgQ
             dueTime
           }
         );
+      });
+    },
+
+    async promoteLegacyChecklistItems(
+      ownerId: string,
+      parentTaskId: string,
+      inputValue: z.input<typeof promoteLegacyChecklistItemsInputSchema>
+    ): Promise<{ items: Array<typeof taskChecklistItems.$inferSelect>; taskVersion: number }> {
+      const input = promoteLegacyChecklistItemsInputSchema.parse(inputValue);
+      return runTaskTransaction(database, async (taskDatabase) => {
+        await reconcileOwnerTaskChanges(taskDatabase, ownerId);
+        const parent = await requireCurrentTaskVersion(
+          taskDatabase,
+          ownerId,
+          parentTaskId,
+          input.expectedTaskVersion
+        );
+        const [parentLink] = await taskDatabase
+          .select({ id: taskChecklistItems.id })
+          .from(taskChecklistItems)
+          .where(
+            and(
+              eq(taskChecklistItems.ownerId, ownerId),
+              eq(taskChecklistItems.linkedTaskId, parentTaskId)
+            )
+          )
+          .limit(1);
+        if (parentLink) {
+          throw new TaskConflictError("A checklist task cannot contain another checklist.");
+        }
+
+        const currentRows = await taskDatabase
+          .select()
+          .from(taskChecklistItems)
+          .where(
+            and(
+              eq(taskChecklistItems.ownerId, ownerId),
+              eq(taskChecklistItems.taskId, parentTaskId)
+            )
+          )
+          .orderBy(asc(taskChecklistItems.sortKey), asc(taskChecklistItems.id))
+          .for("update");
+        const legacyRows = currentRows.filter(({ linkedTaskId }) => linkedTaskId === null);
+        if (
+          legacyRows.length !== input.expectedLegacyItemCount ||
+          input.items.length !== input.expectedLegacyItemCount
+        ) {
+          throw new TaskConflictError("The legacy checklist items changed before the upgrade.");
+        }
+        const legacyRowsById = new Map(legacyRows.map((row) => [row.id, row]));
+        if (
+          new Set(input.items.map(({ itemId }) => itemId)).size !== input.items.length ||
+          new Set(input.items.map(({ taskId }) => taskId)).size !== input.items.length ||
+          input.items.some(({ itemId, expectedVersion, taskId }) => {
+            const row = legacyRowsById.get(itemId);
+            return !row || row.version !== expectedVersion || taskId === parentTaskId;
+          })
+        ) {
+          throw new TaskConflictError("The legacy checklist items changed before the upgrade.");
+        }
+
+        const upgradedAt = new Date();
+        for (const item of input.items) {
+          const row = legacyRowsById.get(item.itemId)!;
+          await createTaskRecord(
+            taskDatabase,
+            ownerId,
+            {
+              id: item.taskId,
+              title: row.title,
+              notes: null,
+              plannedMinutes: null,
+              plannedStartMinutes: null,
+              priority: "none",
+              plannedDate: null,
+              backlogWeekStart: null
+            },
+            {
+              listId: parent.listId,
+              dueDate: null,
+              dueTime: null,
+              completedAt: row.completed ? upgradedAt : null
+            }
+          );
+          const [updated] = await taskDatabase
+            .update(taskChecklistItems)
+            .set({
+              linkedTaskId: item.taskId,
+              version: row.version + 1,
+              updatedAt: upgradedAt
+            })
+            .where(
+              and(
+                eq(taskChecklistItems.ownerId, ownerId),
+                eq(taskChecklistItems.taskId, parentTaskId),
+                eq(taskChecklistItems.id, row.id),
+                eq(taskChecklistItems.version, row.version),
+                isNull(taskChecklistItems.linkedTaskId)
+              )
+            )
+            .returning({ id: taskChecklistItems.id });
+          if (!updated) {
+            throw new TaskConflictError("A legacy checklist item changed during the upgrade.");
+          }
+        }
+
+        await updateTaskVersion(taskDatabase, ownerId, parentTaskId, input.expectedTaskVersion);
+        const upgradedParent = await getRequiredActiveView(taskDatabase, ownerId, parentTaskId);
+        return {
+          items: await taskDatabase
+            .select()
+            .from(taskChecklistItems)
+            .where(
+              and(
+                eq(taskChecklistItems.ownerId, ownerId),
+                eq(taskChecklistItems.taskId, parentTaskId)
+              )
+            )
+            .orderBy(asc(taskChecklistItems.sortKey), asc(taskChecklistItems.id)),
+          taskVersion: upgradedParent.version
+        };
       });
     },
 

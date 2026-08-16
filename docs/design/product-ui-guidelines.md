@@ -1615,6 +1615,11 @@ exported context is not lost. The full relationship, projection, recurrence,
 lifecycle, and legacy-transition contract is recorded in
 [`checklist-task-cards-ux.md`](../research/checklist-task-cards-ux.md) and
 [ADR 0034](../adr/0034-canonical-checklist-tasks-and-expandable-cards.md).
+When legacy title-only rows remain, show one quiet **Upgrade to task cards**
+action for the complete legacy set. Never upgrade on read or expansion. The
+owner-triggered batch preserves title, completion, order, and inherited List,
+then renders the resulting canonical children with the same compact cards in
+both the parent expansion and parent task details.
 
 Labels are flat named metadata independent of List and placement. Each label
 may use one curated Stone, blue, teal, green, amber, orange, rose, or violet

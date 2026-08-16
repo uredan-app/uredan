@@ -1974,6 +1974,24 @@ export function createAdvancedTaskPersistencePort(
       };
     },
 
+    async promoteLegacyChecklistItems(ownerId, input) {
+      const promoted = await repositories().tasks.promoteLegacyChecklistItems(
+        ownerId,
+        input.taskId,
+        {
+          expectedTaskVersion: input.expectedTaskVersion,
+          expectedLegacyItemCount: input.expectedLegacyItemCount,
+          items: input.items
+        }
+      );
+      return {
+        taskId: input.taskId,
+        taskVersion: promoted.taskVersion,
+        items: canonicalChecklistTasks(promoted.items),
+        undo: null
+      };
+    },
+
     async convertChecklistItemToTask(ownerId, input) {
       const [parent, currentRows] = await Promise.all([
         repositories().tasks.getById(ownerId, input.taskId),
@@ -3130,6 +3148,12 @@ export async function replayAdvancedTaskMutation(input: {
       };
     }
     case "checklists.apply_v2": {
+      return {
+        ...(await input.port.getChecklistTasks(input.ownerId, String(payload.taskId))),
+        undo: null
+      };
+    }
+    case "checklists.promote_legacy": {
       return {
         ...(await input.port.getChecklistTasks(input.ownerId, String(payload.taskId))),
         undo: null

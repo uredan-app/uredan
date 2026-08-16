@@ -1182,6 +1182,26 @@
       "exemption": null
     },
     {
+      "id": "checklists.promote_legacy",
+      "description": "Atomically promote every current legacy checklist row to a canonical child task without changing its title, completion, or order.",
+      "application": "checklists.promote_legacy",
+      "authentication": "required",
+      "data": "user",
+      "mode": "write",
+      "inputSchema": "checklists.promote_legacy.input.v1",
+      "outputSchema": "checklists.promote_legacy.output.v1",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/task-system/tasks/[taskId]/checklist-tasks/promote/route.ts",
+        "operation": "POST"
+      },
+      "mcp": {
+        "tool": "tasks_checklist_tasks_promote_legacy",
+        "scope": "tasks:write"
+      },
+      "exemption": null
+    },
+    {
       "id": "tasks.group_as_checklist",
       "description": "Atomically convert an ordered task selection into one new parent checklist and move the source tasks to Trash.",
       "application": "tasks.group_as_checklist",

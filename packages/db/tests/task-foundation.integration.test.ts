@@ -266,6 +266,96 @@ describePostgres("personal task system foundation with disposable PostgreSQL", (
     ).toEqual(expect.arrayContaining([parent.id, child.id]));
   });
 
+  it("atomically promotes the complete legacy checklist set to inherited child tasks", async () => {
+    const taskRepository = createTaskRepository(harness.database);
+    const checklistRepository = createTaskChecklistRepository(harness.database);
+    const listRepository = createTaskListRepository(harness.database);
+    const list = await listRepository.create(ownerId, { name: "Launch" });
+    const parent = await taskRepository.create(ownerId, {
+      title: "Prepare launch",
+      plannedDate: null
+    });
+    const [assignedParent] = await listRepository.assignTasks(
+      ownerId,
+      { taskIds: [parent.id], listId: list.id },
+      { expectedVersions: { [parent.id]: parent.version } }
+    );
+    const firstItemId = "30000000-0000-4000-8000-000000000001";
+    const secondItemId = "30000000-0000-4000-8000-000000000002";
+    const firstChildId = "40000000-0000-4000-8000-000000000001";
+    const secondChildId = "40000000-0000-4000-8000-000000000002";
+    const legacy = await checklistRepository.replace(ownerId, parent.id, {
+      expectedTaskVersion: assignedParent!.version,
+      expectedItemVersions: {},
+      items: [
+        {
+          id: firstItemId,
+          linkedTaskId: null,
+          title: "Draft announcement",
+          completed: true,
+          version: 1
+        },
+        {
+          id: secondItemId,
+          linkedTaskId: null,
+          title: "Share announcement",
+          completed: false,
+          version: 1
+        }
+      ]
+    });
+
+    const promoted = await taskRepository.promoteLegacyChecklistItems(ownerId, parent.id, {
+      expectedTaskVersion: legacy.taskVersion,
+      expectedLegacyItemCount: 2,
+      items: [
+        { itemId: firstItemId, expectedVersion: 1, taskId: firstChildId },
+        { itemId: secondItemId, expectedVersion: 1, taskId: secondChildId }
+      ]
+    });
+
+    expect(promoted.items).toEqual([
+      expect.objectContaining({
+        id: firstItemId,
+        linkedTaskId: firstChildId,
+        title: "Draft announcement",
+        completed: true,
+        version: 2
+      }),
+      expect.objectContaining({
+        id: secondItemId,
+        linkedTaskId: secondChildId,
+        title: "Share announcement",
+        completed: false,
+        version: 2
+      })
+    ]);
+    await expect(taskRepository.getById(ownerId, firstChildId)).resolves.toMatchObject({
+      listId: list.id,
+      plannedDate: null,
+      backlogWeekStart: null,
+      completedAt: expect.any(Date)
+    });
+    await expect(taskRepository.getById(ownerId, secondChildId)).resolves.toMatchObject({
+      listId: list.id,
+      plannedDate: null,
+      backlogWeekStart: null,
+      completedAt: null
+    });
+    expect(
+      (
+        await taskRepository.queryLibraryPage(ownerId, {
+          view: "all",
+          query: "",
+          labelMatch: "any",
+          sort: "default",
+          today: "2026-08-10",
+          limit: 50
+        })
+      ).tasks.map(({ id }) => id)
+    ).toEqual([parent.id]);
+  });
+
   it("rolls completion back when its transactional follow-up fails", async () => {
     const taskRepository = createTaskRepository(harness.database);
     const created = await taskRepository.create(ownerId, {

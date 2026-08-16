@@ -36,6 +36,7 @@ const routeMocks = vi.hoisted(() => {
     listStatusesV2: vi.fn(),
     listStatusesV3: vi.fn(),
     previewImport: vi.fn(),
+    promoteLegacyChecklistItems: vi.fn(),
     removeLabel: vi.fn(),
     removeListLabel: vi.fn(),
     reorderLabels: vi.fn(),
@@ -81,6 +82,7 @@ import {
   GET as getChecklistTasks,
   PATCH as applyChecklistTasks
 } from "./tasks/[taskId]/checklist-tasks/route";
+import { POST as promoteLegacyChecklistItems } from "./tasks/[taskId]/checklist-tasks/promote/route";
 import { GET as getTaskLabels, PUT as assignLabels } from "./tasks/[taskId]/labels/route";
 import {
   GET as getTaskListLabels,
@@ -256,6 +258,22 @@ describe("advanced task-system routes", () => {
       taskId,
       expectedTaskVersion: 3,
       command: { kind: "reorder", itemId: labelId }
+    });
+
+    const promoteBody = {
+      taskId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      idempotencyKey: "checklist-promote-0001",
+      expectedTaskVersion: 4,
+      expectedLegacyItemCount: 1,
+      items: [{ itemId: labelId, expectedVersion: 2, taskId: listId }]
+    };
+    await promoteLegacyChecklistItems(
+      request(`/api/task-system/tasks/${taskId}/checklist-tasks/promote`, "POST", promoteBody),
+      routeContext
+    );
+    expect(routeMocks.application.promoteLegacyChecklistItems).toHaveBeenCalledWith(principal, {
+      ...promoteBody,
+      taskId
     });
 
     await convertChecklistItemToTask(
