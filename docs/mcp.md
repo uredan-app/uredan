@@ -109,14 +109,15 @@ vendor submission, later updates, and the additional release blockers.
 Neon Auth remains the Uredan login authority. WorkOS Standalone Connect handles
 third-party OAuth. The server validates token signature, exact issuer and
 resource audience, expiry, client identity, scopes, and provider-active state.
-After JWT verification, the server resolves exactly one active WorkOS
-authorized application using the signed subject and client ID plus the exact
+After JWT verification, the server parses the Standalone Connect subject as the
+Uredan owner ID supplied from the validated Neon session during completion. It
+resolves the corresponding WorkOS user by that external ID, then requires
+exactly one active authorized application for the signed client ID and exact
 resource. It admits only the intersection of allowlisted token scopes and that
 active grant, or the grant's allowlisted scopes when WorkOS omits capability
-scopes from the JWT. The same provider lookup resolves the external owner ID
-assigned from the validated Neon session and checks a namespaced owner claim
-when present. A valid owner-scoped local grant is still required before
-constructing an application principal.
+scopes from the JWT. A namespaced owner claim, when present, must agree with the
+signed subject and provider mapping. A valid owner-scoped local grant is still
+required before constructing an application principal.
 
 Protected-resource metadata includes `offline_access` so compatible clients can
 receive and store a refresh token. This standard OAuth scope never becomes an
