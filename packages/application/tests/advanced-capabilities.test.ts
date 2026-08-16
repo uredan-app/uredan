@@ -113,6 +113,7 @@ describe("advanced capability contracts", () => {
       "checklists.get_v2",
       "checklists.apply",
       "checklists.apply_v2",
+      "checklists.promote_legacy",
       "checklists.convert_to_task",
       "tasks.group_as_checklist",
       "labels.list",
@@ -271,6 +272,56 @@ describe("advanced capability contracts", () => {
         ownerId,
         idempotencyKey,
         operation: "checklists.convert_to_task"
+      }),
+      expect.any(Function)
+    );
+  });
+
+  it("validates and dispatches legacy checklist promotion as one idempotent write", async () => {
+    const input = {
+      idempotencyKey,
+      taskId,
+      expectedTaskVersion: 3,
+      expectedLegacyItemCount: 1,
+      items: [{ itemId: entityId, expectedVersion: 2, taskId: nextTaskId }]
+    };
+    expect(
+      advancedCapabilitySchemasById["checklists.promote_legacy"].input.safeParse(input).success
+    ).toBe(true);
+    expect(
+      advancedCapabilitySchemasById["checklists.promote_legacy"].input.safeParse({
+        ...input,
+        expectedLegacyItemCount: 2
+      }).success
+    ).toBe(false);
+
+    const promoteLegacyChecklistItems = vi.fn().mockResolvedValue({
+      taskId,
+      taskVersion: 4,
+      items: [
+        {
+          id: entityId,
+          taskId: nextTaskId,
+          title: "Existing step",
+          completed: false,
+          version: 3
+        }
+      ],
+      undo: null
+    });
+    const { application, executeIdempotently } = createHarness({ promoteLegacyChecklistItems });
+
+    await expect(application.promoteLegacyChecklistItems(principal, input)).resolves.toMatchObject({
+      taskId,
+      taskVersion: 4,
+      items: [{ id: entityId, taskId: nextTaskId }]
+    });
+    expect(promoteLegacyChecklistItems).toHaveBeenCalledWith(ownerId, input);
+    expect(executeIdempotently).toHaveBeenCalledWith(
+      expect.objectContaining({
+        ownerId,
+        idempotencyKey,
+        operation: "checklists.promote_legacy"
       }),
       expect.any(Function)
     );

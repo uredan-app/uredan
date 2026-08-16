@@ -114,6 +114,10 @@ export type AdvancedTaskApplicationPort = {
     items: ChecklistTaskItem[];
     undo: ChecklistUndoToken | null;
   }>;
+  promoteLegacyChecklistItems(
+    ownerId: string,
+    input: SchemaInput<"checklists.promote_legacy">
+  ): Promise<SchemaOutput<"checklists.promote_legacy">>;
   convertChecklistItemToTask(
     ownerId: string,
     input: SchemaInput<"checklists.convert_to_task">
@@ -478,6 +482,16 @@ export function createAdvancedTaskApplication(dependencies: AdvancedTaskApplicat
         input,
         ({ command }) => command.idempotencyKey,
         (port, ownerId, parsed) => port.applyChecklistTasks(ownerId, parsed)
+      );
+    },
+
+    promoteLegacyChecklistItems(principal: ApplicationPrincipal, input: unknown) {
+      return mutation(
+        "checklists.promote_legacy",
+        principal,
+        input,
+        ({ idempotencyKey }) => idempotencyKey,
+        (port, ownerId, parsed) => port.promoteLegacyChecklistItems(ownerId, parsed)
       );
     },
 

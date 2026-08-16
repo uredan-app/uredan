@@ -69,6 +69,7 @@ export type TaskChecklistProps = {
   onMove: (item: TaskChecklistItem, targetIndex: number) => void | Promise<void>;
   onOpenTask?: (item: TaskChecklistItem) => void | Promise<void>;
   onConvert?: (item: TaskChecklistItem) => void | Promise<void>;
+  onUpgradeLegacy?: (items: readonly TaskChecklistItem[]) => void | Promise<void>;
   onCopy?: (items: readonly TaskChecklistItem[]) => void | Promise<void>;
   onUndo?: () => void | Promise<void>;
   renderItem?: (
@@ -339,6 +340,7 @@ function TaskChecklist({
   onMove,
   onOpenTask,
   onConvert,
+  onUpgradeLegacy,
   onCopy,
   onUndo,
   renderItem,
@@ -348,6 +350,7 @@ function TaskChecklist({
   const instructionsId = useId();
   const sectionRef = useRef<HTMLElement>(null);
   const addTriggerRef = useRef<HTMLButtonElement>(null);
+  const focusAfterUpgradeRef = useRef(false);
   const [adding, setAdding] = useState(false);
   const [draft, setDraft] = useState("");
   const [announcement, setAnnouncement] = useState("");
@@ -359,6 +362,15 @@ function TaskChecklist({
   const atLimit = items.length >= 100;
   const disabled = pending || readOnly || offline;
   const progress = items.filter((item) => item.completed).length;
+  const legacyItems = items.filter((item) => !item.taskId);
+
+  useEffect(() => {
+    if (!focusAfterUpgradeRef.current || legacyItems.length > 0) return;
+    focusAfterUpgradeRef.current = false;
+    sectionRef.current
+      ?.querySelector<HTMLElement>("[data-checklist-task-card] [data-task-card-details]")
+      ?.focus();
+  }, [legacyItems.length]);
 
   function actionComplete(message: string, removedIndex?: number) {
     if (removedIndex !== undefined) {
@@ -423,6 +435,21 @@ function TaskChecklist({
       .catch(() => setAnnouncement("The checklist could not be copied. Nothing was copied."));
   }
 
+  function upgradeLegacyItems() {
+    if (!onUpgradeLegacy || disabled || legacyItems.length === 0) return;
+    focusAfterUpgradeRef.current = true;
+    void Promise.resolve(onUpgradeLegacy(legacyItems))
+      .then(() => {
+        setAnnouncement(
+          `Upgraded ${legacyItems.length} ${legacyItems.length === 1 ? "item" : "items"} to task cards.`
+        );
+      })
+      .catch(() => {
+        focusAfterUpgradeRef.current = false;
+        setAnnouncement("The checklist items could not be upgraded. Nothing changed.");
+      });
+  }
+
   async function addItems(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (disabled || titles.length === 0 || items.length + titles.length > 100) return;
@@ -477,6 +504,30 @@ function TaskChecklist({
           </Button>
         </div>
       </div>
+
+      {!loading && legacyItems.length > 0 && onUpgradeLegacy ? (
+        <div
+          data-checklist-legacy-upgrade
+          className="flex flex-col gap-2 rounded-md border border-border bg-muted/50 p-3 sm:flex-row sm:items-center sm:justify-between"
+        >
+          <p className="text-xs leading-5 text-muted-foreground">
+            {legacyItems.length === 1 ? "This item was" : "These items were"} created before task
+            cards. Upgrade {legacyItems.length === 1 ? "it" : "them"} to add planning, priority,
+            labels, and reminders.
+          </p>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={disabled}
+            className="shrink-0"
+            onClick={upgradeLegacyItems}
+          >
+            <ListChecksIcon aria-hidden="true" />
+            Upgrade {legacyItems.length} {legacyItems.length === 1 ? "item" : "items"}
+          </Button>
+        </div>
+      ) : null}
 
       {loading ? (
         <div

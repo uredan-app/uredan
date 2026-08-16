@@ -84,6 +84,7 @@ const applicationMethodByCapability = {
   "checklists.apply": "applyChecklist",
   "checklists.get_v2": "getChecklistTasks",
   "checklists.apply_v2": "applyChecklistTasks",
+  "checklists.promote_legacy": "promoteLegacyChecklistItems",
   "checklists.convert_to_task": "convertChecklistItemToTask",
   "tasks.group_as_checklist": "groupTasksAsChecklist",
   "labels.list": "listLabels",

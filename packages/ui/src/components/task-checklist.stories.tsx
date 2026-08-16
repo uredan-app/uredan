@@ -1,4 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
+import { useState, type ComponentProps } from "react";
 import { expect, fn, userEvent, within } from "storybook/test";
 
 import { TaskCard } from "./task-card";
@@ -106,6 +107,62 @@ export const CanonicalTaskItems: Story = {
     await userEvent.click(canvas.getByRole("button", { name: "More actions for Share the notes" }));
     await userEvent.click(await menu.findByRole("menuitem", { name: "Move up" }));
     await expect(args.onMove).toHaveBeenCalledWith({ ...items[1], taskId: "task-item-2" }, 0);
+  }
+};
+
+function LegacyUpgradeStory(props: ComponentProps<typeof TaskChecklist>) {
+  const [currentItems, setCurrentItems] = useState(items);
+  return (
+    <TaskChecklist
+      {...props}
+      items={currentItems}
+      onUpgradeLegacy={async (legacyItems) => {
+        await props.onUpgradeLegacy?.(legacyItems);
+        setCurrentItems((current) =>
+          current.map((item) => ({ ...item, taskId: `task-${item.id}`, version: item.version + 1 }))
+        );
+      }}
+      renderItem={(item, { reorderControl, actionsControl }) =>
+        item.taskId ? (
+          <TaskCard
+            task={{
+              id: item.taskId,
+              title: item.title,
+              priority: "none",
+              completed: item.completed,
+              rolloverCount: 0,
+              listName: "Planning"
+            }}
+            onEdit={() => props.onOpenTask?.(item)}
+            onToggle={() => props.onToggle(item, !item.completed)}
+            planningControl={
+              <div className="flex items-center gap-0.5">
+                {reorderControl}
+                {actionsControl}
+              </div>
+            }
+          />
+        ) : null
+      }
+    />
+  );
+}
+
+export const LegacyUpgrade: Story = {
+  args: { onUpgradeLegacy: fn() },
+  render: (args) => <LegacyUpgradeStory {...args} />,
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    const upgrade = canvas.getByRole("button", { name: "Upgrade 2 items" });
+    await expect(upgrade).toBeVisible();
+    await userEvent.click(upgrade);
+    await expect(args.onUpgradeLegacy).toHaveBeenCalledWith(items);
+    await expect(canvas.queryByRole("button", { name: "Upgrade 2 items" })).toBeNull();
+    await expect(canvas.getAllByRole("article")).toHaveLength(2);
+    await expect(canvas.queryByRole("textbox", { name: /Checklist item/ })).toBeNull();
+    await expect(
+      canvas.getByRole("button", { name: "View details for Confirm the agenda" })
+    ).toHaveFocus();
   }
 };
 

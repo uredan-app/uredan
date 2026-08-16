@@ -276,6 +276,57 @@ const applyChecklistInputSchema = z
   })
   .strict();
 
+const promoteLegacyChecklistItemsInputSchema = z
+  .object({
+    idempotencyKey: idempotencyKeySchema,
+    taskId: taskIdSchema,
+    expectedTaskVersion: taskVersionSchema,
+    expectedLegacyItemCount: z.number().int().positive().max(100),
+    items: z
+      .array(
+        z
+          .object({
+            itemId: advancedEntityIdSchema,
+            expectedVersion: entityVersionSchema,
+            taskId: taskIdSchema
+          })
+          .strict()
+      )
+      .min(1)
+      .max(100)
+  })
+  .strict()
+  .superRefine(({ taskId, expectedLegacyItemCount, items }, context) => {
+    if (items.length !== expectedLegacyItemCount) {
+      context.addIssue({
+        code: "custom",
+        message: "Every current legacy checklist item must be included.",
+        path: ["items"]
+      });
+    }
+    if (new Set(items.map(({ itemId }) => itemId)).size !== items.length) {
+      context.addIssue({
+        code: "custom",
+        message: "Legacy checklist item IDs must be unique.",
+        path: ["items"]
+      });
+    }
+    if (new Set(items.map(({ taskId: childTaskId }) => childTaskId)).size !== items.length) {
+      context.addIssue({
+        code: "custom",
+        message: "New checklist task IDs must be unique.",
+        path: ["items"]
+      });
+    }
+    if (items.some(({ taskId: childTaskId }) => childTaskId === taskId)) {
+      context.addIssue({
+        code: "custom",
+        message: "A checklist task ID cannot match its parent task ID.",
+        path: ["items"]
+      });
+    }
+  });
+
 const convertChecklistItemToTaskInputSchema = z
   .object({
     idempotencyKey: idempotencyKeySchema,
@@ -636,6 +687,10 @@ export const advancedCapabilitySchemasById = {
     input: applyChecklistInputSchema,
     output: checklistTasksResultSchema
   },
+  "checklists.promote_legacy": {
+    input: promoteLegacyChecklistItemsInputSchema,
+    output: checklistTasksResultSchema
+  },
   "checklists.convert_to_task": {
     input: convertChecklistItemToTaskInputSchema,
     output: convertChecklistItemToTaskOutputSchema
@@ -815,6 +870,7 @@ export {
   listSavedViewsInputSchema,
   listStatusesInputSchema,
   previewImportInputSchema,
+  promoteLegacyChecklistItemsInputSchema,
   removeLabelInputSchema,
   removeListLabelInputSchema,
   rollbackImportInputSchema,
