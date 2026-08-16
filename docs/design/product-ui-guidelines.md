@@ -32,9 +32,13 @@ shared focus treatment; do not add an inner editor outline or a dividing border
 that makes them read as separate fields. Keep its Markdown-safe formatting
 toolbar visible above the editable surface so controls remain discoverable
 before text selection, use one 16 px icon box and consistent 2 px stroke weight,
-and let it wrap without horizontal overflow on narrow screens. The visible
-Notes label supplies the empty-field context, so the task-details editor does
-not repeat it with placeholder copy. Constrain its block menu and formatting
+and let it wrap without horizontal overflow on narrow screens. Start the
+editable body at 4.5rem, let it grow with content up to 18rem, then keep the
+toolbar visible while the body scrolls internally. Every blank point inside the
+editable body is a text-entry target and focuses the document; do not leave
+decorative space inside the field that cannot place or focus the caret. The
+visible Notes label supplies the empty-field context, so the task-details editor
+does not repeat it with placeholder copy. Constrain its block menu and formatting
 controls to Markdown-representable headings, paragraphs, emphasis, strike,
 code, links, images, quotes, ordered, unordered, and task lists, tables, and
 horizontal rules. Do not expose editor-only colors, alignment, underline,

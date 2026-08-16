@@ -372,3 +372,86 @@ uses no default placeholder; the source fallback follows the same empty state.
 - Re-run the task-details browser journey at desktop and 375 px, then focused
   UI tests, Storybook accessibility, format, architecture, MCP, lint,
   typecheck, and the relevant app build.
+
+## 2026-08-16 compact bounded editor growth
+
+### User outcome and frequency
+
+People should be able to click anywhere in the Notes document area and begin
+typing without an unexpectedly tall empty field. Short notes are the common
+case, so the editor should start compact, grow without a manual resize step as
+content is added, and stop before a long note takes over Task details. Success
+means the complete visible body is a focus target, short notes use less vertical
+space, and long notes remain editable through an internal document scroll.
+
+### Existing journey and regression surface
+
+The user-provided production view on 2026-08-16 shows that the outlined Notes
+field extends substantially below the first empty paragraph, while clicks in
+the lower portion do not focus the editor. The shared component currently gives
+both the BlockNote wrapper and its nested editor a 9rem minimum height, but only
+the nested document owns text focus. This creates visible field space whose hit
+behavior does not match its appearance.
+
+The journey remains Task details -> Notes -> type or format -> leave the editor
+to save. Entry, completion, cancellation, and focus return are unchanged, and
+the standard-flow step delta is zero. The regression surface is empty and short
+Notes density, pointer and touch focus, caret placement in existing content,
+keyboard traversal through the toolbar, long-note growth and scrolling, toolbar
+visibility, 375 px wrapping, read-only Notes, fallback editing, autosave, and
+Markdown serialization. This is a narrow correction to the accepted inline
+editor pattern, so additional external product research would not change its
+existing insertion point or information hierarchy.
+
+### Options and rejected alternatives
+
+1. Keep the current height and add a click handler only. Rejected because it
+   fixes focus but preserves unnecessary empty space for the common short-note
+   case.
+2. Remove minimum and maximum heights entirely. Rejected because an empty
+   editor would become too small and a long note could expand without bound.
+3. Give the editable body a 4.5rem minimum, natural growth up to an 18rem
+   maximum, internal overflow after the cap, and focus forwarding from blank
+   body space. Selected because it matches the visible boundary to its hit area
+   while keeping long content bounded and the toolbar available.
+
+### Recommended integration and before/after steps
+
+Keep the existing toolbar and document inside one bordered field. Remove the
+wrapper's fixed 9rem minimum. Put the document in an explicit editable-body
+region with a 4.5rem minimum and 18rem maximum; its content determines height
+between those bounds and the body scrolls vertically after reaching the cap.
+Pointer or touch activation on otherwise blank body space focuses the BlockNote
+document at its current end. Native interaction inside text, links, checklist
+controls, and other editor content keeps its existing target and caret behavior.
+No control, screen, confirmation, or recurring step is added.
+
+### State, responsive, accessibility, and data contract
+
+- Desktop and 375 px layouts use the same content-driven bounds. Toolbar wrap
+  and coarse-pointer 44 px control targets remain unchanged.
+- Keyboard traversal, visible outer `focus-within` treatment, selection,
+  formatting menus, Escape behavior, links, checkboxes, and read-only rendering
+  remain unchanged. Blank-body pointer and touch activation now forwards focus;
+  clicks on interactive document content are never intercepted.
+- Empty and short content use the 4.5rem body minimum. Long content grows until
+  18rem and then exposes ordinary vertical scrolling. No motion is introduced,
+  so reduced-motion behavior is not applicable.
+- Loading, initialization failure, offline, error, disabled, rollback, and
+  destructive behavior do not change. The textarea fallback remains directly
+  focusable and manually resizable.
+- Canonical storage remains the same Markdown string. No task schema,
+  ownership, entitlement, browser route, application capability, or MCP
+  contract changes.
+
+### Verification plan
+
+- Add Storybook interaction coverage proving that blank space below a short
+  document focuses the editor, the empty body is 4.5rem, content-driven height
+  grows, and sufficiently long content is capped at 18rem with vertical scroll.
+- Preserve toolbar, link, checklist, read-only, fallback, empty-placeholder,
+  icon, and Markdown-output coverage.
+- Extend the Task-details end-to-end journey with the same focus and bounded
+  sizing assertions, inspect desktop and 375 px rendering, then run focused UI
+  tests, Storybook accessibility, format, architecture, MCP, lint, typecheck,
+  and relevant production builds.
