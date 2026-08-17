@@ -1138,7 +1138,7 @@ export async function fetchCompletedBraindumpTasks(): Promise<PlannerTask[]> {
     }>(await fetch(`/api/task-system/tasks?${query}`, { cache: "no-store" }));
 
     for (const task of page.tasks) {
-      if (task.listId === null) {
+      if (task.listId === null && !task.parentTaskId) {
         const plannerTask = taskSystemTaskToPlannerTask(task);
         tasks.set(plannerTask.id, plannerTask);
       }

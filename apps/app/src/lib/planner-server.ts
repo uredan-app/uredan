@@ -119,6 +119,7 @@ function requestedAppearance(requestHeaders: Headers): AppearancePreferences {
 }
 
 type TaskCardMetadata = {
+  parentTaskId: string | null;
   checklistProgress: PlannerTask["checklistProgress"];
   labels: { id: string; name: string }[];
   recurrenceStatus: PlannerTask["recurrenceStatus"];
@@ -131,7 +132,10 @@ type TaskCardMetadata = {
 };
 
 type TaskMetadataRepositories = {
-  checklist: Pick<ReturnType<typeof createTaskChecklistRepository>, "listProgressForTasks">;
+  checklist: Pick<
+    ReturnType<typeof createTaskChecklistRepository>,
+    "getParentsForLinkedTasks" | "listProgressForTasks"
+  >;
   labels: Pick<ReturnType<typeof createTaskLabelRepository>, "listForTasks">;
   recurrence: Pick<
     ReturnType<typeof createTaskRecurrenceRepository>,
@@ -143,6 +147,7 @@ type TaskMetadataRepositories = {
 };
 
 const emptyTaskCardMetadata = (): TaskCardMetadata => ({
+  parentTaskId: null,
   checklistProgress: null,
   labels: [],
   recurrenceStatus: null,
@@ -164,6 +169,7 @@ function serializeTask(
 ): PlannerTask {
   return {
     id: task.id,
+    ...(metadata.parentTaskId ? { parentTaskId: metadata.parentTaskId } : {}),
     title: task.title,
     notes: task.notes ?? undefined,
     plannedMinutes: task.plannedMinutes ?? undefined,
@@ -214,6 +220,7 @@ function serializeSyncTask(
 
   return {
     id: task.id,
+    parentTaskId: metadata.parentTaskId,
     title: task.title,
     notes: task.notes,
     plannedMinutes: task.plannedMinutes,
@@ -278,6 +285,7 @@ async function loadTaskCardMetadata(
 ): Promise<Map<string, TaskCardMetadata>> {
   const taskIds = tasks.map(({ id }) => id);
   const [
+    checklistParentRows,
     progressRows,
     labelRows,
     recurrenceRows,
@@ -286,6 +294,7 @@ async function loadTaskCardMetadata(
     attachmentRows,
     statusRows
   ] = await Promise.all([
+    repositories.checklist.getParentsForLinkedTasks(ownerId, taskIds),
     repositories.checklist.listProgressForTasks(ownerId, taskIds),
     repositories.labels.listForTasks(ownerId, taskIds),
     repositories.recurrence.getStatusesByTasks(ownerId, taskIds),
@@ -298,6 +307,9 @@ async function loadTaskCardMetadata(
       ? repositories.statuses.getForTasks(ownerId, taskIds)
       : Promise.resolve([])
   ]);
+  const checklistParentByTask = new Map(
+    checklistParentRows.map(({ linkedTaskId, parentTaskId }) => [linkedTaskId, parentTaskId])
+  );
   const progressByTask = new Map(
     progressRows.map(({ taskId, completed, total }) => [taskId, { completed, total }])
   );
@@ -385,6 +397,7 @@ async function loadTaskCardMetadata(
     tasks.map((task) => [
       task.id,
       {
+        parentTaskId: checklistParentByTask.get(task.id) ?? null,
         checklistProgress: progressByTask.get(task.id) ?? null,
         labels: labelsByTask.get(task.id) ?? [],
         recurrenceStatus: recurrenceByTask.get(task.id) ?? null,

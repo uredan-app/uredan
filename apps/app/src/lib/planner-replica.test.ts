@@ -2,7 +2,7 @@ import { IDBKeyRange, indexedDB } from "fake-indexeddb";
 import { describe, expect, it, vi } from "vitest";
 
 import type { CalendarEventProjection } from "./calendar-events-client";
-import type { PlannerTask } from "./planner";
+import { taskProjectionGroups, type PlannerTask } from "./planner";
 import { formatPositionKey, positionKeyFromLegacySortKey } from "./planner-position";
 import {
   activatePlannerReplicaSession,
@@ -178,6 +178,31 @@ function jsonResponse(value: unknown): Response {
 }
 
 describe("planner browser replica", () => {
+  it("keeps unplaced checklist children out of Braindump after hydration", () => {
+    const parentTaskId = "00000000-0000-4000-8000-000000000099";
+    const unplannedChildId = "00000000-0000-4000-8000-000000000097";
+    const plannedChildId = "00000000-0000-4000-8000-000000000098";
+    const hydrated = syncTasksToPlannerTasks([
+      task({
+        id: unplannedChildId,
+        parentTaskId,
+        plannedDate: null
+      }),
+      task({
+        id: plannedChildId,
+        parentTaskId,
+        plannedDate: "2026-07-29"
+      })
+    ]);
+    const unplanned = hydrated.find(({ id }) => id === unplannedChildId)!;
+    const planned = hydrated.find(({ id }) => id === plannedChildId)!;
+
+    expect(unplanned).toMatchObject({ parentTaskId, plannedDate: null });
+    expect(taskProjectionGroups(unplanned)).toEqual([]);
+    expect(planned).toMatchObject({ parentTaskId, plannedDate: "2026-07-29" });
+    expect(taskProjectionGroups(planned)).toEqual(["2026-07-29"]);
+  });
+
   it("keeps synchronized Google Calendar provenance on planner tasks", () => {
     const origin = {
       kind: "google_calendar" as const,

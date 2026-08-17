@@ -113,6 +113,7 @@ describe("planner sync server", () => {
 
     expect(serializeSyncTask(task)).toEqual({
       id: taskId,
+      parentTaskId: null,
       title: "Plan offline",
       notes: null,
       plannedMinutes: null,

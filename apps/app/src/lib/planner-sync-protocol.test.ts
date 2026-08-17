@@ -192,6 +192,28 @@ describe("planner sync protocol", () => {
     ).toMatchObject({ plannedStartMinutes: 935 });
   });
 
+  it("preserves optional checklist parent context in synchronized tasks", () => {
+    const parentTaskId = "00000000-0000-4000-8000-000000000004";
+    expect(
+      syncTaskSchema.parse({
+        id: "00000000-0000-4000-8000-000000000003",
+        parentTaskId,
+        title: "Checklist child",
+        notes: null,
+        plannedMinutes: null,
+        priority: "none",
+        plannedDate: null,
+        backlogWeekStart: null,
+        positionKey: "0000000000000000000000001024000000000000",
+        completedAt: null,
+        rolloverCount: 0,
+        revision: "4",
+        createdAt: "2026-08-06T10:00:00.000Z",
+        updatedAt: "2026-08-06T10:00:00.000Z"
+      })
+    ).toMatchObject({ parentTaskId });
+  });
+
   it("accepts read-only Google Calendar task provenance in synchronized tasks", () => {
     expect(
       syncTaskSchema.parse({
