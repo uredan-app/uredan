@@ -252,12 +252,17 @@ test("uses native desktop selection and copies the task context as Markdown", as
   const unsetPriority = plannerTask(page, "demo-book", "braindump").locator(
     '[data-task-card-optional-control="priority"][data-assigned="false"]'
   );
+  const assignedActionText = ["Complete", "High priority", "Planning"].map((label) =>
+    firstArticle.getByText(label, { exact: true })
+  );
+  for (const label of assignedActionText) await expect(label).toBeHidden();
   await expect(firstUnsetDue).toHaveCSS("opacity", "0");
   await expect(unsetPriority).toHaveCSS("opacity", "0");
   await expect(unsetPriority).toHaveCSS("width", "0px");
   await plannerTask(page, "demo-book", "braindump").hover();
   await expect(unsetPriority).toHaveCSS("opacity", "1");
   await firstArticle.hover();
+  for (const label of assignedActionText) await expect(label).toBeVisible();
   await expect(firstUnsetDue).toHaveCSS("opacity", "1");
   const beforeContextBounds = await firstArticle.boundingBox();
   const beforeContextOrder = await firstArticle
@@ -5596,6 +5601,19 @@ test("provides one-day mobile navigation below the desktop breakpoint", async ({
   await gotoPlanner(page);
 
   const mobileTask = plannerTask(page, "demo-focus", "2026-07-27");
+  for (const label of ["Complete", "High priority", "Planning"]) {
+    await expect(mobileTask.getByText(label, { exact: true })).toBeHidden();
+  }
+  await expect(
+    mobileTask.getByRole("button", {
+      name: "Priority for Shape the day before it shapes you: High priority"
+    })
+  ).toBeVisible();
+  await expect(
+    mobileTask.getByRole("combobox", {
+      name: "List for Shape the day before it shapes you: Planning"
+    })
+  ).toBeVisible();
   await expect(
     mobileTask.getByRole("button", {
       name: "More actions for Shape the day before it shapes you"

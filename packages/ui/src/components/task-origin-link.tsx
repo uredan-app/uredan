@@ -34,9 +34,14 @@ function safeGoogleCalendarEventHref(value: string | null): string | null {
 
 function TaskOriginLink({ origin, taskTitle, className }: TaskOriginLinkProps) {
   const href = safeGoogleCalendarEventHref(origin.externalHref);
-  const content = <GoogleCalendarIcon />;
+  const content = (
+    <>
+      <GoogleCalendarIcon />
+      <span className="uredan-task-card-action-text hidden text-[0.6875rem]">Google Calendar</span>
+    </>
+  );
   const classes = cn(
-    "inline-flex size-11 shrink-0 items-center justify-center rounded-md text-muted-foreground sm:size-8",
+    "uredan-task-card-expandable-action inline-flex size-11 shrink-0 items-center justify-center gap-1 rounded-md text-muted-foreground sm:size-8",
     className
   );
 

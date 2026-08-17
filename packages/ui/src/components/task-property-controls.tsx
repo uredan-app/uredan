@@ -153,7 +153,7 @@ function TaskPriorityPicker({
           }),
           trigger === "field"
             ? "w-full justify-start px-2.5 text-foreground"
-            : "text-muted-foreground",
+            : "uredan-task-card-expandable-action gap-1 text-muted-foreground",
           className
         )}
       >
@@ -163,7 +163,11 @@ function TaskPriorityPicker({
             <span className="min-w-0 flex-1 truncate text-left">{priorityLabels[value]}</span>
             <ChevronDownIcon className="text-muted-foreground" aria-hidden="true" />
           </>
-        ) : null}
+        ) : (
+          <span className="uredan-task-card-action-text hidden text-[0.6875rem]">
+            {priorityLabels[value]}
+          </span>
+        )}
       </PopoverTrigger>
       <PopoverContent align="start" aria-busy={busy || undefined} className="w-52 p-2">
         <PopoverHeader className="px-2 pt-1">
@@ -344,7 +348,7 @@ function TaskDurationPicker({
           }),
           trigger === "field"
             ? "w-full justify-start gap-2 px-2.5 text-foreground"
-            : "gap-1 px-1.5 text-muted-foreground",
+            : "uredan-task-card-expandable-action gap-1 px-1.5 text-muted-foreground",
           className
         )}
       >
@@ -357,8 +361,14 @@ function TaskDurationPicker({
             <ChevronDownIcon className="text-muted-foreground" aria-hidden="true" />
           </>
         ) : value ? (
-          <span className="text-[0.6875rem] tabular-nums">{formatPlannedDuration(value)}</span>
-        ) : null}
+          <span className="uredan-task-card-action-text text-[0.6875rem] tabular-nums">
+            {formatPlannedDuration(value)}
+          </span>
+        ) : (
+          <span className="uredan-task-card-action-text hidden text-[0.6875rem]">
+            No planned time
+          </span>
+        )}
       </PopoverTrigger>
       <PopoverContent align="start" aria-busy={busy || undefined} className="w-64 p-3">
         <PopoverHeader>

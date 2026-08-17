@@ -31,7 +31,7 @@ export const Linked: Story = {
     const link = canvas.getByRole("link", {
       name: "Open source event for Weekly product review in Google Calendar"
     });
-    await expect(link).toHaveTextContent("");
+    await expect(canvas.getByText("Google Calendar")).not.toBeVisible();
     await expect(
       link.querySelector('img[src="/providers/google-calendar.svg"]')
     ).toBeInTheDocument();
@@ -66,6 +66,6 @@ export const MissingOrUnsafeLink: Story = {
     await expect(
       canvas.getByRole("img", { name: "Created from Google Calendar: Weekly product review" })
     ).toBeVisible();
-    await expect(canvas.getByRole("img")).toHaveTextContent("");
+    await expect(canvas.getByText("Google Calendar")).not.toBeVisible();
   }
 };

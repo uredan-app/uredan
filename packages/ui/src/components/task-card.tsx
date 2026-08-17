@@ -104,7 +104,8 @@ export type TaskCardProps = {
   className?: string;
 };
 
-const priorityLabels: Record<Exclude<TaskPriority, "none">, string> = {
+const priorityLabels: Record<TaskPriority, string> = {
+  none: "No",
   low: "Low",
   medium: "Medium",
   high: "High"
@@ -345,6 +346,16 @@ function TaskCard({
       data-completed={task.completed || undefined}
       data-deemphasized={(!task.completed && deemphasized) || undefined}
       data-selected={selected || undefined}
+      onPointerEnter={(event) => {
+        if (event.pointerType === "mouse") {
+          event.currentTarget.setAttribute("data-actions-expanded", "");
+        }
+      }}
+      onPointerLeave={(event) => {
+        if (event.pointerType === "mouse") {
+          event.currentTarget.removeAttribute("data-actions-expanded");
+        }
+      }}
       onClick={(event) => {
         const target = event.target instanceof Element ? event.target : null;
         if (
@@ -424,7 +435,10 @@ function TaskCard({
               disabled={readOnly || !onToggle}
               data-task-completion
               aria-label={`${task.completed ? "Reopen" : "Complete"}: ${task.title}`}
-              className={cn("text-muted-foreground", task.completed && "hover:text-success")}
+              className={cn(
+                "uredan-task-card-expandable-action gap-1 text-muted-foreground",
+                task.completed && "hover:text-success"
+              )}
               onClick={
                 onToggle
                   ? (event) => {
@@ -446,15 +460,24 @@ function TaskCard({
               >
                 <CheckIcon className={cn(task.completed && "!size-3.5 stroke-[3]")} />
               </span>
+              <span className="uredan-task-card-action-text text-[0.6875rem]">
+                {task.completed ? "Reopen" : "Complete"}
+              </span>
             </Button>
             {statusControl ? (
               <span data-task-card-property-control="status" className="inline-flex min-w-0">
                 {statusControl}
               </span>
             ) : task.status ? (
-              <span className="inline-flex items-center gap-1.5 px-2 text-[0.6875rem] text-muted-foreground">
+              <span
+                role="img"
+                aria-label={`Status ${task.status.name}`}
+                className="inline-flex min-h-11 items-center gap-1.5 px-2 text-[0.6875rem] text-muted-foreground sm:min-h-8"
+              >
                 <TaskStatusIndicator colorToken={task.status.colorToken} />
-                {task.status.name}
+                <span aria-hidden="true" className="uredan-task-card-action-text">
+                  {task.status.name}
+                </span>
               </span>
             ) : null}
             {priorityControl || task.priority !== "none" ? (
@@ -467,10 +490,18 @@ function TaskCard({
                 )}
               >
                 {priorityControl ?? (
-                  <TaskPriorityIndicator
-                    priority={task.priority}
-                    className="text-muted-foreground"
-                  />
+                  <>
+                    <TaskPriorityIndicator
+                      priority={task.priority}
+                      className="text-muted-foreground"
+                    />
+                    <span
+                      aria-hidden="true"
+                      className="uredan-task-card-action-text text-[0.6875rem] text-muted-foreground"
+                    >
+                      {priorityLabels[task.priority]} priority
+                    </span>
+                  </>
                 )}
               </span>
             ) : null}
@@ -495,13 +526,19 @@ function TaskCard({
                 {listControl}
               </span>
             ) : task.listName ? (
-              <span className="inline-flex items-center gap-1 text-[0.6875rem] text-muted-foreground">
+              <span
+                role="img"
+                aria-label={`List ${task.listName}`}
+                className="inline-flex min-h-11 items-center gap-1 px-2 text-[0.6875rem] text-muted-foreground sm:min-h-8"
+              >
                 <TaskListIcon
                   icon={task.listIcon}
                   colorToken={task.listColorToken}
                   className="size-3"
                 />
-                {task.listName}
+                <span aria-hidden="true" className="uredan-task-card-action-text">
+                  {task.listName}
+                </span>
               </span>
             ) : null}
             <span
@@ -527,7 +564,9 @@ function TaskCard({
                     )}
                   >
                     <CalendarClockIcon className="size-3" aria-hidden="true" />
-                    <span aria-hidden="true">{task.dueLabel}</span>
+                    <span aria-hidden="true" className="uredan-task-card-action-text">
+                      {task.dueLabel}
+                    </span>
                   </span>
                 ) : null)}
             </span>
@@ -551,10 +590,12 @@ function TaskCard({
               <span
                 role="img"
                 aria-label={recurrenceLabel ?? undefined}
-                className="inline-flex items-center gap-1 text-[0.6875rem] text-muted-foreground"
+                className="inline-flex min-h-11 items-center gap-1 px-2 text-[0.6875rem] text-muted-foreground sm:min-h-8"
               >
                 <Repeat2Icon className="size-4" aria-hidden="true" />
-                {task.recurrenceStatus === "paused" ? <span aria-hidden="true">Paused</span> : null}
+                <span aria-hidden="true" className="uredan-task-card-action-text">
+                  {task.recurrenceStatus === "paused" ? "Paused" : "Repeating"}
+                </span>
               </span>
             ) : null}
             {task.reminderLabel ? (
@@ -565,10 +606,10 @@ function TaskCard({
                     ? `Reminder ${task.reminderLabel}${task.reminderTimeZone ? ` ${task.reminderTimeZone}` : ""}. Notifications paused`
                     : `Reminder ${task.reminderLabel}${task.reminderTimeZone ? ` ${task.reminderTimeZone}` : ""}`
                 }
-                className="inline-flex items-center gap-1 text-[0.6875rem] text-muted-foreground"
+                className="inline-flex min-h-11 items-center gap-1 px-2 text-[0.6875rem] text-muted-foreground sm:min-h-8"
               >
                 <BellIcon className="size-3" aria-hidden="true" />
-                <span aria-hidden="true">
+                <span aria-hidden="true" className="uredan-task-card-action-text">
                   {task.reminderLabel}
                   {task.reminderStatus === "suspended" ? " · Paused" : ""}
                 </span>
@@ -586,7 +627,9 @@ function TaskCard({
                   onClick={() => setChecklistExpanded((current) => !current)}
                 >
                   <ListChecksIcon className="size-3" aria-hidden="true" />
-                  {task.checklistProgress.completed}/{task.checklistProgress.total}
+                  <span className="uredan-task-card-action-text">
+                    {task.checklistProgress.completed}/{task.checklistProgress.total}
+                  </span>
                 </button>
               </span>
             ) : task.checklistProgress && checklistControl ? (
@@ -595,11 +638,14 @@ function TaskCard({
               </span>
             ) : task.checklistProgress ? (
               <span
-                className="inline-flex items-center gap-1 text-[0.6875rem] text-muted-foreground"
+                role="img"
                 aria-label={`${task.checklistProgress.completed} of ${task.checklistProgress.total} checklist items complete`}
+                className="inline-flex min-h-11 items-center gap-1 px-2 text-[0.6875rem] text-muted-foreground sm:min-h-8"
               >
                 <ListChecksIcon className="size-3" aria-hidden="true" />
-                {task.checklistProgress.completed}/{task.checklistProgress.total}
+                <span aria-hidden="true" className="uredan-task-card-action-text">
+                  {task.checklistProgress.completed}/{task.checklistProgress.total}
+                </span>
               </span>
             ) : null}
             {task.origin ? <TaskOriginLink origin={task.origin} taskTitle={task.title} /> : null}
@@ -607,16 +653,20 @@ function TaskCard({
               ? task.labels?.slice(0, 2).map((label, index) => (
                   <span
                     key={label}
-                    className="inline-flex items-center gap-1 text-[0.6875rem] text-muted-foreground"
+                    role="img"
+                    aria-label={`Label ${label}`}
+                    className="inline-flex min-h-11 items-center gap-1 px-2 text-[0.6875rem] text-muted-foreground sm:min-h-8"
                   >
                     <LabelColorIcon colorToken={task.labelColorTokens?.[index] ?? "stone"} />
-                    {label}
+                    <span aria-hidden="true" className="uredan-task-card-action-text">
+                      {label}
+                    </span>
                   </span>
                 ))
               : null}
             {!labelControl && (task.labels?.length ?? 0) > 2 ? (
               <span
-                className="text-[0.6875rem] text-muted-foreground"
+                className="uredan-task-card-action-text self-center text-[0.6875rem] text-muted-foreground"
                 aria-label={`${task.labels!.length - 2} more labels`}
               >
                 +{task.labels!.length - 2}

@@ -560,22 +560,31 @@ function TaskLabelPickerPopover({
               variant: "ghost",
               size: selectedLabels.length > 0 ? "sm" : "icon-sm"
             }),
-            "min-w-0 gap-1 px-2 text-muted-foreground",
+            "uredan-task-card-expandable-action min-w-0 gap-1 px-2 text-muted-foreground",
             className
           )}
         >
           {selectedLabels.length === 0 ? (
-            <TagIcon aria-hidden="true" />
+            <>
+              <TagIcon aria-hidden="true" />
+              <span className="uredan-task-card-action-text hidden text-[0.6875rem]">
+                No labels
+              </span>
+            </>
           ) : (
             <>
               {selectedLabels.slice(0, 2).map((label) => (
                 <span key={label.id} className="inline-flex min-w-0 items-center gap-1">
                   <LabelColorIcon colorToken={label.colorToken ?? "stone"} />
-                  <span className="max-w-20 truncate text-[0.6875rem]">{label.name}</span>
+                  <span className="uredan-task-card-action-text max-w-20 truncate text-[0.6875rem]">
+                    {label.name}
+                  </span>
                 </span>
               ))}
               {selectedLabels.length > 2 ? (
-                <span className="text-[0.6875rem]">+{selectedLabels.length - 2}</span>
+                <span className="uredan-task-card-action-text text-[0.6875rem]">
+                  +{selectedLabels.length - 2}
+                </span>
               ) : null}
             </>
           )}

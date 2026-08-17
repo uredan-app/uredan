@@ -903,7 +903,7 @@ export function SortableTask({
                   value={task.dueDate ?? null}
                   options={dueOptions}
                   trigger="icon"
-                  triggerText={dueLabel}
+                  triggerText={dueLabel ?? "No due date"}
                   triggerLabel={`Due date for ${task.title}: ${dueAccessibleValue}`}
                   title="Due date"
                   customDateLabel="Choose a due date"
@@ -966,12 +966,17 @@ export function SortableTask({
                     size="sm"
                     showChevron={false}
                     aria-label={`List for ${task.title}: ${list?.name ?? "No list"}`}
-                    className="h-8 w-auto min-w-0 gap-1 border-0 bg-transparent px-2 text-muted-foreground shadow-none hover:bg-accent"
+                    className="uredan-task-card-expandable-action h-8 w-auto min-w-0 gap-1 border-0 bg-transparent px-2 text-muted-foreground shadow-none hover:bg-accent"
                   >
                     <TaskListIcon icon={list?.icon} colorToken={list?.colorToken} />
-                    {list ? (
-                      <span className="max-w-20 truncate text-[0.6875rem]">{list.name}</span>
-                    ) : null}
+                    <span
+                      className={cn(
+                        "uredan-task-card-action-text max-w-20 truncate text-[0.6875rem]",
+                        !list && "hidden"
+                      )}
+                    >
+                      {list?.name ?? "No list"}
+                    </span>
                   </SelectTrigger>
                   <SelectContent align="start">
                     <SelectItem value="none">

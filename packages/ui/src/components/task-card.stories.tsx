@@ -479,16 +479,23 @@ export const PersonalTaskMetadata: Story = {
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await expect(canvas.getByText("Home")).toBeVisible();
+    const home = canvas.getByText("Home");
+    const label = canvas.getByText("Calls");
+    await expect(home).not.toBeVisible();
+    await expect(label).not.toBeVisible();
     await expect(canvas.getByRole("img", { name: "Due today: Today, 16:30" })).toBeVisible();
     await expect(canvas.getByLabelText("2 of 5 checklist items complete")).toBeVisible();
-    await expect(canvas.getByText("Calls")).toBeVisible();
     await expect(canvas.getByRole("img", { name: "Repeating task" })).toBeVisible();
     await expect(
       canvas.getByRole("img", {
         name: "Reminder Jul 30 · 09:00 Europe/Zagreb"
       })
     ).toBeVisible();
+    await userEvent.hover(canvas.getByRole("article"));
+    await waitFor(async () => {
+      await expect(home).toBeVisible();
+      await expect(label).toBeVisible();
+    });
   }
 };
 
@@ -560,12 +567,16 @@ export const GoogleCalendarOrigin: Story = {
     const link = canvas.getByRole("link", {
       name: `Open source event for ${task.title} in Google Calendar`
     });
+    const label = canvas.getByText("Google Calendar");
     await expect(link).toBeVisible();
-    await expect(link).toHaveTextContent("");
+    await expect(label).not.toBeVisible();
     await expect(
       link.querySelector('img[src="/providers/google-calendar.svg"]')
     ).toBeInTheDocument();
-    await expect(canvas.getByRole("article")).toHaveAttribute("data-completed", "true");
+    const card = canvas.getByRole("article");
+    await expect(card).toHaveAttribute("data-completed", "true");
+    await userEvent.hover(card);
+    await waitFor(() => expect(label).toBeVisible());
   }
 };
 
@@ -609,8 +620,11 @@ export const PausedRepeating: Story = {
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
+    const label = canvas.getByText("Paused");
     await expect(canvas.getByRole("img", { name: "Repeating task, paused" })).toBeVisible();
-    await expect(canvas.getByText("Paused")).toBeVisible();
+    await expect(label).not.toBeVisible();
+    await userEvent.hover(canvas.getByRole("article"));
+    await waitFor(() => expect(label).toBeVisible());
   }
 };
 
@@ -660,12 +674,15 @@ export const SuspendedReminder: Story = {
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
+    const label = canvas.getByText("Jul 30 · 09:00 · Paused");
     await expect(
       canvas.getByRole("img", {
         name: "Reminder Jul 30 · 09:00 Europe/Zagreb. Notifications paused"
       })
     ).toBeVisible();
-    await expect(canvas.getByText("Jul 30 · 09:00 · Paused")).toBeVisible();
+    await expect(label).not.toBeVisible();
+    await userEvent.hover(canvas.getByRole("article"));
+    await waitFor(() => expect(label).toBeVisible());
   }
 };
 
@@ -745,6 +762,118 @@ export const InlineControls: Story = {
   }
 };
 
+const iconFirstAssignedArgs = {
+  task: {
+    ...task,
+    listName: "Planning",
+    dueLabel: "Aug 1",
+    dueState: "today" as const,
+    labels: ["Calls"]
+  },
+  priorityControl: (
+    <TaskPriorityPicker value="high" taskTitle={task.title} onSelect={updatePriority} />
+  ),
+  dueControl: (
+    <TaskDayPicker
+      value="2026-08-01"
+      options={[
+        { value: "2026-08-01", label: "Today" },
+        { value: null, label: "No due date" }
+      ]}
+      trigger="icon"
+      triggerText="Aug 1"
+      triggerLabel={`Due date for ${task.title}: Due today, Saturday, August 1, 2026`}
+      title="Due date"
+      onSelect={updateDue}
+    />
+  ),
+  labelControl: (
+    <TaskLabelPickerPopover
+      taskTitle={task.title}
+      labels={labels}
+      selectedIds={["label-1"]}
+      onToggle={updateLabels}
+    />
+  ),
+  listControl: (
+    <Button
+      type="button"
+      size="icon-sm"
+      variant="ghost"
+      aria-label={`List for ${task.title}: Planning`}
+      className="uredan-task-card-expandable-action gap-1 text-muted-foreground"
+    >
+      <TaskListIcon icon="briefcase" />
+      <span className="uredan-task-card-action-text hidden text-[0.6875rem]">Planning</span>
+    </Button>
+  )
+};
+
+export const IconFirstAssignedActions: Story = {
+  args: iconFirstAssignedArgs,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const card = canvas.getByRole("article");
+    const details = canvas.getByRole("button", { name: `View details for ${task.title}` });
+    const priority = canvas.getByRole("button", {
+      name: `Priority for ${task.title}: High priority`
+    });
+    const actionTexts = ["Complete", "High priority", "Planning", "Aug 1", "Calls"].map((label) =>
+      canvas.getByText(label, { exact: true })
+    );
+    const compactPriorityWidth = priority.getBoundingClientRect().width;
+
+    for (const label of actionTexts) await expect(label).not.toBeVisible();
+    await userEvent.hover(card);
+    await waitFor(async () => {
+      for (const label of actionTexts) await expect(label).toBeVisible();
+      await expect(priority.getBoundingClientRect().width).toBeGreaterThan(compactPriorityWidth);
+    });
+
+    await userEvent.unhover(card);
+    details.focus();
+    await waitFor(async () => {
+      for (const label of actionTexts) await expect(label).toBeVisible();
+    });
+    await expect(card.scrollWidth).toBeLessThanOrEqual(card.clientWidth);
+  }
+};
+
+export const SelectedShowsActionText: Story = {
+  args: { ...iconFirstAssignedArgs, selected: true },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByRole("article")).toHaveAttribute("data-selected", "true");
+    for (const label of ["Complete", "High priority", "Planning", "Aug 1", "Calls"]) {
+      await expect(canvas.getByText(label, { exact: true })).toBeVisible();
+    }
+  }
+};
+
+export const MobileIconFirstActions: Story = {
+  args: iconFirstAssignedArgs,
+  parameters: { viewport: { defaultViewport: "mobile1" } },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const card = canvas.getByRole("article");
+    for (const label of ["Complete", "High priority", "Planning", "Aug 1", "Calls"]) {
+      await expect(canvas.getByText(label, { exact: true })).not.toBeVisible();
+    }
+    for (const control of [
+      canvas.getByRole("button", { name: `Complete: ${task.title}` }),
+      canvas.getByRole("button", { name: `Priority for ${task.title}: High priority` }),
+      canvas.getByRole("button", { name: `List for ${task.title}: Planning` }),
+      canvas.getByRole("button", { name: /Due date for Prepare weekly review/ }),
+      canvas.getByRole("button", { name: `Labels for ${task.title}: Calls` })
+    ]) {
+      await expect(control).toBeVisible();
+      await expect(control.getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
+      await expect(control.getBoundingClientRect().width).toBeGreaterThanOrEqual(44);
+    }
+    await expect(card.scrollWidth).toBeLessThanOrEqual(card.clientWidth);
+  }
+};
+
 export const UnsetControlsKeepStableOrder: Story = {
   args: {
     task: { ...task, plannedMinutes: null, priority: "none", dueLabel: null },
@@ -759,6 +888,7 @@ export const UnsetControlsKeepStableOrder: Story = {
         value={null}
         options={[{ value: "2026-08-01", label: "Today" }]}
         trigger="icon"
+        triggerText="No due date"
         triggerLabel={`Due date for ${task.title}: Not set`}
         title="Due date"
         onSelect={updateDue}
@@ -793,6 +923,9 @@ export const UnsetControlsKeepStableOrder: Story = {
       await expect(getComputedStyle(due).opacity).toBe("1");
       await expect(duration.getBoundingClientRect().width).toBeGreaterThan(0);
       await expect(due.getBoundingClientRect().width).toBeGreaterThan(0);
+      await expect(canvas.getByText("No priority", { exact: true })).toBeVisible();
+      await expect(canvas.getByText("No planned time", { exact: true })).toBeVisible();
+      await expect(canvas.getByText("No due date", { exact: true })).toBeVisible();
     });
   }
 };
@@ -906,6 +1039,8 @@ export const NarrowLongTitle: Story = {
     const titleStyle = getComputedStyle(title);
     const notesStyle = getComputedStyle(notes);
     const detailsStyle = getComputedStyle(details);
+    await userEvent.hover(card);
+    await waitFor(() => expect(canvas.getByText("Complete", { exact: true })).toBeVisible());
     const [durationBox, completionBox, actionRowBox] = [duration, completion, actionRow].map(
       (element) => element.getBoundingClientRect()
     );

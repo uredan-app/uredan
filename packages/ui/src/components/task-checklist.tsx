@@ -705,7 +705,9 @@ function TaskChecklistPopover({
         })}
       >
         <ListChecksIcon className="!size-3" aria-hidden="true" />
-        {completed}/{total}
+        <span className="uredan-task-card-action-text">
+          {completed}/{total}
+        </span>
       </PopoverTrigger>
       <PopoverContent
         align="start"

@@ -251,8 +251,8 @@ function TaskStatusPicker({
           trigger === "field"
             ? "w-full min-w-0 justify-between px-3 font-normal"
             : showLabel
-              ? "min-w-0 gap-1.5 px-2 text-muted-foreground"
-              : "min-w-11 px-0 text-muted-foreground sm:min-w-8",
+              ? "uredan-task-card-expandable-action min-w-0 gap-1.5 px-2 text-muted-foreground"
+              : "uredan-task-card-expandable-action min-w-11 gap-1 px-0 text-muted-foreground sm:min-w-8",
           className
         )}
       >
@@ -262,7 +262,11 @@ function TaskStatusPicker({
           ) : (
             <CircleDotIcon aria-hidden="true" className="size-3.5 shrink-0" />
           )}
-          {showLabel ? <span className="truncate text-[0.6875rem]">{label}</span> : null}
+          {showLabel ? (
+            <span className="uredan-task-card-action-text truncate text-[0.6875rem]">{label}</span>
+          ) : (
+            <span className="uredan-task-card-action-text hidden text-[0.6875rem]">{label}</span>
+          )}
         </span>
         {trigger === "field" ? (
           <ChevronDownIcon aria-hidden="true" className="size-4 text-muted-foreground" />

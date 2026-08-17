@@ -78,7 +78,7 @@ export const Unassigned: Story = {
     const trigger = canvas.getByRole("button", {
       name: "Status for Prepare weekly review: Add status"
     });
-    await expect(trigger).not.toHaveTextContent("Add status");
+    await expect(canvas.getByText("Add status")).not.toBeVisible();
     await userEvent.click(trigger);
     await waitFor(() => expect(body.getByRole("button", { name: "Doing" })).toBeVisible());
   }

@@ -530,6 +530,20 @@ html[data-alpha-notice-dismissed="true"] [data-slot="alpha-banner"] {
   }
 }
 
+[data-slot="task-card"] > [data-slot="task-card-action-row"] .uredan-task-card-action-text {
+  display: none;
+}
+
+[data-slot="task-card"] > [data-slot="task-card-action-row"] .uredan-task-card-expandable-action {
+  min-width: 2.75rem;
+}
+
+@media (min-width: 640px) {
+  [data-slot="task-card"] > [data-slot="task-card-action-row"] .uredan-task-card-expandable-action {
+    min-width: 2rem;
+  }
+}
+
 @media (min-width: 768px) and (hover: hover) and (pointer: fine) {
   [data-slot="day-column-header-action"] {
     opacity: 0;
@@ -549,13 +563,44 @@ html[data-alpha-notice-dismissed="true"] [data-slot="alpha-banner"] {
     opacity: 0;
   }
 
-  [data-slot="task-card"]:hover .uredan-task-card-unset-control,
-  [data-slot="task-card"]:focus-within .uredan-task-card-unset-control,
-  [data-slot="task-card"][data-selected] .uredan-task-card-unset-control {
+  [data-slot="task-card"][data-actions-expanded]
+    > [data-slot="task-card-action-row"]
+    .uredan-task-card-unset-control,
+  [data-slot="task-card"]:focus-within
+    > [data-slot="task-card-action-row"]
+    .uredan-task-card-unset-control,
+  [data-slot="task-card"][data-selected]
+    > [data-slot="task-card-action-row"]
+    .uredan-task-card-unset-control {
     visibility: visible;
     width: auto;
     overflow: visible;
     pointer-events: auto;
     opacity: 1;
+  }
+
+  [data-slot="task-card"][data-actions-expanded]
+    > [data-slot="task-card-action-row"]
+    .uredan-task-card-action-text,
+  [data-slot="task-card"]:focus-within
+    > [data-slot="task-card-action-row"]
+    .uredan-task-card-action-text,
+  [data-slot="task-card"][data-selected]
+    > [data-slot="task-card-action-row"]
+    .uredan-task-card-action-text {
+    display: inline;
+  }
+
+  [data-slot="task-card"][data-actions-expanded]
+    > [data-slot="task-card-action-row"]
+    .uredan-task-card-expandable-action,
+  [data-slot="task-card"]:focus-within
+    > [data-slot="task-card-action-row"]
+    .uredan-task-card-expandable-action,
+  [data-slot="task-card"][data-selected]
+    > [data-slot="task-card-action-row"]
+    .uredan-task-card-expandable-action {
+    width: auto;
+    padding-inline: 0.5rem;
   }
 }
