@@ -143,6 +143,7 @@ export const syncTaskPlacementSchema = z
 const syncTaskObjectSchema = z
   .object({
     id: z.uuid(),
+    parentTaskId: z.uuid().nullable().optional(),
     title: z.string().trim().min(1).max(500),
     notes: nullableNotesSchema,
     plannedMinutes: nullableMinutesSchema,

@@ -223,6 +223,76 @@ client-generated child IDs, ownership, and the one-level constraint before it
 creates or links anything. Browser and MCP adapters expose the same
 `checklists.promote_legacy` capability. New items remain canonical from creation.
 
+## Braindump projection regression correction
+
+### User outcome and frequency
+
+Creating or synchronizing a checklist task must not add a second copy to
+Braindump. This affects every new unplaced checklist task and every replica
+refresh that includes one. Success means the child remains reachable from its
+parent while only an explicitly planned child gains an ordinary Planner or
+Backlog projection. The standard creation and planning flows add no steps.
+
+### Existing journey and regression surface
+
+The direct Planner range query already excludes unplaced linked tasks, and the
+Tasks-library adapter already hides a child when its serialized payload retains
+`parentTaskId`. The replica sync payload did not retain that relationship, so
+the local projection reconstructed an unplaced child as an ordinary task and
+placed it in Braindump after synchronization. The affected surface is task
+serialization, replica storage and hydration, Braindump grouping, scheduled
+child projection, and compatibility with cached payloads written before this
+field existed. Checklist creation, expansion, focus, task details, ordering,
+and mutation steps remain unchanged.
+
+### Current pattern evidence
+
+ADR 0034 and the accepted projection option above already require unplaced
+children to stay under their parent and scheduled children to remain ordinary
+Planner cards with parent context. This correction revalidates that exact
+pattern and adds no workflow or interaction, so new external-product research
+would not change the integration decision.
+
+### Options and rejected alternatives
+
+1. Filter every unplaced task from Braindump after a checklist refresh.
+   Rejected because it relies on transient UI state and fails after reload or
+   cross-device sync.
+2. Omit all checklist children from sync. Rejected because scheduled children
+   need offline projection and the replica must preserve canonical task state.
+3. Preserve the nullable parent relationship in the authoritative sync payload
+   and carry it into `PlannerTask`. Selected because all existing projection
+   helpers can then apply the accepted rule at every local hydration boundary.
+
+### Recommended integration and before/after steps
+
+The sync protocol carries `parentTaskId` as optional nullable metadata. Current
+servers serialize the owner-scoped relationship in both paged Planner and sync
+responses; the replica retains it and restores it into `PlannerTask`. Missing
+metadata from an older cached or server payload defaults to `null`, preserving
+backward compatibility. Creation, expansion, scheduling, and details keep the
+same controls, focus transitions, and step counts.
+
+### State, responsive, accessibility, and data contract
+
+This changes projection data only. Desktop, 375 px mobile, touch, keyboard,
+focus, loading, empty, error, disabled, read-only, destructive, rollback, and
+reduced-motion behavior keep the accepted contract above. Offline hydration
+now distinguishes linked children when the server has supplied the
+relationship; legacy cached records remain readable and are corrected on the
+next authoritative sync. Ownership remains server-derived, and no browser or
+MCP mutation contract changes.
+
+### Verification plan
+
+- Assert Planner serialization includes the parent for a scheduled linked child
+  while the repository continues to exclude an unplaced child.
+- Assert sync serialization and replica hydration preserve `parentTaskId`.
+- Assert a hydrated unplaced child has no Braindump projection while a hydrated
+  planned child keeps its planned projection.
+- Re-run the focused planner server, sync protocol, replica, Planner grouping,
+  formatting, architecture, MCP, lint, typecheck, and app tests.
+
 ## Verification plan
 
 - Domain/application tests cover canonical creation, legacy compatibility,

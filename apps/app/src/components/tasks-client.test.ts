@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { PlannerTask } from "@/lib/planner";
 import type { PlannerReplicaSnapshot } from "@/lib/planner-replica";
 import { taskLibraryPageCount } from "@/lib/task-library-views";
-import type { TaskLibraryUrlState } from "./tasks/task-library-core";
+import { isBraindumpProjection, type TaskLibraryUrlState } from "./tasks/task-library-core";
 
 import {
   archivedLabelFocusAfterRemoval,
@@ -387,6 +387,8 @@ describe("Task Library lifecycle helpers", () => {
       task("planned-child", { parentTaskId: "parent", plannedDate: "2026-08-15" })
     ];
 
+    expect(isBraindumpProjection(children[0]!)).toBe(false);
+    expect(isBraindumpProjection(task("standalone"))).toBe(true);
     expect(filterMockTasks(children, "all", "", "2026-08-14", filters).map(({ id }) => id)).toEqual(
       ["planned-child"]
     );

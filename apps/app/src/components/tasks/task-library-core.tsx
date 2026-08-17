@@ -1388,7 +1388,9 @@ export function taskDueLabel(
 }
 
 export function isBraindumpProjection(task: PlannerTask): boolean {
-  return task.plannedDate === null && (task.backlogWeekStart ?? null) === null;
+  return (
+    !task.parentTaskId && task.plannedDate === null && (task.backlogWeekStart ?? null) === null
+  );
 }
 
 export function sortBraindumpProjection(tasks: PlannerTask[]): PlannerTask[] {

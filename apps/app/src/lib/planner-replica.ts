@@ -847,6 +847,7 @@ export function syncTasksToPlannerTasks(tasks: SyncTask[]): PlannerTask[] {
     groupIndexes.set(group, index + 1);
     return {
       id: task.id,
+      ...(task.parentTaskId ? { parentTaskId: task.parentTaskId } : {}),
       title: task.title,
       notes: task.notes ?? undefined,
       plannedMinutes: task.plannedMinutes ?? undefined,
@@ -1103,6 +1104,7 @@ export class PlannerReplica {
     if (isSyncTask(task)) return task;
     return {
       id: task.id,
+      parentTaskId: task.parentTaskId ?? null,
       title: task.title,
       notes: task.notes ?? null,
       plannedMinutes: task.plannedMinutes ?? null,

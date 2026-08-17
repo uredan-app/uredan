@@ -8,6 +8,7 @@ import type * as RuntimeModule from "./runtime";
 const repositoryMocks = vi.hoisted(() => ({
   ensureWithTrial: vi.fn(),
   getPlannerRangePage: vi.fn(),
+  getChecklistParents: vi.fn(),
   getChecklistProgress: vi.fn(),
   getLabelsForTasks: vi.fn(),
   getRecurrenceStatuses: vi.fn(),
@@ -41,6 +42,7 @@ vi.mock("@uredan/db", async (importOriginal) => {
       getPlannerRangePage: repositoryMocks.getPlannerRangePage
     }),
     createTaskChecklistRepository: () => ({
+      getParentsForLinkedTasks: repositoryMocks.getChecklistParents,
       listProgressForTasks: repositoryMocks.getChecklistProgress
     }),
     createTaskLabelRepository: () => ({
@@ -180,6 +182,7 @@ beforeEach(() => {
   repositoryMocks.rolloverIncompleteTasks.mockResolvedValue(0);
   repositoryMocks.getSubscription.mockImplementation(async () => subscription);
   repositoryMocks.getChecklistProgress.mockResolvedValue([]);
+  repositoryMocks.getChecklistParents.mockResolvedValue([]);
   repositoryMocks.getLabelsForTasks.mockResolvedValue([]);
   repositoryMocks.getRecurrenceStatuses.mockResolvedValue([{ taskId, status: "active" }]);
   repositoryMocks.getRecurrencePreviewSources.mockResolvedValue([]);
@@ -253,6 +256,29 @@ describe("planner entitlement clock", () => {
       limit: 25,
       excludeCompletedBraindump: true
     });
+  });
+
+  it("retains checklist parent context for a planned child projection", async () => {
+    const parentTaskId = "01980000-0000-7000-8000-000000000102";
+    repositoryMocks.getPlannerRangePage.mockImplementationOnce(async () => {
+      const base = (await repositoryMocks.getPlannerRangePage()).tasks[0]!;
+      return {
+        tasks: [{ ...base, plannedDate: "2026-07-28" }],
+        nextCursor: null
+      };
+    });
+    repositoryMocks.getChecklistParents.mockResolvedValueOnce([
+      { linkedTaskId: taskId, parentTaskId, itemId: taskId }
+    ]);
+
+    const page = await loadActivePlannerRangePage(requestHeaders(trialStartedAt), {
+      startDate: "2026-07-27",
+      days: 28,
+      limit: 25
+    });
+
+    expect(page.tasks[0]).toMatchObject({ id: taskId, parentTaskId, plannedDate: "2026-07-28" });
+    expect(repositoryMocks.getChecklistParents).toHaveBeenCalledWith(ownerId, [taskId]);
   });
 
   it("does not expose attachment repository routing fields in planner task previews", async () => {
