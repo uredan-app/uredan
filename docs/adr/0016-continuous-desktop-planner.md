@@ -4,7 +4,7 @@
 - Date: 2026-07-31
 - Amended: 2026-08-10 (bounded desktop Today alignment, mounted-week Backlog
   disclosure, and empty-disclosure behavior); 2026-08-16 (week-first desktop
-  alignment)
+  alignment); 2026-08-17 (uniform Backlog disclosure and Monday default)
 - Partially supersedes:
   [ADR 0013](./0013-personal-task-system-and-navigation.md)
 - Partially superseded by:
@@ -30,10 +30,12 @@ The interaction evidence and regression plan are recorded in
 ## Decision
 
 On desktop, the planner uses one horizontally scrolling, continuous week rail.
-Opening the planner, activating the centered Today control, and using the
-previous or next week controls align the destination week's Backlog first with
-one 12 px inter-column gutter inward from the visible rail edge. Monday through
-Sunday follow in chronological order. Today remains the selected date when the
+Every Monday-Sunday week uses the same compact, expandable Backlog boundary
+immediately before Monday. Opening the planner, activating the centered Today
+control, and using the previous or next week controls align a non-empty
+destination Backlog first with one 12 px inter-column gutter inward from the
+visible rail edge; an empty destination aligns Monday first. Monday through
+Sunday remain in chronological order. Today remains the selected date when the
 current week is restored, but it may begin off-screen later in the week.
 Previous and next controls move by seven days, while horizontal scrolling loads
 later day columns in week-sized increments.
@@ -59,18 +61,16 @@ after a small horizontal movement threshold, follows the pointer without
 inertia, and stops without snapping. Touch and coarse pointers retain the
 mobile day-swipe and native scrolling contracts instead.
 
-Weekly Backlog remains week-scoped. In the continuous desktop rail, the
-Backlog for the active range is the visible start of that week before Monday
-and changes when the range advances by a week. This does not turn Backlog into
-a top-level destination or change its canonical `backlog_week_start` placement.
-
-For every later Monday already mounted in the bounded desktop range, a compact
-week-boundary Backlog disclosure appears immediately before that Monday. It
-shows the relative week and remaining planned time, and expands the same
-canonical Backlog list in place for creation, inspection, movement, and
-ordering. Collapsing restores the compact boundary without moving or copying
-tasks into a day. Mobile retains its fixed Backlog segment for the selected
-week, and the first range Backlog retains its complete column.
+Weekly Backlog remains week-scoped. Every Monday already mounted in the bounded
+desktop range has the same compact week-boundary Backlog disclosure immediately
+before it, including the range-start week. It shows the relative week and
+remaining planned time, and expands the same canonical Backlog list in place
+for creation, inspection, movement, and ordering. Collapsing restores the
+compact boundary without moving or copying tasks into a day. On the current
+Monday only, a non-empty Backlog starts expanded by default; an empty Backlog
+stays compact. User expansion and collapse remain local presentation state and
+are not overridden by later task changes. Mobile retains its fixed Backlog
+segment for the selected week.
 
 Once a later week's Backlog has loaded with no task projections, its compact
 `0m` boundary remains informational instead of expanding into a complete empty
@@ -102,8 +102,9 @@ legibility.
 ## Consequences
 
 - Planning across a week boundary no longer requires a navigation action.
-- Every explicit desktop week entry has a stable Backlog -> Monday -> ... ->
-  Sunday recovery position; Today remains selected when the current week is
+- Every explicit desktop week entry has a stable compact Backlog -> Monday ->
+  ... -> Sunday order. A non-empty Backlog owns the recovery position, while an
+  empty week enters at Monday; Today remains selected when the current week is
   restored.
 - The DOM, range query, pagination cursor, and drag snapshot stay bounded even
   though the perceived rail is continuous.

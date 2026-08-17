@@ -41,7 +41,9 @@ function daySortButton(page: Page, date = "Monday, July 27, 2026"): Locator {
 
 async function plannerGroupInset(page: Page, group: string): Promise<number> {
   return page.evaluate((targetGroup) => {
-    const column = document.querySelector<HTMLElement>(`[data-task-group="${targetGroup}"]`);
+    const column = document.querySelector<HTMLElement>(
+      `[data-planner-alignment-group="${targetGroup}"], [data-task-group="${targetGroup}"]`
+    );
     const rail = document.querySelector<HTMLElement>("[data-planner-left-rail]");
     const scroller = document.querySelector<HTMLElement>("[data-planner-scroll-container]");
     if (!column || !scroller) throw new Error(`Planner group ${targetGroup} is not rendered.`);
@@ -1901,6 +1903,24 @@ test("keeps the week Backlog first in the continuous dated rail", async ({ page 
     await page.getByRole("button", { name: "Return to Today" }).click();
     await expect.poll(currentInset).toBeGreaterThanOrEqual(10);
     await expect.poll(currentInset).toBeLessThanOrEqual(14);
+
+    const collapseBacklog = page.getByRole("button", {
+      name: "Collapse Backlog for week of July 27, 2026"
+    });
+    await expect(collapseBacklog).toBeVisible();
+    await collapseBacklog.press("Enter");
+    const showBacklog = page.getByRole("button", {
+      name: "Show Backlog for week of July 27, 2026"
+    });
+    await expect(showBacklog).toBeFocused();
+    await expect(showBacklog).toHaveAttribute("aria-expanded", "false");
+    await expect
+      .poll(
+        async () =>
+          (await plannerGroupInset(page, "2026-07-27")) -
+          (await plannerGroupInset(page, "backlog:2026-07-27"))
+      )
+      .toBeLessThan(120);
   }
 });
 
@@ -1952,7 +1972,7 @@ test("mounts Planner columns only as they approach the visible rail", async ({
   await expect(dayItem("2026-08-01").locator('[data-slot="day-column"]')).toBeVisible();
 });
 
-test("switches both desktop week directions to Backlog before Monday", async ({
+test("uses task presence to anchor explicit desktop week navigation", async ({
   page,
   context
 }, testInfo) => {
@@ -1973,17 +1993,11 @@ test("switches both desktop week directions to Backlog before Monday", async ({
       page.getByRole("button", { name: "Monday, August 3, 2026", exact: true })
     ).toHaveAttribute("aria-current", "date");
   } else {
-    await expect
-      .poll(() => plannerGroupInset(page, "backlog:2026-08-03"))
-      .toBeGreaterThanOrEqual(10);
-    await expect.poll(() => plannerGroupInset(page, "backlog:2026-08-03")).toBeLessThanOrEqual(14);
-    await expect
-      .poll(
-        async () =>
-          (await plannerGroupInset(page, "2026-08-03")) -
-          (await plannerGroupInset(page, "backlog:2026-08-03"))
-      )
-      .toBeGreaterThan(250);
+    await expect.poll(() => plannerGroupInset(page, "2026-08-03")).toBeGreaterThanOrEqual(10);
+    await expect.poll(() => plannerGroupInset(page, "2026-08-03")).toBeLessThanOrEqual(14);
+    await expect(
+      page.getByRole("group", { name: "Backlog for week of August 3, 2026" })
+    ).toHaveAttribute("aria-description", "No tasks in this Backlog");
   }
 
   await page.getByRole("button", { name: "Go to previous week" }).click();
@@ -2002,7 +2016,17 @@ test("switches both desktop week directions to Backlog before Monday", async ({
           (await plannerGroupInset(page, "2026-07-27")) -
           (await plannerGroupInset(page, "backlog:2026-07-27"))
       )
-      .toBeGreaterThan(250);
+      .toBeGreaterThan(70);
+    await expect
+      .poll(
+        async () =>
+          (await plannerGroupInset(page, "2026-07-27")) -
+          (await plannerGroupInset(page, "backlog:2026-07-27"))
+      )
+      .toBeLessThan(120);
+    await expect(
+      page.getByRole("button", { name: "Show Backlog for week of July 27, 2026" })
+    ).toHaveAttribute("aria-expanded", "false");
   }
 });
 
@@ -2140,7 +2164,17 @@ test("keeps Backlog before Monday when Today is late in the week", async ({
           (await plannerGroupInset(page, "2026-07-27")) -
           (await plannerGroupInset(page, "backlog:2026-07-27"))
       )
-      .toBeGreaterThan(250);
+      .toBeGreaterThan(70);
+    await expect
+      .poll(
+        async () =>
+          (await plannerGroupInset(page, "2026-07-27")) -
+          (await plannerGroupInset(page, "backlog:2026-07-27"))
+      )
+      .toBeLessThan(120);
+    await expect(
+      page.getByRole("button", { name: "Show Backlog for week of July 27, 2026" })
+    ).toHaveAttribute("aria-expanded", "false");
     await expect
       .poll(
         async () =>

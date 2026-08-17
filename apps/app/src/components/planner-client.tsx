@@ -269,7 +269,12 @@ import {
 import { usePlannerRange } from "./planner/use-planner-range";
 import { usePlannerCalendar } from "./planner/use-planner-calendar";
 import { createPlannerDragHandlers } from "./planner/planner-drag-controller";
-import { createPlannerNavigationHandlers } from "./planner/planner-navigation-controller";
+import {
+  createPlannerNavigationHandlers,
+  plannerWeekBacklogHasTasks,
+  plannerWeekBacklogStartsExpanded,
+  plannerWeekEntryGroup
+} from "./planner/planner-navigation-controller";
 import { PlannerMobileDayNavigation } from "./planner/planner-mobile-day-navigation";
 import { PlannerShellControls } from "./planner/planner-shell-controls";
 import { PlannerVirtualItem } from "./planner/planner-virtual-item";
@@ -440,7 +445,16 @@ export function PlannerClient({
   const selectedDateRef = useRef(selectedDate);
   const [showWeeklyBacklog, setShowWeeklyBacklog] = useState(false);
   const [expandedDesktopBacklogWeeks, setExpandedDesktopBacklogWeeks] = useState<Set<string>>(
-    () => new Set()
+    () =>
+      new Set(
+        initialToday === getPlannerWeekStart(initialToday) &&
+          initialTasks.some((task) => task.backlogWeekStart === initialToday)
+          ? [initialToday]
+          : []
+      )
+  );
+  const mondayBacklogDefaultResolvedRef = useRef(
+    initialToday !== getPlannerWeekStart(initialToday)
   );
   const [plannerMode, setPlannerMode] = useState<PlannerMode>("tasks");
   const [timelinePanelOpen, setTimelinePanelOpen] = useState(false);
@@ -660,13 +674,20 @@ export function PlannerClient({
       mode === "mock" || offlineRestore ? "loaded" : "idle"
     );
   const completedBraindumpLoadRef = useRef<Promise<void> | null>(null);
-  const scrollTargetGroupRef = useRef<string | null>(weeklyBacklogGroup(initialWeekStart));
+  const scrollTargetWeekRef = useRef<string | null>(initialWeekStart);
   const scrollRecycleRef = useRef<{ left: number } | null>(null);
   const scrollRecycleLockedRef = useRef(false);
 
+  const resolveWeekEntryGroup = useCallback(
+    (weekStart: string) => plannerWeekEntryGroup(groupsRef.current, weekStart),
+    [groupsRef]
+  );
+
   const alignPlannerGroup = useCallback((group: string) => {
     const container = plannerScrollRef.current;
-    const target = container?.querySelector<HTMLElement>(`[data-task-group="${group}"]`);
+    const target = container?.querySelector<HTMLElement>(
+      `[data-planner-alignment-group="${group}"], [data-task-group="${group}"]`
+    );
     if (!container || !target) return;
 
     const containerRect = container.getBoundingClientRect();
@@ -858,17 +879,75 @@ export function PlannerClient({
       }
       plannerScrollLeftRef.current = container.scrollLeft;
     } else {
-      const targetGroup = scrollTargetGroupRef.current;
-      if (targetGroup) {
-        scrollTargetGroupRef.current = null;
-        alignPlannerGroup(targetGroup);
+      const targetWeek = scrollTargetWeekRef.current;
+      if (targetWeek) {
+        const backlogHasTasks = plannerWeekBacklogHasTasks(groups, targetWeek);
+        const entryDataReady =
+          mode !== "live" ||
+          !usesReplica ||
+          offlineRestore ||
+          backlogHasTasks ||
+          (replicaSnapshot?.phase === "idle" && replicaSnapshot.lastSyncedAt !== null);
+        if (!entryDataReady) return;
+        scrollTargetWeekRef.current = null;
+        scrollRecycleLockedRef.current = true;
+        alignPlannerGroup(resolveWeekEntryGroup(targetWeek));
       }
     }
 
     requestAnimationFrame(() => {
-      scrollRecycleLockedRef.current = false;
+      requestAnimationFrame(() => {
+        scrollRecycleLockedRef.current = false;
+      });
     });
-  }, [alignPlannerGroup, mountedRangeStart, replicaStartupReady]);
+  }, [
+    alignPlannerGroup,
+    groups,
+    mountedRangeStart,
+    offlineRestore,
+    mode,
+    replicaSnapshot?.lastSyncedAt,
+    replicaSnapshot?.phase,
+    replicaStartupReady,
+    resolveWeekEntryGroup,
+    usesReplica
+  ]);
+
+  useLayoutEffect(() => {
+    if (mondayBacklogDefaultResolvedRef.current || !replicaStartupReady) return;
+    const todayWeekStart = getPlannerWeekStart(today);
+    if (today !== todayWeekStart) {
+      mondayBacklogDefaultResolvedRef.current = true;
+      return;
+    }
+    if (startDate !== todayWeekStart) return;
+
+    const hasTasks = plannerWeekBacklogHasTasks(groups, todayWeekStart);
+    const entryDataReady =
+      mode !== "live" ||
+      !usesReplica ||
+      offlineRestore ||
+      hasTasks ||
+      (replicaSnapshot?.phase === "idle" && replicaSnapshot.lastSyncedAt !== null);
+    if (!entryDataReady) return;
+
+    mondayBacklogDefaultResolvedRef.current = true;
+    if (!plannerWeekBacklogStartsExpanded(groups, today, todayWeekStart)) return;
+    setExpandedDesktopBacklogWeeks((current) => {
+      if (current.has(todayWeekStart)) return current;
+      return new Set([...current, todayWeekStart]);
+    });
+  }, [
+    groups,
+    mode,
+    offlineRestore,
+    replicaSnapshot?.lastSyncedAt,
+    replicaSnapshot?.phase,
+    replicaStartupReady,
+    startDate,
+    today,
+    usesReplica
+  ]);
 
   useLayoutEffect(() => {
     if (
@@ -3881,12 +3960,8 @@ export function PlannerClient({
 
   function setDesktopBacklogExpanded(weekStart: string, expanded: boolean) {
     setExpandedDesktopBacklogWeeks((current) => {
-      const mountedFutureWeeks = new Set(
-        dates.filter((date) => date !== startDate && date === getPlannerWeekStart(date))
-      );
-      const next = new Set(
-        Array.from(current).filter((candidate) => mountedFutureWeeks.has(candidate))
-      );
+      const mountedWeeks = new Set(dates.filter((date) => date === getPlannerWeekStart(date)));
+      const next = new Set(Array.from(current).filter((candidate) => mountedWeeks.has(candidate)));
       if (expanded) {
         next.add(weekStart);
       } else {
@@ -3929,9 +4004,10 @@ export function PlannerClient({
     plannerMode,
     plannerPanOriginRef,
     plannerScrollLeftRef,
+    resolveWeekEntryGroup,
     scrollRecycleLockedRef,
     scrollRecycleRef,
-    scrollTargetGroupRef,
+    scrollTargetWeekRef,
     selectedDate,
     selectedDateRef,
     selectedTaskCount: selectedTaskIds.size,
@@ -4722,18 +4798,22 @@ export function PlannerClient({
       )
     : 0;
 
-  function weeklyBacklogColumnClass(weekStart: string, collapsible: boolean) {
-    const expanded = !collapsible || expandedDesktopBacklogWeeks.has(weekStart);
+  function weeklyBacklogColumnClass(weekStart: string) {
+    const expanded = expandedDesktopBacklogWeeks.has(weekStart);
+    const primaryBacklog = weekStart === startDate;
     if (!expanded) {
-      return "hidden h-full w-[5.25rem] shrink-0 items-start border-l border-border pl-2 md:flex md:snap-start";
+      return cn(
+        primaryBacklog && showWeeklyBacklog ? "block min-h-0 w-full max-w-full" : "hidden",
+        "shrink-0 md:flex md:h-full md:w-[5.25rem] md:max-w-none md:items-start md:border-l md:border-border md:pl-2 md:snap-start"
+      );
     }
     return cn(
       "min-h-0 w-full max-w-full shrink-0 md:h-full md:w-[18rem] md:snap-start 2xl:w-[19.5rem]",
-      collapsible ? "hidden md:block" : showWeeklyBacklog ? "block" : "hidden md:block"
+      primaryBacklog ? (showWeeklyBacklog ? "block" : "hidden md:block") : "hidden md:block"
     );
   }
 
-  function renderWeeklyBacklogColumn(weekStart: string, collapsible: boolean) {
+  function renderWeeklyBacklogColumn(weekStart: string) {
     const group = weeklyBacklogGroup(weekStart);
     const tasks = groups[group] ?? [];
     const loaded = usesReplica ? storageReady : mode !== "live" || loadedDates.has(weekStart);
@@ -4745,7 +4825,8 @@ export function PlannerClient({
       failed
     });
     const remainingMinutes = loaded ? calculateRemainingMinutes(tasks) : null;
-    const expanded = !collapsible || expandedDesktopBacklogWeeks.has(weekStart);
+    const expanded = expandedDesktopBacklogWeeks.has(weekStart);
+    const mobilePrimaryBacklog = isNarrowViewport && weekStart === startDate;
     const canExpand = !loaded || tasks.length > 0;
     const accessibleWeekStart = format(parseISO(weekStart), "MMMM d, yyyy");
     const relativeWeek = getPlannerWeekLabel(weekStart, today);
@@ -4761,7 +4842,7 @@ export function PlannerClient({
       </>
     );
 
-    if (!expanded) {
+    if (!expanded && !mobilePrimaryBacklog) {
       return canExpand ? (
         <button
           type="button"
@@ -4806,8 +4887,7 @@ export function PlannerClient({
         disabled={
           placementControlsDisabled ||
           !loaded ||
-          (!collapsible &&
-            isNarrowViewport &&
+          (mobilePrimaryBacklog &&
             (Boolean(activeInspectedTask) || mobileView !== "planner" || !showWeeklyBacklog))
         }
         className="h-full w-full"
@@ -4820,7 +4900,7 @@ export function PlannerClient({
           tasks={tasks}
           remainingMinutes={remainingMinutes}
           headerAction={
-            collapsible ? (
+            !mobilePrimaryBacklog ? (
               <Button
                 type="button"
                 variant="ghost"
@@ -5343,25 +5423,26 @@ export function PlannerClient({
                             </>
                           ) : undefined;
                         const weekStart = date === getPlannerWeekStart(date);
-                        const collapsibleBacklog = date !== startDate;
-                        const backlogExpanded =
-                          !collapsibleBacklog || expandedDesktopBacklogWeeks.has(date);
+                        const backlogExpanded = expandedDesktopBacklogWeeks.has(date);
+                        const backlogContentExpanded =
+                          (isNarrowViewport && date === startDate) || backlogExpanded;
                         return [
                           weekStart ? (
                             <PlannerVirtualItem
                               key={`backlog:${date}`}
+                              alignmentGroup={weeklyBacklogGroup(date)}
                               rootRef={plannerScrollRef}
                               itemKey={`backlog:${date}`}
                               layoutKey={desktopBraindumpCollapsed}
                               placeholderGroup={
-                                backlogExpanded ? weeklyBacklogGroup(date) : undefined
+                                backlogContentExpanded ? weeklyBacklogGroup(date) : undefined
                               }
                               initiallyRendered={
-                                !collapsibleBacklog && showWeeklyBacklog && mobileView === "planner"
+                                date === startDate && showWeeklyBacklog && mobileView === "planner"
                               }
                               eager={
                                 isNarrowViewport &&
-                                !collapsibleBacklog &&
+                                date === startDate &&
                                 showWeeklyBacklog &&
                                 mobileView === "planner" &&
                                 !activeInspectedTask
@@ -5372,10 +5453,10 @@ export function PlannerClient({
                                 inspectedTaskViewGroup === weeklyBacklogGroup(date)
                               }
                               weekBacklogBoundary={date}
-                              weekBacklogExpanded={backlogExpanded}
-                              className={weeklyBacklogColumnClass(date, collapsibleBacklog)}
+                              weekBacklogExpanded={backlogContentExpanded}
+                              className={weeklyBacklogColumnClass(date)}
                             >
-                              {renderWeeklyBacklogColumn(date, collapsibleBacklog)}
+                              {renderWeeklyBacklogColumn(date)}
                             </PlannerVirtualItem>
                           ) : null,
                           <PlannerVirtualItem
