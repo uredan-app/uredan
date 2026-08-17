@@ -73,6 +73,7 @@ function recurrenceSeries(
     version: 2,
     createdAt: now,
     updatedAt: now,
+    exceptionDates: [],
     currentOccurrence: {
       taskId: generatedTaskId,
       ownerId,

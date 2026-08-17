@@ -75,6 +75,7 @@ const applicationMethodByCapability = {
   "recurrence.get": "getRecurrence",
   "recurrence.create": "createRecurrence",
   "recurrence.apply": "applyRecurrence",
+  "recurrence.set_preview_visibility": "setRecurrencePreviewVisibility",
   "reminders.get": "getReminder",
   "reminders.set": "setReminder",
   "reminders.set_v2": "setReminderV2",

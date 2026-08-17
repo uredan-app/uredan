@@ -234,6 +234,19 @@ describe("advanced recurrence domain", () => {
     ).toEqual([]);
   });
 
+  it("omits exceptional fixed dates without consuming projected occurrences", () => {
+    expect(
+      recurrencePreviewDates(
+        {
+          ...recurrenceSeries,
+          exceptionDates: ["2026-07-30", "2026-08-01"]
+        },
+        "2026-07-29",
+        3
+      )
+    ).toEqual(["2026-07-31", "2026-08-02", "2026-08-03"]);
+  });
+
   it("closes one overdue occurrence and materializes exactly one future occurrence", () => {
     const command = {
       kind: "complete",
@@ -278,6 +291,35 @@ describe("advanced recurrence domain", () => {
     expect(result.value.series.currentOccurrence?.id).toBe(nextOccurrenceId);
     expect(result.value.series.version).toBe(4);
     expect(result.value.nextOccurrence?.task).not.toHaveProperty("completed");
+  });
+
+  it("materializes past exceptional dates without consuming the next occurrence count", () => {
+    const result = transitionRecurrence(
+      {
+        ...recurrenceSeries,
+        rule: { ...recurrenceSeries.rule, occurrenceCount: 9 }
+      },
+      {
+        kind: "complete",
+        expectedVersion: 3,
+        idempotencyKey: "recurrence-exception-command-0001",
+        occurrenceId,
+        nextOccurrenceId,
+        localToday: "2026-07-29",
+        actionLocalDate: "2026-07-29"
+      },
+      { exceptionDates: ["2026-07-30", "2026-07-31"] }
+    );
+
+    expect(result).toMatchObject({
+      ok: true,
+      value: {
+        nextOccurrence: {
+          sequence: 9,
+          anchorDate: "2026-08-01"
+        }
+      }
+    });
   });
 
   it("rebases a moved fixed occurrence without changing completion-relative rules", () => {

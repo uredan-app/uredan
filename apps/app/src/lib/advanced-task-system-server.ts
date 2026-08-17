@@ -95,6 +95,7 @@ function createDatabaseIdempotency(
         operation: input.operation,
         ownerId: input.ownerId,
         payload: input.payload,
+        localToday: context.today,
         repositories: options.getRepositories(),
         port: options.port
       }) as ReturnType<typeof mutation> extends Promise<infer TResult> ? TResult : never;

@@ -642,6 +642,39 @@ export const taskRecurrenceSeries = pgTable(
   ]
 );
 
+export const taskRecurrenceExceptions = pgTable(
+  "task_recurrence_exceptions",
+  {
+    ownerId: uuid("owner_id")
+      .notNull()
+      .references(() => profiles.userId, { onDelete: "cascade" }),
+    seriesId: uuid("series_id").notNull(),
+    exceptionDate: date("exception_date", { mode: "string" }).notNull(),
+    createdAt: timestamp("created_at", {
+      withTimezone: true,
+      mode: "date"
+    })
+      .notNull()
+      .defaultNow()
+  },
+  (table) => [
+    primaryKey({
+      columns: [table.ownerId, table.seriesId, table.exceptionDate],
+      name: "task_recurrence_exceptions_owner_series_date_pk"
+    }),
+    foreignKey({
+      columns: [table.ownerId, table.seriesId],
+      foreignColumns: [taskRecurrenceSeries.ownerId, taskRecurrenceSeries.id],
+      name: "task_recurrence_exceptions_owner_series_fk"
+    }).onDelete("cascade"),
+    index("task_recurrence_exceptions_owner_date_idx").on(
+      table.ownerId,
+      table.exceptionDate,
+      table.seriesId
+    )
+  ]
+);
+
 export const taskRecurrenceOccurrences = pgTable(
   "task_recurrence_occurrences",
   {
@@ -2306,6 +2339,7 @@ export type TaskDue = typeof taskDue.$inferSelect;
 export type TaskTrash = typeof taskTrash.$inferSelect;
 export type MutationReceipt = typeof mutationReceipts.$inferSelect;
 export type TaskRecurrenceSeries = typeof taskRecurrenceSeries.$inferSelect;
+export type TaskRecurrenceException = typeof taskRecurrenceExceptions.$inferSelect;
 export type TaskRecurrenceOccurrence = typeof taskRecurrenceOccurrences.$inferSelect;
 export type TaskReminder = typeof taskReminders.$inferSelect;
 export type PushSubscription = typeof pushSubscriptions.$inferSelect;

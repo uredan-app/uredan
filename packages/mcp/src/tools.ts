@@ -194,6 +194,8 @@ const taskApplicationDispatch: Record<
     application.createRecurrence(principal, input),
   "recurrence.apply": (application, principal, input) =>
     application.applyRecurrence(principal, input),
+  "recurrence.set_preview_visibility": (application, principal, input) =>
+    application.setRecurrencePreviewVisibility(principal, input),
   "reminders.get": (application, principal, input) => application.getReminder(principal, input),
   "reminders.set": (application, principal, input) => application.setReminder(principal, input),
   "reminders.set_v2": (application, principal, input) =>
@@ -322,6 +324,7 @@ const taskTitles: Record<TaskCapabilityId, string> = {
   "recurrence.get": "Get recurring series",
   "recurrence.create": "Create recurring series",
   "recurrence.apply": "Apply recurrence command",
+  "recurrence.set_preview_visibility": "Dismiss or restore planned repeat date",
   "reminders.get": "Get task reminder",
   "reminders.set": "Set task reminder",
   "reminders.set_v2": "Set task reminder from due or scheduled time",

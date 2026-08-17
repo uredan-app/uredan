@@ -2,7 +2,7 @@
 
 Status: implementation gate
 
-Reviewed: 2026-08-11
+Reviewed: 2026-08-17
 
 Decision: [ADR 0014](../adr/0014-advanced-personal-task-workflows.md)
 
@@ -621,6 +621,135 @@ and day navigation gain zero steps and zero focus transitions.
 - Re-run the existing recurrence editor, task completion, drag/reorder,
   Timeline, planned-total, loading/error, read-only, offline, and narrow-layout
   regression gates.
+
+### Single-date planned-repeat exceptions (2026-08-17)
+
+#### User outcome and frequency
+
+A user can acknowledge that one future routine will not happen on one specific
+date without changing the repeating schedule. This is an occasional planning
+correction while scanning the ordinary Planner. Success means that exact
+planned-repeat projection and its planned time leave the day, later
+materialization skips the date, and following dates continue on the saved rule.
+
+#### Existing journey and regression surface
+
+The Planner already renders a bounded, non-canonical planned-repeat projection
+after the real task stack. Before this change it is wholly passive: it has no
+focus stop or mutation path, so avoiding one forecast date requires changing
+the rule, pausing the complete series, or waiting for a canonical occurrence to
+exist. Those alternatives change more than the one known exception.
+
+The ordinary scan, task completion, and recurrence-editor flows gain no step.
+The new path is one direct Dismiss action on the exact projection, with an
+optional Undo notification. The regression surface is future-date calculation,
+occurrence-count and end-date limits, materialization after complete/skip/Trash,
+planned-time totals, duplicate series on one date, rule changes, pause/stop,
+Planner focus fallback, read-only and offline state, 375 px touch targets,
+idempotency, owner isolation, local replica refresh, and browser/MCP parity.
+
+#### Current pattern evidence
+
+[Google Calendar's recurring-event deletion guidance](https://support.google.com/calendar/answer/37113?hl=en-GB)
+was reviewed on 2026-08-17. It distinguishes one instance from this-and-future
+or the complete series, confirming that a point exception should not silently
+rewrite the series.
+
+[Outlook's recurring appointment guidance](https://support.microsoft.com/en-us/outlook/delete-an-appointment-or-a-meeting)
+was reviewed on 2026-08-17. It likewise separates deleting an occurrence from
+deleting the series at the event itself. Uredan adopts the direct, instance-
+scoped choice but keeps the action reversible because the target is only a
+future planning projection.
+
+[Todoist's recurring-date guidance](https://www.todoist.com/help/articles/introduction-to-recurring-dates-YUYVJJAV)
+was revalidated on 2026-08-17. Postponing or rescheduling affects the next
+occurrence while the underlying fixed schedule remains intact. Uredan does not
+copy postponement: Dismiss means no task on that local date and leaves later
+rule dates unchanged.
+
+#### Options and rejected alternatives
+
+1. Add excluded dates to the Repeat editor. Rejected because a known exception
+   is discovered while scanning a particular day and should not require opening
+   the canonical task, then navigating an advanced form.
+2. Materialize the projection and reuse **Skip this occurrence**. Rejected
+   because it would create a canonical task solely to remove it, inflate
+   lifecycle history, and break the one-active-occurrence contract.
+3. Treat dismissal as a device-local hidden projection. Rejected because
+   another browser and the recurrence materializer would still create the task.
+4. Put one Dismiss action on the projected card, persist a server-authoritative
+   date exception, and offer Undo. Selected because it changes only the exact
+   date at the point of use and keeps the saved rule understandable.
+
+#### Recommended integration and before/after steps
+
+Keep the planned-repeat card's dashed, quiet surface and metadata. Add one
+trailing icon-only Dismiss action using the existing compact task-action tier:
+32 px on desktop and at least 44 px on touch. Its accessible name includes the
+task title and full local date. The card itself remains outside the tab order;
+Dismiss is its only interactive descendant and no task identity or property
+control is implied.
+
+On activation, keep the projection visible while only that action is pending.
+After server acknowledgement, remove it, recalculate the day's planned-time
+total, announce the change, return focus to the next row, previous row, or
+local composer, and show a five-second Undo action. Undo removes the exception
+and returns focus to the restored Dismiss action when the projection remains
+eligible. Neither direction opens a modal or navigates. The repeating rule,
+template, current canonical task, and standard completion flow do not change.
+
+| Journey                                 | Before | After | Delta |
+| --------------------------------------- | -----: | ----: | ----: |
+| Scan a future planned-repeat projection |      0 |     0 |     0 |
+| Complete the current recurring task     |      1 |     1 |     0 |
+| Dismiss one projected date              |    N/A |     1 |   new |
+| Restore immediately with Undo           |    N/A |     1 |   new |
+
+#### State, responsive, accessibility, and data contract
+
+- Desktop, tablet, and 375 px layouts keep the same card rhythm, wrapping, and
+  horizontal bounds. The action uses the shared focus ring and reduced motion
+  replaces its progress animation with a static glyph.
+- Pointer, touch, Enter, and Space activate the same action. Dismissal never
+  starts card drag, selection, details, day swipe, or Timeline behavior.
+- Loading and pending preserve the last confirmed projection. A failed request
+  keeps it visible and publishes one recoverable action error without moving
+  focus. Read-only and offline states keep the forecast and expose the action as
+  unavailable with its reason. There is no destructive confirmation.
+- The browser does not optimistically invent recurrence dates. The server
+  verifies that the target is a future projection of the active planned-date
+  series, stores one unique owner/series/date exception, advances the series
+  version, and returns the complete recalculated bounded forecast. Retry uses
+  the same idempotency key.
+- Materialization skips stored exception dates while preserving rule cadence.
+  A dismissed date is not an occurrence, does not create lifecycle history, and
+  does not consume the occurrence-count limit. Due-date and after-completion
+  rules cannot accept projection exceptions because they expose no authoritative
+  future Planner dates.
+- Persistence is additive through an owner-scoped exception table with one
+  unique row per series and date. Application rollback leaves compatible rows
+  unused; database rollback is a later forward fix, never a same-release drop.
+- A new provider-neutral write capability sets one preview date visible or
+  dismissed. Browser and MCP adapters share validation, ownership,
+  idempotency, output dates, and safe errors under `tasks:write`.
+
+#### Verification plan
+
+- Unit-test preview calculation and next materialization across one or several
+  exceptions, daily/weekly/monthly/yearly rules, moved and overdue anchors,
+  end dates, occurrence counts, pause/stop, and after-completion rejection.
+- Integration-test owner isolation, exact-date uniqueness, idempotent retry,
+  restore, stale or non-projected dates, series-version updates, task metadata
+  revision, and concurrent recurrence transitions.
+- Add shared interaction and accessibility coverage for the one labelled
+  action, pending, failure-preserving, disabled/read-only, offline, narrow, and
+  reduced-motion states.
+- Extend the Planner journey at desktop and 375 px to dismiss one future date,
+  observe the total and focus fallback, Undo it, verify later projected dates
+  remain, reload, and confirm the same server-authored forecast.
+- Add browser/MCP contract coverage and run recurrence, planner sync, database
+  migration, formatting, architecture, MCP, lint, typecheck, Storybook, and app
+  build gates.
 
 ## Options and rejected alternatives
 

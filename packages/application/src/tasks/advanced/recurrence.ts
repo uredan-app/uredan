@@ -203,7 +203,13 @@ export const recurrenceCommandSchema = z.discriminatedUnion("kind", [
 const recurrenceTransitionContextSchema = z
   .object({
     currentTaskAnchorDate: dateOnlySchema.nullable().optional().default(null),
-    rebaseFromCurrentTaskAnchor: z.boolean().optional().default(false)
+    rebaseFromCurrentTaskAnchor: z.boolean().optional().default(false),
+    exceptionDates: z
+      .array(dateOnlySchema)
+      .max(366)
+      .refine(uniqueValues, "Recurrence exception dates must be unique.")
+      .optional()
+      .default([])
   })
   .strict();
 
@@ -235,12 +241,18 @@ export type MaterializedRecurringOccurrence = z.output<
 >;
 
 export const RECURRENCE_PREVIEW_LIMIT = 28;
+export const RECURRENCE_EXCEPTION_LIMIT = 366;
 export const recurrencePreviewDatesSchema = z.array(dateOnlySchema).max(RECURRENCE_PREVIEW_LIMIT);
+export const recurrenceExceptionDatesSchema = z
+  .array(dateOnlySchema)
+  .max(RECURRENCE_EXCEPTION_LIMIT)
+  .refine(uniqueValues, "Recurrence exception dates must be unique.");
 const recurrencePreviewSourceSchema = z.object({
   status: z.enum(["active", "paused", "stopped"]),
   anchorKind: recurrenceAnchorKindSchema,
   rule: recurrenceRuleSchema,
-  currentOccurrence: recurrenceOccurrenceSchema.nullable()
+  currentOccurrence: recurrenceOccurrenceSchema.nullable(),
+  exceptionDates: recurrenceExceptionDatesSchema.optional().default([])
 });
 
 export type RecurrenceEffect =
@@ -442,6 +454,32 @@ export function nextRecurrenceDate(
   return rule.endsOn && compareDateOnly(next, rule.endsOn) > 0 ? null : next;
 }
 
+export function nextIncludedRecurrenceDate(
+  ruleValue: unknown,
+  currentAnchorDate: string,
+  strictlyAfterDate: string,
+  completionLocalDate?: string,
+  exceptionDatesValue: unknown = []
+): string | null {
+  const rule = recurrenceRuleSchema.parse(ruleValue);
+  const exceptionDates = recurrenceExceptionDatesSchema.parse(exceptionDatesValue);
+  const excluded = new Set(exceptionDates);
+  let threshold = dateOnlySchema.parse(strictlyAfterDate);
+
+  if (rule.kind === "after_completion") {
+    const next = nextRecurrenceDate(rule, currentAnchorDate, threshold, completionLocalDate);
+    return next && !excluded.has(next) ? next : null;
+  }
+
+  for (let attempt = 0; attempt <= exceptionDates.length; attempt += 1) {
+    const next = nextRecurrenceDate(rule, currentAnchorDate, threshold, completionLocalDate);
+    if (!next || !excluded.has(next)) return next;
+    threshold = next;
+  }
+
+  return null;
+}
+
 export function recurrencePreviewDates(
   seriesValue: unknown,
   localTodayValue: string,
@@ -472,7 +510,13 @@ export function recurrencePreviewDates(
     compareDateOnly(localToday, occurrence.anchorDate) > 0 ? localToday : occurrence.anchorDate;
 
   while (dates.length < previewCount) {
-    const next = nextRecurrenceDate(series.rule, occurrence.anchorDate, threshold);
+    const next = nextIncludedRecurrenceDate(
+      series.rule,
+      occurrence.anchorDate,
+      threshold,
+      undefined,
+      series.exceptionDates
+    );
     if (!next) break;
     dates.push(next);
     threshold = next;
@@ -703,7 +747,13 @@ export function transitionRecurrence(
     series.currentOccurrence.sequence >= series.rule.occurrenceCount;
   const nextAnchorDate = occurrenceLimitReached
     ? null
-    : nextRecurrenceDate(series.rule, calculationAnchor, fixedThreshold, command.actionLocalDate);
+    : nextIncludedRecurrenceDate(
+        series.rule,
+        calculationAnchor,
+        fixedThreshold,
+        command.actionLocalDate,
+        context.exceptionDates
+      );
   const nextOccurrence = nextAnchorDate
     ? materializeOccurrence(
         series,

@@ -4,7 +4,8 @@
 - Date: 2026-07-29
 - Amended: 2026-08-09 (calendar overlay supersession); 2026-08-11
   (completion after moving a recurring occurrence); 2026-08-13
-  (planned-start reminders and recurring reminder defaults)
+  (planned-start reminders and recurring reminder defaults); 2026-08-17
+  (single-date planned-repeat exceptions)
 - Partially supersedes:
   [ADR 0013](./0013-personal-task-system-and-navigation.md)
 - Partially superseded by:
@@ -75,10 +76,10 @@ projection instances.
 The existing Planner may also render bounded future-date planning projections for
 an active fixed series whose anchor is **Planned date**. The application derives
 those dates from the authoritative rule, current occurrence, saved local Today,
-end date, and occurrence-count limit. A projection is not a canonical
-occurrence: it has no task ID, persistence, completion, editing, selection,
-drag, ordering, Timeline, search, pagination, or MCP mutation semantics. It
-does mirror the saved future-task template's title, notes, planned duration,
+end date, occurrence-count limit, and owner-recorded single-date exceptions. A
+projection is not a canonical occurrence: it has no task ID, completion,
+editing, selection, drag, ordering, Timeline, search, or pagination semantics.
+It does mirror the saved future-task template's title, notes, planned duration,
 priority, List, labels, reset checklist count, and rule-based reminder, and its
 duration contributes to the projected day's remaining planned-time total.
 Due date, planned start, completion, attachments, and rollover are not
@@ -86,6 +87,19 @@ inferred. Paused, stopped, due-date-anchored, and after-completion series have
 no Planner-day preview because their next planned day is not authoritative.
 Browser and MCP recurrence results expose the same bounded dates; rendering the quiet preview
 projection and resolving its named metadata are presentation concerns.
+
+Each rendered future projection exposes one direct **Dismiss** action for that
+exact local date. Dismissal records an owner-scoped exception on the recurring
+series, removes only that projected date, recalculates projected capacity, and
+offers Undo. It does not create, complete, skip, trash, or renumber a canonical
+occurrence and does not change the repeating rule or future defaults. When the
+current canonical occurrence later closes, authoritative materialization skips
+recorded exception dates and continues with the next included rule date. Because
+an exception is not an occurrence, it does not consume the occurrence-count
+limit. The exception mutation is online-only, idempotent, versioned with the
+series, and shared by browser and MCP adapters. A dismissed date can be restored
+without a confirmation; read-only and offline projections remain visible but
+cannot be changed.
 
 Supported schedules are:
 

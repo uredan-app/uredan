@@ -41,6 +41,7 @@ const routeMocks = vi.hoisted(() => {
     removeListLabel: vi.fn(),
     reorderLabels: vi.fn(),
     rollbackImport: vi.fn(),
+    setRecurrencePreviewVisibility: vi.fn(),
     setReminder: vi.fn(),
     setReminderV2: vi.fn(),
     snoozeReminder: vi.fn(),
@@ -67,6 +68,7 @@ vi.mock("@/lib/advanced-task-system-server", () => ({
 
 import { GET as getRecurrence, POST as createRecurrence } from "./recurrence/route";
 import { PATCH as applyRecurrence } from "./recurrence/[seriesId]/route";
+import { PATCH as setRecurrencePreviewVisibility } from "./recurrence/preview/route";
 import {
   DELETE as cancelReminder,
   GET as getReminder,
@@ -166,6 +168,20 @@ describe("advanced task-system routes", () => {
       seriesId,
       command: { kind: "pause" }
     });
+
+    const previewBody = {
+      taskId,
+      date: "2026-08-19",
+      visible: false,
+      idempotencyKey: "recurrence-preview-dismiss-0001"
+    };
+    await setRecurrencePreviewVisibility(
+      request("/api/task-system/recurrence/preview", "PATCH", previewBody)
+    );
+    expect(routeMocks.application.setRecurrencePreviewVisibility).toHaveBeenCalledWith(
+      principal,
+      previewBody
+    );
   });
 
   it("binds reminder and checklist operations to the path task", async () => {

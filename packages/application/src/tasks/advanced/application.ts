@@ -61,6 +61,11 @@ export type AdvancedTaskApplicationPort = {
       command: RecurrenceCommand;
     }
   ): Promise<RecurrenceSeries>;
+  listRecurrenceExceptionDates(ownerId: string, seriesId: string): Promise<string[]>;
+  setRecurrencePreviewVisibility(
+    ownerId: string,
+    input: SchemaInput<"recurrence.set_preview_visibility"> & { localToday: string }
+  ): Promise<RecurrenceSeries>;
   getReminder(ownerId: string, taskId: string): Promise<Reminder | null>;
   setReminder(
     ownerId: string,
@@ -332,9 +337,14 @@ export function createAdvancedTaskApplication(dependencies: AdvancedTaskApplicat
         input,
         async (port, ownerId, parsed, { localToday }) => {
           const series = await port.getRecurrence(ownerId, parsed);
+          const exceptionDates = series
+            ? await port.listRecurrenceExceptionDates(ownerId, series.id)
+            : [];
           return {
             series,
-            futureDates: series ? recurrencePreviewDates(series, localToday) : []
+            futureDates: series
+              ? recurrencePreviewDates({ ...series, exceptionDates }, localToday)
+              : []
           };
         }
       );
@@ -350,7 +360,7 @@ export function createAdvancedTaskApplication(dependencies: AdvancedTaskApplicat
           const series = await port.createRecurrence(ownerId, { ...parsed, timezone });
           return {
             series,
-            futureDates: recurrencePreviewDates(series, localToday)
+            futureDates: recurrencePreviewDates({ ...series, exceptionDates: [] }, localToday)
           };
         }
       );
@@ -377,9 +387,30 @@ export function createAdvancedTaskApplication(dependencies: AdvancedTaskApplicat
             seriesId: parsed.seriesId,
             command
           });
+          const exceptionDates = await port.listRecurrenceExceptionDates(ownerId, series.id);
           return {
             series,
-            futureDates: recurrencePreviewDates(series, localToday)
+            futureDates: recurrencePreviewDates({ ...series, exceptionDates }, localToday)
+          };
+        }
+      );
+    },
+
+    setRecurrencePreviewVisibility(principal: ApplicationPrincipal, input: unknown) {
+      return mutation(
+        "recurrence.set_preview_visibility",
+        principal,
+        input,
+        ({ idempotencyKey }) => idempotencyKey,
+        async (port, ownerId, parsed, { localToday }) => {
+          const series = await port.setRecurrencePreviewVisibility(ownerId, {
+            ...parsed,
+            localToday
+          });
+          const exceptionDates = await port.listRecurrenceExceptionDates(ownerId, series.id);
+          return {
+            series,
+            futureDates: recurrencePreviewDates({ ...series, exceptionDates }, localToday)
           };
         }
       );

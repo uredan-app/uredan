@@ -34,6 +34,7 @@ function activeSeries(): TaskRecurrenceSeriesView {
       }
     },
     version: 2,
+    exceptionDates: [],
     currentOccurrence: {
       taskId: occurrenceTaskId,
       ownerId,

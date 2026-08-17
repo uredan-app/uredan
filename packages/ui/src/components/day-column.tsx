@@ -29,6 +29,10 @@ export type DayColumnProps = {
   headerAction?: ReactNode;
   renderTask?: (task: TaskCardTask, index: number) => ReactNode;
   plannedRepeatPreviews?: PlannedRepeatPreview[];
+  onDismissPlannedRepeat?: (preview: PlannedRepeatPreview) => void | Promise<void>;
+  plannedRepeatDismissDisabled?: boolean;
+  plannedRepeatDismissDisabledReason?: string;
+  plannedRepeatPendingKeys?: ReadonlySet<string>;
   calendarEvents?: ReactNode;
   children?: ReactNode;
   onAddTask?: TaskComposerProps["onSubmit"];
@@ -86,6 +90,10 @@ function DayColumn({
   headerAction,
   renderTask,
   plannedRepeatPreviews = [],
+  onDismissPlannedRepeat,
+  plannedRepeatDismissDisabled = false,
+  plannedRepeatDismissDisabledReason,
+  plannedRepeatPendingKeys,
   calendarEvents,
   children,
   onAddTask,
@@ -330,7 +338,14 @@ function DayColumn({
           <TaskList>
             {taskContent}
             {plannedRepeatPreviews.map((preview) => (
-              <PlannedRepeatTaskCard key={preview.key} preview={preview} />
+              <PlannedRepeatTaskCard
+                key={preview.key}
+                preview={preview}
+                onDismiss={onDismissPlannedRepeat}
+                dismissDisabled={plannedRepeatDismissDisabled}
+                dismissDisabledReason={plannedRepeatDismissDisabledReason}
+                dismissPending={plannedRepeatPendingKeys?.has(preview.key)}
+              />
             ))}
           </TaskList>
         ) : null}

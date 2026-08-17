@@ -1783,8 +1783,14 @@ notes, duration, priority, List, labels, checklist reset to `0 / total`, repeat
 state, and rule-based reminder. Include its duration in the desktop day-header
 and mobile day-strip planned-time totals, and suppress the empty-day illustration.
 It is not a canonical task card: give it no task ID, completion or property
-controls, focus stop, drag, selection, context menu, Timeline block, or mutation
-path. Do not infer due date, planned start, completion, attachment, or rollover.
+controls, card-level focus stop, drag, selection, context menu, or Timeline
+block. Give it one trailing icon-only **Dismiss** action for that exact local
+date, with the full task title and date in its accessible name. Dismissal records
+a server-authoritative series exception, removes the projected capacity only
+after acknowledgement, and offers Undo without changing the rule or creating
+occurrence history. It is online-only; read-only or offline forecasts stay
+visible with the action unavailable. Do not infer due date, planned start,
+completion, attachment, or rollover.
 Omit previews for past or unavailable days and for
 paused, stopped, due-date-anchored, or after-completion rules. Do not imply that
 a preview is already materialized or that the current one-task-at-a-time rule
@@ -1795,7 +1801,9 @@ task defaults. The next canonical occurrence materializes with that exact
 five-minute-grid value. Current, Future, and All keep their established scope
 meanings; due-date-anchored series store no scheduled time because they do not
 materialize a planned day. A non-canonical future preview does not gain a
-Timeline block, task-details surface, or mutation path from this default.
+Timeline block, task-details surface, or property mutation path from this
+default. Its one date-exception Dismiss action remains independent of scheduled
+time.
 
 Reminder supports an exact local date/time independent of due fields or a
 bounded minutes-before-due rule when both due date and time exist. Setting it

@@ -242,6 +242,9 @@ describe("shared product components", () => {
     const previews = [
       {
         key: "task-1:2026-07-28",
+        sourceTaskId: "11111111-1111-4111-8111-111111111111",
+        date: "2026-07-28",
+        dateLabel: "Tuesday, July 28, 2026",
         title: "Prepare weekly review",
         notes: "Bring the metrics",
         plannedMinutes: 45,
@@ -254,7 +257,12 @@ describe("shared product components", () => {
       }
     ];
     const html = renderToStaticMarkup(
-      <DayColumn dateLabel="Tomorrow" tasks={[]} plannedRepeatPreviews={previews} />
+      <DayColumn
+        dateLabel="Tomorrow"
+        tasks={[]}
+        plannedRepeatPreviews={previews}
+        onDismissPlannedRepeat={() => undefined}
+      />
     );
 
     expect(calculatePlannedRepeatMinutes(previews)).toBe(45);
@@ -267,6 +275,7 @@ describe("shared product components", () => {
     expect(html).toContain("0/2");
     expect(html).toContain("Focus");
     expect(html).toContain("bg-muted/35");
+    expect(html).toContain('aria-label="Dismiss Prepare weekly review on Tuesday, July 28, 2026"');
     const previewMarkup = html.slice(html.indexOf('data-slot="planned-repeat-preview"'));
     expect(previewMarkup.indexOf(">45m<")).toBeLessThan(
       previewMarkup.indexOf(">Prepare weekly review</span>")
