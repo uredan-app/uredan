@@ -454,7 +454,7 @@ describePostgres("advanced task persistence with disposable PostgreSQL", () => {
     ).resolves.toMatchObject({ version: 3, exceptionDates: [] });
     await expect(recurrence.listExceptionDates(ownerId, seriesId)).resolves.toEqual([]);
     await expect(tasksRepository.getById(ownerId, firstTask.id)).resolves.toMatchObject({
-      version: firstTask.version + 2
+      version: firstTask.version + 3
     });
   });
 
