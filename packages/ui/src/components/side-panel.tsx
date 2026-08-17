@@ -16,6 +16,7 @@ export type SidePanelProps = Omit<ComponentPropsWithoutRef<"aside">, "title"> & 
   closeLabel?: string;
   onClose?: () => void;
   surface?: "card" | "responsive";
+  headerClassName?: string;
   contentClassName?: string;
 };
 
@@ -29,6 +30,7 @@ function SidePanel({
   closeLabel,
   onClose,
   surface = "card",
+  headerClassName,
   contentClassName,
   className,
   children,
@@ -52,7 +54,10 @@ function SidePanel({
     >
       <header
         data-slot="side-panel-header"
-        className="flex min-h-16 shrink-0 items-center justify-between gap-3 border-b border-border/80 px-4 py-3"
+        className={cn(
+          "flex min-h-16 shrink-0 items-center justify-between gap-3 border-b border-border/80 px-4 py-3",
+          headerClassName
+        )}
       >
         <div className="flex min-w-0 items-start gap-2">
           <span

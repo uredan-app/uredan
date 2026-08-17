@@ -364,6 +364,8 @@ describe("shared product components", () => {
     expect(html).toContain("bg-transparent");
     expect(html).toContain("md:bg-background/80");
     expect(html).toContain("md:backdrop-blur-xl");
+    expect(html).toContain("min-h-11");
+    expect(html).toContain("py-1.5");
     expect(html).toContain("scroll-fade gap-2 overflow-y-auto");
   });
 
