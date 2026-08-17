@@ -903,7 +903,7 @@ export function SortableTask({
                   value={task.dueDate ?? null}
                   options={dueOptions}
                   trigger="icon"
-                  triggerText={dueLabel ?? "No due date"}
+                  triggerText={dueLabel}
                   triggerLabel={`Due date for ${task.title}: ${dueAccessibleValue}`}
                   title="Due date"
                   customDateLabel="Choose a due date"

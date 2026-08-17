@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState, type ComponentProps } from "react";
-import { expect, fn, userEvent, within } from "storybook/test";
+import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 
 import { TaskCard } from "./task-card";
 import { TaskChecklist } from "./task-checklist";
@@ -93,7 +93,7 @@ export const CanonicalTaskItems: Story = {
     await expect(canvas.queryByRole("textbox", { name: "Checklist item 2" })).toBeNull();
     await expect(canvas.getByText("30m")).toBeVisible();
     const label = canvas.getByText("Deep work");
-    await expect(label).not.toBeVisible();
+    await expect(label).toBeVisible();
     canvas.getByRole("button", { name: "View details for Share the notes" }).focus();
     await expect(label).toBeVisible();
     await userEvent.click(canvas.getByRole("button", { name: "Complete: Share the notes" }));
@@ -110,6 +110,11 @@ export const CanonicalTaskItems: Story = {
     await userEvent.click(canvas.getByRole("button", { name: "More actions for Share the notes" }));
     await userEvent.click(await menu.findByRole("menuitem", { name: "Move up" }));
     await expect(args.onMove).toHaveBeenCalledWith({ ...items[1], taskId: "task-item-2" }, 0);
+    await waitFor(() =>
+      expect(
+        canvasElement.ownerDocument.querySelectorAll('[data-base-ui-focus-guard=""]')
+      ).toHaveLength(0)
+    );
   }
 };
 

@@ -311,7 +311,7 @@ function ChecklistTaskCard({
             value={task.dueDate ?? null}
             options={dueOptions}
             trigger="icon"
-            triggerText={dueLabel ?? "No due date"}
+            triggerText={dueLabel}
             triggerLabel={`Due date for ${task.title}: ${task.dueDate ? `${dueState === "overdue" ? "Overdue" : dueState === "today" ? "Due today" : "Due"}, ${format(parseISO(task.dueDate), "EEEE, MMMM d, yyyy")}` : "Not set"}`}
             title="Due date"
             customDateLabel="Choose a due date"
