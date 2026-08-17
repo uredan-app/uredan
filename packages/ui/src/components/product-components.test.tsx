@@ -461,16 +461,16 @@ describe("shared product components", () => {
     expect(html).not.toContain("flex-col justify-center");
   });
 
-  it("uses icon-only labelled completion and reopening actions", () => {
+  it("keeps completion and reopening copy available for card-action reveal", () => {
     const active = renderToStaticMarkup(<TaskCard task={task} onToggle={() => undefined} />);
     const completed = renderToStaticMarkup(
       <TaskCard task={{ ...task, completed: true }} onToggle={() => undefined} />
     );
 
     expect(active).toContain(`aria-label="Complete: ${task.title}"`);
-    expect(active).not.toContain(">Complete<");
+    expect(active).toContain('class="uredan-task-card-action-text text-[0.6875rem]">Complete<');
     expect(completed).toContain(`aria-label="Reopen: ${task.title}"`);
-    expect(completed).not.toContain(">Reopen<");
+    expect(completed).toContain('class="uredan-task-card-action-text text-[0.6875rem]">Reopen<');
     expect(active).toContain('data-task-completion-state="active"');
     expect(completed).toContain('data-task-completion-state="completed"');
     expect(completed).toContain("bg-success text-background");
@@ -630,7 +630,7 @@ describe("shared product components", () => {
     expect(html).toContain("text-error-foreground");
     expect(html).toContain("text-muted-foreground");
     expect(html).toContain('aria-label="Overdue: Jul 26"');
-    expect(html).toContain('aria-hidden="true">Jul 26</span>');
+    expect(html).toContain('aria-hidden="true" class="uredan-task-card-action-text">Jul 26</span>');
     expect(html).not.toContain('data-slot="badge"');
   });
 
@@ -676,8 +676,8 @@ describe("shared product components", () => {
       />
     );
 
-    expect(html.indexOf('data-label-color="blue"')).toBeLessThan(html.indexOf("Deep work"));
-    expect(html.indexOf('data-label-color="amber"')).toBeLessThan(html.indexOf("Waiting"));
+    expect(html.indexOf('data-label-color="blue"')).toBeLessThan(html.indexOf(">Deep work</span>"));
+    expect(html.indexOf('data-label-color="amber"')).toBeLessThan(html.indexOf(">Waiting</span>"));
     expect(html.match(/data-label-indicator="tag"/g)).toHaveLength(2);
     expect(html).not.toContain("data-task-label-trigger");
   });

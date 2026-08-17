@@ -162,6 +162,7 @@ function TaskDayPicker({
               size: trigger === "icon" && !triggerText ? "icon-sm" : "sm"
             }),
             trigger === "field" && "w-full justify-start px-2.5",
+            trigger === "icon" && "uredan-task-card-expandable-action",
             className
           )}
         >
@@ -172,7 +173,9 @@ function TaskDayPicker({
               <ChevronDownIcon className="text-muted-foreground" aria-hidden="true" />
             </>
           ) : triggerText ? (
-            <span className="text-[0.6875rem] tabular-nums">{triggerText}</span>
+            <span className="uredan-task-card-action-text text-[0.6875rem] tabular-nums">
+              {triggerText}
+            </span>
           ) : null}
         </PopoverTrigger>
       ) : null}

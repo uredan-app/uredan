@@ -737,10 +737,13 @@ function TaskRecurrencePopover({
         className={buttonVariants({
           variant: "ghost",
           size: "icon-sm",
-          className: "text-muted-foreground"
+          className: "uredan-task-card-expandable-action gap-1 text-muted-foreground"
         })}
       >
         <Repeat2Icon className="!size-4" aria-hidden="true" />
+        <span className="uredan-task-card-action-text hidden text-[0.6875rem]">
+          {status === "paused" ? "Paused" : "Repeating"}
+        </span>
       </PopoverTrigger>
       <PopoverContent
         align="start"
