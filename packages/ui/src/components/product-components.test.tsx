@@ -472,16 +472,16 @@ describe("shared product components", () => {
     expect(html).not.toContain("flex-col justify-center");
   });
 
-  it("keeps completion and reopening copy available for card-action reveal", () => {
+  it("keeps completion and reopening icon-only with complete accessible names", () => {
     const active = renderToStaticMarkup(<TaskCard task={task} onToggle={() => undefined} />);
     const completed = renderToStaticMarkup(
       <TaskCard task={{ ...task, completed: true }} onToggle={() => undefined} />
     );
 
     expect(active).toContain(`aria-label="Complete: ${task.title}"`);
-    expect(active).toContain('class="uredan-task-card-action-text text-[0.6875rem]">Complete<');
     expect(completed).toContain(`aria-label="Reopen: ${task.title}"`);
-    expect(completed).toContain('class="uredan-task-card-action-text text-[0.6875rem]">Reopen<');
+    expect(active).not.toContain(">Complete</span>");
+    expect(completed).not.toContain(">Reopen</span>");
     expect(active).toContain('data-task-completion-state="active"');
     expect(completed).toContain('data-task-completion-state="completed"');
     expect(completed).toContain("bg-success text-background");

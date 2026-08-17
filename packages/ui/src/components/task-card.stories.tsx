@@ -484,8 +484,8 @@ export const PersonalTaskMetadata: Story = {
     const canvas = within(canvasElement);
     const home = canvas.getByText("Home");
     const label = canvas.getByText("Calls");
-    await expect(home).not.toBeVisible();
-    await expect(label).not.toBeVisible();
+    await expect(home).toBeVisible();
+    await expect(label).toBeVisible();
     await expect(canvas.getByRole("img", { name: "Due today: Today, 16:30" })).toBeVisible();
     await expect(canvas.getByLabelText("2 of 5 checklist items complete")).toBeVisible();
     await expect(canvas.getByRole("img", { name: "Repeating task" })).toBeVisible();
@@ -494,11 +494,6 @@ export const PersonalTaskMetadata: Story = {
         name: "Reminder Jul 30 · 09:00 Europe/Zagreb"
       })
     ).toBeVisible();
-    await userEvent.hover(canvas.getByRole("article"));
-    await waitFor(async () => {
-      await expect(home).toBeVisible();
-      await expect(label).toBeVisible();
-    });
   }
 };
 
@@ -572,14 +567,12 @@ export const GoogleCalendarOrigin: Story = {
     });
     const label = canvas.getByText("Google Calendar");
     await expect(link).toBeVisible();
-    await expect(label).not.toBeVisible();
+    await expect(label).toBeVisible();
     await expect(
       link.querySelector('img[src="/providers/google-calendar.svg"]')
     ).toBeInTheDocument();
     const card = canvas.getByRole("article");
     await expect(card).toHaveAttribute("data-completed", "true");
-    await userEvent.hover(card);
-    await waitFor(() => expect(label).toBeVisible());
   }
 };
 
@@ -625,9 +618,7 @@ export const PausedRepeating: Story = {
     const canvas = within(canvasElement);
     const label = canvas.getByText("Paused");
     await expect(canvas.getByRole("img", { name: "Repeating task, paused" })).toBeVisible();
-    await expect(label).not.toBeVisible();
-    await userEvent.hover(canvas.getByRole("article"));
-    await waitFor(() => expect(label).toBeVisible());
+    await expect(label).toBeVisible();
   }
 };
 
@@ -683,9 +674,7 @@ export const SuspendedReminder: Story = {
         name: "Reminder Jul 30 · 09:00 Europe/Zagreb. Notifications paused"
       })
     ).toBeVisible();
-    await expect(label).not.toBeVisible();
-    await userEvent.hover(canvas.getByRole("article"));
-    await waitFor(() => expect(label).toBeVisible());
+    await expect(label).toBeVisible();
   }
 };
 
@@ -765,7 +754,7 @@ export const InlineControls: Story = {
   }
 };
 
-const iconFirstAssignedArgs = {
+const valueAwareAssignedArgs = {
   task: {
     ...task,
     listName: "Planning",
@@ -812,55 +801,49 @@ const iconFirstAssignedArgs = {
   )
 };
 
-export const IconFirstAssignedActions: Story = {
-  args: iconFirstAssignedArgs,
+export const ValueAwareAssignedActions: Story = {
+  args: valueAwareAssignedArgs,
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const card = canvas.getByRole("article");
     const details = canvas.getByRole("button", { name: `View details for ${task.title}` });
-    const priority = canvas.getByRole("button", {
-      name: `Priority for ${task.title}: High priority`
-    });
-    const actionTexts = ["Complete", "High priority", "Planning", "Aug 1", "Calls"].map((label) =>
+    const valueTexts = ["High priority", "Planning", "Aug 1", "Calls"].map((label) =>
       canvas.getByText(label, { exact: true })
     );
-    const compactPriorityWidth = priority.getBoundingClientRect().width;
 
-    for (const label of actionTexts) await expect(label).not.toBeVisible();
+    await expect(canvas.queryByText("Complete", { exact: true })).not.toBeInTheDocument();
+    for (const label of valueTexts) await expect(label).toBeVisible();
     await userEvent.hover(card);
-    await waitFor(async () => {
-      for (const label of actionTexts) await expect(label).toBeVisible();
-      await expect(priority.getBoundingClientRect().width).toBeGreaterThan(compactPriorityWidth);
-    });
+    for (const label of valueTexts) await expect(label).toBeVisible();
 
     await userEvent.unhover(card);
     details.focus();
-    await waitFor(async () => {
-      for (const label of actionTexts) await expect(label).toBeVisible();
-    });
+    for (const label of valueTexts) await expect(label).toBeVisible();
     await expect(card.scrollWidth).toBeLessThanOrEqual(card.clientWidth);
   }
 };
 
-export const SelectedShowsActionText: Story = {
-  args: { ...iconFirstAssignedArgs, selected: true },
+export const SelectedKeepsValueText: Story = {
+  args: { ...valueAwareAssignedArgs, selected: true },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await expect(canvas.getByRole("article")).toHaveAttribute("data-selected", "true");
-    for (const label of ["Complete", "High priority", "Planning", "Aug 1", "Calls"]) {
+    await expect(canvas.queryByText("Complete", { exact: true })).not.toBeInTheDocument();
+    for (const label of ["High priority", "Planning", "Aug 1", "Calls"]) {
       await expect(canvas.getByText(label, { exact: true })).toBeVisible();
     }
   }
 };
 
-export const MobileIconFirstActions: Story = {
-  args: iconFirstAssignedArgs,
+export const MobileValueAwareActions: Story = {
+  args: valueAwareAssignedArgs,
   parameters: { viewport: { defaultViewport: "mobile1" } },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const card = canvas.getByRole("article");
-    for (const label of ["Complete", "High priority", "Planning", "Aug 1", "Calls"]) {
-      await expect(canvas.getByText(label, { exact: true })).not.toBeVisible();
+    await expect(canvas.queryByText("Complete", { exact: true })).not.toBeInTheDocument();
+    for (const label of ["High priority", "Planning", "Aug 1", "Calls"]) {
+      await expect(canvas.getByText(label, { exact: true })).toBeVisible();
     }
     for (const control of [
       canvas.getByRole("button", { name: `Complete: ${task.title}` }),
@@ -891,7 +874,6 @@ export const UnsetControlsKeepStableOrder: Story = {
         value={null}
         options={[{ value: "2026-08-01", label: "Today" }]}
         trigger="icon"
-        triggerText="No due date"
         triggerLabel={`Due date for ${task.title}: Not set`}
         title="Due date"
         onSelect={updateDue}
@@ -926,10 +908,10 @@ export const UnsetControlsKeepStableOrder: Story = {
       await expect(getComputedStyle(due).opacity).toBe("1");
       await expect(duration.getBoundingClientRect().width).toBeGreaterThan(0);
       await expect(due.getBoundingClientRect().width).toBeGreaterThan(0);
-      await expect(canvas.getByText("No priority", { exact: true })).toBeVisible();
-      await expect(canvas.getByText("No planned time", { exact: true })).toBeVisible();
-      await expect(canvas.getByText("No due date", { exact: true })).toBeVisible();
+      await expect(canvas.getByText("No priority", { exact: true })).not.toBeVisible();
+      await expect(canvas.getByText("No planned time", { exact: true })).not.toBeVisible();
     });
+    await expect(canvas.queryByText("No due date", { exact: true })).not.toBeInTheDocument();
   }
 };
 
@@ -951,6 +933,13 @@ export const MobileUnsetControlsStayVisible: Story = {
     await expect(getComputedStyle(due).opacity).toBe("1");
     await expect(duration.getBoundingClientRect().width).toBeGreaterThan(0);
     await expect(due.getBoundingClientRect().width).toBeGreaterThan(0);
+    await expect(within(canvasElement).getByText("No priority", { exact: true })).not.toBeVisible();
+    await expect(
+      within(canvasElement).getByText("No planned time", { exact: true })
+    ).not.toBeVisible();
+    await expect(
+      within(canvasElement).queryByText("No due date", { exact: true })
+    ).not.toBeInTheDocument();
   }
 };
 
@@ -1042,8 +1031,7 @@ export const NarrowLongTitle: Story = {
     const titleStyle = getComputedStyle(title);
     const notesStyle = getComputedStyle(notes);
     const detailsStyle = getComputedStyle(details);
-    await userEvent.hover(card);
-    await waitFor(() => expect(canvas.getByText("Complete", { exact: true })).toBeVisible());
+    await expect(canvas.queryByText("Complete", { exact: true })).not.toBeInTheDocument();
     const [durationBox, completionBox, actionRowBox] = [duration, completion, actionRow].map(
       (element) => element.getBoundingClientRect()
     );

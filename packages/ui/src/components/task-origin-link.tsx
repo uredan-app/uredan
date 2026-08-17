@@ -49,6 +49,7 @@ function TaskOriginLink({ origin, taskTitle, className }: TaskOriginLinkProps) {
     return (
       <span
         data-slot="task-origin"
+        data-assigned="true"
         role="img"
         aria-label={`Created from Google Calendar: ${taskTitle}`}
         className={classes}
@@ -61,6 +62,7 @@ function TaskOriginLink({ origin, taskTitle, className }: TaskOriginLinkProps) {
   return (
     <a
       data-slot="task-origin"
+      data-assigned="true"
       href={href}
       target="_blank"
       rel="noreferrer"

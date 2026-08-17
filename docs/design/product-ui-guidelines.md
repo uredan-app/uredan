@@ -1073,17 +1073,17 @@ No action, destination, focus transition, or completion step changes.
   and horizontal overflow, followed by UI tests, Storybook accessibility,
   formatting, lint, typecheck, and relevant builds.
 
-### Icon-first task-card actions UX impact
+### Value-aware task-card actions UX impact
 
 #### User outcome and frequency
 
-People can scan more task titles before action copy competes for horizontal
-space. This affects every Planner, Braindump, Tasks, Plan, and expanded
-checklist-card visit. Success means the task action row shows the complete set
-of recognizable property icons at rest, then expands those same actions with
-their current text when a desktop card is hovered, contains keyboard focus, or
-is selected. Scheduled time and planned duration remain visible above the title
-because they are execution metadata rather than action labels.
+People can scan the values a task actually has without empty-state labels
+competing for horizontal space. This affects every Planner, Braindump, Tasks,
+Plan, and expanded checklist-card visit. Success means assigned properties keep
+their current value beside the icon, unset properties reveal only their icon
+when the card is hovered or contains keyboard focus, and Complete or Reopen
+remains icon-only. Scheduled time and planned duration remain visible above the
+title because they are execution metadata rather than action labels.
 
 #### Existing journey and regression surface
 
@@ -1097,78 +1097,79 @@ planned-repeat previews; and card details, selection, and drag activation.
 
 #### Current pattern evidence
 
-The existing shared task-card rule already keeps truly unset actions mounted
-in stable order and reveals them on desktop card hover or `focus-within`, while
-coarse pointers keep every writable icon reachable. Priority already uses a
-compact icon-only trigger with a complete accessible name, and the mobile
-ellipsis menu repeats the property names for touch use. Assigned List, Labels,
-Status, and due controls currently reserve their text width at rest, so the
-same action row mixes two density rules. This is a narrow extension of the
-accepted compact task-card pattern; additional workflow research would not
-change its insertion point, controls, or outcome.
+The accepted compact-task-card research already keeps truly unset actions
+mounted in stable order, collapses them at fine-pointer rest, and reveals their
+icons on card hover or `focus-within`; coarse pointers keep every writable icon
+reachable. That same research keeps assigned values visible and calls out
+completion as an icon-only action. The later all-actions expansion hid useful
+assigned values at rest and revealed empty labels such as **No priority** and
+**No due date** beside **Complete**, which made the frequent row noisier. This
+is a narrow correction to the accepted compact pattern, so additional workflow
+research would not change its insertion point, controls, or outcome.
 
 #### Options and rejected alternatives
 
-1. Keep assigned action text permanently visible. Rejected because assigned
-   metadata continues to dominate narrow cards even though the icon and full
-   accessible name already identify the control.
-2. Remove action text permanently. Rejected because desktop hover and keyboard
-   focus can expose the current value without adding a step or opening a
-   picker.
-3. Keep one stable icon-first row and reveal every action's current text on
-   card hover, `focus-within`, or selection. Selected because it applies one
-   predictable density rule while preserving the existing controls and order.
+1. Reveal labels for every action on hover, focus, or selection. Rejected
+   because empty labels and **Complete** add noise without communicating saved
+   task data.
+2. Keep every action icon-only. Rejected because it hides useful List, Label,
+   Status, priority, due-date, repeat, reminder, checklist, and source values
+   that help people scan the task.
+3. Keep assigned values visible, keep Complete or Reopen icon-only, and reveal
+   only the icons for unset controls on hover, `focus-within`, or selection.
+   Selected because it preserves useful metadata and the compact empty-state
+   treatment without changing controls or order.
 
 #### Recommended integration and before/after steps
 
-At rest, canonical task cards show the completion, Status, priority, duration,
-List, due-date, Labels, repeat, reminder, checklist, and source icons without
-visible action copy. Assigned values continue to affect their icon, color, or
-count where the accepted control already provides that recognition. On a
-desktop fine pointer, hovering the card expands those controls in place with
-text such as **Complete**, **High priority**, **Work**, **Aug 17**, or assigned
-Label names. Keyboard `focus-within` and selected state reveal the same text so
-the result never depends on pointer hover. Unset actions join that expanded row
-with explicit text such as **No priority**, **No planned time**, **No list**,
-**No due date**, and **No labels**.
+Canonical task cards show text only when it describes a task value: for
+example **High priority**, **Work**, **Aug 17**, assigned Label names,
+**Repeating**, a reminder, checklist progress, or source. Complete and Reopen
+always show only their stateful check icon. A truly unset Status, priority,
+duration, List, due-date, or Labels control stays collapsed at desktop
+fine-pointer rest; card hover, `focus-within`, or selection restores its icon
+without rendering **Add** or **No value** copy. Touch layouts keep the same
+unset icons directly reachable, still without empty-state labels.
 
-The same action remains one activation before and after. Expansion may wrap
-the action row and increase the card height, but it must not reorder controls,
-move focus, open a surface, or shift timing above the title. Passive planned
-repeat previews retain their always-readable metadata because they have no
-action row.
+Every action remains one activation before and after. Revealing an unset icon
+must not reorder controls, move focus, open a surface, shift assigned values,
+or shift timing above the title. Passive planned-repeat previews retain their
+always-readable metadata because they have no action row.
 
 #### State, responsive, accessibility, and data contract
 
-- Desktop fine-pointer cards reveal text on hover, `focus-within`, and selected
-  state. Leaving the card or clearing focus/selection returns the row to icons.
-  The existing 120 ms visual feedback applies; reduced motion makes it
-  immediate.
+- Desktop fine-pointer cards keep assigned values visible and reveal only unset
+  control icons on hover, `focus-within`, or selection. Leaving the card or
+  clearing focus/selection collapses those unset icons. The existing 120 ms
+  visual feedback applies; reduced motion makes it immediate.
 - At 375 px and on coarse pointers, every applicable action icon remains
-  visible with at least a 44 px effective target. Text stays available through
-  each control's complete accessible name, the visible mobile actions menu,
-  and task details; touch never depends on hover.
+  visible with at least a 44 px effective target. Assigned values remain
+  visible; unset and completion actions keep complete accessible names, the
+  visible mobile actions menu, and task details, so touch never depends on
+  hover.
 - Long List, Label, Status, reminder, and due values truncate or wrap inside
   the card without document overflow. Nested cards retain independent direct
   action rows; expansion never reorders child or sibling controls.
 - Loading, empty, error, disabled, read-only, offline, rollback, destructive,
   and completed behavior keeps the same icons, accessible names, focus order,
-  and mutation authority. Hidden visual copy is not the only accessible name.
+  and mutation authority. Icon-only actions retain their complete accessible
+  names and matching hover titles.
 - No task data, ownership, entitlement, persistence, browser route,
   application capability, or MCP contract changes.
 
 #### Verification plan
 
-- Add shared Storybook interaction coverage that measures icon-only assigned
-  and unset actions at rest, then confirms hover, keyboard focus, and selection
-  reveal their current text without changing DOM order.
+- Add shared Storybook interaction coverage that keeps assigned priority,
+  Status, List, due date, Labels, recurrence, reminder, checklist, and source
+  values visible at rest; confirms Complete or Reopen is icon-only; and proves
+  hover, keyboard focus, and selection reveal unset icons without empty copy or
+  changing DOM order.
 - At 375 px, assert every applicable action remains visible, named, and at
-  least 44 px even though action copy is visually collapsed; verify the mobile
-  menu still exposes property names.
-- Cover assigned and unset priority, Status, List, due date, and Labels plus
-  completed, read-only, nested checklist, long-name, and reduced-motion states.
-  Confirm passive planned-repeat metadata is unchanged and no card or document
-  horizontal overflow is introduced.
+  least 44 px; assigned values remain readable; unset and completion copy stays
+  absent; and the mobile menu still exposes property names.
+- Cover completed, read-only, nested checklist, long-name, and reduced-motion
+  states. Confirm passive planned-repeat metadata is unchanged and no card or
+  document horizontal overflow is introduced.
 - Re-run shared UI and Storybook tests, focused desktop/mobile Planner and
   Tasks browser coverage, formatting, architecture, MCP, lint, typecheck, and
   relevant builds.

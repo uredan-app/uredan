@@ -351,16 +351,6 @@ function TaskCard({
       data-completed={task.completed || undefined}
       data-deemphasized={(!task.completed && deemphasized) || undefined}
       data-selected={selected || undefined}
-      onPointerEnter={(event) => {
-        if (event.pointerType === "mouse") {
-          event.currentTarget.setAttribute("data-actions-expanded", "");
-        }
-      }}
-      onPointerLeave={(event) => {
-        if (event.pointerType === "mouse") {
-          event.currentTarget.removeAttribute("data-actions-expanded");
-        }
-      }}
       onClick={(event) => {
         const target = event.target instanceof Element ? event.target : null;
         if (
@@ -440,10 +430,7 @@ function TaskCard({
               disabled={readOnly || !onToggle}
               data-task-completion
               aria-label={`${task.completed ? "Reopen" : "Complete"}: ${task.title}`}
-              className={cn(
-                "uredan-task-card-expandable-action gap-1 text-muted-foreground",
-                task.completed && "hover:text-success"
-              )}
+              className={cn("text-muted-foreground", task.completed && "hover:text-success")}
               onClick={
                 onToggle
                   ? (event) => {
@@ -465,18 +452,20 @@ function TaskCard({
               >
                 <CheckIcon className={cn(task.completed && "!size-3.5 stroke-[3]")} />
               </span>
-              <span className="uredan-task-card-action-text text-[0.6875rem]">
-                {task.completed ? "Reopen" : "Complete"}
-              </span>
             </Button>
             {statusControl ? (
-              <span data-task-card-property-control="status" className="inline-flex min-w-0">
+              <span
+                data-task-card-property-control="status"
+                data-assigned={Boolean(task.status)}
+                className="inline-flex min-w-0"
+              >
                 {statusControl}
               </span>
             ) : task.status ? (
               <span
                 role="img"
                 aria-label={`Status ${task.status.name}`}
+                data-assigned="true"
                 className="inline-flex min-h-11 items-center gap-1.5 px-2 text-[0.6875rem] text-muted-foreground sm:min-h-8"
               >
                 <TaskStatusIndicator colorToken={task.status.colorToken} />
@@ -534,6 +523,7 @@ function TaskCard({
               <span
                 role="img"
                 aria-label={`List ${task.listName}`}
+                data-assigned="true"
                 className="inline-flex min-h-11 items-center gap-1 px-2 text-[0.6875rem] text-muted-foreground sm:min-h-8"
               >
                 <TaskListIcon
@@ -588,13 +578,18 @@ function TaskCard({
               </span>
             ) : null}
             {task.recurrenceStatus && recurrenceControl ? (
-              <span data-task-card-property-control="recurrence" className="inline-flex">
+              <span
+                data-task-card-property-control="recurrence"
+                data-assigned="true"
+                className="inline-flex"
+              >
                 {recurrenceControl}
               </span>
             ) : task.recurrenceStatus ? (
               <span
                 role="img"
                 aria-label={recurrenceLabel ?? undefined}
+                data-assigned="true"
                 className="inline-flex min-h-11 items-center gap-1 px-2 text-[0.6875rem] text-muted-foreground sm:min-h-8"
               >
                 <Repeat2Icon className="size-4" aria-hidden="true" />
@@ -606,6 +601,7 @@ function TaskCard({
             {task.reminderLabel ? (
               <span
                 role="img"
+                data-assigned="true"
                 aria-label={
                   task.reminderStatus === "suspended"
                     ? `Reminder ${task.reminderLabel}${task.reminderTimeZone ? ` ${task.reminderTimeZone}` : ""}. Notifications paused`
@@ -621,7 +617,11 @@ function TaskCard({
               </span>
             ) : null}
             {task.checklistProgress && checklistExpandedContent ? (
-              <span data-task-card-property-control="checklist" className="inline-flex">
+              <span
+                data-task-card-property-control="checklist"
+                data-assigned="true"
+                className="inline-flex"
+              >
                 <button
                   type="button"
                   aria-expanded={checklistExpanded}
@@ -638,12 +638,17 @@ function TaskCard({
                 </button>
               </span>
             ) : task.checklistProgress && checklistControl ? (
-              <span data-task-card-property-control="checklist" className="inline-flex">
+              <span
+                data-task-card-property-control="checklist"
+                data-assigned="true"
+                className="inline-flex"
+              >
                 {checklistControl}
               </span>
             ) : task.checklistProgress ? (
               <span
                 role="img"
+                data-assigned="true"
                 aria-label={`${task.checklistProgress.completed} of ${task.checklistProgress.total} checklist items complete`}
                 className="inline-flex min-h-11 items-center gap-1 px-2 text-[0.6875rem] text-muted-foreground sm:min-h-8"
               >
@@ -660,6 +665,7 @@ function TaskCard({
                     key={label}
                     role="img"
                     aria-label={`Label ${label}`}
+                    data-assigned="true"
                     className="inline-flex min-h-11 items-center gap-1 px-2 text-[0.6875rem] text-muted-foreground sm:min-h-8"
                   >
                     <LabelColorIcon colorToken={task.labelColorTokens?.[index] ?? "stone"} />
@@ -671,6 +677,7 @@ function TaskCard({
               : null}
             {!labelControl && (task.labels?.length ?? 0) > 2 ? (
               <span
+                data-assigned="true"
                 className="uredan-task-card-action-text self-center text-[0.6875rem] text-muted-foreground"
                 aria-label={`${task.labels!.length - 2} more labels`}
               >
