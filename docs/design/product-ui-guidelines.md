@@ -2,7 +2,7 @@
 
 Status: product design gate
 
-Last updated: 2026-08-16
+Last updated: 2026-08-17
 
 ## Product principle
 
@@ -541,9 +541,11 @@ tablet and desktop controls retain the accepted 32 px compact tier. Planner
 week controls stay centered and route actions stay aligned.
 
 The mobile planning strip changes from its padded roughly 68 px treatment to a
-52 px row. Backlog and each day remain one 44 px target containing the same day
-label and remaining-time line. Selection, scrolling, date progress disclosure,
-and sticky behavior do not change.
+52 px row. Backlog and each day remain one 44 px target. Backlog keeps its label
+and remaining-time line. Each dated tile keeps its day label and uses a compact
+secondary row with the abbreviated month and day on the left and remaining time
+on the right. Selection, scrolling, date progress disclosure, and sticky
+behavior do not change.
 
 The bottom navigation remains fixed for reliable reachability but no longer
 paints edge to edge. It is a 56 px high, safe-area-aware, centered capsule with
@@ -822,10 +824,12 @@ Mobile planner:
 - Show remaining planned time for Backlog and each day in the mobile
   planning-list row, including `0m` when a loaded list is empty. Values below
   one hour use minutes; values of one hour or more use compact hours and
-  minutes, such as `1h`, `1h 10m`, or `6h 45m`. Do not repeat the selected date
-  or its total in a second header above the task list. Each unselected day is
-  one button that selects that date. The selected day's same date-and-total
-  button instead opens its anchored task-progress breakdown; do not
+  minutes, such as `1h`, `1h 10m`, or `6h 45m`. In every dated tile, place a
+  compact date such as `Aug 17` at the left of the secondary row and the planned
+  time at its right. Do not repeat the selected date or its total in a second
+  header above the task list. Each unselected day is one button that selects
+  that date. The selected day's same date-and-total button instead opens its
+  anchored task-progress breakdown; do not
   add a second adjacent duration trigger. Tapping an unselected date selects it
   without also opening the breakdown, so every activation has one outcome.
 - A horizontal swipe that begins on non-interactive empty day space moves one
@@ -1372,8 +1376,8 @@ clears the current task selection before retaining its normal stationary-click
 or drag-pan behavior.
 
 Desktop day labels display the relative day or weekday with a quiet month and
-day underneath. On mobile, the weekday strip owns both the selected-day
-context and total remaining planned minutes.
+day underneath. On mobile, the weekday strip owns the selected-day context,
+compact calendar date, and total remaining planned minutes.
 A title-first quick-add composer is the first raised surface in the task list
 and uses the same primary and secondary row rhythm as a task card. Its
 secondary row is absent from the focus and accessibility order until a

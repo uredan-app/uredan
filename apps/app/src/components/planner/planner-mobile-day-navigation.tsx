@@ -110,6 +110,7 @@ export function PlannerMobileDayNavigation({
             remainingMinutes === null
               ? "Planned time loading"
               : `${formatPlannedDuration(remainingMinutes, "long")} remaining planned time`;
+          const compactDate = format(parseISO(date), "MMM d");
           const content = (
             <>
               <span className="block text-[0.6875rem] font-semibold leading-4">
@@ -118,11 +119,16 @@ export function PlannerMobileDayNavigation({
               <span
                 aria-hidden="true"
                 className={cn(
-                  "block text-[0.625rem] font-normal leading-3.5 tabular-nums",
+                  "flex min-w-0 items-center justify-between gap-2 text-[0.625rem] font-normal leading-3.5",
                   active ? "text-primary-foreground/75" : "text-muted-foreground"
                 )}
               >
-                {remainingMinutes === null ? "—" : formatPlannedDuration(remainingMinutes)}
+                <span data-mobile-day-date className="truncate">
+                  {compactDate}
+                </span>
+                <span data-mobile-day-time className="shrink-0 tabular-nums">
+                  {remainingMinutes === null ? "—" : formatPlannedDuration(remainingMinutes)}
+                </span>
               </span>
             </>
           );

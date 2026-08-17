@@ -1044,6 +1044,90 @@ collision handling, focus return, and reduced-motion behavior.
   formatting, architecture, MCP parity, lint, typecheck, Storybook, production
   builds, and focused Chromium coverage.
 
+### Compact calendar date in the mobile day tile
+
+Reviewed: 2026-08-17
+
+#### User outcome and frequency
+
+A mobile user can distinguish the exact calendar date while scanning or
+selecting days, just as they can in desktop day headers. This context is visible
+on every Planner visit and every mobile day change. Success means each dated
+tile shows a compact month and day immediately left of its remaining planned
+time without adding a control, step, or second header.
+
+#### Existing journey and regression surface
+
+The mobile strip already renders one minimum-44 px date-and-total tile per day.
+Its first line is Today, Tomorrow, or the weekday; its second line currently
+contains only planned time. Desktop already places the calendar date beneath
+the relative day label and keeps planned time at the header's trailing edge.
+
+Before: scan weekday -> scan planned time -> optionally select or inspect the
+day. After: scan weekday -> scan compact date and planned time -> optionally
+select or inspect the day. Entry, activation, focus transitions, and the
+standard-flow step count do not change. Adjacent regressions are 375 px tile
+width, long planned-time values, horizontal strip scrolling, selected contrast,
+Backlog separation, loading and failed dates, task-progress disclosure, and
+document overflow.
+
+#### Current pattern evidence
+
+ADR 0016 and the product UI guide already accept desktop's relative day plus
+calendar date hierarchy, while this document owns the mobile date-and-total
+tile and its selected-day disclosure. This is a narrow responsive completion of
+that exact pattern, so external workflow research would not change the
+information hierarchy or interaction choice.
+
+#### Options and rejected alternatives
+
+1. Add the full date above the mobile task list. Rejected because it duplicates
+   the selected-day context and consumes vertical space on every visit.
+2. Add a third line to each tile. Rejected because it increases the sticky
+   strip height and reduces visible task space.
+3. Place abbreviated `MMM d` text at the left of the existing secondary row and
+   planned time at the right. Chosen because it matches desktop hierarchy,
+   preserves the 52 px strip and 44 px target, and adds no interaction.
+
+#### Recommended integration and before/after steps
+
+Keep the relative day or weekday centered on the first line. Use one quiet,
+single-line secondary row with `MMM d` on the left and the existing compact
+planned time or unavailable dash on the right. Backlog remains unchanged
+because it represents a week-scoped list rather than one calendar date.
+Selection and breakdown activation keep their current one-outcome behavior.
+
+#### State, responsive, accessibility, and data contract
+
+- **Responsive, touch, keyboard, focus, and motion:** keep one minimum-44 px
+  target inside the existing 52 px strip. The date truncates before the time if
+  space becomes constrained; the time remains visible. Touch, Enter, Space,
+  Escape, focus return, scrolling, and reduced-motion behavior do not change.
+- **Loading, error, empty, disabled, and read-only:** the compact calendar date
+  remains visible in every dated tile. Planned time keeps its existing `—`,
+  `0m`, or compact duration state. Selected unavailable dates remain disabled
+  for disclosure, and read-only users see the same derived presentation.
+- **Accessibility:** the visible date is supplemental because every tile's
+  accessible name already contains weekday, month, day, and year. The visual
+  date and planned time remain hidden from duplicate screen-reader output; the
+  existing accessible description continues to announce planned-time state.
+- **Rollback and destructive behavior:** not applicable. This is derived
+  presentation with no mutation, persistence, optimistic state, or destructive
+  action.
+- **Data and parity:** date-only values, timezone behavior, ownership,
+  entitlement, routes, schema, application capabilities, and MCP contracts do
+  not change.
+
+#### Verification plan
+
+- At 375 px, assert Today and a later weekday visibly render their compact
+  dates to the left of planned time, preserve minimum target size, stay inside
+  the horizontally scrolling strip, and create no document overflow.
+- Re-run selection, second-tap breakdown, Escape focus return, Backlog, loading,
+  dark selected-state contrast, touch scrolling, and desktop day-header tests.
+- Run formatting, architecture, MCP parity, lint, typecheck, focused Planner
+  Chromium coverage, and the app production build.
+
 ### Completion breakdown revision
 
 Reviewed: 2026-08-10

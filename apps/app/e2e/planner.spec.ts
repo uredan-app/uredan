@@ -2335,6 +2335,15 @@ test("keeps mobile Today visible while Backlog stays outside weekday scrolling",
   await expect(backlog.locator("span").nth(1)).toHaveText("20m");
   await expect(backlog).toHaveAttribute("aria-description", "20 minutes remaining planned time");
   await expect(today).toHaveAttribute("aria-current", "date");
+  const todayDate = today.locator("[data-mobile-day-date]");
+  const todayTime = today.locator("[data-mobile-day-time]");
+  await expect(todayDate).toHaveText("Jul 27");
+  await expect(todayTime).toBeVisible();
+  const todayDateBounds = await todayDate.boundingBox();
+  const todayTimeBounds = await todayTime.boundingBox();
+  expect(todayDateBounds).not.toBeNull();
+  expect(todayTimeBounds).not.toBeNull();
+  expect(todayDateBounds!.x + todayDateBounds!.width).toBeLessThanOrEqual(todayTimeBounds!.x);
   await expect(today).toBeInViewport();
 
   const initialBacklogLeft = await backlog.evaluate(
@@ -2342,6 +2351,7 @@ test("keeps mobile Today visible while Backlog stays outside weekday scrolling",
   );
   await sunday.click();
   await expect(sunday).toHaveAttribute("aria-current", "date");
+  await expect(sunday.locator("[data-mobile-day-date]")).toHaveText("Aug 2");
   await expect(sunday).toBeInViewport();
   await expect(backlog).toBeInViewport();
   await expect
@@ -2391,7 +2401,10 @@ test("reveals each day's task progress from the selected mobile date", async ({
     expect(dayBounds!.height).toBeGreaterThanOrEqual(44);
     await expect(monday).toHaveAttribute("aria-current", "date");
     await expect(monday).toContainText("Today");
-    await expect(monday).toContainText("45m");
+    const mondayDate = monday.locator("[data-mobile-day-date]");
+    const mondayTime = monday.locator("[data-mobile-day-time]");
+    await expect(mondayDate).toHaveText("Jul 27");
+    await expect(mondayTime).toHaveText("45m");
     await expect(
       page.getByRole("button", { name: "45 minutes remaining planned time" })
     ).toHaveCount(0);
