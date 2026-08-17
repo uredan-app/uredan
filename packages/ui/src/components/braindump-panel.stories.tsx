@@ -62,6 +62,7 @@ export const Default: Story = {
     await expect(getComputedStyle(header).minHeight).toBe("44px");
     await expect(getComputedStyle(header).paddingTop).toBe("6px");
     await expect(getComputedStyle(header).paddingBottom).toBe("6px");
+    await expect(header.getBoundingClientRect().height).toBeLessThanOrEqual(45);
     await waitFor(() =>
       expect(canvasElement.querySelector("[data-braindump-panel-icon]")).toBeVisible()
     );
