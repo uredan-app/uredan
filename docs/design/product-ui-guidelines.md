@@ -252,6 +252,86 @@ visible day and date labels continue to provide range context.
 - Re-run focused Planner, layout, shared UI, Storybook accessibility, format,
   architecture, MCP, lint, typecheck, and app build gates.
 
+## Braindump composer alignment UX impact
+
+### User outcome and frequency
+
+People should scan the desktop Braindump and the first visible planning column
+as one aligned capture row. This affects every Planner visit with Braindump
+expanded. Success means **Add a thought** and the adjacent **Add a task**
+composer begin on the same horizontal line while the Braindump identity and
+collapse action remain clear and reachable.
+
+### Existing journey and regression surface
+
+The journey remains read the Braindump heading, capture a thought, or move to
+the adjacent Backlog/day composer. Entry, submission, cancellation, collapse,
+focus return, and the standard-flow step count do not change. The regression
+surface is the responsive Braindump panel, desktop Planner and Tasks rails,
+the collapse control, mobile flat-surface treatment, empty/loading/error/
+read-only states, keyboard focus, touch targets, and dense scrolling.
+
+### Current pattern evidence
+
+The accepted compact composer uses one 44 px title row in both Braindump and
+planning columns. The adjacent planning-column heading uses a compact two-line
+region, while the generic side-panel header reserves 64 px even when
+Braindump has no description or secondary action. The resulting extra header
+height pushes **Add a thought** below **Add a task**. Existing Uredan guidance
+already prefers the 4/8 px rhythm, compact 32 px desktop controls, and
+alignment before decoration. This is a narrow geometry correction inside an
+accepted workflow, so external workflow research would not change the
+insertion point or behavior.
+
+### Options and rejected alternatives
+
+1. Add top padding to every planning column. Rejected because it would reduce
+   the usable height of every day and Backlog to match one oversized header.
+2. Move the Braindump composer into its header. Rejected because it would mix
+   capture with panel identity and change content, focus, and scrolling
+   ownership.
+3. Keep the generic side-panel default and give only Braindump a compact 44 px
+   header with 6 px vertical padding. Selected because it aligns the existing
+   44 px composers while preserving the 32 px collapse control and every
+   interaction.
+
+### Recommended integration and before/after steps
+
+Keep the shared side-panel's 64 px default for panels that may have a
+description or multiple header actions. Allow a consumer-specific header
+class, and set Braindump to a 44 px minimum height with 6 px vertical padding.
+Keep its current horizontal padding, icon, heading, divider, content padding,
+composer, and task stack. Before and after, capture is one focus and one Enter
+submission; the step-count delta is zero.
+
+### State, responsive, accessibility, and data contract
+
+- Desktop Planner and Tasks use the compact Braindump header. The dedicated
+  mobile destination keeps its flat outer surface and gains no new control or
+  fixed height.
+- The collapse action remains a 32 px desktop control with its existing
+  accessible name, focus ring, and focus return. Pointer, touch, keyboard,
+  disabled, read-only, loading, empty, error, rollback, destructive, and
+  reduced-motion behavior does not change.
+- Composer expansion still grows below the aligned title row, and dense lists
+  retain their existing bounded scrolling.
+- No task, placement, ownership, entitlement, persistence, browser route,
+  application capability, or MCP contract changes.
+
+### Verification plan
+
+- In the Braindump story, assert the header uses the compact height/padding
+  while the collapse action, composer, responsive surface, and read-only/
+  completed states remain intact.
+- At 1280 px, measure the Braindump header at 44 px and assert the **Add a
+  thought** composer starts within 1 px of the expanded weekly Backlog's **Add
+  a task** composer.
+- At 375 px, verify the flat Braindump destination, 44 px composer and touch
+  behavior, keyboard focus, no horizontal overflow, and unchanged loading,
+  empty, error, and read-only presentation.
+- Run focused shared UI, Storybook, and Planner layout coverage followed by
+  format, architecture, MCP, lint, typecheck, tests, and the relevant build.
+
 ## Settings route hierarchy and shared shell
 
 Settings uses the same authenticated navigation shell as Planner and Tasks;

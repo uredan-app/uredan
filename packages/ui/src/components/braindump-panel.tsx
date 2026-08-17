@@ -106,6 +106,7 @@ function BraindumpPanel({
       onClose={onClose}
       surface="responsive"
       className={cn("md:min-w-72", className)}
+      headerClassName="min-h-11 py-1.5"
       contentClassName="scroll-fade gap-2 overflow-y-auto p-2.5"
     >
       {onAddTask ? (

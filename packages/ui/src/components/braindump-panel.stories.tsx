@@ -57,6 +57,13 @@ export const Default: Story = {
     await expect(canvasElement.querySelector('[data-slot="side-panel-content"]')).toHaveClass(
       "scroll-fade"
     );
+    const header = canvasElement.querySelector<HTMLElement>('[data-slot="side-panel-header"]')!;
+    await expect(header).toHaveClass("min-h-11", "py-1.5");
+    await expect(getComputedStyle(header).minHeight).toBe("44px");
+    await expect(getComputedStyle(header).paddingTop).toBe("6px");
+    await expect(getComputedStyle(header).paddingBottom).toBe("6px");
+    await expect(header.getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
+    await expect(header.getBoundingClientRect().height).toBeLessThanOrEqual(45);
     await waitFor(() =>
       expect(canvasElement.querySelector("[data-braindump-panel-icon]")).toBeVisible()
     );

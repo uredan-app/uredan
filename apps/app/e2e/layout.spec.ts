@@ -379,6 +379,38 @@ test("centers desktop week navigation and keeps planner controls compact", async
   await expect(dayTaskList).toHaveCSS("row-gap", "6px");
 });
 
+test("aligns desktop Braindump and Backlog composers", async ({ page }, testInfo) => {
+  test.skip(
+    testInfo.project.name !== "chromium-desktop-1280",
+    "One desktop reference covers stable capture-row alignment."
+  );
+  await gotoPlanner(page);
+
+  const braindumpPanel = page.getByRole("complementary", { name: "Braindump" });
+  const braindumpPanelHeader = braindumpPanel.locator('[data-slot="side-panel-header"]');
+  const braindumpComposer = plannerComposer(page, "braindump");
+  const backlogComposer = plannerComposer(page, "backlog:2026-07-27");
+  await expect(braindumpComposer.getByRole("textbox")).toHaveAttribute(
+    "placeholder",
+    "Add a thought"
+  );
+  await expect(backlogComposer.getByRole("textbox")).toHaveAttribute("placeholder", "Add a task");
+  await expect(braindumpPanelHeader).toHaveCSS("min-height", "44px");
+  await expect(braindumpPanelHeader).toHaveCSS("padding-top", "6px");
+  await expect(braindumpPanelHeader).toHaveCSS("padding-bottom", "6px");
+
+  const [braindumpHeaderBox, braindumpComposerBox, backlogComposerBox] = await Promise.all([
+    braindumpPanelHeader.boundingBox(),
+    braindumpComposer.boundingBox(),
+    backlogComposer.boundingBox()
+  ]);
+  expect(braindumpHeaderBox).not.toBeNull();
+  expect(braindumpComposerBox).not.toBeNull();
+  expect(backlogComposerBox).not.toBeNull();
+  expect(braindumpHeaderBox!.height).toBeLessThanOrEqual(45);
+  expect(Math.abs(braindumpComposerBox!.y - backlogComposerBox!.y)).toBeLessThanOrEqual(1);
+});
+
 test("task date and details surfaces stay within every supported viewport", async ({
   page
 }, testInfo) => {
