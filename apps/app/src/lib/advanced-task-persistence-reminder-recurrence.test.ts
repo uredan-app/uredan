@@ -32,6 +32,7 @@ function series(reminder: { dayOffsetFromAnchor: number; localTime: string } | n
       reminder
     },
     version: 2,
+    exceptionDates: [],
     currentOccurrence: {
       taskId,
       ownerId,

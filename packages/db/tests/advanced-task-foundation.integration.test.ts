@@ -4,6 +4,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import {
   AdvancedEntityConflictError,
+  AdvancedEntityNotFoundError,
   AdvancedEntityVersionConflictError,
   AdvancedMutationReplayConflictError,
   createAdvancedMutationReceiptRepository,
@@ -218,6 +219,7 @@ describePostgres("advanced task persistence with disposable PostgreSQL", () => {
           occurrenceCount: null
         },
         template: recurrenceTemplate,
+        exceptionDates: [],
         currentOccurrence: {
           id: firstTask.id,
           sequence: 1,
@@ -395,6 +397,65 @@ describePostgres("advanced task persistence with disposable PostgreSQL", () => {
     await expect(recurrence.getStatusesByTasks(ownerId, [nextTaskId])).resolves.toEqual([
       { taskId: nextTaskId, status: "paused" }
     ]);
+  });
+
+  it("persists and restores one owner-scoped planned-repeat exception", async () => {
+    const tasksRepository = createTaskRepository(harness.database);
+    const recurrence = createTaskRecurrenceRepository(harness.database);
+    const firstTask = await tasksRepository.create(ownerId, {
+      title: recurrenceTemplate.title,
+      plannedDate: "2026-08-10"
+    });
+    await recurrence.create(ownerId, {
+      id: seriesId,
+      status: "active",
+      timezone: "Europe/Zagreb",
+      anchorKind: "planned_date",
+      rule: { kind: "daily", interval: 1, endsOn: null },
+      template: recurrenceTemplate,
+      occurrence: {
+        taskId: firstTask.id,
+        sequence: 1,
+        anchorDate: "2026-08-10"
+      }
+    });
+
+    await expect(
+      recurrence.setPreviewVisibility(ownerId, {
+        seriesId,
+        taskId: firstTask.id,
+        date: "2026-08-11",
+        visible: false,
+        expectedVersion: 1
+      })
+    ).resolves.toMatchObject({ version: 2, exceptionDates: ["2026-08-11"] });
+    await expect(recurrence.listExceptionDates(ownerId, seriesId)).resolves.toEqual(["2026-08-11"]);
+    await expect(recurrence.getPreviewSourcesByTasks(ownerId, [firstTask.id])).resolves.toEqual([
+      expect.objectContaining({ taskId: firstTask.id, exceptionDates: ["2026-08-11"] })
+    ]);
+    await expect(
+      recurrence.setPreviewVisibility(otherOwnerId, {
+        seriesId,
+        taskId: firstTask.id,
+        date: "2026-08-11",
+        visible: true,
+        expectedVersion: 2
+      })
+    ).rejects.toBeInstanceOf(AdvancedEntityNotFoundError);
+
+    await expect(
+      recurrence.setPreviewVisibility(ownerId, {
+        seriesId,
+        taskId: firstTask.id,
+        date: "2026-08-11",
+        visible: true,
+        expectedVersion: 2
+      })
+    ).resolves.toMatchObject({ version: 3, exceptionDates: [] });
+    await expect(recurrence.listExceptionDates(ownerId, seriesId)).resolves.toEqual([]);
+    await expect(tasksRepository.getById(ownerId, firstTask.id)).resolves.toMatchObject({
+      version: firstTask.version + 3
+    });
   });
 
   it("provides global defaults, List overrides, and restores the last open status on reopen", async () => {

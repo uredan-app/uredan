@@ -163,6 +163,15 @@ const applyRecurrenceInputSchema = z
   })
   .strict();
 
+const setRecurrencePreviewVisibilityInputSchema = z
+  .object({
+    taskId: taskIdSchema,
+    date: dateOnlySchema,
+    visible: z.boolean(),
+    idempotencyKey: idempotencyKeySchema
+  })
+  .strict();
+
 const getReminderInputSchema = z.object({ taskId: taskIdSchema }).strict();
 const reminderResultSchema = z.object({ reminder: reminderSchema.nullable() }).strict();
 const reminderMutationResultSchema = z.object({ reminder: reminderSchema }).strict();
@@ -647,6 +656,10 @@ export const advancedCapabilitySchemasById = {
     input: applyRecurrenceInputSchema,
     output: recurrenceMutationResultSchema
   },
+  "recurrence.set_preview_visibility": {
+    input: setRecurrencePreviewVisibilityInputSchema,
+    output: recurrenceMutationResultSchema
+  },
   "reminders.get": {
     input: getReminderInputSchema,
     output: reminderResultSchema
@@ -849,6 +862,7 @@ export {
   applyLabelInputSchema,
   applyListLabelInputSchema,
   applyRecurrenceInputSchema,
+  setRecurrencePreviewVisibilityInputSchema,
   applySavedViewInputSchema,
   assignTaskStatusInputSchema,
   assignLabelsInputSchema,

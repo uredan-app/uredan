@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, count, eq, inArray, sql } from "drizzle-orm";
 import type { PgQueryResultHKT } from "drizzle-orm/pg-core";
 
 import {
@@ -13,6 +13,7 @@ import { getDb } from "../client";
 import {
   taskLabels,
   taskLists,
+  taskRecurrenceExceptions,
   taskRecurrenceOccurrences,
   taskRecurrenceSeries,
   type TaskRecurrenceOccurrence,
@@ -27,8 +28,11 @@ import {
 } from "./advanced-task-helpers";
 import { lockTaskOwner, runTaskTransaction, type TaskRepositoryDatabase } from "./task-helpers";
 
+const MAX_RECURRENCE_EXCEPTIONS = 366;
+
 export type TaskRecurrenceSeriesView = TaskRecurrenceSeries & {
   currentOccurrence: TaskRecurrenceOccurrence | null;
+  exceptionDates: string[];
 };
 
 export type TaskRecurrenceStatusByTask = {
@@ -43,6 +47,7 @@ export type TaskRecurrencePreviewSourceByTask = {
   anchorKind: "planned_date" | "due_date";
   rule: RecurrenceRule;
   template: RecurrenceTemplate;
+  exceptionDates: string[];
   currentOccurrence: {
     id: string;
     sequence: number;
@@ -74,6 +79,24 @@ async function currentOccurrence<TQueryResult extends PgQueryResultHKT>(
   if (lock) query = query.for("update") as typeof query;
   const [occurrence] = await query.limit(1);
   return occurrence ?? null;
+}
+
+async function recurrenceExceptionDates<TQueryResult extends PgQueryResultHKT>(
+  database: TaskRepositoryDatabase<TQueryResult>,
+  ownerId: string,
+  seriesId: string
+): Promise<string[]> {
+  const rows = await database
+    .select({ exceptionDate: taskRecurrenceExceptions.exceptionDate })
+    .from(taskRecurrenceExceptions)
+    .where(
+      and(
+        eq(taskRecurrenceExceptions.ownerId, ownerId),
+        eq(taskRecurrenceExceptions.seriesId, seriesId)
+      )
+    )
+    .orderBy(asc(taskRecurrenceExceptions.exceptionDate));
+  return rows.map(({ exceptionDate }) => exceptionDate);
 }
 
 async function requireSeries<TQueryResult extends PgQueryResultHKT>(
@@ -137,9 +160,14 @@ export function createTaskRecurrenceRepository<
     ownerId: string,
     series: TaskRecurrenceSeries
   ): Promise<TaskRecurrenceSeriesView> {
+    const [current, exceptionDates] = await Promise.all([
+      currentOccurrence(recurrenceDatabase, ownerId, series.id),
+      recurrenceExceptionDates(recurrenceDatabase, ownerId, series.id)
+    ]);
     return {
       ...series,
-      currentOccurrence: await currentOccurrence(recurrenceDatabase, ownerId, series.id)
+      currentOccurrence: current,
+      exceptionDates
     };
   }
 
@@ -186,6 +214,10 @@ export function createTaskRecurrenceRepository<
       if (!occurrence) return null;
       const series = await requireSeries(database, ownerId, occurrence.seriesId);
       return view(database, ownerId, series);
+    },
+
+    async listExceptionDates(ownerId: string, seriesId: string): Promise<string[]> {
+      return recurrenceExceptionDates(database, ownerId, seriesId);
     },
 
     async getOccurrenceByTask(
@@ -266,6 +298,7 @@ export function createTaskRecurrenceRepository<
       const rows = await database
         .select({
           taskId: taskRecurrenceOccurrences.taskId,
+          seriesId: taskRecurrenceSeries.id,
           status: taskRecurrenceSeries.status,
           timezone: taskRecurrenceSeries.timezone,
           anchorKind: taskRecurrenceSeries.anchorKind,
@@ -293,6 +326,33 @@ export function createTaskRecurrenceRepository<
           )
         );
 
+      const seriesIds = [...new Set(rows.map(({ seriesId }) => seriesId))];
+      const exceptionRows =
+        seriesIds.length === 0
+          ? []
+          : await database
+              .select({
+                seriesId: taskRecurrenceExceptions.seriesId,
+                exceptionDate: taskRecurrenceExceptions.exceptionDate
+              })
+              .from(taskRecurrenceExceptions)
+              .where(
+                and(
+                  eq(taskRecurrenceExceptions.ownerId, ownerId),
+                  inArray(taskRecurrenceExceptions.seriesId, seriesIds)
+                )
+              )
+              .orderBy(
+                asc(taskRecurrenceExceptions.seriesId),
+                asc(taskRecurrenceExceptions.exceptionDate)
+              );
+      const exceptionDatesBySeries = new Map<string, string[]>();
+      for (const { seriesId, exceptionDate } of exceptionRows) {
+        const dates = exceptionDatesBySeries.get(seriesId) ?? [];
+        dates.push(exceptionDate);
+        exceptionDatesBySeries.set(seriesId, dates);
+      }
+
       return rows.flatMap((row) =>
         row.status === "active" || row.status === "paused"
           ? [
@@ -303,6 +363,7 @@ export function createTaskRecurrenceRepository<
                 anchorKind: row.anchorKind,
                 rule: row.rule,
                 template: row.template,
+                exceptionDates: exceptionDatesBySeries.get(row.seriesId) ?? [],
                 currentOccurrence: {
                   id: row.occurrenceId,
                   sequence: row.sequence,
@@ -312,6 +373,97 @@ export function createTaskRecurrenceRepository<
             ]
           : []
       );
+    },
+
+    async setPreviewVisibility(
+      ownerId: string,
+      input: {
+        seriesId: string;
+        taskId: string;
+        date: string;
+        visible: boolean;
+        expectedVersion: number;
+      }
+    ): Promise<TaskRecurrenceSeriesView> {
+      return runTaskTransaction(database, async (transaction) => {
+        await lockTaskOwner(transaction, ownerId);
+        const series = await requireSeries(transaction, ownerId, input.seriesId, true);
+        if (series.version !== input.expectedVersion) {
+          throw new AdvancedEntityVersionConflictError(
+            "recurrence series",
+            input.expectedVersion,
+            series.version
+          );
+        }
+        const current = await currentOccurrence(transaction, ownerId, input.seriesId, true);
+        if (
+          series.status !== "active" ||
+          series.anchorKind !== "planned_date" ||
+          !current ||
+          current.taskId !== input.taskId
+        ) {
+          throw new AdvancedEntityConflictError(
+            "The planned repeat is no longer available for this date."
+          );
+        }
+
+        if (input.visible) {
+          const [restored] = await transaction
+            .delete(taskRecurrenceExceptions)
+            .where(
+              and(
+                eq(taskRecurrenceExceptions.ownerId, ownerId),
+                eq(taskRecurrenceExceptions.seriesId, input.seriesId),
+                eq(taskRecurrenceExceptions.exceptionDate, input.date)
+              )
+            )
+            .returning({ exceptionDate: taskRecurrenceExceptions.exceptionDate });
+          if (!restored) {
+            throw new AdvancedEntityConflictError("The planned repeat date is already visible.");
+          }
+        } else {
+          const [exceptionCount] = await transaction
+            .select({ value: count() })
+            .from(taskRecurrenceExceptions)
+            .where(
+              and(
+                eq(taskRecurrenceExceptions.ownerId, ownerId),
+                eq(taskRecurrenceExceptions.seriesId, input.seriesId)
+              )
+            );
+          if (Number(exceptionCount?.value ?? 0) >= MAX_RECURRENCE_EXCEPTIONS) {
+            throw new AdvancedEntityConflictError(
+              "This repeating task has too many future date exceptions."
+            );
+          }
+          await transaction.insert(taskRecurrenceExceptions).values({
+            ownerId,
+            seriesId: input.seriesId,
+            exceptionDate: input.date
+          });
+        }
+
+        const now = new Date();
+        const [updated] = await transaction
+          .update(taskRecurrenceSeries)
+          .set({
+            version: sql`${taskRecurrenceSeries.version} + 1`,
+            updatedAt: now
+          })
+          .where(
+            and(
+              eq(taskRecurrenceSeries.ownerId, ownerId),
+              eq(taskRecurrenceSeries.id, input.seriesId),
+              eq(taskRecurrenceSeries.version, input.expectedVersion)
+            )
+          )
+          .returning();
+        if (!updated) {
+          throw new AdvancedEntityConflictError("The recurrence series changed during update.");
+        }
+        await bumpOwnedTaskVersion(transaction, ownerId, current.taskId);
+        return view(transaction, ownerId, updated);
+      });
     },
 
     async create(
@@ -369,9 +521,14 @@ export function createTaskRecurrenceRepository<
         await lockTaskOwner(transaction, ownerId);
         const series = await requireSeries(transaction, ownerId, seriesId, true);
         const current = await currentOccurrence(transaction, ownerId, seriesId, true);
+        const exceptionDates = await recurrenceExceptionDates(transaction, ownerId, seriesId);
         const resolvedInput =
           typeof inputValue === "function"
-            ? await inputValue(transaction, { ...series, currentOccurrence: current })
+            ? await inputValue(transaction, {
+                ...series,
+                currentOccurrence: current,
+                exceptionDates
+              })
             : inputValue;
         const input = persistRecurrenceTransitionInputSchema.parse(resolvedInput);
         if (series.version !== input.expectedVersion) {

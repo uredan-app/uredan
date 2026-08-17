@@ -51,6 +51,7 @@ function series(template = originalTemplate): TaskRecurrenceSeriesView {
     },
     template,
     version: template === originalTemplate ? 2 : 3,
+    exceptionDates: [],
     currentOccurrence: {
       taskId,
       ownerId,

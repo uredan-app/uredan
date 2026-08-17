@@ -46,6 +46,7 @@ function series(
     },
     template,
     version: 3,
+    exceptionDates: [],
     currentOccurrence: {
       taskId,
       ownerId,

@@ -103,7 +103,11 @@ function recurrenceCompletionContext(
         ? currentTaskAnchorDate !== localToday
         : currentTaskAnchorDate !== storedAnchorDate);
 
-  return { currentTaskAnchorDate, rebaseFromCurrentTaskAnchor };
+  return {
+    currentTaskAnchorDate,
+    rebaseFromCurrentTaskAnchor,
+    exceptionDates: series.exceptionDates
+  };
 }
 
 function recurrenceUndoGeneratedOccurrenceConflict(
@@ -1340,7 +1344,7 @@ export function createAdvancedTaskPersistencePort(
           taskAdvancedRecurrence.transitionRecurrence(
             canonicalRecurrence(transitionCurrent),
             input.command,
-            context
+            { ...context, exceptionDates: transitionCurrent.exceptionDates }
           )
         );
         const occurrence =
@@ -1556,6 +1560,51 @@ export function createAdvancedTaskPersistencePort(
           }
         }
       );
+      return canonicalRecurrence(persisted);
+    },
+
+    async listRecurrenceExceptionDates(ownerId, seriesId) {
+      return repositories().recurrence.listExceptionDates(ownerId, seriesId);
+    },
+
+    async setRecurrencePreviewVisibility(ownerId, input) {
+      const current = await repositories().recurrence.getByTask(ownerId, input.taskId);
+      if (!current) {
+        throw new ApplicationError("NOT_FOUND", "The recurring task was not found.");
+      }
+      if (current.status !== "active" || current.anchorKind !== "planned_date") {
+        throw new ApplicationError(
+          "CONFLICT",
+          "The planned repeat is no longer available for this date."
+        );
+      }
+      if (input.visible) {
+        if (!current.exceptionDates.includes(input.date)) {
+          throw new ApplicationError("CONFLICT", "The planned repeat date is already visible.");
+        }
+      } else {
+        const futureDates = taskAdvancedRecurrence.recurrencePreviewDates(
+          {
+            ...canonicalRecurrence(current),
+            exceptionDates: current.exceptionDates
+          },
+          input.localToday
+        );
+        if (!futureDates.includes(input.date)) {
+          throw new ApplicationError(
+            "CONFLICT",
+            "The planned repeat is no longer available for this date."
+          );
+        }
+      }
+
+      const persisted = await repositories().recurrence.setPreviewVisibility(ownerId, {
+        seriesId: current.id,
+        taskId: input.taskId,
+        date: input.date,
+        visible: input.visible,
+        expectedVersion: current.version
+      });
       return canonicalRecurrence(persisted);
     },
 
@@ -3121,6 +3170,7 @@ export async function replayAdvancedTaskMutation(input: {
   operation: AdvancedTaskMutationCapabilityId;
   ownerId: string;
   payload: unknown;
+  localToday?: string;
   repositories: AdvancedRepositories;
   port: AdvancedTaskApplicationPort;
 }): Promise<unknown> {
@@ -3131,6 +3181,25 @@ export async function replayAdvancedTaskMutation(input: {
       const seriesId = String(payload.seriesId);
       return {
         series: await input.port.getRecurrence(input.ownerId, { seriesId })
+      };
+    }
+    case "recurrence.set_preview_visibility": {
+      const series = await input.port.getRecurrence(input.ownerId, {
+        taskId: String(payload.taskId)
+      });
+      if (!series) {
+        throw new ApplicationError("NOT_FOUND", "The repeating task was not found.");
+      }
+      const exceptionDates = await input.port.listRecurrenceExceptionDates(
+        input.ownerId,
+        series.id
+      );
+      return {
+        series,
+        futureDates: taskAdvancedRecurrence.recurrencePreviewDates(
+          { ...series, exceptionDates },
+          input.localToday ?? String(payload.date)
+        )
       };
     }
     case "reminders.set":

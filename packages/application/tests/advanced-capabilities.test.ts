@@ -103,6 +103,7 @@ describe("advanced capability contracts", () => {
       "recurrence.get",
       "recurrence.create",
       "recurrence.apply",
+      "recurrence.set_preview_visibility",
       "reminders.get",
       "reminders.set",
       "reminders.set_v2",
@@ -467,7 +468,11 @@ describe("advanced capability contracts", () => {
 
   it("injects the authoritative local day into occurrence transitions", async () => {
     const applyRecurrence = vi.fn().mockResolvedValue(recurrenceSeries);
-    const { application } = createHarness({ applyRecurrence });
+    const listRecurrenceExceptionDates = vi.fn().mockResolvedValue([]);
+    const { application } = createHarness({
+      applyRecurrence,
+      listRecurrenceExceptionDates
+    });
 
     await expect(
       application.applyRecurrence(principal, {
@@ -535,6 +540,47 @@ describe("advanced capability contracts", () => {
       mode: "write",
       mcp: {
         tool: "tasks_recurrence_apply",
+        scope: "tasks:write"
+      }
+    });
+  });
+
+  it("dismisses one planned repeat date through the owner-scoped recurrence capability", async () => {
+    const setRecurrencePreviewVisibility = vi.fn().mockResolvedValue(recurrenceSeries);
+    const listRecurrenceExceptionDates = vi.fn().mockResolvedValue(["2026-08-01"]);
+    const { application, prepare, executeIdempotently } = createHarness({
+      setRecurrencePreviewVisibility,
+      listRecurrenceExceptionDates
+    });
+
+    const result = await application.setRecurrencePreviewVisibility(principal, {
+      taskId,
+      date: "2026-08-01",
+      visible: false,
+      idempotencyKey
+    });
+    expect(result.series).toEqual(recurrenceSeries);
+    expect(result.futureDates).toHaveLength(28);
+    expect(result.futureDates.slice(0, 3)).toEqual(["2026-08-02", "2026-08-03", "2026-08-04"]);
+    expect(result.futureDates).not.toContain("2026-08-01");
+
+    expect(prepare).toHaveBeenCalledWith(principal, "tasks:write");
+    expect(setRecurrencePreviewVisibility).toHaveBeenCalledWith(ownerId, {
+      taskId,
+      date: "2026-08-01",
+      visible: false,
+      idempotencyKey,
+      localToday: "2026-07-30"
+    });
+    expect(listRecurrenceExceptionDates).toHaveBeenCalledWith(ownerId, recurrenceSeries.id);
+    expect(executeIdempotently).toHaveBeenCalledWith(
+      expect.objectContaining({ operation: "recurrence.set_preview_visibility" }),
+      expect.any(Function)
+    );
+    expect(getCapability("recurrence.set_preview_visibility")).toMatchObject({
+      mode: "write",
+      mcp: {
+        tool: "tasks_recurrence_set_preview_visibility",
         scope: "tasks:write"
       }
     });

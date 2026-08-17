@@ -197,6 +197,13 @@
       "when": 1786908930555,
       "tag": "0027_slimy_apocalypse",
       "breakpoints": true
+    },
+    {
+      "idx": 28,
+      "version": "7",
+      "when": 1786968512109,
+      "tag": "0028_soft_jetstream",
+      "breakpoints": true
     }
   ]
 }

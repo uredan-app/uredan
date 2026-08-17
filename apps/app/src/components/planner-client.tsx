@@ -73,6 +73,7 @@ import {
 import {
   assignTaskStatus as assignCanonicalTaskStatus,
   enrichPlannerTasksWithStatuses,
+  setRecurrencePreviewVisibility as persistRecurrencePreviewVisibility,
   taskSystemTaskToPlannerTask,
   transitionRecurringTask,
   type TaskSystemTaskPayload
@@ -459,6 +460,17 @@ export function PlannerClient({
   const [plannerMode, setPlannerMode] = useState<PlannerMode>("tasks");
   const [timelinePanelOpen, setTimelinePanelOpen] = useState(false);
   const [timelinePendingTaskIds, setTimelinePendingTaskIds] = useState<Set<string>>(new Set());
+  const [plannedRepeatPendingKeys, setPlannedRepeatPendingKeys] = useState<Set<string>>(new Set());
+  const [plannedRepeatVisibilityOverrides, setPlannedRepeatVisibilityOverrides] = useState<
+    Map<
+      string,
+      {
+        visible: boolean;
+        preview: PlannedRepeatPreview;
+        sourceRecurrenceStatus: PlannerTask["recurrenceStatus"];
+      }
+    >
+  >(() => new Map());
   const dates = useMemo(() => getPlannerDates(startDate, PLANNER_WINDOW_DAYS), [startDate]);
   const mobileDates = useMemo(() => getPlannerWeekDates(selectedDate), [selectedDate]);
   const visibleRangeKey = plannerRangeKey(startDate, PLANNER_WINDOW_DAYS);
@@ -2721,11 +2733,23 @@ export function PlannerClient({
         >
       >
     ) => {
-      setMutationState((current) => mergePlannerTaskMetadata(current, taskId, values));
+      const currentTask = flattenTaskGroups(groupsRef.current).find((task) => task.id === taskId);
+      const resolvedValues = {
+        ...(!Object.hasOwn(values, "recurrenceStatus") &&
+        currentTask?.recurrenceStatus !== undefined
+          ? { recurrenceStatus: currentTask.recurrenceStatus }
+          : {}),
+        ...(!Object.hasOwn(values, "recurrencePreviewTemplate") &&
+        currentTask?.recurrencePreviewTemplate !== undefined
+          ? { recurrencePreviewTemplate: currentTask.recurrencePreviewTemplate }
+          : {}),
+        ...values
+      };
+      setMutationState((current) => mergePlannerTaskMetadata(current, taskId, resolvedValues));
       const current = inspectedTaskRef.current;
-      if (current?.id === taskId) setInspectedTask({ ...current, ...values });
+      if (current?.id === taskId) setInspectedTask({ ...current, ...resolvedValues });
     },
-    [setInspectedTask, setMutationState]
+    [groupsRef, setInspectedTask, setMutationState]
   );
 
   const mergeChecklistCreatedTask = useCallback(
@@ -2783,15 +2807,16 @@ export function PlannerClient({
   }
 
   function renderTaskRecurrenceControl(task: PlannerTask, disabled: boolean): ReactNode {
-    if (!task.recurrenceStatus) return null;
+    const recurrenceStatus =
+      task.recurrenceStatus ??
+      [...plannedRepeatVisibilityOverrides.values()].find(
+        ({ preview }) => preview.sourceTaskId === task.id
+      )?.sourceRecurrenceStatus;
+    if (!recurrenceStatus) return null;
     return (
-      <TaskRecurrencePopover
-        taskTitle={task.title}
-        status={task.recurrenceStatus}
-        disabled={disabled}
-      >
+      <TaskRecurrencePopover taskTitle={task.title} status={recurrenceStatus} disabled={disabled}>
         <TaskAdvancedProperties
-          task={task}
+          task={{ ...task, recurrenceStatus }}
           today={today}
           timeZone={user.timeZone}
           mode={mode}
@@ -4361,6 +4386,8 @@ export function PlannerClient({
         return name ? [{ name, colorToken: option?.colorToken ?? ("stone" as const) }] : [];
       });
       for (const date of task.recurrenceFutureDates ?? []) {
+        const override = plannedRepeatVisibilityOverrides.get(`${task.id}:${date}`);
+        if (override?.visible === false) continue;
         if (date <= today) continue;
         const dayPreviews = previews[date] ?? [];
         const reminderDate = template.reminder
@@ -4368,6 +4395,9 @@ export function PlannerClient({
           : null;
         dayPreviews.push({
           key: `${task.id}:${date}`,
+          sourceTaskId: task.id,
+          date,
+          dateLabel: dateLabels[date] ?? date,
           title: template.title,
           notes: template.notes,
           plannedMinutes: template.plannedMinutes,
@@ -4386,8 +4416,16 @@ export function PlannerClient({
         previews[date] = dayPreviews;
       }
     }
+    for (const override of plannedRepeatVisibilityOverrides.values()) {
+      if (!override.visible || override.preview.date <= today) continue;
+      const dayPreviews = previews[override.preview.date] ?? [];
+      if (!dayPreviews.some((preview) => preview.key === override.preview.key)) {
+        dayPreviews.push(override.preview);
+        previews[override.preview.date] = dayPreviews;
+      }
+    }
     return previews;
-  }, [allTaskLabelsById, groups, listsById, today]);
+  }, [allTaskLabelsById, dateLabels, groups, listsById, plannedRepeatVisibilityOverrides, today]);
   const dayTimeBreakdownItemsByDate = useMemo(
     () =>
       Object.fromEntries(
@@ -4463,8 +4501,13 @@ export function PlannerClient({
       scheduledTime?: boolean;
     }
   ): SortableTaskProps {
+    const recurrenceStatus =
+      task.recurrenceStatus ??
+      [...plannedRepeatVisibilityOverrides.values()].find(
+        ({ preview }) => preview.sourceTaskId === task.id
+      )?.sourceRecurrenceStatus;
     return {
-      task,
+      task: recurrenceStatus && !task.recurrenceStatus ? { ...task, recurrenceStatus } : task,
       aiSuggestionsEnabled: aiTaskSuggestionsEnabled && !quickAddOffline,
       list: listsById.get(task.listId ?? ""),
       selectionList: selectedContextList,
@@ -4583,6 +4626,112 @@ export function PlannerClient({
     !replicaRangeComplete &&
     currentRangePagination !== null &&
     (currentRangePagination.nextCursor !== null || currentRangePagination.exhaustedByUser);
+
+  function setPlannedRepeatPending(key: string, pending: boolean) {
+    setPlannedRepeatPendingKeys((current) => {
+      const next = new Set(current);
+      if (pending) next.add(key);
+      else next.delete(key);
+      return next;
+    });
+  }
+
+  function focusPlannedRepeatDismiss(key: string) {
+    const preview = Array.from(
+      document.querySelectorAll<HTMLElement>("[data-planned-repeat-key]")
+    ).find((element) => element.dataset.plannedRepeatKey === key);
+    preview?.querySelector<HTMLButtonElement>('[data-planned-repeat-action="dismiss"]')?.focus();
+  }
+
+  async function setPlannedRepeatVisibility(
+    preview: PlannedRepeatPreview,
+    visible: boolean
+  ): Promise<void> {
+    if (plannedRepeatPendingKeys.has(preview.key) || !ensureWritable() || quickAddOffline) return;
+    const sourceTask = flattenTaskGroups(groupsRef.current).find(
+      (task) => task.id === preview.sourceTaskId
+    );
+    if (!sourceTask) {
+      const message = `“${preview.title}” could not be changed. Refresh Planner and try again.`;
+      setActionAnnouncement(message);
+      showPlannerNotification(() => {
+        notifications.error("Planned repeat could not be changed", {
+          id: `planned-repeat-error-${preview.key}`,
+          description: "Refresh Planner and try again."
+        });
+      });
+      return;
+    }
+
+    setPlannedRepeatPending(preview.key, true);
+    try {
+      const result = usesLiveMutationTransport
+        ? await persistRecurrencePreviewVisibility(preview.sourceTaskId, preview.date, visible)
+        : {
+            futureDates: visible
+              ? Array.from(
+                  new Set([...(sourceTask.recurrenceFutureDates ?? []), preview.date])
+                ).sort()
+              : (sourceTask.recurrenceFutureDates ?? []).filter((date) => date !== preview.date)
+          };
+      updateAdvancedTaskMetadata(preview.sourceTaskId, {
+        recurrenceFutureDates: result.futureDates
+      });
+      if (!usesLiveMutationTransport) {
+        setPlannedRepeatVisibilityOverrides((current) => {
+          const next = new Map(current);
+          next.set(preview.key, {
+            visible,
+            preview,
+            sourceRecurrenceStatus: "active"
+          });
+          return next;
+        });
+      }
+      if (usesReplica) void syncReplica();
+      setNotice(null);
+      setActionAnnouncement(
+        visible
+          ? `Restored ${preview.title} on ${preview.dateLabel}.`
+          : `Dismissed ${preview.title} on ${preview.dateLabel}.`
+      );
+      if (visible) {
+        notifications.dismiss(`planned-repeat-dismiss-${preview.key}`);
+        window.setTimeout(() => focusPlannedRepeatDismiss(preview.key), 0);
+        window.setTimeout(() => focusPlannedRepeatDismiss(preview.key), 250);
+      } else {
+        focusGroupFallback(preview.date);
+        showPlannerNotification(() => {
+          notifications.action(`Dismissed “${preview.title}” on ${preview.dateLabel}`, {
+            id: `planned-repeat-dismiss-${preview.key}`,
+            description: "The repeating schedule stays the same.",
+            action: {
+              label: "Undo",
+              onClick: () => void setPlannedRepeatVisibility(preview, true)
+            }
+          });
+        });
+      }
+    } catch {
+      const message = visible
+        ? `“${preview.title}” could not be restored. Try again.`
+        : `“${preview.title}” could not be dismissed. Try again.`;
+      setActionAnnouncement(message);
+      showPlannerNotification(() => {
+        notifications.error(
+          visible
+            ? "Planned repeat could not be restored"
+            : "Planned repeat could not be dismissed",
+          {
+            id: `planned-repeat-error-${preview.key}`,
+            description: "Try again."
+          }
+        );
+      });
+    } finally {
+      setPlannedRepeatPending(preview.key, false);
+    }
+  }
 
   async function setCalendarEventVisibility(
     event: DayTimelineEvent,
@@ -5506,6 +5655,18 @@ export function PlannerClient({
                                 plannedRepeatPreviews={
                                   dateLoaded ? plannedRepeatPreviewsByDate[date] : undefined
                                 }
+                                onDismissPlannedRepeat={(preview) =>
+                                  setPlannedRepeatVisibility(preview, false)
+                                }
+                                plannedRepeatDismissDisabled={readOnly || quickAddOffline}
+                                plannedRepeatDismissDisabledReason={
+                                  readOnly
+                                    ? "Read-only access"
+                                    : quickAddOffline
+                                      ? "Reconnect to dismiss this planned repeat"
+                                      : undefined
+                                }
+                                plannedRepeatPendingKeys={plannedRepeatPendingKeys}
                                 timeBreakdownItems={
                                   dateLoaded ? (dayTimeBreakdownItemsByDate[date] ?? []) : []
                                 }

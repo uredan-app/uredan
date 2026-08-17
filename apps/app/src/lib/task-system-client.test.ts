@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 import {
+  setRecurrencePreviewVisibility,
   taskSystemTaskToPlannerTask,
   transitionRecurringTask,
   type TaskSystemTaskPayload
@@ -85,6 +86,31 @@ describe("task-system client mapping", () => {
     expect(taskSystemTaskToPlannerTask(mutationPayload)).not.toHaveProperty("labels");
     expect(taskSystemTaskToPlannerTask(mutationPayload)).not.toHaveProperty("labelIds");
     expect(taskSystemTaskToPlannerTask(mutationPayload)).not.toHaveProperty("recurrenceStatus");
+  });
+
+  it("sends a fresh idempotent command when dismissing one planned repeat date", async () => {
+    const fetchMock = vi.fn<typeof fetch>(async () =>
+      Response.json({ futureDates: ["2026-08-12", "2026-08-13"] })
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    try {
+      await expect(setRecurrencePreviewVisibility(task.id, "2026-08-11", false)).resolves.toEqual({
+        futureDates: ["2026-08-12", "2026-08-13"]
+      });
+      expect(fetchMock).toHaveBeenCalledOnce();
+      const [url, init] = fetchMock.mock.calls[0]!;
+      expect(url).toBe("/api/task-system/recurrence/preview");
+      expect(init).toMatchObject({ method: "PATCH" });
+      expect(JSON.parse(String(init?.body))).toEqual({
+        taskId: task.id,
+        date: "2026-08-11",
+        visible: false,
+        idempotencyKey: expect.stringMatching(/^[0-9a-f-]{36}$/)
+      });
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("prepares replica state before requesting a recurring completion", async () => {

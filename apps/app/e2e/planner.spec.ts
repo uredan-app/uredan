@@ -3699,7 +3699,29 @@ test("presents clear repeat defaults and explicit boundaries", async ({ page }, 
   await expect(plannedRepeat.getByText("Planned repeat", { exact: true })).toHaveCount(0);
   await expect(plannedRepeat).toContainText("45m");
   await expect(plannedRepeat).toContainText("Planning");
-  await expect(plannedRepeat.locator("button, a, input, [data-task-id]")).toHaveCount(0);
+  await expect(plannedRepeat.locator("a, input, [data-task-id]")).toHaveCount(0);
+  const dismissPlannedRepeat = plannedRepeat.getByRole("button", {
+    name: "Dismiss Shape the day before it shapes you on Tuesday, July 28, 2026"
+  });
+  await expect(dismissPlannedRepeat).toBeVisible();
+  await dismissPlannedRepeat.click();
+  await expect(plannedRepeat).toHaveCount(0);
+  const dismissedRepeatNotification = appNotification(
+    page,
+    /Dismissed .*Shape the day before it shapes you.*Tuesday, July 28, 2026/
+  );
+  await expect(dismissedRepeatNotification).toContainText("The repeating schedule stays the same.");
+  if (isCompactLayout(page)) {
+    await expect(
+      page.getByRole("button", { name: "Tuesday, July 28, 2026", exact: true })
+    ).toContainText("30m");
+  } else {
+    await expect(tomorrowDay.getByLabel("30 minutes remaining planned time")).toHaveText("30m");
+  }
+  await dismissedRepeatNotification.getByRole("button", { name: "Undo" }).click();
+  await expect(dismissedRepeatNotification).toBeHidden();
+  await expect(plannedRepeat).toBeVisible();
+  await expect(dismissPlannedRepeat).toBeFocused();
   if (isCompactLayout(page)) {
     await expect(
       page.getByRole("button", { name: "Tuesday, July 28, 2026", exact: true })

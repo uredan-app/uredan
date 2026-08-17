@@ -105,6 +105,7 @@ function recurrenceSeries(): TaskRecurrenceSeriesView {
       reminder: null
     },
     version: 2,
+    exceptionDates: [],
     currentOccurrence: {
       taskId: generatedTaskId,
       ownerId,

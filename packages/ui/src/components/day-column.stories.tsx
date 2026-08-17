@@ -137,9 +137,13 @@ export const PlannedRepeatPreviews: Story = {
   args: {
     tasks: [tasks[0]!],
     emptyTitle: "A clear day",
+    onDismissPlannedRepeat: fn(),
     plannedRepeatPreviews: [
       {
         key: "morning-review-2026-07-28",
+        sourceTaskId: "11111111-1111-4111-8111-111111111111",
+        date: "2026-07-28",
+        dateLabel: "Tuesday, July 28, 2026",
         title: "Prepare the weekly review with a deliberately long title that wraps",
         notes: "Bring the metrics and decisions",
         plannedMinutes: 45,
@@ -164,7 +168,15 @@ export const PlannedRepeatPreviews: Story = {
 
     await expect(preview).toBeVisible();
     await expect(preview).not.toHaveAttribute("tabindex");
-    await expect(preview.querySelector("button, a, input, [data-task-id]")).toBeNull();
+    const dismiss = canvas.getByRole("button", {
+      name: "Dismiss Prepare the weekly review with a deliberately long title that wraps on Tuesday, July 28, 2026"
+    });
+    await expect(preview.querySelector("[data-task-id]")).toBeNull();
+    await expect(dismiss).toBeVisible();
+    await userEvent.click(dismiss);
+    await expect(args.onDismissPlannedRepeat).toHaveBeenCalledWith(
+      expect.objectContaining({ date: "2026-07-28" })
+    );
     const taskList = preview.closest<HTMLElement>('[data-slot="task-list"]')!;
     const canonicalTask = taskList.querySelector<HTMLElement>('[data-slot="task-card"]')!;
     await expect(getComputedStyle(taskList).rowGap).toBe("4px");
@@ -181,6 +193,49 @@ export const PlannedRepeatPreviews: Story = {
     await expect(args.onSwipeNext).toHaveBeenCalledTimes(1);
   }
 };
+
+export const PlannedRepeatDismissPending: Story = {
+  args: {
+    tasks: [],
+    onDismissPlannedRepeat: fn(),
+    plannedRepeatPendingKeys: new Set(["morning-review-2026-07-28"]),
+    plannedRepeatPreviews: [
+      {
+        key: "morning-review-2026-07-28",
+        sourceTaskId: "11111111-1111-4111-8111-111111111111",
+        date: "2026-07-28",
+        dateLabel: "Tuesday, July 28, 2026",
+        title: "Prepare weekly review",
+        plannedMinutes: 45,
+        priority: "high"
+      }
+    ]
+  },
+  play: async ({ canvasElement }) => {
+    const dismiss = within(canvasElement).getByRole("button", {
+      name: "Dismiss Prepare weekly review on Tuesday, July 28, 2026"
+    });
+    await expect(dismiss).toBeDisabled();
+    await expect(dismiss).toHaveAttribute("aria-busy", "true");
+  }
+};
+
+export const PlannedRepeatDismissOffline: Story = {
+  args: {
+    ...PlannedRepeatDismissPending.args,
+    plannedRepeatPendingKeys: new Set(),
+    plannedRepeatDismissDisabled: true,
+    plannedRepeatDismissDisabledReason: "Reconnect to dismiss this planned repeat"
+  },
+  play: async ({ canvasElement }) => {
+    const dismiss = within(canvasElement).getByRole("button", {
+      name: "Dismiss Prepare weekly review on Tuesday, July 28, 2026"
+    });
+    await expect(dismiss).toBeDisabled();
+    await expect(dismiss).toHaveAttribute("title", "Reconnect to dismiss this planned repeat");
+  }
+};
+
 export const WeeklyBacklog: Story = {
   args: {
     dateLabel: "Backlog",

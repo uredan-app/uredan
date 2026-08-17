@@ -201,6 +201,9 @@ export const PassivePlannedRepeat: Story = {
     <PlannedRepeatTaskCard
       preview={{
         key: "weekly-review:2026-08-17",
+        sourceTaskId: "11111111-1111-4111-8111-111111111111",
+        date: "2026-08-17",
+        dateLabel: "Monday, August 17, 2026",
         title: "Prepare the weekly review with a deliberately long title that wraps",
         notes:
           "Bring the metrics, open questions, decisions, launch risks, unresolved dependencies, and next steps so this complete note extends beyond the two-line preview.",

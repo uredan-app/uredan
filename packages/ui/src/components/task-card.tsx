@@ -5,8 +5,10 @@ import {
   CalendarClockIcon,
   CheckIcon,
   ListChecksIcon,
+  LoaderCircleIcon,
   Repeat2Icon,
-  RotateCcwIcon
+  RotateCcwIcon,
+  XIcon
 } from "lucide-react";
 import * as React from "react";
 
@@ -68,6 +70,9 @@ export type TaskCardTask = {
 
 export type PlannedRepeatPreview = {
   key: string;
+  sourceTaskId: string;
+  date: string;
+  dateLabel: string;
   title: string;
   notes?: string | null;
   plannedMinutes?: number | null;
@@ -162,7 +167,7 @@ function getTaskMetadata(task: TaskCardTask): string[] {
 
 function plannedRepeatAccessibleLabel(preview: PlannedRepeatPreview): string {
   const metadata = [
-    "Planned repeat",
+    `Planned repeat for ${preview.dateLabel}`,
     preview.plannedMinutes ? formatPlannedDuration(preview.plannedMinutes, "long") : null,
     preview.priority === "none" ? null : previewPriorityLabels[preview.priority],
     preview.listName ? `List ${preview.listName}` : null,
@@ -715,12 +720,28 @@ function TaskCard({
   );
 }
 
-function PlannedRepeatTaskCard({ preview }: { preview: PlannedRepeatPreview }) {
+export type PlannedRepeatTaskCardProps = {
+  preview: PlannedRepeatPreview;
+  onDismiss?: (preview: PlannedRepeatPreview) => void | Promise<void>;
+  dismissDisabled?: boolean;
+  dismissDisabledReason?: string;
+  dismissPending?: boolean;
+};
+
+function PlannedRepeatTaskCard({
+  preview,
+  onDismiss,
+  dismissDisabled = false,
+  dismissDisabledReason,
+  dismissPending = false
+}: PlannedRepeatTaskCardProps) {
   const hasTimingMetadata = Boolean(preview.plannedMinutes);
+  const dismissLabel = `Dismiss ${preview.title} on ${preview.dateLabel}`;
 
   return (
     <div
       data-slot="planned-repeat-preview"
+      data-planned-repeat-key={preview.key}
       role="note"
       aria-label={plannedRepeatAccessibleLabel(preview)}
       className={cn(
@@ -802,6 +823,31 @@ function PlannedRepeatTaskCard({ preview }: { preview: PlannedRepeatPreview }) {
               </span>
             ) : null}
           </>
+        }
+        planningControl={
+          onDismiss ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              className="text-muted-foreground"
+              disabled={dismissDisabled || dismissPending}
+              data-planned-repeat-action="dismiss"
+              aria-label={dismissLabel}
+              aria-busy={dismissPending || undefined}
+              title={dismissDisabledReason ?? dismissLabel}
+              onClick={() => void onDismiss(preview)}
+            >
+              {dismissPending ? (
+                <LoaderCircleIcon
+                  className="animate-spin motion-reduce:animate-none"
+                  aria-hidden="true"
+                />
+              ) : (
+                <XIcon aria-hidden="true" />
+              )}
+            </Button>
+          ) : undefined
         }
       />
     </div>

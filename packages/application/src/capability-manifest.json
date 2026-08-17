@@ -1002,6 +1002,26 @@
       "exemption": null
     },
     {
+      "id": "recurrence.set_preview_visibility",
+      "description": "Dismiss or restore one authoritative future planned-repeat date without changing its series rule.",
+      "application": "recurrence.set_preview_visibility",
+      "authentication": "required",
+      "data": "user",
+      "mode": "write",
+      "inputSchema": "recurrence.set_preview_visibility.input.v1",
+      "outputSchema": "recurrence.set_preview_visibility.output.v1",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/task-system/recurrence/preview/route.ts",
+        "operation": "PATCH"
+      },
+      "mcp": {
+        "tool": "tasks_recurrence_set_preview_visibility",
+        "scope": "tasks:write"
+      },
+      "exemption": null
+    },
+    {
       "id": "reminders.get",
       "description": "Read the reminder state for a task.",
       "application": "reminders.get",

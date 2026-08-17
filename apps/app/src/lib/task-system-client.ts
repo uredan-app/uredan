@@ -227,6 +227,28 @@ async function fetchTask(taskId: string): Promise<PlannerTask> {
   return taskSystemTaskToPlannerTask(payload.task);
 }
 
+export async function setRecurrencePreviewVisibility(
+  taskId: string,
+  date: string,
+  visible: boolean
+): Promise<{ futureDates: string[] }> {
+  return readTaskSystemJson<{ futureDates: string[] }>(
+    await fetch("/api/task-system/recurrence/preview", {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        taskId,
+        date,
+        visible,
+        idempotencyKey: createMutationId()
+      })
+    }),
+    visible
+      ? "The planned repeat could not be restored."
+      : "The planned repeat could not be dismissed."
+  );
+}
+
 export async function transitionRecurringTask(
   task: PlannerTask,
   kind: "complete" | "trash" | "skip",
