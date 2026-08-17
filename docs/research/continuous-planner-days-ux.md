@@ -756,6 +756,10 @@ behavior by mounting all bounded items.
 
 Reviewed: 2026-08-16
 
+Superseded on 2026-08-17 by the uniform desktop Backlog behavior recorded in
+the follow-up below. The canonical rail order remains Backlog before Monday,
+but empty-week alignment and the range-start expansion treatment changed.
+
 ### User outcome and frequency
 
 A desktop user enters any week with its planning structure intact: Backlog,
@@ -840,3 +844,109 @@ and shows Backlog through the existing fixed segment.
   recovery; Backlog remains a fixed separate segment.
 - Re-run Planner unit and browser coverage, formatting, architecture, MCP, lint,
   typecheck, and the app build.
+
+## Narrow follow-up: uniform desktop Backlog behavior
+
+Reviewed: 2026-08-17
+
+### User outcome and frequency
+
+A desktop user sees one predictable Backlog treatment at every week boundary
+instead of a permanent full range-start column and compact disclosures for the
+other weeks. A Backlog with work remains the first visible week item. On the
+current Monday it is already open; on other days it stays compact until the
+user expands it. An empty week starts at Monday and does not spend the primary
+viewport on an empty planning column.
+
+### Existing journey and regression surface
+
+The supplied authenticated Monday Planner, current code, and focused browser
+coverage were inspected on August 17, 2026. The range-start Backlog is currently
+the only non-collapsible full column. Later weeks already use the accepted
+compact disclosure, focus transfer, empty informational boundary, and canonical
+in-place expansion. The standard journey remains enter Planner -> scan the
+week -> expand Backlog when needed -> act on a task or composer. Monday removes
+the one expansion step for a non-empty current Backlog; other days and mobile
+add no step.
+
+Adjacent regressions are initial and explicit week alignment, Today recovery,
+previous/next week navigation, desktop virtualization and recycling, Backlog
+task creation and movement, collapse focus return, loading and failed ranges,
+read-only state, Timeline scroll-follow, mobile's fixed Backlog segment, and
+375 px layout.
+
+The accepted Weekly Backlog research already compares Sunsama and Todoist and
+selects Uredan's week-local expandable boundary. The current request applies
+that exact existing pattern to the remaining special range-start case, so new
+external workflow research would not change the insertion point or hierarchy.
+
+### Options and rejected alternatives
+
+1. Keep the permanent range-start column and only change Monday. Rejected
+   because it preserves two Backlog behaviors for the same canonical concept.
+2. Collapse every Backlog on every entry. Rejected because Monday planning
+   routinely begins with the current week's flexible work and would add a
+   repeated expansion step.
+3. Use the standard disclosure everywhere, default the current Monday's
+   non-empty Backlog open, and choose the entry anchor from task presence.
+   Selected because it removes the special case while keeping non-empty work
+   visible and empty weeks focused on dated planning.
+
+### Recommended integration and before/after steps
+
+Every desktop week renders the same compact Backlog boundary before Monday.
+The current Monday's boundary starts expanded only when its canonical group has
+at least one task. Explicit expansion and collapse then own that week's local
+presentation state; moving the final task out never tears down an open composer
+or focus target.
+
+Initial entry, both week arrows, and **Return to Today** align the Backlog when
+the destination group is non-empty and align Monday when it is empty. The
+compact empty `0m` boundary remains immediately to Monday's left in canonical
+rail order and is still reachable by horizontal scrolling. Mobile retains its
+fixed selected-week Backlog segment and complete creation surface.
+
+- Monday non-empty before: enter -> full special Backlog -> use it.
+- Monday non-empty after: enter -> standard Backlog already expanded -> use it.
+  Step delta: 0.
+- Other non-empty weeks: enter -> compact Backlog -> optionally expand. Step
+  delta: 0.
+- Empty weeks: enter -> Monday. The unavailable empty expansion adds no step.
+
+### State, responsive, accessibility, and data contract
+
+- **Desktop and tablet:** compact and expanded widths, week order, 12 px entry
+  inset, focus transfer, and horizontal scrolling reuse the accepted standard
+  boundary.
+- **Mobile and touch:** below 768 px, the fixed Backlog segment remains
+  selectable even when empty. Desktop-width touch retains the standard 44 px
+  disclosure and collapse targets.
+- **Keyboard and focus:** Enter or Space expands a non-empty compact boundary
+  and focuses Collapse; collapse returns focus to the disclosure or the
+  informational boundary. Default Monday expansion does not move focus.
+- **Loading and error:** the existing standard loading and failed disclosures
+  remain expandable. Entry alignment uses confirmed task presence; incomplete
+  data never claims that a Backlog has work.
+- **Empty, disabled, and read-only:** loaded empty boundaries remain compact
+  information without an unavailable action. Non-empty read-only Backlogs stay
+  inspectable, while existing mutation guards remain authoritative.
+- **Reduced motion, rollback, and destructive behavior:** expansion is
+  immediate and presentation-only. Task rollback and destructive contracts do
+  not change.
+- **Data and parity:** no task, placement, schema, ownership, browser
+  capability, or MCP contract changes.
+
+### Verification plan
+
+- At 1280 px on Monday with a non-empty Backlog, assert the standard collapse
+  control is present, Backlog owns the 12 px leading inset, and collapsing
+  restores the compact disclosure and focus.
+- On a non-Monday non-empty week, assert Backlog is first but compact. On an
+  empty week, assert Monday owns the 12 px leading inset and no Backlog
+  expansion action appears.
+- Exercise initial entry, next/previous week, **Return to Today**, Braindump
+  expanded/collapsed, virtualization, task movement that empties an open
+  Backlog, accessibility, loading/error/read-only behavior, and mobile's fixed
+  Backlog at 375 px.
+- Run formatting, architecture, MCP parity, lint, typecheck, focused tests,
+  app build, and the relevant desktop/mobile Planner browser matrix.

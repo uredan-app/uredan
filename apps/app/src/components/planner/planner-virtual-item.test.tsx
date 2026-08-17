@@ -53,7 +53,12 @@ function installIntersectionObserver() {
 
 function renderItem(
   scrollRootRef: RefObject<HTMLDivElement | null>,
-  options: { eager?: boolean; exclusive?: boolean; initiallyRendered?: boolean } = {}
+  options: {
+    alignmentGroup?: string;
+    eager?: boolean;
+    exclusive?: boolean;
+    initiallyRendered?: boolean;
+  } = {}
 ) {
   const container = document.createElement("div");
   document.body.append(container);
@@ -80,10 +85,11 @@ describe("PlannerVirtualItem", () => {
   it("mounts content only when the item enters the render window", () => {
     const observer = installIntersectionObserver();
     const scrollRootRef = createRef<HTMLDivElement>();
-    const container = renderItem(scrollRootRef);
+    const container = renderItem(scrollRootRef, { alignmentGroup: "backlog:2026-08-16" });
     const item = container.querySelector<HTMLElement>("[data-planner-virtual-item]");
 
     expect(item?.dataset.plannerVirtualState).toBe("placeholder");
+    expect(item?.dataset.plannerAlignmentGroup).toBe("backlog:2026-08-16");
     expect(item?.dataset.taskGroup).toBe("2026-08-16");
     expect(container.querySelector("button")?.textContent).toBe("Outside");
     expect(observer.observe).toHaveBeenCalledWith(item);

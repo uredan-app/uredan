@@ -486,3 +486,74 @@ after that collapse without adding it to the ordinary tab order.
   recycling, pointer panning, mobile Backlog, accessibility, reduced-motion,
   formatting, architecture, MCP, lint, typecheck, build, and focused browser
   coverage.
+
+## Narrow follow-up: remove the special range-start Backlog
+
+Reviewed: 2026-08-17
+
+### User outcome and frequency
+
+Every desktop week exposes one standard compact/expandable Backlog boundary.
+When the current day is Monday and that Backlog has work, it is expanded by
+default. A non-empty Backlog remains the first visible item on week entry; an
+empty week begins at Monday and keeps its `0m` boundary compact to the left.
+
+### Existing journey and regression surface
+
+The supplied authenticated Monday Planner and current repository behavior were
+inspected. The range-start Backlog is currently a permanent full column, while
+every later week already uses the accepted compact disclosure and in-place
+canonical expansion. This creates two behaviors for the same week-owned
+concept. The standard flow does not gain a step: Monday's non-empty Backlog is
+still open, while other weeks retain their existing optional expansion.
+
+Regression surfaces are initial and explicit week alignment, collapse focus
+return, an expanded Backlog becoming empty, loading/error/read-only states,
+bounded virtualization, Today and week navigation, Timeline follow, and
+mobile's separate fixed Backlog segment. The existing Sunsama and Todoist
+evidence above remains exact because this change reuses the already accepted
+Uredan boundary rather than introducing a new workflow.
+
+### Options and rejected alternatives
+
+1. Keep the permanent range-start column. Rejected because it preserves the
+   special case reported by the user.
+2. Collapse the current Monday Backlog too. Rejected because it adds a routine
+   planning step when flexible work is already waiting.
+3. Reuse the standard boundary for every week, default the current Monday's
+   non-empty Backlog open, and align empty weeks at Monday. Chosen because one
+   interaction contract covers every week without hiding existing work.
+
+### Recommended integration and before/after steps
+
+Render the range-start week through the same desktop disclosure state as later
+weeks. Task presence selects the explicit week-entry anchor: Backlog when
+non-empty, Monday when empty. Only `today === weekStart` and a non-empty
+canonical group supply the initial expanded state. Once initialized, local
+expand/collapse intent is preserved even if tasks move.
+
+Mobile remains unchanged: its fixed Backlog segment always opens the complete
+selected-week creation surface, including when empty.
+
+### State, responsive, accessibility, and data contract
+
+- Desktop and tablet reuse the standard compact and expanded widths, labels,
+  focus transfer, touch targets, and immediate reduced-motion behavior.
+- Loaded empty Backlogs remain informational without a Show action. Loading and
+  failed Backlogs keep the existing expandable recovery state.
+- Non-empty read-only Backlogs remain inspectable; mutation guards, optimistic
+  rollback, ownership, ordering, persistence, browser capabilities, and MCP
+  schemas do not change.
+- Default expansion never moves focus. Explicit collapse returns focus to the
+  compact disclosure or empty informational boundary.
+
+### Verification plan
+
+- Cover Monday/non-Monday and empty/non-empty entry anchors with focused pure
+  and desktop browser checks.
+- Verify the current Monday's non-empty Backlog exposes Collapse immediately,
+  explicit collapse restores the standard disclosure and focus, and moving its
+  final task does not close an already open column.
+- Retain previous/next week, Return to Today, recycling, Braindump widths,
+  loading/error/read-only, accessibility, 375 px mobile Backlog, formatting,
+  architecture, MCP, lint, typecheck, build, and Planner interaction coverage.

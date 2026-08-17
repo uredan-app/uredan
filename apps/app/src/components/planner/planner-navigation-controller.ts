@@ -17,6 +17,22 @@ import {
 
 type PlannerRef<T> = { current: T };
 
+export function plannerWeekBacklogHasTasks(groups: TaskGroups, weekStart: string): boolean {
+  return (groups[weeklyBacklogGroup(weekStart)]?.length ?? 0) > 0;
+}
+
+export function plannerWeekEntryGroup(groups: TaskGroups, weekStart: string): string {
+  return plannerWeekBacklogHasTasks(groups, weekStart) ? weeklyBacklogGroup(weekStart) : weekStart;
+}
+
+export function plannerWeekBacklogStartsExpanded(
+  groups: TaskGroups,
+  today: string,
+  weekStart: string
+): boolean {
+  return today === weekStart && plannerWeekBacklogHasTasks(groups, weekStart);
+}
+
 type CreatePlannerNavigationHandlersOptions = {
   alignPlannerGroup: (group: string) => void;
   clearTaskSelection: () => void;
@@ -27,9 +43,10 @@ type CreatePlannerNavigationHandlersOptions = {
   plannerMode: PlannerMode;
   plannerPanOriginRef: PlannerRef<PlannerPanOrigin | null>;
   plannerScrollLeftRef: PlannerRef<number>;
+  resolveWeekEntryGroup: (weekStart: string) => string;
   scrollRecycleLockedRef: PlannerRef<boolean>;
   scrollRecycleRef: PlannerRef<{ left: number } | null>;
-  scrollTargetGroupRef: PlannerRef<string | null>;
+  scrollTargetWeekRef: PlannerRef<string | null>;
   selectedDate: string;
   selectedDateRef: PlannerRef<string>;
   selectedTaskCount: number;
@@ -55,9 +72,10 @@ export function createPlannerNavigationHandlers({
   plannerMode,
   plannerPanOriginRef,
   plannerScrollLeftRef,
+  resolveWeekEntryGroup,
   scrollRecycleLockedRef,
   scrollRecycleRef,
-  scrollTargetGroupRef,
+  scrollTargetWeekRef,
   selectedDate,
   selectedDateRef,
   selectedTaskCount,
@@ -76,13 +94,22 @@ export function createPlannerNavigationHandlers({
     const daysToAdd = weeksToAdd * 7;
     const nextStart = format(addDays(parseISO(startDate), daysToAdd), "yyyy-MM-dd");
     const nextSelected = nextStart;
-    const nextBacklog = weeklyBacklogGroup(nextStart);
-    scrollTargetGroupRef.current = nextBacklog;
+    scrollTargetWeekRef.current = nextStart;
     selectedDateRef.current = nextSelected;
     setStartDate(nextStart);
     setSelectedDate(nextSelected);
     setShowWeeklyBacklog(false);
-    if (nextStart === startDate) requestAnimationFrame(() => alignPlannerGroup(nextBacklog));
+    if (nextStart === startDate) {
+      scrollRecycleLockedRef.current = true;
+      requestAnimationFrame(() => {
+        alignPlannerGroup(resolveWeekEntryGroup(nextStart));
+        requestAnimationFrame(() => {
+          requestAnimationFrame(() => {
+            scrollRecycleLockedRef.current = false;
+          });
+        });
+      });
+    }
   }
 
   function shiftSelectedDay(daysToAdd: number) {
@@ -98,17 +125,22 @@ export function createPlannerNavigationHandlers({
 
   function returnToToday() {
     const todayWeekStart = getPlannerWeekStart(today);
-    const todayWeekBacklog = weeklyBacklogGroup(todayWeekStart);
-    scrollTargetGroupRef.current = todayWeekBacklog;
+    scrollTargetWeekRef.current = todayWeekStart;
     selectedDateRef.current = today;
     setStartDate(todayWeekStart);
     setSelectedDate(today);
     setShowWeeklyBacklog(false);
     setMobileView("planner");
     if (todayWeekStart === startDate) {
+      scrollRecycleLockedRef.current = true;
       requestAnimationFrame(() => {
-        scrollTargetGroupRef.current = null;
-        alignPlannerGroup(todayWeekBacklog);
+        scrollTargetWeekRef.current = null;
+        alignPlannerGroup(resolveWeekEntryGroup(todayWeekStart));
+        requestAnimationFrame(() => {
+          requestAnimationFrame(() => {
+            scrollRecycleLockedRef.current = false;
+          });
+        });
       });
     }
   }
@@ -210,10 +242,11 @@ export function createPlannerNavigationHandlers({
     }
 
     const remaining = container.scrollWidth - container.clientWidth - container.scrollLeft;
+    const horizontalDelta = container.scrollLeft - previousScrollLeft;
     const direction =
-      container.scrollLeft <= PLANNER_SCROLL_EDGE_PX
+      container.scrollLeft <= PLANNER_SCROLL_EDGE_PX && horizontalDelta < 0
         ? -1
-        : remaining <= PLANNER_SCROLL_EDGE_PX
+        : remaining <= PLANNER_SCROLL_EDGE_PX && horizontalDelta > 0
           ? 1
           : 0;
     if (direction === 0) return;

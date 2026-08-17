@@ -20,6 +20,7 @@ function ownsActiveInteraction(item: HTMLElement): boolean {
 }
 
 type PlannerVirtualItemProps = {
+  alignmentGroup?: string;
   children: ReactNode;
   className?: string;
   eager?: boolean;
@@ -35,6 +36,7 @@ type PlannerVirtualItemProps = {
 };
 
 export function PlannerVirtualItem({
+  alignmentGroup,
   children,
   className,
   eager = false,
@@ -128,6 +130,7 @@ export function PlannerVirtualItem({
   return (
     <div
       ref={itemRef}
+      data-planner-alignment-group={alignmentGroup}
       data-planner-virtual-item={itemKey}
       data-planner-virtual-state={renderContent ? "mounted" : "placeholder"}
       data-task-group={!renderContent ? placeholderGroup : undefined}

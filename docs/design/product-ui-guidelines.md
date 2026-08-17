@@ -216,8 +216,8 @@ retry, and footer behavior are unchanged.
 The week picker remains previous week -> Today reset -> next week. Its middle
 control renders one circle, is named and titled **Return to Today**, and returns
 to the saved-timezone current week from every loaded week or horizontal rail
-position. Today remains selected; desktop aligns the week's Backlog first,
-followed by Monday through Sunday, while mobile brings Today into view. The
+position. Today remains selected; desktop aligns a non-empty week's Backlog
+first and an empty week at Monday, while mobile brings Today into view. The
 visible day and date labels continue to provide range context.
 
 ### State, responsive, accessibility, and data contract
@@ -692,23 +692,23 @@ Desktop planner:
 - Keep the client DOM and range query bounded to 28 days. Extend and recycle
   the rail in seven-day increments while preserving the visible scroll anchor,
   focus, exact date-only values, and reduced-motion preference.
-- The active range's Weekly Backlog remains a complete column before its day
-  columns. It holds tasks intended for that Monday-Sunday week without a
-  committed day and changes with seven-day range navigation. Every later
-  Monday already mounted in the continuous desktop rail starts with a compact
-  week-boundary Backlog disclosure showing its relative week and remaining
-  planned time. Activating it expands that week's canonical Backlog column in
-  place before Monday; collapsing returns focus to the same disclosure. Do not
-  duplicate Backlog tasks inside day columns or reserve a complete empty
-  Backlog column for every mounted week. After a later week's Backlog loads
-  empty, keep its compact `0m` boundary informational and do not render an
-  expansion action. Make the disclosure available when that Backlog contains a
-  task; keep loading and failed boundaries expandable so their full status and
-  recovery remain reachable. Do not force an already expanded Backlog closed
-  when its last task leaves, because that would discard focus or an in-progress
-  composer. If the user then collapses it, focus the informational boundary
-  programmatically without adding an unavailable action to the ordinary tab
-  order.
+- Every Monday already mounted in the continuous desktop rail, including the
+  range-start Monday, begins with the same compact week-boundary Backlog
+  disclosure showing its relative week and remaining planned time. Activating
+  it expands that week's canonical Backlog column in place before Monday;
+  collapsing returns focus to the same disclosure. On the current Monday only,
+  a non-empty Backlog starts expanded by default. Otherwise the compact
+  disclosure remains the standard state. Align a non-empty Backlog first on
+  explicit week entry and align Monday first when its Backlog is empty. Do not
+  duplicate Backlog tasks inside day columns or reserve a special complete
+  range-start Backlog. After any week's Backlog loads empty, keep its compact
+  `0m` boundary informational and do not render an expansion action. Make the
+  disclosure available when that Backlog contains a task; keep loading and
+  failed boundaries expandable so their full status and recovery remain
+  reachable. Do not force an already expanded Backlog closed when its last task
+  leaves, because that would discard focus or an in-progress composer. If the
+  user then collapses it, focus the informational boundary programmatically
+  without adding an unavailable action to the ordinary tab order.
 - Day columns are 288–320 px wide and separated by open gutters rather than
   enclosing borders.
 - Each visible desktop column shows the relative day or weekday, then a quiet
@@ -782,11 +782,11 @@ Desktop planner:
   Do not repeat the Uredan wordmark beside the mark in authenticated navigation.
   Its translucent semantic surface and restrained backdrop blur let the
   ambient canvas remain visible without weakening foreground contrast.
-  Activating the circle selects Today and restores the current week with its
-  Backlog left-aligned before Monday. Initial desktop entry and both week arrows
-  use the same Backlog -> Monday -> ... -> Sunday alignment. Today may therefore
-  begin off-screen later in the week; horizontal scrolling remains the direct
-  route to it.
+  Activating the circle selects Today and restores the current week with a
+  non-empty Backlog left-aligned before Monday or an empty week aligned at
+  Monday. Initial desktop entry and both week arrows use that same conditional
+  week anchor. Today may therefore begin off-screen later in the week;
+  horizontal scrolling remains the direct route to it.
 
 Mobile planner:
 
