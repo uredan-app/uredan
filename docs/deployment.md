@@ -29,10 +29,13 @@ Keep source files outside each root directory available because both
 applications consume workspace packages. Enable Corepack so the
 `packageManager` pin in the root `package.json` controls installs.
 
-Both project-level `vercel.json` files disable automatic Git deployment from
-`main`. Feature branches remain eligible for Preview deployments. Production
-must use the staged, migration-first flow below; do not remove this guard when
-connecting the repository.
+Both project-level `vercel.json` files enable Vercel Git deployment from
+`main`, and feature branches remain eligible for Preview deployments. In both
+Vercel projects, disable automatic custom-production-domain assignment and
+affected-project deployment skipping. This makes every `main` commit produce
+an exact-SHA staged Production pair without changing public traffic. The
+protected controller below remains the only authority that can promote that
+pair after migrations and verification.
 
 Keep both existing project IDs connected to the GitHub repository
 `uredan-app/uredan`. An affected pull request must publish the exact-head
@@ -108,7 +111,7 @@ reach US compute, while static assets continue to use Vercel's global CDN.
 #### Verification plan
 
 - Parse both `vercel.json` files in `pnpm check:architecture` and require the
-  exact reviewed region set plus the existing disabled-`main` deployment guard.
+  exact reviewed region set plus the enabled-`main` staged-build guard.
 - Require each staged Production deployment's Vercel metadata to report only
   `iad1` before any alias is promoted.
 - Keep the existing app authentication, migration-ledger, website, canonical
@@ -572,18 +575,24 @@ ledger.
 
 ## Automatic production release
 
-Production builds never run migrations. `.github/workflows/release-production.yml`
-is triggered for a push to `main`. A cheap preparation compares the current
-SHA with the most recent workflow that actually completed promotion. It skips
-the protected release for documentation, test, screenshot, and Storybook-only
-changes, fails open to a full release when that baseline cannot be proven, and
-always honors manual dispatch. The protected workflow is serialized with
+Production builds never run migrations. Vercel Git builds both projects for a
+`main` commit with automatic custom-domain assignment disabled. Each project
+publishes its exact-SHA commit status, and
+`.github/workflows/release-production.yml` admits only successful `main`
+statuses from the two expected Vercel contexts. A cheap preparation waits for
+both statuses, compares the current SHA with the most recent workflow that
+actually completed promotion, and skips the protected release for
+documentation, test, screenshot, and Storybook-only changes. It fails open to
+a full release when that baseline cannot be proven; manual dispatch still
+requires both staged builds. The protected workflow is serialized with
 `cancel-in-progress: false`, checks out the exact current SHA, and ignores a
-release if a newer `main` commit has superseded it. The migration-first release
-controller and its automatic recovery path otherwise remain unchanged.
+release if a newer `main` commit has superseded it.
 
-Keep automatic Git deployment from `main` disabled in both project
-`vercel.json` files. The release workflow is the only normal production path:
+Keep Git deployment from `main` enabled in both project `vercel.json` files.
+Keep automatic custom-production-domain assignment and affected-project
+deployment skipping disabled in both Vercel projects. The Git integration
+builds artifacts; the protected release workflow remains the only normal
+promotion path:
 
 1. reconcile any unfinished release ledger before evaluating the release stop
    or current commit's CI state;
@@ -591,10 +600,9 @@ Keep automatic Git deployment from `main` disabled in both project
    migration advisory lock, then re-run the migration policy and apply the
    locked, hash-verified chain;
 3. record both currently promoted Vercel deployments;
-4. create exact-SHA app and website Production builds with
-   `vercel deploy --prod --skip-domain`;
-5. require both builds to be Ready and match their expected project and Git
-   SHA;
+4. locate the exact-SHA app and website staged Git Production builds;
+5. require both builds to be Ready, target Production, originate from the Git
+   integration, and match their expected project and Git SHA;
 6. smoke-test the app's checked-in migration-ledger prefix, unauthenticated
    task boundary, and website;
 7. create a versioned GitHub Deployment recovery record containing the exact
@@ -668,13 +676,15 @@ recovery step deliberately runs before `PRODUCTION_MIGRATIONS_ENABLED` is
 checked: setting that variable to another value stops new mutations but does
 not strand an already-started cross-project transition.
 
-After recovery, the workflow verifies that the Vercel credential
-can inspect both expected current Production deployments and that each is a
-valid rollback target. It also pins the app and website project roots, rejects
-rolling-release configuration, and waits for any earlier alias transition to
-finish. Promotion and rollback requests return immediately, then the release
-polls the matching Vercel alias job; it never treats an unrelated later job as
-success and does not blindly retry a promotion whose result is unknown.
+After recovery, the workflow verifies that the Vercel credential can inspect
+both expected current Production deployments and that each is a valid rollback
+target. It also pins the app and website project roots, requires automatic
+custom-domain assignment and affected-project deployment skipping to remain
+off, rejects rolling-release configuration, and waits for any earlier alias
+transition to finish. Promotion and rollback requests return immediately, then
+the release polls the matching Vercel alias job; it never treats an unrelated
+later job as success and does not blindly retry a promotion whose result is
+unknown.
 
 The job has a six-hour hard bound and refuses to begin or continue promotion
 after its four-hour cutoff, reserving two hours for automatic restoration.
@@ -687,7 +697,8 @@ GitHub. The recovery payload contains only public hosts, project IDs,
 deployment IDs, SHA, schema version, and workflow run identity. Vercel CLI
 children receive only their selected Vercel token; GitHub, database, and other
 token/secret/password variables are removed from the child environment. Both
-projects build remotely against their Vercel Production configuration. The
+projects build through Vercel's Git integration against their Vercel Production
+configuration before the protected runner starts. The
 current Vercel plan scopes access tokens to the owning account/team rather than
 an individual project; the script therefore supplies and verifies an explicit
 project ID on every operation. Rotate the token immediately if exposed, and
@@ -702,10 +713,11 @@ changing the workflow contract.
 3. Verify affected desktop, mobile, authentication, persistence, rate-limit,
    and billing behavior in Preview.
 4. Merge the reviewed commit into `main`.
-5. No release action is required. Follow the automatically created
-   `Release production` run: confirm a runtime-neutral change stops after
-   impact classification, or follow a production-relevant change through
-   migration, staging, verification, and promotion.
+5. No release action is required. Follow both exact-SHA Vercel Production
+   statuses and the automatically created `Release production` run: confirm a
+   runtime-neutral change stops after impact classification, or follow a
+   production-relevant change through migration, staged-artifact verification,
+   and promotion.
 6. Treat a failed release as a fail-closed incident. Production traffic stays
    on, or is restored to, the prior application; fix the cause in source and
    merge a new CI-validated commit.

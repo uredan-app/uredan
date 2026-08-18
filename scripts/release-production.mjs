@@ -1,4 +1,4 @@
-import { spawn, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import { appendFile } from "node:fs/promises";
 import process from "node:process";
 import { resolve } from "node:path";
@@ -11,7 +11,6 @@ const VERCEL_PROJECT_ID_PATTERN = /^prj_[A-Za-z0-9]+$/;
 const PRODUCTION_URL_PATTERN = /^https:\/\/[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?$/;
 const DEPLOYMENT_URL_PATTERN = /https:\/\/[a-z0-9.-]+\.vercel\.app/gi;
 const API_TIMEOUT_MS = 60_000;
-const DEPLOY_TIMEOUT_MS = 15 * 60_000;
 const INSPECT_TIMEOUT_MS = 3 * 60_000;
 const TRANSITION_POLL_MS = 2_000;
 const TRANSITION_TIMEOUT_MS = 15 * 60_000;
@@ -1056,64 +1055,6 @@ function execute(
   return capture ? (result.stdout ?? "") : "";
 }
 
-function executeAsync(
-  command,
-  args,
-  { capture = false, environment = process.env, label, timeoutMs = API_TIMEOUT_MS } = {}
-) {
-  return new Promise((resolveExecution, rejectExecution) => {
-    const child = spawn(command, args, {
-      cwd: repositoryRoot,
-      env: environment,
-      killSignal: "SIGTERM",
-      stdio: capture ? ["ignore", "pipe", "inherit"] : "inherit"
-    });
-    let bufferExceeded = false;
-    let settled = false;
-    let stdout = "";
-    let timedOut = false;
-    const finish = (error, value) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timeout);
-      if (error) rejectExecution(error);
-      else resolveExecution(value);
-    };
-    const timeout = setTimeout(() => {
-      timedOut = true;
-      child.kill("SIGTERM");
-    }, timeoutMs);
-
-    if (capture) {
-      child.stdout.setEncoding("utf8");
-      child.stdout.on("data", (chunk) => {
-        stdout += chunk;
-        if (stdout.length > 12 * 1024 * 1024) {
-          bufferExceeded = true;
-          child.kill("SIGTERM");
-        }
-      });
-    }
-
-    child.on("error", (error) => finish(error));
-    child.on("close", (status) => {
-      if (timedOut) {
-        finish(new ReleaseError(`${label ?? command} timed out after ${timeoutMs}ms.`));
-        return;
-      }
-      if (bufferExceeded) {
-        finish(new ReleaseError(`${label ?? command} exceeded the output buffer limit.`));
-        return;
-      }
-      if (status !== 0) {
-        finish(new ReleaseError(`${label ?? command} failed with exit code ${status ?? 1}.`));
-        return;
-      }
-      finish(null, capture ? stdout : "");
-    });
-  });
-}
-
 async function retry(label, operation, attempts = 3) {
   let lastError;
 
@@ -1158,14 +1099,6 @@ export class VercelProject {
 
   run(args, options = {}) {
     return execute("vercel", args, {
-      ...options,
-      environment: this.environment,
-      label: `${this.label} Vercel command`
-    });
-  }
-
-  runAsync(args, options = {}) {
-    return executeAsync("vercel", args, {
       ...options,
       environment: this.environment,
       label: `${this.label} Vercel command`
@@ -1247,6 +1180,10 @@ export class VercelProject {
     const mismatches = [];
     if (state?.id !== this.projectId) mismatches.push("project ID");
     if (state?.rootDirectory !== this.rootDirectory) mismatches.push("root directory");
+    if (state?.autoAssignCustomDomains !== false) mismatches.push("automatic domain assignment");
+    if (state?.enableAffectedProjectsDeployments !== false) {
+      mismatches.push("affected-project deployment skipping");
+    }
     if (!Object.hasOwn(state ?? {}, "rollingRelease") || state.rollingRelease !== null) {
       mismatches.push("rolling release");
     }
@@ -1331,32 +1268,40 @@ export class VercelProject {
     }
   }
 
-  async deploy(releaseSha) {
-    const output = await retry(
-      `${this.label} staging`,
-      async () =>
-        this.runAsync(
-          [
-            "deploy",
-            "--prod",
-            "--skip-domain",
-            "--yes",
-            "--archive=tgz",
-            "--meta",
-            `githubCommitSha=${releaseSha}`,
-            "--meta",
-            "githubCommitRef=main",
-            "--scope",
-            this.scope
-          ],
-          { capture: true, timeoutMs: DEPLOY_TIMEOUT_MS }
-        ),
-      2
+  async stagedDeployment(releaseSha) {
+    const query = new URLSearchParams({
+      limit: "20",
+      "meta-githubCommitSha": releaseSha,
+      projectId: this.projectId,
+      target: "production"
+    });
+    const output = this.run(["api", `/v6/deployments?${query}`, "--raw", "--scope", this.scope], {
+      capture: true,
+      timeoutMs: API_TIMEOUT_MS
+    });
+    const payload = parseJson(output, `finding the staged ${this.label} deployment`);
+    if (!Array.isArray(payload?.deployments)) {
+      throw new ReleaseError(`${this.label} staged deployment lookup returned invalid data.`);
+    }
+    const deployment = payload.deployments.find(
+      (candidate) =>
+        candidate?.meta?.githubCommitSha === releaseSha &&
+        candidate.projectId === this.projectId &&
+        candidate.source === "git" &&
+        candidate.target === "production"
     );
-    const url = parseDeploymentUrl(output);
-    const deployment = await retry(`${this.label} inspection`, () => this.inspect(url));
-    validVercelDeploymentId(deployment.id, `${this.label} staged deployment ID`);
-    const metadata = await retry(`${this.label} metadata`, () => this.metadata(deployment.id));
+    if (!deployment) {
+      throw new ReleaseError(
+        `${this.label} has no exact-SHA staged Git Production deployment for ${releaseSha}.`
+      );
+    }
+    validVercelDeploymentId(deployment.uid, `${this.label} staged deployment ID`);
+    if (deployment.readyState !== "READY") {
+      throw new ReleaseError(
+        `${this.label} staged deployment is ${deployment.readyState ?? "not ready"}.`
+      );
+    }
+    const metadata = await retry(`${this.label} metadata`, () => this.metadata(deployment.uid));
 
     assertDeploymentMetadata(metadata, {
       expectedProjectId: this.projectId,
@@ -1365,8 +1310,8 @@ export class VercelProject {
     });
 
     return {
-      id: deployment.id,
-      url: normalizedUrl(deployment.url ?? url)
+      id: deployment.uid,
+      url: normalizedUrl(deployment.url)
     };
   }
 
@@ -1897,7 +1842,7 @@ export async function reconcileInterruptedProductionRelease(
 
 export async function stageProjects({ app, releaseSha, web }) {
   const stage = async (project) => {
-    const deployment = await project.deploy(releaseSha);
+    const deployment = await project.stagedDeployment(releaseSha);
     await project.smoke(deployment.url);
     return deployment;
   };
@@ -1963,7 +1908,7 @@ export async function releaseProduction(
     return;
   }
 
-  console.log(`Staging both Vercel Production builds for ${releaseSha} in parallel.`);
+  console.log(`Verifying both staged Vercel Git Production builds for ${releaseSha} in parallel.`);
   const { stagedApp, stagedWeb } = await stageProjects({ app, releaseSha, web });
 
   const currentMain = latestMainSha();
