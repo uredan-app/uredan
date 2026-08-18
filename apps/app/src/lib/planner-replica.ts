@@ -40,6 +40,7 @@ type ReplicaSessionBroadcastMessage = {
 };
 const COMPACTION_SORT_KEY_STEP = 1024;
 const CALENDAR_EVENT_RETENTION_MILLISECONDS = 30 * 24 * 60 * 60_000;
+const TASK_PROJECTION_VERSION = 2;
 const CALENDAR_PROJECTION_EPOCH_PATTERN =
   /^(0|[1-9][0-9]{0,18}):[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
@@ -128,6 +129,8 @@ type ReplicaMetaRecord = {
   namespaceMigrationCompleted?: boolean;
   taskCreationDrafts?: Record<string, PlannerReplicaTaskCreationDraftRecord>;
   calendarProjectionEpoch?: string;
+  taskProjectionVersion?: number;
+  taskProjectionRefreshPending?: boolean;
 };
 
 export type PlannerReplicaTaskCreationDraftRecord = {
@@ -1160,6 +1163,7 @@ export class PlannerReplica {
       let activatedSession = false;
       await this.db.transaction("rw", this.db.tasks, this.db.meta, async () => {
         let meta = await this.db.meta.get(this.options.ownerId);
+        const existingMeta = Boolean(meta);
         const active = await this.db.meta.get(ACTIVE_REPLICA_META_KEY);
         if (meta?.sessionEnding) throw new Error("The planner session is ending.");
         if (this.options.mode === "live") {
@@ -1186,8 +1190,29 @@ export class PlannerReplica {
             fullySynced: this.options.mode === "mock",
             lastSyncedAt: null,
             lastError: null,
-            entitlement: normalizeEntitlement(this.options.entitlement)
+            entitlement: normalizeEntitlement(this.options.entitlement),
+            taskProjectionVersion: TASK_PROJECTION_VERSION
           };
+        }
+        if (existingMeta && meta.taskProjectionVersion !== TASK_PROJECTION_VERSION) {
+          if (this.options.mode === "live") {
+            const records = await this.db.tasks
+              .where("ownerId")
+              .equals(this.options.ownerId)
+              .toArray();
+            if (records.length > 0) {
+              await this.db.tasks.bulkPut(
+                records.map((record) => ({ ...record, seededFromInitial: true }))
+              );
+            }
+            meta.cursor = null;
+            meta.continuation = null;
+            meta.stagedChanges = [];
+            meta.initialSnapshotTaskIds = [];
+            meta.lastError = null;
+            meta.taskProjectionRefreshPending = true;
+          }
+          meta.taskProjectionVersion = TASK_PROJECTION_VERSION;
         }
         if (this.options.syncScopeToken) meta.sessionBinding = this.options.syncScopeToken;
         meta.sessionEnding = false;
@@ -1821,7 +1846,7 @@ export class PlannerReplica {
         const stagedChanges = meta.stagedChanges ?? [];
         const startsInitialSnapshot =
           this.options.mode === "live" &&
-          !meta.fullySynced &&
+          (!meta.fullySynced || meta.taskProjectionRefreshPending === true) &&
           meta.cursor === null &&
           (meta.continuation ?? null) === null;
         const collectingInitialSnapshot =
@@ -1932,6 +1957,9 @@ export class PlannerReplica {
             : initialSnapshotTaskIds
               ? [...initialSnapshotTaskIds]
               : undefined,
+          taskProjectionRefreshPending: completesInitialSnapshot
+            ? false
+            : meta.taskProjectionRefreshPending,
           fullySynced: meta.fullySynced || (!response.hasMore && response.continuation === null),
           lastSyncedAt: response.serverNow,
           lastError: null,
