@@ -18,7 +18,7 @@ function run(command, args) {
 if (process.env.VERCEL_ENV === "preview") {
   if (process.env.UREDAN_PREVIEW_DATABASE_ISOLATED !== "true") {
     throw new Error(
-      "Preview migrations are disabled. Verify Neon branch-per-preview, then set UREDAN_PREVIEW_DATABASE_ISOLATED=true for Preview only."
+      "Preview migrations are disabled. Require the Vercel Neon resource, enable its Preview deployment branch, verify the child branch in Neon, then set UREDAN_PREVIEW_DATABASE_ISOLATED=true for Preview only."
     );
   }
 
