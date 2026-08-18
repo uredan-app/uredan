@@ -541,6 +541,21 @@ Leave that flag absent until a Preview deployment has been proven to receive
 its own Neon database branch and branchable Auth endpoint. This makes an
 accidental Preview fail before it can mutate the shared development database.
 
+Configure the Vercel Marketplace Neon connection for `uredan-app` with
+Preview and Development selected, **Require Active Resource Before Deploy** set
+to **Required**, **Create Database Branch For Deployment** enabled for Preview,
+and no environment-variable prefix. The managed connection must own the
+canonical database and Auth variables in Preview and Development; do not leave
+static values targeting those environments. Production remains on its separate
+production-only variables, and a custom environment keeps its own explicitly
+scoped values.
+
+Before setting `UREDAN_PREVIEW_DATABASE_ISOLATED=true` for Preview, trigger a
+Preview deployment and verify in Neon that Vercel created a
+`preview/<git-ref>` child branch from the expected nonproduction parent. A
+successful build or the presence of injected variables alone is not proof of
+branch isolation.
+
 Every migration command uses
 `packages/db/scripts/migrations.mjs`. Before connecting, it requires an exact,
 contiguous Drizzle journal and applies a fail-closed SQL allowlist. The
