@@ -567,17 +567,17 @@ describe("production release safeguards", () => {
       resolveWeb = resolve;
     });
     const app = {
-      deploy: vi.fn(() => appDeployment),
+      stagedDeployment: vi.fn(() => appDeployment),
       smoke: vi.fn(async () => {})
     };
     const web = {
-      deploy: vi.fn(() => webDeployment),
+      stagedDeployment: vi.fn(() => webDeployment),
       smoke: vi.fn(async () => {})
     };
 
     const staging = stageProjects({ app, releaseSha, web });
-    expect(app.deploy).toHaveBeenCalledWith(releaseSha);
-    expect(web.deploy).toHaveBeenCalledWith(releaseSha);
+    expect(app.stagedDeployment).toHaveBeenCalledWith(releaseSha);
+    expect(web.stagedDeployment).toHaveBeenCalledWith(releaseSha);
 
     resolveApp({ id: "dpl_app", url: "https://app.example" });
     resolveWeb({ id: "dpl_web", url: "https://web.example" });
@@ -804,6 +804,8 @@ describe("production release safeguards", () => {
       token: "test-token"
     });
     const state = {
+      autoAssignCustomDomains: false,
+      enableAffectedProjectsDeployments: false,
       id: "prj_app",
       lastAliasRequest: null,
       rollingRelease: null,
@@ -812,15 +814,15 @@ describe("production release safeguards", () => {
     };
 
     expect(vercelProject.assertProjectConfiguration(state)).toBe(state);
-    const stateWithoutOptionalVercelFields = {
+    const stateWithoutRequiredVercelFields = {
       id: state.id,
       lastAliasRequest: state.lastAliasRequest,
       rootDirectory: state.rootDirectory,
       targets: state.targets
     };
     expect(() =>
-      vercelProject.assertProjectConfiguration(stateWithoutOptionalVercelFields)
-    ).toThrow("mismatched: rolling release");
+      vercelProject.assertProjectConfiguration(stateWithoutRequiredVercelFields)
+    ).toThrow("mismatched: automatic domain assignment");
     expect(() =>
       vercelProject.assertProjectConfiguration({
         ...state,
@@ -833,6 +835,18 @@ describe("production release safeguards", () => {
         rootDirectory: "apps/web"
       })
     ).toThrow("mismatched: root directory");
+    expect(() =>
+      vercelProject.assertProjectConfiguration({
+        ...state,
+        autoAssignCustomDomains: true
+      })
+    ).toThrow("mismatched: automatic domain assignment");
+    expect(() =>
+      vercelProject.assertProjectConfiguration({
+        ...state,
+        enableAffectedProjectsDeployments: true
+      })
+    ).toThrow("mismatched: affected-project deployment skipping");
     expect(() =>
       vercelProject.assertProjectConfiguration({
         ...state,
@@ -895,6 +909,8 @@ describe("production release safeguards", () => {
       token: "test-token"
     });
     const state = {
+      autoAssignCustomDomains: false,
+      enableAffectedProjectsDeployments: false,
       id: "prj_app",
       lastAliasRequest: null,
       rootDirectory: "apps/app",
@@ -926,6 +942,78 @@ describe("production release safeguards", () => {
     await expect(vercelProject.projectState()).rejects.toThrow("mismatched: rolling release");
   });
 
+  it("selects the exact staged Git Production deployment and verifies its metadata", async () => {
+    const vercelProject = new VercelProject({
+      canonicalHost: "app.uredan.com",
+      label: "Uredan app",
+      organizationId: "team_uredan",
+      projectId: "prj_app",
+      rootDirectory: "apps/app",
+      scope: "uredan",
+      token: "test-token"
+    });
+    vercelProject.run = vi.fn(() =>
+      JSON.stringify({
+        deployments: [
+          {
+            meta: { githubCommitSha: releaseSha },
+            projectId: "prj_app",
+            readyState: "READY",
+            source: "git",
+            target: "production",
+            uid: "dpl_stagedapp",
+            url: "staged-app.example"
+          }
+        ]
+      })
+    );
+    vercelProject.metadata = vi.fn(async () => ({
+      meta: { githubCommitSha: releaseSha },
+      projectId: "prj_app",
+      readyState: "READY",
+      regions: ["iad1"],
+      target: "production"
+    }));
+
+    await expect(vercelProject.stagedDeployment(releaseSha)).resolves.toEqual({
+      id: "dpl_stagedapp",
+      url: "https://staged-app.example"
+    });
+    expect(vercelProject.run.mock.calls[0][0][1]).toContain(`meta-githubCommitSha=${releaseSha}`);
+    expect(vercelProject.metadata).toHaveBeenCalledWith("dpl_stagedapp");
+  });
+
+  it("rejects CLI or non-Production deployments as staged Git artifacts", async () => {
+    const vercelProject = new VercelProject({
+      canonicalHost: "app.uredan.com",
+      label: "Uredan app",
+      organizationId: "team_uredan",
+      projectId: "prj_app",
+      rootDirectory: "apps/app",
+      scope: "uredan",
+      token: "test-token"
+    });
+    vercelProject.run = vi.fn(() =>
+      JSON.stringify({
+        deployments: [
+          {
+            meta: { githubCommitSha: releaseSha },
+            projectId: "prj_app",
+            readyState: "READY",
+            source: "cli",
+            target: "production",
+            uid: "dpl_stagedapp",
+            url: "staged-app.example"
+          }
+        ]
+      })
+    );
+
+    await expect(vercelProject.stagedDeployment(releaseSha)).rejects.toThrow(
+      "no exact-SHA staged Git Production deployment"
+    );
+  });
+
   it("fails when another Vercel transition replaces the requested promotion", async () => {
     const vercelProject = new VercelProject({
       canonicalHost: "app.uredan.com",
@@ -937,6 +1025,8 @@ describe("production release safeguards", () => {
       token: "test-token"
     });
     vercelProject.projectState = vi.fn(async () => ({
+      autoAssignCustomDomains: false,
+      enableAffectedProjectsDeployments: false,
       id: "prj_app",
       lastAliasRequest: {
         jobStatus: "in-progress",
@@ -965,6 +1055,8 @@ describe("production release safeguards", () => {
       token: "test-token"
     });
     const state = {
+      autoAssignCustomDomains: false,
+      enableAffectedProjectsDeployments: false,
       id: "prj_app",
       lastAliasRequest: {
         jobStatus: "skipped",

@@ -38,8 +38,12 @@ export const Error: Story = {
   args: { error: "A selected task changed. Refresh and try again." }
 };
 
+let resolveDelayedSuggestion: ((title: string) => void) | null = null;
 const delayedSuggestion = fn(
-  () => new Promise<string>((resolve) => window.setTimeout(() => resolve("AI launch plan"), 50))
+  () =>
+    new Promise<string>((resolve) => {
+      resolveDelayedSuggestion = resolve;
+    })
 );
 
 export const SuggestionNeverOverwritesTyping: Story = {
@@ -51,7 +55,9 @@ export const SuggestionNeverOverwritesTyping: Story = {
     await waitFor(async () => {
       await expect(args.onSuggestTitle).toHaveBeenCalledOnce();
     });
-    await new Promise((resolve) => window.setTimeout(resolve, 75));
-    await expect(title).toHaveValue("My launch plan");
+    resolveDelayedSuggestion?.("AI launch plan");
+    await waitFor(async () => {
+      await expect(title).toHaveValue("My launch plan");
+    });
   }
 };

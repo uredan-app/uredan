@@ -6,7 +6,8 @@
   delivery statement in [ADR 0001](./0001-turborepo-and-vercel-projects.md)
 - Partially superseded by:
   [ADR 0025](./0025-reminder-delivery-production-rollout.md),
-  [ADR 0029](./0029-cost-aware-ci-and-preview-build-validation.md)
+  [ADR 0029](./0029-cost-aware-ci-and-preview-build-validation.md), and
+  [ADR 0035](./0035-vercel-first-staged-production-builds.md)
 
 ## Context
 

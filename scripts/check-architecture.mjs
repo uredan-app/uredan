@@ -72,9 +72,9 @@ for (const name of ["apps/app/vercel.json", "apps/web/vercel.json"]) {
         `${name}: regions must remain iad1 so staged releases keep Functions beside the US-East database.`
       );
     }
-    if (config.git?.deploymentEnabled?.main !== false) {
+    if (config.git?.deploymentEnabled?.main !== true) {
       violations.push(
-        `${name}: git.deploymentEnabled.main must remain false; automatic main deployments bypass migration-first production releases.`
+        `${name}: git.deploymentEnabled.main must remain true so Vercel owns staged Production builds before the protected release runs.`
       );
     }
     if (
@@ -89,7 +89,7 @@ for (const name of ["apps/app/vercel.json", "apps/web/vercel.json"]) {
     }
   } catch {
     violations.push(
-      `${name}: must contain valid JSON with git.deploymentEnabled.main set to false for migration-first production releases.`
+      `${name}: must contain valid JSON with git.deploymentEnabled.main set to true for staged Vercel Production builds.`
     );
   }
 }
@@ -100,15 +100,18 @@ try {
   const requiredFragments = [
     "cancel-in-progress: false",
     "deployments: write",
-    "push:",
-    "branches:\n      - main",
+    "status:",
     "workflow_dispatch:",
+    "github.event.context == 'Vercel – uredan-app'",
+    "github.event.context == 'Vercel – uredan-web'",
     "name: Classify production impact",
     "needs: prepare",
+    "needs.prepare.outputs.head_sha",
     "filter=all",
     "git merge-base --is-ancestor",
-    'select(.name == "Stage, verify, and promote both Vercel projects" and .conclusion == "success")',
+    'select((.name == "Stage, verify, and promote both Vercel projects" or .name == "Verify and promote both staged Vercel projects")',
     "node scripts/ci-impact.mjs",
+    "node scripts/vercel-production-status.mjs",
     "--reconcile",
     "steps.preflight.outputs.already_released != 'true'"
   ];
@@ -121,7 +124,12 @@ try {
   }
   if (/^\s*schedule:\s*$/m.test(workflow)) {
     violations.push(
-      `${productionReleaseWorkflowPath}: scheduled production releases are forbidden; release from a push to main.`
+      `${productionReleaseWorkflowPath}: scheduled production releases are forbidden; release from exact-SHA Vercel status events.`
+    );
+  }
+  if (/^\s*push:\s*$/m.test(workflow)) {
+    violations.push(
+      `${productionReleaseWorkflowPath}: direct push-triggered release jobs are forbidden; wait for staged Vercel Production builds.`
     );
   }
 

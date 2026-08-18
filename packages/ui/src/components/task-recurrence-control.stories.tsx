@@ -56,8 +56,10 @@ export const Empty: Story = {
       canvas.getByRole("button", { name: "Change repeat end date: No end date" })
     ).toBeVisible();
     await userEvent.click(repeatPattern);
-    await expect(repeatPattern).toHaveAttribute("aria-expanded", "true");
-    await userEvent.click(screen.getByRole("option", { name: "Selected weekdays" }));
+    await waitFor(async () => {
+      await expect(repeatPattern).toHaveAttribute("aria-expanded", "true");
+    });
+    await userEvent.click(await screen.findByRole("option", { name: "Selected weekdays" }));
     const monday = canvas.getByRole("button", { name: "Mon" });
     const tuesday = canvas.getByRole("button", { name: "Tue" });
     const wednesday = canvas.getByRole("button", { name: "Wed" });
