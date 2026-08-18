@@ -293,6 +293,112 @@ MCP mutation contract changes.
 - Re-run the focused planner server, sync protocol, replica, Planner grouping,
   formatting, architecture, MCP, lint, typecheck, and app tests.
 
+## Cached parent-metadata recovery correction
+
+### User outcome and frequency
+
+Editing a checklist task's duration or another ordinary property must not be the
+moment when a stale Braindump copy unexpectedly disappears. This affects an
+owner once per device after the checklist parent relationship was added to the
+sync projection, then protects every later child edit. Success means the local
+replica learns the current parent relationship during background synchronization
+while the ordinary duration flow remains open picker -> choose value, with a
+step delta of zero and no placement mutation.
+
+### Existing journey and regression surface
+
+A production read-only audit on 2026-08-18 found five recently edited tasks that
+all received a five-minute duration within one short sequence. Their canonical
+`planned_date` and `backlog_week_start` values remained null, their sync receipts
+contained only applied `patch` mutations, and every task was a linked checklist
+child. The local replica had been fully synchronized before `parentTaskId` became
+part of the projection. Because its stored cursor saw no new task revision for
+that metadata-only contract change, the ordinary incremental sync never
+revisited those records. Each duration edit then created a new task revision;
+the resulting upsert finally supplied `parentTaskId`, and the accepted projection
+rule removed that stale top-level Braindump copy.
+
+The regression surface is cached authoritative task records, initial/full sync,
+pending offline changes, conflicts, locally saved composer drafts, child
+Braindump grouping, scheduled child projection, cross-tab coordination, failed
+or interrupted refresh, and current-device offline startup. Server task content,
+duration, List, placement, due fields, lifecycle, and checklist relationships
+are not corrupted by the property mutation.
+
+### Current pattern evidence
+
+The parent-metadata correction above already requires the authoritative sync
+payload to distinguish linked children. ADR 0010 requires the owner-partitioned
+replica to preserve durable pending mutations through synchronization, and ADR
+0034 keeps unplaced children under their parent while explicitly planned
+children retain an ordinary Planner projection. This follow-up repairs the
+cached-data transition for those exact accepted rules; external workflow
+research would not change the recovery boundary or user journey.
+
+### Options and rejected alternatives
+
+1. Rewrite the affected tasks' placement. Rejected because production placement
+   is already correct and a data write would invent a user decision.
+2. Clear the complete IndexedDB database or use a new database name. Rejected
+   because that can discard pending offline mutations, conflicts, and drafts.
+3. Wait for each task's next mutation to refresh its metadata. Rejected because
+   it preserves the surprising disappearance and can leave stale copies forever.
+4. Version the cached task projection, mark the retained authoritative records
+   for a complete snapshot reconciliation, reset only the sync cursor, and then
+   replay the existing outbox. Selected because it obtains every current parent
+   relationship while preserving local work and server authority.
+
+### Recommended integration and before/after steps
+
+When a live replica first opens with an older task-projection version, retain its
+tasks, outbox, conflicts, entitlement, bootstrap, calendar cache, and creation
+drafts. Mark the retained server snapshot for full reconciliation, clear its
+cursor/continuation staging, and request the ordinary bounded sync from the
+beginning. The server returns the complete owner-scoped task snapshot with
+current `parentTaskId` metadata; the replica removes records absent from that
+snapshot, reapplies pending mutations in sequence, and records the current
+projection version. Current-version replicas continue incremental sync.
+
+The user takes no recovery step. Before and after, a duration selection changes
+only `plannedMinutes`; an unplaced linked child remains under its parent, and a
+planned linked child remains in its date or Backlog destination.
+
+### State, responsive, accessibility, and data contract
+
+- **Online and failure:** rehydration uses the existing syncing and retry path.
+  A network or server failure retains the local cache and pending work instead
+  of clearing it; the next retry continues from the reset snapshot boundary.
+- **Offline:** the cached product remains available. Older metadata may remain
+  visually stale until the next authenticated online sync, but an offline
+  launch remains valid, and an offline property edit keeps its durable outbox
+  record and is replayed after the full snapshot arrives.
+- **Pending, conflicts, and rollback:** the outbox and conflict store survive the
+  transition. Full reconciliation establishes the authoritative base, then
+  reapplies pending semantic mutations in sequence without fabricating a task
+  placement or dropping a draft.
+- **Responsive and accessibility:** desktop, 375 px mobile, touch, keyboard,
+  focus, loading, empty, disabled, read-only, reduced-motion, and destructive
+  behavior gain no control, message, animation, or focus transition.
+- **Data and parity:** this is device-local cache metadata and read-side sync
+  recovery. It changes no server schema, task capability, browser/MCP mutation
+  contract, ownership rule, entitlement, or persisted task value.
+
+### Verification plan
+
+- Seed a fully synchronized older-version replica whose authoritative child
+  lacks `parentTaskId`, plus unrelated current tasks, and verify initialization
+  resets the snapshot cursor without deleting cached rows.
+- Complete the full snapshot with current parent metadata and verify the child
+  leaves Braindump before any property edit, absent server rows are removed,
+  the offline launch remains valid while recovery is pending, and the current
+  projection version prevents repeated full resets.
+- Keep a pending duration mutation during recovery and verify it is replayed on
+  top of the authoritative child without changing placement or losing its
+  parent relationship.
+- Re-run replica initialization, initial snapshot, offline outbox, conflict,
+  Braindump grouping, sync protocol/server, Planner and Tasks projection,
+  formatting, architecture, MCP, lint, typecheck, app tests, and build gates.
+
 ## Verification plan
 
 - Domain/application tests cover canonical creation, legacy compatibility,
