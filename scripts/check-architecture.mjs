@@ -105,6 +105,7 @@ try {
     "github.event.context == 'Vercel – uredan-app'",
     "github.event.context == 'Vercel – uredan-web'",
     "name: Classify production impact",
+    "GH_TOKEN: ${{ github.token }}\n          GITHUB_TOKEN: ${{ github.token }}",
     "needs: prepare",
     "needs.prepare.outputs.head_sha",
     "filter=all",
