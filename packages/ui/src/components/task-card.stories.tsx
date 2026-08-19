@@ -196,6 +196,33 @@ export const DurationOnlyTimingRow: Story = {
   }
 };
 
+export const LibraryDateAndChecklistDuration: Story = {
+  args: {
+    task: {
+      ...task,
+      plannedDateLabel: "Wed, Aug 19",
+      plannedStartMinutes: 920,
+      checklistPlannedMinutes: 65
+    },
+    showPlannedStart: true,
+    plannedDateControl: (
+      <Button type="button" size="sm" variant="ghost" aria-label="Change planned date">
+        Wed, Aug 19
+      </Button>
+    )
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const date = canvas.getByRole("button", { name: "Change planned date" });
+    const start = canvasElement.querySelector<HTMLElement>('[data-task-card-start-time="15:20"]')!;
+    const checklist = canvas.getByLabelText("Checklist tasks total 1 hour 5 minutes");
+
+    await expect(date).toBeVisible();
+    await expect(checklist).toHaveTextContent("1h 5m");
+    await expect(date.compareDocumentPosition(start)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  }
+};
+
 export const PassivePlannedRepeat: Story = {
   render: () => (
     <PlannedRepeatTaskCard

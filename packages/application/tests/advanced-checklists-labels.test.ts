@@ -251,6 +251,47 @@ describe("advanced label domain", () => {
     ).toMatchObject({ ok: true, value: { id: firstId, colorToken: "violet" } });
   });
 
+  it("stores a bounded custom icon choice for global and List labels", () => {
+    const globalCreated = applyLabelCommand([], {
+      kind: "create",
+      expectedCount: 0,
+      idempotencyKey: "label-icon-command-0001",
+      id: firstId,
+      name: "Garden",
+      icon: "leaf"
+    });
+    expect(globalCreated).toMatchObject({
+      ok: true,
+      value: { label: { icon: "leaf", version: 1 } }
+    });
+    if (!globalCreated.ok) throw new Error("Expected label creation success.");
+
+    const globalChanged = applyLabelCommand(globalCreated.value.labels, {
+      kind: "set_icon",
+      idempotencyKey: "label-icon-command-0002",
+      labelId: firstId,
+      expectedVersion: 1,
+      icon: "star"
+    });
+    expect(globalChanged).toMatchObject({
+      ok: true,
+      value: { event: "icon_changed", label: { icon: "star", version: 2 } }
+    });
+
+    const listCreated = applyListLabelCommand(listId, [], {
+      kind: "create",
+      expectedCount: 0,
+      idempotencyKey: "list-label-icon-command-0001",
+      id: secondId,
+      name: "Client",
+      icon: "briefcase"
+    });
+    expect(listCreated).toMatchObject({
+      ok: true,
+      value: { label: { listId, icon: "briefcase", version: 1 } }
+    });
+  });
+
   it("keeps List-label catalogs scoped and validates removal in the same List", () => {
     const created = applyListLabelCommand(listId, [], {
       kind: "create",

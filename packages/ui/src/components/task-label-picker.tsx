@@ -1,6 +1,20 @@
 "use client";
 
-import { ChevronDownIcon, PlusIcon, TagIcon, TagsIcon, XIcon } from "lucide-react";
+import {
+  BookmarkIcon,
+  BriefcaseIcon,
+  ChevronDownIcon,
+  FlagIcon,
+  HashIcon,
+  HeartIcon,
+  LeafIcon,
+  PlusIcon,
+  StarIcon,
+  TagIcon,
+  TagsIcon,
+  XIcon,
+  type LucideIcon
+} from "lucide-react";
 import { type FormEvent, useId, useMemo, useRef, useState } from "react";
 
 import { cn } from "../lib/utils";
@@ -24,6 +38,42 @@ export const TASK_LABEL_COLOR_TOKENS = [
 ] as const;
 
 export type TaskLabelColorToken = (typeof TASK_LABEL_COLOR_TOKENS)[number];
+
+export const TASK_LABEL_ICON_NAMES = [
+  "tag",
+  "bookmark",
+  "flag",
+  "star",
+  "heart",
+  "leaf",
+  "briefcase",
+  "hash"
+] as const;
+export type TaskLabelIconName = (typeof TASK_LABEL_ICON_NAMES)[number];
+export const TASK_LABEL_ICON_OPTIONS: ReadonlyArray<{
+  value: TaskLabelIconName | null;
+  label: string;
+}> = [
+  { value: null, label: "Tag" },
+  { value: "bookmark", label: "Bookmark" },
+  { value: "flag", label: "Flag" },
+  { value: "star", label: "Star" },
+  { value: "heart", label: "Heart" },
+  { value: "leaf", label: "Leaf" },
+  { value: "briefcase", label: "Work" },
+  { value: "hash", label: "Hash" }
+];
+
+const labelIconByName: Record<TaskLabelIconName, LucideIcon> = {
+  tag: TagIcon,
+  bookmark: BookmarkIcon,
+  flag: FlagIcon,
+  star: StarIcon,
+  heart: HeartIcon,
+  leaf: LeafIcon,
+  briefcase: BriefcaseIcon,
+  hash: HashIcon
+};
 
 export const TASK_LABEL_COLOR_CLASS_NAMES: Record<TaskLabelColorToken, string> = {
   stone: "text-[var(--uredan-label-stone)]",
@@ -53,16 +103,19 @@ function isTaskLabelColorToken(value: string | null): value is TaskLabelColorTok
 
 function LabelColorIcon({
   colorToken,
+  icon = null,
   className
 }: {
   colorToken: TaskLabelColorToken;
+  icon?: TaskLabelIconName | null;
   className?: string;
 }) {
+  const Icon = icon ? labelIconByName[icon] : TagIcon;
   return (
-    <TagIcon
+    <Icon
       aria-hidden="true"
       data-label-color={colorToken}
-      data-label-indicator="tag"
+      data-label-indicator={icon ?? "tag"}
       strokeWidth={2.5}
       className={cn("size-3 shrink-0", TASK_LABEL_COLOR_CLASS_NAMES[colorToken], className)}
     />
@@ -75,6 +128,7 @@ export type TaskLabelOption = {
   version: number;
   listId?: string | null;
   colorToken?: TaskLabelColorToken;
+  icon?: TaskLabelIconName | null;
   archived?: boolean;
 };
 
@@ -322,7 +376,7 @@ function TaskLabelPicker({
                         void Promise.resolve(onToggle(label, checked)).catch(() => undefined);
                       }}
                     />
-                    <LabelColorIcon colorToken={label.colorToken ?? "stone"} />
+                    <LabelColorIcon colorToken={label.colorToken ?? "stone"} icon={label.icon} />
                     <span className="min-w-0 truncate">
                       <span className="sr-only">Apply </span>
                       {label.name}
@@ -536,7 +590,11 @@ function TaskLabelPickerPopover({
             ) : (
               <span className="flex shrink-0 items-center gap-0.5" aria-hidden="true">
                 {selectedLabels.slice(0, 2).map((label) => (
-                  <LabelColorIcon key={label.id} colorToken={label.colorToken ?? "stone"} />
+                  <LabelColorIcon
+                    key={label.id}
+                    colorToken={label.colorToken ?? "stone"}
+                    icon={label.icon}
+                  />
                 ))}
               </span>
             )}
@@ -575,7 +633,7 @@ function TaskLabelPickerPopover({
             <>
               {selectedLabels.slice(0, 2).map((label) => (
                 <span key={label.id} className="inline-flex min-w-0 items-center gap-1">
-                  <LabelColorIcon colorToken={label.colorToken ?? "stone"} />
+                  <LabelColorIcon colorToken={label.colorToken ?? "stone"} icon={label.icon} />
                   <span className="uredan-task-card-action-text max-w-20 truncate text-[0.6875rem]">
                     {label.name}
                   </span>

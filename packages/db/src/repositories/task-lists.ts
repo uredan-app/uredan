@@ -6,12 +6,14 @@ import { getDb } from "../client";
 import {
   taskDue,
   taskLabels,
+  taskListCustomIcons,
   taskLists,
   taskOrganization,
   taskRecurrenceSeries,
   taskSavedViews,
   tasks,
-  type TaskList
+  type TaskList,
+  type TaskListCustomIcon
 } from "../schema";
 import {
   assignTasksToListInputSchema,
@@ -93,6 +95,44 @@ function assertExactIds(
     throw error();
   }
 }
+
+export function plannerSortKeysForListOrder(
+  current: readonly Pick<TaskView, "id" | "plannedDate" | "sortKey">[],
+  taskIds: readonly string[]
+): ReadonlyMap<string, number> {
+  const currentById = new Map(current.map((task) => [task.id, task]));
+  const slotsByDate = new Map<string, number[]>();
+  for (const task of current) {
+    if (task.plannedDate === null) continue;
+    const slots = slotsByDate.get(task.plannedDate) ?? [];
+    slots.push(task.sortKey);
+    slotsByDate.set(task.plannedDate, slots);
+  }
+  for (const slots of slotsByDate.values()) slots.sort((left, right) => left - right);
+  const nextSlotByDate = new Map<string, number>();
+  const sortKeys = new Map<string, number>();
+  for (const taskId of taskIds) {
+    const task = currentById.get(taskId);
+    if (!task?.plannedDate) continue;
+    const slotIndex = nextSlotByDate.get(task.plannedDate) ?? 0;
+    const sortKey = slotsByDate.get(task.plannedDate)?.[slotIndex];
+    if (sortKey !== undefined) sortKeys.set(taskId, sortKey);
+    nextSlotByDate.set(task.plannedDate, slotIndex + 1);
+  }
+  return sortKeys;
+}
+
+const customListIconSchema = z
+  .object({
+    contentType: z.enum(["image/png", "image/jpeg", "image/webp"]),
+    contentBase64: z.string().min(1).max(180_000),
+    byteSize: z.number().int().min(1).max(131_072)
+  })
+  .strict()
+  .refine(
+    ({ contentBase64, byteSize }) => Buffer.from(contentBase64, "base64").byteLength === byteSize,
+    { message: "The custom List icon size did not match its content." }
+  );
 
 export function createTaskListRepository<TQueryResult extends PgQueryResultHKT = PgQueryResultHKT>(
   database: TaskRepositoryDatabase<TQueryResult> = getDb() as unknown as TaskRepositoryDatabase<TQueryResult>
@@ -218,6 +258,67 @@ export function createTaskListRepository<TQueryResult extends PgQueryResultHKT =
         .where(and(eq(taskLists.id, listId), eq(taskLists.ownerId, ownerId)))
         .limit(1);
       return list ?? null;
+    },
+
+    async getCustomIcon(ownerId: string, listId: string): Promise<TaskListCustomIcon | null> {
+      await requireList(database, ownerId, listId);
+      const [icon] = await database
+        .select()
+        .from(taskListCustomIcons)
+        .where(
+          and(eq(taskListCustomIcons.ownerId, ownerId), eq(taskListCustomIcons.listId, listId))
+        )
+        .limit(1);
+      return icon ?? null;
+    },
+
+    async setCustomIcon(
+      ownerId: string,
+      listId: string,
+      iconValue: z.input<typeof customListIconSchema> | null,
+      expectedVersion: number
+    ): Promise<{ listVersion: number; icon: TaskListCustomIcon | null }> {
+      const icon = iconValue === null ? null : customListIconSchema.parse(iconValue);
+      return runTaskTransaction(database, async (transaction) => {
+        await lockTaskOwner(transaction, ownerId);
+        const list = await requireList(transaction, ownerId, listId, {
+          activeOnly: true,
+          forUpdate: true
+        });
+        requireListVersion(list, expectedVersion);
+        const now = new Date();
+        let storedIcon: TaskListCustomIcon | null = null;
+        if (icon === null) {
+          await transaction
+            .delete(taskListCustomIcons)
+            .where(
+              and(eq(taskListCustomIcons.ownerId, ownerId), eq(taskListCustomIcons.listId, listId))
+            );
+        } else {
+          const [stored] = await transaction
+            .insert(taskListCustomIcons)
+            .values({ ownerId, listId, ...icon, updatedAt: now })
+            .onConflictDoUpdate({
+              target: [taskListCustomIcons.ownerId, taskListCustomIcons.listId],
+              set: { ...icon, updatedAt: now }
+            })
+            .returning();
+          storedIcon = stored ?? null;
+        }
+        const [updatedList] = await transaction
+          .update(taskLists)
+          .set({ version: sql`${taskLists.version} + 1`, updatedAt: now })
+          .where(
+            and(
+              eq(taskLists.ownerId, ownerId),
+              eq(taskLists.id, listId),
+              eq(taskLists.version, expectedVersion)
+            )
+          )
+          .returning({ version: taskLists.version });
+        if (!updatedList) throw new TaskListConflictError();
+        return { listVersion: updatedList.version, icon: storedIcon };
+      });
     },
 
     async getTasks(ownerId: string, listId: string | null): Promise<TaskView[]> {
@@ -556,6 +657,82 @@ export function createTaskListRepository<TQueryResult extends PgQueryResultHKT =
                   updatedAt
                 }
               });
+            await bumpTaskVersion(taskDatabase, ownerId, taskId, expectedVersion);
+          }
+
+          const updated = await getActiveTaskViews(taskDatabase, ownerId, parsed.taskIds);
+          const updatedById = new Map(updated.map((task) => [task.id, task]));
+          return parsed.taskIds.map((taskId) => {
+            const task = updatedById.get(taskId);
+            if (!task) throw new TaskNotFoundError(taskId);
+            return task;
+          });
+        },
+        () => new TaskListConflictError("The affected organization order changed during reorder.")
+      );
+    },
+
+    async reorderTasksWithPlannerDays(
+      ownerId: string,
+      input: ReorderTaskOrganizationInput,
+      options: TaskVersionsOptions = {}
+    ): Promise<TaskView[]> {
+      const parsed = reorderTaskOrganizationInputSchema.parse(input);
+      const parsedOptions = taskVersionsOptionsSchema.parse(options);
+      if (parsed.listId === null) {
+        throw new TaskListConflictError("List-view ordering requires an active List.");
+      }
+      return runTaskTransaction(
+        database,
+        async (taskDatabase) => {
+          await lockTaskOwner(taskDatabase, ownerId);
+          await requireList(taskDatabase, ownerId, parsed.listId!, {
+            activeOnly: true,
+            forUpdate: true
+          });
+          const current = await getTasksInScope(taskDatabase, ownerId, parsed.listId, true);
+          assertExactIds(
+            current.map(({ id }) => id),
+            parsed.taskIds,
+            () =>
+              new TaskListConflictError("The affected organization order changed during reorder.")
+          );
+          const currentById = new Map(current.map((task) => [task.id, task]));
+          const plannerSortKeys = plannerSortKeysForListOrder(current, parsed.taskIds);
+          const updatedAt = new Date();
+          for (const [index, taskId] of parsed.taskIds.entries()) {
+            const currentTask = currentById.get(taskId);
+            if (!currentTask) throw new TaskNotFoundError(taskId);
+            const expectedVersion = parsedOptions.expectedVersions?.[taskId];
+            if (expectedVersion !== undefined && currentTask.version !== expectedVersion) {
+              throw new TaskVersionConflictError(expectedVersion, currentTask);
+            }
+            await taskDatabase
+              .insert(taskOrganization)
+              .values({
+                taskId,
+                ownerId,
+                listId: parsed.listId,
+                sortKey: (index + 1) * SORT_KEY_STEP,
+                createdAt: updatedAt,
+                updatedAt
+              })
+              .onConflictDoUpdate({
+                target: taskOrganization.taskId,
+                set: {
+                  ownerId,
+                  listId: parsed.listId,
+                  sortKey: (index + 1) * SORT_KEY_STEP,
+                  updatedAt
+                }
+              });
+            const nextSortKey = plannerSortKeys.get(taskId);
+            if (nextSortKey !== undefined && nextSortKey !== currentTask.sortKey) {
+              await taskDatabase
+                .update(tasks)
+                .set({ sortKey: nextSortKey })
+                .where(and(eq(tasks.ownerId, ownerId), eq(tasks.id, taskId)));
+            }
             await bumpTaskVersion(taskDatabase, ownerId, taskId, expectedVersion);
           }
 

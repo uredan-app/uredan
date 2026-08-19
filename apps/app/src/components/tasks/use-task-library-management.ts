@@ -1,6 +1,7 @@
 import type { PlannerTask } from "@/lib/planner";
 import type {
   TaskLabelColorToken,
+  TaskLabelIconName,
   TaskLibraryActionSurface,
   TaskListColorToken,
   TaskListIconName
@@ -38,10 +39,13 @@ export function useTaskLibraryManagement() {
   );
   const [labelName, setLabelName] = useState("");
   const [labelColorToken, setLabelColorToken] = useState<TaskLabelColorToken>("stone");
+  const [labelIcon, setLabelIcon] = useState<TaskLabelIconName | null>(null);
   const [labelRenameOpen, setLabelRenameOpen] = useState(false);
   const [labelRename, setLabelRename] = useState("");
   const [labelColorOpen, setLabelColorOpen] = useState(false);
   const [labelRecolorToken, setLabelRecolorToken] = useState<TaskLabelColorToken>("stone");
+  const [labelIconOpen, setLabelIconOpen] = useState(false);
+  const [labelReiconIcon, setLabelReiconIcon] = useState<TaskLabelIconName | null>(null);
   const [labelSaving, setLabelSaving] = useState(false);
   const [labelUndo, setLabelUndo] = useState<TaskLibraryLabel | null>(null);
   const [labelRemovalIntent, setLabelRemovalIntent] = useState<TaskLibraryLabel | null>(null);
@@ -60,9 +64,12 @@ export function useTaskLibraryManagement() {
   return {
     labelColorOpen,
     labelColorToken,
+    labelIcon,
+    labelIconOpen,
     labelComposerSurface,
     labelName,
     labelRecolorToken,
+    labelReiconIcon,
     labelRemovalConfirmation,
     labelRemovalIntent,
     labelRename,
@@ -96,9 +103,12 @@ export function useTaskLibraryManagement() {
     savedViewSaving,
     setLabelColorOpen,
     setLabelColorToken,
+    setLabelIcon,
+    setLabelIconOpen,
     setLabelComposerSurface,
     setLabelName,
     setLabelRecolorToken,
+    setLabelReiconIcon,
     setLabelRemovalConfirmation,
     setLabelRemovalIntent,
     setLabelRename,

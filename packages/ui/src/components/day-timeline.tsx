@@ -887,12 +887,7 @@ export function DayTimeline({
           {eventStatus ? (
             <p
               data-calendar-events-status={eventStatus.state}
-              className={cn(
-                "shrink-0 border-b px-3 py-2 text-xs leading-5",
-                eventStatus.state === "error"
-                  ? "border-error-border bg-error-surface text-error-foreground"
-                  : "border-border/80 bg-muted/35 text-muted-foreground"
-              )}
+              className="sr-only"
               role="status"
               aria-live="polite"
               aria-atomic="true"

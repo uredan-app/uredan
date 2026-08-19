@@ -2520,6 +2520,26 @@ The complete interaction and recovery contract is recorded in
 
 Never remove outlines without supplying the shared focus treatment.
 
+## Planner and task-library refinement controls
+
+- The desktop Braindump control mirrors the mobile count badge; zero is quiet
+  and values above 99 use `99+` while retaining the exact accessible count.
+- Mobile app navigation keeps the word below its icon, and every mobile day
+  summary centres date and planned time in both selected and unselected states.
+- Duration uses one forgiving text field with labelled examples and includes a
+  five-minute preset. AI duration work keeps the visible duration control in
+  place and uses its compact busy indicator.
+- Task-library cards show a planned-date action before time and duration.
+  Parent cards add a checklist-task duration total only when it is positive and
+  differs from the parent estimate.
+- Optional label icons use the bounded Lucide set and always accompany the
+  visible label name and existing color. A private raster List icon overrides
+  the curated glyph visually, but the List name and fallback glyph remain.
+- List-result ordering stays inside the unfiltered selected List through named
+  Move up/down card actions. It never changes a task's day, completion, or List.
+- Planner card lift collapses the source slot. The active insertion gap uses the
+  measured card height, including wrapped or expanded content.
+
 ## Motion
 
 Motion explains state change and should finish quickly:

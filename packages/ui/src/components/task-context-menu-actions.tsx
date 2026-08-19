@@ -280,6 +280,7 @@ export type TaskContextMenuListOption = {
   name: string;
   icon?: TaskListIconName | null;
   colorToken?: TaskListColorToken | null;
+  customIconUrl?: string | null;
 };
 
 export function TaskListContextMenuSubmenu({
@@ -307,7 +308,13 @@ export function TaskListContextMenuSubmenu({
         {options.map((option) => (
           <ContextMenuItem
             key={option.id}
-            icon={<TaskListIcon icon={option.icon} colorToken={option.colorToken} />}
+            icon={
+              <TaskListIcon
+                icon={option.icon}
+                colorToken={option.colorToken}
+                customIconUrl={option.customIconUrl}
+              />
+            }
             disabled={disabled}
             onClick={() => void onSelect(option.id)}
           >
@@ -479,7 +486,13 @@ export function TaskListDropdownMenuSubmenu({
         {options.map((option) => (
           <DropdownMenuItem
             key={option.id}
-            icon={<TaskListIcon icon={option.icon} colorToken={option.colorToken} />}
+            icon={
+              <TaskListIcon
+                icon={option.icon}
+                colorToken={option.colorToken}
+                customIconUrl={option.customIconUrl}
+              />
+            }
             disabled={disabled}
             onClick={() => runTaskMenuAction(() => onSelect(option.id))}
           >

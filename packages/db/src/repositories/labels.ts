@@ -6,6 +6,7 @@ import {
   advancedEntityIdSchema,
   advancedEntityVersionSchema,
   advancedLabelColorTokenSchema,
+  advancedLabelIconSchema,
   advancedNameSchema
 } from "../advanced-task-inputs";
 import { getDb } from "../client";
@@ -36,6 +37,7 @@ const createLabelInputSchema = z
     listId: advancedEntityIdSchema.nullable().optional().default(null),
     name: advancedNameSchema,
     colorToken: advancedLabelColorTokenSchema.default("stone"),
+    icon: advancedLabelIconSchema.nullable().optional().default(null),
     expectedCount: z.number().int().nonnegative().max(500)
   })
   .strict();
@@ -205,6 +207,7 @@ export function createTaskLabelRepository<TQueryResult extends PgQueryResultHKT 
           name: taskLabels.name,
           normalizedName: taskLabels.normalizedName,
           colorToken: taskLabels.colorToken,
+          icon: taskLabels.icon,
           sortKey: taskLabels.sortKey,
           archivedAt: taskLabels.archivedAt,
           version: taskLabels.version,
@@ -242,6 +245,7 @@ export function createTaskLabelRepository<TQueryResult extends PgQueryResultHKT 
           name: taskLabels.name,
           normalizedName: taskLabels.normalizedName,
           colorToken: taskLabels.colorToken,
+          icon: taskLabels.icon,
           sortKey: taskLabels.sortKey,
           archivedAt: taskLabels.archivedAt,
           version: taskLabels.version,
@@ -401,6 +405,7 @@ export function createTaskLabelRepository<TQueryResult extends PgQueryResultHKT 
             name: input.name,
             normalizedName,
             colorToken: input.colorToken,
+            icon: input.icon,
             version: 1
           })
           .returning();
@@ -579,6 +584,58 @@ export function createTaskLabelRepository<TQueryResult extends PgQueryResultHKT 
           )
           .returning();
         if (!updated) throw new AdvancedEntityConflictError("The label changed during recolor.");
+        for (const { taskId } of assignments) {
+          await bumpOwnedTaskVersion(transaction, ownerId, taskId, undefined, {
+            activeOnly: false
+          });
+        }
+        return updated;
+      });
+    },
+
+    async setIcon(
+      ownerId: string,
+      labelId: string,
+      iconValue: string | null,
+      expectedVersionValue: number
+    ): Promise<TaskLabel> {
+      const icon = advancedLabelIconSchema.nullable().parse(iconValue);
+      const expectedVersion = advancedEntityVersionSchema.parse(expectedVersionValue);
+      return runTaskTransaction(database, async (transaction) => {
+        await lockTaskOwner(transaction, ownerId);
+        const current = await requireLabel(transaction, ownerId, labelId, true);
+        if (current.version !== expectedVersion) {
+          throw new AdvancedEntityVersionConflictError("label", expectedVersion, current.version);
+        }
+        if (current.icon === icon) {
+          throw new AdvancedEntityConflictError("The label already uses that icon.");
+        }
+        const assignments = await transaction
+          .select({ taskId: taskLabelAssignments.taskId })
+          .from(taskLabelAssignments)
+          .where(
+            and(
+              eq(taskLabelAssignments.ownerId, ownerId),
+              eq(taskLabelAssignments.labelId, labelId)
+            )
+          )
+          .for("update");
+        const [updated] = await transaction
+          .update(taskLabels)
+          .set({
+            icon,
+            version: current.version + 1,
+            updatedAt: new Date()
+          })
+          .where(
+            and(
+              eq(taskLabels.ownerId, ownerId),
+              eq(taskLabels.id, labelId),
+              eq(taskLabels.version, expectedVersion)
+            )
+          )
+          .returning();
+        if (!updated) throw new AdvancedEntityConflictError("The label changed during update.");
         for (const { taskId } of assignments) {
           await bumpOwnedTaskVersion(transaction, ownerId, taskId, undefined, {
             activeOnly: false

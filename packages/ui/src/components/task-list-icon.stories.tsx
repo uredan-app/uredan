@@ -31,6 +31,18 @@ export const CustomList: Story = {
   }
 };
 
+export const UploadedCustomIcon: Story = {
+  args: {
+    icon: "briefcase",
+    colorToken: "blue",
+    customIconUrl:
+      "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl2nE8AAAAASUVORK5CYII="
+  },
+  play: async ({ canvasElement }) => {
+    await expect(canvasElement.querySelector('[data-task-list-icon="custom"]')).toBeVisible();
+  }
+};
+
 export const Braindump: Story = {
   args: { variant: "braindump" }
 };

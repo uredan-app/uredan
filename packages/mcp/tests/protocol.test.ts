@@ -89,6 +89,10 @@ const applicationMethodByCapability = {
   "checklists.promote_legacy": "promoteLegacyChecklistItems",
   "checklists.convert_to_task": "convertChecklistItemToTask",
   "tasks.group_as_checklist": "groupTasksAsChecklist",
+  "tasks.split_duration": "splitTaskDuration",
+  "tasks.reorder_in_list": "reorderListTasks",
+  "lists.get_custom_icon": "getCustomListIcon",
+  "lists.set_custom_icon": "setCustomListIcon",
   "labels.list": "listLabels",
   "labels.reorder": "reorderLabels",
   "labels.get_for_task": "getTaskLabels",
@@ -569,6 +573,7 @@ describe("MCP protocol transport", () => {
           name: "Focus",
           normalizedName: "focus",
           colorToken: "blue",
+          icon: null,
           archived: false,
           version: 1
         }
@@ -609,6 +614,7 @@ describe("MCP protocol transport", () => {
           name: "Focus",
           normalizedName: "focus",
           colorToken: "blue",
+          icon: null,
           archived: false,
           version: 1
         }

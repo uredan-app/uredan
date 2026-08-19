@@ -62,6 +62,7 @@ function task(overrides: Partial<SyncTask> = {}): SyncTask {
     dueDate: null,
     dueTime: null,
     checklistProgress: null,
+    checklistPlannedMinutes: null,
     labels: [],
     recurrenceStatus: null,
     reminder: null,

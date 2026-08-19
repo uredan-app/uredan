@@ -168,6 +168,7 @@ const syncTaskObjectSchema = z
       .refine(({ completed, total }) => completed <= total)
       .nullable()
       .default(null),
+    checklistPlannedMinutes: z.number().int().nonnegative().max(144_000).nullable().default(null),
     labels: z.array(syncTaskLabelSchema).max(100).default([]),
     status: syncTaskStatusSchema.optional(),
     statusOptions: z.array(syncTaskStatusSchema).min(2).max(20).optional(),

@@ -13,8 +13,18 @@ vi.mock("@uredan/ui", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@uredan/ui")>();
   return {
     ...actual,
-    TaskDurationPicker: ({ onSuggest }: { onSuggest?: () => Promise<number> }) => (
-      <div data-test-duration-suggestion={onSuggest ? "available" : "unavailable"} />
+    TaskDurationPicker: ({
+      onSuggest,
+      onSelect
+    }: {
+      onSuggest?: () => Promise<number>;
+      onSelect?: (value: number | null) => void | Promise<void>;
+    }) => (
+      <div data-test-duration-suggestion={onSuggest ? "available" : "unavailable"}>
+        <button type="button" data-test-duration-value onClick={() => void onSelect?.(15)}>
+          Set 15 minutes
+        </button>
+      </div>
     ),
     TaskDayPicker: ({
       options
@@ -54,7 +64,13 @@ function inspectorElement(
   inspectedTask = task,
   readOnly = false,
   onUnlinkCalendar = vi.fn(async () => undefined),
-  online = true
+  online = true,
+  onSetScheduledTime = vi.fn(async () => undefined),
+  onSplitDuration?: (
+    task: PlannerTask,
+    originalPlannedMinutes: number,
+    createdPlannedMinutes: number
+  ) => Promise<void>
 ) {
   return (
     <TaskInspector
@@ -77,11 +93,12 @@ function inspectorElement(
       onClose={vi.fn()}
       onUpdate={vi.fn(async () => undefined)}
       onMove={vi.fn(async () => undefined)}
-      onSetScheduledTime={vi.fn(async () => undefined)}
+      onSetScheduledTime={onSetScheduledTime}
       onSetDue={vi.fn(async () => undefined)}
       onSetStatus={vi.fn(async () => undefined)}
       onAssignList={vi.fn(async () => undefined)}
       onAdvancedMetadataChange={vi.fn()}
+      onSplitDuration={onSplitDuration}
       onToggleComplete={vi.fn(async () => true)}
       onUnlinkCalendar={onUnlinkCalendar}
       onDelete={vi.fn()}
@@ -282,6 +299,93 @@ describe("TaskInspector AI suggestions", () => {
     expect(unplanned).toContain("Plan this task for a day to set its scheduled time.");
     expect(unplanned).toContain('type="time"');
     expect(unplanned).toContain("disabled");
+  });
+
+  it("saves a changed scheduled time without requiring blur", async () => {
+    vi.useFakeTimers();
+    const onSetScheduledTime = vi.fn(async () => undefined);
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+
+    try {
+      await act(async () => {
+        root.render(
+          inspectorElement(
+            false,
+            task,
+            false,
+            vi.fn(async () => undefined),
+            true,
+            onSetScheduledTime
+          )
+        );
+      });
+      const input = container.querySelector<HTMLInputElement>('input[type="time"]');
+      expect(input).not.toBeNull();
+
+      await act(async () => {
+        input!.focus();
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(
+          input,
+          "10:15"
+        );
+        input!.dispatchEvent(new Event("input", { bubbles: true }));
+        input!.dispatchEvent(new Event("change", { bubbles: true }));
+        await vi.advanceTimersByTimeAsync(151);
+      });
+
+      expect(onSetScheduledTime).toHaveBeenCalledWith(task, 615);
+      expect(document.activeElement).toBe(input);
+    } finally {
+      vi.useRealTimers();
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
+
+  it("suggests the reduced original duration when splitting a task", async () => {
+    const onSplitDuration = vi.fn(async () => undefined);
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+
+    try {
+      await act(async () => {
+        root.render(
+          inspectorElement(
+            false,
+            task,
+            false,
+            vi.fn(async () => undefined),
+            true,
+            vi.fn(async () => undefined),
+            onSplitDuration
+          )
+        );
+      });
+      const splitTrigger = [...container.querySelectorAll("button")].find(
+        (button) => button.textContent?.trim() === "Split task…"
+      );
+      expect(splitTrigger).toBeDefined();
+      await act(async () => splitTrigger!.click());
+
+      const dialog = document.querySelector('[role="dialog"]');
+      const durationButtons = dialog?.querySelectorAll<HTMLButtonElement>(
+        "[data-test-duration-value]"
+      );
+      expect(durationButtons?.length).toBe(2);
+      await act(async () => durationButtons?.[0]?.click());
+      const create = [...(dialog?.querySelectorAll("button") ?? [])].find(
+        (button) => button.textContent?.trim() === "Create split task"
+      );
+      await act(async () => create?.click());
+
+      expect(onSplitDuration).toHaveBeenCalledWith(task, 30, 15);
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
   });
 
   it("offers Remove from plan only when task details has an existing placement", () => {

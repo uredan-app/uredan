@@ -1600,7 +1600,10 @@ export async function queryTaskLibrary(
   query: TaskLibraryQuery
 ): Promise<
   TaskLibraryPage & {
-    checklistProgressByTask: Record<string, { completed: number; total: number }>;
+    checklistProgressByTask: Record<
+      string,
+      { completed: number; total: number; plannedMinutes: number }
+    >;
     labelsByTask: Record<string, { id: string; name: string }[]>;
     recurrenceStatusByTask: Record<string, "active" | "paused">;
     reminderByTask: Record<
@@ -1723,7 +1726,10 @@ async function attachTaskLibraryMetadata(
   page: TaskLibraryPage
 ): Promise<
   TaskLibraryPage & {
-    checklistProgressByTask: Record<string, { completed: number; total: number }>;
+    checklistProgressByTask: Record<
+      string,
+      { completed: number; total: number; plannedMinutes: number }
+    >;
     labelsByTask: Record<string, { id: string; name: string }[]>;
     recurrenceStatusByTask: Record<string, "active" | "paused">;
     reminderByTask: Record<
@@ -1748,9 +1754,12 @@ async function attachTaskLibraryMetadata(
   for (const { taskId, label } of labelRows) {
     (labelsByTask[taskId] ??= []).push({ id: label.id, name: label.name });
   }
-  const checklistProgressByTask: Record<string, { completed: number; total: number }> = {};
-  for (const { taskId, completed, total } of checklistProgressRows) {
-    checklistProgressByTask[taskId] = { completed, total };
+  const checklistProgressByTask: Record<
+    string,
+    { completed: number; total: number; plannedMinutes: number }
+  > = {};
+  for (const { taskId, completed, total, plannedMinutes } of checklistProgressRows) {
+    checklistProgressByTask[taskId] = { completed, total, plannedMinutes };
   }
   const recurrenceStatusByTask: Record<string, "active" | "paused"> = {};
   for (const { taskId, status } of recurrenceStatusRows) {

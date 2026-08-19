@@ -401,6 +401,102 @@ const groupTasksAsChecklistOutputSchema = z
   })
   .strict();
 
+const splitTaskDurationInputSchema = z
+  .object({
+    idempotencyKey: idempotencyKeySchema,
+    sourceTaskId: taskIdSchema,
+    createdTaskId: taskIdSchema,
+    expectedVersion: taskVersionSchema,
+    originalPlannedMinutes: z.number().int().min(1).max(1440),
+    createdPlannedMinutes: z.number().int().min(1).max(1440)
+  })
+  .strict()
+  .refine(({ sourceTaskId, createdTaskId }) => sourceTaskId !== createdTaskId, {
+    message: "The split task must use a new task ID.",
+    path: ["createdTaskId"]
+  });
+
+const splitTaskDurationOutputSchema = z
+  .object({
+    sourceTaskId: taskIdSchema,
+    sourceTaskVersion: taskVersionSchema,
+    originalPlannedMinutes: z.number().int().min(1).max(1440),
+    createdTaskId: taskIdSchema,
+    createdTaskVersion: taskVersionSchema,
+    createdPlannedMinutes: z.number().int().min(1).max(1440)
+  })
+  .strict();
+
+const reorderListTasksInputSchema = z
+  .object({
+    idempotencyKey: idempotencyKeySchema,
+    listId: advancedEntityIdSchema,
+    taskIds: z
+      .array(taskIdSchema)
+      .min(1)
+      .max(100)
+      .refine((values) => new Set(values).size === values.length, {
+        message: "Task IDs must be unique."
+      }),
+    expectedVersions: z.record(taskIdSchema, taskVersionSchema)
+  })
+  .strict()
+  .superRefine(({ taskIds, expectedVersions }, context) => {
+    if (
+      Object.keys(expectedVersions).length !== taskIds.length ||
+      taskIds.some((taskId) => !(taskId in expectedVersions))
+    ) {
+      context.addIssue({
+        code: "custom",
+        message: "Expected versions must exactly match the task IDs.",
+        path: ["expectedVersions"]
+      });
+    }
+  });
+const reorderListTasksOutputSchema = z
+  .object({
+    tasks: z
+      .array(
+        z
+          .object({
+            id: taskIdSchema,
+            version: taskVersionSchema,
+            sortKey: z.number().finite(),
+            organizationSortKey: z.number().finite()
+          })
+          .strict()
+      )
+      .min(1)
+      .max(100)
+  })
+  .strict();
+
+const customListIconSchema = z
+  .object({
+    contentType: z.enum(["image/png", "image/jpeg", "image/webp"]),
+    contentBase64: z.string().min(1).max(180_000),
+    byteSize: z.number().int().min(1).max(131_072),
+    updatedAt: z.iso.datetime().optional()
+  })
+  .strict();
+
+const getCustomListIconInputSchema = z.object({ listId: taskIdSchema }).strict();
+const getCustomListIconOutputSchema = z
+  .object({
+    listId: taskIdSchema,
+    listVersion: taskVersionSchema,
+    icon: customListIconSchema.nullable()
+  })
+  .strict();
+const setCustomListIconInputSchema = z
+  .object({
+    idempotencyKey: idempotencyKeySchema,
+    listId: taskIdSchema,
+    expectedVersion: taskVersionSchema,
+    icon: customListIconSchema.omit({ updatedAt: true }).nullable()
+  })
+  .strict();
+
 const listLabelsInputSchema = z
   .object({
     archived: z.union([z.boolean(), z.literal("all")]).default(false)
@@ -712,6 +808,22 @@ export const advancedCapabilitySchemasById = {
     input: groupTasksAsChecklistInputSchema,
     output: groupTasksAsChecklistOutputSchema
   },
+  "tasks.split_duration": {
+    input: splitTaskDurationInputSchema,
+    output: splitTaskDurationOutputSchema
+  },
+  "tasks.reorder_in_list": {
+    input: reorderListTasksInputSchema,
+    output: reorderListTasksOutputSchema
+  },
+  "lists.get_custom_icon": {
+    input: getCustomListIconInputSchema,
+    output: getCustomListIconOutputSchema
+  },
+  "lists.set_custom_icon": {
+    input: setCustomListIconInputSchema,
+    output: getCustomListIconOutputSchema
+  },
   "labels.list": {
     input: listLabelsInputSchema,
     output: listLabelsOutputSchema
@@ -840,6 +952,7 @@ export type AdvancedTaskReadCapabilityId =
   | "reminders.get"
   | "checklists.get"
   | "checklists.get_v2"
+  | "lists.get_custom_icon"
   | "labels.list"
   | "labels.get_for_task"
   | "list_labels.list"
@@ -873,7 +986,11 @@ export {
   convertChecklistItemToTaskInputSchema,
   createRecurrenceInputSchema,
   getChecklistInputSchema,
+  getCustomListIconInputSchema,
   groupTasksAsChecklistInputSchema,
+  splitTaskDurationInputSchema,
+  reorderListTasksInputSchema,
+  setCustomListIconInputSchema,
   getReminderInputSchema,
   getTaskLabelsInputSchema,
   getTaskListLabelsInputSchema,

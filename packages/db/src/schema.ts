@@ -332,6 +332,36 @@ export const taskLists = pgTable(
   ]
 );
 
+export const taskListCustomIcons = pgTable(
+  "task_list_custom_icons",
+  {
+    ownerId: uuid("owner_id")
+      .notNull()
+      .references(() => profiles.userId, { onDelete: "cascade" }),
+    listId: uuid("list_id").notNull(),
+    contentType: text("content_type").notNull(),
+    contentBase64: text("content_base64").notNull(),
+    byteSize: integer("byte_size").notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" }).notNull().defaultNow()
+  },
+  (table) => [
+    primaryKey({
+      columns: [table.ownerId, table.listId],
+      name: "task_list_custom_icons_owner_list_pk"
+    }),
+    foreignKey({
+      columns: [table.ownerId, table.listId],
+      foreignColumns: [taskLists.ownerId, taskLists.id],
+      name: "task_list_custom_icons_owner_list_fk"
+    }).onDelete("cascade"),
+    check(
+      "task_list_custom_icons_content_type_valid",
+      sql`${table.contentType} in ('image/png', 'image/jpeg', 'image/webp')`
+    ),
+    check("task_list_custom_icons_byte_size_valid", sql`${table.byteSize} between 1 and 131072`)
+  ]
+);
+
 export const taskOrganization = pgTable(
   "task_organization",
   {
@@ -1008,6 +1038,7 @@ export const taskLabels = pgTable(
     name: text("name").notNull(),
     normalizedName: text("normalized_name").notNull(),
     colorToken: text("color_token").$type<AdvancedLabelColorToken>().notNull().default("stone"),
+    icon: text("icon"),
     sortKey: integer("sort_key"),
     archivedAt: timestamp("archived_at", {
       withTimezone: true,
@@ -2331,6 +2362,7 @@ export type TaskChange = typeof taskChanges.$inferSelect;
 export type NewTaskChange = typeof taskChanges.$inferInsert;
 export type TaskList = typeof taskLists.$inferSelect;
 export type NewTaskList = typeof taskLists.$inferInsert;
+export type TaskListCustomIcon = typeof taskListCustomIcons.$inferSelect;
 export type TaskOrganization = typeof taskOrganization.$inferSelect;
 export type TaskStatusCatalog = typeof taskStatusCatalogs.$inferSelect;
 export type TaskStatusDefinition = typeof taskStatusDefinitions.$inferSelect;

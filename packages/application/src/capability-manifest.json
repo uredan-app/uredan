@@ -1262,6 +1262,86 @@
       "exemption": null
     },
     {
+      "id": "tasks.split_duration",
+      "description": "Atomically create an adjacent sibling task with an allocated duration and set the source task to the confirmed remaining duration.",
+      "application": "tasks.split_duration",
+      "authentication": "required",
+      "data": "user",
+      "mode": "write",
+      "inputSchema": "tasks.split_duration.input.v1",
+      "outputSchema": "tasks.split_duration.output.v1",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/task-system/tasks/[taskId]/split-duration/route.ts",
+        "operation": "POST"
+      },
+      "mcp": {
+        "tool": "tasks_split_duration",
+        "scope": "tasks:write"
+      },
+      "exemption": null
+    },
+    {
+      "id": "tasks.reorder_in_list",
+      "description": "Atomically reorder one complete List and mirror that relative order into existing Planner days without changing placement.",
+      "application": "tasks.reorder_in_list",
+      "authentication": "required",
+      "data": "user",
+      "mode": "write",
+      "inputSchema": "tasks.reorder_in_list.input.v1",
+      "outputSchema": "tasks.reorder_in_list.output.v1",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/task-system/lists/[listId]/reorder-tasks/route.ts",
+        "operation": "PUT"
+      },
+      "mcp": {
+        "tool": "tasks_reorder_in_list",
+        "scope": "tasks:write"
+      },
+      "exemption": null
+    },
+    {
+      "id": "lists.get_custom_icon",
+      "description": "Read one owned List custom icon and its exact List version.",
+      "application": "lists.get_custom_icon",
+      "authentication": "required",
+      "data": "user",
+      "mode": "read",
+      "inputSchema": "lists.get_custom_icon.input.v1",
+      "outputSchema": "lists.get_custom_icon.output.v1",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/task-system/lists/[listId]/custom-icon/route.ts",
+        "operation": "GET"
+      },
+      "mcp": {
+        "tool": "lists_get_custom_icon",
+        "scope": "tasks:read"
+      },
+      "exemption": null
+    },
+    {
+      "id": "lists.set_custom_icon",
+      "description": "Set or remove one validated private raster icon for an owned active List.",
+      "application": "lists.set_custom_icon",
+      "authentication": "required",
+      "data": "user",
+      "mode": "write",
+      "inputSchema": "lists.set_custom_icon.input.v1",
+      "outputSchema": "lists.set_custom_icon.output.v1",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/task-system/lists/[listId]/custom-icon/route.ts",
+        "operation": "PUT|DELETE"
+      },
+      "mcp": {
+        "tool": "lists_set_custom_icon",
+        "scope": "tasks:write"
+      },
+      "exemption": null
+    },
+    {
       "id": "checklists.convert_to_task",
       "description": "Atomically convert one checklist item into an ordinary task in the parent task's List and execution placement.",
       "application": "checklists.convert_to_task",
@@ -1309,7 +1389,7 @@
       "data": "user",
       "mode": "read",
       "inputSchema": "labels.list.input.v1",
-      "outputSchema": "labels.list.output.v2",
+      "outputSchema": "labels.list.output.v3",
       "browser": {
         "kind": "route",
         "entrypoint": "apps/app/src/app/api/task-system/labels/route.ts",
@@ -1329,7 +1409,7 @@
       "data": "user",
       "mode": "write",
       "inputSchema": "labels.reorder.input.v1",
-      "outputSchema": "labels.reorder.output.v1",
+      "outputSchema": "labels.reorder.output.v2",
       "browser": {
         "kind": "route",
         "entrypoint": "apps/app/src/app/api/task-system/labels/reorder/route.ts",
@@ -1349,7 +1429,7 @@
       "data": "user",
       "mode": "read",
       "inputSchema": "labels.get_for_task.input.v1",
-      "outputSchema": "labels.get_for_task.output.v2",
+      "outputSchema": "labels.get_for_task.output.v3",
       "browser": {
         "kind": "route",
         "entrypoint": "apps/app/src/app/api/task-system/tasks/[taskId]/labels/route.ts",
@@ -1368,8 +1448,8 @@
       "authentication": "required",
       "data": "user",
       "mode": "write",
-      "inputSchema": "labels.apply.input.v2",
-      "outputSchema": "labels.apply.output.v2",
+      "inputSchema": "labels.apply.input.v3",
+      "outputSchema": "labels.apply.output.v3",
       "browser": {
         "kind": "route",
         "entrypoint": "apps/app/src/app/api/task-system/labels/route.ts",
@@ -1389,7 +1469,7 @@
       "data": "user",
       "mode": "write",
       "inputSchema": "labels.assign.input.v1",
-      "outputSchema": "labels.assign.output.v2",
+      "outputSchema": "labels.assign.output.v3",
       "browser": {
         "kind": "route",
         "entrypoint": "apps/app/src/app/api/task-system/tasks/[taskId]/labels/route.ts",
@@ -1429,7 +1509,7 @@
       "data": "user",
       "mode": "read",
       "inputSchema": "list_labels.list.input.v1",
-      "outputSchema": "list_labels.list.output.v1",
+      "outputSchema": "list_labels.list.output.v2",
       "browser": {
         "kind": "route",
         "entrypoint": "apps/app/src/app/api/task-system/lists/[listId]/labels/route.ts",
@@ -1449,7 +1529,7 @@
       "data": "user",
       "mode": "read",
       "inputSchema": "list_labels.get_for_task.input.v1",
-      "outputSchema": "list_labels.get_for_task.output.v1",
+      "outputSchema": "list_labels.get_for_task.output.v2",
       "browser": {
         "kind": "route",
         "entrypoint": "apps/app/src/app/api/task-system/tasks/[taskId]/list-labels/route.ts",
@@ -1468,8 +1548,8 @@
       "authentication": "required",
       "data": "user",
       "mode": "write",
-      "inputSchema": "list_labels.apply.input.v1",
-      "outputSchema": "list_labels.apply.output.v1",
+      "inputSchema": "list_labels.apply.input.v2",
+      "outputSchema": "list_labels.apply.output.v2",
       "browser": {
         "kind": "route",
         "entrypoint": "apps/app/src/app/api/task-system/lists/[listId]/labels/route.ts",
@@ -1489,7 +1569,7 @@
       "data": "user",
       "mode": "write",
       "inputSchema": "list_labels.assign.input.v1",
-      "outputSchema": "list_labels.assign.output.v1",
+      "outputSchema": "list_labels.assign.output.v2",
       "browser": {
         "kind": "route",
         "entrypoint": "apps/app/src/app/api/task-system/tasks/[taskId]/list-labels/route.ts",

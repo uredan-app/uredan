@@ -40,11 +40,13 @@ export * from "./components/task-completion-celebration";
 export * from "./components/task-context-menu-actions";
 export {
   formatPlannedDuration,
+  parsePlannedDurationInput,
   TASK_PRIORITY_OPTIONS,
   TaskDurationPicker,
   TaskPriorityIndicator,
   TaskPriorityPicker,
   type PlannedDurationFormat,
+  type PlannedDurationParseResult,
   type TaskDurationPickerProps,
   type TaskPriorityPickerProps
 } from "./components/task-property-controls";

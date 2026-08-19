@@ -119,7 +119,7 @@ export function PlannerMobileDayNavigation({
               <span
                 aria-hidden="true"
                 className={cn(
-                  "flex min-w-0 items-center justify-between gap-2 text-[0.625rem] font-normal leading-3.5",
+                  "flex min-w-0 items-center justify-center gap-1 text-[0.625rem] font-normal leading-3.5",
                   active ? "text-primary-foreground/75" : "text-muted-foreground"
                 )}
               >

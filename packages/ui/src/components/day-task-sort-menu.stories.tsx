@@ -29,6 +29,9 @@ export const Header: Story = {
       name: "Sort tasks for Monday, July 27, 2026"
     });
     await waitFor(() => expect(menu).toBeVisible());
+    await expect(
+      documentBody.getByRole("menuitem", { name: "Priority" }).querySelector("svg")
+    ).toBeVisible();
     await userEvent.click(documentBody.getByRole("menuitem", { name: "Shortest" }));
     await expect(args.onSort).toHaveBeenCalledWith("shortest");
     await waitFor(() => expect(trigger).toHaveFocus());

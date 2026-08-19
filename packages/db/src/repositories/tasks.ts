@@ -1183,6 +1183,16 @@ export function createTaskRepository<TQueryResult extends PgQueryResultHKT = PgQ
       );
     },
 
+    async runOwnerTransaction<TResult>(
+      ownerId: string,
+      operation: (taskDatabase: TaskRepositoryDatabase<TQueryResult>) => Promise<TResult>
+    ): Promise<TResult> {
+      return runTaskTransaction(database, async (taskDatabase) => {
+        await reconcileOwnerTaskChanges(taskDatabase, ownerId);
+        return operation(taskDatabase);
+      });
+    },
+
     getTrashPage,
 
     async getTrash(ownerId: string, limit = 100): Promise<TrashedTaskView[]> {

@@ -108,6 +108,7 @@ function contextWith(
   const baseChecklistRepository = {
     getParentForLinkedTask: vi.fn().mockResolvedValue(null),
     getParentsForLinkedTasks: vi.fn().mockResolvedValue([]),
+    listProgressForTasks: vi.fn().mockResolvedValue([]),
     ...(options.baseChecklistRepository ?? {})
   };
   const baseLabelRepository = options.baseLabelRepository ?? {};

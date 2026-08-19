@@ -80,6 +80,7 @@ export type BrowserTaskPayload = {
   updatedAt: string;
   deletedAt?: string;
   checklistProgress?: { completed: number; total: number } | null;
+  checklistPlannedMinutes?: number | null;
   labels?: { id: string; name: string }[];
   recurrenceStatus?: "active" | "paused" | null;
   reminder?: {
@@ -380,6 +381,7 @@ export function createBrowserTaskApplication(
 ): BrowserTaskApplication {
   const taskViews = new Map<string, TaskView>();
   const checklistParents = new Map<string, string>();
+  const checklistPlannedMinutes = new Map<string, number>();
   const attachmentPreviews = new Map<
     string,
     { id: string; filename: string; contentType: string }
@@ -821,10 +823,10 @@ export function createBrowserTaskApplication(
           labelsByTask.set(taskId, labels);
         }
         const checklistProgressByTask = new Map(
-          checklistProgressRows.map(({ taskId, completed, total }) => [
-            taskId,
-            { completed, total }
-          ])
+          checklistProgressRows.map(({ taskId, completed, total, plannedMinutes }) => {
+            checklistPlannedMinutes.set(taskId, plannedMinutes);
+            return [taskId, { completed, total }] as const;
+          })
         );
         const recurrenceStatusByTask = new Map(
           recurrenceStatusRows.map(({ taskId, status }) => [taskId, status])
@@ -884,13 +886,19 @@ export function createBrowserTaskApplication(
         await cacheChecklistParents(page.tasks);
         for (const preview of previewRows) attachmentPreviews.set(preview.taskId, preview);
         return {
-          tasks: page.tasks.map((task) => ({
-            ...cacheTask(task),
-            checklistProgress: page.checklistProgressByTask[task.id] ?? null,
-            labels: page.labelsByTask[task.id] ?? [],
-            recurrenceStatus: page.recurrenceStatusByTask[task.id] ?? null,
-            reminder: page.reminderByTask[task.id] ?? null
-          })),
+          tasks: page.tasks.map((task) => {
+            const progress = page.checklistProgressByTask[task.id];
+            if (progress) checklistPlannedMinutes.set(task.id, progress.plannedMinutes);
+            return {
+              ...cacheTask(task),
+              checklistProgress: progress
+                ? { completed: progress.completed, total: progress.total }
+                : null,
+              labels: page.labelsByTask[task.id] ?? [],
+              recurrenceStatus: page.recurrenceStatusByTask[task.id] ?? null,
+              reminder: page.reminderByTask[task.id] ?? null
+            };
+          }),
           nextCursor: page.nextCursor,
           total: page.total
         };
@@ -900,11 +908,14 @@ export function createBrowserTaskApplication(
         const task = await activeRepositories.taskRepository.getByIdIncludingTrash(ownerId, taskId);
         if (!task) throw new TaskNotFoundError(taskId);
         await cacheChecklistParents([task]);
-        const [preview] = await activeRepositories.taskAttachmentRepository.listPreviewsForTasks(
-          ownerId,
-          [taskId]
-        );
+        const [previewRows, progressRows] = await Promise.all([
+          activeRepositories.taskAttachmentRepository.listPreviewsForTasks(ownerId, [taskId]),
+          activeRepositories.taskChecklistRepository.listProgressForTasks(ownerId, [taskId])
+        ]);
+        const [preview] = previewRows;
+        const [progress] = progressRows;
         if (preview) attachmentPreviews.set(taskId, preview);
+        if (progress) checklistPlannedMinutes.set(taskId, progress.plannedMinutes);
         return cacheTask(task);
       },
       async listRecentDurationExamples(ownerId, limit) {
@@ -1353,6 +1364,7 @@ export function createBrowserTaskApplication(
         createdAt: task.createdAt,
         updatedAt: task.updatedAt,
         ...("checklistProgress" in task ? { checklistProgress: task.checklistProgress } : {}),
+        checklistPlannedMinutes: checklistPlannedMinutes.get(task.id) ?? null,
         ...("labels" in task ? { labels: task.labels } : {}),
         ...("recurrenceStatus" in task ? { recurrenceStatus: task.recurrenceStatus } : {}),
         ...("reminder" in task ? { reminder: task.reminder } : {}),

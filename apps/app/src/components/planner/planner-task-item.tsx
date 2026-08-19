@@ -453,6 +453,7 @@ export function PlanningInsertionSlot({
     data: droppableData
   });
   const projectedInsertionTarget = insertionTarget(dragOperation.target?.data);
+  const draggedCardHeight = taskDragData(dragOperation.source?.data)?.cardHeight ?? 80;
   const isMirroredInsertionTarget = Boolean(
     projectedInsertionTarget?.group === group && projectedInsertionTarget.insertionIndex === index
   );
@@ -465,11 +466,11 @@ export function PlanningInsertionSlot({
       data-planning-insertion={`${group}:${index}`}
       data-drop-target={active || undefined}
       className={cn(
-        "rounded-md bg-transparent transition-[margin,height,background-color] data-[drop-target]:bg-muted/50 motion-reduce:transition-none",
-        terminal
-          ? "-mt-5 mb-0 h-5 data-[drop-target]:mt-0 data-[drop-target]:h-20"
-          : "h-0 data-[drop-target]:h-20"
+        "rounded-md bg-transparent transition-[margin,height,background-color] motion-reduce:transition-none",
+        active && "bg-muted/50",
+        terminal ? (active ? "mt-0" : "-mt-5 mb-0 h-5") : !active && "h-0"
       )}
+      style={active ? { height: draggedCardHeight } : undefined}
     />
   );
 }
@@ -778,15 +779,32 @@ export function SortableTask({
     missingAssignedLabelOptions.length > 0
       ? [...labelOptions, ...missingAssignedLabelOptions]
       : labelOptions;
+  const cardContainerRef = useRef<HTMLDivElement>(null);
+  const [cardHeight, setCardHeight] = useState(80);
+
+  useLayoutEffect(() => {
+    const element = cardContainerRef.current;
+    if (!element) return;
+    const update = () => {
+      const height = element.getBoundingClientRect().height;
+      if (height > 0) setCardHeight(height);
+    };
+    update();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(update);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
   const sortableData = useMemo<TaskDragData>(
     () => ({
       taskId: task.id,
       taskIds: bulkSelected ? [...selectionTaskIds] : [task.id],
       title: task.title,
       group,
-      dimension
+      dimension,
+      cardHeight
     }),
-    [bulkSelected, dimension, group, selectionTaskIds, task.id, task.title]
+    [bulkSelected, cardHeight, dimension, group, selectionTaskIds, task.id, task.title]
   );
   const { ref, handleRef, isDragging, isDropping } = useSortable({
     id: taskViewId(group, task.id),
@@ -815,13 +833,15 @@ export function SortableTask({
 
   return (
     <div
+      ref={cardContainerRef}
       data-task-id={task.id}
       data-task-dropping={isDropping || undefined}
       className={cn(
         "relative w-full min-w-0 max-w-full",
         !dragDisabled &&
           "cursor-grab [&_button]:cursor-pointer [&_[data-task-card-details]]:cursor-grab",
-        isDropping && "opacity-70"
+        isDropping && "opacity-70",
+        isDragging && "h-0 overflow-visible"
       )}
     >
       <ContextMenu
@@ -1032,7 +1052,12 @@ export function SortableTask({
                     <DropdownMenuCheckboxItem
                       key={labelOption.id}
                       checked={task.labelIds?.includes(labelOption.id) ?? false}
-                      icon={<LabelColorIcon colorToken={labelOption.colorToken ?? "stone"} />}
+                      icon={
+                        <LabelColorIcon
+                          colorToken={labelOption.colorToken ?? "stone"}
+                          icon={labelOption.icon}
+                        />
+                      }
                       disabled={inlinePropertiesDisabled || labelsLoading || labelsOffline}
                       onCheckedChange={(checked) => {
                         void Promise.resolve(onToggleLabel(task, labelOption, checked)).catch(
@@ -1053,7 +1078,12 @@ export function SortableTask({
                     <DropdownMenuCheckboxItem
                       key={labelOption.id}
                       checked={task.labelIds?.includes(labelOption.id) ?? false}
-                      icon={<LabelColorIcon colorToken={labelOption.colorToken ?? "stone"} />}
+                      icon={
+                        <LabelColorIcon
+                          colorToken={labelOption.colorToken ?? "stone"}
+                          icon={labelOption.icon}
+                        />
+                      }
                       disabled={
                         inlinePropertiesDisabled ||
                         labelsLoading ||
@@ -1144,7 +1174,12 @@ export function SortableTask({
                 <ContextMenuCheckboxItem
                   key={labelOption.id}
                   checked={state === "mixed" ? "mixed" : state === "all"}
-                  icon={<LabelColorIcon colorToken={labelOption.colorToken ?? "stone"} />}
+                  icon={
+                    <LabelColorIcon
+                      colorToken={labelOption.colorToken ?? "stone"}
+                      icon={labelOption.icon}
+                    />
+                  }
                   disabled={readOnly || labelsLoading || labelsOffline}
                   onCheckedChange={(checked) => void onToggleSelectionLabel(labelOption, checked)}
                 >
@@ -1164,7 +1199,12 @@ export function SortableTask({
                 <ContextMenuCheckboxItem
                   key={labelOption.id}
                   checked={state === "mixed" ? "mixed" : state === "all"}
-                  icon={<LabelColorIcon colorToken={labelOption.colorToken ?? "stone"} />}
+                  icon={
+                    <LabelColorIcon
+                      colorToken={labelOption.colorToken ?? "stone"}
+                      icon={labelOption.icon}
+                    />
+                  }
                   disabled={readOnly || labelsLoading || labelsOffline || listLabelsOffline}
                   onCheckedChange={(checked) => void onToggleSelectionLabel(labelOption, checked)}
                 >
@@ -1194,21 +1234,6 @@ export function SortableTask({
           />
         </TaskActionsContextMenuContent>
       </ContextMenu>
-      {isDragging ? (
-        <div
-          aria-hidden="true"
-          data-task-drag-source-ghost
-          className="pointer-events-none absolute inset-0 z-10 opacity-40"
-        >
-          <TaskCard
-            task={projectedTask}
-            showPlannedStart
-            deemphasized={deemphasized}
-            readOnly
-            className="border-dashed border-border-strong"
-          />
-        </div>
-      ) : null}
     </div>
   );
 }

@@ -326,6 +326,7 @@ export type TaskDragData = {
   title: string;
   group: string;
   dimension: TaskDragDimension;
+  cardHeight?: number;
 };
 
 export type TimelineDropData = {
@@ -580,9 +581,11 @@ export function taskCardProjection(
     listName: list?.name ?? null,
     listIcon: list?.icon ?? null,
     listColorToken: list?.colorToken ?? null,
+    listCustomIconUrl: list?.customIconUrl ?? null,
     labelColorTokens: task.labelIds?.map(
       (labelId) => labelsById?.get(labelId)?.colorToken ?? "stone"
     ),
+    labelIcons: task.labelIds?.map((labelId) => labelsById?.get(labelId)?.icon ?? null),
     plannedStartPassed:
       !task.completed &&
       task.plannedStartMinutes != null &&
@@ -751,6 +754,12 @@ export function taskDragData(value: unknown): TaskDragData | null {
     typeof candidate.title !== "string" ||
     typeof candidate.group !== "string" ||
     (candidate.dimension !== "organization" && candidate.dimension !== "planning")
+  ) {
+    return null;
+  }
+  if (
+    candidate.cardHeight !== undefined &&
+    (!Number.isFinite(candidate.cardHeight) || candidate.cardHeight <= 0)
   ) {
     return null;
   }
@@ -1196,6 +1205,39 @@ export async function groupTasksAsChecklist(
   return taskSystemTaskToPlannerTask(parent.task);
 }
 
+export async function splitTaskDuration(
+  task: PlannerTask,
+  originalPlannedMinutes: number,
+  createdPlannedMinutes: number
+): Promise<{ source: PlannerTask; created: PlannerTask }> {
+  const response = await fetch(
+    `/api/task-system/tasks/${encodeURIComponent(task.id)}/split-duration`,
+    {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        idempotencyKey: createTaskId(),
+        createdTaskId: createTaskId(),
+        expectedVersion: task.version ?? 0,
+        originalPlannedMinutes,
+        createdPlannedMinutes
+      })
+    }
+  );
+  const result = await readJson<{ sourceTaskId: string; createdTaskId: string }>(response);
+  const [sourcePayload, createdPayload] = await Promise.all(
+    [result.sourceTaskId, result.createdTaskId].map((taskId) =>
+      fetch(`/api/task-system/tasks/${encodeURIComponent(taskId)}`, { cache: "no-store" }).then(
+        (taskResponse) => readJson<{ task: TaskSystemTaskPayload }>(taskResponse)
+      )
+    )
+  );
+  return {
+    source: taskSystemTaskToPlannerTask(sourcePayload.task),
+    created: taskSystemTaskToPlannerTask(createdPayload.task)
+  };
+}
+
 export async function patchTask(
   task: PlannerTask,
   command: Record<string, unknown>
@@ -1271,13 +1313,16 @@ export async function reorderTaskLists(
   return payload.tasks.map(taskSystemTaskToPlannerTask);
 }
 
-export async function reorderTaskOrganization(tasks: PlannerTask[]): Promise<PlannerTask[]> {
+export async function reorderTaskOrganization(
+  tasks: PlannerTask[],
+  listId: string | null = null
+): Promise<PlannerTask[]> {
   const response = await fetch("/api/task-system/organization/reorder", {
     method: "PUT",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({
       mutationId: createTaskId(),
-      listId: null,
+      listId,
       taskIds: tasks.map((task) => task.id),
       expectedVersions: Object.fromEntries(tasks.map((task) => [task.id, task.version ?? 0]))
     })

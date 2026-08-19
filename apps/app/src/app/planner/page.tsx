@@ -28,6 +28,7 @@ export const metadata: Metadata = {
 
 type PlannerPageProps = {
   searchParams: Promise<{
+    date?: string | string[];
     start?: string | string[];
     readOnly?: string | string[];
     failMutations?: string | string[];
@@ -49,15 +50,21 @@ async function PlannerPageContent({ searchParams }: PlannerPageProps) {
   const candidate = Array.isArray(rawStart) ? rawStart[0] : rawStart;
   const parsedStart = dateOnlySchema.safeParse(candidate);
   const startDate = parsedStart.success ? parsedStart.data : undefined;
+  const rawDate = resolvedSearchParams.date;
+  const candidateDate = Array.isArray(rawDate) ? rawDate[0] : rawDate;
+  const parsedDate = dateOnlySchema.safeParse(candidateDate);
+  const selectedDate = parsedDate.success ? parsedDate.data : undefined;
 
   await connection();
   const requestHeaders = new Headers(await headers());
-  const payload = await loadPlannerShell(requestHeaders, startDate).catch((error) => {
-    if (error instanceof PlannerAuthenticationError) {
-      redirect("/sign-in?returnTo=/planner");
+  const payload = await loadPlannerShell(requestHeaders, selectedDate ?? startDate).catch(
+    (error) => {
+      if (error instanceof PlannerAuthenticationError) {
+        redirect("/sign-in?returnTo=/planner");
+      }
+      throw error;
     }
-    throw error;
-  });
+  );
   const rawReadOnly = resolvedSearchParams.readOnly;
   const previewReadOnly =
     payload.mode === "mock" && (Array.isArray(rawReadOnly) ? rawReadOnly[0] : rawReadOnly) === "1";
@@ -102,6 +109,7 @@ async function PlannerPageContent({ searchParams }: PlannerPageProps) {
       calendarEventsEnabled={calendarConfig.enabled}
       initialNextCursor={payload.nextCursor}
       initialStartDate={payload.startDate}
+      initialSelectedDate={selectedDate}
       initialToday={payload.today}
       initialWeeklyReview={initialWeeklyReview}
       appearance={payload.appearance}

@@ -26,6 +26,12 @@ import {
   type PlannerTask
 } from "@/lib/planner";
 import {
+  isPlannerDateHistoryEntry,
+  plannerDateFromUrl,
+  plannerDateHistoryUpdate,
+  withPlannerDateHistoryState
+} from "@/lib/planner-date-history";
+import {
   appendPlannerRangePage,
   applyPlannerChange,
   beginPlannerMutation,
@@ -363,6 +369,7 @@ import {
   fetchCompletedBraindumpTasks,
   postTask,
   groupTasksAsChecklist,
+  splitTaskDuration,
   patchTask,
   patchTimelineStart,
   changeTaskTrashState,
@@ -444,6 +451,8 @@ export function PlannerClient({
     return initialDates.includes(initialToday) ? initialToday : initialWeekStart;
   });
   const selectedDateRef = useRef(selectedDate);
+  const plannerDateHistoryInitializedRef = useRef(false);
+  const plannerDateHistoryRestoreRef = useRef(false);
   const [showWeeklyBacklog, setShowWeeklyBacklog] = useState(false);
   const [expandedDesktopBacklogWeeks, setExpandedDesktopBacklogWeeks] = useState<Set<string>>(
     () =>
@@ -751,6 +760,53 @@ export function PlannerClient({
   }, []);
 
   const today = initialToday;
+
+  useEffect(() => {
+    if (!plannerDateHistoryInitializedRef.current) {
+      plannerDateHistoryInitializedRef.current = true;
+      const directDate = plannerDateFromUrl(window.location.href, "");
+      if (directDate && !isPlannerDateHistoryEntry(window.history.state)) {
+        window.history.replaceState(
+          withPlannerDateHistoryState(window.history.state),
+          "",
+          window.location.href
+        );
+      }
+      return;
+    }
+    if (plannerDateHistoryRestoreRef.current) {
+      plannerDateHistoryRestoreRef.current = false;
+      return;
+    }
+
+    const update = plannerDateHistoryUpdate({
+      href: window.location.href,
+      state: window.history.state,
+      selectedDate,
+      today
+    });
+    if (update.mode === "push") window.history.pushState(update.state, "", update.url);
+    else window.history.replaceState(update.state, "", update.url);
+  }, [selectedDate, today]);
+
+  useEffect(() => {
+    function restorePlannerDateFromHistory() {
+      const nextDate = plannerDateFromUrl(window.location.href, today);
+      const nextStartDate = getPlannerWeekStart(nextDate);
+      if (nextDate !== selectedDateRef.current) {
+        plannerDateHistoryRestoreRef.current = true;
+        selectedDateRef.current = nextDate;
+        setSelectedDate(nextDate);
+      }
+      setStartDate(nextStartDate);
+      setShowWeeklyBacklog(false);
+      setMobileView("planner");
+    }
+
+    window.addEventListener("popstate", restorePlannerDateFromHistory);
+    return () => window.removeEventListener("popstate", restorePlannerDateFromHistory);
+  }, [setMobileView, today]);
+
   const replicaReadOnly = replicaSnapshot?.entitlement?.canWrite === false;
   const readOnly =
     !entitlement.canWrite ||
@@ -986,6 +1042,44 @@ export function PlannerClient({
   }, [selectedDate]);
 
   useEffect(() => {
+    if (mode !== "live" || !storageReady) return;
+    const replica = replicaRef.current;
+    if (!replica) return;
+    let cancelled = false;
+    void replica
+      .loadTaskMetadataCatalog()
+      .then((catalog) => {
+        if (cancelled || !catalog) return;
+        setQuickAddLists((current) =>
+          current.length > 0
+            ? current
+            : catalog.lists
+                .filter((list) => !list.archivedAt)
+                .map(({ id, name, icon, colorToken, version }) => ({
+                  id,
+                  name,
+                  icon,
+                  colorToken,
+                  customIconUrl: `/api/task-system/lists/${encodeURIComponent(id)}/custom-icon`,
+                  version
+                }))
+        );
+        setQuickAddLabels((current) =>
+          current.length > 0 ? current : catalog.globalLabels.filter((label) => !label.archived)
+        );
+        setListScopedLabels((current) =>
+          current.length > 0 ? current : catalog.listLabels.filter((label) => !label.archived)
+        );
+        setQuickAddLabelsLoading(false);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [mode, replicaRef, storageReady]);
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the active owner-bound replica is intentionally read from the mutable ref when the request resolves.
+  useEffect(() => {
     if (mode !== "live" || offlineRestore) return;
     const controller = new AbortController();
     void fetch("/api/task-system/lists", {
@@ -999,23 +1093,29 @@ export function PlannerClient({
             name: string;
             icon: QuickAddListOption["icon"];
             colorToken: QuickAddListOption["colorToken"];
+            sortKey: number;
             version: number;
             archivedAt?: string | null;
           }>;
         }>(response)
       )
       .then(({ lists }) => {
-        setQuickAddLists(
-          lists
-            .filter((list) => !list.archivedAt)
-            .map((list) => ({
-              id: list.id,
-              name: list.name,
-              icon: list.icon,
-              colorToken: list.colorToken,
-              version: list.version
-            }))
-        );
+        const activeLists = lists
+          .filter((list) => !list.archivedAt)
+          .map((list) => ({
+            id: list.id,
+            name: list.name,
+            icon: list.icon,
+            colorToken: list.colorToken ?? null,
+            customIconUrl: `/api/task-system/lists/${encodeURIComponent(list.id)}/custom-icon`,
+            version: list.version
+          }));
+        setQuickAddLists(activeLists);
+        void replicaRef.current
+          ?.updateTaskMetadataCatalog({
+            lists: lists.map((list) => ({ ...list, colorToken: list.colorToken ?? null }))
+          })
+          .catch(() => undefined);
         setListOrderAvailable(true);
       })
       .catch((error: unknown) => {
@@ -1026,6 +1126,7 @@ export function PlannerClient({
     return () => controller.abort();
   }, [mode, offlineRestore]);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the active owner-bound replica is intentionally read from the mutable ref when the request resolves.
   useEffect(() => {
     void labelRefreshRevision;
     if (mode !== "live" || offlineRestore) return;
@@ -1046,9 +1147,11 @@ export function PlannerClient({
     )
       .then((payloads) => {
         if (!controller.signal.aborted) {
-          setListScopedLabels(
-            payloads.flatMap(({ labels }) => labels.filter((label) => !label.archived))
-          );
+          const labels = payloads.flatMap(({ labels }) => labels);
+          setListScopedLabels(labels.filter((label) => !label.archived));
+          void replicaRef.current
+            ?.updateTaskMetadataCatalog({ listLabels: labels })
+            .catch(() => undefined);
         }
       })
       .catch((error: unknown) => {
@@ -1058,6 +1161,7 @@ export function PlannerClient({
     return () => controller.abort();
   }, [labelRefreshRevision, mode, offlineRestore, quickAddLists]);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the active owner-bound replica is intentionally read from the mutable ref when the request resolves.
   useEffect(() => {
     void labelRefreshRevision;
     if (mode !== "live" || offlineRestore) return;
@@ -1071,7 +1175,12 @@ export function PlannerClient({
           labels: Array<TaskLabelOption & { archived: boolean }>;
         }>(response)
       )
-      .then(({ labels }) => setQuickAddLabels(labels.filter((label) => !label.archived)))
+      .then(({ labels }) => {
+        setQuickAddLabels(labels.filter((label) => !label.archived));
+        void replicaRef.current
+          ?.updateTaskMetadataCatalog({ globalLabels: labels })
+          .catch(() => undefined);
+      })
       .catch((error: unknown) => {
         if (error instanceof DOMException && error.name === "AbortError") return;
         setNotice(
@@ -1630,6 +1739,25 @@ export function PlannerClient({
     } finally {
       setGroupingSaving(false);
     }
+  }
+
+  async function splitInspectedTaskDuration(
+    task: PlannerTask,
+    originalPlannedMinutes: number,
+    createdPlannedMinutes: number
+  ): Promise<void> {
+    if (quickAddOffline) throw new Error("Task splitting is unavailable while offline.");
+    const result = await splitTaskDuration(task, originalPlannedMinutes, createdPlannedMinutes);
+    setMutationState((current) => ({
+      ...current,
+      authoritative: applyPlannerChange(
+        applyPlannerChange(current.authoritative, { kind: "create", task: result.source }),
+        { kind: "create", task: result.created }
+      )
+    }));
+    setActionAnnouncement(
+      `Split ${task.title} into ${originalPlannedMinutes} and ${createdPlannedMinutes} minutes.`
+    );
   }
 
   async function toggleSelectedTasksCompletion() {
@@ -3581,9 +3709,14 @@ export function PlannerClient({
     }
   }
 
-  async function sortDayTasks(date: string, option: DayTaskSortOption): Promise<void> {
+  async function sortPlannerGroup(group: string, option: DayTaskSortOption): Promise<void> {
     if (!ensureWritable()) return;
-    const currentTasks = groupsRef.current[date] ?? [];
+    if (group === BRAINDUMP_GROUP && completedBraindumpStatus !== "loaded") {
+      await loadCompletedBraindump();
+      await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+    }
+
+    const currentTasks = groupsRef.current[group] ?? [];
     if (!canSortUnscheduledDayTasks(currentTasks)) return;
 
     const sortedTasks = sortUnscheduledDayTasks(
@@ -3592,24 +3725,29 @@ export function PlannerClient({
       quickAddLists.map(({ id }) => id)
     );
     const label = DAY_TASK_SORT_OPTIONS.find((candidate) => candidate.value === option)!.label;
-    const accessibleDate = dateLabels[date] ?? date;
+    const placement = placementForGroup(group);
+    const accessibleGroup =
+      group === BRAINDUMP_GROUP
+        ? "Braindump"
+        : placement.backlogWeekStart
+          ? `Backlog for the week of ${format(parseISO(placement.backlogWeekStart), "MMMM d, yyyy")}`
+          : (dateLabels[group] ?? group);
     if (sortedTasks.every((task, index) => task.id === currentTasks[index]?.id)) {
-      setActionAnnouncement(`${accessibleDate} is already sorted by ${label.toLowerCase()}.`);
+      setActionAnnouncement(`${accessibleGroup} is already sorted by ${label.toLowerCase()}.`);
       return;
     }
 
-    setSortingDay(date);
+    setSortingDay(group);
     try {
       await persistReorder(
         [
           {
-            plannedDate: date,
-            backlogWeekStart: null,
+            ...placement,
             taskIds: sortedTasks.map(({ id }) => id)
           }
         ],
-        `Sorted flexible tasks for ${accessibleDate} by ${label.toLowerCase()}.`,
-        "The previous day order was restored. Try again.",
+        `Sorted flexible tasks in ${accessibleGroup} by ${label.toLowerCase()}.`,
+        "The previous task order was restored. Try again.",
         {
           taskIds: currentTasks
             .filter((task) => task.plannedStartMinutes == null)
@@ -4487,9 +4625,7 @@ export function PlannerClient({
           }
         : null;
   const selectedPlanDayTasks = groups[selectedDate] ?? [];
-  const selectedPlanTaskEntries = selectedPlanDayTasks
-    .map((task, index) => ({ task, index }))
-    .filter(({ task }) => !task.completed);
+  const selectedPlanTaskEntries = selectedPlanDayTasks.map((task, index) => ({ task, index }));
 
   function sortableTaskProps(
     task: PlannerTask,
@@ -5049,20 +5185,34 @@ export function PlannerClient({
           tasks={tasks}
           remainingMinutes={remainingMinutes}
           headerAction={
-            !mobilePrimaryBacklog ? (
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-sm"
-                data-week-backlog-toggle={weekStart}
-                aria-label={`Collapse Backlog for week of ${accessibleWeekStart}`}
-                aria-controls={panelId}
-                aria-expanded={true}
-                onClick={() => setDesktopBacklogExpanded(weekStart, false)}
-              >
-                <ChevronLeftIcon aria-hidden="true" />
-              </Button>
-            ) : undefined
+            <>
+              <DayTaskSortMenu
+                dateLabel={`Backlog for week of ${accessibleWeekStart}`}
+                busy={sortingDay === group}
+                listSortAvailable={listOrderAvailable}
+                disabled={
+                  readOnly ||
+                  !loaded ||
+                  (placementControlsDisabled && sortingDay !== group) ||
+                  !canSortUnscheduledDayTasks(tasks)
+                }
+                onSort={(option) => sortPlannerGroup(group, option)}
+              />
+              {!mobilePrimaryBacklog ? (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  data-week-backlog-toggle={weekStart}
+                  aria-label={`Collapse Backlog for week of ${accessibleWeekStart}`}
+                  aria-controls={panelId}
+                  aria-expanded={true}
+                  onClick={() => setDesktopBacklogExpanded(weekStart, false)}
+                >
+                  <ChevronLeftIcon aria-hidden="true" />
+                </Button>
+              ) : null}
+            </>
           }
           readOnly={readOnly || !loaded}
           emptyTitle={loaded ? "Nothing waiting this week" : undefined}
@@ -5433,6 +5583,19 @@ export function PlannerClient({
                         completedStatus={completedBraindumpStatus}
                         onLoadCompleted={loadCompletedBraindump}
                         onClose={isNarrowViewport ? undefined : collapseBraindump}
+                        headerAction={
+                          <DayTaskSortMenu
+                            dateLabel="Braindump"
+                            busy={sortingDay === BRAINDUMP_GROUP}
+                            listSortAvailable={listOrderAvailable}
+                            disabled={
+                              readOnly ||
+                              (placementControlsDisabled && sortingDay !== BRAINDUMP_GROUP) ||
+                              !canSortUnscheduledDayTasks(braindumpTasks)
+                            }
+                            onSort={(option) => sortPlannerGroup(BRAINDUMP_GROUP, option)}
+                          />
+                        }
                         footer={
                           showRangePagination ? (
                             currentRangePagination.exhaustedByUser ? (
@@ -5530,23 +5693,15 @@ export function PlannerClient({
                           (dateCalendarStatus === "loading" && calendarEventsEnabled) ||
                           dateCalendarStatus === "error" ? (
                             <>
-                              {dateCalendarStatus === "loading" &&
-                              dateCalendarEvents.length === 0 ? (
-                                <p
-                                  role="status"
-                                  className="rounded-lg border border-dashed border-border px-3 py-2 text-xs text-muted-foreground"
-                                >
-                                  Loading calendar events…
-                                </p>
-                              ) : null}
-                              {dateCalendarStatus === "error" ? (
-                                <p
-                                  role="alert"
-                                  className="rounded-lg border border-dashed border-border px-3 py-2 text-xs text-muted-foreground"
-                                >
-                                  {dateCalendarEvents.length > 0
-                                    ? "Calendar events could not be refreshed."
-                                    : "Calendar events could not be loaded. Tasks are unaffected."}
+                              {(dateCalendarStatus === "loading" &&
+                                dateCalendarEvents.length === 0) ||
+                              dateCalendarStatus === "error" ? (
+                                <p role="status" aria-live="polite" className="sr-only">
+                                  {dateCalendarStatus === "loading"
+                                    ? "Loading calendar events…"
+                                    : dateCalendarEvents.length > 0
+                                      ? "Calendar events could not be refreshed."
+                                      : "Calendar events could not be loaded. Tasks are unaffected."}
                                 </p>
                               ) : null}
                               {dateCalendarEvents.map((event) => (
@@ -5690,7 +5845,7 @@ export function PlannerClient({
                                         !dateLoaded ||
                                         !canSortUnscheduledDayTasks(dayTasks)
                                       }
-                                      onSort={(option) => sortDayTasks(date, option)}
+                                      onSort={(option) => sortPlannerGroup(date, option)}
                                     />
                                     <Button
                                       type="button"
@@ -5933,6 +6088,7 @@ export function PlannerClient({
               onSetLabels={setInspectorTaskLabels}
               onAdvancedMetadataChange={updateAdvancedTaskMetadata}
               onTaskCreated={mergeChecklistCreatedTask}
+              onSplitDuration={splitInspectedTaskDuration}
               onOpenTask={openInspectTask}
               onToggleComplete={(task, origin) =>
                 toggleTask(task, {
@@ -5965,7 +6121,7 @@ export function PlannerClient({
                     !selectedPlannerGroupLoaded ||
                     !canSortUnscheduledDayTasks(groups[selectedDate] ?? [])
                   }
-                  onSort={(option) => sortDayTasks(selectedDate, option)}
+                  onSort={(option) => sortPlannerGroup(selectedDate, option)}
                 />
                 <Button
                   type="button"

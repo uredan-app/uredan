@@ -1,0 +1,227 @@
+# Planner and task-library flow refinements UX impact
+
+Reviewed: 2026-08-19
+
+Decision: [ADR 0036](../adr/0036-planner-and-task-library-flow-refinements.md)
+
+## User outcome, frequency, and insertion points
+
+A person can read the same Braindump count on desktop and mobile, save a
+committed mobile time without an extra unfocus tap, keep the current Planner
+date through refresh and browser history, and scan task lists without calendar
+status rows moving their work. They can sort any Planner destination, enter a
+duration in ordinary shorthand, split one estimated task, correct completed
+Plan order, arrange an unfiltered List, recognize Lists and labels by optional
+icons, and see planned dates outside Planner.
+
+Time, duration, date navigation, and list scanning are frequent; destination
+sorting, custom identity, splitting, and manual library organization are
+occasional. Existing insertion points remain authoritative: Braindump toggle,
+native time field, Planner date selector and history, Sort menu, duration
+popover, task details, Plan rail, selected List result, List/label management,
+task-card metadata, and the local replica. No top-level destination, standard
+flow modal, duplicate command, or recurring step is added.
+
+The largest standard-flow step delta is zero. Scheduled time becomes
+**choose time -> saved** instead of **choose time -> unfocus -> saved**. Split
+is an occasional explicit sequence: **task details -> Split task -> review two
+durations -> Split**. List icon upload remains inside the existing List editor.
+
+## Existing journey and regression surface
+
+The current desktop shell omits the mobile Braindump count. Task details saves
+its raw scheduled-time input only on blur or Tab. Planner accepts a server
+`start` date but does not encode the selected day, and every date change is
+local state. Calendar loading/error copy is mounted in flow before task cards
+and timeline content. Day sorting exists, but Backlog and Braindump do not
+expose it and option rows have no leading icons.
+
+Duration uses separate Hours and Minutes inputs with 15-minute as the smallest
+quick choice. Task details already includes the same duration control and the
+duration AI button already swaps its Sparkles glyph for a progress spinner;
+both are retained rather than duplicated. Task cards receive parent checklist
+counts but no linked-task duration total. The current timeline already uses the
+error/red semantic token for its current-time line and keeps that behavior.
+
+Plan filters completed tasks out of its left task rail. Tasks result cards have
+canonical organization order but no direct card reordering, and their timing
+row omits planned date because Planner normally supplies the date as column
+context. The mobile day selector uses space-between for unselected summaries
+and a different centred composition for the selected day. Mobile application
+navigation places words beside icons.
+
+Planner's drag source retains an in-place ghost and insertion slots expand to a
+fixed 80 px. List identity is restricted to curated Lucide icons, while labels
+have color only. The local replica stores task-assigned label names but not the
+label catalog, so a slow or offline refresh can leave previously known
+List-specific choices unavailable.
+
+The repository code, accepted ADRs and guides, shared Storybook stories, and
+deterministic desktop/mobile tests were inspected on 2026-08-19. A local
+authenticated product was not available before implementation, so baseline
+interaction evidence is code- and test-backed; the verification plan includes
+the running mock product at desktop and 375 px.
+
+The brand guide, logo assets, Figtree typography, Stone token family, Lucide
+icon policy, and radius rules were revalidated and need no change. The shared
+UI guidance is extended for the new bounded icon, duration, metadata, and drag
+states; existing tokens and primitives cover every added surface.
+
+## Current product evidence
+
+- [Sunsama planned and actual times](https://help.sunsama.com/docs/usage-guides/tasks/planned-and-actual-times/),
+  reviewed 2026-08-19, keeps estimated time directly editable on a task and
+  shows cumulative time at the task/day boundary. Uredan keeps one explicit
+  parent estimate and shows a checklist total only when it communicates a real
+  mismatch.
+- [Sunsama task creation](https://help.sunsama.com/docs/usage-guides/tasks/creating-tasks/),
+  reviewed 2026-08-19, accepts concise planned-time directives and gives
+  individual subtasks their own estimates. Uredan adopts permissive compact
+  duration entry without turning the title field into another directive parser.
+- [Reclaim Tasks](https://help.reclaim.ai/en/articles/12304458-carve-out-time-for-work-with-tasks),
+  reviewed 2026-08-19, asks for total duration and an explicit Split choice for
+  larger work. Uredan's split creates two canonical tasks rather than multiple
+  hidden calendar sessions and asks for both resulting estimates before commit.
+- [Todoist task duplication](https://www.todoist.com/help/articles/introduction-to-tasks-080OAXric),
+  reviewed 2026-08-19, places a copied task directly below its source while
+  excluding some lifecycle metadata. Uredan uses that adjacent predictability
+  but makes duration redistribution explicit and transactional.
+- [Sunsama task sorting](https://help.sunsama.com/docs/usage-guides/tasks/task-management/),
+  reviewed 2026-08-19, exposes one-shot sort commands while preserving manual
+  adjustment. Uredan extends its existing one-shot Sort menu to Backlog and
+  Braindump rather than adding a hidden persistent auto-sort mode.
+
+Accepted Uredan research for
+[offline sync](./offline-sync-ux.md),
+[task details and Braindump](./task-details-and-braindump-ux.md),
+[Tasks direct manipulation](./tasks-direct-manipulation-and-bulk-placement-ux.md),
+[task checklists](./task-checklists-ux.md), and
+[day timeline](./day-timeline-ux.md) was revalidated. Its ownership, replica,
+focus, keyboard, touch, and rollback constraints remain in force except where
+ADR 0036 explicitly changes source-ghost, custom-icon, or ordering behavior.
+
+## Options and rejected alternatives
+
+1. Keep scheduled time blur-only and add helper copy. Rejected because native
+   mobile pickers already emit a committed change; another tap is needless.
+   Save a valid committed change immediately and retain blur as typed-input
+   fallback.
+2. Push every selected date into browser history. Rejected because a week of
+   arrow navigation would make Back replay each day. Push the first dated entry
+   and replace later dates in that entry.
+3. Remove all calendar status semantics. Rejected because errors and loading
+   still need assistive announcement. Keep an `aria-live` status outside layout
+   and use the existing overlay notification for actionable failure.
+4. Create separate sort implementations for each destination. Rejected because
+   it risks different completion and conflict behavior. Reuse the existing
+   one-shot comparator and exact atomic Planner reorder after ensuring the
+   destination is complete.
+5. Add another AI-duration button. Rejected because the existing duration
+   trigger already uses the shared Sparkles/progress component. Preserve it and
+   cover its pending state.
+6. Use a pair of numeric duration fields. Rejected because switching units and
+   fields makes short estimates slower. Use one parser with examples, strict
+   bounds, quick choices, and an explicit error.
+7. Split immediately at half duration. Rejected because the requested new and
+   remaining allocations are task-specific. An anchored review surface proposes
+   arithmetic while leaving both values editable and offers the original
+   allocation as fallback.
+8. Compose split from create, update, label, and checklist requests in the
+   browser. Rejected because a network failure could leave a partial copy or
+   silently lose estimated time. Use one owner-scoped idempotent transaction.
+9. Let a List-view order action call only organization reorder. Rejected because
+   tasks on the same day would keep a contradictory Planner order. The selected atomic
+   capability updates organization order plus same-day relative order without
+   changing placement.
+10. Enable drag under search, filters, saved views, or incomplete pagination.
+    Rejected because hidden rows make the intended canonical order ambiguous.
+    Restrict it to the complete active result for one selected List and retain
+    named keyboard commands.
+11. Make uploaded icons public or allow SVG. Rejected because task organization
+    is private, public immutable URLs leak identity metadata, and active SVG is
+    an unnecessary parsing surface. Use authenticated private raster content
+    with bounded dimensions and bytes plus the curated fallback.
+12. Replace label names with icons or allow arbitrary icon strings. Rejected
+    because names remain the semantic identity and arbitrary glyphs weaken
+    consistency. Add only a bounded optional Lucide preset.
+13. Queue List-label mutations offline immediately. Rejected because the
+    accepted scoped-label contract lacks conflict semantics for offline catalog
+    changes. Cache the last confirmed catalog for fast/offline selection and
+    keep canonical catalog mutation online-only.
+14. Keep the source ghost and guess an 80 px drop gap. Rejected by the supplied
+    direct-manipulation requirement. Collapse the source slot and size the
+    insertion gap from the lifted card's measured block size.
+
+## Responsive, input, state, and accessibility contract
+
+- **Desktop/fine pointer:** desktop Braindump shows the count without changing
+  its hit target. List-result Move up/down actions are available only for the
+  complete unfiltered active List. Planner card lift frees the source slot and the target gap matches
+  the measured card, including expanded metadata and narrow wrapping.
+- **Mobile/touch:** nav items keep at least 44 px targets with the word under
+  the glyph. Every day summary is centred. Native time commits on selection.
+  Sort, split, duration, planned-date, List, and label controls use existing
+  anchored responsive surfaces and never depend on hover or right-click.
+- **Keyboard/focus:** all icon controls keep concise accessible names and focus
+  rings. Sort option icons are decorative because visible names remain.
+  Duration Enter submits a valid value; Escape cancels. Split traps no focus
+  beyond the existing popover, returns focus to its trigger, and exposes both
+  fields and validation. List ordering retains named Move up/down commands.
+  Drag pickup, position, drop, and cancel announcements remain authoritative.
+- **Loading/slow connection:** cached List/label metadata renders first with a
+  quiet stale/offline state, then swaps atomically to confirmed remote data.
+  Calendar loading is announced but consumes zero list height. Split and icon
+  upload show disabled pending actions without replacing the underlying task or
+  List editor.
+- **Empty:** zero Braindump count has no badge. Empty destinations still accept
+  Planner drops and can be sorted as a no-op. Zero/equal checklist duration
+  totals add no card metadata. A task without an estimate explains that an
+  estimate is required before split. Unplanned non-Planner cards expose their
+  existing Plan control rather than a misleading date value.
+- **Error/rollback:** invalid duration text preserves input and shows one field
+  error. Late time saves cannot overwrite a newer revision. Date Back/Forward
+  never creates a new history entry. Sort, List reorder, and split use one
+  authoritative response and restore exact prior state on conflict. Failed
+  custom image validation leaves the old icon intact. Failed catalog refresh
+  retains the last confirmed cache and reports no destructive loss.
+- **Disabled/read-only/offline:** read-only retains dates, durations, icons,
+  counts, labels, and sort names but exposes no mutation. Planner's durable
+  placement semantics remain available only when its replica/range is complete.
+  List reorder, split, custom-icon mutation, and scoped-label catalog mutation
+  require online canonical authority. Cached entitlement never enables writes.
+- **Destructive:** replacing/removing a custom icon changes only the owned icon
+  record. Split never deletes the source; ordinary Trash remains separate.
+- **Reduced motion:** card lift/drop uses direct position feedback and measured
+  geometry without ornamental animation. Existing reduced-motion transitions
+  remain disabled. Progress spinners retain their accessible busy state.
+
+## Whole-journey verification plan
+
+- Unit-test duration parsing/formatting, native-time commit deduplication,
+  bounded date-history transitions, all sort destinations/options, checklist
+  duration aggregation, private icon validation, catalog cache ownership, and
+  same-day relative-order merging.
+- Repository/integration-test split idempotency, version conflict, exact field
+  copy/reset behavior, label/checklist copying, adjacency, rollback, and owner
+  isolation; test List reorder across same/different days without placement
+  changes; test label/List icon migrations and strict legacy outputs.
+- Storybook-test desktop Braindump badge, vertical mobile app pills, centred day
+  summaries, duration input with five-minute option and AI pending state,
+  planned-date/checklist-duration card metadata, icon variants/fallbacks,
+  measured drag gap, narrow layout, focus, disabled, loading, error, and reduced
+  motion.
+- Browser-test 375 px immediate scheduled-time persistence without blur,
+  refresh/direct Planner date restoration, one Back step to the initial date,
+  no calendar-status layout shift, mobile navigation/day alignment, and split.
+- Browser-test desktop Braindump/Backlog/day sorting, completed Plan reorder,
+  source-free drag with short and wrapped cards, List-result menu and keyboard
+  reorder, same-day Planner order, planned-date editing outside Planner, custom
+  List upload/remove, and label icon create/edit.
+- Start offline and under throttled connectivity after one successful catalog
+  load; prove global and List-specific labels render from the owner-bound cache,
+  then reconcile without task-order or focus changes.
+- Re-run existing details, task-property, Planner drag/keyboard, context menu,
+  replica/offline, Tasks pagination/filtering, checklist, timeline, read-only,
+  account deletion, formatting, architecture, MCP registry, migration chain,
+  lint, typecheck, unit/integration, Storybook, build, and focused Playwright
+  gates.
