@@ -324,7 +324,7 @@ import {
   PLANNER_RECYCLE_DAYS,
   PLANNER_SCROLL_EDGE_PX,
   PLANNER_DATE_ALIGNMENT_INSET_PX,
-  PLANNER_TIMELINE_DATE_PROBE_PX,
+  PLANNER_LEADING_DATE_PROBE_PX,
   BULK_PRIORITY_OPTIONS,
   PLANNER_PAN_DISTANCE_PX,
   PLANNER_NOTIFICATION_IDS,
@@ -460,15 +460,17 @@ export function PlannerClient({
     [initialWeekStart]
   );
   const [startDate, setStartDate] = useState(initialWeekStart);
-  const [selectedDate, setSelectedDate] = useState(() => {
-    if (initialSelectedDate && initialDates.includes(initialSelectedDate)) {
-      return initialSelectedDate;
-    }
-    return initialDates.includes(initialToday) ? initialToday : initialWeekStart;
-  });
+  const restoredSelectedDate =
+    initialSelectedDate && initialDates.includes(initialSelectedDate) ? initialSelectedDate : null;
+  const [selectedDate, setSelectedDate] = useState(
+    () =>
+      restoredSelectedDate ??
+      (initialDates.includes(initialToday) ? initialToday : initialWeekStart)
+  );
   const selectedDateRef = useRef(selectedDate);
   const plannerDateHistoryInitializedRef = useRef(false);
   const plannerDateHistoryRestoreRef = useRef(false);
+  const plannerDateHistoryWrittenRef = useRef<string | null>(null);
   const [showWeeklyBacklog, setShowWeeklyBacklog] = useState(false);
   const [expandedDesktopBacklogWeeks, setExpandedDesktopBacklogWeeks] = useState<Set<string>>(
     () =>
@@ -715,6 +717,7 @@ export function PlannerClient({
   const completedBraindumpLoadRef = useRef<Promise<void> | null>(null);
   const scrollTargetWeekRef = useRef<string | null>(initialWeekStart);
   const scrollTargetTodayRef = useRef(false);
+  const scrollTargetDateRef = useRef<string | null>(restoredSelectedDate);
   const scrollRecycleRef = useRef<{ left: number } | null>(null);
   const scrollRecycleLockedRef = useRef(false);
 
@@ -742,7 +745,7 @@ export function PlannerClient({
     plannerScrollLeftRef.current = container.scrollLeft;
   }, []);
 
-  const syncTimelinePanelDateToScroll = useCallback(() => {
+  const syncPlannerDateToScroll = useCallback(() => {
     const container = plannerScrollRef.current;
     if (!container) return null;
 
@@ -750,10 +753,7 @@ export function PlannerClient({
     const pinnedRail = container.querySelector<HTMLElement>("[data-planner-left-rail]");
     const railRect = pinnedRail?.getBoundingClientRect();
     const anchorLeft = railRect ? railRect.right + 12 : containerRect.left;
-    const probeLeft = Math.min(
-      containerRect.right - 1,
-      anchorLeft + PLANNER_TIMELINE_DATE_PROBE_PX
-    );
+    const probeLeft = Math.min(containerRect.right - 1, anchorLeft + PLANNER_LEADING_DATE_PROBE_PX);
     const leadingDate = dates.find((date) => {
       const day = container.querySelector<HTMLElement>(`[data-task-group="${date}"]`);
       if (!day) return false;
@@ -787,6 +787,7 @@ export function PlannerClient({
   useEffect(() => {
     if (!plannerDateHistoryInitializedRef.current) {
       plannerDateHistoryInitializedRef.current = true;
+      plannerDateHistoryWrittenRef.current = selectedDate;
       const directDate = plannerDateFromUrl(window.location.href, "");
       if (directDate && !isPlannerDateHistoryEntry(window.history.state)) {
         window.history.replaceState(
@@ -799,9 +800,15 @@ export function PlannerClient({
     }
     if (plannerDateHistoryRestoreRef.current) {
       plannerDateHistoryRestoreRef.current = false;
+      plannerDateHistoryWrittenRef.current = selectedDate;
       return;
     }
+    // A repeated render must not spend a history entry on a day the URL already carries.
+    if (plannerDateHistoryWrittenRef.current === selectedDate) return;
+    // Task details own the current entry, so the planner day belongs to the one beneath it.
+    if (taskInspectorUrlHasTask(window.location.href)) return;
 
+    plannerDateHistoryWrittenRef.current = selectedDate;
     const update = plannerDateHistoryUpdate({
       href: window.location.href,
       state: window.history.state,
@@ -814,21 +821,42 @@ export function PlannerClient({
 
   useEffect(() => {
     function restorePlannerDateFromHistory() {
-      const nextDate = plannerDateFromUrl(window.location.href, today);
+      const restoredDate = plannerDateFromUrl(window.location.href, "");
+      const nextDate = restoredDate || today;
+      // Closing task details pops an entry that carries the same day, which must
+      // leave the visible range and scroll position untouched.
+      if (nextDate === selectedDateRef.current) return;
+
       const nextStartDate = getPlannerWeekStart(nextDate);
-      if (nextDate !== selectedDateRef.current) {
-        plannerDateHistoryRestoreRef.current = true;
-        selectedDateRef.current = nextDate;
-        setSelectedDate(nextDate);
-      }
+      plannerDateHistoryRestoreRef.current = true;
+      selectedDateRef.current = nextDate;
+      setSelectedDate(nextDate);
+      scrollTargetTodayRef.current = false;
+      scrollTargetWeekRef.current = nextStartDate;
+      scrollTargetDateRef.current = restoredDate || null;
       setStartDate(nextStartDate);
       setShowWeeklyBacklog(false);
       setMobileView("planner");
+      if (window.matchMedia("(max-width: 767px)").matches) return;
+
+      scrollRecycleLockedRef.current = true;
+      requestAnimationFrame(() => {
+        if (scrollTargetWeekRef.current === nextStartDate) {
+          scrollTargetWeekRef.current = null;
+          scrollTargetDateRef.current = null;
+          alignPlannerGroup(restoredDate || resolveWeekEntryGroup(nextStartDate));
+        }
+        requestAnimationFrame(() => {
+          requestAnimationFrame(() => {
+            scrollRecycleLockedRef.current = false;
+          });
+        });
+      });
     }
 
     window.addEventListener("popstate", restorePlannerDateFromHistory);
     return () => window.removeEventListener("popstate", restorePlannerDateFromHistory);
-  }, [setMobileView, today]);
+  }, [alignPlannerGroup, resolveWeekEntryGroup, setMobileView, today]);
 
   const replicaReadOnly = replicaSnapshot?.entitlement?.canWrite === false;
   const readOnly =
@@ -1078,12 +1106,19 @@ export function PlannerClient({
           (replicaSnapshot?.phase === "idle" && replicaSnapshot.lastSyncedAt !== null);
         if (!entryDataReady) return;
         scrollTargetWeekRef.current = null;
+        const restoredDate = scrollTargetDateRef.current;
+        scrollTargetDateRef.current = null;
         scrollRecycleLockedRef.current = true;
-        const targetGroup = scrollTargetTodayRef.current
-          ? resolveTodayEntryGroup(today)
-          : resolveWeekEntryGroup(targetWeek);
-        scrollTargetTodayRef.current = false;
-        alignPlannerGroup(targetGroup);
+        if (restoredDate) {
+          scrollTargetTodayRef.current = false;
+          alignPlannerGroup(restoredDate);
+        } else {
+          const targetGroup = scrollTargetTodayRef.current
+            ? resolveTodayEntryGroup(today)
+            : resolveWeekEntryGroup(targetWeek);
+          scrollTargetTodayRef.current = false;
+          alignPlannerGroup(targetGroup);
+        }
       }
     }
 
@@ -4439,6 +4474,7 @@ export function PlannerClient({
     resolveWeekEntryGroup,
     scrollRecycleLockedRef,
     scrollRecycleRef,
+    scrollTargetDateRef,
     scrollTargetTodayRef,
     scrollTargetWeekRef,
     selectedDate,
@@ -4451,8 +4487,7 @@ export function PlannerClient({
     setShowWeeklyBacklog,
     setStartDate,
     startDate,
-    syncTimelinePanelDateToScroll,
-    timelinePanelOpen,
+    syncPlannerDateToScroll,
     today
   });
 
@@ -5705,7 +5740,7 @@ export function PlannerClient({
             setShowWeeklyBacklog(false);
             setTimelinePanelOpen((current) => {
               const next = !current;
-              if (next) requestAnimationFrame(() => syncTimelinePanelDateToScroll());
+              if (next) requestAnimationFrame(() => syncPlannerDateToScroll());
               return next;
             });
           }}

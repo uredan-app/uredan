@@ -735,6 +735,18 @@ describe("planner local calendar dates", () => {
     });
   });
 
+  it("keeps mock Today pinned while a selected day moves the visible range", async () => {
+    runtimeMocks.isMockAuthMode.mockReturnValue(true);
+
+    const payload = await loadPlanner(
+      requestHeaders(new Date("2030-01-15T12:00:00.000Z")),
+      "2026-08-06",
+      "2026-07-27"
+    );
+
+    expect(payload).toMatchObject({ startDate: "2026-08-03", today: "2026-07-27" });
+  });
+
   it("pins mock Today to an explicit fixture date", async () => {
     runtimeMocks.isMockAuthMode.mockReturnValue(true);
 
