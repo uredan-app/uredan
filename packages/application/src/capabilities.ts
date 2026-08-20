@@ -7,6 +7,10 @@ import {
   type CalendarCapabilityId as CalendarManifestCapabilityId
 } from "./calendar/schemas";
 import {
+  workSourceCapabilitySchemasById,
+  type WorkSourceCapabilityId as WorkSourceManifestCapabilityId
+} from "./work-sources/schemas";
+import {
   applicationScopeSchema,
   preferencesGetInputSchema,
   preferencesOutputSchema,
@@ -264,12 +268,14 @@ const taskCapabilitySchemasById = {
 
 const manifestCapabilitySchemasById = {
   ...taskCapabilitySchemasById,
-  ...calendarCapabilitySchemasById
+  ...calendarCapabilitySchemasById,
+  ...workSourceCapabilitySchemasById
 };
 
 export type TaskCapabilityId = keyof typeof taskCapabilitySchemasById;
 export type TaskReadCapabilityId = CoreTaskReadCapabilityId | AdvancedTaskReadCapabilityId;
 export type { CalendarManifestCapabilityId };
+export type { WorkSourceManifestCapabilityId };
 
 const taskExemptionCategorySchema = z.enum([
   "presentation",
@@ -290,9 +296,26 @@ const taskBrowserMappingSchema = z
 const taskMcpMappingSchema = z
   .object({
     tool: z.string().regex(/^[a-z][a-z0-9_]*$/),
-    scope: applicationScopeSchema
+    scope: applicationScopeSchema,
+    additionalScopes: z.array(applicationScopeSchema).max(4).optional().default([])
   })
-  .strict();
+  .strict()
+  .superRefine(({ scope, additionalScopes }, context) => {
+    if (additionalScopes.includes(scope)) {
+      context.addIssue({
+        code: "custom",
+        message: "An MCP scope cannot also be listed as an additional scope.",
+        path: ["additionalScopes"]
+      });
+    }
+    if (new Set(additionalScopes).size !== additionalScopes.length) {
+      context.addIssue({
+        code: "custom",
+        message: "Additional MCP scopes must be unique.",
+        path: ["additionalScopes"]
+      });
+    }
+  });
 
 const taskExemptionSchema = z
   .object({
@@ -330,6 +353,9 @@ const taskSchemaCapabilityIds = Object.keys(taskCapabilitySchemasById) as TaskCa
 const calendarSchemaCapabilityIds = Object.keys(
   calendarCapabilitySchemasById
 ) as CalendarManifestCapabilityId[];
+const workSourceSchemaCapabilityIds = Object.keys(
+  workSourceCapabilitySchemasById
+) as WorkSourceManifestCapabilityId[];
 const manifestSchemaCapabilityIds = Object.keys(manifestCapabilitySchemasById);
 const taskManifestCapabilityIds = taskManifest.capabilities.map(({ id }) => id);
 
@@ -386,8 +412,33 @@ export const calendarCapabilityRegistry = Object.fromEntries(
   [Id in CalendarManifestCapabilityId]: CalendarCapabilityRegistryEntry<Id>;
 };
 
+export type WorkSourceCapabilityRegistryEntry<
+  Id extends WorkSourceManifestCapabilityId = WorkSourceManifestCapabilityId
+> = CapabilityDefinition & {
+  id: Id;
+  schemas: (typeof workSourceCapabilitySchemasById)[Id];
+};
+
+export const workSourceCapabilityRegistry = Object.fromEntries(
+  workSourceSchemaCapabilityIds.map((id) => {
+    const definition = taskManifest.capabilities.find((candidate) => candidate.id === id);
+    if (!definition) throw new Error(`Capability ${id} is missing from the manifest.`);
+    return [
+      id,
+      {
+        ...definition,
+        id,
+        schemas: workSourceCapabilitySchemasById[id]
+      }
+    ];
+  })
+) as {
+  [Id in WorkSourceManifestCapabilityId]: WorkSourceCapabilityRegistryEntry<Id>;
+};
+
 export const taskCapabilityIds = Object.freeze(taskSchemaCapabilityIds);
 export const calendarCapabilityIds = Object.freeze(calendarSchemaCapabilityIds);
+export const workSourceCapabilityIds = Object.freeze(workSourceSchemaCapabilityIds);
 
 export function getTaskCapability<Id extends TaskCapabilityId>(
   id: Id

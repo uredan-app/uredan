@@ -161,10 +161,21 @@ export interface PlannerTask {
     filename: string;
     contentType: string;
   } | null;
-  origin?: {
-    kind: "google_calendar";
-    externalHref: string | null;
-  } | null;
+  origin?:
+    | { kind: "google_calendar"; externalHref: string | null }
+    | {
+        kind: "github";
+        externalHref: string;
+        repositoryOwner: string;
+        repositoryName: string;
+        itemNumber: number;
+        itemKind: "issue" | "pull_request";
+        lifecycleState: "open" | "draft" | "closed" | "merged";
+        relationship: "none" | "assigned" | "review_requested" | "author";
+        stale: boolean;
+        linkVersion: number;
+      }
+    | null;
   trashed?: boolean;
   status?: PlannerTaskStatus;
   statusOptions?: PlannerTaskStatus[];

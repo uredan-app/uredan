@@ -1,0 +1,242 @@
+import { z } from "zod";
+
+import {
+  backlogWeekStartSchema,
+  dateOnlySchema,
+  opaqueCursorSchema,
+  taskPrioritySchema
+} from "../schemas";
+import { TASK_NOTES_MAX_LENGTH, TASK_TITLE_MAX_LENGTH } from "../task-content-limits";
+
+const localIdSchema = z.uuid();
+const boundedText = (maximum: number) => z.string().trim().min(1).max(maximum);
+
+export const workSourceProviderSchema = z.literal("github");
+export const externalWorkItemKindSchema = z.enum(["issue", "pull_request"]);
+export const externalWorkItemLifecycleSchema = z.enum(["open", "draft", "closed", "merged"]);
+export const externalWorkItemRelationshipSchema = z.enum([
+  "none",
+  "assigned",
+  "review_requested",
+  "author"
+]);
+
+function isSafeGithubItemUrl(value: string): boolean {
+  try {
+    const url = new URL(value);
+    if (
+      url.protocol !== "https:" ||
+      url.hostname.toLowerCase() !== "github.com" ||
+      url.username ||
+      url.password ||
+      url.port ||
+      url.search
+    ) {
+      return false;
+    }
+    const parts = url.pathname.split("/").filter(Boolean);
+    return (
+      parts.length === 4 &&
+      /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,99})$/.test(parts[0]!) &&
+      /^[A-Za-z0-9._-]{1,100}$/.test(parts[1]!) &&
+      ["issues", "pull"].includes(parts[2]!) &&
+      /^[1-9]\d*$/.test(parts[3]!) &&
+      url.pathname === `/${parts.join("/")}`
+    );
+  } catch {
+    return false;
+  }
+}
+
+export const githubExternalUrlSchema = z
+  .url()
+  .max(2_048)
+  .refine(isSafeGithubItemUrl, "Expected a canonical GitHub Issue or Pull Request URL.")
+  .overwrite((value) => {
+    const url = new URL(value);
+    url.hash = "";
+    return url.toString();
+  });
+
+export const externalWorkItemSchema = z
+  .object({
+    id: localIdSchema,
+    provider: workSourceProviderSchema,
+    title: boundedText(TASK_TITLE_MAX_LENGTH),
+    itemKind: externalWorkItemKindSchema,
+    lifecycleState: externalWorkItemLifecycleSchema,
+    relationship: externalWorkItemRelationshipSchema,
+    repository: z
+      .object({
+        owner: boundedText(100),
+        name: boundedText(100),
+        number: z.number().int().positive()
+      })
+      .strict(),
+    accountLabels: z.array(boundedText(100)).max(25),
+    externalUrl: githubExternalUrlSchema,
+    providerUpdatedAt: z.iso.datetime({ offset: true }),
+    lastConfirmedAt: z.iso.datetime({ offset: true }),
+    stale: z.boolean()
+  })
+  .strict();
+
+export const workSourceAvailableListInputSchema = z
+  .object({
+    query: z.string().trim().max(200).optional(),
+    provider: workSourceProviderSchema.optional(),
+    connectionId: localIdSchema.optional(),
+    sourceContainer: z.string().trim().min(1).max(220).optional(),
+    itemKind: externalWorkItemKindSchema.optional(),
+    lifecycleState: externalWorkItemLifecycleSchema.optional(),
+    relationship: externalWorkItemRelationshipSchema.optional(),
+    pageSize: z.number().int().min(1).max(100).optional().default(50),
+    cursor: opaqueCursorSchema.optional()
+  })
+  .strict();
+
+export const workSourceAvailableListOutputSchema = z
+  .object({
+    items: z.array(externalWorkItemSchema).max(100),
+    nextCursor: opaqueCursorSchema.nullable(),
+    sourcesConfigured: z.boolean()
+  })
+  .strict();
+
+const destinationAnchors = {
+  beforeTaskId: localIdSchema.optional(),
+  afterTaskId: localIdSchema.optional()
+} as const;
+
+function exclusiveAnchors(
+  value: { beforeTaskId?: string; afterTaskId?: string },
+  context: z.RefinementCtx
+) {
+  if (value.beforeTaskId && value.afterTaskId) {
+    context.addIssue({
+      code: "custom",
+      message: "A destination can use a before or after anchor, not both.",
+      path: ["afterTaskId"]
+    });
+  }
+}
+
+const braindumpDestinationSchema = z
+  .object({ kind: z.literal("braindump"), ...destinationAnchors })
+  .strict()
+  .superRefine(exclusiveAnchors);
+const plannerDateDestinationSchema = z
+  .object({ kind: z.literal("planner_date"), plannedDate: dateOnlySchema, ...destinationAnchors })
+  .strict()
+  .superRefine(exclusiveAnchors);
+const weeklyBacklogDestinationSchema = z
+  .object({
+    kind: z.literal("weekly_backlog"),
+    backlogWeekStart: backlogWeekStartSchema,
+    ...destinationAnchors
+  })
+  .strict()
+  .superRefine(exclusiveAnchors);
+const todayDestinationSchema = z.object({ kind: z.literal("today") }).strict();
+const allTasksDestinationSchema = z.object({ kind: z.literal("all_tasks") }).strict();
+const importantDestinationSchema = z.object({ kind: z.literal("important") }).strict();
+const listDestinationSchema = z.object({ kind: z.literal("list"), listId: localIdSchema }).strict();
+const quickAddDestinationSchema = z.object({ kind: z.literal("quick_add") }).strict();
+export const workItemTaskDestinationSchema = z.discriminatedUnion("kind", [
+  braindumpDestinationSchema,
+  plannerDateDestinationSchema,
+  weeklyBacklogDestinationSchema,
+  todayDestinationSchema,
+  allTasksDestinationSchema,
+  importantDestinationSchema,
+  listDestinationSchema,
+  quickAddDestinationSchema
+]);
+
+const explicitTaskDraftSchema = z
+  .object({
+    title: z.string().trim().min(1).max(TASK_TITLE_MAX_LENGTH).optional(),
+    notes: z.string().max(TASK_NOTES_MAX_LENGTH).nullable().optional(),
+    plannedMinutes: z.number().int().min(1).max(1_440).nullable().optional(),
+    plannedDate: dateOnlySchema.nullable().optional(),
+    backlogWeekStart: backlogWeekStartSchema.nullable().optional(),
+    priority: taskPrioritySchema.optional(),
+    listId: localIdSchema.nullable().optional(),
+    dueDate: dateOnlySchema.nullable().optional(),
+    dueTime: z
+      .string()
+      .regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/)
+      .nullable()
+      .optional(),
+    labelIds: z.array(localIdSchema).max(100).optional()
+  })
+  .strict()
+  .refine(
+    ({ plannedDate, backlogWeekStart }) => !(plannedDate && backlogWeekStart),
+    "A task draft cannot use both a planned date and Weekly Backlog."
+  )
+  .refine(({ dueDate, dueTime }) => dueDate || !dueTime, "A due time requires a due date.");
+
+export const workItemCreateTaskInputSchema = z
+  .object({
+    itemId: localIdSchema,
+    destination: workItemTaskDestinationSchema,
+    taskDraft: explicitTaskDraftSchema.optional(),
+    idempotencyKey: localIdSchema
+  })
+  .strict()
+  .refine(
+    ({ destination, taskDraft }) => destination.kind !== "quick_add" || Boolean(taskDraft?.title),
+    "Quick Add requires an explicit task draft."
+  );
+
+export const workItemCreateTaskOutputSchema = z
+  .object({
+    itemId: localIdSchema,
+    taskId: localIdSchema,
+    linkId: localIdSchema,
+    result: z.enum(["created", "already_linked"]),
+    destination: workItemTaskDestinationSchema
+  })
+  .strict();
+
+export const taskExternalSourceUnlinkInputSchema = z
+  .object({
+    taskId: localIdSchema,
+    expectedLinkVersion: z.number().int().positive(),
+    idempotencyKey: localIdSchema
+  })
+  .strict();
+
+export const taskExternalSourceUnlinkOutputSchema = z
+  .object({
+    taskId: localIdSchema,
+    itemId: localIdSchema,
+    unlinked: z.literal(true)
+  })
+  .strict();
+
+export const workSourceCapabilitySchemasById = {
+  "work_sources.available.list": {
+    input: workSourceAvailableListInputSchema,
+    output: workSourceAvailableListOutputSchema
+  },
+  "work_sources.items.create_task": {
+    input: workItemCreateTaskInputSchema,
+    output: workItemCreateTaskOutputSchema
+  },
+  "tasks.external_source.unlink": {
+    input: taskExternalSourceUnlinkInputSchema,
+    output: taskExternalSourceUnlinkOutputSchema
+  }
+} as const;
+
+export type ExternalWorkItem = z.output<typeof externalWorkItemSchema>;
+export type WorkSourceAvailableListInput = z.output<typeof workSourceAvailableListInputSchema>;
+export type WorkSourceAvailableListOutput = z.output<typeof workSourceAvailableListOutputSchema>;
+export type WorkItemTaskDestination = z.output<typeof workItemTaskDestinationSchema>;
+export type WorkItemCreateTaskInput = z.output<typeof workItemCreateTaskInputSchema>;
+export type WorkItemCreateTaskOutput = z.output<typeof workItemCreateTaskOutputSchema>;
+export type TaskExternalSourceUnlinkInput = z.output<typeof taskExternalSourceUnlinkInputSchema>;
+export type TaskExternalSourceUnlinkOutput = z.output<typeof taskExternalSourceUnlinkOutputSchema>;
+export type WorkSourceCapabilityId = keyof typeof workSourceCapabilitySchemasById;

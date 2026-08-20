@@ -7,6 +7,7 @@ import { Suspense } from "react";
 
 import { PlannerClient } from "@/components/planner-client";
 import { resolveCalendarIntegrationRolloutState } from "@/lib/calendar-integration-config";
+import { resolveWorkSourceRolloutState } from "@/lib/work-source-config";
 import { loadPlannerShell, PlannerAuthenticationError } from "@/lib/planner-server";
 import { createPlannerSyncScopeToken } from "@/lib/planner-sync-scope";
 import { isAiTaskSuggestionsEnabled } from "@/lib/task-ai-suggestions";
@@ -100,6 +101,7 @@ async function PlannerPageContent({ searchParams }: PlannerPageProps) {
         })
       : null;
   const calendarConfig = resolveCalendarIntegrationRolloutState();
+  const workSourceConfig = resolveWorkSourceRolloutState(process.env, payload.user.id);
 
   return (
     <PlannerClient
@@ -108,6 +110,7 @@ async function PlannerPageContent({ searchParams }: PlannerPageProps) {
       aiTaskSuggestionsEnabled={payload.mode === "live" && isAiTaskSuggestionsEnabled()}
       automaticDurationEnabled={payload.automaticDurationEnabled}
       calendarEventsEnabled={calendarConfig.enabled}
+      workSourcesEnabled={payload.mode === "live" && workSourceConfig.available}
       initialNextCursor={payload.nextCursor}
       initialStartDate={payload.startDate}
       initialSelectedDate={selectedDate}

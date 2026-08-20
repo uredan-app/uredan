@@ -191,6 +191,13 @@ trusted domains.
 | Google Calendar OAuth credentials            | production-only client   | separate nonproduction client         |
 | Calendar credential keyring                  | production-only keys     | separate nonproduction keys           |
 | Calendar provider-identity keyring           | production-only keys     | separate nonproduction keys           |
+| `UREDAN_WORK_SOURCES_ENABLED`                | `false` until rollout    | `false` unless isolated smoke enabled |
+| `UREDAN_GITHUB_ENABLED`                      | `false` until rollout    | `false` unless isolated smoke enabled |
+| `UREDAN_GITHUB_ROLLOUT_OWNER_IDS`            | omit after verification  | isolated owner IDs only               |
+| `UREDAN_GITHUB_MODE`                         | `live`                   | `live` in hosted environments         |
+| GitHub App credentials                       | production-only app      | separate nonproduction app            |
+| Work-source credential keyring               | production-only keys     | separate nonproduction keys           |
+| Work-source provider-identity keyring        | production-only keys     | separate nonproduction keys           |
 | `UREDAN_AI_TASK_SUGGESTIONS_ENABLED`         | `false` until AI gate    | `false` unless isolated test enabled  |
 | `UREDAN_TASK_SUGGESTIONS_AI_GATEWAY_API_KEY` | dedicated production key | separate nonproduction key            |
 | `UREDAN_WEB_PUSH_ENABLED`                    | `true`                   | `true`                                |
@@ -405,6 +412,78 @@ Production and every hosted Preview use `UREDAN_GOOGLE_CALENDAR_MODE=live`.
 Mock mode is local/test only and fails closed when `VERCEL_ENV` is present or
 `NODE_ENV=production`. Never copy production OAuth clients, encrypted tokens,
 event projections, credential keys, or provider-identity keys to Preview.
+
+### Read-only GitHub work-source rollout gate
+
+The provider-neutral work-source platform and GitHub provider are independently
+disabled by default. Keep both flags `false` until migration `0032` has landed
+and the isolated environment has all of the following:
+
+1. `NEXT_PUBLIC_APP_URL` set to the canonical HTTPS app origin. Configure the
+   GitHub App callback as the exact derived
+   `/api/integrations/github/callback` URL and its webhook as the exact derived
+   `/api/integrations/github/webhook` URL;
+2. a separate GitHub App for the environment, with issue and pull-request
+   metadata read access and only the repository/account metadata needed to list
+   installations and repositories. Do not grant content or write permissions;
+3. Authorization Code with PKCE, expiring user access tokens, webhook delivery,
+   and installation access enabled on that App;
+4. one active 32-byte AES-GCM credential key, any still-required historical
+   credential keys, and a separate active-plus-historical 32-byte
+   provider-identity HMAC keyring;
+5. a high-entropy, environment-specific `GITHUB_APP_WEBHOOK_SECRET`, with the
+   App ID and private key restricted to the application runtime;
+6. personal and organization smoke accounts with selected-repository and
+   all-repository installations, including pending-approval behavior; and
+7. verified first connect, Add another GitHub account, reconnect, repository
+   access change, issue and pull-request refresh, webhook authoritative refetch,
+   Add/Add to/drag/Quick Add conversion, duplicate prevention, unlink, stale
+   rendering, per-account disconnect, and read-only entitlement cleanup.
+
+Enable `UREDAN_WORK_SOURCES_ENABLED=true` first while the GitHub flag remains
+off. Existing Settings cleanup stays reachable, but new GitHub authorization,
+synchronization, and task conversion remain unavailable. Enable
+`UREDAN_GITHUB_ENABLED=true` only after the real-account smoke and permission
+audit pass. The GitHub kill switch suspends new authorization, refresh, and
+conversion while retaining per-account disconnect. Turn the platform flag off
+only after all local connections are purged or an independently reviewed
+cleanup path is available.
+
+Use `UREDAN_GITHUB_ROLLOUT_OWNER_IDS` for the smallest comma-separated set of
+authenticated owner UUIDs during production verification. Non-cohort owners do
+not see or invoke the integration. Never use emails or GitHub logins as rollout
+authority and never log the allowlist.
+
+GitHub App user tokens and refresh tokens are encrypted with
+`UREDAN_WORK_SOURCES_CREDENTIAL_*`; stable provider identities are HMACed with
+the independent `UREDAN_WORK_SOURCES_IDENTITY_*` ring. Key IDs use the same
+content-derived `sha256-<16 base64url characters>` convention as Calendar.
+Rotate credential keys with overlap, active-key switch, bounded re-encryption,
+and retirement inventory before removal. Identity hashes cannot be eagerly
+recomputed because raw GitHub identities are not retained; keep historical
+identity keys until affected accounts reconnect or disconnect. Never replace
+bytes under an existing key ID.
+
+Production and every hosted Preview use `UREDAN_GITHUB_MODE=live`. Mock mode is
+local/test only and fails closed when `VERCEL_ENV` is present or
+`NODE_ENV=production`. Production App credentials, encrypted tokens,
+projections, webhook secrets, and keyrings are never copied to Preview.
+
+`GET /api/cron/sync-github-work-sources` runs every five minutes under
+`Authorization: Bearer $CRON_SECRET`. It claims at most one oldest-due
+connection per owner before taking additional work, recovers abandoned claims,
+refreshes at most eight accounts per invocation, and reports only aggregate
+counts. The same run removes expired 30-day webhook delivery and mutation
+receipts plus unlinked projections not confirmed for seven days. Alert on a
+nonzero failed-refresh count or repeated HTTP 503 responses; logs must remain
+free of owner IDs, GitHub identities, repositories, titles, URLs, and provider
+errors.
+
+Rollback sets `UREDAN_GITHUB_ENABLED=false` first. If provider access must be
+fully removed, disconnect each account so local credentials are deleted, then
+set `UREDAN_WORK_SOURCES_ENABLED=false`. The additive tables and task-link
+snapshots remain available for a forward fix; existing Uredan tasks and their
+content are not deleted.
 
 ### AI task-suggestion rollout gate
 

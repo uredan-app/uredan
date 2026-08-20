@@ -1,6 +1,7 @@
 export * from "./components/ai-progress-indicator";
 export * from "./components/ai-suggestion-button";
 export * from "./components/alpha-banner";
+export * from "./components/available-work-panel";
 export * from "./components/dismissible-alpha-banner";
 export * from "./components/badge";
 export * from "./components/braindump-panel";
@@ -19,6 +20,7 @@ export * from "./components/dialog";
 export * from "./components/dropdown-menu";
 export * from "./components/empty-state";
 export * from "./components/google-calendar-icon";
+export * from "./components/github-icon";
 export * from "./components/input";
 export * from "./components/inline-error";
 export * from "./components/markdown-content";

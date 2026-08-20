@@ -2328,6 +2328,64 @@ privacy, data, state, and verification contract is recorded in
 [`calendar-integrations-ux.md`](../research/calendar-integrations-ux.md) and
 [ADR 0027](../adr/0027-read-only-calendar-integrations.md).
 
+## GitHub work sources in Settings, Planner, and Tasks
+
+GitHub is a read-only capture source, not an issue tracker inside Uredan. Keep
+identity and GitHub App installation management on canonical
+`/settings/integrations`, after Google Calendar. Do not add a top-level
+destination, onboarding step, permanent Planner lane, repository selector,
+provider color family, automatic import rule, or GitHub write-back. Lead with
+**Turn issues and pull requests into tasks. Uredan cannot change GitHub.**
+
+After at least one usable connection exists, expose one provider-neutral
+**Available work** action in Planner and Tasks. On desktop it swaps into the
+existing optional work-rail footprint and keeps the visible Planner or Tasks
+destination interactive. At 375 px it is a full-width secondary in-shell
+surface with a labelled Back action and exact focus return. Closing restores
+the prior Braindump rail state. Ordinary Quick Add and non-GitHub task flows
+gain no required control or step.
+
+The default result is every active unlinked item in configured scope, not an
+assignment-only inbox. Each row shows provider, Issue or Pull request,
+repository and number, lifecycle state, and relationship in text. Provide a
+direct **Add** to Braindump, labelled **Add to...** for keyboard and touch, a
+validated GitHub source action, bounded search and filters, explicit Load more,
+and Manage connections. Loading preserves panel geometry; stale rows remain
+readable but cannot create tasks; failures stay scoped; offline and read-only
+states disable creation without hiding provenance or cleanup.
+
+Fine-pointer drag begins only from non-interactive row space after the existing
+movement threshold. No task or link exists until drop. Valid destinations are
+Braindump, a visible Planner day, the visible Weekly Backlog, and Tasks views
+whose canonical composer configuration deterministically supplies one
+compatible property set. Upcoming, Overdue, Completed, Files, Archived, Trash,
+ambiguous filters, and read-only views never activate and never fall back.
+**Add to...** submits the same atomic capability for the same destinations.
+Escape cancels drag before menus and closes the Available work panel last.
+
+Task creation, source association, deterministic placement properties, and
+order are one server-authoritative transaction. Pending state disables only the
+source row. Success removes it and announces the destination with a View task
+action; failure keeps the row and focus. A concurrent association returns the
+existing task instead of creating a duplicate. Links survive completion,
+movement, and recoverable Trash; unlink or permanent deletion releases the
+item. Duplicate and future recurrence occurrences do not copy the link.
+
+A linked task shows quiet provider-neutral provenance on cards and in Task
+details. GitHub lifecycle state never changes task completion, priority,
+Status, due state, or styling. **Remove GitHub link** is an explicit Uredan-only
+mutation with Undo and never changes GitHub. Source URLs accept only canonical
+HTTPS `github.com/{owner}/{repository}/issues/{number}` or `/pull/{number}`
+paths validated against the owner-scoped observation.
+
+Discovery and linking use the provider-neutral authenticated application
+boundary with matching browser and MCP semantics under explicit
+`work-sources:read` plus task-write authority for creation. Connection, OAuth,
+installation, reconnect, and disconnect remain account-administration
+exemptions. The full UX, privacy, data, rollout, and verification contract is
+recorded in [PR 344](https://github.com/uredan-app/uredan/pull/344) and
+[ADR 0038](../adr/0038-read-only-github-work-sources.md).
+
 ## AI access in Settings
 
 MCP access is an occasional account integration, not a planner command. Keep it

@@ -16,22 +16,25 @@ environment-specific OAuth configuration passes validation. The Settings
 
 ## Tools and scopes
 
-| Tool                                    | Scope               | Behavior                                                |
-| --------------------------------------- | ------------------- | ------------------------------------------------------- |
-| `tasks_list`                            | `tasks:read`        | Braindump and 1–31 local days, bounded opaque paging    |
-| `tasks_get`                             | `tasks:read`        | One owned task; foreign and missing both mean not found |
-| `tasks_create`                          | `tasks:write`       | Append to a date, Weekly Backlog, or Braindump          |
-| `tasks_update`                          | `tasks:write`       | Title, notes, planned minutes, or priority              |
-| `tasks_set_completed`                   | `tasks:write`       | Set an explicit completion boolean                      |
-| `tasks_move`                            | `tasks:write`       | Semantic placement with an optional owned anchor        |
-| `tasks_reorder`                         | `tasks:write`       | Reorder in the current list with an owned anchor        |
-| `tasks_delete`                          | `tasks:delete`      | Permanently delete one task                             |
-| `calendar_events_list`                  | `calendar:read`     | Selected read-only events for 1-28 local days           |
-| `calendar_events_list_v2`               | `calendar:read`     | Events with Busy/Free and Planner disposition           |
-| `calendar_event_set_planner_visibility` | `calendar:write`    | Dismiss or restore one event in Planner                 |
-| `calendar_event_create_task`            | `tasks:write`       | Explicitly create one populated Uredan task             |
-| `preferences_get`                       | `preferences:read`  | Saved timezone, color mode, and visual theme            |
-| `preferences_update`                    | `preferences:write` | Strict partial update of those preferences              |
+| Tool                                    | Scope                               | Behavior                                                |
+| --------------------------------------- | ----------------------------------- | ------------------------------------------------------- |
+| `tasks_list`                            | `tasks:read`                        | Braindump and 1–31 local days, bounded opaque paging    |
+| `tasks_get`                             | `tasks:read`                        | One owned task; foreign and missing both mean not found |
+| `tasks_create`                          | `tasks:write`                       | Append to a date, Weekly Backlog, or Braindump          |
+| `tasks_update`                          | `tasks:write`                       | Title, notes, planned minutes, or priority              |
+| `tasks_set_completed`                   | `tasks:write`                       | Set an explicit completion boolean                      |
+| `tasks_move`                            | `tasks:write`                       | Semantic placement with an optional owned anchor        |
+| `tasks_reorder`                         | `tasks:write`                       | Reorder in the current list with an owned anchor        |
+| `tasks_delete`                          | `tasks:delete`                      | Permanently delete one task                             |
+| `calendar_events_list`                  | `calendar:read`                     | Selected read-only events for 1-28 local days           |
+| `calendar_events_list_v2`               | `calendar:read`                     | Events with Busy/Free and Planner disposition           |
+| `calendar_event_set_planner_visibility` | `calendar:write`                    | Dismiss or restore one event in Planner                 |
+| `calendar_event_create_task`            | `tasks:write`                       | Explicitly create one populated Uredan task             |
+| `work_items_available`                  | `work-sources:read`                 | Active unlinked GitHub issues and pull requests         |
+| `work_item_create_task`                 | `work-sources:read` + `tasks:write` | Explicit atomic task creation and source link           |
+| `task_external_source_unlink`           | `tasks:write`                       | Remove only the Uredan task/source association          |
+| `preferences_get`                       | `preferences:read`                  | Saved timezone, color mode, and visual theme            |
+| `preferences_update`                    | `preferences:write`                 | Strict partial update of those preferences              |
 
 Task dates and Weekly Backlog keys are explicit `YYYY-MM-DD` values; backlog
 keys must be Mondays. Tools never accept an owner ID, timezone override, raw
@@ -49,6 +52,11 @@ They return the same privacy-minimal, owner-scoped projections as the browser
 and never expose provider identifiers, attendees, descriptions, or credentials.
 Dismiss changes only Uredan Planner visibility. Task creation is explicit and
 creates a distinct Uredan task; it never changes the provider event.
+Work-source tools are registered only while the work-source platform gate is
+enabled. GitHub items are read-only projections; task creation is explicit,
+idempotent, owner-scoped, and requires both source-read and task-write grants.
+Unlinking removes only Uredan's association and never changes either record's
+content. The provider kill switch also fails task creation closed.
 
 ### Versioned personal task tools
 
@@ -132,6 +140,10 @@ Uredan capability or application permission.
 resource before Calendar MCP rollout. Existing grants do not receive them
 implicitly; a client must request and the user must approve each required scope
 through a new authorization grant. Creating a task requires `tasks:write`.
+`work-sources:read` must likewise be added before GitHub MCP rollout. Existing
+grants do not receive it implicitly. `work_item_create_task` requires both
+`work-sources:read` and `tasks:write`; source listing never confers task-write
+authority.
 
 Native clients may omit `Origin`; a present origin must exactly match the app
 origin. Only an Authorization-header bearer token is accepted. Production and

@@ -30,6 +30,18 @@ const labelOptions = [
 ];
 
 const retryLabels = fn(() => Promise.resolve());
+const githubItem = {
+  id: "10000000-0000-4000-8000-000000000344",
+  provider: "github" as const,
+  title: "Implement GitHub work sources",
+  itemKind: "issue" as const,
+  lifecycleState: "open" as const,
+  relationship: "assigned" as const,
+  repository: { owner: "uredan-app", name: "uredan", number: 344 },
+  accountLabels: ["uredan-app"],
+  externalUrl: "https://github.com/uredan-app/uredan/issues/344",
+  stale: false
+};
 
 function RemountingQuickAdd(props: QuickAddPanelProps) {
   const [open, setOpen] = useState(true);
@@ -105,7 +117,8 @@ export const Default: Story = {
         createMutationId: expect.any(String),
         labelAssignmentIdempotencyKey: expect.any(String)
       },
-      []
+      [],
+      null
     );
     await expect(title).toHaveValue("");
     await waitFor(() => expect(title).toHaveFocus());
@@ -131,9 +144,40 @@ export const WrappedTitle: Story = {
     await expect(args.onSubmit).toHaveBeenCalledWith(
       expect.objectContaining({ title: longTitle }),
       expect.any(Object),
-      []
+      [],
+      null
     );
     await expect(title).toHaveValue("");
+  }
+};
+
+export const ExactGitHubUrl: Story = {
+  args: {
+    initialDraft: {
+      title: githubItem.externalUrl,
+      listId: null,
+      plannedDestination: null,
+      dueDate: null,
+      dueTime: null,
+      priority: "none",
+      plannedMinutes: null,
+      labelIds: []
+    },
+    resolveSourceSuggestion: fn(async () => githubItem),
+    onSubmit: fn()
+  },
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(await canvas.findByRole("button", { name: "Use GitHub item" }));
+    await expect(canvas.getByRole("textbox", { name: "Task title" })).toHaveValue(githubItem.title);
+    await expect(canvas.getByText(/uredan-app\/uredan#344/)).toBeVisible();
+    await userEvent.click(canvas.getByRole("button", { name: "Add task" }));
+    await expect(args.onSubmit).toHaveBeenCalledWith(
+      expect.objectContaining({ title: githubItem.title }),
+      expect.any(Object),
+      [],
+      githubItem
+    );
   }
 };
 
@@ -200,7 +244,8 @@ export const SmartDirectives: Story = {
         labelIds: ["label-review"]
       }),
       expect.any(Object),
-      []
+      [],
+      null
     );
   }
 };
@@ -311,7 +356,8 @@ export const OfflineQueue: Story = {
         createMutationId: expect.any(String),
         labelAssignmentIdempotencyKey: expect.any(String)
       },
-      []
+      [],
+      null
     );
   }
 };
@@ -365,13 +411,15 @@ export const ReorderedLabelRetry: Story = {
       1,
       expect.objectContaining({ labelIds: ["label-focus", "label-waiting"] }),
       firstKeys,
-      []
+      [],
+      null
     );
     await expect(args.onSubmit).toHaveBeenNthCalledWith(
       2,
       expect.objectContaining({ labelIds: ["label-focus", "label-waiting"] }),
       firstKeys,
-      []
+      [],
+      null
     );
   }
 };
@@ -396,7 +444,8 @@ export const RemountedCreateRetry: Story = {
       2,
       expect.objectContaining({ title: "Keep operation" }),
       firstKeys,
-      []
+      [],
+      null
     );
   }
 };

@@ -1,6 +1,13 @@
 "use client";
 
-import { ChevronDownIcon, PaperclipIcon, PlusIcon } from "lucide-react";
+import {
+  ChevronDownIcon,
+  CircleDotIcon,
+  GitPullRequestIcon,
+  PaperclipIcon,
+  PlusIcon,
+  XIcon
+} from "lucide-react";
 import {
   type ClipboardEvent,
   type DragEvent,
@@ -16,6 +23,8 @@ import {
 import { TASK_TITLE_MAX_LENGTH } from "../lib/task-content-limits";
 import { cn } from "../lib/utils";
 import { Button } from "./button";
+import type { AvailableWorkItem } from "./available-work-panel";
+import { GitHubIcon } from "./github-icon";
 import { InlineError } from "./inline-error";
 import { Input } from "./input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./select";
@@ -93,8 +102,10 @@ export type QuickAddPanelProps = {
   onSubmit: (
     value: QuickAddValue,
     operationKeys: QuickAddOperationKeys,
-    attachments: TaskAttachmentDraft[]
+    attachments: TaskAttachmentDraft[],
+    source: AvailableWorkItem | null
   ) => QuickAddSubmitResult | Promise<QuickAddSubmitResult>;
+  resolveSourceSuggestion?: (exactTitle: string) => Promise<AvailableWorkItem | null>;
   value?: QuickAddValue;
   initialDraft?: QuickAddValue;
   onDraftChange?: (value: QuickAddValue) => void;
@@ -110,11 +121,12 @@ export type QuickAddPanelProps = {
   className?: string;
 };
 
-function quickAddFingerprint(value: QuickAddValue): string {
+function quickAddFingerprint(value: QuickAddValue, sourceId: string | null): string {
   return JSON.stringify({
     ...value,
     title: value.title.trim(),
-    labelIds: [...value.labelIds].sort()
+    labelIds: [...value.labelIds].sort(),
+    sourceId
   });
 }
 
@@ -129,6 +141,7 @@ function QuickAddPanel({
   planningOptions,
   dueOptions,
   onSubmit,
+  resolveSourceSuggestion,
   value: controlledValue,
   initialDraft,
   onDraftChange,
@@ -164,6 +177,10 @@ function QuickAddPanel({
   const [followUps, setFollowUps] = useState<QuickAddFollowUp[]>(initialFollowUps);
   const [retryingFollowUpId, setRetryingFollowUpId] = useState<string | null>(null);
   const [attachments, setAttachments] = useState<TaskAttachmentDraft[]>([]);
+  const [sourceSuggestion, setSourceSuggestion] = useState<AvailableWorkItem | null>(null);
+  const [acceptedSource, setAcceptedSource] = useState<AvailableWorkItem | null>(null);
+  const [dismissedSourceTitle, setDismissedSourceTitle] = useState<string | null>(null);
+  const [sourceLoading, setSourceLoading] = useState(false);
   const attachmentsRef = useRef(attachments);
   attachmentsRef.current = attachments;
   const selectedList = listOptions.find(({ id }) => id === value.listId);
@@ -220,6 +237,54 @@ function QuickAddPanel({
     }
   }, [value]);
 
+  useEffect(() => {
+    const title = value.title.trim();
+    if (acceptedSource) {
+      if (title === acceptedSource.title) {
+        setSourceSuggestion(null);
+        setSourceLoading(false);
+        return;
+      }
+      setAcceptedSource(null);
+    }
+    if (
+      !resolveSourceSuggestion ||
+      readOnly ||
+      offline ||
+      dismissedSourceTitle === title ||
+      !title.startsWith("https://github.com/")
+    ) {
+      setSourceSuggestion(null);
+      setSourceLoading(false);
+      return;
+    }
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      setSourceLoading(true);
+      void resolveSourceSuggestion(title)
+        .then((item) => {
+          if (!cancelled) setSourceSuggestion(item);
+        })
+        .catch(() => {
+          if (!cancelled) setSourceSuggestion(null);
+        })
+        .finally(() => {
+          if (!cancelled) setSourceLoading(false);
+        });
+    }, 250);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [
+    acceptedSource,
+    dismissedSourceTitle,
+    offline,
+    readOnly,
+    resolveSourceSuggestion,
+    value.title
+  ]);
+
   function updateFollowUps(update: (current: QuickAddFollowUp[]) => QuickAddFollowUp[]): void {
     const next = update(followUpsRef.current);
     followUpsRef.current = next;
@@ -236,6 +301,9 @@ function QuickAddPanel({
       return [];
     });
     setDetailsOpen(false);
+    setAcceptedSource(null);
+    setSourceSuggestion(null);
+    setDismissedSourceTitle(null);
     setError(null);
     setAnnouncement("Quick Add draft cleared.");
     requestAnimationFrame(() => titleRef.current?.focus());
@@ -294,6 +362,14 @@ function QuickAddPanel({
   }, [value.title]);
 
   function handleTitleKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
+    if (event.key === "Escape" && sourceSuggestion) {
+      event.preventDefault();
+      event.stopPropagation();
+      setDismissedSourceTitle(value.title.trim());
+      setSourceSuggestion(null);
+      setAnnouncement("GitHub source suggestion closed.");
+      return;
+    }
     if (event.key !== "Enter") return;
     event.preventDefault();
     event.currentTarget.form?.requestSubmit();
@@ -312,7 +388,8 @@ function QuickAddPanel({
     draftChangedDuringSubmitRef.current = false;
     setError(null);
     const submittedValue = { ...value, title, labelIds: [...value.labelIds].sort() };
-    const fingerprint = quickAddFingerprint(submittedValue);
+    const submittedSource = acceptedSource;
+    const fingerprint = quickAddFingerprint(submittedValue, submittedSource?.id ?? null);
     let activeOperation =
       controlledOperation === undefined ? operationRef.current : controlledOperation;
     if (activeOperation?.fingerprint !== fingerprint) {
@@ -330,7 +407,12 @@ function QuickAddPanel({
     setAttachments([]);
     setDetailsOpen(false);
     try {
-      const result = await onSubmit(submittedValue, activeOperation.keys, submittedAttachments);
+      const result = await onSubmit(
+        submittedValue,
+        activeOperation.keys,
+        submittedAttachments,
+        submittedSource
+      );
       if (result?.followUp) {
         updateFollowUps((current) => [
           ...current.filter(({ id }) => id !== result.followUp.id),
@@ -338,6 +420,9 @@ function QuickAddPanel({
         ]);
       }
       setOperation(null);
+      setAcceptedSource(null);
+      setSourceSuggestion(null);
+      setDismissedSourceTitle(null);
       if (!draftChangedDuringSubmitRef.current) {
         onDraftChange?.({ ...EMPTY_QUICK_ADD_VALUE, labelIds: [] });
       }
@@ -469,6 +554,82 @@ function QuickAddPanel({
             onKeyDown={handleTitleKeyDown}
             className="min-h-11 max-h-40 resize-none py-3 leading-5"
           />
+          {sourceLoading ? (
+            <p className="mt-2 text-xs text-muted-foreground" role="status">
+              Checking connected GitHub work…
+            </p>
+          ) : sourceSuggestion ? (
+            <div
+              className="mt-2 rounded-lg border bg-muted/30 p-3"
+              role="group"
+              aria-label="GitHub source suggestion"
+            >
+              <div className="flex min-w-0 items-start gap-2">
+                {sourceSuggestion.itemKind === "issue" ? (
+                  <CircleDotIcon className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+                ) : (
+                  <GitPullRequestIcon className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+                )}
+                <div className="min-w-0 flex-1">
+                  <p className="text-sm font-medium">{sourceSuggestion.title}</p>
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    {sourceSuggestion.repository.owner}/{sourceSuggestion.repository.name}#
+                    {sourceSuggestion.repository.number}
+                  </p>
+                </div>
+              </div>
+              <div className="mt-3 flex flex-wrap justify-end gap-2">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => {
+                    setDismissedSourceTitle(value.title.trim());
+                    setSourceSuggestion(null);
+                    setAnnouncement("GitHub source suggestion ignored.");
+                    requestAnimationFrame(() => titleRef.current?.focus());
+                  }}
+                >
+                  Keep as text
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={() => {
+                    setAcceptedSource(sourceSuggestion);
+                    setSourceSuggestion(null);
+                    setDismissedSourceTitle(null);
+                    setValue((current) => ({ ...current, title: sourceSuggestion.title }));
+                    setAnnouncement("GitHub source accepted.");
+                    requestAnimationFrame(() => titleRef.current?.focus());
+                  }}
+                >
+                  Use GitHub item
+                </Button>
+              </div>
+            </div>
+          ) : acceptedSource ? (
+            <div className="mt-2 flex min-h-11 items-center gap-2 rounded-lg border bg-muted/30 px-3 py-2 text-xs">
+              <GitHubIcon className="shrink-0" />
+              <span className="min-w-0 flex-1 truncate">
+                {acceptedSource.repository.owner}/{acceptedSource.repository.name}#
+                {acceptedSource.repository.number}
+              </span>
+              <Button
+                type="button"
+                size="icon-sm"
+                variant="ghost"
+                aria-label="Remove GitHub source"
+                onClick={() => {
+                  setAcceptedSource(null);
+                  setAnnouncement("GitHub source removed from the draft.");
+                  requestAnimationFrame(() => titleRef.current?.focus());
+                }}
+              >
+                <XIcon aria-hidden="true" />
+              </Button>
+            </div>
+          ) : null}
         </div>
 
         <TaskAttachmentDraftList

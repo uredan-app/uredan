@@ -68,6 +68,7 @@ import {
   taskInspectorUrlTaskId
 } from "@/lib/task-inspector-history";
 import { useActivePageRevalidation } from "@/hooks/use-active-page-revalidation";
+import { useAvailableWork } from "@/hooks/use-available-work";
 import { useDesktopFinePointer } from "@/hooks/use-desktop-fine-pointer";
 import { useOfflineQuickAdd } from "@/hooks/use-offline-quick-add";
 import { useResourceLifetime } from "@/hooks/use-resource-lifetime";
@@ -82,6 +83,7 @@ import {
   enrichPlannerTasksWithStatuses,
   setRecurrencePreviewVisibility as persistRecurrencePreviewVisibility,
   taskSystemTaskToPlannerTask,
+  loadTaskSystemTask,
   transitionRecurringTask,
   type TaskSystemTaskPayload
 } from "@/lib/task-system-client";
@@ -109,6 +111,10 @@ import {
 } from "@/lib/planner-drag-collision";
 import { sharedTaskListId } from "@/lib/task-label-context";
 import { canSortUnscheduledDayTasks, sortUnscheduledDayTasks } from "@/lib/day-task-sort";
+import {
+  scheduleGithubExternalSourceUnlink,
+  type ScheduledGithubExternalSourceUnlink
+} from "@/lib/github-external-source-client";
 import { millisecondsUntilNextDateInTimeZone } from "@/lib/zoned-date";
 import { useAutomaticDurationProgress } from "@/lib/automatic-duration-progress";
 import { useCompletionCelebrationPreference } from "@/lib/completion-celebration-preference";
@@ -127,6 +133,7 @@ import { KeyboardSensor, PointerActivationConstraints, PointerSensor } from "@dn
 import { SortableKeyboardPlugin } from "@dnd-kit/dom/sortable";
 import {
   BraindumpPanel,
+  AvailableWorkPanel,
   Button,
   CalendarEventCard,
   calculatePlannedRepeatMinutes,
@@ -191,6 +198,7 @@ import {
   notifications,
   type PricingPlanKey,
   type PlannedRepeatPreview,
+  type AvailableWorkItem,
   type QuickAddListOption,
   type QuickAddValue,
   type QuickAddFollowUp,
@@ -390,6 +398,7 @@ export function PlannerClient({
   aiTaskSuggestionsEnabled = false,
   automaticDurationEnabled = true,
   calendarEventsEnabled = false,
+  workSourcesEnabled = false,
   initialNextCursor = null,
   initialStartDate,
   initialToday,
@@ -866,6 +875,96 @@ export function PlannerClient({
     },
     [mutationRevisionRef, setMutationState]
   );
+  const availableWorkDestinations = useMemo(
+    () => [
+      { id: "braindump", label: "Braindump", destination: { kind: "braindump" as const } },
+      ...dates.map((date) => ({
+        id: `date:${date}`,
+        label: date === today ? "Today" : format(parseISO(date), "EEE, MMM d"),
+        destination: { kind: "planner_date" as const, plannedDate: date }
+      })),
+      {
+        id: `backlog:${startDate}`,
+        label: "This week's Backlog",
+        destination: { kind: "weekly_backlog" as const, backlogWeekStart: startDate }
+      }
+    ],
+    [dates, startDate, today]
+  );
+  const availableWork = useAvailableWork({
+    enabled: workSourcesEnabled && mode === "live" && !offlineRestore,
+    defaultDestination: { kind: "braindump" },
+    destinations: availableWorkDestinations,
+    onTaskCreated: async (taskId) => {
+      const task = await loadTaskSystemTask(taskId);
+      mutationRevisionRef.current += 1;
+      setMutationState((current) => ({
+        ...current,
+        authoritative: applyPlannerChange(current.authoritative, { kind: "create", task })
+      }));
+      setActionAnnouncement(`Added ${task.title} from GitHub.`);
+    }
+  });
+  const pendingGithubUnlinksRef = useRef(new Map<string, ScheduledGithubExternalSourceUnlink>());
+  const [workRailMode, setWorkRailMode] = useState<"braindump" | "available">("braindump");
+  const availableWorkTriggerRef = useRef<HTMLButtonElement | null>(null);
+
+  function openAvailableWork(event: ReactMouseEvent<HTMLButtonElement>) {
+    availableWorkTriggerRef.current = event.currentTarget;
+    setWorkRailMode("available");
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        document
+          .querySelector<HTMLInputElement>("#planner-available-work input[type='search']")
+          ?.focus();
+      });
+    });
+  }
+
+  function closeAvailableWork() {
+    setWorkRailMode("braindump");
+    requestAnimationFrame(() => availableWorkTriggerRef.current?.focus());
+  }
+
+  useEffect(() => {
+    if (!workSourcesEnabled || readOnly) return;
+    const dragType = "application/x-uredan-work-item";
+    const onDragOver = (event: DragEvent) => {
+      if (event.dataTransfer?.types.includes(dragType)) event.preventDefault();
+    };
+    const onDrop = (event: DragEvent) => {
+      const itemId = event.dataTransfer?.getData(dragType);
+      const target = event.target instanceof Element ? event.target : null;
+      const groupElement = target?.closest<HTMLElement>("[data-task-group]");
+      const item = availableWork.items.find((candidate) => candidate.id === itemId);
+      const group = groupElement?.dataset.taskGroup;
+      if (!item || !group) return;
+      event.preventDefault();
+      const placement = placementForGroup(group);
+      const row = target?.closest<HTMLElement>('[data-slot="planner-task-row"]');
+      const rows = row
+        ? Array.from(groupElement.querySelectorAll<HTMLElement>('[data-slot="planner-task-row"]'))
+        : [];
+      const rowIndex = row ? rows.indexOf(row) : -1;
+      const beforeTaskId = rowIndex >= 0 ? groupsRef.current[group]?.[rowIndex]?.id : undefined;
+      const destination = placement.plannedDate
+        ? { kind: "planner_date" as const, plannedDate: placement.plannedDate, beforeTaskId }
+        : placement.backlogWeekStart
+          ? {
+              kind: "weekly_backlog" as const,
+              backlogWeekStart: placement.backlogWeekStart,
+              beforeTaskId
+            }
+          : { kind: "braindump" as const, beforeTaskId };
+      void availableWork.createTask(item, destination);
+    };
+    document.addEventListener("dragover", onDragOver);
+    document.addEventListener("drop", onDrop);
+    return () => {
+      document.removeEventListener("dragover", onDragOver);
+      document.removeEventListener("drop", onDrop);
+    };
+  }, [availableWork, groupsRef, readOnly, workSourcesEnabled]);
   const offlineQuickAdd = useOfflineQuickAdd({
     replica: quickAddReplica,
     authenticatedOnlineBefore: offlineCaptureEnabled,
@@ -2346,9 +2445,64 @@ export function PlannerClient({
     value: QuickAddValue,
     operationKeys: QuickAddOperationKeys,
     attachments: TaskAttachmentDraft[] = [],
-    options: { openDetails?: boolean; source?: "quick-add" | "contextual" } = {}
+    options: { openDetails?: boolean; source?: "quick-add" | "contextual" } = {},
+    externalSource: AvailableWorkItem | null = null
   ): Promise<QuickAddSubmitResult> {
     if (!ensureWritable()) throw new Error("Quick Add is unavailable.");
+    if (externalSource) {
+      if (quickAddOffline || mode !== "live") {
+        throw new Error("GitHub task creation requires an online authenticated session.");
+      }
+      const placement = placementForGroup(value.plannedDestination ?? BRAINDUMP_GROUP);
+      const output = await availableWork.createTaskStrict(
+        externalSource,
+        { kind: "quick_add" },
+        {
+          title: value.title,
+          plannedMinutes: value.plannedMinutes,
+          plannedDate: placement.plannedDate,
+          backlogWeekStart: placement.backlogWeekStart,
+          priority: value.priority,
+          listId: value.listId,
+          dueDate: value.dueDate,
+          dueTime: value.dueTime,
+          labelIds: value.labelIds
+        },
+        operationKeys.createMutationId
+      );
+      if (attachments.length === 0 || output.result === "already_linked") return;
+      let pendingAttachments = [...attachments];
+      const attachFiles = async () => {
+        if (!user.id) throw new Error("Attachment ownership is unavailable.");
+        const result = await attachDraftsToTask(user.id, output.taskId, pendingAttachments);
+        pendingAttachments = result.failures.map(({ draft }) => draft);
+        const preview = result.attachments.find(({ contentType }) =>
+          contentType.startsWith("image/")
+        );
+        if (preview) {
+          updateAdvancedTaskMetadata(output.taskId, {
+            attachmentPreview: {
+              id: preview.id,
+              filename: preview.filename,
+              contentType: preview.contentType
+            }
+          });
+        }
+        if (pendingAttachments.length > 0) throw result.failures[0]!.error;
+      };
+      try {
+        await attachFiles();
+        return;
+      } catch {
+        return {
+          followUp: {
+            id: `quick-add-github-attachments:${output.taskId}`,
+            message: `${value.title} was created from GitHub, but its attachments still need to be uploaded.`,
+            retry: attachFiles
+          }
+        };
+      }
+    }
     if (usesReplica) {
       const placement = placementForGroup(value.plannedDestination ?? BRAINDUMP_GROUP);
       const selectedLabels = value.labelIds.flatMap((labelId) => {
@@ -2847,22 +3001,86 @@ export function PlannerClient({
   async function unlinkTaskCalendarOrigin(task: PlannerTask): Promise<void> {
     if (!ensureWritable() || !task.origin) return;
     const selectedTask = currentTask(task);
+    const selectedOrigin = selectedTask.origin ?? task.origin;
     const keys = [
       taskQueueKey(selectedTask.id),
       plannerListKey(selectedTask.plannedDate, selectedTask.backlogWeekStart)
     ];
+
+    if (selectedOrigin.kind === "github") {
+      const optimistic = { ...selectedTask, origin: undefined };
+      const mutationId = beginMutation(
+        { kind: "update", taskId: selectedTask.id, values: {} },
+        keys
+      );
+      confirmMutation(mutationId, [optimistic]);
+      mergeInspectedTaskResult(optimistic);
+
+      const restoreLink = (announcement: string) => {
+        const current = currentTask(optimistic);
+        const restored = { ...current, origin: selectedOrigin };
+        const restoreMutationId = beginMutation(
+          { kind: "update", taskId: selectedTask.id, values: {} },
+          keys
+        );
+        confirmMutation(restoreMutationId, [restored]);
+        mergeInspectedTaskResult(restored);
+        setActionAnnouncement(announcement);
+      };
+      const notificationId = `planner-github-unlink-${selectedTask.id}`;
+      pendingGithubUnlinksRef.current.get(selectedTask.id)?.cancel();
+      const pending = scheduleGithubExternalSourceUnlink({
+        taskId: selectedTask.id,
+        expectedLinkVersion: selectedOrigin.linkVersion,
+        idempotencyKey: crypto.randomUUID(),
+        mock: mode === "mock",
+        onCommitted: () => {
+          pendingGithubUnlinksRef.current.delete(selectedTask.id);
+          void availableWork.retry();
+        },
+        onFailure: () => {
+          pendingGithubUnlinksRef.current.delete(selectedTask.id);
+          restoreLink(`Restored the GitHub link for ${selectedTask.title}.`);
+          notifications.error("GitHub link wasn’t removed", {
+            id: `${notificationId}-failure`,
+            description: "The confirmed source link was restored. Try again."
+          });
+        }
+      });
+      pendingGithubUnlinksRef.current.set(selectedTask.id, pending);
+      showPlannerNotification(() => {
+        notifications.action(`Removed the GitHub link from ${selectedTask.title}`, {
+          id: notificationId,
+          duration: 5_000,
+          action: {
+            label: "Undo",
+            onClick: () => {
+              const active = pendingGithubUnlinksRef.current.get(selectedTask.id);
+              if (!active?.cancel()) return;
+              pendingGithubUnlinksRef.current.delete(selectedTask.id);
+              notifications.dismiss(notificationId);
+              restoreLink(`Restored the GitHub link for ${selectedTask.title}.`);
+            }
+          }
+        });
+      });
+      setActionAnnouncement(`Removed the GitHub link from ${selectedTask.title}.`);
+      return;
+    }
+
     const mutationId = beginMutation({ kind: "update", taskId: selectedTask.id, values: {} }, keys);
 
     try {
-      const saved = await enqueueMutationRef.current(keys, async () =>
-        mode === "mock"
-          ? {
-              ...selectedTask,
-              origin: undefined,
-              version: (selectedTask.version ?? 0) + 1
-            }
-          : patchTask(selectedTask, { action: "unlink_calendar_origin" })
-      );
+      const saved = await enqueueMutationRef.current(keys, async () => {
+        if (mode === "mock") {
+          return {
+            ...selectedTask,
+            origin: undefined,
+            version: (selectedTask.version ?? 0) + 1
+          };
+        }
+        return patchTask(selectedTask, { action: "unlink_calendar_origin" });
+      });
       confirmMutation(mutationId, [saved]);
       mergeInspectedTaskResult(saved);
       if (usesReplica) void syncReplica();
@@ -2871,7 +3089,7 @@ export function PlannerClient({
     } catch (error) {
       failMutation(mutationId);
       reconcileTaskSystemConflict(error, { contextual: true });
-      throw error instanceof Error ? error : new Error("Calendar unlink failed");
+      throw error instanceof Error ? error : new Error("Source unlink failed");
     }
   }
 
@@ -5431,7 +5649,12 @@ export function PlannerClient({
               readOnly={quickAddReadOnly}
               offline={quickAddOffline}
               listLabelsOffline={quickAddOffline}
-              onSubmit={createQuickTask}
+              resolveSourceSuggestion={
+                workSourcesEnabled && !quickAddOffline ? availableWork.resolveExactUrl : undefined
+              }
+              onSubmit={(value, operationKeys, attachments, source) =>
+                createQuickTask(value, operationKeys, attachments, {}, source)
+              }
             />
           </QuickAddPopup>
         ) : null}
@@ -5609,90 +5832,135 @@ export function PlannerClient({
                         mobileView === "braindump" ? "block" : "hidden"
                       )}
                     >
-                      <BraindumpPanel
-                        id="planner-desktop-braindump"
-                        destinationId={BRAINDUMP_GROUP}
-                        tasks={activeBraindumpTasks.map((task) =>
-                          taskCardProjection(task, today, listsById.get(task.listId ?? ""))
-                        )}
-                        completedTasks={completedBraindumpTasks.map((task) =>
-                          taskCardProjection(task, today, listsById.get(task.listId ?? ""))
-                        )}
-                        completedStatus={completedBraindumpStatus}
-                        onLoadCompleted={loadCompletedBraindump}
-                        onClose={isNarrowViewport ? undefined : collapseBraindump}
-                        headerAction={
-                          <DayTaskSortMenu
-                            dateLabel="Braindump"
-                            busy={sortingDay === BRAINDUMP_GROUP}
-                            listSortAvailable={listOrderAvailable}
-                            disabled={
-                              readOnly ||
-                              (placementControlsDisabled && sortingDay !== BRAINDUMP_GROUP) ||
-                              !canSortUnscheduledDayTasks(braindumpTasks)
-                            }
-                            onSort={(option) => sortPlannerGroup(BRAINDUMP_GROUP, option)}
-                          />
-                        }
-                        footer={
-                          showRangePagination ? (
-                            currentRangePagination.exhaustedByUser ? (
-                              <p
-                                ref={loadMoreStatusRef}
-                                role="status"
-                                tabIndex={-1}
-                                className="rounded-md px-3 py-2 text-center text-xs text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                              >
-                                All tasks in this planner range are loaded.
-                              </p>
-                            ) : (
-                              <div className="space-y-2">
-                                <p className="px-2 text-center text-xs leading-5 text-muted-foreground">
-                                  Load all planner tasks to move or reorder them.
-                                </p>
+                      {workRailMode === "available" ? (
+                        <AvailableWorkPanel
+                          id="planner-available-work"
+                          className="h-full min-h-0 min-w-72 overflow-y-auto"
+                          items={availableWork.items}
+                          destinations={availableWorkDestinations}
+                          busyItemId={availableWork.busyItemId}
+                          loading={availableWork.loading}
+                          loadingMore={availableWork.loadingMore}
+                          error={availableWork.error}
+                          query={availableWork.query}
+                          itemKind={availableWork.itemKind}
+                          relationship={availableWork.relationship}
+                          hasMore={availableWork.hasMore}
+                          readOnly={readOnly || quickAddOffline}
+                          onClose={closeAvailableWork}
+                          onAdd={availableWork.add}
+                          onAddTo={availableWork.addTo}
+                          onRetry={availableWork.retry}
+                          onQueryChange={availableWork.setQuery}
+                          onItemKindChange={availableWork.setItemKind}
+                          onRelationshipChange={availableWork.setRelationship}
+                          onLoadMore={availableWork.loadMore}
+                          onItemDragStart={(item, event) => {
+                            event.dataTransfer.effectAllowed = "copy";
+                            event.dataTransfer.setData("application/x-uredan-work-item", item.id);
+                          }}
+                        />
+                      ) : (
+                        <BraindumpPanel
+                          id="planner-desktop-braindump"
+                          destinationId={BRAINDUMP_GROUP}
+                          tasks={activeBraindumpTasks.map((task) =>
+                            taskCardProjection(task, today, listsById.get(task.listId ?? ""))
+                          )}
+                          completedTasks={completedBraindumpTasks.map((task) =>
+                            taskCardProjection(task, today, listsById.get(task.listId ?? ""))
+                          )}
+                          completedStatus={completedBraindumpStatus}
+                          onLoadCompleted={loadCompletedBraindump}
+                          onClose={isNarrowViewport ? undefined : collapseBraindump}
+                          headerAction={
+                            <DayTaskSortMenu
+                              dateLabel="Braindump"
+                              busy={sortingDay === BRAINDUMP_GROUP}
+                              listSortAvailable={listOrderAvailable}
+                              disabled={
+                                readOnly ||
+                                (placementControlsDisabled && sortingDay !== BRAINDUMP_GROUP) ||
+                                !canSortUnscheduledDayTasks(braindumpTasks)
+                              }
+                              onSort={(option) => sortPlannerGroup(BRAINDUMP_GROUP, option)}
+                            />
+                          }
+                          footer={
+                            <div className="space-y-3">
+                              {showRangePagination ? (
+                                currentRangePagination.exhaustedByUser ? (
+                                  <p
+                                    ref={loadMoreStatusRef}
+                                    role="status"
+                                    tabIndex={-1}
+                                    className="rounded-md px-3 py-2 text-center text-xs text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                  >
+                                    All tasks in this planner range are loaded.
+                                  </p>
+                                ) : (
+                                  <div className="space-y-2">
+                                    <p className="px-2 text-center text-xs leading-5 text-muted-foreground">
+                                      Load all planner tasks to move or reorder them.
+                                    </p>
+                                    <Button
+                                      type="button"
+                                      variant="outline"
+                                      className="w-full"
+                                      disabled={
+                                        currentRangePagination.loading || replicaRangeSyncing
+                                      }
+                                      onClick={() => void loadMoreVisiblePlannerRange()}
+                                    >
+                                      {replicaRangeSyncing
+                                        ? "Syncing tasks…"
+                                        : currentRangePagination.loading
+                                          ? "Loading more…"
+                                          : "Load more tasks"}
+                                    </Button>
+                                  </div>
+                                )
+                              ) : null}
+                              {workSourcesEnabled && availableWork.sourcesConfigured ? (
                                 <Button
+                                  ref={availableWorkTriggerRef}
                                   type="button"
                                   variant="outline"
                                   className="w-full"
-                                  disabled={currentRangePagination.loading || replicaRangeSyncing}
-                                  onClick={() => void loadMoreVisiblePlannerRange()}
+                                  onClick={openAvailableWork}
                                 >
-                                  {replicaRangeSyncing
-                                    ? "Syncing tasks…"
-                                    : currentRangePagination.loading
-                                      ? "Loading more…"
-                                      : "Load more tasks"}
+                                  Available work
                                 </Button>
-                              </div>
-                            )
-                          ) : null
-                        }
-                        readOnly={readOnly}
-                        onAddTask={(title, options, operationKeys) =>
-                          createContextualTask(BRAINDUMP_GROUP, title, options, operationKeys)
-                        }
-                        composerDueOptions={quickAddDueOptions}
-                        composerValue={taskCreationDrafts.contextualDraft(BRAINDUMP_GROUP).value}
-                        onComposerDraftChange={(value) =>
-                          taskCreationDrafts.setContextualDraft(BRAINDUMP_GROUP, value)
-                        }
-                        composerOperation={
-                          taskCreationDrafts.contextualDraft(BRAINDUMP_GROUP).operation
-                        }
-                        onComposerOperationChange={(operation) =>
-                          taskCreationDrafts.setContextualOperation(BRAINDUMP_GROUP, operation)
-                        }
-                        composerDraftStorageError={taskCreationDrafts.storageError}
-                        composerListOptions={quickAddLists}
-                        composerLabelOptions={allTaskLabels}
-                        composerLabelsLoading={quickAddLabelsLoading}
-                        composerMetadataOffline={quickAddOffline && !usesReplica}
-                        composerListLabelsOffline={quickAddOffline}
-                        composerAttachmentsOffline={quickAddOffline}
-                        renderTask={renderBraindumpTask}
-                        renderCompletedTask={renderBraindumpTask}
-                        className="h-full md:min-h-0"
-                      />
+                              ) : null}
+                            </div>
+                          }
+                          readOnly={readOnly}
+                          onAddTask={(title, options, operationKeys) =>
+                            createContextualTask(BRAINDUMP_GROUP, title, options, operationKeys)
+                          }
+                          composerDueOptions={quickAddDueOptions}
+                          composerValue={taskCreationDrafts.contextualDraft(BRAINDUMP_GROUP).value}
+                          onComposerDraftChange={(value) =>
+                            taskCreationDrafts.setContextualDraft(BRAINDUMP_GROUP, value)
+                          }
+                          composerOperation={
+                            taskCreationDrafts.contextualDraft(BRAINDUMP_GROUP).operation
+                          }
+                          onComposerOperationChange={(operation) =>
+                            taskCreationDrafts.setContextualOperation(BRAINDUMP_GROUP, operation)
+                          }
+                          composerDraftStorageError={taskCreationDrafts.storageError}
+                          composerListOptions={quickAddLists}
+                          composerLabelOptions={allTaskLabels}
+                          composerLabelsLoading={quickAddLabelsLoading}
+                          composerMetadataOffline={quickAddOffline && !usesReplica}
+                          composerListLabelsOffline={quickAddOffline}
+                          composerAttachmentsOffline={quickAddOffline}
+                          renderTask={renderBraindumpTask}
+                          renderCompletedTask={renderBraindumpTask}
+                          className="h-full md:min-h-0"
+                        />
+                      )}
                     </DropZone>
                   ) : null}
 

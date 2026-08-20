@@ -9,6 +9,8 @@ import {
   normalizeApplicationError,
   taskCapabilityIds,
   taskCapabilityRegistry,
+  workSourceCapabilityIds,
+  workSourceCapabilityRegistry,
   type ApplicationPrincipal,
   type ApplicationErrorCode,
   type CalendarApplication,
@@ -16,7 +18,9 @@ import {
   type CapabilityId,
   type UredanApplicationService,
   type TaskApplication,
-  type TaskCapabilityId
+  type TaskCapabilityId,
+  type WorkSourceApplication,
+  type WorkSourceCapabilityId
 } from "@uredan/application";
 import type { AuthInfo } from "@modelcontextprotocol/sdk/server/auth/types.js";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
@@ -59,6 +63,9 @@ export interface UredanMcpToolDependencies {
   ) => Promise<CalendarApplication>;
   readonly rateLimiter: McpToolRateLimiter;
   readonly taskApplicationFor?: (principal: ApplicationPrincipal) => Promise<TaskApplication>;
+  readonly workSourceApplicationFor?: (
+    principal: ApplicationPrincipal
+  ) => Promise<WorkSourceApplication>;
   readonly taskMutationLimiter?: (
     principal: ApplicationPrincipal,
     capabilityId: TaskCapabilityId
@@ -112,6 +119,32 @@ const safeCalendarErrorMessages: Record<ApplicationErrorCode, string> = {
   INVALID_INPUT: "The calendar request was not valid.",
   UNAVAILABLE: "Calendar events are temporarily unavailable."
 };
+
+const safeWorkSourceErrorMessages: Record<ApplicationErrorCode, string> = {
+  ...safeErrorMessages,
+  PERMISSION_DENIED: "This connection does not grant the required work-source permission.",
+  INVALID_INPUT: "The work-source request was not valid.",
+  UNAVAILABLE: "External work items are temporarily unavailable."
+};
+
+const workSourceTitles: Record<WorkSourceCapabilityId, string> = {
+  "work_sources.available.list": "List available work",
+  "work_sources.items.create_task": "Create task from work item",
+  "tasks.external_source.unlink": "Unlink external task source"
+};
+
+async function executeWorkSourceCapability(
+  id: WorkSourceCapabilityId,
+  application: WorkSourceApplication,
+  principal: ApplicationPrincipal,
+  input: unknown
+): Promise<unknown> {
+  if (id === "work_sources.available.list")
+    return application.listAvailable(principal, input as never);
+  if (id === "work_sources.items.create_task")
+    return application.createTask(principal, input as never);
+  return application.unlink(principal, input as never);
+}
 
 const taskApplicationDispatch: Record<
   TaskCapabilityId,
@@ -766,6 +799,113 @@ export function registerUredanMcpTools(
             "uredan/inputSchema": capability.inputSchema,
             "uredan/outputSchema": capability.outputSchema,
             "uredan/requiredScope": mapping.scope
+          }
+        } as never,
+        handler as never
+      );
+    }
+  }
+
+  const workSourceApplicationFor = dependencies.workSourceApplicationFor;
+  if (workSourceApplicationFor) {
+    for (const id of workSourceCapabilityIds) {
+      const capability = workSourceCapabilityRegistry[id];
+      const mapping = capability.mcp;
+      if (!mapping) continue;
+      const handler = async (input: unknown, extra: { readonly authInfo?: AuthInfo }) => {
+        const requestId = randomUUID();
+        let ownerId: string | null = null;
+        let auditStarted = false;
+        try {
+          if (!extra.authInfo) {
+            throw new ApplicationError(
+              "AUTHENTICATION_REQUIRED",
+              "A valid OAuth bearer token is required."
+            );
+          }
+          const verified = mcpPrincipalFromAuthInfo(extra.authInfo);
+          ownerId = verified.ownerId;
+          const principal = createTrustedApplicationPrincipal({
+            subject: verified.ownerId,
+            transport: "mcp",
+            clientId: extra.authInfo.clientId,
+            scopes: verified.scopes
+          });
+          const category = categoryForScope(mapping.scope);
+          await dependencies.audit.start({
+            category,
+            clientId: extra.authInfo.clientId,
+            ownerId,
+            requestId,
+            tool: mapping.tool
+          });
+          auditStarted = true;
+          await consumeRateLimit(dependencies.rateLimiter, {
+            category,
+            clientId: extra.authInfo.clientId,
+            ownerId
+          });
+          principal.requireScope(mapping.scope);
+          for (const scope of mapping.additionalScopes) principal.requireScope(scope);
+          const parsedInput = capability.schemas.input.safeParse(input);
+          if (!parsedInput.success) {
+            throw new ApplicationError("INVALID_INPUT", "The work-source request was not valid.");
+          }
+          const application = await workSourceApplicationFor(principal);
+          const output = await executeWorkSourceCapability(
+            id,
+            application,
+            principal,
+            parsedInput.data
+          );
+          const parsedOutput = capability.schemas.output.safeParse(output);
+          if (!parsedOutput.success) {
+            throw new ApplicationError("UNAVAILABLE", "External work items are unavailable.");
+          }
+          const result = successfulToolResult(parsedOutput.data);
+          try {
+            await dependencies.audit.finish({ outcome: "succeeded", ownerId, requestId });
+          } catch {
+            // The durable start record remains available for reconciliation.
+          }
+          return result;
+        } catch (caught) {
+          const error = normalizeApplicationError(caught);
+          if (auditStarted && ownerId) {
+            try {
+              await dependencies.audit.finish({
+                outcome: auditOutcome(error),
+                ownerId,
+                reason: error.code,
+                requestId
+              });
+            } catch {
+              // Preserve the safe domain result; the durable start record remains.
+            }
+          }
+          return safeErrorResult(error, safeWorkSourceErrorMessages);
+        }
+      };
+      server.registerTool(
+        mapping.tool,
+        {
+          title: workSourceTitles[id],
+          description: capability.description,
+          inputSchema: capability.schemas.input,
+          outputSchema: capability.schemas.output,
+          annotations: {
+            title: workSourceTitles[id],
+            readOnlyHint: capability.mode === "read",
+            destructiveHint: false,
+            idempotentHint: true,
+            openWorldHint: true
+          },
+          _meta: {
+            "uredan/capability": id,
+            "uredan/inputSchema": capability.inputSchema,
+            "uredan/outputSchema": capability.outputSchema,
+            "uredan/requiredScope": mapping.scope,
+            "uredan/requiredScopes": [mapping.scope, ...mapping.additionalScopes]
           }
         } as never,
         handler as never

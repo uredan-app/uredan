@@ -23,6 +23,7 @@ import {
   TaskListConflictError,
   TaskListNotFoundError,
   TaskNotFoundError,
+  type ExternalWorkTaskOrigin,
   type MutationReceiptResult,
   type TaskAttachmentLibraryItem,
   type TaskList,
@@ -94,10 +95,13 @@ export type BrowserTaskPayload = {
     filename: string;
     contentType: string;
   } | null;
-  origin?: {
-    kind: "google_calendar";
-    externalHref: string | null;
-  } | null;
+  origin?:
+    | {
+        kind: "google_calendar";
+        externalHref: string | null;
+      }
+    | ExternalWorkTaskOrigin
+    | null;
 };
 
 export type BrowserTaskListPayload = {
@@ -1383,9 +1387,10 @@ export function createBrowserTaskApplication(
         ...("reminder" in task ? { reminder: task.reminder } : {}),
         attachmentPreview: attachmentPreviews.get(task.id) ?? null,
         origin:
-          native.originKind === "google_calendar"
+          native.externalWorkOrigin ??
+          (native.originKind === "google_calendar"
             ? { kind: "google_calendar", externalHref: native.originUrl }
-            : null,
+            : null),
         ...(task.lifecycle.state === "trashed" ? { deletedAt: task.lifecycle.trashedAt } : {})
       };
     },

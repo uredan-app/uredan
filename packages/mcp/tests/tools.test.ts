@@ -5,9 +5,11 @@ import {
   mcpCapabilityRegistrations,
   taskCapabilityIds,
   taskCapabilityRegistry,
+  workSourceCapabilityRegistry,
   type UredanApplicationService,
   type CalendarApplication,
-  type TaskApplication
+  type TaskApplication,
+  type WorkSourceApplication
 } from "@uredan/application";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { AuthInfo } from "@modelcontextprotocol/sdk/server/auth/types.js";
@@ -241,6 +243,63 @@ describe("MCP tool enforcement", () => {
     expect(result.structuredContent).toEqual(output);
   });
 
+  it("requires source-read and task-write grants before creating a linked work item task", async () => {
+    const itemId = "55555555-5555-4555-8555-555555555555";
+    const input = {
+      itemId,
+      destination: { kind: "today" as const },
+      idempotencyKey: "66666666-6666-4666-8666-666666666666"
+    };
+    const output = {
+      itemId,
+      taskId: "77777777-7777-4777-8777-777777777777",
+      linkId: "88888888-8888-4888-8888-888888888888",
+      result: "created" as const,
+      destination: input.destination
+    };
+    const createTask = vi.fn(async () => output);
+    const workSourceApplicationFor = vi.fn(
+      async (_principal: ApplicationPrincipal) =>
+        ({ createTask }) as unknown as WorkSourceApplication
+    );
+    const { callbacks, configs, server } = captureTools();
+    registerUredanMcpTools(server, {
+      application: applicationReturningPreferences(),
+      audit: auditSink(),
+      rateLimiter: rateLimiter(),
+      workSourceApplicationFor
+    });
+
+    const capability = workSourceCapabilityRegistry["work_sources.items.create_task"];
+    expect(configs.get("work_item_create_task")).toMatchObject({
+      description: capability.description,
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: true
+      },
+      _meta: {
+        "uredan/capability": "work_sources.items.create_task",
+        "uredan/requiredScope": "tasks:write",
+        "uredan/requiredScopes": ["tasks:write", "work-sources:read"]
+      }
+    });
+
+    const denied = await callbacks.get("work_item_create_task")!(input, {
+      authInfo: { ...authInfo, scopes: ["tasks:write"] }
+    });
+    expect(workSourceApplicationFor).not.toHaveBeenCalled();
+    expect(JSON.parse(denied.content[0]!.text).error.code).toBe("PERMISSION_DENIED");
+
+    const result = await callbacks.get("work_item_create_task")!(input, {
+      authInfo: { ...authInfo, scopes: ["tasks:write", "work-sources:read"] }
+    });
+    const principal = workSourceApplicationFor.mock.calls[0]![0];
+    expect(createTask).toHaveBeenCalledWith(principal, input);
+    expect(result.structuredContent).toEqual(output);
+  });
+
   it("registers expanded tools alongside stable v1 with their declared least-privilege scopes", () => {
     const { callbacks, configs, server } = captureTools();
     registerUredanMcpTools(server, {
@@ -292,6 +351,7 @@ describe("MCP tool enforcement", () => {
       calendarApplicationFor: async () => ({}) as CalendarApplication,
       rateLimiter: rateLimiter(),
       taskApplicationFor: async () => ({}) as TaskApplication,
+      workSourceApplicationFor: async () => ({}) as WorkSourceApplication,
       taskMutationLimiter: async () => undefined
     });
 

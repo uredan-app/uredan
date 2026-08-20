@@ -74,6 +74,8 @@ export type PlannerClientProps = {
   automaticDurationEnabled?: boolean;
   /** Enables read-only external event reads only while Plan or Timeline is open. */
   calendarEventsEnabled?: boolean;
+  /** Enables the provider-neutral Available work projection. */
+  workSourcesEnabled?: boolean;
   /** Opaque cursor for explicitly loading the next bounded server page. */
   initialNextCursor?: string | null;
   initialStartDate: string;

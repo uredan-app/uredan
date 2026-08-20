@@ -1,6 +1,7 @@
 import type * as AuthServerModule from "@uredan/auth/server";
 import type * as BillingServerModule from "@uredan/billing/server";
 import type * as CalendarIntegrationServiceModule from "@/lib/calendar-integration-service";
+import type * as GithubWorkSourceServiceModule from "@/lib/github-work-source-service";
 import type * as McpSettingsModule from "@/lib/mcp-settings-server";
 import type * as PlannerServerModule from "@/lib/planner-server";
 import type * as PlannerSyncScopeModule from "@/lib/planner-sync-scope";
@@ -22,6 +23,7 @@ const accountMocks = vi.hoisted(() => ({
   isMockAuthMode: vi.fn(),
   prepareTaskAttachmentAccountDeletion: vi.fn(),
   revokeCalendarConnectionsForAccountDeletion: vi.fn(),
+  revokeGithubConnectionsForAccountDeletion: vi.fn(),
   revokeMcpAccessForAccountDeletion: vi.fn(),
   validPlannerSyncScopeToken: vi.fn()
 }));
@@ -52,6 +54,15 @@ vi.mock("@/lib/calendar-integration-service", async (importOriginal) => {
       accountMocks.clearCalendarConnectionsForAccountDeletion,
     revokeCalendarConnectionsForAccountDeletion:
       accountMocks.revokeCalendarConnectionsForAccountDeletion
+  };
+});
+
+vi.mock("@/lib/github-work-source-service", async (importOriginal) => {
+  const original = await importOriginal<typeof GithubWorkSourceServiceModule>();
+  return {
+    ...original,
+    revokeGithubConnectionsForAccountDeletion:
+      accountMocks.revokeGithubConnectionsForAccountDeletion
   };
 });
 
@@ -156,6 +167,9 @@ describe("account deletion MCP cleanup", () => {
     accountMocks.revokeCalendarConnectionsForAccountDeletion.mockResolvedValue({
       remoteUnconfirmed: 0
     });
+    accountMocks.revokeGithubConnectionsForAccountDeletion.mockResolvedValue({
+      remoteUnconfirmed: 0
+    });
     accountMocks.deleteCurrentAuthUser.mockResolvedValue(undefined);
   });
 
@@ -179,6 +193,10 @@ describe("account deletion MCP cleanup", () => {
       order.push("calendar");
       return { remoteUnconfirmed: 0 };
     });
+    accountMocks.revokeGithubConnectionsForAccountDeletion.mockImplementation(async () => {
+      order.push("github");
+      return { remoteUnconfirmed: 0 };
+    });
     accountMocks.prepareTaskAttachmentAccountDeletion.mockImplementation(async () => {
       order.push("attachments-prepare");
     });
@@ -196,6 +214,7 @@ describe("account deletion MCP cleanup", () => {
       "billing",
       "calendar-fence",
       "calendar",
+      "github",
       "mcp",
       "attachments-prepare",
       "neon",
@@ -206,6 +225,7 @@ describe("account deletion MCP cleanup", () => {
       ownerId,
       deletionClaimToken
     );
+    expect(accountMocks.revokeGithubConnectionsForAccountDeletion).toHaveBeenCalledWith(ownerId);
     expect(accountMocks.clearCalendarConnectionsForAccountDeletion).not.toHaveBeenCalled();
   });
 
@@ -255,6 +275,7 @@ describe("account deletion MCP cleanup", () => {
       error: "Account deletion is already in progress."
     });
     expect(accountMocks.revokeCalendarConnectionsForAccountDeletion).not.toHaveBeenCalled();
+    expect(accountMocks.revokeGithubConnectionsForAccountDeletion).not.toHaveBeenCalled();
     expect(accountMocks.clearCalendarConnectionsForAccountDeletion).not.toHaveBeenCalled();
     expect(accountMocks.deleteCurrentAuthUser).not.toHaveBeenCalled();
   });
@@ -280,6 +301,7 @@ describe("account deletion MCP cleanup", () => {
 
     expect(response.status).toBe(500);
     expect(accountMocks.revokeMcpAccessForAccountDeletion).not.toHaveBeenCalled();
+    expect(accountMocks.revokeGithubConnectionsForAccountDeletion).not.toHaveBeenCalled();
     expect(accountMocks.deleteCurrentAuthUser).not.toHaveBeenCalled();
     expect(accountMocks.clearCalendarConnectionsForAccountDeletion).toHaveBeenCalledWith(
       ownerId,

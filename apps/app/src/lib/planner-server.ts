@@ -171,6 +171,13 @@ function isTaskView(task: Task | TaskView): task is TaskView {
   return "listId" in task;
 }
 
+function serializedTaskOrigin(task: Task | TaskView): PlannerTask["origin"] {
+  if (isTaskView(task) && task.externalWorkOrigin) return task.externalWorkOrigin;
+  return task.originKind === "google_calendar"
+    ? { kind: "google_calendar", externalHref: task.originUrl }
+    : null;
+}
+
 function serializeTask(
   task: TaskView,
   metadata: TaskCardMetadata = emptyTaskCardMetadata()
@@ -212,10 +219,7 @@ function serializeTask(
       ? { status: metadata.status, statusOptions: metadata.statusOptions }
       : {}),
     workSessions: metadata.workSessions,
-    origin:
-      task.originKind === "google_calendar"
-        ? { kind: "google_calendar", externalHref: task.originUrl }
-        : null
+    origin: serializedTaskOrigin(task)
   };
 }
 
@@ -262,10 +266,7 @@ function serializeSyncTask(
       ? { status: metadata.status, statusOptions: metadata.statusOptions }
       : {}),
     workSessions: metadata.workSessions,
-    origin:
-      task.originKind === "google_calendar"
-        ? { kind: "google_calendar", externalHref: task.originUrl }
-        : null,
+    origin: serializedTaskOrigin(task),
     revision: task.revision.toString(),
     createdAt: task.createdAt.toISOString(),
     updatedAt: task.updatedAt.toISOString()

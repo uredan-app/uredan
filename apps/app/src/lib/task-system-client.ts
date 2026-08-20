@@ -43,10 +43,7 @@ export type TaskSystemTaskPayload = {
     filename: string;
     contentType: string;
   } | null;
-  origin?: {
-    kind: "google_calendar";
-    externalHref: string | null;
-  } | null;
+  origin?: PlannerTask["origin"];
   status?: PlannerTaskStatus | null;
   statusOptions?: PlannerTaskStatus[];
   workSessions?: PlannerTaskWorkSession[];
@@ -233,6 +230,8 @@ async function fetchTask(taskId: string): Promise<PlannerTask> {
   );
   return taskSystemTaskToPlannerTask(payload.task);
 }
+
+export const loadTaskSystemTask = fetchTask;
 
 export async function setRecurrencePreviewVisibility(
   taskId: string,
