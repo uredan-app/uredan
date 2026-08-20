@@ -12,10 +12,16 @@ a plugin-level manifest. Both native hosts use `.mcp.json` as their
 compatibility MCP declaration. These adapters must remain metadata- and
 version-aligned with the portable core.
 
-The package does not enable production MCP. Until the protected rollout in
-[`docs/mcp.md`](../../docs/mcp.md) passes and `UREDAN_MCP_ENABLED=true` is
-released with complete OAuth configuration, installation cannot establish a
-working production connection.
+The package registers the production MCP resource at
+`https://app.uredan.com/mcp`. The endpoint is OAuth-protected: installing the
+plugin adds its skills and server declaration, while each client must complete
+the browser authorization flow before Uredan tools become available. Never
+paste an access token or other credential into the client configuration.
+
+Runtime availability still follows the protected feature gate and rollback
+contract in [`docs/mcp.md`](../../docs/mcp.md). Plugin installation does not by
+itself prove that authorization completed or that the tools were loaded into
+the current conversation.
 
 ## Local validation
 
@@ -33,17 +39,22 @@ skill-authoring validators documented in
 
 ## Local installation
 
-Install only against an isolated non-production MCP environment until the
-production release gate passes. From the repository root:
+From the repository root:
 
 ```sh
 codex plugin marketplace add "$PWD"
 codex plugin add uredan@personal
+codex mcp login uredan
 
 claude plugin marketplace add . --scope project
 claude plugin install uredan@uredan --scope project
 ```
 
-Restart the host and open a fresh conversation after installing or updating.
+Complete the host's browser-based OAuth flow, then restart the host and open a
+fresh conversation after installing or updating. If the Uredan skills load but
+its MCP tools do not, confirm that both the plugin and the `uredan` MCP server
+are enabled, repeat the host OAuth connection, and retry from a fresh
+conversation.
+
 Public publication and update procedures live in
 [`docs/plugin-marketplaces.md`](../../docs/plugin-marketplaces.md).
