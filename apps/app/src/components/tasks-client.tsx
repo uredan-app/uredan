@@ -2246,6 +2246,7 @@ export function TasksClient({
           "planned_asc",
           "due_asc",
           "priority_desc",
+          "status_asc",
           "completed_desc",
           "created_desc"
         ].includes(nextSort ?? "")
@@ -8119,6 +8120,7 @@ export function TasksClient({
                     <SelectItem value="planned_asc">Planned date</SelectItem>
                     <SelectItem value="due_asc">Due date</SelectItem>
                     <SelectItem value="priority_desc">Priority</SelectItem>
+                    <SelectItem value="status_asc">Status</SelectItem>
                     <SelectItem value="completed_desc">Completion</SelectItem>
                     <SelectItem value="created_desc">Newest created</SelectItem>
                   </SelectContent>

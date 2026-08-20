@@ -14,9 +14,11 @@ import {
   lt,
   or,
   sql,
-  type SQL
+  type SQL,
+  type SQLWrapper
 } from "drizzle-orm";
-import type { PgQueryResultHKT } from "drizzle-orm/pg-core";
+import type { PgQueryResultHKT, PgSelect } from "drizzle-orm/pg-core";
+import { alias } from "drizzle-orm/pg-core";
 import { z } from "zod";
 
 import { getDb } from "../client";
@@ -32,6 +34,9 @@ import {
   taskLabels,
   taskLists,
   taskOrganization,
+  taskStatusCatalogs,
+  taskStatusDefinitions,
+  taskStatusSelections,
   taskTrash,
   tasks,
   type Task
@@ -182,6 +187,7 @@ export type TaskLibraryRepositoryQuery = Readonly<{
     | "planned_asc"
     | "due_asc"
     | "priority_desc"
+    | "status_asc"
     | "completed_desc"
     | "created_desc";
   today: string;
@@ -217,6 +223,99 @@ export type PlannerRangePageInput = PlannerRangeInput &
     cursor?: PlannerRangeCursor;
     excludeCompletedBraindump?: boolean;
   }>;
+
+const globalStatusCatalog = alias(taskStatusCatalogs, "task_library_global_status_catalog");
+const listStatusCatalog = alias(taskStatusCatalogs, "task_library_list_status_catalog");
+const selectedStatus = alias(taskStatusDefinitions, "task_library_selected_status");
+const lastNonCompleteStatus = alias(taskStatusDefinitions, "task_library_last_non_complete_status");
+const defaultStatus = alias(taskStatusDefinitions, "task_library_default_status");
+
+const effectiveStatusCatalogId = sql<string>`case
+  when ${taskOrganization.listId} is not null
+    and ${listStatusCatalog.id} is not null
+    and ${listStatusCatalog.inherited} = false
+    then ${listStatusCatalog.id}
+  else ${globalStatusCatalog.id}
+end`;
+const effectiveStatusEnabled = sql<boolean>`case
+  when ${taskOrganization.listId} is null then coalesce(${globalStatusCatalog.enabled}, false)
+  else coalesce(${listStatusCatalog.enabled}, false)
+end`;
+const effectiveStatusAssignByDefault = sql<boolean>`case
+  when ${taskOrganization.listId} is null
+    then coalesce(${globalStatusCatalog.assignByDefault}, false)
+  else coalesce(${listStatusCatalog.assignByDefault}, false)
+end`;
+const selectedStatusId = sql<string>`case
+  when ${tasks.completedAt} is null and ${selectedStatus.category} = 'complete'
+    then ${lastNonCompleteStatus.id}
+  else ${selectedStatus.id}
+end`;
+const selectedStatusCategory = sql<string>`case
+  when ${tasks.completedAt} is null and ${selectedStatus.category} = 'complete'
+    then ${lastNonCompleteStatus.category}
+  else ${selectedStatus.category}
+end`;
+const selectedStatusPosition = sql<number>`case
+  when ${tasks.completedAt} is null and ${selectedStatus.category} = 'complete'
+    then ${lastNonCompleteStatus.position}
+  else ${selectedStatus.position}
+end`;
+
+function statusCategoryRank(category: SQLWrapper): SQL<number> {
+  return sql<number>`case ${category}
+    when 'not_started' then 0
+    when 'in_progress' then 1
+    when 'complete' then 2
+    else 3
+  end`;
+}
+
+function withTaskLibraryStatusJoins<TQuery extends PgSelect>(query: TQuery) {
+  return query
+    .leftJoin(
+      globalStatusCatalog,
+      and(eq(globalStatusCatalog.ownerId, tasks.ownerId), isNull(globalStatusCatalog.listId))
+    )
+    .leftJoin(
+      listStatusCatalog,
+      and(
+        eq(listStatusCatalog.ownerId, tasks.ownerId),
+        eq(listStatusCatalog.listId, taskOrganization.listId)
+      )
+    )
+    .leftJoin(
+      taskStatusSelections,
+      and(
+        eq(taskStatusSelections.ownerId, tasks.ownerId),
+        eq(taskStatusSelections.taskId, tasks.id),
+        eq(taskStatusSelections.catalogId, effectiveStatusCatalogId)
+      )
+    )
+    .leftJoin(
+      selectedStatus,
+      and(
+        eq(selectedStatus.ownerId, tasks.ownerId),
+        eq(selectedStatus.id, taskStatusSelections.statusId)
+      )
+    )
+    .leftJoin(
+      lastNonCompleteStatus,
+      and(
+        eq(lastNonCompleteStatus.ownerId, tasks.ownerId),
+        eq(lastNonCompleteStatus.id, taskStatusSelections.lastNonCompleteStatusId)
+      )
+    )
+    .leftJoin(
+      defaultStatus,
+      and(
+        eq(defaultStatus.ownerId, tasks.ownerId),
+        eq(defaultStatus.catalogId, effectiveStatusCatalogId),
+        eq(defaultStatus.isDefault, true),
+        sql`(${defaultStatus.category} = 'complete') = (${tasks.completedAt} is not null)`
+      )
+    );
+}
 
 export type PlannerRangePage = Readonly<{
   tasks: TaskView[];
@@ -542,6 +641,36 @@ function taskLibraryOrder(query: TaskLibraryRepositoryQuery): SQL[] {
         when 'low' then 1
         else 0
       end`),
+      asc(tasks.id)
+    ];
+  }
+  if (query.sort === "status_asc") {
+    const selectedMatchesLifecycle = sql<boolean>`
+      (${selectedStatusCategory} = 'complete') = (${tasks.completedAt} is not null)
+    `;
+    const useDefault = sql<boolean>`
+      (${selectedStatusId} is not null or ${effectiveStatusAssignByDefault})
+    `;
+    const categoryOrder = sql<number>`case
+      when not ${effectiveStatusEnabled} then 3
+      when ${selectedStatusId} is not null and ${selectedMatchesLifecycle}
+        then ${statusCategoryRank(selectedStatusCategory)}
+      when ${useDefault} and ${defaultStatus.id} is not null
+        then ${statusCategoryRank(defaultStatus.category)}
+      else 3
+    end`;
+    const positionOrder = sql<number>`case
+      when not ${effectiveStatusEnabled} then 2147483647
+      when ${selectedStatusId} is not null and ${selectedMatchesLifecycle}
+        then ${selectedStatusPosition}
+      when ${useDefault} and ${defaultStatus.id} is not null
+        then ${defaultStatus.position}
+      else 2147483647
+    end`;
+    return [
+      asc(categoryOrder),
+      asc(positionOrder),
+      asc(sql`coalesce(${taskOrganization.sortKey}, ${tasks.sortKey})`),
       asc(tasks.id)
     ];
   }
@@ -1031,51 +1160,62 @@ export function createTaskRepository<TQueryResult extends PgQueryResultHKT = PgQ
         ...taskViewSelection,
         deletedAt: taskTrash.deletedAt
       };
-      const [countRows, rows] = await Promise.all([
-        database
-          .select({ value: count() })
-          .from(tasks)
-          .leftJoin(
-            taskOrganization,
-            and(eq(taskOrganization.taskId, tasks.id), eq(taskOrganization.ownerId, tasks.ownerId))
+      const countQuery = database
+        .select({ value: count() })
+        .from(tasks)
+        .leftJoin(
+          taskOrganization,
+          and(eq(taskOrganization.taskId, tasks.id), eq(taskOrganization.ownerId, tasks.ownerId))
+        )
+        .leftJoin(taskDue, and(eq(taskDue.taskId, tasks.id), eq(taskDue.ownerId, tasks.ownerId)))
+        .leftJoin(
+          taskTrash,
+          and(eq(taskTrash.taskId, tasks.id), eq(taskTrash.ownerId, tasks.ownerId))
+        )
+        .leftJoin(
+          taskLists,
+          and(
+            eq(taskLists.id, taskOrganization.listId),
+            eq(taskLists.ownerId, taskOrganization.ownerId)
           )
-          .leftJoin(taskDue, and(eq(taskDue.taskId, tasks.id), eq(taskDue.ownerId, tasks.ownerId)))
-          .leftJoin(
-            taskTrash,
-            and(eq(taskTrash.taskId, tasks.id), eq(taskTrash.ownerId, tasks.ownerId))
+        );
+      const rowsQuery = database
+        .select(baseSelection)
+        .from(tasks)
+        .leftJoin(
+          taskOrganization,
+          and(eq(taskOrganization.taskId, tasks.id), eq(taskOrganization.ownerId, tasks.ownerId))
+        )
+        .leftJoin(taskDue, and(eq(taskDue.taskId, tasks.id), eq(taskDue.ownerId, tasks.ownerId)))
+        .leftJoin(
+          taskTrash,
+          and(eq(taskTrash.taskId, tasks.id), eq(taskTrash.ownerId, tasks.ownerId))
+        )
+        .leftJoin(
+          taskLists,
+          and(
+            eq(taskLists.id, taskOrganization.listId),
+            eq(taskLists.ownerId, taskOrganization.ownerId)
           )
-          .leftJoin(
-            taskLists,
-            and(
-              eq(taskLists.id, taskOrganization.listId),
-              eq(taskLists.ownerId, taskOrganization.ownerId)
-            )
-          )
-          .where(condition),
-        database
-          .select(baseSelection)
-          .from(tasks)
-          .leftJoin(
-            taskOrganization,
-            and(eq(taskOrganization.taskId, tasks.id), eq(taskOrganization.ownerId, tasks.ownerId))
-          )
-          .leftJoin(taskDue, and(eq(taskDue.taskId, tasks.id), eq(taskDue.ownerId, tasks.ownerId)))
-          .leftJoin(
-            taskTrash,
-            and(eq(taskTrash.taskId, tasks.id), eq(taskTrash.ownerId, tasks.ownerId))
-          )
-          .leftJoin(
-            taskLists,
-            and(
-              eq(taskLists.id, taskOrganization.listId),
-              eq(taskLists.ownerId, taskOrganization.ownerId)
-            )
-          )
-          .where(condition)
-          .orderBy(...order)
-          .offset(pageOffset)
-          .limit(pageLimit)
-      ]);
+        );
+      const [countRows, rows] =
+        query.sort === "status_asc"
+          ? await Promise.all([
+              withTaskLibraryStatusJoins(countQuery.$dynamic()).where(condition),
+              withTaskLibraryStatusJoins(rowsQuery.$dynamic())
+                .where(condition)
+                .orderBy(...order)
+                .offset(pageOffset)
+                .limit(pageLimit)
+            ])
+          : await Promise.all([
+              countQuery.where(condition),
+              rowsQuery
+                .where(condition)
+                .orderBy(...order)
+                .offset(pageOffset)
+                .limit(pageLimit)
+            ]);
       const total = countRows[0]?.value ?? 0;
       const cursorRow = offset > 0 ? rows[0] : undefined;
       if (
