@@ -1043,10 +1043,13 @@ export function DayTimeline({
                 })}
                 {currentMinutes != null ? (
                   <div
-                    className="pointer-events-none absolute inset-x-0 z-30 border-t-2 border-error-foreground"
+                    data-timeline-current-time
+                    className="pointer-events-none absolute inset-x-0 z-30 border-t-2 border-destructive"
                     style={{ top: (currentMinutes / 60) * hourHeight }}
                     aria-hidden="true"
-                  />
+                  >
+                    <span className="absolute left-0 top-0 size-2 -translate-x-1/2 -translate-y-1/2 rounded-full bg-destructive" />
+                  </div>
                 ) : null}
                 {renderTimelineDropTargets?.({ hourHeight, planningIncrementMinutes })}
                 {arrangedTasks.flatMap((task) => {

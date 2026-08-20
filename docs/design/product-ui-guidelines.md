@@ -728,6 +728,12 @@ Desktop planner:
   from its owning edge over 200 ms using transform and opacity only; reduced
   motion makes the change immediate. Dedicated mobile destinations remain flat
   and transparent where their existing responsive contract requires it.
+- On today's timeline, the current time reads as a single 2 px `destructive`
+  red rule across the full scale width with a small filled dot at its leading
+  edge, above hour rules, working-hour bounds, and due markers. It stays red in
+  light and dark modes so "now" is never mistaken for a neutral grid line or a
+  muted due marker, and it is decorative: the scale keeps its existing
+  accessible name and the rule stays `aria-hidden`. Other days show no rule.
 - Every timeline exposes compact minus and plus controls with a visible scale
   value. Keep the control borderless and transparent so it reads as part of the
   time scale. Zoom changes only pixels per hour in bounded steps, preserves the
