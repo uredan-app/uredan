@@ -600,6 +600,7 @@ function TaskCard({
             {listControl ? (
               <span
                 data-task-card-optional-control="list"
+                data-task-card-named-action="list"
                 data-assigned={Boolean(task.listName)}
                 className={cn(
                   "inline-flex min-w-0",
@@ -612,6 +613,7 @@ function TaskCard({
               <span
                 role="img"
                 aria-label={`List ${task.listName}`}
+                data-task-card-named-action="list"
                 data-assigned="true"
                 className="inline-flex min-h-11 items-center gap-1 px-2 text-[0.6875rem] text-muted-foreground sm:min-h-8"
               >
@@ -658,6 +660,7 @@ function TaskCard({
             {labelControl ? (
               <span
                 data-task-card-optional-control="labels"
+                data-task-card-named-action="labels"
                 data-assigned={Boolean(task.labels?.length)}
                 className={cn(
                   "inline-flex min-w-0",
@@ -755,6 +758,7 @@ function TaskCard({
                     key={label}
                     role="img"
                     aria-label={`Label ${label}`}
+                    data-task-card-named-action="labels"
                     data-assigned="true"
                     className="inline-flex min-h-11 items-center gap-1 px-2 text-[0.6875rem] text-muted-foreground sm:min-h-8"
                   >
@@ -770,11 +774,18 @@ function TaskCard({
               : null}
             {!labelControl && (task.labels?.length ?? 0) > 2 ? (
               <span
-                data-assigned="true"
-                className="uredan-task-card-action-text self-center text-[0.6875rem] text-muted-foreground"
+                role="img"
                 aria-label={`${task.labels!.length - 2} more labels`}
+                data-task-card-named-action="labels"
+                data-assigned="true"
+                className="inline-flex items-center self-center"
               >
-                +{task.labels!.length - 2}
+                <span
+                  aria-hidden="true"
+                  className="uredan-task-card-action-text text-[0.6875rem] text-muted-foreground"
+                >
+                  +{task.labels!.length - 2}
+                </span>
               </span>
             ) : null}
             {task.rolloverCount > 0 ? (

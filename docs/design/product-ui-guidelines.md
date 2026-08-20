@@ -155,8 +155,9 @@ People can scan and navigate the Planner with less repeated instructional text
 and less horizontal pressure in its most frequent controls. Success means an
 unassigned task's compact Status action is icon-only, the Braindump header says
 only **Braindump**, and the centered week control is a small circle that always
-returns the Planner to the current week with Today selected. Assigned Status
-names remain visible.
+returns the Planner to the current week with Today selected. ADR 0038 later made
+the assigned Status action icon-only on task cards as well; its name remains in
+the accessible name, hover title, and task details.
 
 ### Existing journey and regression surface
 
@@ -174,8 +175,8 @@ touch targets, and narrow authenticated-header layout.
 ### Current pattern evidence
 
 The shared task-property row already permits truly unset actions to remain
-icon-only while keeping complete accessible names, and assigned values remain
-visible rather than hover-only. The accepted compact authenticated-control
+icon-only while keeping complete accessible names, and at the time of this brief
+assigned values remained visible rather than hover-only. The accepted compact authenticated-control
 guidance uses 32 px desktop controls with 44 px coarse-pointer targets. The
 Braindump panel already has a dedicated Inbox glyph and heading, while its
 composer, empty state, and completed disclosure communicate the useful local
@@ -1105,102 +1106,120 @@ No action, destination, focus transition, or completion step changes.
 
 #### User outcome and frequency
 
-People can scan the values a task actually has without empty-state labels
+People can scan a task's title and the two properties that say where it lives —
+its List and its Labels — without an action row of repeated value strings
 competing for horizontal space. This affects every Planner, Braindump, Tasks,
-Plan, and expanded checklist-card visit. Success means assigned properties keep
-their current value beside the icon, unset properties reveal only their icon
-when the card is hovered or contains keyboard focus, and Complete or Reopen
-remains icon-only. Scheduled time and planned duration remain visible above the
-title because they are execution metadata rather than action labels.
+Plan, and expanded checklist-card visit. Success means the action row is
+icon-only at rest, an assigned List or Labels action spells out its name while
+the card is hovered, focused, or selected, and every other action keeps its
+value in its accessible name, hover title, and task details.
 
 #### Existing journey and regression surface
 
 The journey remains scan a task, then activate the same completion, Status,
 priority, duration, List, due-date, Labels, repeat, checklist, source, or
 overflow action in the same DOM and focus order. The standard-flow step delta
-is zero. The regression surface is assigned and unset properties; hover and
-keyboard reveal; selected cards; completed and read-only cards; nested
-checklist cards; long names and wrapping; 375 px touch use; 200% zoom; passive
-planned-repeat previews; and card details, selection, and drag activation.
+is zero. The regression surface is assigned and unset properties; hover,
+keyboard, and selection reveal; completed and read-only cards; nested checklist
+cards; long List and Label names and wrapping; 375 px touch use; 200% zoom;
+passive planned-repeat previews; and card details, selection, and drag
+activation.
 
 #### Current pattern evidence
 
 The accepted compact-task-card research already keeps truly unset actions
-mounted in stable order, collapses them at fine-pointer rest, and reveals their
-icons on card hover or `focus-within`; coarse pointers keep every writable icon
-reachable. That same research keeps assigned values visible and calls out
-completion as an icon-only action. The later all-actions expansion hid useful
-assigned values at rest and revealed empty labels such as **No priority** and
-**No due date** beside **Complete**, which made the frequent row noisier. This
-is a narrow correction to the accepted compact pattern, so additional workflow
-research would not change its insertion point, controls, or outcome.
+mounted in stable order, collapses them at fine-pointer rest, and reveals them
+on card hover, `focus-within`, or selection; coarse pointers keep every writable
+icon reachable. ADR 0021 established the bounded Labels presentation: a colored
+tag glyph, at most two names, then a count. The earlier value-aware correction
+kept every assigned value permanently visible, which restored a dense row of
+**High priority**, Status, due, **Repeating**, reminder, checklist, and source
+strings beside the List and Label names. The user supplied the explicit product
+decision recorded in [ADR 0038](../adr/0038-hover-revealed-task-card-action-names.md):
+reuse the existing reveal for the two recognition names and make every other
+action icon-only. This reuses the accepted reveal rather than introducing a
+control, so additional workflow research would not change its insertion point
+or outcome.
 
 #### Options and rejected alternatives
 
-1. Reveal labels for every action on hover, focus, or selection. Rejected
-   because empty labels and **Complete** add noise without communicating saved
-   task data.
-2. Keep every action icon-only. Rejected because it hides useful List, Label,
-   Status, priority, due-date, repeat, reminder, checklist, and source values
-   that help people scan the task.
-3. Keep assigned values visible, keep Complete or Reopen icon-only, and reveal
-   only the icons for unset controls on hover, `focus-within`, or selection.
-   Selected because it preserves useful metadata and the compact empty-state
-   treatment without changing controls or order.
+1. Keep every assigned value visible at rest. Rejected because the repeated
+   strings crowd 288 px planner columns and outweigh the title.
+2. Reveal every assigned value on hover. Rejected because a hovered row would
+   then expand into the same crowded field dashboard, and priority, Status,
+   due, repeat, reminder, checklist, and source already read from their icons,
+   accessible names, and task-library grouping.
+3. Make every action icon-only with no revealed text. Rejected because List and
+   Label names are the recognition cues people scan for, and their glyphs alone
+   do not distinguish similarly colored Lists or Labels.
+4. Keep every action icon-only at rest and reveal only assigned List and Labels
+   names on card hover, `focus-within`, or selection. Selected because it
+   reuses the accepted reveal, keeps the frequent recognition cue one glance
+   away, and removes the resting value strings without changing controls,
+   order, or activation count.
 
 #### Recommended integration and before/after steps
 
-Canonical task cards show text only when it describes a task value: for
-example **High priority**, **Work**, **Aug 17**, assigned Label names,
-**Repeating**, a reminder, checklist progress, or source. Complete and Reopen
-always show only their stateful check icon. A truly unset Status, priority,
-duration, List, due-date, or Labels control stays collapsed at desktop
-fine-pointer rest; card hover, `focus-within`, or selection restores its icon
-without rendering **Add** or **No value** copy. Touch layouts keep the same
-unset icons directly reachable, still without empty-state labels.
+Canonical task cards render no action text at rest. Completion, Status,
+priority, duration, due date, repeat, reminder, checklist progress, work
+sessions, and read-only source stay icon-only in every state. An assigned List
+or Labels action reveals its name — for Labels, each colored tag glyph, at most
+two names, then a count — when the card is hovered, contains keyboard focus, or
+is selected, alongside the unset-control reveal that already happens. A truly
+unset Status, priority, duration, List, due-date, or Labels control still stays
+collapsed at desktop fine-pointer rest and reveals only its icon, never **Add**
+or **No value** copy.
 
-Every action remains one activation before and after. Revealing an unset icon
-must not reorder controls, move focus, open a surface, shift assigned values,
-or shift timing above the title. Passive planned-repeat previews retain their
-always-readable metadata because they have no action row.
+Every action remains one activation before and after. Revealing a name must not
+reorder controls, move focus, open a surface, or shift the timing metadata
+above the title. Scheduled time and planned duration remain visible above the
+title because they are execution metadata rather than action labels. Passive
+planned-repeat previews retain their always-readable metadata because they have
+no action row.
 
 #### State, responsive, accessibility, and data contract
 
-- Desktop fine-pointer cards keep assigned values visible and reveal only unset
-  control icons on hover, `focus-within`, or selection. Leaving the card or
-  clearing focus/selection collapses those unset icons. The existing 120 ms
-  visual feedback applies; reduced motion makes it immediate.
-- At 375 px and on coarse pointers, every applicable action icon remains
-  visible with at least a 44 px effective target. Assigned values remain
-  visible; unset and completion actions keep complete accessible names, the
-  visible mobile actions menu, and task details, so touch never depends on
-  hover.
-- Long List, Label, Status, reminder, and due values truncate or wrap inside
-  the card without document overflow. Nested cards retain independent direct
-  action rows; expansion never reorders child or sibling controls.
+- Desktop fine-pointer cards show no action text at rest and reveal assigned
+  List and Labels names on hover, `focus-within`, or selection. Leaving the card
+  and clearing focus or selection collapses them again with the unset icons.
+  The existing 120 ms visual feedback applies; reduced motion makes it
+  immediate, and the reveal itself is a discrete display change rather than an
+  animation.
+- At 375 px and on coarse pointers there is no hover, so assigned List and
+  Labels names stay visible and every applicable action icon keeps at least a
+  44 px effective target. Unset and icon-only actions keep complete accessible
+  names, the visible mobile actions menu, and task details, so touch never
+  depends on hover.
+- Every icon-only action keeps its complete accessible name and matching hover
+  title, because that is now the only textual affordance for Status, priority,
+  due date, repeat, reminder, checklist progress, and source. Meaning never
+  depends on a revealed string or on color alone.
+- Long List and Label values truncate or wrap inside the card without document
+  overflow when revealed. Nested cards retain independent direct action rows;
+  expansion never reorders child or sibling controls.
 - Loading, empty, error, disabled, read-only, offline, rollback, destructive,
   and completed behavior keeps the same icons, accessible names, focus order,
-  and mutation authority. Icon-only actions retain their complete accessible
-  names and matching hover titles.
-- No task data, ownership, entitlement, persistence, browser route,
-  application capability, or MCP contract changes.
+  and mutation authority.
+- No task data, ownership, entitlement, persistence, browser route, application
+  capability, or MCP contract changes.
 
 #### Verification plan
 
-- Add shared Storybook interaction coverage that keeps assigned priority,
-  Status, List, due date, Labels, recurrence, reminder, checklist, and source
-  values visible at rest; confirms Complete or Reopen is icon-only; and proves
-  hover, keyboard focus, and selection reveal unset icons without empty copy or
-  changing DOM order.
-- At 375 px, assert every applicable action remains visible, named, and at
-  least 44 px; assigned values remain readable; unset and completion copy stays
-  absent; and the mobile menu still exposes property names.
+- Add shared Storybook interaction coverage that keeps priority, Status, due
+  date, recurrence, reminder, checklist, and source text absent in every state;
+  proves assigned List and Labels names are hidden at desktop rest and revealed
+  by `focus-within` and selection without empty copy or changed DOM order; and
+  confirms Complete or Reopen is icon-only.
+- At 375 px, assert assigned List and Labels names stay readable without hover,
+  every applicable action remains visible, named, and at least 44 px, the other
+  value strings stay absent, and the mobile menu still exposes property names.
 - Cover completed, read-only, nested checklist, long-name, and reduced-motion
   states. Confirm passive planned-repeat metadata is unchanged and no card or
   document horizontal overflow is introduced.
 - Re-run shared UI and Storybook tests, focused desktop/mobile Planner and
-  Tasks browser coverage, formatting, architecture, MCP, lint, typecheck, and
-  relevant builds.
+  Tasks browser coverage including real pointer hover, refreshed visual
+  baselines, formatting, architecture, MCP, lint, typecheck, and relevant
+  builds.
 
 ### Task-card note preview UX impact
 
@@ -1493,16 +1512,21 @@ A compact task row contains:
    actions when needed.
 
 Optional List, repeat, reminder, checklist progress, label, and read-only task
-origin metadata share one quiet metadata region. Checklist progress is a
+origin metadata share one quiet metadata region. That region is icon-only at
+rest under ADR 0038: only an assigned List and an assigned Labels action spell
+out a visible name, and on desktop fine-pointer cards that name appears while
+the card is hovered, contains keyboard focus, or is selected. Coarse pointers
+and viewports below the desktop breakpoint keep those two names visible because
+they have no hover. Checklist progress is a
 labelled disclosure that expands the parent's one-level canonical checklist
 tasks immediately below that card. It starts collapsed, exposes
 `aria-expanded` and `aria-controls`, and never opens a second checklist
 popover. Scheduled checklist tasks also receive their ordinary Planner
-projection. A calendar-created task shows
-a visible provider name with a calendar icon and links only to its validated
+projection. A calendar-created task shows its provider icon, keeps the provider
+name in its accessible name and hover title, and links only to its validated
 source event; the treatment never implies that task edits synchronize back to
 the provider. Planner rows omit label chips but may use the compact
-named Labels action accepted by ADR 0021. Task-library rows show at most two
+named Labels action accepted by ADR 0021. Task-library rows reveal at most two
 neutral label names plus a count. A compact due control may communicate overdue or due-today
 state with restrained semantic text color while keeping the full state in its
 accessible name, task details, and applicable task-library group heading; do not
@@ -1513,7 +1537,8 @@ ellipsis or labelled task-details field as its non-pointer alternatives.
 Every writable Planner row keeps a compact List control in the DOM even when
 the task has no List. The unset control may be icon-only and visually quiet at
 desktop rest, but keeps a complete **No list** accessible name and reveals on
-hover or keyboard focus; an assigned List shows its icon and name. The anchored choice
+hover or keyboard focus; an assigned List always shows its icon and reveals its
+name with the same hover, focus, or selection state. The anchored choice
 calls the field **List**, includes **No list** as the explicit nullable state,
 and never changes planning placement or due fields. Task details, Quick Add,
 batch assignment, and List-removal feedback use the same terminology rather

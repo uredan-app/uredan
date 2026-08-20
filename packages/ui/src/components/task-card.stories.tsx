@@ -511,8 +511,10 @@ export const PersonalTaskMetadata: Story = {
     const canvas = within(canvasElement);
     const home = canvas.getByText("Home");
     const label = canvas.getByText("Calls");
-    await expect(home).toBeVisible();
-    await expect(label).toBeVisible();
+    await expect(home).not.toBeVisible();
+    await expect(label).not.toBeVisible();
+    await expect(canvas.getByRole("img", { name: "List Home" })).toBeVisible();
+    await expect(canvas.getByRole("img", { name: "Label Calls" })).toBeVisible();
     await expect(canvas.getByRole("img", { name: "Due today: Today, 16:30" })).toBeVisible();
     await expect(canvas.getByLabelText("2 of 5 checklist items complete")).toBeVisible();
     await expect(canvas.getByRole("img", { name: "Repeating task" })).toBeVisible();
@@ -594,7 +596,7 @@ export const GoogleCalendarOrigin: Story = {
     });
     const label = canvas.getByText("Google Calendar");
     await expect(link).toBeVisible();
-    await expect(label).toBeVisible();
+    await expect(label).not.toBeVisible();
     await expect(
       link.querySelector('img[src="/providers/google-calendar.svg"]')
     ).toBeInTheDocument();
@@ -645,7 +647,7 @@ export const PausedRepeating: Story = {
     const canvas = within(canvasElement);
     const label = canvas.getByText("Paused");
     await expect(canvas.getByRole("img", { name: "Repeating task, paused" })).toBeVisible();
-    await expect(label).toBeVisible();
+    await expect(label).not.toBeVisible();
   }
 };
 
@@ -701,7 +703,7 @@ export const SuspendedReminder: Story = {
         name: "Reminder Jul 30 · 09:00 Europe/Zagreb. Notifications paused"
       })
     ).toBeVisible();
-    await expect(label).toBeVisible();
+    await expect(label).not.toBeVisible();
   }
 };
 
@@ -834,30 +836,42 @@ export const ValueAwareAssignedActions: Story = {
     const canvas = within(canvasElement);
     const card = canvas.getByRole("article");
     const details = canvas.getByRole("button", { name: `View details for ${task.title}` });
-    const valueTexts = ["High priority", "Planning", "Aug 1", "Calls"].map((label) =>
+    const namedTexts = ["Planning", "Calls"].map((label) =>
+      canvas.getByText(label, { exact: true })
+    );
+    const iconOnlyTexts = ["High priority", "Aug 1"].map((label) =>
       canvas.getByText(label, { exact: true })
     );
 
     await expect(canvas.queryByText("Complete", { exact: true })).not.toBeInTheDocument();
-    for (const label of valueTexts) await expect(label).toBeVisible();
-    await userEvent.hover(card);
-    for (const label of valueTexts) await expect(label).toBeVisible();
+    for (const label of namedTexts) await expect(label).not.toBeVisible();
+    for (const label of iconOnlyTexts) await expect(label).not.toBeVisible();
 
-    await userEvent.unhover(card);
     details.focus();
-    for (const label of valueTexts) await expect(label).toBeVisible();
+    await waitFor(async () => {
+      for (const label of namedTexts) await expect(label).toBeVisible();
+    });
+    for (const label of iconOnlyTexts) await expect(label).not.toBeVisible();
     await expect(card.scrollWidth).toBeLessThanOrEqual(card.clientWidth);
+
+    details.blur();
+    await waitFor(async () => {
+      for (const label of namedTexts) await expect(label).not.toBeVisible();
+    });
   }
 };
 
-export const SelectedKeepsValueText: Story = {
+export const SelectedRevealsNamedActionText: Story = {
   args: { ...valueAwareAssignedArgs, selected: true },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await expect(canvas.getByRole("article")).toHaveAttribute("data-selected", "true");
     await expect(canvas.queryByText("Complete", { exact: true })).not.toBeInTheDocument();
-    for (const label of ["High priority", "Planning", "Aug 1", "Calls"]) {
+    for (const label of ["Planning", "Calls"]) {
       await expect(canvas.getByText(label, { exact: true })).toBeVisible();
+    }
+    for (const label of ["High priority", "Aug 1"]) {
+      await expect(canvas.getByText(label, { exact: true })).not.toBeVisible();
     }
   }
 };
@@ -869,8 +883,11 @@ export const MobileValueAwareActions: Story = {
     const canvas = within(canvasElement);
     const card = canvas.getByRole("article");
     await expect(canvas.queryByText("Complete", { exact: true })).not.toBeInTheDocument();
-    for (const label of ["High priority", "Planning", "Aug 1", "Calls"]) {
+    for (const label of ["Planning", "Calls"]) {
       await expect(canvas.getByText(label, { exact: true })).toBeVisible();
+    }
+    for (const label of ["High priority", "Aug 1"]) {
+      await expect(canvas.getByText(label, { exact: true })).not.toBeVisible();
     }
     for (const control of [
       canvas.getByRole("button", { name: `Complete: ${task.title}` }),
@@ -1082,9 +1099,36 @@ export const NarrowLongTitle: Story = {
     await expect(completionBox.height).toBeLessThanOrEqual(44);
     await expect(Math.abs(completionBox.top - actionRowBox.top)).toBeLessThanOrEqual(1);
     await expect(actions.firstElementChild).toBe(completion);
-    const wrappedActions = [...actions.children]
+    await expect(canvas.getByText("Work")).not.toBeVisible();
+    await expect(canvas.getByText("Calls")).not.toBeVisible();
+    const restingActions = [...actions.children]
       .map((element) => (element as HTMLElement).getBoundingClientRect())
       .filter((bounds) => bounds.top >= completionBox.bottom - 1);
+    await expect(restingActions).toHaveLength(0);
+    await expect(actions.scrollWidth).toBeLessThanOrEqual(actions.clientWidth);
+    const layoutHost = card.parentElement!;
+    await expect(layoutHost.scrollWidth).toBeLessThanOrEqual(layoutHost.clientWidth);
+  }
+};
+
+export const NarrowLongTitleWithRevealedNames: Story = {
+  ...NarrowLongTitle,
+  args: { ...NarrowLongTitle.args, selected: true },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const card = canvas.getByRole("article");
+    const actions = card.querySelector<HTMLElement>('[data-slot="task-card-actions"]')!;
+    const completion = canvas.getByRole("button", {
+      name: "Complete: Prepare the unusually detailed weekly review with every open question and decision"
+    });
+
+    await expect(card).toHaveAttribute("data-selected", "true");
+    for (const name of ["Work", "Calls", "Waiting"]) {
+      await expect(canvas.getByText(name, { exact: true })).toBeVisible();
+    }
+    const wrappedActions = [...actions.children]
+      .map((element) => (element as HTMLElement).getBoundingClientRect())
+      .filter((bounds) => bounds.top >= completion.getBoundingClientRect().bottom - 1);
     await expect(wrappedActions.length).toBeGreaterThan(0);
     await expect(
       Math.abs(
@@ -1092,6 +1136,7 @@ export const NarrowLongTitle: Story = {
           actions.getBoundingClientRect().left
       )
     ).toBeLessThanOrEqual(1);
+    await expect(actions.scrollWidth).toBeLessThanOrEqual(actions.clientWidth);
     const layoutHost = card.parentElement!;
     await expect(layoutHost.scrollWidth).toBeLessThanOrEqual(layoutHost.clientWidth);
   }
