@@ -208,6 +208,7 @@ async function TasksPageContent({ params, searchParams }: TasksPageProps) {
       ].join(":")}
       initialTasks={payload.tasks}
       aiTaskSuggestionsEnabled={payload.mode === "live" && isAiTaskSuggestionsEnabled()}
+      automaticDurationEnabled={payload.automaticDurationEnabled}
       initialView={view}
       initialQuery={query}
       initialPriorities={priorities}

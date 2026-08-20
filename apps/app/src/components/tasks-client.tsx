@@ -40,6 +40,7 @@ import { openCodexTaskHandoff } from "@/lib/codex-task-deep-link";
 import { copyTasksToClipboard } from "@/lib/task-copy";
 import { sharedTaskListId, taskLabelSelectionState } from "@/lib/task-label-context";
 import { visibleTaskIds } from "@/lib/task-selection";
+import { useAutomaticDurationProgress } from "@/lib/automatic-duration-progress";
 import {
   openTaskContextMenuFromKeyboard,
   TASK_ARIA_KEYSHORTCUTS,
@@ -389,6 +390,7 @@ function readIconFile(file: File): Promise<{ contentBase64: string; dataUrl: str
 export function TasksClient({
   initialTasks,
   aiTaskSuggestionsEnabled = false,
+  automaticDurationEnabled = true,
   initialView,
   initialQuery = "",
   initialPriorities = [],
@@ -876,6 +878,8 @@ export function TasksClient({
       ),
     [braindumpTasks, completedBraindumpTasks, tasks]
   );
+  const durationProgressTasks = useMemo(() => [...currentTasksById.values()], [currentTasksById]);
+  const automaticDurationProgress = useAutomaticDurationProgress(durationProgressTasks);
   useEffect(() => {
     setBraindumpCount(braindumpTasks.length);
     return () => setBraindumpCount(0);
@@ -1066,6 +1070,13 @@ export function TasksClient({
   });
   const quickAddOffline = mode === "live" && !offlineQuickAdd.online;
   const quickAddReadOnly = readOnly || (quickAddOffline && !offlineCaptureEnabled);
+  /**
+   * A new card may promise an automatic duration only when the same server
+   * rollout, owner preference, and online transport that produce one are
+   * present. Otherwise the card keeps its current unset duration behavior.
+   */
+  const automaticDurationPendingEnabled =
+    aiTaskSuggestionsEnabled && automaticDurationEnabled && mode === "live" && !quickAddOffline;
   useProductShellQuickAdd({
     disabled: quickAddReadOnly,
     expanded: quickAddOpen,
@@ -4470,6 +4481,9 @@ export function TasksClient({
       }
       mergeBraindumpTaskLocally(created);
       mergeTaskLocally(created);
+      if (automaticDurationPendingEnabled && created.plannedMinutes == null) {
+        automaticDurationProgress.begin(created.id);
+      }
       setError(null);
       const drain = offlineQuickAdd.drain();
       if (attachments.length > 0 && offlineReplicaOwnerId) {
@@ -4806,6 +4820,9 @@ export function TasksClient({
     if (viewScoped ? taskViewReadOnly : readOnly) {
       throw new Error("Task changes are unavailable while Tasks is read-only.");
     }
+    // A duration the user chooses is authoritative for this card, so the
+    // automatic estimate stops being announced as pending.
+    if (values.plannedMinutes !== undefined) automaticDurationProgress.cancel(task.id);
     try {
       let updated =
         mode === "mock"
@@ -6226,6 +6243,7 @@ export function TasksClient({
               }}
               selected={selected || activeInspectedTask?.id === plannerTask.id}
               showPlannedStart
+              durationPending={automaticDurationProgress.isPending(plannerTask.id)}
               readOnly={taskCardReadOnly}
               keyboardShortcuts={TASK_ARIA_KEYSHORTCUTS}
               plannedStartControl={
@@ -6245,6 +6263,7 @@ export function TasksClient({
                     value={plannerTask.plannedMinutes ?? null}
                     taskTitle={plannerTask.title}
                     showIcon={plannerTask.plannedMinutes == null}
+                    pending={automaticDurationProgress.isPending(plannerTask.id)}
                     onSuggest={
                       aiTaskSuggestionsEnabled && mode === "live" && offlineQuickAdd.online
                         ? () => suggestDuration(plannerTask)
@@ -8864,6 +8883,7 @@ export function TasksClient({
                                       }}
                                       selected={selected || activeInspectedTask?.id === task.id}
                                       showPlannedStart
+                                      durationPending={automaticDurationProgress.isPending(task.id)}
                                       readOnly={taskCardReadOnly}
                                       keyboardShortcuts={TASK_ARIA_KEYSHORTCUTS}
                                       plannedStartControl={
@@ -8908,6 +8928,7 @@ export function TasksClient({
                                             value={task.plannedMinutes ?? null}
                                             taskTitle={task.title}
                                             showIcon={task.plannedMinutes == null}
+                                            pending={automaticDurationProgress.isPending(task.id)}
                                             onSuggest={
                                               aiTaskSuggestionsEnabled &&
                                               mode === "live" &&

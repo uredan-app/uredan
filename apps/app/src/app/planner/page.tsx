@@ -106,6 +106,7 @@ async function PlannerPageContent({ searchParams }: PlannerPageProps) {
       key={`${payload.user.id}:${payload.timezone}:${payload.today}:${payload.appearance.colorMode}:${payload.appearance.visualTheme}`}
       initialTasks={payload.tasks}
       aiTaskSuggestionsEnabled={payload.mode === "live" && isAiTaskSuggestionsEnabled()}
+      automaticDurationEnabled={payload.automaticDurationEnabled}
       calendarEventsEnabled={calendarConfig.enabled}
       initialNextCursor={payload.nextCursor}
       initialStartDate={payload.startDate}

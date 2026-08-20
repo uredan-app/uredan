@@ -196,6 +196,70 @@ export const DurationOnlyTimingRow: Story = {
   }
 };
 
+export const AutomaticDurationPending: Story = {
+  args: {
+    task: { ...task, plannedMinutes: null },
+    durationPending: true,
+    durationControl: (
+      <TaskDurationPicker
+        value={null}
+        taskTitle={task.title}
+        pending
+        showIcon={false}
+        onSelect={updateDuration}
+      />
+    )
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const timeRow = canvasElement.querySelector<HTMLElement>('[data-slot="task-card-time-row"]')!;
+    const duration = canvas.getByRole("button", {
+      name: `Planned time for ${task.title}: Estimating`
+    });
+
+    await expect(timeRow).toBeVisible();
+    await expect(timeRow.contains(duration)).toBe(true);
+    await expect(duration).toHaveAttribute("aria-busy", "true");
+    await expect(duration).toBeEnabled();
+    await expect(duration.querySelector("[data-ai-progress-indicator]")).toBeVisible();
+    await expect(
+      canvasElement.querySelectorAll('[data-task-card-optional-control="duration"]')
+    ).toHaveLength(1);
+    await expect(duration.getBoundingClientRect().height).toBeGreaterThanOrEqual(32);
+  }
+};
+
+export const AutomaticDurationPendingNarrow: Story = {
+  parameters: { viewport: { defaultViewport: "mobile1" } },
+  args: {
+    task: { ...task, plannedMinutes: null },
+    durationPending: true,
+    durationControl: (
+      <TaskDurationPicker
+        value={null}
+        taskTitle={task.title}
+        pending
+        showIcon={false}
+        onSelect={updateDuration}
+      />
+    )
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const title = canvas.getByText(task.title, { exact: true });
+    const duration = canvas.getByRole("button", {
+      name: `Planned time for ${task.title}: Estimating`
+    });
+
+    await expect(duration.getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
+    await expect(duration.getBoundingClientRect().bottom).toBeLessThanOrEqual(
+      title.getBoundingClientRect().top + 1
+    );
+    const card = canvasElement.querySelector<HTMLElement>('[data-slot="task-card"]')!;
+    await expect(card.scrollWidth).toBeLessThanOrEqual(card.clientWidth);
+  }
+};
+
 export const LibraryDateAndChecklistDuration: Story = {
   args: {
     task: {

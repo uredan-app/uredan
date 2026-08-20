@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-08-08
+- Amended: 2026-08-16 and 2026-08-20
 - Partially supersedes:
   [ADR 0013](./0013-personal-task-system-and-navigation.md) and
   [ADR 0014](./0014-advanced-personal-task-workflows.md)
@@ -96,6 +97,31 @@ the server-authoritative estimate. No label, grouping, existing-task, recurring-
 task, calendar-created-task, duplicate, or imported-task duration is changed by
 this amendment.
 
+#### Guaranteed duration and visible progress amendment (2026-08-20)
+
+The 2026-08-16 amendment left a new task without a planned duration whenever
+inference failed, so a card could appear with no duration, briefly gain one, or
+never gain one. The product owner accepted one narrower rule instead: while the
+preference is enabled and the suggestion adapter is configured, ordinary task
+creation always resolves to a planned duration. A validated estimate wins;
+provider failure, timeout, or invalid output falls back to
+`AUTOMATIC_DURATION_FALLBACK_MINUTES` (60). An update conflict still leaves the
+created task untouched, and an unconfigured adapter or disabled preference keeps
+the previous no-inference behavior with no duration and no progress indicator.
+
+Because the outcome is now guaranteed, the new card shows its duration control
+immediately in the leading timing row with one quiet, reduced-motion-safe
+progress indicator instead of appearing without a duration and shifting when one
+arrives. The indicator is a shared presentation primitive reserved for bounded
+reasoning that Uredan performs on the user's behalf, so later automatic
+properties reuse it rather than adding a second visual language. It carries no
+provider branding, no percentage, and no new action. The control remains
+operable throughout: a duration the user picks while the estimate is running
+wins and ends the indicator. Progress is browser-local presentation state, ends
+when the authoritative task carries a duration, and expires after a bounded wait
+so a dropped response cannot leave a card spinning. It never appears while
+offline, read-only, in mock mode, or when the rollout or preference is off.
+
 ### Application and transport boundary
 
 `@uredan/application` owns validation, owner-scoped reads, prompt-ready bounded
@@ -182,7 +208,8 @@ The initial rollout remains off until the dedicated Gateway key, no-content-log
 setting, provider restriction, budget, preview smoke, rate-limit behavior, and
 production environment isolation are verified.
 
-Rollback disables the shared flag. Owners may independently disable automatic
+Rollback disables the shared flag, which also removes the fallback duration and
+the progress indicator. Owners may independently disable automatic
 new-task duration in Planning settings. Manual duration, label, and grouping
 flows remain complete. The preference adds one backward-compatible profile
 column whose default is enabled; rollback may leave that inert value in place.
@@ -192,9 +219,10 @@ Content-free usage records may remain for operational accounting.
 
 - Three small decisions gain optional assistance without introducing a general
   assistant or changing the day-first information architecture.
-- New tasks without an explicit duration can receive one editable estimate
-  without adding a capture step, while an owner-level preference restores the
-  prior no-inference behavior.
+- New tasks without an explicit duration always receive one editable duration
+  while the rollout and preference are enabled, and the card shows that work in
+  place instead of shifting when the value arrives. An owner-level preference
+  restores the prior no-inference behavior.
 - Users review every proposal before any canonical mutation.
 - Task titles, bounded notes, and active label names become a new explicitly
   limited external-processing surface.
