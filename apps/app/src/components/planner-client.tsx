@@ -110,6 +110,7 @@ import {
 import { sharedTaskListId } from "@/lib/task-label-context";
 import { canSortUnscheduledDayTasks, sortUnscheduledDayTasks } from "@/lib/day-task-sort";
 import { millisecondsUntilNextDateInTimeZone } from "@/lib/zoned-date";
+import { useAutomaticDurationProgress } from "@/lib/automatic-duration-progress";
 import { useCompletionCelebrationPreference } from "@/lib/completion-celebration-preference";
 import { playTaskCompletionSound, prepareTaskCompletionSound } from "@/lib/task-completion-sound";
 import { move } from "@dnd-kit/helpers";
@@ -386,6 +387,7 @@ import {
 export function PlannerClient({
   initialTasks,
   aiTaskSuggestionsEnabled = false,
+  automaticDurationEnabled = true,
   calendarEventsEnabled = false,
   initialNextCursor = null,
   initialStartDate,
@@ -511,6 +513,8 @@ export function PlannerClient({
     setMutationState,
     setResolvedTaskIds
   } = usePlannerStore(initialTasks, initialDates);
+  const durationProgressTasks = useMemo(() => Object.values(groups).flat(), [groups]);
+  const automaticDurationProgress = useAutomaticDurationProgress(durationProgressTasks);
   const quickAddTriggerRef = useRef<HTMLButtonElement>(null);
   const [weeklyReviewOpen, setWeeklyReviewOpen] = useState(initialWeeklyReview !== null);
   const [weeklyReviewSaving, setWeeklyReviewSaving] = useState(false);
@@ -864,6 +868,13 @@ export function PlannerClient({
   });
   const quickAddOffline = (mode === "live" || offlineCaptureEnabled) && !offlineQuickAdd.online;
   const quickAddReadOnly = readOnly || (quickAddOffline && !offlineCaptureEnabled);
+  /**
+   * A new card may promise an automatic duration only when the same server
+   * rollout, owner preference, and online transport that produce one are
+   * present. Otherwise the card keeps its current unset duration behavior.
+   */
+  const automaticDurationPendingEnabled =
+    aiTaskSuggestionsEnabled && automaticDurationEnabled && mode === "live" && !quickAddOffline;
   const offlineCaptureError = offlineCaptureEnabled
     ? (offlineQuickAdd.storageError ?? offlineQuickAdd.lastError)
     : null;
@@ -2160,6 +2171,9 @@ export function PlannerClient({
       plannerListKey(input.plannedDate, input.backlogWeekStart)
     ];
     const mutationId = beginMutation({ kind: "create", task: optimisticTask }, keys);
+    const automaticDurationExpected =
+      automaticDurationPendingEnabled && optimisticTask.plannedMinutes == null;
+    if (automaticDurationExpected) automaticDurationProgress.begin(optimisticTask.id);
 
     try {
       const saved = await enqueueMutationRef.current(keys, async () => {
@@ -2195,6 +2209,9 @@ export function PlannerClient({
       if (saved) {
         resolvedTaskIdsRef.current.set(optimisticTask.id, saved.id);
         setResolvedTaskIds(new Map(resolvedTaskIdsRef.current));
+      }
+      if (automaticDurationExpected && saved && !createdInReplica) {
+        automaticDurationProgress.cancel([optimisticTask.id, saved.id]);
       }
       let authoritativeTask = saved ?? optimisticTask;
       let attachmentUploadFailed = false;
@@ -2275,6 +2292,7 @@ export function PlannerClient({
       return authoritativeTask;
     } catch {
       failMutation(mutationId);
+      automaticDurationProgress.cancel(optimisticTask.id);
       if (inspectedTaskRef.current?.id === optimisticTask.id) {
         focusTaskComposer(group === BRAINDUMP_GROUP ? null : group);
       }
@@ -2765,6 +2783,9 @@ export function PlannerClient({
     if (!ensureWritable()) return;
     const selectedTask = currentTask(task);
     const taskId = selectedTask.id;
+    // A duration the user chooses is authoritative for this card, so the
+    // automatic estimate stops being announced as pending.
+    if (values.plannedMinutes !== undefined) automaticDurationProgress.cancel([task.id, taskId]);
     const keys = [
       taskQueueKey(taskId),
       plannerListKey(selectedTask.plannedDate, selectedTask.backlogWeekStart)
@@ -4647,6 +4668,7 @@ export function PlannerClient({
     return {
       task: recurrenceStatus && !task.recurrenceStatus ? { ...task, recurrenceStatus } : task,
       aiSuggestionsEnabled: aiTaskSuggestionsEnabled && !quickAddOffline,
+      durationPending: automaticDurationProgress.isPending(task.id),
       list: listsById.get(task.listId ?? ""),
       selectionList: selectedContextList,
       today,

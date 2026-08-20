@@ -180,6 +180,7 @@ export {
   type TaskPlacement as PersonalTaskPlacement
 } from "./tasks/schemas";
 export {
+  AUTOMATIC_DURATION_FALLBACK_MINUTES,
   createTaskApplication,
   type AdvancedTaskIdempotencyPort,
   type TaskApplication,

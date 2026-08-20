@@ -13,6 +13,7 @@ import {
 import * as React from "react";
 
 import { cn } from "../lib/utils";
+import { AiProgressIndicator } from "./ai-progress-indicator";
 import { Button } from "./button";
 import { MarkdownContent } from "./markdown-content";
 import {
@@ -107,6 +108,11 @@ export type TaskCardProps = {
   onEdit?: (task: TaskCardTask, event: React.MouseEvent<HTMLElement>) => void;
   keyboardShortcuts?: string;
   durationControl?: React.ReactNode;
+  /**
+   * Keeps the duration control in the leading timing row while the server
+   * estimates a planned time for a task that does not have one yet.
+   */
+  durationPending?: boolean;
   plannedDateControl?: React.ReactNode;
   plannedStartControl?: React.ReactNode;
   priorityControl?: React.ReactNode;
@@ -219,6 +225,7 @@ type TaskCardTimingRowProps = {
   plannedMinutes?: number | null;
   checklistPlannedMinutes?: number | null;
   durationControl?: React.ReactNode;
+  durationPending?: boolean;
 };
 
 function TaskCardTimingRow({
@@ -229,12 +236,14 @@ function TaskCardTimingRow({
   plannedStartControl,
   plannedMinutes,
   checklistPlannedMinutes,
-  durationControl
+  durationControl,
+  durationPending = false
 }: TaskCardTimingRowProps) {
   const showChecklistDuration = Boolean(
     checklistPlannedMinutes && checklistPlannedMinutes !== (plannedMinutes ?? 0)
   );
-  if (!plannedDateLabel && !plannedStartLabel && !plannedMinutes && !showChecklistDuration) {
+  const showDuration = Boolean(plannedMinutes) || durationPending;
+  if (!plannedDateLabel && !plannedStartLabel && !showDuration && !showChecklistDuration) {
     return null;
   }
 
@@ -252,7 +261,7 @@ function TaskCardTimingRow({
           {plannedDateControl ?? <span className="translate-y-1">{plannedDateLabel}</span>}
         </span>
       ) : null}
-      {plannedDateLabel && (plannedStartLabel || plannedMinutes || showChecklistDuration) ? (
+      {plannedDateLabel && (plannedStartLabel || showDuration || showChecklistDuration) ? (
         <span
           data-slot="task-card-time-separator"
           aria-hidden="true"
@@ -276,7 +285,7 @@ function TaskCardTimingRow({
           {plannedStartControl ?? <span className="translate-y-1">{plannedStartLabel}</span>}
         </span>
       ) : null}
-      {plannedStartLabel && (plannedMinutes || showChecklistDuration) ? (
+      {plannedStartLabel && (showDuration || showChecklistDuration) ? (
         <span
           data-slot="task-card-time-separator"
           aria-hidden="true"
@@ -285,20 +294,24 @@ function TaskCardTimingRow({
           ·
         </span>
       ) : null}
-      {plannedMinutes ? (
+      {showDuration ? (
         <span
           data-task-card-optional-control="duration"
-          data-assigned="true"
+          data-assigned={plannedMinutes ? "true" : "false"}
+          data-pending={durationPending || undefined}
           className="inline-flex min-h-11 shrink-0 items-center sm:min-h-8"
         >
-          {durationControl ?? (
-            <span className="inline-flex translate-y-1 text-[0.6875rem] tabular-nums text-muted-foreground">
-              {formatPlannedDuration(plannedMinutes)}
-            </span>
-          )}
+          {durationControl ??
+            (plannedMinutes ? (
+              <span className="inline-flex translate-y-1 text-[0.6875rem] tabular-nums text-muted-foreground">
+                {formatPlannedDuration(plannedMinutes)}
+              </span>
+            ) : (
+              <AiProgressIndicator label="Estimating planned time" className="translate-y-1" />
+            ))}
         </span>
       ) : null}
-      {plannedMinutes && showChecklistDuration ? (
+      {showDuration && showChecklistDuration ? (
         <span
           data-slot="task-card-time-separator"
           aria-hidden="true"
@@ -369,6 +382,7 @@ function TaskCard({
   onEdit,
   keyboardShortcuts,
   durationControl,
+  durationPending = false,
   plannedDateControl,
   plannedStartControl,
   priorityControl,
@@ -405,6 +419,7 @@ function TaskCard({
     task.plannedDateLabel ||
     plannedStartLabel ||
     task.plannedMinutes ||
+    durationPending ||
     (task.checklistPlannedMinutes && task.checklistPlannedMinutes !== (task.plannedMinutes ?? 0))
   );
   const rolloverLabel = `Rolled over ${task.rolloverCount} ${task.rolloverCount === 1 ? "time" : "times"}`;
@@ -468,6 +483,7 @@ function TaskCard({
               plannedMinutes={task.plannedMinutes}
               checklistPlannedMinutes={task.checklistPlannedMinutes}
               durationControl={durationControl}
+              durationPending={durationPending}
             />
           ) : undefined
         }
@@ -588,7 +604,7 @@ function TaskCard({
                 )}
               </span>
             ) : null}
-            {!task.plannedMinutes ? (
+            {!task.plannedMinutes && !durationPending ? (
               <span
                 data-task-card-optional-control="duration"
                 data-assigned="false"
