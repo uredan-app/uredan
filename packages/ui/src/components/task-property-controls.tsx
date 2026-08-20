@@ -4,6 +4,7 @@ import { ChevronDownIcon, Clock3Icon, FlagTriangleRightIcon, LoaderCircleIcon } 
 import { type FormEvent, useId, useRef, useState } from "react";
 
 import { cn } from "../lib/utils";
+import { AiProgressIndicator } from "./ai-progress-indicator";
 import { AiSuggestionButton } from "./ai-suggestion-button";
 import { Button, buttonVariants } from "./button";
 import { InlineError } from "./inline-error";
@@ -265,6 +266,11 @@ export type TaskDurationPickerProps = {
   selectionErrorMessage?: string;
   trigger?: "compact" | "field";
   showIcon?: boolean;
+  /**
+   * Reports that the server is estimating this planned time automatically. The
+   * control stays operable so a manual value can still be chosen or entered.
+   */
+  pending?: boolean;
   className?: string;
 };
 
@@ -277,6 +283,7 @@ function TaskDurationPicker({
   selectionErrorMessage = "Planned time could not be changed. Try again.",
   trigger = "compact",
   showIcon = true,
+  pending = false,
   className
 }: TaskDurationPickerProps) {
   const durationInputId = useId();
@@ -290,9 +297,14 @@ function TaskDurationPicker({
   const [suggestionError, setSuggestionError] = useState<string | null>(null);
   const draftRevision = useRef(0);
   const openRef = useRef(false);
+  const valueLabel = pending
+    ? "Estimating"
+    : value
+      ? formatPlannedDuration(value, "long")
+      : "Not set";
   const label = taskTitle
-    ? `Planned time for ${taskTitle}: ${value ? formatPlannedDuration(value, "long") : "Not set"}`
-    : `Planned time: ${value ? formatPlannedDuration(value, "long") : "Not set"}`;
+    ? `Planned time for ${taskTitle}: ${valueLabel}`
+    : `Planned time: ${valueLabel}`;
 
   async function saveMinutes(minutes: number | null) {
     if (disabled || busy) return;
@@ -361,11 +373,13 @@ function TaskDurationPicker({
       <PopoverTrigger
         disabled={disabled}
         aria-label={label}
+        aria-busy={pending || undefined}
         data-task-duration-trigger
+        data-task-duration-pending={pending || undefined}
         className={cn(
           buttonVariants({
             variant: trigger === "field" ? "outline" : "ghost",
-            size: trigger === "field" || value ? "sm" : "icon-sm"
+            size: trigger === "field" || value || pending ? "sm" : "icon-sm"
           }),
           trigger === "field"
             ? "w-full justify-start gap-2 px-2.5 text-foreground"
@@ -373,11 +387,19 @@ function TaskDurationPicker({
           className
         )}
       >
-        {showIcon ? <Clock3Icon aria-hidden="true" /> : null}
+        {pending ? (
+          <AiProgressIndicator label={label} decorative />
+        ) : showIcon ? (
+          <Clock3Icon aria-hidden="true" />
+        ) : null}
         {trigger === "field" ? (
           <>
             <span className="min-w-0 flex-1 truncate text-left">
-              {value ? formatPlannedDuration(value, "long") : "No planned time"}
+              {value
+                ? formatPlannedDuration(value, "long")
+                : pending
+                  ? "Estimating planned time"
+                  : "No planned time"}
             </span>
             <ChevronDownIcon className="text-muted-foreground" aria-hidden="true" />
           </>
@@ -385,7 +407,7 @@ function TaskDurationPicker({
           <span className="uredan-task-card-action-text text-[0.6875rem] tabular-nums">
             {formatPlannedDuration(value)}
           </span>
-        ) : (
+        ) : pending ? null : (
           <span className="uredan-task-card-action-text hidden text-[0.6875rem]">
             No planned time
           </span>
@@ -398,6 +420,11 @@ function TaskDurationPicker({
             Enter minutes or a compact duration such as 1h30 or 1 30.
           </PopoverDescription>
         </PopoverHeader>
+        {pending ? (
+          <p role="status" className="mb-2 text-xs text-muted-foreground">
+            Estimating a planned time. Choosing one now keeps your value.
+          </p>
+        ) : null}
         <div className="grid grid-cols-5 gap-1" aria-label="Planned time presets">
           {durationPresets.map((minutes) => (
             <Button

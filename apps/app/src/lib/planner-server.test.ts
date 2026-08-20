@@ -247,6 +247,22 @@ describe("planner entitlement clock", () => {
     expect(repositoryMocks.getLabelsForTasks).not.toHaveBeenCalled();
   });
 
+  it("reports the owner automatic-duration preference and defaults it to enabled", async () => {
+    await expect(loadPlannerShell(requestHeaders(trialStartedAt))).resolves.toMatchObject({
+      automaticDurationEnabled: true
+    });
+
+    profile = { ...profile, automaticDurationEnabled: false };
+    await expect(loadPlannerShell(requestHeaders(trialStartedAt))).resolves.toMatchObject({
+      automaticDurationEnabled: false
+    });
+
+    profile = { ...profile, automaticDurationEnabled: null };
+    await expect(loadPlannerShell(requestHeaders(trialStartedAt))).resolves.toMatchObject({
+      automaticDurationEnabled: true
+    });
+  });
+
   it("keeps deferred completed Braindump pagination on the same filtered query", async () => {
     const page = await loadActivePlannerRangePage(requestHeaders(trialStartedAt), {
       startDate: "2026-07-27",

@@ -54,6 +54,8 @@ export type PlannerPayload = {
   nextCursor: string | null;
   entitlement: EntitlementView;
   appearance: AppearancePreferences;
+  /** Owner preference that decides whether new tasks receive a generated duration. */
+  automaticDurationEnabled: boolean;
   timezone: string;
   startDate: string;
   today: string;
@@ -592,6 +594,7 @@ export async function loadPlanner(
         trialEndsAt: new Date(now.getTime() + 72 * 60 * 60 * 1000).toISOString()
       },
       appearance,
+      automaticDurationEnabled: true,
       timezone,
       startDate,
       today,
@@ -646,6 +649,7 @@ export async function loadPlanner(
           }),
     entitlement: entitlementView(context.profile, context.subscription, context.entitlement),
     appearance,
+    automaticDurationEnabled: context.profile.automaticDurationEnabled ?? true,
     timezone: context.profile.timezone,
     startDate,
     today: context.today,
@@ -678,6 +682,7 @@ export async function loadPlannerShell(
       colorMode: context.profile.colorMode,
       visualTheme: context.profile.visualTheme
     }),
+    automaticDurationEnabled: context.profile.automaticDurationEnabled ?? true,
     timezone: context.profile.timezone,
     startDate,
     today: context.today,

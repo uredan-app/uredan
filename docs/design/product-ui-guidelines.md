@@ -2362,14 +2362,28 @@ prefill its existing required parent-title field, but never overwrites user
 input or submits the recoverable-destructive operation.
 
 When **Set duration automatically for new tasks** is enabled in Planning
-settings, creating a task without a supplied duration may return that task with
-one server-generated planned duration. This adds no composer control, prompt,
+settings, creating a task without a supplied duration returns that task with one
+server-generated planned duration. This adds no composer control, prompt,
 confirmation, or capture step. A duration chosen before submission always wins;
 the generated value uses the ordinary editable duration control and can be
 changed or cleared immediately. Disabling the account-level preference affects
-future creation only. Inference failure or timeout still creates the task with
-duration unset, and offline creation keeps the local duration unset until a
-server acknowledgement supplies an estimate.
+future creation only. Inference failure or timeout falls back to a one-hour
+duration rather than leaving the task unset, and offline creation keeps the
+local duration unset until a server acknowledgement supplies the value.
+
+Because that outcome is guaranteed, the new card keeps its duration control in
+the leading timing row from the first frame and shows the shared quiet progress
+indicator there until the authoritative duration arrives. The card must not
+render without a duration and then reflow when one appears. The control stays
+operable during the wait: a duration the user picks wins and ends the indicator,
+and the popover states that in one quiet status line. The indicator is the
+shared `AiProgressIndicator` primitive, reserved for bounded reasoning Uredan
+performs on the user's behalf so later automatic properties reuse one visual
+language. It carries no provider branding, no percentage, and no new action, it
+stops animating under reduced motion, and the trigger reports its state through
+its existing accessible name plus `aria-busy`. It never appears while offline,
+read-only, in mock previews, or when the rollout or the owner preference is off;
+a truly unset duration keeps its existing collapsed action-row affordance.
 
 The duration and label affordances use the same borderless Sparkles icon action
 in compact task controls and task details. Keep **Suggest time** and **Suggest
@@ -2381,6 +2395,8 @@ disable or move the surrounding manual controls.
 Do not add another task-card action, planner-header AI control, chat panel,
 assistant destination, streaming prose, provider branding, glow, gradient, or
 automatic background mutation beyond the bounded new-task duration rule above.
+Do not introduce a second progress treatment for automatic reasoning; extend the
+shared indicator instead.
 Manual controls remain enabled during inference. Use one quiet inline
 unavailable message, keep focus in the current control, and let Escape retain
 its existing focus-return behavior. Suggestions are absent while offline,

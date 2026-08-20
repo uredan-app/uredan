@@ -388,3 +388,139 @@ restores its last confirmed value, keeps focus, and reports one adjacent error.
 - Verify Planning settings at 375 px and 1280 px with pointer and keyboard,
   followed by format, architecture, MCP, database, lint, typecheck, unit,
   Storybook, build, and focused browser gates.
+
+## Automatic duration progress follow-up
+
+Reviewed: 2026-08-20
+
+### User outcome and frequency
+
+Every ordinary new task created while automatic duration is enabled now shows,
+at the moment its card appears, that a planned time is being decided and where
+that value will land. The outcome is a card whose leading timing row is stable
+from the first frame instead of one that appears without a duration and reflows
+a second later. This is seen on every ordinary capture, so it is the most
+frequent surface touched by AI work in the product.
+
+Success means the user can read the card immediately, can still choose a
+duration manually while the estimate runs, and never sees a card that promises a
+duration it does not get.
+
+### Existing journey and regression surface
+
+The current journey is unchanged: focus a composer, type a title, submit,
+continue capturing. The step-count delta is zero and focus returns exactly as
+before. The accepted 2026-08-16 follow-up deliberately added no loading
+treatment because inference could legitimately produce nothing. Production use
+showed the resulting card movement: the compact card renders with the duration
+control collapsed into the hover-revealed action row, then re-renders with a
+duration in the leading timing row once the authoritative task arrives, so the
+title shifts down on the busiest surface in the product.
+
+The adjacent regression surface is the compact timing row and its date, start
+time, and checklist-total members; the collapsed action row that still owns a
+truly unset duration; task-card geometry at 375 px; the duration popover and its
+manual entry, presets, and **Suggest time** action; optimistic create rollback;
+offline capture and queued replica creation; Tasks library cards; read-only and
+mock previews; and the owner preference in Planning settings.
+
+### Current pattern evidence
+
+[Notion AI Autofill](https://www.notion.com/help/autofill) was revalidated on
+2026-08-20. An autofilled property shows its generation state in the property's
+own cell rather than in a separate panel, and the property remains editable.
+Uredan adopts in-place progress at the exact property and rejects a separate
+status surface.
+
+[ClickUp AI Fields](https://help.clickup.com/hc/en-us/articles/18450100382871-What-are-AI-Fields)
+was revalidated on 2026-08-20. A generating AI field shows a small progress
+state in the field itself, keeps the field editable, and leaves the surrounding
+task row unchanged. Uredan adopts the field-local indicator and editable
+control, and continues to reject a persistent AI field, provider branding, and
+bulk regeneration.
+
+The accepted Uredan compact-property research remains authoritative for the
+timing row, unset-control collapsing, and 44 px effective touch targets. This
+follow-up is a narrow extension of that accepted pattern, so it updates this
+document rather than adding a separate research file.
+
+### Options and rejected alternatives
+
+1. Keep the current behavior and let the duration appear when it arrives.
+   Rejected because the card reflows on the most frequent surface and the user
+   cannot tell whether a duration is coming.
+2. Show a skeleton placeholder for the whole card until the duration resolves.
+   Rejected because it hides the title the user just typed and makes the card
+   unusable during the wait.
+3. Optimistically render the fallback duration immediately and silently replace
+   it with the estimate. Rejected because it shows a value the user did not
+   choose as though it were settled, and a later replacement looks like data
+   loss.
+4. Render the real duration control immediately in the leading timing row with
+   one quiet progress indicator, keep it operable, and resolve it from the
+   authoritative task. Chosen because it keeps the card geometry stable, states
+   what is happening at the exact property, and preserves the manual path.
+
+Because option 4 promises a duration, the server no longer leaves the duration
+unset when inference fails: it falls back to one hour. That guarantee is the
+condition for showing the control at all, and is recorded in ADR 0023.
+
+### Recommended integration and before/after steps
+
+Before: submit a task -> card appears with no duration -> a duration may appear
+in the timing row and shift the title.
+
+After: submit a task -> card appears with the duration control already in the
+timing row showing progress -> the control resolves in place to the estimate,
+or to one hour when inference is unavailable. The step count is unchanged and
+no new action, confirmation, or announcement interrupts capture.
+
+The indicator is the shared `AiProgressIndicator` primitive in `@uredan/ui`: a
+small reduced-motion-safe glyph with an accessible label and no provider
+branding, reserved for bounded reasoning Uredan performs on the user's behalf so
+later automatic properties reuse one visual language. The duration trigger keeps
+its accessible name pattern and reports **Planned time for <task>: Estimating**
+with `aria-busy`. Opening the picker during the wait shows one quiet status line
+that choosing a value now keeps it.
+
+### State, responsive, accessibility, and data contract
+
+- **Desktop and mobile:** the duration control occupies its ordinary timing-row
+  slot, so the card keeps the same height and the title never shifts when the
+  value arrives. The trigger keeps a 44 px effective target at 375 px and 32 px
+  on desktop, and the row still wraps without horizontal overflow.
+- **Keyboard and touch:** the control stays focusable and operable during the
+  wait; it is an ordinary popover trigger and adds no gesture target.
+- **Reduced motion:** the shared glyph stops animating under
+  `prefers-reduced-motion` and remains a static, labelled state.
+- **Loading:** progress is browser-local presentation state. It starts only for
+  an optimistic create with no supplied duration while the rollout, the owner
+  preference, live mode, and the online transport all hold.
+- **Resolution:** progress ends when the authoritative task carries a planned
+  duration, when the user picks one manually, when creation fails and the
+  optimistic card rolls back, or after a bounded 20-second wait so a dropped
+  response cannot leave a card spinning.
+- **Empty, error, disabled, read-only, offline, mock:** no indicator appears.
+  An unset duration keeps its existing collapsed action-row affordance, and the
+  manual path is unchanged in every one of these states.
+- **Rollback:** the indicator has no optimistic value to roll back. A failed
+  create removes both the card and its progress.
+- **Data contract:** the browser receives only the owner preference flag with
+  the authenticated planner payload. The duration itself is produced and stored
+  by the server; no client supplies, requests, or caches the estimate.
+
+### Verification plan
+
+- Unit-test progress start, single-start idempotence, resolution from an
+  authoritative duration, manual cancellation, missing-task tolerance, and
+  bounded expiry.
+- Unit-test the guaranteed server duration: validated estimate, provider
+  failure fallback to one hour, and an update conflict that leaves creation
+  untouched.
+- Cover the owner preference in the authenticated planner payload, including
+  the enabled default for an unset column.
+- Add Storybook coverage for the pending duration trigger, the operable manual
+  path during the wait, reduced motion, the shared indicator itself, and the
+  card keeping one duration control in the timing row at 1280 px and 375 px.
+- Re-run planner, Tasks, offline, and accessibility gates plus format,
+  architecture, MCP, lint, typecheck, unit, and Storybook checks.
