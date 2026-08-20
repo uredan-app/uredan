@@ -487,10 +487,12 @@ describe("TaskInspector AI suggestions", () => {
           )
         );
       });
-      const splitTrigger = [...container.querySelectorAll("button")].find(
-        (button) => button.textContent?.trim() === "Split task…"
+      const splitTrigger = container.querySelector<HTMLButtonElement>(
+        'button[aria-label="Split task"]'
       );
-      expect(splitTrigger).toBeDefined();
+      expect(splitTrigger).not.toBeNull();
+      expect(splitTrigger?.textContent?.trim()).toBe("");
+      expect(splitTrigger?.parentElement?.textContent).toContain("Planned time");
       await act(async () => splitTrigger!.click());
 
       const dialog = document.querySelector('[role="dialog"]');

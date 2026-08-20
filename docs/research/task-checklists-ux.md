@@ -4,6 +4,11 @@ Status: implementation gate
 
 Reviewed: 2026-07-29
 
+Superseded for current child-task and capture behavior by
+[ADR 0034](../adr/0034-canonical-checklist-tasks-and-expandable-cards.md) and the
+2026-08-20 direct-capture follow-up in
+[Checklist task cards UX](./checklist-task-cards-ux.md).
+
 Decision: [ADR 0014](../adr/0014-advanced-personal-task-workflows.md)
 
 ## User outcome and frequency

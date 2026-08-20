@@ -25,6 +25,11 @@ export function plannerWeekEntryGroup(groups: TaskGroups, weekStart: string): st
   return plannerWeekBacklogHasTasks(groups, weekStart) ? weeklyBacklogGroup(weekStart) : weekStart;
 }
 
+export function plannerTodayEntryGroup(groups: TaskGroups, today: string): string {
+  const weekStart = getPlannerWeekStart(today);
+  return plannerWeekBacklogHasTasks(groups, weekStart) ? weeklyBacklogGroup(weekStart) : today;
+}
+
 export function plannerWeekBacklogStartsExpanded(
   groups: TaskGroups,
   today: string,
@@ -43,9 +48,11 @@ type CreatePlannerNavigationHandlersOptions = {
   plannerMode: PlannerMode;
   plannerPanOriginRef: PlannerRef<PlannerPanOrigin | null>;
   plannerScrollLeftRef: PlannerRef<number>;
+  resolveTodayEntryGroup: (today: string) => string;
   resolveWeekEntryGroup: (weekStart: string) => string;
   scrollRecycleLockedRef: PlannerRef<boolean>;
   scrollRecycleRef: PlannerRef<{ left: number } | null>;
+  scrollTargetTodayRef: PlannerRef<boolean>;
   scrollTargetWeekRef: PlannerRef<string | null>;
   selectedDate: string;
   selectedDateRef: PlannerRef<string>;
@@ -72,9 +79,11 @@ export function createPlannerNavigationHandlers({
   plannerMode,
   plannerPanOriginRef,
   plannerScrollLeftRef,
+  resolveTodayEntryGroup,
   resolveWeekEntryGroup,
   scrollRecycleLockedRef,
   scrollRecycleRef,
+  scrollTargetTodayRef,
   scrollTargetWeekRef,
   selectedDate,
   selectedDateRef,
@@ -94,6 +103,7 @@ export function createPlannerNavigationHandlers({
     const daysToAdd = weeksToAdd * 7;
     const nextStart = format(addDays(parseISO(startDate), daysToAdd), "yyyy-MM-dd");
     const nextSelected = nextStart;
+    scrollTargetTodayRef.current = false;
     scrollTargetWeekRef.current = nextStart;
     selectedDateRef.current = nextSelected;
     setStartDate(nextStart);
@@ -125,6 +135,7 @@ export function createPlannerNavigationHandlers({
 
   function returnToToday() {
     const todayWeekStart = getPlannerWeekStart(today);
+    scrollTargetTodayRef.current = true;
     scrollTargetWeekRef.current = todayWeekStart;
     selectedDateRef.current = today;
     setStartDate(todayWeekStart);
@@ -135,7 +146,8 @@ export function createPlannerNavigationHandlers({
       scrollRecycleLockedRef.current = true;
       requestAnimationFrame(() => {
         scrollTargetWeekRef.current = null;
-        alignPlannerGroup(resolveWeekEntryGroup(todayWeekStart));
+        scrollTargetTodayRef.current = false;
+        alignPlannerGroup(resolveTodayEntryGroup(today));
         requestAnimationFrame(() => {
           requestAnimationFrame(() => {
             scrollRecycleLockedRef.current = false;

@@ -283,6 +283,7 @@ import {
   createPlannerNavigationHandlers,
   plannerWeekBacklogHasTasks,
   plannerWeekBacklogStartsExpanded,
+  plannerTodayEntryGroup,
   plannerWeekEntryGroup
 } from "./planner/planner-navigation-controller";
 import { PlannerMobileDayNavigation } from "./planner/planner-mobile-day-navigation";
@@ -704,11 +705,16 @@ export function PlannerClient({
     );
   const completedBraindumpLoadRef = useRef<Promise<void> | null>(null);
   const scrollTargetWeekRef = useRef<string | null>(initialWeekStart);
+  const scrollTargetTodayRef = useRef(false);
   const scrollRecycleRef = useRef<{ left: number } | null>(null);
   const scrollRecycleLockedRef = useRef(false);
 
   const resolveWeekEntryGroup = useCallback(
     (weekStart: string) => plannerWeekEntryGroup(groupsRef.current, weekStart),
+    [groupsRef]
+  );
+  const resolveTodayEntryGroup = useCallback(
+    (currentToday: string) => plannerTodayEntryGroup(groupsRef.current, currentToday),
     [groupsRef]
   );
 
@@ -974,7 +980,11 @@ export function PlannerClient({
         if (!entryDataReady) return;
         scrollTargetWeekRef.current = null;
         scrollRecycleLockedRef.current = true;
-        alignPlannerGroup(resolveWeekEntryGroup(targetWeek));
+        const targetGroup = scrollTargetTodayRef.current
+          ? resolveTodayEntryGroup(today)
+          : resolveWeekEntryGroup(targetWeek);
+        scrollTargetTodayRef.current = false;
+        alignPlannerGroup(targetGroup);
       }
     }
 
@@ -992,7 +1002,9 @@ export function PlannerClient({
     replicaSnapshot?.lastSyncedAt,
     replicaSnapshot?.phase,
     replicaStartupReady,
+    resolveTodayEntryGroup,
     resolveWeekEntryGroup,
+    today,
     usesReplica
   ]);
 
@@ -4193,9 +4205,11 @@ export function PlannerClient({
     plannerMode,
     plannerPanOriginRef,
     plannerScrollLeftRef,
+    resolveTodayEntryGroup,
     resolveWeekEntryGroup,
     scrollRecycleLockedRef,
     scrollRecycleRef,
+    scrollTargetTodayRef,
     scrollTargetWeekRef,
     selectedDate,
     selectedDateRef,

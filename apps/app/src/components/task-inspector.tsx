@@ -1295,7 +1295,106 @@ function TaskInspector({
             )}
           </div>
           <div className="space-y-2">
-            <span className="block text-sm font-medium">Planned time</span>
+            <div className="flex min-h-8 items-center justify-between gap-2">
+              <span className="block text-sm font-medium">Planned time</span>
+              {task.plannedMinutes && onSplitDuration ? (
+                <Dialog
+                  open={splitOpen}
+                  dismissible={!splitSaving}
+                  onOpenChange={(open) => {
+                    setSplitOpen(open);
+                    if (open) {
+                      setSplitCreatedMinutes(null);
+                      setSplitOriginalMinutes(task.plannedMinutes ?? 30);
+                    }
+                    setSplitError(null);
+                  }}
+                >
+                  <DialogTrigger
+                    render={
+                      <Button
+                        type="button"
+                        size="icon-sm"
+                        variant="ghost"
+                        disabled={
+                          readOnly ||
+                          !online ||
+                          task.completed ||
+                          Boolean(task.parentTaskId) ||
+                          Boolean(task.origin)
+                        }
+                        aria-label="Split task"
+                        title="Split task"
+                        className="text-muted-foreground"
+                      />
+                    }
+                  >
+                    <ScissorsIcon aria-hidden="true" />
+                  </DialogTrigger>
+                  <DialogContent closeButtonDisabled={splitSaving}>
+                    <DialogHeader>
+                      <DialogTitle>Split task duration</DialogTitle>
+                      <DialogDescription>
+                        Create an adjacent task and confirm how much time stays on this one.
+                      </DialogDescription>
+                    </DialogHeader>
+                    <div className="grid gap-4 sm:grid-cols-2">
+                      <div className="space-y-2">
+                        <span className="block text-sm font-medium">New task</span>
+                        <TaskDurationPicker
+                          value={splitCreatedMinutes}
+                          trigger="field"
+                          disabled={splitSaving}
+                          onSelect={(minutes) => {
+                            setSplitCreatedMinutes(minutes);
+                            if (minutes !== null && task.plannedMinutes) {
+                              setSplitOriginalMinutes(Math.max(1, task.plannedMinutes - minutes));
+                            }
+                          }}
+                        />
+                      </div>
+                      <div className="space-y-2">
+                        <span className="block text-sm font-medium">Keep on original</span>
+                        <TaskDurationPicker
+                          value={splitOriginalMinutes}
+                          trigger="field"
+                          disabled={splitSaving}
+                          onSelect={(minutes) => {
+                            if (minutes !== null) setSplitOriginalMinutes(minutes);
+                          }}
+                        />
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          disabled={splitSaving}
+                          onClick={() => setSplitOriginalMinutes(task.plannedMinutes ?? 30)}
+                        >
+                          Keep previous duration
+                        </Button>
+                      </div>
+                    </div>
+                    {splitError ? <InlineError>{splitError}</InlineError> : null}
+                    <DialogFooter>
+                      <DialogClose
+                        disabled={splitSaving}
+                        className={buttonVariants({ variant: "outline", className: "min-h-11" })}
+                      >
+                        Cancel
+                      </DialogClose>
+                      <Button
+                        type="button"
+                        className="min-h-11"
+                        disabled={splitSaving || splitCreatedMinutes === null}
+                        onClick={() => void submitDurationSplit()}
+                      >
+                        {splitSaving ? "Splitting…" : "Create split task"}
+                      </Button>
+                    </DialogFooter>
+                  </DialogContent>
+                </Dialog>
+              ) : null}
+            </div>
             <TaskDurationPicker
               value={draft.plannedMinutes ? Number(draft.plannedMinutes) : null}
               disabled={readOnly}
@@ -1310,102 +1409,6 @@ function TaskInspector({
                 if (!saved) throw new Error("Planned time was not saved.");
               }}
             />
-            {task.plannedMinutes && onSplitDuration ? (
-              <Dialog
-                open={splitOpen}
-                dismissible={!splitSaving}
-                onOpenChange={(open) => {
-                  setSplitOpen(open);
-                  if (open) {
-                    setSplitCreatedMinutes(null);
-                    setSplitOriginalMinutes(task.plannedMinutes ?? 30);
-                  }
-                  setSplitError(null);
-                }}
-              >
-                <DialogTrigger
-                  render={
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="ghost"
-                      disabled={
-                        readOnly ||
-                        !online ||
-                        task.completed ||
-                        Boolean(task.parentTaskId) ||
-                        Boolean(task.origin)
-                      }
-                      className="text-muted-foreground"
-                    />
-                  }
-                >
-                  <ScissorsIcon aria-hidden="true" />
-                  Split task…
-                </DialogTrigger>
-                <DialogContent closeButtonDisabled={splitSaving}>
-                  <DialogHeader>
-                    <DialogTitle>Split task duration</DialogTitle>
-                    <DialogDescription>
-                      Create an adjacent task and confirm how much time stays on this one.
-                    </DialogDescription>
-                  </DialogHeader>
-                  <div className="grid gap-4 sm:grid-cols-2">
-                    <div className="space-y-2">
-                      <span className="block text-sm font-medium">New task</span>
-                      <TaskDurationPicker
-                        value={splitCreatedMinutes}
-                        trigger="field"
-                        disabled={splitSaving}
-                        onSelect={(minutes) => {
-                          setSplitCreatedMinutes(minutes);
-                          if (minutes !== null && task.plannedMinutes) {
-                            setSplitOriginalMinutes(Math.max(1, task.plannedMinutes - minutes));
-                          }
-                        }}
-                      />
-                    </div>
-                    <div className="space-y-2">
-                      <span className="block text-sm font-medium">Keep on original</span>
-                      <TaskDurationPicker
-                        value={splitOriginalMinutes}
-                        trigger="field"
-                        disabled={splitSaving}
-                        onSelect={(minutes) => {
-                          if (minutes !== null) setSplitOriginalMinutes(minutes);
-                        }}
-                      />
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="ghost"
-                        disabled={splitSaving}
-                        onClick={() => setSplitOriginalMinutes(task.plannedMinutes ?? 30)}
-                      >
-                        Keep previous duration
-                      </Button>
-                    </div>
-                  </div>
-                  {splitError ? <InlineError>{splitError}</InlineError> : null}
-                  <DialogFooter>
-                    <DialogClose
-                      disabled={splitSaving}
-                      className={buttonVariants({ variant: "outline", className: "min-h-11" })}
-                    >
-                      Cancel
-                    </DialogClose>
-                    <Button
-                      type="button"
-                      className="min-h-11"
-                      disabled={splitSaving || splitCreatedMinutes === null}
-                      onClick={() => void submitDurationSplit()}
-                    >
-                      {splitSaving ? "Splitting…" : "Create split task"}
-                    </Button>
-                  </DialogFooter>
-                </DialogContent>
-              </Dialog>
-            ) : null}
           </div>
 
           <div className="space-y-2">
