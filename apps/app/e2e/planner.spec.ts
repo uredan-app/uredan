@@ -2041,6 +2041,25 @@ test("uses task presence to anchor explicit desktop week navigation", async ({
   }
 });
 
+test("returns to Today first when the current Backlog is empty", async ({ page }) => {
+  test.skip(isCompactLayout(page), "Desktop Today recovery owns the continuous rail alignment.");
+  await gotoPlanner(page);
+
+  await openPlannerTaskPlanning(page, "demo-week", "Outline next week", "backlog:2026-07-27");
+  await plannerTaskDayOption(page, "Today").click();
+  if (await plannerTaskInspector(page).isVisible()) {
+    await plannerTaskInspector(page).getByRole("button", { name: "Close" }).click();
+  }
+  await expect(plannerTask(page, "demo-week", "backlog:2026-07-27")).toHaveCount(0);
+  await expect(plannerTask(page, "demo-week", "2026-07-27")).toBeVisible();
+
+  await page.getByRole("button", { name: "Go to next week" }).click();
+  await expect.poll(() => plannerGroupInset(page, "2026-08-03")).toBeGreaterThanOrEqual(10);
+  await page.getByRole("button", { name: "Return to Today" }).click();
+  await expect.poll(() => plannerGroupInset(page, "2026-07-27")).toBeGreaterThanOrEqual(10);
+  await expect.poll(() => plannerGroupInset(page, "2026-07-27")).toBeLessThanOrEqual(14);
+});
+
 test("keeps an empty following-week Backlog compact until it has a task", async ({ page }) => {
   test.skip(
     isCompactLayout(page),
@@ -3777,14 +3796,32 @@ test("manages checklist, labels, recurrence, and reminder from task details", as
   await expect(inspector.getByRole("combobox", { name: "Repeat pattern" })).toHaveCount(0);
   await expect(inspector.getByLabel("Reminder date")).toHaveCount(0);
 
-  await inspector.getByRole("button", { name: "Add item", exact: true }).click();
-  await inspector
-    .getByRole("textbox", { name: "New checklist items" })
-    .fill("Draft outline\nShare outline");
-  await inspector.getByRole("button", { name: "Add 2 items" }).click();
+  const checklistComposer = inspector.getByRole("textbox", {
+    name: "Add a task to checklist"
+  });
+  await checklistComposer.fill("Draft outline");
+  await checklistComposer.press("Enter");
+  await expect(checklistComposer).toBeFocused();
+  await checklistComposer.fill("Share outline");
+  await checklistComposer.press("Enter");
   await expect(inspector.getByText("0 of 2 complete")).toBeVisible();
   await expect(inspector.locator("[data-checklist-task-card]")).toHaveCount(2);
   await expect(inspector.getByRole("textbox", { name: /Checklist item/ })).toHaveCount(0);
+
+  const plannedTimeLabel = inspector.getByText("Planned time", { exact: true });
+  const splitTask = inspector.getByRole("button", { name: "Split task", exact: true });
+  await expect(splitTask).toBeVisible();
+  const [plannedTimeBox, splitTaskBox] = await Promise.all([
+    plannedTimeLabel.boundingBox(),
+    splitTask.boundingBox()
+  ]);
+  expect(plannedTimeBox).not.toBeNull();
+  expect(splitTaskBox).not.toBeNull();
+  expect(
+    Math.abs(
+      plannedTimeBox!.y + plannedTimeBox!.height / 2 - (splitTaskBox!.y + splitTaskBox!.height / 2)
+    )
+  ).toBeLessThanOrEqual(2);
 
   await inspector.getByRole("button", { name: "Complete: Draft outline" }).click();
   await expect(inspector.getByText("1 of 2 complete")).toBeVisible();
@@ -3961,7 +3998,7 @@ test("manages checklist, labels, recurrence, and reminder from task details", as
     .getByRole("button", { name: "Planned time for Share outline: Not set" })
     .click();
   const childDuration = page.getByRole("dialog", { name: "Planned time" });
-  await childDuration.getByLabel("Minutes").fill("30");
+  await childDuration.getByLabel("Duration").fill("30m");
   await childDuration.getByRole("button", { name: "Save" }).click();
   await expect(
     shareOutlineItem.getByRole("button", {
@@ -4014,9 +4051,9 @@ test("manages checklist, labels, recurrence, and reminder from task details", as
       "Inherited from the parent task. Change the parent List to move both together."
     )
   ).toBeVisible();
-  await expect(childInspector.getByRole("button", { name: "Add item", exact: true })).toHaveCount(
-    0
-  );
+  await expect(
+    childInspector.getByRole("textbox", { name: "Add a task to checklist" })
+  ).toHaveCount(0);
   await expect(childInspector.getByRole("button", { name: "Add repeat" })).toHaveCount(0);
 
   await expect(
@@ -4887,7 +4924,7 @@ test("disables every planner mutation in the read-only fixture", async ({ page }
   ).toBeDisabled();
   await expect(inspector.getByRole("button", { name: /^Change task date:/ })).toBeDisabled();
   await expect(inspector.getByRole("button", { name: /^Set due date:/ })).toBeDisabled();
-  await expect(inspector.getByRole("button", { name: "Add item" })).toBeDisabled();
+  await expect(inspector.getByRole("textbox", { name: "Add a task to checklist" })).toBeDisabled();
   await expect(
     inspector.getByRole("button", {
       name: "Labels for Shape the day before it shapes you: No labels"

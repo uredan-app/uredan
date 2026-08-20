@@ -421,3 +421,73 @@ planned linked child remains in its date or Backlog destination.
   status pickers, Timeline totals/order, recurrence, reminder delivery state,
   import/grouping, Trash, replica rollback, accessibility, formatting,
   architecture, MCP, database, unit, Storybook, build, and focused Playwright.
+
+## Narrow follow-up: direct checklist capture and duration split placement
+
+Reviewed: 2026-08-20
+
+### User outcome and frequency
+
+A person can type a checklist task as soon as task details opens and can find
+the occasional Split action beside Planned time. Success means checklist entry
+no longer begins with a reveal button and Split no longer consumes a second row
+under the duration field.
+
+### Existing journey and regression surface
+
+The canonical child-task boundary, validation, rollback, parent relationship,
+and expanded-card rendering remain unchanged. Checklist creation changes from
+**Add item** -> type -> submit to type -> submit. Splitting remains one icon
+activation followed by the existing focused dialog. The regression surface is
+Copy, multiline paste, the 100-child limit, loading, pending, failure,
+read-only/offline states, deletion focus, child nesting rejection, Planned time
+layout, split eligibility, dialog cancellation, and focus return.
+
+The accepted title-first Uredan composer already keeps an **Add a task** field
+present and focused after Enter, and existing details labels already pair
+bounded icon actions with their field. This applies those exact patterns, so
+additional external workflow research would not change the decision.
+
+### Options and rejected alternatives
+
+1. Rename **Add item** without removing the reveal step. Rejected because it
+   does not improve direct capture.
+2. Reuse the full Planner composer. Rejected because its optional task
+   properties cannot be applied by the checklist add command.
+3. Put Split in a general overflow. Rejected because it obscures the field the
+   action changes.
+4. Use a persistent lightweight title composer plus a trailing icon-only Split
+   action in the Planned time label row. Selected because it reduces capture by
+   one step without changing canonical child or duration capabilities.
+
+### Recommended integration and before/after steps
+
+Place **Add a task** immediately after the Checklist header and before child
+cards. Enter submits all non-empty lines, successful submission clears the
+draft and keeps focus, Escape clears without hiding the field, and a failed
+submission preserves the draft. Copy remains in the header. Limit, pending,
+read-only, and offline states disable the input without removing it.
+
+Place a Scissors-only **Split task** trigger at the trailing edge of the
+**Planned time** label row. Keep the existing dialog, duration suggestions,
+confirm/cancel flow, and disabled conditions.
+
+### State, responsive, accessibility, and data contract
+
+The composer and Split trigger retain 44 px coarse-pointer targets, shared
+focus rings, complete accessible names, narrow-screen wrapping, and immediate
+reduced-motion behavior. Deletion falls back to the persistent composer after
+next/previous children. Neither change adds a nested checklist, mutation,
+schema, ownership, entitlement, browser, application, or MCP contract.
+
+### Verification plan
+
+- Cover direct Enter submission, continued focus, multiline paste, failure
+  preservation, limit/read-only disabling, Copy, and deletion fallback in the
+  shared checklist story and focused browser test.
+- Assert Split is icon-only, belongs to the Planned time label row, opens the
+  unchanged dialog, returns focus, and preserves all disabled conditions at
+  desktop and 375 px.
+- Re-run checklist application/persistence coverage, shared accessibility,
+  Storybook, focused Planner browser coverage, format, architecture, MCP, lint,
+  typecheck, tests, and relevant builds.

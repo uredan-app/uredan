@@ -2,7 +2,7 @@
 
 Status: product design gate
 
-Last updated: 2026-08-17
+Last updated: 2026-08-20
 
 ## Product principle
 
@@ -11,6 +11,122 @@ quiet infrastructure for decisions, not a dashboard competing for attention.
 Use whitespace and alignment before color or decoration. The flat day surface
 may use restrained elevation to distinguish individual task actions without
 turning the planner into a stack of ornamental cards.
+
+## Task capture, detail actions, and Today recovery UX impact
+
+### User outcome and frequency
+
+People can add checklist tasks without first revealing a form, find task
+splitting beside the duration it acts on, and recover Today at the leading edge
+of an otherwise empty current-week rail. Checklist capture and Today recovery
+are frequent; duration splitting is occasional. Success means the checklist
+always begins with **Add a task**, the split action is an icon in the **Planned
+time** label row, and **Return to Today** aligns a non-empty current Backlog
+first or Today itself when that Backlog has no tasks.
+
+### Existing journey and regression surface
+
+Checklist creation currently requires **Add item** -> focus a revealed field ->
+enter content -> submit. The standard Planner composer already keeps its title
+field present, submits on Enter, and restores focus for continued capture. The
+split action currently sits below the duration field even though it changes
+that field. Desktop week entry currently shares one Backlog-or-Monday anchor
+between initial entry, week arrows, and Today recovery, leaving Today off-screen
+after an explicit recovery when the Backlog is empty.
+
+The checklist flow changes from reveal -> type -> submit to type -> submit, a
+one-step reduction. Splitting and Today recovery retain one activation, so
+their step-count delta is zero. Adjacent regressions are checklist Copy,
+multiline paste, the 100-item limit, canonical child creation, deletion focus,
+read-only/offline states, inspector grid alignment, split-dialog focus and
+disabled rules, initial/week-arrow alignment, Backlog loading and expansion,
+desktop virtualization, pinned Braindump widths, mobile date selection, and
+keyboard focus.
+
+### Current pattern evidence
+
+The accepted Uredan title-first composer already establishes a persistent
+**Add a task** field with Enter submission and continued focus. The accepted
+checklist-task contract keeps canonical one-level children and task-field
+rollback, so only the entry control changes. Label rows already place bounded
+icon actions at their trailing edge. The continuous Planner already aligns an
+available Backlog group or a dated group through the same scroll helper. These
+are exact extensions of accepted local patterns; additional external-product
+research would not change their insertion points or information hierarchy.
+
+### Options and rejected alternatives
+
+1. Keep **Add item** and only rename it. Rejected because capture still starts
+   with an unnecessary reveal step.
+2. Reuse the complete Planner composer inside a checklist. Rejected because it
+   would expose properties the checklist add capability cannot apply and
+   duplicate child-detail controls.
+3. Move Split into an overflow menu. Rejected because it hides an action whose
+   scope is exactly the adjacent duration field.
+4. Apply Today alignment to initial entry and week arrows too. Rejected because
+   the request concerns explicit Today recovery and week entry still benefits
+   from its accepted Backlog-or-Monday overview.
+5. Keep a lightweight persistent checklist composer, put an icon-only Split
+   action in the Planned time label row, and give Return to Today its own
+   Backlog-or-Today anchor. Selected because each action stays at its point of
+   use without adding a destination, overlay, or recurring step.
+
+### Recommended integration and before/after steps
+
+Render one always-present **Add a task** textarea immediately below the
+Checklist heading and above existing children. Enter submits all non-empty
+lines and keeps focus in the cleared field for the next task; multiline paste
+remains one bounded submission. Escape clears the draft but does not hide the
+composer. Copy remains the only header action. At the 100-item limit the field
+is disabled and the existing explanation remains adjacent.
+
+Place the existing Split dialog trigger at the top-right of the **Planned
+time** label row. Render only the Scissors icon, with the accessible name and
+hover title **Split task**. Preserve the dialog, values, confirmation,
+cancellation, focus return, and eligibility rules.
+
+On desktop, **Return to Today** keeps Today selected. If the current week's
+Backlog has tasks, align that Backlog at the existing 12 px inset; otherwise
+align Today at that inset. Initial Planner entry and previous/next week arrows
+continue to align a non-empty destination Backlog or an empty week's Monday.
+Mobile continues to bring Today into the selected-date strip.
+
+### State, responsive, accessibility, and data contract
+
+- The checklist composer uses the ordinary 44 px title-input target, wraps on
+  narrow screens without horizontal overflow, and stays visible but disabled
+  in pending, read-only, offline, or limit states. Pointer, touch, keyboard,
+  focus ring, error preservation, multiline paste, and reduced-motion behavior
+  reuse the existing checklist and composer contracts.
+- Failed checklist creation preserves the attempted draft. Successful creation
+  clears it only after authority confirms success and does not steal focus if
+  the user moved elsewhere. Deletion focuses the next item, previous item, then
+  the persistent checklist composer. Delete and Undo remain unchanged.
+- The icon-only Split action retains a 32 px desktop control and at least a
+  44 px coarse-pointer target through the shared responsive button tier. Its
+  accessible name, tooltip, focus ring, disabled state, and dialog focus return
+  do not depend on the icon.
+- Today alignment moves only the desktop scroll position. Loading waits for the
+  existing entry data boundary; errors, read-only, offline, Backlog expansion,
+  reduced motion, and task placement do not change. No focus is moved.
+- No task schema, ownership, entitlement, application capability, browser
+  route, or MCP contract changes. Checklist creation and duration splitting
+  still use their existing server-authoritative capabilities.
+
+### Verification plan
+
+- In shared checklist stories, type and press Enter without a reveal action,
+  assert continued focus, multiline submission, failure preservation,
+  read-only disabling, limit behavior, Copy, and deletion fallback.
+- In task-inspector tests and desktop/375 px browser coverage, assert the Split
+  icon is in the Planned time label row, keeps its accessible name, opens the
+  unchanged dialog, and respects disabled rules.
+- Unit-test empty and non-empty Today anchors separately from ordinary week
+  entry. In desktop browser coverage, horizontally displace the rail, activate
+  Return to Today, and assert Backlog-first with work and Today-first without
+  it; retain mobile Today selection and initial/week-arrow coverage.
+- Run shared UI, Storybook accessibility, focused Planner browser tests,
+  formatting, architecture, MCP, lint, typecheck, tests, and relevant builds.
 
 ## Foundation
 
@@ -216,9 +332,9 @@ retry, and footer behavior are unchanged.
 The week picker remains previous week -> Today reset -> next week. Its middle
 control renders one circle, is named and titled **Return to Today**, and returns
 to the saved-timezone current week from every loaded week or horizontal rail
-position. Today remains selected; desktop aligns a non-empty week's Backlog
-first and an empty week at Monday, while mobile brings Today into view. The
-visible day and date labels continue to provide range context.
+position. Today remains selected; desktop aligns a non-empty current-week
+Backlog first and otherwise aligns Today, while mobile brings Today into view.
+The visible day and date labels continue to provide range context.
 
 ### State, responsive, accessibility, and data contract
 
@@ -704,10 +820,10 @@ Use a 4 px base unit and prefer the 8 px rhythm for visible layout:
 Desktop planner:
 
 - One horizontally scrollable, continuous day rail supports planning across
-  week boundaries. Today is the first visible day on initial load and after
-  activating the centered Today control, with one 12 px inter-column gutter
-  inward from the visible rail edge. This keeps the recovered day from feeling
-  flush without exposing any mounted earlier-day column or task card.
+  week boundaries. Initial entry aligns a non-empty destination Backlog or an
+  empty week's Monday. After activating the centered Today control, a non-empty
+  current-week Backlog remains first; otherwise Today is the first visible day,
+  with one 12 px inter-column gutter inward from the visible rail edge.
 - Keep the task rail as the default Planner view. **Plan** belongs to each
   loaded day header and opens that day's in-context timeline; it is not a
   duplicate global-header action. **Done** lives in the focused Timeline card
@@ -893,10 +1009,9 @@ Desktop planner:
   Its translucent semantic surface and restrained backdrop blur let the
   ambient canvas remain visible without weakening foreground contrast.
   Activating the circle selects Today and restores the current week with a
-  non-empty Backlog left-aligned before Monday or an empty week aligned at
-  Monday. Initial desktop entry and both week arrows use that same conditional
-  week anchor. Today may therefore begin off-screen later in the week;
-  horizontal scrolling remains the direct route to it.
+  non-empty Backlog left-aligned before Monday or, when that Backlog is empty,
+  Today left-aligned. Initial desktop entry and both week arrows keep their
+  separate conditional Backlog-or-Monday week anchor.
 
 Mobile planner:
 
@@ -1797,7 +1912,10 @@ and the shared Calendar. Optional Time appears only after a due date exists.
 Planned time and priority reuse the same anchored controls as task cards. The
 planned-time editor exposes separate Hours and Minutes fields so multi-hour
 estimates never require mental conversion to minutes; it still persists one
-bounded total-minute value. Scheduled time remains visibly labelled directly
+bounded total-minute value. When splitting is available, place its icon-only
+**Split task** action at the trailing edge of the **Planned time** label row;
+it opens the existing focused split dialog and never adds a second field row.
+Scheduled time remains visibly labelled directly
 after **Plan for** in task details. A planned-day task may set or clear its
 local `HH:mm` value on the saved five-minute grid; an unplanned or weekly-Backlog
 task keeps the empty control visible but disabled with guidance to choose a day
@@ -1937,8 +2055,10 @@ down, and Delete together as the keyboard/no-drag path. A scheduled projection
 elsewhere retains ordinary Planner card-surface drag behavior. Legacy rows
 retain their inline editor and Convert to task. Addition, completion, rename,
 reorder, delete, and Undo use the same focus and server-authoritative rollback
-rules as ordinary task fields. The Checklist header offers Copy before Add
-item, and task Markdown nests child titles and completion under the parent so
+rules as ordinary task fields. The Checklist header offers Copy, and an
+always-present **Add a task** composer sits immediately below it before the
+child list. Enter submits and keeps capture focused; Escape clears without
+hiding the composer. Task Markdown nests child titles and completion under the parent so
 exported context is not lost. The full relationship, projection, recurrence,
 lifecycle, and legacy-transition contract is recorded in
 [`checklist-task-cards-ux.md`](../research/checklist-task-cards-ux.md) and
@@ -2539,7 +2659,8 @@ The complete interaction and recovery contract is recorded in
   same task. For operations that offer Undo, it restores the source instance
   and exact local order where manual ordering applies; placement reversal uses
   the same movement command.
-- Checklist item deletion focuses its next item, previous item, then Add item.
+- Checklist item deletion focuses its next item, previous item, then the
+  persistent **Add a task** composer.
   Recurring completion uses the initiating task instance's fallback and never
   jumps to the new occurrence in another projection.
 - Import error summaries link to the exact preview row. After commit, focus the
