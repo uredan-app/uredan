@@ -1195,8 +1195,12 @@ export async function postTask(input: CreateTaskInput): Promise<PlannerTask> {
 export async function groupTasksAsChecklist(
   title: string,
   sourceTasks: PlannerTask[]
-): Promise<PlannerTask> {
-  const response = await fetch("/api/task-system/tasks/group-as-checklist", {
+): Promise<{
+  parent: PlannerTask;
+  parentListId: string | null;
+  sourceTaskVersions: Record<string, number>;
+}> {
+  const response = await fetch("/api/task-system/tasks/group-as-checklist-tasks", {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({
@@ -1207,13 +1211,21 @@ export async function groupTasksAsChecklist(
       expectedVersions: Object.fromEntries(sourceTasks.map(({ id, version }) => [id, version ?? 0]))
     })
   });
-  const result = await readJson<{ parentTaskId: string }>(response);
+  const result = await readJson<{
+    parentTaskId: string;
+    parentListId: string | null;
+    sourceTaskVersions: Record<string, number>;
+  }>(response);
   const parent = await readJson<{ task: TaskSystemTaskPayload }>(
     await fetch(`/api/task-system/tasks/${encodeURIComponent(result.parentTaskId)}`, {
       cache: "no-store"
     })
   );
-  return taskSystemTaskToPlannerTask(parent.task);
+  return {
+    parent: taskSystemTaskToPlannerTask(parent.task),
+    parentListId: result.parentListId,
+    sourceTaskVersions: result.sourceTaskVersions
+  };
 }
 
 export async function splitTaskDuration(

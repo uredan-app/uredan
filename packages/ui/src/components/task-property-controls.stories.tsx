@@ -102,7 +102,12 @@ export const DurationSuggestion: Story = {
         name: "Planned time for Prepare weekly review: 45 minutes"
       })
     );
-    await userEvent.click(body.getByRole("button", { name: "Suggest time" }));
+    const dialog = body.getByRole("dialog", { name: "Planned time" });
+    const suggestionButton = within(dialog).getByRole("button", { name: "Suggest time" });
+    const header = within(dialog).getByText("Planned time").closest('[data-slot="popover-header"]');
+    await expect(header).toBeInTheDocument();
+    await expect(header?.parentElement).toContainElement(suggestionButton);
+    await userEvent.click(suggestionButton);
     await waitFor(async () => {
       await expect(body.getByLabelText("Duration")).toHaveValue("1h 30m");
     });

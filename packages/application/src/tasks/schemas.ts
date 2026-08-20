@@ -613,7 +613,7 @@ export const setTaskDueInputSchema = z
   .strict();
 export const setTaskDueOutputSchema = taskResultSchema;
 
-export const plannedStartMinutesSchema = z.number().int().min(0).max(1439).multipleOf(5);
+export const plannedStartMinutesSchema = z.number().int().min(0).max(1439);
 export const timelineEntrySchema = z
   .object({
     taskId: taskIdSchema,

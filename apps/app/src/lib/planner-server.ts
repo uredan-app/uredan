@@ -125,6 +125,7 @@ type TaskCardMetadata = {
   parentTaskId: string | null;
   checklistProgress: PlannerTask["checklistProgress"];
   checklistPlannedMinutes: number | null;
+  checklistItems: NonNullable<PlannerTask["checklistItems"]>;
   labels: { id: string; name: string }[];
   recurrenceStatus: PlannerTask["recurrenceStatus"];
   recurrenceFutureDates?: string[];
@@ -139,7 +140,7 @@ type TaskCardMetadata = {
 type TaskMetadataRepositories = {
   checklist: Pick<
     ReturnType<typeof createTaskChecklistRepository>,
-    "getParentsForLinkedTasks" | "listProgressForTasks"
+    "getParentsForLinkedTasks" | "listForTasks" | "listProgressForTasks"
   >;
   labels: Pick<ReturnType<typeof createTaskLabelRepository>, "listForTasks">;
   recurrence: Pick<
@@ -156,6 +157,7 @@ const emptyTaskCardMetadata = (): TaskCardMetadata => ({
   parentTaskId: null,
   checklistProgress: null,
   checklistPlannedMinutes: null,
+  checklistItems: [],
   labels: [],
   recurrenceStatus: null,
   recurrenceFutureDates: undefined,
@@ -204,6 +206,10 @@ function serializeTask(
     dueTime: task.dueTime,
     checklistProgress: metadata.checklistProgress,
     checklistPlannedMinutes: metadata.checklistPlannedMinutes,
+    checklistItems: metadata.checklistItems.map((item) => ({
+      ...item,
+      taskId: item.taskId ?? null
+    })),
     labels: metadata.labels.map(({ name }) => name),
     labelIds: metadata.labels.map(({ id }) => id),
     recurrenceStatus: metadata.recurrenceStatus,
@@ -252,6 +258,10 @@ function serializeSyncTask(
     dueTime: view?.dueTime ?? null,
     checklistProgress: metadata.checklistProgress ?? null,
     checklistPlannedMinutes: metadata.checklistPlannedMinutes ?? null,
+    checklistItems: metadata.checklistItems.map((item) => ({
+      ...item,
+      taskId: item.taskId ?? null
+    })),
     labels: metadata.labels,
     recurrenceStatus: metadata.recurrenceStatus ?? null,
     ...(metadata.recurrenceFutureDates === undefined
@@ -300,6 +310,7 @@ async function loadTaskCardMetadata(
   const [
     checklistParentRows,
     progressRows,
+    checklistRows,
     labelRows,
     recurrenceRows,
     recurrencePreviewRows,
@@ -310,6 +321,7 @@ async function loadTaskCardMetadata(
   ] = await Promise.all([
     repositories.checklist.getParentsForLinkedTasks(ownerId, taskIds),
     repositories.checklist.listProgressForTasks(ownerId, taskIds),
+    repositories.checklist.listForTasks(ownerId, taskIds),
     repositories.labels.listForTasks(ownerId, taskIds),
     repositories.recurrence.getStatusesByTasks(ownerId, taskIds),
     recurrencePreviewToday
@@ -333,6 +345,18 @@ async function loadTaskCardMetadata(
       { completed, total, plannedMinutes }
     ])
   );
+  const checklistItemsByTask = new Map<string, NonNullable<PlannerTask["checklistItems"]>>();
+  for (const row of checklistRows) {
+    const items = checklistItemsByTask.get(row.taskId) ?? [];
+    items.push({
+      id: row.id,
+      taskId: row.linkedTaskId,
+      title: row.title,
+      completed: row.completed,
+      version: row.version
+    });
+    checklistItemsByTask.set(row.taskId, items);
+  }
   const labelsByTask = new Map<string, { id: string; name: string }[]>();
   for (const { taskId, label } of labelRows) {
     const labels = labelsByTask.get(taskId) ?? [];
@@ -436,6 +460,7 @@ async function loadTaskCardMetadata(
             }
           : null,
         checklistPlannedMinutes: progressByTask.get(task.id)?.plannedMinutes ?? null,
+        checklistItems: checklistItemsByTask.get(task.id) ?? [],
         labels: labelsByTask.get(task.id) ?? [],
         recurrenceStatus: recurrenceByTask.get(task.id) ?? null,
         ...(recurrencePreviewToday

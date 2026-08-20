@@ -132,6 +132,10 @@ export type AdvancedTaskApplicationPort = {
     ownerId: string,
     input: SchemaInput<"tasks.group_as_checklist">
   ): Promise<SchemaOutput<"tasks.group_as_checklist">>;
+  groupTasksAsChecklistTasks(
+    ownerId: string,
+    input: SchemaInput<"tasks.group_as_checklist_v2">
+  ): Promise<SchemaOutput<"tasks.group_as_checklist_v2">>;
   splitTaskDuration(
     ownerId: string,
     input: SchemaInput<"tasks.split_duration">
@@ -579,6 +583,16 @@ export function createAdvancedTaskApplication(dependencies: AdvancedTaskApplicat
         input,
         ({ idempotencyKey }) => idempotencyKey,
         (port, ownerId, parsed) => port.groupTasksAsChecklist(ownerId, parsed)
+      );
+    },
+
+    groupTasksAsChecklistTasks(principal: ApplicationPrincipal, input: unknown) {
+      return mutation(
+        "tasks.group_as_checklist_v2",
+        principal,
+        input,
+        ({ idempotencyKey }) => idempotencyKey,
+        (port, ownerId, parsed) => port.groupTasksAsChecklistTasks(ownerId, parsed)
       );
     },
 

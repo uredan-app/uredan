@@ -3350,8 +3350,12 @@ export function TasksClient({
     setGroupingSaving(true);
     setGroupingError(null);
     try {
-      const result = await readJson<{ parentTaskId: string }>(
-        await fetch("/api/task-system/tasks/group-as-checklist", {
+      const result = await readJson<{
+        parentTaskId: string;
+        parentListId: string | null;
+        sourceTaskVersions: Record<string, number>;
+      }>(
+        await fetch("/api/task-system/tasks/group-as-checklist-tasks", {
           method: "POST",
           headers: { "content-type": "application/json" },
           body: JSON.stringify({
@@ -3372,7 +3376,21 @@ export function TasksClient({
       const sourceIds = new Set(groupingTasks.map(({ id }) => id));
       setTasks((current) => [
         parent,
-        ...current.filter((task) => !sourceIds.has(task.id) && task.id !== parent.id)
+        ...current
+          .filter((task) => task.id !== parent.id)
+          .map((task) =>
+            sourceIds.has(task.id)
+              ? {
+                  ...task,
+                  parentTaskId: parent.id,
+                  listId: result.parentListId,
+                  version: result.sourceTaskVersions[task.id] ?? task.version,
+                  ...(task.listId === result.parentListId
+                    ? {}
+                    : { status: undefined, statusOptions: undefined })
+                }
+              : task
+          )
       ]);
       for (const source of groupingTasks) removeBraindumpTaskLocally(source.id);
       mergeBraindumpTaskLocally(parent);

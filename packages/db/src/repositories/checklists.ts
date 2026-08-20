@@ -52,6 +52,22 @@ export function createTaskChecklistRepository<
       return list(database, ownerId, taskId);
     },
 
+    async listForTasks(ownerId: string, taskIdsValue: string[]): Promise<TaskChecklistItem[]> {
+      const taskIds = taskIdSetSchema.parse(taskIdsValue);
+      if (taskIds.length === 0) return [];
+      return database
+        .select()
+        .from(taskChecklistItems)
+        .where(
+          and(eq(taskChecklistItems.ownerId, ownerId), inArray(taskChecklistItems.taskId, taskIds))
+        )
+        .orderBy(
+          asc(taskChecklistItems.taskId),
+          asc(taskChecklistItems.sortKey),
+          asc(taskChecklistItems.id)
+        );
+    },
+
     async getParentForLinkedTask(
       ownerId: string,
       linkedTaskId: string

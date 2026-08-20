@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-08-10
-- Amended: 2026-08-15
+- Amended: 2026-08-20 (task-backed Group as checklist)
 - Partially supersedes:
   [ADR 0013](./0013-personal-task-system-and-navigation.md),
   [ADR 0014](./0014-advanced-personal-task-workflows.md),
@@ -65,6 +65,14 @@ Due date nested submenus also used by multi-selection. Open details and
 Duplicate remain single-only; Group as checklist remains multi-only. Every
 mutation continues through the existing owner-scoped capability and preserves
 read-only, offline, rollback, and focus behavior.
+
+The browser uses the versioned `tasks.group_as_checklist_v2` capability for
+**Group as checklist**. It preserves each selected task as a canonical linked
+child instead of replacing it with a title-only row and moving it to Trash.
+The earlier capability remains available to existing clients with its original
+recoverable-Trash semantics. The standard selection, title, submit, error, and
+focus steps are unchanged; the dialog now describes the non-destructive linked
+task result.
 
 Below 768 px, the visible task-card ellipsis opens the same applicable
 single-task action composition through an anchored Base UI menu. It includes

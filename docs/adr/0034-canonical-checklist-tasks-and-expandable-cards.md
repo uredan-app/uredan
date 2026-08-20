@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-08-14
+- Amended: 2026-08-20 (task-backed grouping and offline relationship projection)
 - Supersedes the checklist-item boundary in:
   [ADR 0014](./0014-advanced-personal-task-workflows.md)
 - Extends:
@@ -95,8 +96,17 @@ nested checklist creation are rejected.
 
 Removing a child from a checklist moves the canonical child to recoverable
 Trash and removes the active relationship. The checklist Undo action restores
-both during its normal undo window. Parent Trash, task grouping, and detaching a
-linked child are unchanged by this decision and require separate product work.
+both during its normal undo window. Parent Trash and detaching a linked child
+are unchanged by this decision.
+
+**Group as checklist** uses the canonical child boundary. It creates one parent
+and links every selected source task to it in visible order; it does not copy
+their titles into legacy rows or move the source tasks to Trash. Each source
+keeps its task fields and lifecycle. An unplaced source leaves ordinary
+Braindump/Tasks projections through the child-visibility rule, while a planned
+source remains available in its execution projection. The capability rejects a
+source that is already a child, owns a checklist, or recurs. If selected tasks
+do not share one List, they transactionally inherit the new parent's null List.
 
 A linked child cannot create or join a recurring series. Existing legacy
 title-only checklist templates remain readable during the transition but do not
@@ -123,6 +133,13 @@ the complete legacy-row count, every row version, unique caller-supplied child
 IDs, ownership, and the one-level constraint, then atomically creates unplaced
 canonical children with the parent List and links them without changing title,
 completion, or checklist order. A failure leaves every legacy row unchanged.
+
+The offline task projection includes the ordered checklist relationship rows as
+well as the canonical child task records. A hydrated replica can therefore
+reconstruct and read every cached checklist without a server request. Checklist
+relationship mutation remains online-only until a versioned composite sync
+mutation is accepted; ordinary task fields supported by the replica retain their
+existing offline behavior.
 
 The schema is compatible with the previously deployed application before new
 linked rows are written. New linked-child writes create a rollback data

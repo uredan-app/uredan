@@ -411,7 +411,9 @@ function TaskAdvancedProperties({
   const labelMutationRevisionRef = useRef(0);
   const enqueueLabelMutationRef = useRef(createPlannerMutationQueue());
   const [checklist, setChecklist] = useState<TaskChecklistItem[]>(task.checklistItems ?? []);
-  const [checklistTasks, setChecklistTasks] = useState<Record<string, PlannerTask>>({});
+  const [checklistTasks, setChecklistTasks] = useState<Record<string, PlannerTask>>(() =>
+    Object.fromEntries((task.checklistTasks ?? []).map((child) => [child.id, child]))
+  );
   const [checklistTaskErrors, setChecklistTaskErrors] = useState<Record<string, string>>({});
   const [checklistTaskLoadRevision, setChecklistTaskLoadRevision] = useState(0);
   const [checklistUndo, setChecklistUndo] = useState<ChecklistPayload["undo"]>(null);
@@ -422,10 +424,10 @@ function TaskAdvancedProperties({
   const [labels, setLabels] = useState<TaskLabelOption[]>(() => [...(labelOptions ?? [])]);
   const [taskLabels, setTaskLabels] = useState<TaskLabelOption[]>(initialTaskLabels);
   const [loading, setLoading] = useState<Record<AdvancedSection, boolean>>({
-    checklist: mode === "live",
-    reminder: mode === "live",
-    recurrence: mode === "live",
-    labels: mode === "live" && labelOptions === undefined
+    checklist: mode === "live" && online,
+    reminder: mode === "live" && online,
+    recurrence: mode === "live" && online,
+    labels: mode === "live" && online && labelOptions === undefined
   });
   const [pending, setPending] = useState<AdvancedSection | null>(null);
   const pendingRef = useRef(false);
@@ -457,10 +459,11 @@ function TaskAdvancedProperties({
     if (linkedItems.length === 0) return;
 
     if (mode === "mock" || !online) {
+      const cachedTasks = new Map((task.checklistTasks ?? []).map((child) => [child.id, child]));
       setChecklistTasks((current) =>
         Object.fromEntries(
           linkedItems.map((item) => {
-            const existing = current[item.taskId];
+            const existing = cachedTasks.get(item.taskId) ?? current[item.taskId];
             return [
               item.taskId,
               {
@@ -588,6 +591,7 @@ function TaskAdvancedProperties({
     mode,
     online,
     task.id,
+    task.checklistTasks,
     task.listId,
     task.organizationSortKey,
     task.sortKey
@@ -817,6 +821,11 @@ function TaskAdvancedProperties({
 
   useEffect(() => {
     if (mode === "mock") return;
+    if (!online) {
+      setErrors((current) => ({ ...current, checklist: undefined }));
+      setLoading({ checklist: false, reminder: false, recurrence: false, labels: false });
+      return;
+    }
     const controller = new AbortController();
     const request = <T,>(
       section: AdvancedSection,
@@ -916,6 +925,7 @@ function TaskAdvancedProperties({
     ensureTaskPrepared,
     labelOptions,
     mode,
+    online,
     setSectionError,
     setSectionLoading,
     task.id
@@ -1126,7 +1136,7 @@ function TaskAdvancedProperties({
       await onOpenTask(loadedTask);
       return;
     }
-    if (mode === "mock") {
+    if (mode === "mock" || !online) {
       await onOpenTask({
         id: item.taskId,
         parentTaskId: task.id,

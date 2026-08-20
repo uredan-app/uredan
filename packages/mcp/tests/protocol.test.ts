@@ -90,6 +90,7 @@ const applicationMethodByCapability = {
   "checklists.promote_legacy": "promoteLegacyChecklistItems",
   "checklists.convert_to_task": "convertChecklistItemToTask",
   "tasks.group_as_checklist": "groupTasksAsChecklist",
+  "tasks.group_as_checklist_v2": "groupTasksAsChecklistTasks",
   "tasks.split_duration": "splitTaskDuration",
   "tasks.reorder_in_list": "reorderListTasks",
   "lists.get_custom_icon": "getCustomListIcon",

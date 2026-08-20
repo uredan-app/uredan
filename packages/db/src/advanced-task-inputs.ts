@@ -122,7 +122,7 @@ export const recurrenceTemplateSchema = z
     title: z.string().trim().min(1).max(500),
     notes: z.string().max(10_000).nullable(),
     plannedMinutes: z.number().int().min(1).max(1440).nullable(),
-    plannedStartMinutes: z.number().int().min(0).max(1439).multipleOf(5).nullable().optional(),
+    plannedStartMinutes: z.number().int().min(0).max(1439).nullable().optional(),
     priority: taskPrioritySchema,
     organization: recurrenceOrganizationSchema,
     labelIds: z

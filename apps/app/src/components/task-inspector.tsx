@@ -177,12 +177,10 @@ const LOCAL_TIME_PATTERN = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
 const SCHEDULED_TIME_AUTOSAVE_DELAY_MS = 600;
 
 // A native time input reports every intermediate segment state, including the empty value
-// left behind by a clear that precedes a retype. Only a settled, complete, 5-minute-aligned
-// time is safe to persist without an explicit blur, Tab, or Enter.
+// left behind by a clear that precedes a retype. Any settled, complete minute is safe to
+// persist without an explicit blur, Tab, or Enter.
 function autoSavableScheduledTime(value: string): boolean {
-  if (!LOCAL_TIME_PATTERN.test(value)) return false;
-  const [, minutes = "0"] = value.split(":");
-  return Number(minutes) % 5 === 0;
+  return LOCAL_TIME_PATTERN.test(value);
 }
 
 function isPlannedDay(value: string | null): boolean {
@@ -713,13 +711,6 @@ function TaskInspector({
     }
     const [hours = 0, minutes = 0] = value.split(":").map(Number);
     const plannedStartMinutes = value ? hours * 60 + minutes : null;
-    if (plannedStartMinutes !== null && plannedStartMinutes % 5 !== 0) {
-      setSaveError({
-        field: "scheduledTime",
-        message: "Scheduled time uses 5-minute increments."
-      });
-      return;
-    }
     if (value === committedDraftRef.current.scheduledTime) return;
 
     beginSave("scheduledTime");
@@ -1508,7 +1499,7 @@ function TaskInspector({
           <Input
             id={`${fieldPrefix}-scheduled-time`}
             type="time"
-            step={300}
+            step={60}
             value={draft.scheduledTime}
             disabled={readOnly || planningDisabled || !isPlannedDay(draft.placementGroup)}
             aria-describedby={

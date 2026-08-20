@@ -31,9 +31,9 @@ export const Default: Story = {
     const input = body.getByLabelText("Time");
     await expect(input).toHaveValue("22:00");
     await userEvent.clear(input);
-    await userEvent.type(input, "09:35");
+    await userEvent.type(input, "09:37");
     await userEvent.click(body.getByRole("button", { name: "Save" }));
-    await expect(saveTime).toHaveBeenCalledWith(575);
+    await expect(saveTime).toHaveBeenCalledWith(577);
   }
 };
 

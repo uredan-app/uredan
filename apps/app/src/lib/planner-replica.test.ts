@@ -207,6 +207,43 @@ async function removeTaskProjectionVersion(databaseName: string): Promise<void> 
 }
 
 describe("planner browser replica", () => {
+  it("joins locally replicated checklist relationships to full child tasks", () => {
+    const parentId = "00000000-0000-4000-8000-000000000099";
+    const childId = "00000000-0000-4000-8000-000000000098";
+    const projected = syncTasksToPlannerTasks([
+      task({
+        id: parentId,
+        title: "Prepare launch",
+        checklistItems: [
+          {
+            id: "00000000-0000-4000-8000-000000000097",
+            taskId: childId,
+            title: "Confirm venue",
+            completed: false,
+            version: 1
+          }
+        ]
+      }),
+      task({
+        id: childId,
+        parentTaskId: parentId,
+        title: "Confirm venue",
+        plannedMinutes: 45,
+        notes: "Call the venue manager"
+      })
+    ]);
+
+    expect(projected.find(({ id }) => id === parentId)?.checklistTasks).toEqual([
+      expect.objectContaining({
+        id: childId,
+        parentTaskId: parentId,
+        title: "Confirm venue",
+        plannedMinutes: 45,
+        notes: "Call the venue manager"
+      })
+    ]);
+  });
+
   it("keeps unplaced checklist children out of Braindump after hydration", () => {
     const parentTaskId = "00000000-0000-4000-8000-000000000099";
     const unplannedChildId = "00000000-0000-4000-8000-000000000097";

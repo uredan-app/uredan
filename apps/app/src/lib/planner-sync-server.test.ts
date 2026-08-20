@@ -131,6 +131,7 @@ describe("planner sync server", () => {
       dueTime: null,
       checklistProgress: null,
       checklistPlannedMinutes: null,
+      checklistItems: [],
       labels: [],
       workSessions: [],
       recurrenceStatus: null,

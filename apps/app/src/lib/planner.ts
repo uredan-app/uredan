@@ -150,6 +150,7 @@ export interface PlannerTask {
     completed: boolean;
     version: number;
   }>;
+  checklistTasks?: PlannerTask[];
   labels?: string[];
   labelIds?: string[];
   recurrenceStatus?: "active" | "paused" | null;

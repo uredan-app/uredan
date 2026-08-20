@@ -413,6 +413,29 @@ const promoteLegacyChecklistItemsInputSchema = z
   })
   .strict();
 
+const touchTaskRelationshipMetadataInputSchema = z
+  .object({
+    taskIds: z
+      .array(z.uuid())
+      .min(1)
+      .max(100)
+      .refine((values) => new Set(values).size === values.length),
+    expectedVersions: z.record(z.uuid(), z.number().int().nonnegative())
+  })
+  .strict()
+  .superRefine(({ taskIds, expectedVersions }, context) => {
+    const expectedIds = Object.keys(expectedVersions);
+    if (
+      expectedIds.length !== taskIds.length ||
+      expectedIds.some((taskId) => !taskIds.includes(taskId))
+    ) {
+      context.addIssue({
+        code: "custom",
+        message: "Expected versions must exactly match the relationship task IDs."
+      });
+    }
+  });
+
 function listCondition(ownerId: string, placement: TaskPlacement) {
   return and(
     activeTaskCondition(ownerId),
@@ -1504,6 +1527,53 @@ export function createTaskRepository<TQueryResult extends PgQueryResultHKT = PgQ
       return runTaskTransaction(database, async (taskDatabase) => {
         await reconcileOwnerTaskChanges(taskDatabase, ownerId);
         return operation(taskDatabase);
+      });
+    },
+
+    async touchRelationshipMetadata(
+      ownerId: string,
+      inputValue: z.input<typeof touchTaskRelationshipMetadataInputSchema>
+    ): Promise<TaskView[]> {
+      const input = touchTaskRelationshipMetadataInputSchema.parse(inputValue);
+      return runTaskTransaction(database, async (taskDatabase) => {
+        await reconcileOwnerTaskChanges(taskDatabase, ownerId);
+        for (const taskId of input.taskIds) {
+          await requireCurrentTaskVersion(
+            taskDatabase,
+            ownerId,
+            taskId,
+            input.expectedVersions[taskId]
+          );
+        }
+
+        const revision = await allocateOwnerTaskRevision(taskDatabase, ownerId);
+        const updatedAt = new Date();
+        await taskDatabase
+          .update(tasks)
+          .set({
+            revision,
+            version: nextTaskVersion(),
+            updatedAt
+          })
+          .where(and(activeTaskCondition(ownerId), inArray(tasks.id, input.taskIds)));
+        await recordOwnerTaskChanges(
+          taskDatabase,
+          ownerId,
+          revision,
+          input.taskIds.map((taskId) => ({
+            taskId,
+            changeKind: "upsert" as const,
+            changedAt: updatedAt
+          }))
+        );
+
+        const updatedTasks = await Promise.all(
+          input.taskIds.map((taskId) => getActiveTaskView(taskDatabase, ownerId, taskId))
+        );
+        if (updatedTasks.some((task) => task === null)) {
+          throw new TaskConflictError("A linked checklist task became unavailable.");
+        }
+        return updatedTasks as TaskView[];
       });
     },
 
