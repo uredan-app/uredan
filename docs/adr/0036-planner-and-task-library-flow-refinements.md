@@ -111,8 +111,12 @@ override through dedicated versioned read/write capabilities. The browser accept
 to 128 KiB and 512 by 512 pixels, rejects SVG and animated or malformed input,
 and uploads only after server-validated authentication. A dedicated owned
 record stores the validated content, media type, byte size, and update time;
-an authenticated no-store route returns the image bytes. Replacing or removing
-an image updates only that owned record, and account deletion cascades to it.
+an authenticated private route returns the image bytes at a List-version-keyed
+URL, so a replaced image is never served from cache. List reads report whether
+an owned icon exists, and only a List that has one is rendered from that route:
+a standard List icon must never depend on a failed image request. Replacing or
+removing an image updates only that owned record, and account deletion cascades
+to it.
 Existing v1-v3 List contracts remain strict and unchanged.
 Custom images are recognition only: visible List names, focus, selection,
 contrast, and fallback glyphs remain required.

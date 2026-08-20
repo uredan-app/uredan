@@ -427,6 +427,8 @@ const splitTaskDurationOutputSchema = z
   })
   .strict();
 
+const REORDER_IN_LIST_MAX_TASKS = 10_000;
+
 const reorderListTasksInputSchema = z
   .object({
     idempotencyKey: idempotencyKeySchema,
@@ -434,7 +436,7 @@ const reorderListTasksInputSchema = z
     taskIds: z
       .array(taskIdSchema)
       .min(1)
-      .max(100)
+      .max(REORDER_IN_LIST_MAX_TASKS)
       .refine((values) => new Set(values).size === values.length, {
         message: "Task IDs must be unique."
       }),
@@ -467,7 +469,7 @@ const reorderListTasksOutputSchema = z
           .strict()
       )
       .min(1)
-      .max(100)
+      .max(REORDER_IN_LIST_MAX_TASKS)
   })
   .strict();
 

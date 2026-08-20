@@ -172,6 +172,16 @@ type TaskInspectorSaveError = {
 
 const PLANNED_DAY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 const LOCAL_TIME_PATTERN = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
+const SCHEDULED_TIME_AUTOSAVE_DELAY_MS = 600;
+
+// A native time input reports every intermediate segment state, including the empty value
+// left behind by a clear that precedes a retype. Only a settled, complete, 5-minute-aligned
+// time is safe to persist without an explicit blur, Tab, or Enter.
+function autoSavableScheduledTime(value: string): boolean {
+  if (!LOCAL_TIME_PATTERN.test(value)) return false;
+  const [, minutes = "0"] = value.split(":");
+  return Number(minutes) % 5 === 0;
+}
 
 function isPlannedDay(value: string | null): boolean {
   return PLANNED_DAY_PATTERN.test(value ?? "");
@@ -1418,12 +1428,14 @@ function TaskInspector({
               scheduledTimeSavedBeforeBlurRef.current = false;
               if (scheduledTimeChangeTimerRef.current) {
                 clearTimeout(scheduledTimeChangeTimerRef.current);
+                scheduledTimeChangeTimerRef.current = null;
               }
+              if (!autoSavableScheduledTime(scheduledTime)) return;
               scheduledTimeChangeTimerRef.current = setTimeout(() => {
                 scheduledTimeChangeTimerRef.current = null;
                 scheduledTimeSavedBeforeBlurRef.current = true;
                 void saveScheduledTime(scheduledTime).catch(() => undefined);
-              }, 150);
+              }, SCHEDULED_TIME_AUTOSAVE_DELAY_MS);
             }}
             onBlur={(event) => {
               if (scheduledTimeSavedBeforeBlurRef.current) {

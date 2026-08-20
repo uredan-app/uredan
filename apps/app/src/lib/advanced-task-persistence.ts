@@ -3501,10 +3501,10 @@ export async function replayAdvancedTaskMutation(input: {
       return {
         sourceTaskId,
         sourceTaskVersion: source.version,
-        originalPlannedMinutes: source.plannedMinutes,
+        originalPlannedMinutes: Number(payload.originalPlannedMinutes),
         createdTaskId,
         createdTaskVersion: created.version,
-        createdPlannedMinutes: created.plannedMinutes
+        createdPlannedMinutes: Number(payload.createdPlannedMinutes)
       };
     }
     case "tasks.reorder_in_list": {

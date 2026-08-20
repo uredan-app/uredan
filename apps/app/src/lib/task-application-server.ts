@@ -110,6 +110,8 @@ export type BrowserTaskListPayload = {
   version: number;
   createdAt: string;
   updatedAt: string;
+  // Omitted by responses that did not resolve custom-icon state, so a caller keeps what it knows.
+  hasCustomIcon?: boolean;
 };
 
 export type BrowserTaskApplication = {
@@ -381,7 +383,8 @@ export function createBrowserTaskApplication(
 ): BrowserTaskApplication {
   const taskViews = new Map<string, TaskView>();
   const checklistParents = new Map<string, string>();
-  const checklistPlannedMinutes = new Map<string, number>();
+  const checklistPlannedMinutes = new Map<string, number | null>();
+  const customIconByList = new Map<string, boolean>();
   const attachmentPreviews = new Map<
     string,
     { id: string; filename: string; contentType: string }
@@ -823,11 +826,17 @@ export function createBrowserTaskApplication(
           labelsByTask.set(taskId, labels);
         }
         const checklistProgressByTask = new Map(
-          checklistProgressRows.map(({ taskId, completed, total, plannedMinutes }) => {
-            checklistPlannedMinutes.set(taskId, plannedMinutes);
-            return [taskId, { completed, total }] as const;
-          })
+          checklistProgressRows.map(({ taskId, completed, total }) => [
+            taskId,
+            { completed, total }
+          ])
         );
+        const plannedMinutesByTask = new Map(
+          checklistProgressRows.map(({ taskId, plannedMinutes }) => [taskId, plannedMinutes])
+        );
+        for (const taskId of taskIds) {
+          checklistPlannedMinutes.set(taskId, plannedMinutesByTask.get(taskId) ?? null);
+        }
         const recurrenceStatusByTask = new Map(
           recurrenceStatusRows.map(({ taskId, status }) => [taskId, status])
         );
@@ -888,7 +897,7 @@ export function createBrowserTaskApplication(
         return {
           tasks: page.tasks.map((task) => {
             const progress = page.checklistProgressByTask[task.id];
-            if (progress) checklistPlannedMinutes.set(task.id, progress.plannedMinutes);
+            checklistPlannedMinutes.set(task.id, progress ? progress.plannedMinutes : null);
             return {
               ...cacheTask(task),
               checklistProgress: progress
@@ -915,7 +924,7 @@ export function createBrowserTaskApplication(
         const [preview] = previewRows;
         const [progress] = progressRows;
         if (preview) attachmentPreviews.set(taskId, preview);
-        if (progress) checklistPlannedMinutes.set(taskId, progress.plannedMinutes);
+        checklistPlannedMinutes.set(taskId, progress ? progress.plannedMinutes : null);
         return cacheTask(task);
       },
       async listRecentDurationExamples(ownerId, limit) {
@@ -1233,11 +1242,13 @@ export function createBrowserTaskApplication(
     lists: {
       async list(ownerId, input) {
         assertOwner(ownerId);
-        return (
-          await activeRepositories.taskListRepository.list(ownerId, {
-            archived: input.archived
-          })
-        ).map(cacheList);
+        const [lists, customIconListIds] = await Promise.all([
+          activeRepositories.taskListRepository.list(ownerId, { archived: input.archived }),
+          activeRepositories.taskListRepository.listCustomIconListIds(ownerId)
+        ]);
+        const withCustomIcon = new Set(customIconListIds);
+        for (const list of lists) customIconByList.set(list.id, withCustomIcon.has(list.id));
+        return lists.map(cacheList);
       },
       async create(ownerId, input) {
         assertOwner(ownerId);
@@ -1364,7 +1375,9 @@ export function createBrowserTaskApplication(
         createdAt: task.createdAt,
         updatedAt: task.updatedAt,
         ...("checklistProgress" in task ? { checklistProgress: task.checklistProgress } : {}),
-        checklistPlannedMinutes: checklistPlannedMinutes.get(task.id) ?? null,
+        ...(checklistPlannedMinutes.has(task.id)
+          ? { checklistPlannedMinutes: checklistPlannedMinutes.get(task.id) ?? null }
+          : {}),
         ...("labels" in task ? { labels: task.labels } : {}),
         ...("recurrenceStatus" in task ? { recurrenceStatus: task.recurrenceStatus } : {}),
         ...("reminder" in task ? { reminder: task.reminder } : {}),
@@ -1390,7 +1403,10 @@ export function createBrowserTaskApplication(
         archivedAt: list.archivedAt,
         version: list.version,
         createdAt: list.createdAt,
-        updatedAt: list.updatedAt
+        updatedAt: list.updatedAt,
+        ...(customIconByList.has(list.id)
+          ? { hasCustomIcon: customIconByList.get(list.id) === true }
+          : {})
       };
     }
   };

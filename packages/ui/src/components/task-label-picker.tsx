@@ -40,7 +40,6 @@ export const TASK_LABEL_COLOR_TOKENS = [
 export type TaskLabelColorToken = (typeof TASK_LABEL_COLOR_TOKENS)[number];
 
 export const TASK_LABEL_ICON_NAMES = [
-  "tag",
   "bookmark",
   "flag",
   "star",
@@ -65,7 +64,6 @@ export const TASK_LABEL_ICON_OPTIONS: ReadonlyArray<{
 ];
 
 const labelIconByName: Record<TaskLabelIconName, LucideIcon> = {
-  tag: TagIcon,
   bookmark: BookmarkIcon,
   flag: FlagIcon,
   star: StarIcon,

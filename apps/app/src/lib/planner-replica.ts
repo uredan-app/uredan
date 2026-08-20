@@ -143,6 +143,7 @@ export type PlannerReplicaTaskMetadataList = {
   version: number;
   sortKey?: number;
   archivedAt?: string | null;
+  hasCustomIcon?: boolean;
 };
 
 export type PlannerReplicaTaskMetadataLabel = TaskLabelOption & {

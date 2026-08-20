@@ -25,7 +25,6 @@ export const labelColorTokenSchema = z.enum([
   "violet"
 ]);
 export const labelIconSchema = z.enum([
-  "tag",
   "bookmark",
   "flag",
   "star",

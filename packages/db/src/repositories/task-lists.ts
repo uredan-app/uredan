@@ -96,6 +96,12 @@ function assertExactIds(
   }
 }
 
+/**
+ * Authority for mirroring a List order into each Planner day: every task keeps its day and
+ * reuses one of the sort-key slots that day already occupies. `mirrorListOrderIntoPlannerDays`
+ * in `apps/app/src/components/tasks-client.tsx` mirrors this optimistically for the browser
+ * (it cannot import this server-only package) and must be changed together with it.
+ */
 export function plannerSortKeysForListOrder(
   current: readonly Pick<TaskView, "id" | "plannedDate" | "sortKey">[],
   taskIds: readonly string[]
@@ -225,6 +231,89 @@ export function createTaskListRepository<TQueryResult extends PgQueryResultHKT =
     return query;
   }
 
+  // Both List-ordering entry points share one transaction. `mirrorPlannerDays` additionally
+  // rewrites each task's Planner `sortKey` into the slots that day already occupies, so the
+  // relative List order shows up in the Planner without moving a task to another day.
+  async function reorderTasksInScope(
+    ownerId: string,
+    input: ReorderTaskOrganizationInput,
+    options: TaskVersionsOptions,
+    mirrorPlannerDays: boolean
+  ): Promise<TaskView[]> {
+    const parsed = reorderTaskOrganizationInputSchema.parse(input);
+    const parsedOptions = taskVersionsOptionsSchema.parse(options);
+    if (mirrorPlannerDays && parsed.listId === null) {
+      throw new TaskListConflictError("List-view ordering requires an active List.");
+    }
+    return runTaskTransaction(
+      database,
+      async (taskDatabase) => {
+        await lockTaskOwner(taskDatabase, ownerId);
+        if (parsed.listId !== null) {
+          await requireList(taskDatabase, ownerId, parsed.listId, {
+            activeOnly: true,
+            forUpdate: true
+          });
+        }
+        const current = await getTasksInScope(taskDatabase, ownerId, parsed.listId, true);
+        assertExactIds(
+          current.map(({ id }) => id),
+          parsed.taskIds,
+          () => new TaskListConflictError("The affected organization order changed during reorder.")
+        );
+        const currentById = new Map(current.map((task) => [task.id, task]));
+        const plannerSortKeys = mirrorPlannerDays
+          ? plannerSortKeysForListOrder(current, parsed.taskIds)
+          : null;
+        const updatedAt = new Date();
+        for (const [index, taskId] of parsed.taskIds.entries()) {
+          const currentTask = currentById.get(taskId);
+          if (!currentTask) throw new TaskNotFoundError(taskId);
+          const expectedVersion = parsedOptions.expectedVersions?.[taskId];
+          if (expectedVersion !== undefined && currentTask.version !== expectedVersion) {
+            throw new TaskVersionConflictError(expectedVersion, currentTask);
+          }
+          await taskDatabase
+            .insert(taskOrganization)
+            .values({
+              taskId,
+              ownerId,
+              listId: parsed.listId,
+              sortKey: (index + 1) * SORT_KEY_STEP,
+              createdAt: updatedAt,
+              updatedAt
+            })
+            .onConflictDoUpdate({
+              target: taskOrganization.taskId,
+              set: {
+                ownerId,
+                listId: parsed.listId,
+                sortKey: (index + 1) * SORT_KEY_STEP,
+                updatedAt
+              }
+            });
+          const nextSortKey = plannerSortKeys?.get(taskId);
+          if (nextSortKey !== undefined && nextSortKey !== currentTask.sortKey) {
+            await taskDatabase
+              .update(tasks)
+              .set({ sortKey: nextSortKey })
+              .where(and(eq(tasks.ownerId, ownerId), eq(tasks.id, taskId)));
+          }
+          await bumpTaskVersion(taskDatabase, ownerId, taskId, expectedVersion);
+        }
+
+        const updated = await getActiveTaskViews(taskDatabase, ownerId, parsed.taskIds);
+        const updatedById = new Map(updated.map((task) => [task.id, task]));
+        return parsed.taskIds.map((taskId) => {
+          const task = updatedById.get(taskId);
+          if (!task) throw new TaskNotFoundError(taskId);
+          return task;
+        });
+      },
+      () => new TaskListConflictError("The affected organization order changed during reorder.")
+    );
+  }
+
   async function bumpTaskVersion(
     taskDatabase: TaskRepositoryDatabase<TQueryResult>,
     ownerId: string,
@@ -258,6 +347,14 @@ export function createTaskListRepository<TQueryResult extends PgQueryResultHKT =
         .where(and(eq(taskLists.id, listId), eq(taskLists.ownerId, ownerId)))
         .limit(1);
       return list ?? null;
+    },
+
+    async listCustomIconListIds(ownerId: string): Promise<string[]> {
+      const rows = await database
+        .select({ listId: taskListCustomIcons.listId })
+        .from(taskListCustomIcons)
+        .where(eq(taskListCustomIcons.ownerId, ownerId));
+      return rows.map(({ listId }) => listId);
     },
 
     async getCustomIcon(ownerId: string, listId: string): Promise<TaskListCustomIcon | null> {
@@ -610,66 +707,7 @@ export function createTaskListRepository<TQueryResult extends PgQueryResultHKT =
       input: ReorderTaskOrganizationInput,
       options: TaskVersionsOptions = {}
     ): Promise<TaskView[]> {
-      const parsed = reorderTaskOrganizationInputSchema.parse(input);
-      const parsedOptions = taskVersionsOptionsSchema.parse(options);
-      return runTaskTransaction(
-        database,
-        async (taskDatabase) => {
-          await lockTaskOwner(taskDatabase, ownerId);
-          if (parsed.listId !== null) {
-            await requireList(taskDatabase, ownerId, parsed.listId, {
-              activeOnly: true,
-              forUpdate: true
-            });
-          }
-          const current = await getTasksInScope(taskDatabase, ownerId, parsed.listId, true);
-          assertExactIds(
-            current.map(({ id }) => id),
-            parsed.taskIds,
-            () =>
-              new TaskListConflictError("The affected organization order changed during reorder.")
-          );
-          const currentById = new Map(current.map((task) => [task.id, task]));
-          const updatedAt = new Date();
-          for (const [index, taskId] of parsed.taskIds.entries()) {
-            const currentTask = currentById.get(taskId);
-            if (!currentTask) throw new TaskNotFoundError(taskId);
-            const expectedVersion = parsedOptions.expectedVersions?.[taskId];
-            if (expectedVersion !== undefined && currentTask.version !== expectedVersion) {
-              throw new TaskVersionConflictError(expectedVersion, currentTask);
-            }
-            await taskDatabase
-              .insert(taskOrganization)
-              .values({
-                taskId,
-                ownerId,
-                listId: parsed.listId,
-                sortKey: (index + 1) * SORT_KEY_STEP,
-                createdAt: updatedAt,
-                updatedAt
-              })
-              .onConflictDoUpdate({
-                target: taskOrganization.taskId,
-                set: {
-                  ownerId,
-                  listId: parsed.listId,
-                  sortKey: (index + 1) * SORT_KEY_STEP,
-                  updatedAt
-                }
-              });
-            await bumpTaskVersion(taskDatabase, ownerId, taskId, expectedVersion);
-          }
-
-          const updated = await getActiveTaskViews(taskDatabase, ownerId, parsed.taskIds);
-          const updatedById = new Map(updated.map((task) => [task.id, task]));
-          return parsed.taskIds.map((taskId) => {
-            const task = updatedById.get(taskId);
-            if (!task) throw new TaskNotFoundError(taskId);
-            return task;
-          });
-        },
-        () => new TaskListConflictError("The affected organization order changed during reorder.")
-      );
+      return reorderTasksInScope(ownerId, input, options, false);
     },
 
     async reorderTasksWithPlannerDays(
@@ -677,75 +715,7 @@ export function createTaskListRepository<TQueryResult extends PgQueryResultHKT =
       input: ReorderTaskOrganizationInput,
       options: TaskVersionsOptions = {}
     ): Promise<TaskView[]> {
-      const parsed = reorderTaskOrganizationInputSchema.parse(input);
-      const parsedOptions = taskVersionsOptionsSchema.parse(options);
-      if (parsed.listId === null) {
-        throw new TaskListConflictError("List-view ordering requires an active List.");
-      }
-      return runTaskTransaction(
-        database,
-        async (taskDatabase) => {
-          await lockTaskOwner(taskDatabase, ownerId);
-          await requireList(taskDatabase, ownerId, parsed.listId!, {
-            activeOnly: true,
-            forUpdate: true
-          });
-          const current = await getTasksInScope(taskDatabase, ownerId, parsed.listId, true);
-          assertExactIds(
-            current.map(({ id }) => id),
-            parsed.taskIds,
-            () =>
-              new TaskListConflictError("The affected organization order changed during reorder.")
-          );
-          const currentById = new Map(current.map((task) => [task.id, task]));
-          const plannerSortKeys = plannerSortKeysForListOrder(current, parsed.taskIds);
-          const updatedAt = new Date();
-          for (const [index, taskId] of parsed.taskIds.entries()) {
-            const currentTask = currentById.get(taskId);
-            if (!currentTask) throw new TaskNotFoundError(taskId);
-            const expectedVersion = parsedOptions.expectedVersions?.[taskId];
-            if (expectedVersion !== undefined && currentTask.version !== expectedVersion) {
-              throw new TaskVersionConflictError(expectedVersion, currentTask);
-            }
-            await taskDatabase
-              .insert(taskOrganization)
-              .values({
-                taskId,
-                ownerId,
-                listId: parsed.listId,
-                sortKey: (index + 1) * SORT_KEY_STEP,
-                createdAt: updatedAt,
-                updatedAt
-              })
-              .onConflictDoUpdate({
-                target: taskOrganization.taskId,
-                set: {
-                  ownerId,
-                  listId: parsed.listId,
-                  sortKey: (index + 1) * SORT_KEY_STEP,
-                  updatedAt
-                }
-              });
-            const nextSortKey = plannerSortKeys.get(taskId);
-            if (nextSortKey !== undefined && nextSortKey !== currentTask.sortKey) {
-              await taskDatabase
-                .update(tasks)
-                .set({ sortKey: nextSortKey })
-                .where(and(eq(tasks.ownerId, ownerId), eq(tasks.id, taskId)));
-            }
-            await bumpTaskVersion(taskDatabase, ownerId, taskId, expectedVersion);
-          }
-
-          const updated = await getActiveTaskViews(taskDatabase, ownerId, parsed.taskIds);
-          const updatedById = new Map(updated.map((task) => [task.id, task]));
-          return parsed.taskIds.map((taskId) => {
-            const task = updatedById.get(taskId);
-            if (!task) throw new TaskNotFoundError(taskId);
-            return task;
-          });
-        },
-        () => new TaskListConflictError("The affected organization order changed during reorder.")
-      );
+      return reorderTasksInScope(ownerId, input, options, true);
     },
 
     async remove(

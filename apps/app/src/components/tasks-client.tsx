@@ -214,6 +214,7 @@ import type { SetStateAction } from "react";
 import type { UpdateTaskInput } from "./planner-types";
 import { patchTask, patchTimelineStart, splitTaskDuration } from "./planner/planner-core";
 import { playTaskCompletionSound, prepareTaskCompletionSound } from "@/lib/task-completion-sound";
+import { listCustomIconUrl, resolveListCustomIconUrl } from "@/lib/task-list-custom-icon";
 import { ListLabelManager, type ListLabelManagerLabel } from "./list-label-manager";
 import { TaskAdvancedProperties } from "./task-advanced-properties";
 import { TaskInspector } from "./task-inspector";
@@ -327,6 +328,11 @@ export function sameDayListReorderTarget(
   return peers[index + direction]?.id ?? null;
 }
 
+/**
+ * Optimistic mirror of `plannerSortKeysForListOrder` in
+ * `packages/db/src/repositories/task-lists.ts`, which is the authority. It cannot be imported
+ * here because `@uredan/db` is server-only; the two must be changed together.
+ */
 export function mirrorListOrderIntoPlannerDays(
   current: readonly PlannerTask[],
   ordered: readonly PlannerTask[]
@@ -1128,7 +1134,7 @@ export function TasksClient({
                 name: list.name,
                 icon: list.icon,
                 colorToken: list.colorToken,
-                customIconUrl: `/api/task-system/lists/${encodeURIComponent(list.id)}/custom-icon`,
+                customIconUrl: list.hasCustomIcon ? listCustomIconUrl(list.id, list.version) : null,
                 sortKey: list.sortKey ?? (index + 1) * 1024,
                 archivedAt: list.archivedAt ?? null,
                 version: list.version
@@ -1753,7 +1759,7 @@ export function TasksClient({
         if (cancelled) return;
         const loadedLists = [...active.lists, ...archived.lists].map((list) => ({
           ...list,
-          customIconUrl: `/api/task-system/lists/${encodeURIComponent(list.id)}/custom-icon`
+          customIconUrl: resolveListCustomIconUrl(list) ?? null
         }));
         setLists(loadedLists);
         void quickAddReplica
@@ -2546,8 +2552,18 @@ export function TasksClient({
 
   function mergeList(nextList: TaskLibraryList) {
     setLists((current) => {
+      const previous = current.find((list) => list.id === nextList.id);
       const withoutUpdated = current.filter((list) => list.id !== nextList.id);
-      return [...withoutUpdated, nextList];
+      return [
+        ...withoutUpdated,
+        {
+          ...nextList,
+          customIconUrl:
+            nextList.customIconUrl === undefined
+              ? (previous?.customIconUrl ?? null)
+              : nextList.customIconUrl
+        }
+      ];
     });
   }
 
@@ -2670,7 +2686,7 @@ export function TasksClient({
       mergeList({
         ...selectedList,
         customIconUrl: payload.hasCustomIcon
-          ? `/api/task-system/lists/${encodeURIComponent(selectedList.id)}/custom-icon?v=${payload.listVersion}`
+          ? listCustomIconUrl(selectedList.id, payload.listVersion)
           : null,
         version: payload.listVersion
       });
@@ -3631,7 +3647,6 @@ export function TasksClient({
           }
         : {}),
       ...(command.kind === "set_color" ? { colorToken: command.colorToken } : {}),
-      ...(command.kind === "set_icon" ? { icon: command.icon } : {}),
       ...(command.kind === "set_icon" ? { icon: command.icon } : {}),
       ...(command.kind === "archive"
         ? { archived: true }
@@ -5824,23 +5839,27 @@ export function TasksClient({
   async function reorderListTask(task: PlannerTask, direction: -1 | 1): Promise<void> {
     if (!manualListReorderEnabled || !task.listId || taskViewReadOnly || pendingTaskId) return;
     if (mode === "live" && !offlineQuickAdd.online) {
-      throw new Error("List reordering is unavailable while offline.");
+      setError("List reordering is unavailable while offline.");
+      return;
     }
     const targetId = sameDayListReorderTarget(tasks, task.id, direction);
     if (!targetId) return;
     setPendingTaskId(task.id);
     try {
+      const loadedEveryListTask = total !== undefined && tasks.length >= total;
       const canonical =
         mode === "mock"
           ? mockTasksRef.current.filter(
               (candidate) =>
                 candidate.listId === task.listId && !mockTrashIdsRef.current.has(candidate.id)
             )
-          : await loadEveryTaskPage(
-              new URLSearchParams({ view: "list", listId: task.listId }),
-              fetch,
-              10_000
-            );
+          : loadedEveryListTask
+            ? tasks.filter((candidate) => candidate.listId === task.listId)
+            : await loadEveryTaskPage(
+                new URLSearchParams({ view: "list", listId: task.listId }),
+                fetch,
+                10_000
+              );
       const sourceIndex = canonical.findIndex((candidate) => candidate.id === task.id);
       if (sourceIndex < 0) throw new Error("The task is no longer in this List.");
       const reordered = [...canonical];

@@ -284,6 +284,7 @@ export type TaskLibraryList = {
   icon: TaskListIconName | null;
   colorToken: TaskListColorToken | null;
   customIconUrl?: string | null;
+  hasCustomIcon?: boolean;
   sortKey: number;
   archivedAt: string | null;
   version: number;

@@ -887,7 +887,13 @@ export function DayTimeline({
           {eventStatus ? (
             <p
               data-calendar-events-status={eventStatus.state}
-              className="sr-only"
+              className={
+                // A terminal failure stays readable; a transient load is announced only, so
+                // the timeline does not shift while it resolves.
+                eventStatus.state === "error"
+                  ? "shrink-0 border-b border-error-border bg-error-surface px-3 py-2 text-xs leading-5 text-error-foreground"
+                  : "sr-only"
+              }
               role="status"
               aria-live="polite"
               aria-atomic="true"

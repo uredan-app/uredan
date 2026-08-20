@@ -25,6 +25,7 @@ import {
   weeklyBacklogGroup,
   type PlannerTask
 } from "@/lib/planner";
+import { listCustomIconUrl } from "@/lib/task-list-custom-icon";
 import {
   isPlannerDateHistoryEntry,
   plannerDateFromUrl,
@@ -1055,12 +1056,12 @@ export function PlannerClient({
             ? current
             : catalog.lists
                 .filter((list) => !list.archivedAt)
-                .map(({ id, name, icon, colorToken, version }) => ({
+                .map(({ id, name, icon, colorToken, version, hasCustomIcon }) => ({
                   id,
                   name,
                   icon,
                   colorToken,
-                  customIconUrl: `/api/task-system/lists/${encodeURIComponent(id)}/custom-icon`,
+                  customIconUrl: hasCustomIcon ? listCustomIconUrl(id, version) : null,
                   version
                 }))
         );
@@ -1096,6 +1097,7 @@ export function PlannerClient({
             sortKey: number;
             version: number;
             archivedAt?: string | null;
+            hasCustomIcon?: boolean;
           }>;
         }>(response)
       )
@@ -1107,7 +1109,7 @@ export function PlannerClient({
             name: list.name,
             icon: list.icon,
             colorToken: list.colorToken ?? null,
-            customIconUrl: `/api/task-system/lists/${encodeURIComponent(list.id)}/custom-icon`,
+            customIconUrl: list.hasCustomIcon ? listCustomIconUrl(list.id, list.version) : null,
             version: list.version
           }));
         setQuickAddLists(activeLists);
@@ -3711,10 +3713,9 @@ export function PlannerClient({
 
   async function sortPlannerGroup(group: string, option: DayTaskSortOption): Promise<void> {
     if (!ensureWritable()) return;
-    if (group === BRAINDUMP_GROUP && completedBraindumpStatus !== "loaded") {
-      await loadCompletedBraindump();
-      await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
-    }
+    // `loadCompletedBraindump` resolves only after `setMutationState`, which assigns
+    // `groupsRef.current` synchronously, so the loaded rows are readable immediately.
+    if (group === BRAINDUMP_GROUP) await loadCompletedBraindump();
 
     const currentTasks = groupsRef.current[group] ?? [];
     if (!canSortUnscheduledDayTasks(currentTasks)) return;
@@ -5693,15 +5694,21 @@ export function PlannerClient({
                           (dateCalendarStatus === "loading" && calendarEventsEnabled) ||
                           dateCalendarStatus === "error" ? (
                             <>
-                              {(dateCalendarStatus === "loading" &&
-                                dateCalendarEvents.length === 0) ||
-                              dateCalendarStatus === "error" ? (
+                              {dateCalendarStatus === "loading" &&
+                              dateCalendarEvents.length === 0 ? (
                                 <p role="status" aria-live="polite" className="sr-only">
-                                  {dateCalendarStatus === "loading"
-                                    ? "Loading calendar events…"
-                                    : dateCalendarEvents.length > 0
-                                      ? "Calendar events could not be refreshed."
-                                      : "Calendar events could not be loaded. Tasks are unaffected."}
+                                  Loading calendar events…
+                                </p>
+                              ) : null}
+                              {dateCalendarStatus === "error" ? (
+                                <p
+                                  role="status"
+                                  aria-live="polite"
+                                  className="rounded-lg border border-error-border bg-error-surface px-3 py-2 text-xs text-error-foreground"
+                                >
+                                  {dateCalendarEvents.length > 0
+                                    ? "Calendar events could not be refreshed."
+                                    : "Calendar events could not be loaded. Tasks are unaffected."}
                                 </p>
                               ) : null}
                               {dateCalendarEvents.map((event) => (

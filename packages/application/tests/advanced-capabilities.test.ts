@@ -375,6 +375,34 @@ describe("advanced capability contracts", () => {
     );
   });
 
+  it("accepts a complete List order as large as the repository allows", () => {
+    const taskIds = Array.from(
+      { length: 1_000 },
+      (_unused, index) => `00000000-0000-4000-8000-${String(index).padStart(12, "0")}`
+    );
+    const schemas = advancedCapabilitySchemasById["tasks.reorder_in_list"];
+    const input = {
+      idempotencyKey,
+      listId,
+      taskIds,
+      expectedVersions: Object.fromEntries(taskIds.map((id) => [id, 1]))
+    };
+
+    // The repository requires the List's complete task set, so the capability must not cap
+    // the order below what a real List can hold.
+    expect(schemas.input.safeParse(input).success).toBe(true);
+    expect(
+      schemas.output.safeParse({
+        tasks: taskIds.map((id, index) => ({
+          id,
+          version: 2,
+          sortKey: (index + 1) * 1024,
+          organizationSortKey: (index + 1) * 1024
+        }))
+      }).success
+    ).toBe(true);
+  });
+
   it("validates and dispatches checklist-item conversion as one task write", async () => {
     const input = {
       idempotencyKey,

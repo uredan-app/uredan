@@ -32,7 +32,6 @@ export const advancedLabelColorTokenSchema = z.enum([
   "violet"
 ]);
 export const advancedLabelIconSchema = z.enum([
-  "tag",
   "bookmark",
   "flag",
   "star",

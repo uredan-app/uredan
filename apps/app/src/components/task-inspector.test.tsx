@@ -332,11 +332,61 @@ describe("TaskInspector AI suggestions", () => {
         );
         input!.dispatchEvent(new Event("input", { bubbles: true }));
         input!.dispatchEvent(new Event("change", { bubbles: true }));
-        await vi.advanceTimersByTimeAsync(151);
+        await vi.advanceTimersByTimeAsync(601);
       });
 
       expect(onSetScheduledTime).toHaveBeenCalledWith(task, 615);
       expect(document.activeElement).toBe(input);
+    } finally {
+      vi.useRealTimers();
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
+
+  it("never autosaves a cleared or unsettled scheduled time", async () => {
+    vi.useFakeTimers();
+    const onSetScheduledTime = vi.fn(async () => undefined);
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+
+    async function type(input: HTMLInputElement, value: string) {
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(
+          input,
+          value
+        );
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+        input.dispatchEvent(new Event("change", { bubbles: true }));
+        await vi.advanceTimersByTimeAsync(1_000);
+      });
+    }
+
+    try {
+      await act(async () => {
+        root.render(
+          inspectorElement(
+            false,
+            task,
+            false,
+            vi.fn(async () => undefined),
+            true,
+            onSetScheduledTime
+          )
+        );
+      });
+      const input = container.querySelector<HTMLInputElement>('input[type="time"]')!;
+      input.focus();
+
+      // Clearing the field before retyping must not unschedule the task.
+      await type(input, "");
+      // A half-typed minute is not a 5-minute increment the inspector can commit.
+      await type(input, "10:13");
+      expect(onSetScheduledTime).not.toHaveBeenCalled();
+
+      await type(input, "10:15");
+      expect(onSetScheduledTime).toHaveBeenCalledExactlyOnceWith(task, 615);
     } finally {
       vi.useRealTimers();
       await act(async () => root.unmount());

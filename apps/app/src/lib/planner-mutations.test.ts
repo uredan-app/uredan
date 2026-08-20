@@ -621,6 +621,36 @@ describe("planner optimistic mutation ledger", () => {
     });
   });
 
+  it("keeps the checklist duration a mutation response did not report", () => {
+    let state = createPlannerMutationState(
+      [
+        {
+          ...task("one", dates[0]!),
+          checklistProgress: { completed: 1, total: 3 },
+          checklistPlannedMinutes: 65
+        }
+      ],
+      dates
+    );
+
+    state = beginPlannerMutation(state, {
+      id: 1,
+      keys: [plannerTaskKey("one")],
+      change: { kind: "update", taskId: "one", values: { title: "Renamed" } }
+    });
+    // A task PATCH response carries neither checklist field, so both must survive it.
+    state = confirmPlannerMutation(state, 1, [
+      { ...task("one", dates[0]!, "Renamed"), version: 4 }
+    ]);
+
+    expect(materializePlannerMutations(state)[dates[0]!]?.[0]).toMatchObject({
+      title: "Renamed",
+      version: 4,
+      checklistProgress: { completed: 1, total: 3 },
+      checklistPlannedMinutes: 65
+    });
+  });
+
   it("follows task ID aliases without looping on malformed cycles", () => {
     expect(
       resolvePlannerTaskId(

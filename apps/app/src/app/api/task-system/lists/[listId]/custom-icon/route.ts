@@ -25,7 +25,7 @@ export async function GET(request: Request, context: RouteContext): Promise<Resp
     }
     return new Response(Buffer.from(result.icon.contentBase64, "base64"), {
       headers: {
-        "Cache-Control": "private, no-store",
+        "Cache-Control": "private, max-age=300, must-revalidate",
         "Content-Length": String(result.icon.byteSize),
         "Content-Type": result.icon.contentType,
         "X-Content-Type-Options": "nosniff"
