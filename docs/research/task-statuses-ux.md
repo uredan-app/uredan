@@ -195,6 +195,93 @@ deleting prior per-catalog selections.
   unit, Storybook accessibility/interaction, product build, and focused
   Playwright gates before merge.
 
+## 2026-08-20 Tasks Status sorting follow-up
+
+### User outcome and frequency
+
+An owner can group Tasks results into their configured workflow order when a
+List or broader smart view is easier to scan by progress than by manual,
+alphabetical, date, priority, completion-time, or creation order. Sorting is an
+occasional view choice made from the existing **Sort tasks** selector. Success
+means **Status** orders named values by lifecycle category and configured
+position without changing any task, List, saved view, or Status.
+
+### Existing journey and regression surface
+
+The Tasks filter row already contains one anchored sort selector with Default,
+Title, planned date, due date, Priority, Completion, and newest-created options.
+Status already has one owner-configured order within the fixed **Not started**,
+**In progress**, and **Complete** categories, and task rows already resolve the
+effective global or List catalog. The standard flow remains open the existing
+selector, then choose an option: the step-count delta is zero. Adjacent
+regressions are URL and browser-history restoration, saved-view round trips,
+server pagination and cursor stability, inherited and custom List workflows,
+unset or disabled statuses, optimistic task updates, mock/offline results,
+read-only Tasks, keyboard and touch selection, and narrow filter-row wrapping.
+
+### Current pattern evidence
+
+The accepted Tasks-library and saved-view research already selects one inline,
+URL-addressable sort control, and the Status research above already establishes
+category followed by configured position as the authoritative workflow order.
+Both patterns were revalidated in the current query schemas, repository order,
+Tasks selector, mock filtering, Status projections, and focused tests on
+2026-08-20. This is an additional value in an existing selector, so further
+competitor research would not change its insertion point or interaction model.
+
+### Options and rejected alternatives
+
+1. Add Status chips, a board, or a separate grouping control. Rejected because
+   it duplicates an accepted sort surface and changes the information hierarchy.
+2. Sort alphabetically by Status name. Rejected because owners explicitly
+   configure workflow order and alphabetical order can separate lifecycle flow.
+3. Sort by lifecycle category, then configured Status position, with tasks that
+   have no effective Status last and deterministic task order as the final
+   tie-breaker. Selected because it uses the existing Status mental model and
+   remains stable across pages.
+
+### Recommended integration and before/after steps
+
+Add **Status** to the existing Tasks sort selector and its URL/saved-view query
+contract. Choosing it immediately refreshes the current Tasks result in
+**Not started**, **In progress**, then **Complete** category order; configured
+Status position breaks ties within a category. Tasks whose effective catalog is
+disabled or whose enabled catalog intentionally leaves them unassigned follow
+named statuses. Equal-status tasks retain deterministic organization order and
+then stable task identity. Clearing filters restores Default as it does today.
+
+### State, responsive, accessibility, and data contract
+
+- The same selector, focus return, keyboard navigation, 44 px coarse-pointer
+  targets, narrow wrapping, and reduced-motion behavior apply; no new component,
+  animation, focus transition, or Storybook primitive is introduced.
+- Loading retains the confirmed results until the existing query completes;
+  empty and error states preserve the selected Status sort. Read-only and
+  offline/mock views may sort because the operation is non-mutating. There is
+  no disabled, rollback, destructive, permission, or entitlement-specific path.
+- Server order resolves the effective owner-scoped catalog, including inherited
+  and custom List catalogs, enabled/default-assignment settings, lifecycle-safe
+  stored selections, and configured positions. It accepts no owner input and
+  changes no persistence.
+- The provider-neutral `tasks.query` schema, browser URL adapter, MCP tool, and
+  saved-view definition accept the same additive `status_asc` value. Existing
+  values and saved definitions remain unchanged.
+
+### Verification plan
+
+- Schema and application tests accept and forward `status_asc`; URL, browser
+  history, and saved-view definitions round-trip it without broadening queries.
+- Database integration tests cover category/position ordering, inherited and
+  custom List catalogs, default-assigned and intentionally unset statuses,
+  completed lifecycle fallback, deterministic ties, owner isolation, and page
+  cursors.
+- Client tests cover selector labeling and mock/offline Status ordering while
+  retaining every existing sort option.
+- Exercise the Tasks selector with pointer and keyboard at desktop and 375 px,
+  including loading, empty, error, read-only, and narrow wrapping; then run the
+  relevant format, architecture, MCP, lint, type, unit, database, and app-build
+  gates.
+
 ## 2026-08-13 task context-menu parity follow-up
 
 ### User outcome and frequency

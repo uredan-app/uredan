@@ -410,6 +410,48 @@ function task(id: string, overrides: Partial<PlannerTask> = {}): PlannerTask {
 }
 
 describe("Task Library lifecycle helpers", () => {
+  it("sorts named statuses by workflow order and leaves unset tasks last", () => {
+    const newStatus = {
+      id: "status-new",
+      name: "New",
+      colorToken: "blue" as const,
+      category: "not_started" as const,
+      isDefault: true,
+      position: 0
+    };
+    const doingStatus = {
+      id: "status-doing",
+      name: "Doing",
+      colorToken: "amber" as const,
+      category: "in_progress" as const,
+      isDefault: false,
+      position: 2
+    };
+    const filters = {
+      priorities: [],
+      listIds: [],
+      placement: "any" as const,
+      due: "any" as const,
+      plannedDate: null,
+      dueDate: null,
+      completion: "any" as const,
+      labelIds: [],
+      labelMatch: "any" as const,
+      sort: "status_asc" as const
+    };
+    const tasks = [
+      task("unset", { sortKey: 1 }),
+      task("doing", { status: doingStatus, sortKey: 3 }),
+      task("new", { status: newStatus, sortKey: 2 })
+    ];
+
+    expect(filterMockTasks(tasks, "all", "", "2026-08-14", filters).map(({ id }) => id)).toEqual([
+      "new",
+      "doing",
+      "unset"
+    ]);
+  });
+
   it("keeps unplanned checklist tasks under their parent and admits planned children", () => {
     const filters = {
       priorities: [],
