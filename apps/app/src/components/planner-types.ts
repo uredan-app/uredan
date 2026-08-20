@@ -67,6 +67,11 @@ export type PlannerClientProps = {
   initialTasks: PlannerTask[];
   /** Enables bounded, user-reviewed AI suggestions when the server rollout is configured. */
   aiTaskSuggestionsEnabled?: boolean;
+  /**
+   * Owner preference for automatic new-task duration. It only decides whether a
+   * new card shows duration progress; the server remains authoritative.
+   */
+  automaticDurationEnabled?: boolean;
   /** Enables read-only external event reads only while Plan or Timeline is open. */
   calendarEventsEnabled?: boolean;
   /** Opaque cursor for explicitly loading the next bounded server page. */

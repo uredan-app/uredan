@@ -389,6 +389,12 @@ const DURATION_NOTES_MAX_LENGTH = 240;
 const DURATION_EXAMPLE_TITLE_MAX_LENGTH = 80;
 const DURATION_EXAMPLE_CANDIDATE_LIMIT = 40;
 const DURATION_EXAMPLE_LIMIT = 4;
+/**
+ * Automatic duration always resolves to a planned time so a new task card can
+ * show its duration control immediately. Inference failure falls back to one
+ * ordinary hour instead of leaving the card without a planned time.
+ */
+export const AUTOMATIC_DURATION_FALLBACK_MINUTES = 60;
 const durationStopWords = new Set([
   "and",
   "for",
@@ -757,16 +763,22 @@ export function createTaskApplication(ports: TaskApplicationPorts) {
         return { task };
       }
 
+      let plannedMinutes = AUTOMATIC_DURATION_FALLBACK_MINUTES;
       try {
         const draft = await suggestionPort.generate(
           principal.ownerId,
           await durationSuggestionContext(principal.ownerId, task)
         );
-        if (draft.kind !== "duration") return { task };
+        if (draft.kind === "duration") plannedMinutes = draft.minutes;
+      } catch {
+        // Estimation is best effort. The fallback still gives the task a planned time.
+      }
+
+      try {
         const updated = await ports.tasks.update(principal.ownerId, {
           taskId: task.id,
           expectedVersion: task.version,
-          changes: { plannedMinutes: draft.minutes }
+          changes: { plannedMinutes }
         });
         if (updated) task = updated;
       } catch {

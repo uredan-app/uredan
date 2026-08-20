@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import {
   ApplicationError,
+  AUTOMATIC_DURATION_FALLBACK_MINUTES,
   TASK_TITLE_MAX_LENGTH,
   createBrowserPrincipal,
   createMcpPrincipal,
@@ -680,11 +681,20 @@ describe("task application service", () => {
     });
   });
 
-  it("preserves explicit, disabled, failed, and v2 creation without automatic duration", async () => {
+  it("falls back to one hour when automatic duration inference is unavailable", async () => {
     const created = { ...task, version: 1, plannedMinutes: null };
+    const fallback = {
+      ...created,
+      version: 2,
+      plannedMinutes: AUTOMATIC_DURATION_FALLBACK_MINUTES
+    };
     const generate = vi.fn().mockRejectedValue(new Error("provider unavailable"));
     const failurePorts = createPorts({
-      tasks: { ...createPorts().tasks, create: vi.fn().mockResolvedValue(created) },
+      tasks: {
+        ...createPorts().tasks,
+        create: vi.fn().mockResolvedValue(created),
+        update: vi.fn().mockResolvedValue(fallback)
+      },
       suggestions: { listActiveLabels: vi.fn().mockResolvedValue([]), generate }
     });
     await expect(
@@ -692,7 +702,35 @@ describe("task application service", () => {
         mutationId,
         title: created.title
       })
+    ).resolves.toEqual({ task: fallback });
+    expect(failurePorts.tasks.update).toHaveBeenCalledWith(ownerId, {
+      taskId,
+      expectedVersion: 1,
+      changes: { plannedMinutes: AUTOMATIC_DURATION_FALLBACK_MINUTES }
+    });
+
+    const rejectedUpdate = vi.fn().mockRejectedValue(new Error("conflict"));
+    const conflictPorts = createPorts({
+      tasks: {
+        ...createPorts().tasks,
+        create: vi.fn().mockResolvedValue(created),
+        update: rejectedUpdate
+      },
+      suggestions: {
+        listActiveLabels: vi.fn().mockResolvedValue([]),
+        generate: vi.fn().mockResolvedValue({ kind: "duration", minutes: 45 })
+      }
+    });
+    await expect(
+      createTaskApplication(conflictPorts).create(createBrowserPrincipal(ownerId), {
+        mutationId,
+        title: created.title
+      })
     ).resolves.toEqual({ task: created });
+  });
+
+  it("preserves explicit, disabled, and v2 creation without automatic duration", async () => {
+    const created = { ...task, version: 1, plannedMinutes: null };
 
     const disabledGenerate = vi.fn();
     const disabledPorts = createPorts({

@@ -347,6 +347,11 @@ export type TaskLibrarySavedView = {
 export type TasksClientProps = {
   initialTasks: PlannerTask[];
   aiTaskSuggestionsEnabled?: boolean;
+  /**
+   * Owner preference for automatic new-task duration. It only decides whether a
+   * new card shows duration progress; the server remains authoritative.
+   */
+  automaticDurationEnabled?: boolean;
   initialView: TaskLibraryView;
   initialQuery?: string;
   initialPriorities?: TaskLibraryPriority[];
