@@ -842,8 +842,8 @@ describe("task-library filtering", () => {
     const findTaskIdsByTitle = vi.fn().mockResolvedValue([secondTaskId]);
     const listForTasks = vi.fn().mockResolvedValue([]);
     const listProgressForTasks = vi.fn().mockResolvedValue([
-      { taskId: firstTaskId, completed: 2, total: 2 },
-      { taskId: secondTaskId, completed: 1, total: 4 }
+      { taskId: firstTaskId, completed: 2, total: 2, plannedMinutes: 30 },
+      { taskId: secondTaskId, completed: 1, total: 4, plannedMinutes: 0 }
     ]);
     const getStatusesByTasks = vi
       .fn()
@@ -888,8 +888,8 @@ describe("task-library filtering", () => {
     expect(getStatusesByTasks).toHaveBeenCalledWith(ownerId, [firstTaskId, secondTaskId]);
     expect(page.tasks.map(({ id }) => id)).toEqual([firstTaskId, secondTaskId]);
     expect(page.checklistProgressByTask).toEqual({
-      [firstTaskId]: { completed: 2, total: 2 },
-      [secondTaskId]: { completed: 1, total: 4 }
+      [firstTaskId]: { completed: 2, total: 2, plannedMinutes: 30 },
+      [secondTaskId]: { completed: 1, total: 4, plannedMinutes: 0 }
     });
     expect(page.recurrenceStatusByTask).toEqual({
       [firstTaskId]: "active"
