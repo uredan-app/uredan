@@ -143,6 +143,42 @@ describe("planner sync protocol", () => {
     ).toBe(false);
   });
 
+  it("accepts one bounded completed Timeline correction", () => {
+    const correction = {
+      schemaVersion: PLANNER_SYNC_SCHEMA_VERSION,
+      mutationId: "00000000-0000-4000-8000-000000000001",
+      clientId: "00000000-0000-4000-8000-000000000002",
+      clientSequence: "1",
+      taskId: "00000000-0000-4000-8000-000000000003",
+      baseRevision: "4",
+      kind: "correct-completed-timeline",
+      plannedStartMinutes: 600,
+      plannedMinutes: 45,
+      completedAt: "2026-08-12T08:45:00.000Z",
+      previousPlannedStartMinutes: 540,
+      previousPlannedMinutes: 30,
+      previousCompletedAt: "2026-08-12T07:30:00.000Z"
+    };
+    const request = (mutation: Record<string, unknown>) => ({
+      schemaVersion: PLANNER_SYNC_SCHEMA_VERSION,
+      scopeToken,
+      cursor: "4",
+      continuation: null,
+      mutations: [mutation]
+    });
+
+    expect(plannerSyncRequestSchema.parse(request(correction)).mutations[0]).toMatchObject({
+      kind: "correct-completed-timeline",
+      plannedStartMinutes: 600,
+      plannedMinutes: 45
+    });
+    expect(
+      plannerSyncRequestSchema.safeParse(
+        request({ ...correction, plannedStartMinutes: 1420, plannedMinutes: 30 })
+      ).success
+    ).toBe(false);
+  });
+
   it("normalizes a missing timeline base from a pre-timeline cached task", () => {
     const parsed = plannerSyncRequestSchema.parse({
       schemaVersion: PLANNER_SYNC_SCHEMA_VERSION,

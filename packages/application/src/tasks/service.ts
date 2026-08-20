@@ -19,6 +19,8 @@ import {
   assignTaskOrganizationOutputSchema,
   clearTaskDueInputSchema,
   clearTaskDueOutputSchema,
+  correctCompletedTimelineInputSchema,
+  correctCompletedTimelineOutputSchema,
   createTaskInputSchema,
   createTaskListInputSchema,
   createTaskListOutputSchema,
@@ -102,6 +104,7 @@ import {
   type TaskListV3,
   type TaskMutationCapabilityId
 } from "./schemas";
+import { instantForLocalDateMinutes } from "./local-time";
 
 type ListTasksInput = z.output<typeof listTasksInputSchema>;
 type ListTasksOutput = z.output<typeof listTasksOutputSchema>;
@@ -121,6 +124,7 @@ type GetTimelineInput = z.output<typeof getTimelineInputSchema>;
 type GetTimelineOutput = z.output<typeof getTimelineOutputSchema>;
 type SetTaskTimelineInput = z.output<typeof setTaskTimelineInputSchema>;
 type SetTaskTimelineOutput = z.output<typeof setTaskTimelineOutputSchema>;
+type CorrectCompletedTimelineInput = z.output<typeof correctCompletedTimelineInputSchema>;
 type TrashTaskInput = z.output<typeof trashTaskInputSchema>;
 type RestoreTaskInput = z.output<typeof restoreTaskInputSchema>;
 type DeleteTaskInput = z.output<typeof deleteTaskInputSchema>;
@@ -226,6 +230,10 @@ export type TaskRepositoryPort = {
     ownerId: string,
     input: WithoutMutationId<SetTaskTimelineInput>
   ): Promise<SetTaskTimelineOutput>;
+  correctCompletedTimeline(
+    ownerId: string,
+    input: WithoutMutationId<CorrectCompletedTimelineInput> & { completedAt: Date }
+  ): Promise<Task | null>;
   trash(ownerId: string, input: WithoutMutationId<TrashTaskInput>): Promise<Task | null>;
   restore(ownerId: string, input: WithoutMutationId<RestoreTaskInput>): Promise<Task | null>;
   delete(ownerId: string, input: WithoutMutationId<DeleteTaskInput>): Promise<boolean>;
@@ -911,6 +919,37 @@ export function createTaskApplication(ports: TaskApplicationPorts) {
         outputSchema: setTaskTimelineOutputSchema,
         input,
         execute: (ownerId, payload) => ports.tasks.setTimeline(ownerId, payload)
+      });
+    },
+
+    correctCompletedTimeline(principal: ApplicationPrincipal, input: unknown) {
+      return mutation({
+        principal,
+        scope: "tasks:write",
+        operation: "tasks.correct_completed_timeline",
+        schema: correctCompletedTimelineInputSchema,
+        outputSchema: correctCompletedTimelineOutputSchema,
+        input,
+        async execute(ownerId, payload) {
+          const profile = await ports.profiles.ensure({ ownerId, now: now() });
+          const current = requireTask(await ports.tasks.get(ownerId, payload.taskId));
+          if (current.placement.kind !== "planned_day" || current.lifecycle.state !== "completed") {
+            throw new ApplicationError(
+              "CONFLICT",
+              "Only a completed task on a planned day can correct Timeline history."
+            );
+          }
+          const completedAt = instantForLocalDateMinutes(
+            current.placement.date,
+            payload.plannedStartMinutes + payload.plannedMinutes,
+            profile.timezone
+          );
+          return {
+            task: requireTask(
+              await ports.tasks.correctCompletedTimeline(ownerId, { ...payload, completedAt })
+            )
+          };
+        }
       });
     },
 

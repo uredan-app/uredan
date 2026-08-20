@@ -56,6 +56,7 @@ import {
   type PlannerTaskGroups
 } from "@/lib/planner-mutations";
 import { tomorrowTaskInsertionIndex } from "@/lib/tomorrow-task-order";
+import { instantForLocalDateMinutes } from "@/lib/zoned-date";
 import {
   recoverPlannerReplicaSession,
   type PlannerReplica,
@@ -309,6 +310,7 @@ import {
   type SortableTaskProps,
   taskContextLabelGroups,
   minutesInTimeZone,
+  completedAtMinutesForPlannedDate,
   PLANNER_RECYCLE_DAYS,
   PLANNER_SCROLL_EDGE_PX,
   PLANNER_DATE_ALIGNMENT_INSET_PX,
@@ -373,6 +375,7 @@ import {
   splitTaskDuration,
   patchTask,
   patchTimelineStart,
+  patchCompletedTimeline,
   changeTaskTrashState,
   reorderTaskLists,
   reorderTaskOrganization,
@@ -4597,7 +4600,13 @@ export function PlannerClient({
           dueTime: task.dueDate === selectedDate ? task.dueTime : null,
           completed: task.completed,
           completedAtMinutes: task.completedAt
-            ? minutesInTimeZone(user.timeZone, new Date(task.completedAt))
+            ? timelinePendingTaskIds.has(task.id) && task.plannedStartMinutes != null
+              ? task.plannedStartMinutes + (task.plannedMinutes ?? 30)
+              : completedAtMinutesForPlannedDate(
+                  user.timeZone,
+                  selectedDate,
+                  new Date(task.completedAt)
+                )
             : null,
           priority: task.priority,
           listName: list?.name ?? null,
@@ -4610,7 +4619,7 @@ export function PlannerClient({
           originLabel: task.origin?.kind === "google_calendar" ? "Google Calendar" : null
         };
       }),
-    [allTaskLabelsById, groups, listsById, selectedDate, user.timeZone]
+    [allTaskLabelsById, groups, listsById, selectedDate, timelinePendingTaskIds, user.timeZone]
   );
   const selectedCalendarEvents = calendarEventsByDate[selectedDate] ?? [];
   const selectedCalendarEventsStatus = calendarEventsStatusByDate[selectedDate] ?? "idle";
@@ -5044,6 +5053,73 @@ export function PlannerClient({
       setActionAnnouncement(`${selectedTask.title} resized to ${plannedMinutes} minutes.`);
     } catch {
       setNotice("Timeline duration was not changed. Try again.");
+    } finally {
+      setTimelinePendingTaskIds((current) => {
+        const next = new Set(current);
+        next.delete(taskId);
+        return next;
+      });
+    }
+  }
+
+  async function correctCompletedTimeline(
+    taskId: string,
+    plannedStartMinutes: number,
+    plannedMinutes: number,
+    date = selectedDate
+  ) {
+    if (!ensureWritable()) return;
+    const selectedTask = (groups[date] ?? []).find((task) => task.id === taskId);
+    if (!selectedTask?.completed || !selectedTask.plannedDate) return;
+    const completedAt = instantForLocalDateMinutes(
+      selectedTask.plannedDate,
+      plannedStartMinutes + plannedMinutes,
+      user.timeZone
+    ).toISOString();
+    const keys = [taskQueueKey(taskId)];
+    const mutationId = beginMutation(
+      {
+        kind: "update",
+        taskId,
+        values: { plannedStartMinutes, plannedMinutes, completedAt }
+      },
+      keys
+    );
+    setTimelinePendingTaskIds((current) => new Set(current).add(taskId));
+    try {
+      const saved = await enqueueMutationRef.current(keys, async () => {
+        if (usesReplica && !selectedTask.parentTaskId) {
+          return currentReplica().correctCompletedTimeline(taskId, {
+            plannedStartMinutes,
+            plannedMinutes,
+            completedAt
+          });
+        }
+        if (!usesLiveMutationTransport) {
+          return {
+            ...selectedTask,
+            plannedStartMinutes,
+            plannedMinutes,
+            completedAt,
+            version: (selectedTask.version ?? 0) + 1
+          };
+        }
+        return patchCompletedTimeline(
+          currentTask(selectedTask),
+          plannedStartMinutes,
+          plannedMinutes
+        );
+      });
+      confirmMutation(mutationId, saved ? [saved] : []);
+      if (saved) mergeInspectedTaskResult(saved);
+      if (usesReplica && !selectedTask.parentTaskId) void syncReplica();
+      setActionAnnouncement(
+        `${selectedTask.title} corrected to ${String(Math.floor(plannedStartMinutes / 60)).padStart(2, "0")}:${String(plannedStartMinutes % 60).padStart(2, "0")} for ${plannedMinutes} minutes.`
+      );
+    } catch (error) {
+      failMutation(mutationId);
+      reconcileTaskSystemConflict(error, { contextual: true });
+      setNotice("Completed Timeline timing was not changed. Try again.");
     } finally {
       setTimelinePendingTaskIds((current) => {
         const next = new Set(current);
@@ -5510,6 +5586,7 @@ export function PlannerClient({
                 await setTimelineStart(taskId, startMinutes);
               }}
               onChangeDuration={setTimelineDuration}
+              onCorrectCompletedTiming={correctCompletedTimeline}
               onOpenTask={(taskId) => {
                 const task = (groups[selectedDate] ?? []).find(
                   (candidate) => candidate.id === taskId
@@ -5996,6 +6073,9 @@ export function PlannerClient({
                   }}
                   onChangeDuration={(taskId, durationMinutes) =>
                     setTimelineDuration(taskId, durationMinutes, selectedDate)
+                  }
+                  onCorrectCompletedTiming={(taskId, startMinutes, durationMinutes) =>
+                    correctCompletedTimeline(taskId, startMinutes, durationMinutes, selectedDate)
                   }
                   onOpenTask={(taskId) => {
                     const task = (groups[selectedDate] ?? []).find(

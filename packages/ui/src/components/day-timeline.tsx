@@ -117,6 +117,11 @@ export type DayTimelineProps = {
   className?: string;
   onChangeStart?: (taskId: string, startMinutes: number | null) => void | Promise<void>;
   onChangeDuration?: (taskId: string, durationMinutes: number) => void | Promise<void>;
+  onCorrectCompletedTiming?: (
+    taskId: string,
+    startMinutes: number,
+    durationMinutes: number
+  ) => void | Promise<void>;
   onOpenTask?: (taskId: string) => void;
   onCreateTaskFromEvent?: (event: DayTimelineEvent) => void | Promise<void>;
 };
@@ -150,6 +155,16 @@ function snapTimelineMinutesUp(minutes: number, increment: PlanningIncrementMinu
 
 function taskDuration(task: DayTimelineTask): number {
   return task.plannedMinutes ?? DEFAULT_DURATION_MINUTES;
+}
+
+export function completedTimelineStartMinutes(task: DayTimelineTask): number | null {
+  if (!task.completed || task.completedAtMinutes == null) return null;
+  const duration = taskDuration(task);
+  const completedAt = Math.max(0, Math.min(DAY_MINUTES, task.completedAtMinutes));
+  if (task.plannedStartMinutes != null && task.plannedStartMinutes + duration === completedAt) {
+    return task.plannedStartMinutes;
+  }
+  return Math.max(0, completedAt - duration);
 }
 
 const timelinePriorityLabels: Record<Exclude<TaskPriority, "none">, string> = {
@@ -289,14 +304,14 @@ export function arrangeDayTimelineTasks(
       const active = activeById.get(task.id);
       return active ? [active] : [];
     }
-    if (task.completedAtMinutes == null) return [];
+    const completedStartMinutes = completedTimelineStartMinutes(task);
+    if (completedStartMinutes == null || task.completedAtMinutes == null) return [];
     const end = Math.max(0, Math.min(DAY_MINUTES, task.completedAtMinutes));
-    const displayStartMinutes = Math.max(0, end - taskDuration(task));
     return [
       {
         ...task,
-        displayStartMinutes,
-        displayDurationMinutes: Math.max(1, end - displayStartMinutes),
+        displayStartMinutes: completedStartMinutes,
+        displayDurationMinutes: Math.max(1, end - completedStartMinutes),
         fixed: true
       }
     ];
@@ -515,6 +530,7 @@ export function DayTimeline({
   className,
   onChangeStart,
   onChangeDuration,
+  onCorrectCompletedTiming,
   onOpenTask,
   onCreateTaskFromEvent
 }: DayTimelineProps) {
@@ -535,13 +551,27 @@ export function DayTimeline({
   const zoom = TIMELINE_ZOOM_LEVELS[zoomIndex] ?? 1;
   const hourHeight = BASE_HOUR_HEIGHT * zoom;
   const arrangedTasks = useMemo(() => {
-    const previewedTasks = tasks.map((task) => ({
-      ...task,
-      ...(movePreview?.taskId === task.id ? { plannedStartMinutes: movePreview.startMinutes } : {}),
-      ...(durationPreview?.taskId === task.id
-        ? { plannedMinutes: durationPreview.durationMinutes }
-        : {})
-    }));
+    const previewedTasks = tasks.map((task) => {
+      const completedStart = completedTimelineStartMinutes(task);
+      const previewStart = movePreview?.taskId === task.id ? movePreview.startMinutes : null;
+      const previewDuration =
+        durationPreview?.taskId === task.id ? durationPreview.durationMinutes : null;
+      if (task.completed && completedStart != null && (previewStart != null || previewDuration)) {
+        const plannedStartMinutes = previewStart ?? completedStart;
+        const plannedMinutes = previewDuration ?? taskDuration(task);
+        return {
+          ...task,
+          plannedStartMinutes,
+          plannedMinutes,
+          completedAtMinutes: plannedStartMinutes + plannedMinutes
+        };
+      }
+      return {
+        ...task,
+        ...(previewStart != null ? { plannedStartMinutes: previewStart } : {}),
+        ...(previewDuration != null ? { plannedMinutes: previewDuration } : {})
+      };
+    });
     return arrangeDayTimelineTasks(
       previewedTasks,
       Math.max(workingHours.startMinutes, currentMinutes ?? workingHours.startMinutes),
@@ -630,12 +660,7 @@ export function DayTimeline({
   );
 
   function moveStart(event: PointerEvent<HTMLDivElement>, task: ArrangedDayTimelineTask) {
-    if (
-      task.completed ||
-      task.displayStartMinutes === null ||
-      readOnly ||
-      pendingTaskIds.has(task.id)
-    ) {
+    if (task.displayStartMinutes === null || readOnly || pendingTaskIds.has(task.id)) {
       return;
     }
     const originY = event.clientY;
@@ -645,12 +670,13 @@ export function DayTimeline({
     event.currentTarget.setPointerCapture(event.pointerId);
     const move = (moveEvent: globalThis.PointerEvent) => {
       if (Math.abs(moveEvent.clientY - originY) >= 4) moved = true;
+      const snapped = snapTimelineMinutes(
+        originMinutes + ((moveEvent.clientY - originY) / hourHeight) * 60,
+        planningIncrementMinutes
+      );
       setMovePreview({
         taskId: task.id,
-        startMinutes: snapTimelineMinutes(
-          originMinutes + ((moveEvent.clientY - originY) / hourHeight) * 60,
-          planningIncrementMinutes
-        )
+        startMinutes: task.completed ? Math.min(snapped, DAY_MINUTES - taskDuration(task)) : snapped
       });
     };
     const cleanup = () => {
@@ -660,10 +686,11 @@ export function DayTimeline({
       interactionCleanupRef.current = null;
     };
     const finish = (upEvent: globalThis.PointerEvent) => {
-      const next = snapTimelineMinutes(
+      const snapped = snapTimelineMinutes(
         originMinutes + ((upEvent.clientY - originY) / hourHeight) * 60,
         planningIncrementMinutes
       );
+      const next = task.completed ? Math.min(snapped, DAY_MINUTES - taskDuration(task)) : snapped;
       setMovePreview(null);
       cleanup();
       if (moved || next !== originMinutes) {
@@ -674,7 +701,13 @@ export function DayTimeline({
           }
         }, 0);
       }
-      if (next !== originMinutes) void onChangeStart?.(task.id, next);
+      if (next !== originMinutes) {
+        if (task.completed) {
+          void onCorrectCompletedTiming?.(task.id, next, taskDuration(task));
+        } else {
+          void onChangeStart?.(task.id, next);
+        }
+      }
     };
     const cancel = () => {
       setMovePreview(null);
@@ -687,12 +720,7 @@ export function DayTimeline({
   }
 
   function resizeStart(event: PointerEvent<HTMLButtonElement>, task: ArrangedDayTimelineTask) {
-    if (
-      task.completed ||
-      task.displayStartMinutes === null ||
-      readOnly ||
-      pendingTaskIds.has(task.id)
-    ) {
+    if (task.displayStartMinutes === null || readOnly || pendingTaskIds.has(task.id)) {
       return;
     }
     event.preventDefault();
@@ -726,7 +754,13 @@ export function DayTimeline({
       );
       setDurationPreview(null);
       cleanup();
-      if (next !== originDuration) void onChangeDuration?.(task.id, next);
+      if (next !== originDuration) {
+        if (task.completed) {
+          void onCorrectCompletedTiming?.(task.id, originStartMinutes, next);
+        } else {
+          void onChangeDuration?.(task.id, next);
+        }
+      }
     };
     const cancel = () => {
       setDurationPreview(null);
@@ -1092,20 +1126,16 @@ export function DayTimeline({
                         title={task.title}
                         aria-label={
                           task.completed
-                            ? `${task.title}, completed at ${formatTimelineTime(completedAt)}, estimated duration ${duration} minutes${timelineTaskMetadataDescription(task)}${overlapDescription}`
+                            ? `${task.title}, completed at ${formatTimelineTime(completedAt)}, estimated duration ${duration} minutes${timelineTaskMetadataDescription(task)}${overlapDescription}.${readOnly || pending ? "" : ` Use Up and Down arrows to move by ${planningIncrementMinutes} minutes; hold Shift to move by one hour.`}`
                             : `${task.title}, ${task.fixed ? "scheduled" : "automatic"} at ${formatTimelineTime(start)} for ${duration} minutes${due == null ? "" : `, due ${formatTimelineTime(due)}`}${timelineTaskMetadataDescription(task)}${overlapDescription}.${readOnly || pending ? "" : ` Use Up and Down arrows to move by ${planningIncrementMinutes} minutes; hold Shift to move by one hour.`}`
                         }
                         aria-disabled={
                           task.completed ? undefined : onOpenTask ? false : readOnly || pending
                         }
                         aria-keyshortcuts={
-                          task.completed
-                            ? onOpenTask
-                              ? "Enter Space"
-                              : undefined
-                            : onOpenTask
-                              ? "Enter Space ArrowUp ArrowDown Shift+ArrowUp Shift+ArrowDown"
-                              : "ArrowUp ArrowDown Shift+ArrowUp Shift+ArrowDown"
+                          onOpenTask
+                            ? "Enter Space ArrowUp ArrowDown Shift+ArrowUp Shift+ArrowDown"
+                            : "ArrowUp ArrowDown Shift+ArrowUp Shift+ArrowDown"
                         }
                         className={cn(
                           "h-full min-h-8 select-none overflow-hidden rounded-lg border px-2 py-1 text-left shadow-sm outline-none",
@@ -1115,16 +1145,11 @@ export function DayTimeline({
                             : task.fixed
                               ? timelineFixedSurfaceClassName
                               : "border-border bg-background/95",
-                          !task.completed &&
-                            !readOnly &&
-                            !pending &&
-                            "cursor-grab touch-none active:cursor-grabbing",
-                          !task.completed && (readOnly || pending) && !onOpenTask && "opacity-70",
-                          (task.completed || readOnly || pending) && onOpenTask && "cursor-pointer"
+                          !readOnly && !pending && "cursor-grab touch-none active:cursor-grabbing",
+                          (readOnly || pending) && !onOpenTask && "opacity-70",
+                          (readOnly || pending) && onOpenTask && "cursor-pointer"
                         )}
-                        onPointerDown={
-                          task.completed ? undefined : (event) => moveStart(event, task)
-                        }
+                        onPointerDown={(event) => moveStart(event, task)}
                         onClick={() => {
                           if (suppressedTaskActivationRef.current === task.id) {
                             suppressedTaskActivationRef.current = null;
@@ -1138,19 +1163,27 @@ export function DayTimeline({
                             onOpenTask(task.id);
                             return;
                           }
-                          if (task.completed || readOnly || pending) return;
+                          if (readOnly || pending) return;
                           if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
                           event.preventDefault();
                           const delta =
                             (event.shiftKey ? 60 : planningIncrementMinutes) *
                             (event.key === "ArrowUp" ? -1 : 1);
-                          void onChangeStart?.(
-                            task.id,
-                            snapTimelineMinutes(start + delta, planningIncrementMinutes)
+                          const snapped = snapTimelineMinutes(
+                            start + delta,
+                            planningIncrementMinutes
                           );
+                          const next = task.completed
+                            ? Math.min(snapped, DAY_MINUTES - duration)
+                            : snapped;
+                          if (task.completed) {
+                            void onCorrectCompletedTiming?.(task.id, next, duration);
+                          } else {
+                            void onChangeStart?.(task.id, next);
+                          }
                         }}
                       >
-                        <div className={cn("min-w-0", !task.completed && "pb-2 pr-7")}>
+                        <div className={cn("min-w-0 pb-2", !task.completed && "pr-7")}>
                           <span
                             data-timeline-start-time={formatTimelineTime(start)}
                             data-state={
@@ -1196,7 +1229,7 @@ export function DayTimeline({
                           <RotateCcwIcon className="size-3.5" aria-hidden="true" />
                         </button>
                       ) : null}
-                      {!task.completed && !readOnly ? (
+                      {!readOnly ? (
                         <button
                           type="button"
                           className="absolute inset-x-1 bottom-0 flex h-3 cursor-ns-resize touch-none items-end justify-center rounded-b-md text-muted-foreground outline-none hover:bg-background/60 focus-visible:h-5 focus-visible:bg-background/80 focus-visible:ring-2 focus-visible:ring-ring"
@@ -1211,10 +1244,16 @@ export function DayTimeline({
                             const delta =
                               (event.shiftKey ? 60 : planningIncrementMinutes) *
                               (event.key === "ArrowUp" ? -1 : 1);
-                            void onChangeDuration?.(
-                              task.id,
-                              snapDuration(duration + delta, start, planningIncrementMinutes)
+                            const next = snapDuration(
+                              duration + delta,
+                              start,
+                              planningIncrementMinutes
                             );
+                            if (task.completed) {
+                              void onCorrectCompletedTiming?.(task.id, start, next);
+                            } else {
+                              void onChangeDuration?.(task.id, next);
+                            }
                           }}
                         >
                           <GripHorizontalIcon className="size-3" aria-hidden="true" />

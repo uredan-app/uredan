@@ -155,6 +155,16 @@ function createPorts(overrides: Partial<TaskApplicationPorts> = {}): TaskApplica
           dueTime: null
         }
       }),
+      correctCompletedTimeline: vi.fn().mockResolvedValue({
+        ...task,
+        version: 4,
+        plannedMinutes: 30,
+        lifecycle: {
+          state: "completed",
+          completedAt: "2026-07-29T09:30:00.000Z",
+          trashedAt: null
+        }
+      }),
       trash: vi.fn().mockResolvedValue({
         ...task,
         version: 4,
@@ -268,6 +278,39 @@ describe("task application service", () => {
         plannedStartMinutes: 555
       })
     ).resolves.toEqual({ entry: expect.objectContaining({ taskVersion: 4 }) });
+    const completedTask = {
+      ...task,
+      lifecycle: {
+        state: "completed" as const,
+        completedAt: "2026-07-29T08:00:00.000Z",
+        trashedAt: null
+      }
+    };
+    const completedPorts = createPorts({
+      profiles: ports.profiles,
+      tasks: {
+        ...ports.tasks,
+        get: vi.fn().mockResolvedValue(completedTask)
+      }
+    });
+    const completedApplication = createTaskApplication(completedPorts);
+    await expect(
+      completedApplication.correctCompletedTimeline(principal, {
+        mutationId,
+        taskId,
+        expectedVersion: 3,
+        plannedStartMinutes: 630,
+        plannedMinutes: 30
+      })
+    ).resolves.toEqual({ task: expect.objectContaining({ version: 4, plannedMinutes: 30 }) });
+    expect(completedPorts.tasks.correctCompletedTimeline).toHaveBeenCalledWith(
+      ownerId,
+      expect.objectContaining({
+        plannedStartMinutes: 630,
+        plannedMinutes: 30,
+        completedAt: new Date("2026-07-29T09:00:00.000Z")
+      })
+    );
     await expect(application.getWorkingHours(principal, {})).resolves.toEqual({
       workingHours: { startMinutes: 540, endMinutes: 1020 }
     });

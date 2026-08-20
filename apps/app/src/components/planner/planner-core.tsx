@@ -53,6 +53,7 @@ import {
   type PlannerTaskGroups
 } from "@/lib/planner-mutations";
 import { tomorrowTaskInsertionIndex } from "@/lib/tomorrow-task-order";
+import { dateInTimeZone } from "@/lib/zoned-date";
 import {
   createPlannerReplica,
   recoverPlannerReplicaSession,
@@ -318,6 +319,16 @@ export function minutesInTimeZone(timeZone: string, instant = new Date()): numbe
   const hour = Number(parts.find((part) => part.type === "hour")?.value ?? 0);
   const minute = Number(parts.find((part) => part.type === "minute")?.value ?? 0);
   return hour * 60 + minute;
+}
+
+export function completedAtMinutesForPlannedDate(
+  timeZone: string,
+  plannedDate: string,
+  instant: Date
+): number {
+  const minutes = minutesInTimeZone(timeZone, instant);
+  const following = format(addDays(parseISO(plannedDate), 1), "yyyy-MM-dd");
+  return dateInTimeZone(instant, timeZone) === following && minutes === 0 ? 1440 : minutes;
 }
 
 export type TaskDragData = {
@@ -1277,6 +1288,26 @@ export async function patchTimelineStart(
     version: payload.entry.taskVersion,
     plannedStartMinutes: payload.entry.plannedStartMinutes
   };
+}
+
+export async function patchCompletedTimeline(
+  task: PlannerTask,
+  plannedStartMinutes: number,
+  plannedMinutes: number
+): Promise<PlannerTask> {
+  const response = await fetch("/api/task-system/planning/timeline/completed", {
+    method: "PATCH",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      mutationId: createTaskId(),
+      taskId: task.id,
+      expectedVersion: task.version ?? 0,
+      plannedStartMinutes,
+      plannedMinutes
+    })
+  });
+  const payload = await readJson<{ task: TaskSystemTaskPayload }>(response);
+  return taskSystemTaskToPlannerTask(payload.task);
 }
 
 export async function changeTaskTrashState(

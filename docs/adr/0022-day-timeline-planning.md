@@ -4,7 +4,8 @@
 - Date: 2026-08-06
 - Amended: 2026-08-14 (chronological scheduled-task order)
 - Partially superseded by:
-  [ADR 0027](./0027-read-only-calendar-integrations.md)
+  [ADR 0027](./0027-read-only-calendar-integrations.md) and
+  [ADR 0036](./0036-planner-and-task-library-flow-refinements.md)
 - Extends: [ADR 0012](./0012-mcp-first-application-access.md),
   [ADR 0014](./0014-advanced-personal-task-workflows.md),
   [ADR 0016](./0016-continuous-desktop-planner.md), and
@@ -112,12 +113,16 @@ Accept one in-context **Plan** mode for a selected planned day.
   increment. Resizing a flexible task reflows following flexible tasks; fixed
   blocks remain anchored and flexible blocks flow around them.
 - A completed task remains on its canonical planned day and may remain visible
-  on that day's Timeline. Its static block ends at `completed_at` in the
-  owner's saved timezone and begins one planned duration earlier, using the
-  existing 30-minute display fallback and clipping at local midnight. Completed
-  blocks do not influence active automatic placement and cannot be moved,
-  resized, reset, or scheduled with the keyboard. Reopening removes the history
-  block and restores normal planning behavior.
+  on that day's Timeline. Until explicitly corrected, its history block ends at
+  `completed_at` in the owner's saved timezone and begins one planned duration
+  earlier, using the existing 30-minute display fallback and clipping at local
+  midnight. ADR 0036 later allows the owner to move or resize that block by
+  pointer, touch, or keyboard. One atomic correction stores the fixed start,
+  duration, and corresponding completion instant within the same planned local
+  day. Completed blocks still do not influence active automatic placement and
+  expose no reset-to-automatic action. Reopening removes the history treatment
+  and restores normal planning behavior with the corrected fixed start and
+  duration.
 
 Timeline placement, planning increment, and working-hours preferences are
 owner-scoped and server-authoritative. They ship through browser and MCP
