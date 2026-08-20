@@ -240,6 +240,10 @@ function ChecklistTaskCard({
         labelColorTokens: task.labelIds?.map(
           (labelId) => labelsById.get(labelId)?.colorToken ?? "stone"
         ),
+        labelIcons: task.labelIds?.map((labelId) => labelsById.get(labelId)?.icon ?? null),
+        labelCustomIconUrls: task.labelIds?.map(
+          (labelId) => labelsById.get(labelId)?.customIconUrl ?? null
+        ),
         plannedStartPassed:
           !task.completed &&
           task.plannedDate === today &&

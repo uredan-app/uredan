@@ -1422,6 +1422,46 @@
       "exemption": null
     },
     {
+      "id": "labels.get_custom_icon",
+      "description": "Read one owned label custom icon and its exact label version.",
+      "application": "labels.get_custom_icon",
+      "authentication": "required",
+      "data": "user",
+      "mode": "read",
+      "inputSchema": "labels.get_custom_icon.input.v1",
+      "outputSchema": "labels.get_custom_icon.output.v1",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/task-system/labels/[labelId]/custom-icon/route.ts",
+        "operation": "GET"
+      },
+      "mcp": {
+        "tool": "labels_get_custom_icon",
+        "scope": "tasks:read"
+      },
+      "exemption": null
+    },
+    {
+      "id": "labels.set_custom_icon",
+      "description": "Set or remove one validated private raster icon for an owned active global or List label.",
+      "application": "labels.set_custom_icon",
+      "authentication": "required",
+      "data": "user",
+      "mode": "write",
+      "inputSchema": "labels.set_custom_icon.input.v1",
+      "outputSchema": "labels.set_custom_icon.output.v1",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/task-system/labels/[labelId]/custom-icon/route.ts",
+        "operation": "PUT|DELETE"
+      },
+      "mcp": {
+        "tool": "labels_set_custom_icon",
+        "scope": "tasks:write"
+      },
+      "exemption": null
+    },
+    {
       "id": "labels.list",
       "description": "List active, archived, or all owner labels.",
       "application": "labels.list",
@@ -1429,7 +1469,7 @@
       "data": "user",
       "mode": "read",
       "inputSchema": "labels.list.input.v1",
-      "outputSchema": "labels.list.output.v3",
+      "outputSchema": "labels.list.output.v4",
       "browser": {
         "kind": "route",
         "entrypoint": "apps/app/src/app/api/task-system/labels/route.ts",
@@ -1449,7 +1489,7 @@
       "data": "user",
       "mode": "write",
       "inputSchema": "labels.reorder.input.v1",
-      "outputSchema": "labels.reorder.output.v2",
+      "outputSchema": "labels.reorder.output.v3",
       "browser": {
         "kind": "route",
         "entrypoint": "apps/app/src/app/api/task-system/labels/reorder/route.ts",
@@ -1469,7 +1509,7 @@
       "data": "user",
       "mode": "read",
       "inputSchema": "labels.get_for_task.input.v1",
-      "outputSchema": "labels.get_for_task.output.v3",
+      "outputSchema": "labels.get_for_task.output.v4",
       "browser": {
         "kind": "route",
         "entrypoint": "apps/app/src/app/api/task-system/tasks/[taskId]/labels/route.ts",
@@ -1488,8 +1528,8 @@
       "authentication": "required",
       "data": "user",
       "mode": "write",
-      "inputSchema": "labels.apply.input.v3",
-      "outputSchema": "labels.apply.output.v3",
+      "inputSchema": "labels.apply.input.v4",
+      "outputSchema": "labels.apply.output.v4",
       "browser": {
         "kind": "route",
         "entrypoint": "apps/app/src/app/api/task-system/labels/route.ts",
@@ -1509,7 +1549,7 @@
       "data": "user",
       "mode": "write",
       "inputSchema": "labels.assign.input.v1",
-      "outputSchema": "labels.assign.output.v3",
+      "outputSchema": "labels.assign.output.v4",
       "browser": {
         "kind": "route",
         "entrypoint": "apps/app/src/app/api/task-system/tasks/[taskId]/labels/route.ts",
@@ -1549,7 +1589,7 @@
       "data": "user",
       "mode": "read",
       "inputSchema": "list_labels.list.input.v1",
-      "outputSchema": "list_labels.list.output.v2",
+      "outputSchema": "list_labels.list.output.v3",
       "browser": {
         "kind": "route",
         "entrypoint": "apps/app/src/app/api/task-system/lists/[listId]/labels/route.ts",
@@ -1569,7 +1609,7 @@
       "data": "user",
       "mode": "read",
       "inputSchema": "list_labels.get_for_task.input.v1",
-      "outputSchema": "list_labels.get_for_task.output.v2",
+      "outputSchema": "list_labels.get_for_task.output.v3",
       "browser": {
         "kind": "route",
         "entrypoint": "apps/app/src/app/api/task-system/tasks/[taskId]/list-labels/route.ts",
@@ -1588,8 +1628,8 @@
       "authentication": "required",
       "data": "user",
       "mode": "write",
-      "inputSchema": "list_labels.apply.input.v2",
-      "outputSchema": "list_labels.apply.output.v2",
+      "inputSchema": "list_labels.apply.input.v3",
+      "outputSchema": "list_labels.apply.output.v3",
       "browser": {
         "kind": "route",
         "entrypoint": "apps/app/src/app/api/task-system/lists/[listId]/labels/route.ts",
@@ -1609,7 +1649,7 @@
       "data": "user",
       "mode": "write",
       "inputSchema": "list_labels.assign.input.v1",
-      "outputSchema": "list_labels.assign.output.v2",
+      "outputSchema": "list_labels.assign.output.v3",
       "browser": {
         "kind": "route",
         "entrypoint": "apps/app/src/app/api/task-system/tasks/[taskId]/list-labels/route.ts",

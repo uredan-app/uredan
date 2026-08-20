@@ -1,21 +1,46 @@
 "use client";
 
 import {
+  AlarmClockIcon,
+  BookOpenIcon,
   BookmarkIcon,
+  BrainIcon,
   BriefcaseIcon,
+  BugIcon,
+  CalendarDaysIcon,
+  CameraIcon,
   ChevronDownIcon,
+  Code2Icon,
+  CoffeeIcon,
+  DumbbellIcon,
   FlagIcon,
+  Gamepad2Icon,
+  GraduationCapIcon,
   HashIcon,
   HeartIcon,
+  HeartPulseIcon,
+  HouseIcon,
+  LaptopIcon,
   LeafIcon,
+  LightbulbIcon,
+  MessageCircleIcon,
+  MusicIcon,
+  PaletteIcon,
+  PlaneIcon,
   PlusIcon,
+  ShoppingCartIcon,
+  SparklesIcon,
   StarIcon,
   TagIcon,
   TagsIcon,
+  TargetIcon,
+  UsersIcon,
+  UtensilsIcon,
   XIcon,
+  ZapIcon,
   type LucideIcon
 } from "lucide-react";
-import { type FormEvent, useId, useMemo, useRef, useState } from "react";
+import { useEffect, type FormEvent, useId, useMemo, useRef, useState } from "react";
 
 import { cn } from "../lib/utils";
 import { AiSuggestionButton } from "./ai-suggestion-button";
@@ -46,7 +71,32 @@ export const TASK_LABEL_ICON_NAMES = [
   "heart",
   "leaf",
   "briefcase",
-  "hash"
+  "hash",
+  "alarm-clock",
+  "zap",
+  "target",
+  "sparkles",
+  "lightbulb",
+  "brain",
+  "bug",
+  "code-2",
+  "laptop",
+  "book-open",
+  "graduation-cap",
+  "palette",
+  "music",
+  "camera",
+  "gamepad-2",
+  "dumbbell",
+  "heart-pulse",
+  "utensils",
+  "coffee",
+  "shopping-cart",
+  "home",
+  "users",
+  "message-circle",
+  "plane",
+  "calendar-days"
 ] as const;
 export type TaskLabelIconName = (typeof TASK_LABEL_ICON_NAMES)[number];
 export const TASK_LABEL_ICON_OPTIONS: ReadonlyArray<{
@@ -60,7 +110,32 @@ export const TASK_LABEL_ICON_OPTIONS: ReadonlyArray<{
   { value: "heart", label: "Heart" },
   { value: "leaf", label: "Leaf" },
   { value: "briefcase", label: "Work" },
-  { value: "hash", label: "Hash" }
+  { value: "hash", label: "Hash" },
+  { value: "alarm-clock", label: "Deadline" },
+  { value: "zap", label: "Urgent" },
+  { value: "target", label: "Goal" },
+  { value: "sparkles", label: "Idea" },
+  { value: "lightbulb", label: "Insight" },
+  { value: "brain", label: "Focus" },
+  { value: "bug", label: "Bug" },
+  { value: "code-2", label: "Development" },
+  { value: "laptop", label: "Computer" },
+  { value: "book-open", label: "Learning" },
+  { value: "graduation-cap", label: "Study" },
+  { value: "palette", label: "Creative" },
+  { value: "music", label: "Music" },
+  { value: "camera", label: "Photography" },
+  { value: "gamepad-2", label: "Games" },
+  { value: "dumbbell", label: "Fitness" },
+  { value: "heart-pulse", label: "Health" },
+  { value: "utensils", label: "Food" },
+  { value: "coffee", label: "Coffee" },
+  { value: "shopping-cart", label: "Shopping" },
+  { value: "home", label: "Home" },
+  { value: "users", label: "People" },
+  { value: "message-circle", label: "Conversation" },
+  { value: "plane", label: "Travel" },
+  { value: "calendar-days", label: "Calendar" }
 ];
 
 const labelIconByName: Record<TaskLabelIconName, LucideIcon> = {
@@ -70,7 +145,32 @@ const labelIconByName: Record<TaskLabelIconName, LucideIcon> = {
   heart: HeartIcon,
   leaf: LeafIcon,
   briefcase: BriefcaseIcon,
-  hash: HashIcon
+  hash: HashIcon,
+  "alarm-clock": AlarmClockIcon,
+  zap: ZapIcon,
+  target: TargetIcon,
+  sparkles: SparklesIcon,
+  lightbulb: LightbulbIcon,
+  brain: BrainIcon,
+  bug: BugIcon,
+  "code-2": Code2Icon,
+  laptop: LaptopIcon,
+  "book-open": BookOpenIcon,
+  "graduation-cap": GraduationCapIcon,
+  palette: PaletteIcon,
+  music: MusicIcon,
+  camera: CameraIcon,
+  "gamepad-2": Gamepad2Icon,
+  dumbbell: DumbbellIcon,
+  "heart-pulse": HeartPulseIcon,
+  utensils: UtensilsIcon,
+  coffee: CoffeeIcon,
+  "shopping-cart": ShoppingCartIcon,
+  home: HouseIcon,
+  users: UsersIcon,
+  "message-circle": MessageCircleIcon,
+  plane: PlaneIcon,
+  "calendar-days": CalendarDaysIcon
 };
 
 export const TASK_LABEL_COLOR_CLASS_NAMES: Record<TaskLabelColorToken, string> = {
@@ -102,12 +202,31 @@ function isTaskLabelColorToken(value: string | null): value is TaskLabelColorTok
 function LabelColorIcon({
   colorToken,
   icon = null,
+  customIconUrl = null,
   className
 }: {
   colorToken: TaskLabelColorToken;
   icon?: TaskLabelIconName | null;
+  customIconUrl?: string | null;
   className?: string;
 }) {
+  // A private uploaded image is recognition only: a failed request falls back to the preset glyph
+  // rather than leaving a broken image where the label indicator belongs.
+  const [customIconAvailable, setCustomIconAvailable] = useState(Boolean(customIconUrl));
+  useEffect(() => setCustomIconAvailable(Boolean(customIconUrl)), [customIconUrl]);
+  if (customIconUrl && customIconAvailable) {
+    return (
+      <img
+        src={customIconUrl}
+        alt=""
+        aria-hidden="true"
+        data-label-color={colorToken}
+        data-label-indicator="custom"
+        className={cn("size-3 shrink-0 rounded-[0.1875rem] object-cover", className)}
+        onError={() => setCustomIconAvailable(false)}
+      />
+    );
+  }
   const Icon = icon ? labelIconByName[icon] : TagIcon;
   return (
     <Icon
@@ -127,6 +246,7 @@ export type TaskLabelOption = {
   listId?: string | null;
   colorToken?: TaskLabelColorToken;
   icon?: TaskLabelIconName | null;
+  customIconUrl?: string | null;
   archived?: boolean;
 };
 
@@ -374,7 +494,11 @@ function TaskLabelPicker({
                         void Promise.resolve(onToggle(label, checked)).catch(() => undefined);
                       }}
                     />
-                    <LabelColorIcon colorToken={label.colorToken ?? "stone"} icon={label.icon} />
+                    <LabelColorIcon
+                      colorToken={label.colorToken ?? "stone"}
+                      icon={label.icon}
+                      customIconUrl={label.customIconUrl}
+                    />
                     <span className="min-w-0 truncate">
                       <span className="sr-only">Apply </span>
                       {label.name}
@@ -592,6 +716,7 @@ function TaskLabelPickerPopover({
                     key={label.id}
                     colorToken={label.colorToken ?? "stone"}
                     icon={label.icon}
+                    customIconUrl={label.customIconUrl}
                   />
                 ))}
               </span>
@@ -631,7 +756,11 @@ function TaskLabelPickerPopover({
             <>
               {selectedLabels.slice(0, 2).map((label) => (
                 <span key={label.id} className="inline-flex min-w-0 items-center gap-1">
-                  <LabelColorIcon colorToken={label.colorToken ?? "stone"} icon={label.icon} />
+                  <LabelColorIcon
+                    colorToken={label.colorToken ?? "stone"}
+                    icon={label.icon}
+                    customIconUrl={label.customIconUrl}
+                  />
                   <span className="uredan-task-card-action-text max-w-20 truncate text-[0.6875rem]">
                     {label.name}
                   </span>

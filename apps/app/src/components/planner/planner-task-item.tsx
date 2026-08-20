@@ -1061,6 +1061,7 @@ export function SortableTask({
                         <LabelColorIcon
                           colorToken={labelOption.colorToken ?? "stone"}
                           icon={labelOption.icon}
+                          customIconUrl={labelOption.customIconUrl}
                         />
                       }
                       disabled={inlinePropertiesDisabled || labelsLoading || labelsOffline}
@@ -1087,6 +1088,7 @@ export function SortableTask({
                         <LabelColorIcon
                           colorToken={labelOption.colorToken ?? "stone"}
                           icon={labelOption.icon}
+                          customIconUrl={labelOption.customIconUrl}
                         />
                       }
                       disabled={
@@ -1183,6 +1185,7 @@ export function SortableTask({
                     <LabelColorIcon
                       colorToken={labelOption.colorToken ?? "stone"}
                       icon={labelOption.icon}
+                      customIconUrl={labelOption.customIconUrl}
                     />
                   }
                   disabled={readOnly || labelsLoading || labelsOffline}
@@ -1208,6 +1211,7 @@ export function SortableTask({
                     <LabelColorIcon
                       colorToken={labelOption.colorToken ?? "stone"}
                       icon={labelOption.icon}
+                      customIconUrl={labelOption.customIconUrl}
                     />
                   }
                   disabled={readOnly || labelsLoading || labelsOffline || listLabelsOffline}

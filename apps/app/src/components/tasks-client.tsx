@@ -92,6 +92,7 @@ import {
   ContextMenuSubContent,
   ContextMenuSubTrigger,
   ContextMenuTrigger,
+  CustomIconField,
   Dialog,
   DialogClose,
   DialogContent,
@@ -222,6 +223,7 @@ import type { SetStateAction } from "react";
 import type { UpdateTaskInput } from "./planner-types";
 import { patchTask, patchTimelineStart, splitTaskDuration } from "./planner/planner-core";
 import { playTaskCompletionSound, prepareTaskCompletionSound } from "@/lib/task-completion-sound";
+import { labelCustomIconUrl, resolveLabelCustomIconUrl } from "@/lib/task-label-custom-icon";
 import { listCustomIconUrl, resolveListCustomIconUrl } from "@/lib/task-list-custom-icon";
 import { ListLabelManager, type ListLabelManagerLabel } from "./list-label-manager";
 import { TaskAdvancedProperties } from "./task-advanced-properties";
@@ -388,8 +390,28 @@ export function mirrorListOrderIntoPlannerDays(
   });
 }
 
-const MAX_CUSTOM_LIST_ICON_BYTES = 128 * 1024;
-const CUSTOM_LIST_ICON_TYPES = new Set(["image/png", "image/jpeg", "image/webp"]);
+const MAX_CUSTOM_ICON_BYTES = 128 * 1024;
+const CUSTOM_ICON_TYPES = new Set(["image/png", "image/jpeg", "image/webp"]);
+const CUSTOM_ICON_REJECTED_MESSAGE = "Use a PNG, JPEG, or WebP icon no larger than 128 KB.";
+
+function customIconFileRejected(file: File): boolean {
+  return !CUSTOM_ICON_TYPES.has(file.type) || file.size > MAX_CUSTOM_ICON_BYTES;
+}
+
+/**
+ * The label version keys the icon URL, so a label whose payload omitted custom-icon state still
+ * gets a fresh URL after an unrelated rename or recolor bumped its version.
+ */
+function withLabelCustomIconUrl(
+  label: TaskLibraryLabel,
+  previous?: TaskLibraryLabel
+): TaskLibraryLabel {
+  if (label.customIconUrl !== undefined) return label;
+  return {
+    ...label,
+    customIconUrl: resolveLabelCustomIconUrl(label, previous?.customIconUrl ?? null)
+  };
+}
 
 function readIconFile(file: File): Promise<{ contentBase64: string; dataUrl: string }> {
   return new Promise((resolve, reject) => {
@@ -589,6 +611,7 @@ export function TasksClient({
   const [filesLoadingMore, setFilesLoadingMore] = useState(false);
   const [filesError, setFilesError] = useState<string | null>(null);
   const [listIconSaving, setListIconSaving] = useState(false);
+  const [labelIconSaving, setLabelIconSaving] = useState(false);
   const [loading, setLoading] = useState(mode === "live");
   const [listsLoading, setListsLoading] = useState(mode === "live");
   const [listMetadataResolved, setListMetadataResolved] = useState(mode === "mock");
@@ -1190,6 +1213,7 @@ export function TasksClient({
           normalizedName: label.normalizedName ?? label.name.trim().toLocaleLowerCase("en"),
           colorToken: label.colorToken ?? "stone",
           icon: label.icon ?? null,
+          customIconUrl: label.customIconUrl ?? null,
           listId: label.listId ?? null,
           archived: label.archived ?? false,
           version: label.version
@@ -1899,7 +1923,9 @@ export function TasksClient({
     )
       .then((payloads) => {
         if (!controller.signal.aborted) {
-          const scopedLabels = payloads.flatMap(({ labels }) => labels);
+          const scopedLabels = payloads
+            .flatMap(({ labels }) => labels)
+            .map((label) => withLabelCustomIconUrl(label));
           setListLabels(scopedLabels);
           void quickAddReplica
             .updateTaskMetadataCatalog({ listLabels: scopedLabels })
@@ -1960,7 +1986,9 @@ export function TasksClient({
       )
     ])
       .then(([activeLabelsPayload, archivedLabelsPayload, activePayload, archivedPayload]) => {
-        const loadedLabels = [...activeLabelsPayload.labels, ...archivedLabelsPayload.labels];
+        const loadedLabels = [...activeLabelsPayload.labels, ...archivedLabelsPayload.labels].map(
+          (label) => withLabelCustomIconUrl(label)
+        );
         setLabels(loadedLabels);
         void quickAddReplica
           .updateTaskMetadataCatalog({ globalLabels: loadedLabels })
@@ -2865,11 +2893,8 @@ export function TasksClient({
       setManagementError("Connect to the internet to change a custom List icon.");
       return;
     }
-    if (
-      file &&
-      (!CUSTOM_LIST_ICON_TYPES.has(file.type) || file.size > MAX_CUSTOM_LIST_ICON_BYTES)
-    ) {
-      setManagementError("Use a PNG, JPEG, or WebP icon no larger than 128 KB.");
+    if (file && customIconFileRejected(file)) {
+      setManagementError(CUSTOM_ICON_REJECTED_MESSAGE);
       return;
     }
 
@@ -2922,6 +2947,80 @@ export function TasksClient({
       );
     } finally {
       setListIconSaving(false);
+    }
+  }
+
+  /**
+   * Rejects before any request when the browser can already tell the file is unusable, then
+   * writes through the same owner-scoped route for global and List labels. It throws so each
+   * calling surface can show the failure on its own error line.
+   */
+  async function persistLabelCustomIcon(label: TaskLibraryLabel, file: File | null) {
+    if (readOnly) throw new Error("Labels are read-only.");
+    if (mode === "live" && !offlineQuickAdd.online) {
+      throw new Error("Connect to the internet to change a custom label icon.");
+    }
+    if (file && customIconFileRejected(file)) throw new Error(CUSTOM_ICON_REJECTED_MESSAGE);
+
+    setLabelIconSaving(true);
+    try {
+      const encoded = file ? await readIconFile(file) : null;
+      const merge = label.listId ? mergeListLabel : mergeLabel;
+      if (mode === "mock") {
+        merge({
+          ...label,
+          customIconUrl: encoded?.dataUrl ?? null,
+          hasCustomIcon: Boolean(encoded),
+          version: label.version + 1
+        });
+        return;
+      }
+
+      const payload = await readJson<{
+        labelId: string;
+        labelVersion: number;
+        hasCustomIcon: boolean;
+      }>(
+        await fetch(`/api/task-system/labels/${encodeURIComponent(label.id)}/custom-icon`, {
+          method: file ? "PUT" : "DELETE",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            idempotencyKey: createMutationId(),
+            expectedVersion: label.version,
+            ...(file && encoded
+              ? {
+                  icon: {
+                    contentType: file.type,
+                    contentBase64: encoded.contentBase64,
+                    byteSize: file.size
+                  }
+                }
+              : {})
+          })
+        })
+      );
+      merge({
+        ...label,
+        customIconUrl: payload.hasCustomIcon
+          ? labelCustomIconUrl(label.id, payload.labelVersion)
+          : null,
+        hasCustomIcon: payload.hasCustomIcon,
+        version: payload.labelVersion
+      });
+    } finally {
+      setLabelIconSaving(false);
+    }
+  }
+
+  async function setSelectedLabelCustomIcon(file: File | null) {
+    if (!selectedLabel || labelIconSaving) return;
+    setManagementError(null);
+    try {
+      await persistLabelCustomIcon(selectedLabel, file);
+    } catch (iconError) {
+      setManagementError(
+        iconError instanceof Error ? iconError.message : "The custom label icon could not be saved."
+      );
     }
   }
 
@@ -3790,7 +3889,7 @@ export function TasksClient({
       );
       setListLabels((current) => [
         ...current.filter((label) => label.listId !== list.id),
-        ...payload.labels
+        ...payload.labels.map((label) => withLabelCustomIconUrl(label))
       ]);
     } catch (loadError) {
       setListLabelManagerError(
@@ -3804,7 +3903,10 @@ export function TasksClient({
   function mergeListLabel(nextLabel: TaskLibraryLabel) {
     setListLabels((current) => [
       ...current.filter((label) => label.id !== nextLabel.id),
-      nextLabel
+      withLabelCustomIconUrl(
+        nextLabel,
+        current.find((label) => label.id === nextLabel.id)
+      )
     ]);
   }
 
@@ -3982,6 +4084,17 @@ export function TasksClient({
     });
   }
 
+  async function setManagedListLabelCustomIcon(label: ListLabelManagerLabel, file: File | null) {
+    const managed = selectedListLabels.find((candidate) => candidate.id === label.id);
+    if (!managed) throw new Error("The List label is no longer available.");
+    await persistLabelCustomIcon(managed, file);
+    setStatusMessage(
+      file
+        ? `Uploaded a custom icon for ${label.name}.`
+        : `Removed the custom icon for ${label.name}.`
+    );
+  }
+
   async function setManagedListLabelArchived(label: ListLabelManagerLabel, archived: boolean) {
     if (!selectedList) throw new Error("The selected List is no longer available.");
     await withListLabelSaving(async () => {
@@ -4028,7 +4141,13 @@ export function TasksClient({
   }
 
   function mergeLabel(nextLabel: TaskLibraryLabel) {
-    setLabels((current) => [...current.filter((label) => label.id !== nextLabel.id), nextLabel]);
+    setLabels((current) => [
+      ...current.filter((label) => label.id !== nextLabel.id),
+      withLabelCustomIconUrl(
+        nextLabel,
+        current.find((label) => label.id === nextLabel.id)
+      )
+    ]);
   }
 
   async function applyLabelCommand(
@@ -6317,7 +6436,13 @@ export function TasksClient({
         <ContextMenuCheckboxItem
           key={labelOption.id}
           checked={selectionState === "mixed" ? "mixed" : selectionState === "all"}
-          icon={<LabelColorIcon colorToken={labelOption.colorToken} icon={labelOption.icon} />}
+          icon={
+            <LabelColorIcon
+              colorToken={labelOption.colorToken}
+              icon={labelOption.icon}
+              customIconUrl={labelOption.customIconUrl}
+            />
+          }
           disabled={
             contextMutationDisabled ||
             contextLabelsLoading ||
@@ -6452,7 +6577,13 @@ export function TasksClient({
       <DropdownMenuCheckboxItem
         key={labelOption.id}
         checked={task.labelIds?.includes(labelOption.id) ?? false}
-        icon={<LabelColorIcon colorToken={labelOption.colorToken} icon={labelOption.icon} />}
+        icon={
+          <LabelColorIcon
+            colorToken={labelOption.colorToken}
+            icon={labelOption.icon}
+            customIconUrl={labelOption.customIconUrl}
+          />
+        }
         disabled={
           contextMutationDisabled ||
           metadataLoading ||
@@ -6901,60 +7032,6 @@ export function TasksClient({
               </SelectContent>
             </Select>
           </label>
-          <div className="grid gap-2 rounded-lg border border-border/70 p-3">
-            <div className="flex items-center gap-3">
-              <TaskListIcon
-                icon={listRenameIcon}
-                colorToken={listRenameColorToken}
-                customIconUrl={selectedList?.customIconUrl}
-                className="size-8"
-              />
-              <div className="min-w-0">
-                <p className="text-xs font-medium">Custom icon</p>
-                <p className="text-xs text-muted-foreground">
-                  Static PNG, JPEG, or WebP; up to 512×512 px and 128 KB.
-                </p>
-              </div>
-            </div>
-            <div className="flex flex-wrap gap-2">
-              <label
-                className={cn(
-                  buttonVariants({ variant: "outline", size: "sm" }),
-                  (listIconSaving || listSaving || readOnly || !offlineQuickAdd.online) &&
-                    "pointer-events-none opacity-50"
-                )}
-              >
-                <UploadIcon />
-                {listIconSaving ? "Saving…" : "Upload icon"}
-                <input
-                  type="file"
-                  className="sr-only"
-                  accept="image/png,image/jpeg,image/webp"
-                  disabled={listIconSaving || listSaving || readOnly || !offlineQuickAdd.online}
-                  onChange={(event) => {
-                    const file = event.currentTarget.files?.[0] ?? null;
-                    event.currentTarget.value = "";
-                    if (file) void setSelectedListCustomIcon(file);
-                  }}
-                />
-              </label>
-              <Button
-                type="button"
-                size="sm"
-                variant="ghost"
-                disabled={listIconSaving || listSaving || readOnly || !offlineQuickAdd.online}
-                onClick={() => void setSelectedListCustomIcon(null)}
-              >
-                <Trash2Icon />
-                Use standard icon
-              </Button>
-            </div>
-            {mode === "live" && !offlineQuickAdd.online ? (
-              <p className="text-xs text-muted-foreground">
-                Connect to the internet to change a custom List icon.
-              </p>
-            ) : null}
-          </div>
           <div className="flex flex-wrap justify-end gap-2">
             <Button
               type="button"
@@ -7182,7 +7259,13 @@ export function TasksClient({
       items: activeLabels.map((label) => ({
         id: `label:${label.id}`,
         label: label.name,
-        visual: <LabelColorIcon colorToken={label.colorToken} icon={label.icon} />
+        visual: (
+          <LabelColorIcon
+            colorToken={label.colorToken}
+            icon={label.icon}
+            customIconUrl={label.customIconUrl}
+          />
+        )
       })),
       action: labelCreateAction,
       reorder: {
@@ -7478,7 +7561,11 @@ export function TasksClient({
                 });
               }}
             >
-              <LabelColorIcon colorToken={selectedLabel.colorToken} icon={selectedLabel.icon} />
+              <LabelColorIcon
+                colorToken={selectedLabel.colorToken}
+                icon={selectedLabel.icon}
+                customIconUrl={selectedLabel.customIconUrl}
+              />
               Change color
             </DropdownMenuItem>
             <DropdownMenuItem
@@ -7492,7 +7579,11 @@ export function TasksClient({
                 });
               }}
             >
-              <LabelColorIcon colorToken={selectedLabel.colorToken} icon={selectedLabel.icon} />
+              <LabelColorIcon
+                colorToken={selectedLabel.colorToken}
+                icon={selectedLabel.icon}
+                customIconUrl={selectedLabel.customIconUrl}
+              />
               Change icon
             </DropdownMenuItem>
             <DropdownMenuItem
@@ -7762,6 +7853,27 @@ export function TasksClient({
               </SelectContent>
             </Select>
           </label>
+          <CustomIconField
+            subject="List"
+            hasCustomIcon={Boolean(selectedList.customIconUrl)}
+            saving={listIconSaving}
+            disabled={listSaving || readOnly || (mode === "live" && !offlineQuickAdd.online)}
+            note={
+              mode === "live" && !offlineQuickAdd.online
+                ? "Connect to the internet to change a custom List icon."
+                : null
+            }
+            preview={
+              <TaskListIcon
+                icon={listRenameIcon}
+                colorToken={listRenameColorToken}
+                customIconUrl={selectedList.customIconUrl}
+                className="size-8"
+              />
+            }
+            onSelect={(file) => void setSelectedListCustomIcon(file)}
+            onRemove={() => void setSelectedListCustomIcon(null)}
+          />
           <div className="flex flex-wrap justify-end gap-2">
             <Button
               type="button"
@@ -7812,6 +7924,7 @@ export function TasksClient({
           onRename={renameManagedListLabel}
           onSetColor={recolorManagedListLabel}
           onSetIcon={reiconManagedListLabel}
+          onSetCustomIcon={setManagedListLabelCustomIcon}
           onArchive={(label) => setManagedListLabelArchived(label, true)}
           onRestore={(label) => setManagedListLabelArchived(label, false)}
           onRemove={permanentlyRemoveManagedListLabel}
@@ -7957,6 +8070,27 @@ export function TasksClient({
               </SelectContent>
             </Select>
           </div>
+          <CustomIconField
+            subject="label"
+            hasCustomIcon={Boolean(selectedLabel.customIconUrl)}
+            saving={labelIconSaving}
+            disabled={labelChangesDisabled}
+            note={
+              mode === "live" && !offlineQuickAdd.online
+                ? "Connect to the internet to change a custom label icon."
+                : null
+            }
+            preview={
+              <LabelColorIcon
+                colorToken={selectedLabel.colorToken}
+                icon={labelReiconIcon}
+                customIconUrl={selectedLabel.customIconUrl}
+                className="size-8"
+              />
+            }
+            onSelect={(file) => void setSelectedLabelCustomIcon(file)}
+            onRemove={() => void setSelectedLabelCustomIcon(null)}
+          />
           <div className="flex flex-wrap justify-end gap-2">
             <Button
               type="button"
@@ -8513,7 +8647,11 @@ export function TasksClient({
                     {activeLabels.map((label) => (
                       <SelectItem key={label.id} value={label.id}>
                         <span className="flex items-center gap-2">
-                          <LabelColorIcon colorToken={label.colorToken} icon={label.icon} />
+                          <LabelColorIcon
+                            colorToken={label.colorToken}
+                            icon={label.icon}
+                            customIconUrl={label.customIconUrl}
+                          />
                           {label.name}
                         </span>
                       </SelectItem>
@@ -8729,7 +8867,11 @@ export function TasksClient({
                                   changeLabelCriteria(nextLabelIds, labelMatch);
                                 }}
                               />
-                              <LabelColorIcon colorToken={label.colorToken} icon={label.icon} />
+                              <LabelColorIcon
+                                colorToken={label.colorToken}
+                                icon={label.icon}
+                                customIconUrl={label.customIconUrl}
+                              />
                               <span className="min-w-0 truncate">{label.name}</span>
                             </label>
                           ))
@@ -9049,7 +9191,11 @@ export function TasksClient({
                       className="flex min-h-14 flex-col items-stretch justify-between gap-3 rounded-lg border border-border bg-background px-3 py-2 sm:flex-row sm:items-center"
                     >
                       <span className="flex min-w-0 items-center gap-2 text-sm font-medium">
-                        <LabelColorIcon colorToken={label.colorToken} icon={label.icon} />
+                        <LabelColorIcon
+                          colorToken={label.colorToken}
+                          icon={label.icon}
+                          customIconUrl={label.customIconUrl}
+                        />
                         <span className="truncate">{label.name}</span>
                       </span>
                       <span className="grid shrink-0 gap-2 sm:flex sm:items-center">
@@ -9286,6 +9432,10 @@ export function TasksClient({
                                         ),
                                         labelIcons: task.labelIds?.map(
                                           (labelId) => allLabelsById.get(labelId)?.icon ?? null
+                                        ),
+                                        labelCustomIconUrls: task.labelIds?.map(
+                                          (labelId) =>
+                                            allLabelsById.get(labelId)?.customIconUrl ?? null
                                         ),
                                         reminderLabel: task.reminder
                                           ? `${format(parseISO(task.reminder.localDate), "MMM d")} · ${task.reminder.localTime}`

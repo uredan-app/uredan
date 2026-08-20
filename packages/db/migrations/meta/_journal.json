@@ -232,6 +232,13 @@
       "when": 1787235205146,
       "tag": "0032_reflective_peter_quill",
       "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1787276347806,
+      "tag": "0033_shiny_blazing_skull",
+      "breakpoints": true
     }
   ]
 }

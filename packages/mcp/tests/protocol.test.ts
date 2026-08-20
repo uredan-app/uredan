@@ -95,6 +95,8 @@ const applicationMethodByCapability = {
   "tasks.reorder_in_list": "reorderListTasks",
   "lists.get_custom_icon": "getCustomListIcon",
   "lists.set_custom_icon": "setCustomListIcon",
+  "labels.get_custom_icon": "getCustomLabelIcon",
+  "labels.set_custom_icon": "setCustomLabelIcon",
   "labels.list": "listLabels",
   "labels.reorder": "reorderLabels",
   "labels.get_for_task": "getTaskLabels",

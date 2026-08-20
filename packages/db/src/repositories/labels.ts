@@ -12,6 +12,7 @@ import {
 import { getDb } from "../client";
 import {
   taskLabelAssignments,
+  taskLabelCustomIcons,
   taskLabels,
   taskLists,
   taskOrganization,
@@ -19,7 +20,8 @@ import {
   taskSavedViews,
   tasks,
   taskTrash,
-  type TaskLabel
+  type TaskLabel,
+  type TaskLabelCustomIcon
 } from "../schema";
 import {
   AdvancedEntityConflictError,
@@ -81,6 +83,18 @@ const reorderLabelsInputSchema = z
       });
     }
   });
+
+const customLabelIconSchema = z
+  .object({
+    contentType: z.enum(["image/png", "image/jpeg", "image/webp"]),
+    contentBase64: z.string().min(1).max(180_000),
+    byteSize: z.number().int().min(1).max(131_072)
+  })
+  .strict()
+  .refine(
+    ({ contentBase64, byteSize }) => Buffer.from(contentBase64, "base64").byteLength === byteSize,
+    { message: "The custom label icon size did not match its content." }
+  );
 
 const taskIdSetSchema = z
   .array(advancedEntityIdSchema)
@@ -162,6 +176,83 @@ export function createTaskLabelRepository<TQueryResult extends PgQueryResultHKT 
         .where(and(eq(taskLabels.ownerId, ownerId), eq(taskLabels.id, labelId)))
         .limit(1);
       return label ?? null;
+    },
+
+    async listCustomIconLabelIds(ownerId: string): Promise<string[]> {
+      const rows = await database
+        .select({ labelId: taskLabelCustomIcons.labelId })
+        .from(taskLabelCustomIcons)
+        .where(eq(taskLabelCustomIcons.ownerId, ownerId));
+      return rows.map(({ labelId }) => labelId);
+    },
+
+    async getCustomIcon(ownerId: string, labelId: string): Promise<TaskLabelCustomIcon | null> {
+      await requireLabel(database, ownerId, labelId);
+      const [icon] = await database
+        .select()
+        .from(taskLabelCustomIcons)
+        .where(
+          and(eq(taskLabelCustomIcons.ownerId, ownerId), eq(taskLabelCustomIcons.labelId, labelId))
+        )
+        .limit(1);
+      return icon ?? null;
+    },
+
+    async setCustomIcon(
+      ownerId: string,
+      labelId: string,
+      iconValue: z.input<typeof customLabelIconSchema> | null,
+      expectedVersionValue: number
+    ): Promise<{ labelVersion: number; icon: TaskLabelCustomIcon | null }> {
+      const icon = iconValue === null ? null : customLabelIconSchema.parse(iconValue);
+      const expectedVersion = advancedEntityVersionSchema.parse(expectedVersionValue);
+      return runTaskTransaction(database, async (transaction) => {
+        await lockTaskOwner(transaction, ownerId);
+        const current = await requireLabel(transaction, ownerId, labelId, true);
+        if (current.archivedAt !== null) {
+          throw new AdvancedEntityConflictError("An archived label cannot change its icon.");
+        }
+        if (current.version !== expectedVersion) {
+          throw new AdvancedEntityVersionConflictError("label", expectedVersion, current.version);
+        }
+        const now = new Date();
+        let storedIcon: TaskLabelCustomIcon | null = null;
+        if (icon === null) {
+          await transaction
+            .delete(taskLabelCustomIcons)
+            .where(
+              and(
+                eq(taskLabelCustomIcons.ownerId, ownerId),
+                eq(taskLabelCustomIcons.labelId, labelId)
+              )
+            );
+        } else {
+          const [stored] = await transaction
+            .insert(taskLabelCustomIcons)
+            .values({ ownerId, labelId, ...icon, updatedAt: now })
+            .onConflictDoUpdate({
+              target: [taskLabelCustomIcons.ownerId, taskLabelCustomIcons.labelId],
+              set: { ...icon, updatedAt: now }
+            })
+            .returning();
+          storedIcon = stored ?? null;
+        }
+        const [updated] = await transaction
+          .update(taskLabels)
+          .set({ version: sql`${taskLabels.version} + 1`, updatedAt: now })
+          .where(
+            and(
+              eq(taskLabels.ownerId, ownerId),
+              eq(taskLabels.id, labelId),
+              eq(taskLabels.version, expectedVersion)
+            )
+          )
+          .returning({ version: taskLabels.version });
+        if (!updated) {
+          throw new AdvancedEntityConflictError("The label changed while its icon was saved.");
+        }
+        return { labelVersion: updated.version, icon: storedIcon };
+      });
     },
 
     async countActiveTaskAssignments(ownerId: string, labelId: string): Promise<number> {

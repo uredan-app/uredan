@@ -264,6 +264,10 @@ const taskApplicationDispatch: Record<
     application.getCustomListIcon(principal, input),
   "lists.set_custom_icon": (application, principal, input) =>
     application.setCustomListIcon(principal, input),
+  "labels.get_custom_icon": (application, principal, input) =>
+    application.getCustomLabelIcon(principal, input),
+  "labels.set_custom_icon": (application, principal, input) =>
+    application.setCustomLabelIcon(principal, input),
   "labels.list": (application, principal, input) => application.listLabels(principal, input),
   "labels.reorder": (application, principal, input) => application.reorderLabels(principal, input),
   "labels.get_for_task": (application, principal, input) =>
@@ -395,6 +399,8 @@ const taskTitles: Record<TaskCapabilityId, string> = {
   "tasks.reorder_in_list": "Reorder tasks in List",
   "lists.get_custom_icon": "Get custom List icon",
   "lists.set_custom_icon": "Set custom List icon",
+  "labels.get_custom_icon": "Get custom label icon",
+  "labels.set_custom_icon": "Set custom label icon",
   "labels.list": "List labels",
   "labels.reorder": "Reorder labels",
   "labels.get_for_task": "Get task labels",
