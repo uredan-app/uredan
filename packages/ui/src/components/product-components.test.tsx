@@ -711,6 +711,66 @@ describe("shared product components", () => {
     expect(paused).toContain(">Paused<");
   });
 
+  it("renders active external work without treating it as task ownership or completion", () => {
+    const html = renderToStaticMarkup(
+      <TaskCard
+        task={{
+          ...task,
+          workSessions: [
+            {
+              id: "session-1",
+              provider: "codex",
+              clientName: "Codex",
+              role: "worker",
+              status: "working",
+              referenceUrl: "codex://task/thread-123",
+              updatedAt: "2026-08-20T10:00:00.000Z"
+            },
+            {
+              id: "session-2",
+              provider: "review",
+              clientName: "Review bot",
+              role: "reviewer",
+              status: "waiting",
+              referenceUrl: null,
+              updatedAt: "2026-08-20T10:01:00.000Z"
+            },
+            {
+              id: "session-3",
+              provider: "verify",
+              clientName: "Verifier",
+              role: "verifier",
+              status: "completed",
+              referenceUrl: "javascript:alert(1)",
+              updatedAt: "2026-08-20T10:02:00.000Z"
+            }
+          ]
+        }}
+      />
+    );
+
+    expect(html).toContain('href="codex://task/thread-123"');
+    expect(html).toContain('aria-label="Review bot, reviewer, waiting"');
+    expect(html).not.toContain("javascript:alert");
+    expect(html).not.toContain("Verifier");
+    expect(
+      getTaskMetadata({
+        ...task,
+        workSessions: [
+          {
+            id: "session-1",
+            provider: "codex",
+            clientName: "Codex",
+            role: "worker",
+            status: "working",
+            referenceUrl: null,
+            updatedAt: "2026-08-20T10:00:00.000Z"
+          }
+        ]
+      })
+    ).toContain("External work Codex");
+  });
+
   it("uses a supplied recurrence action in the standard task action order", () => {
     const html = renderToStaticMarkup(
       <TaskCard

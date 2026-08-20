@@ -92,6 +92,13 @@ const syncTaskOriginSchema = z
     externalHref: z.url().max(4_096).nullable()
   })
   .strict();
+const syncTaskWorkSessionReferenceUrlSchema = z
+  .url()
+  .max(2_048)
+  .refine((value) => {
+    const url = new URL(value);
+    return ["https:", "codex:"].includes(url.protocol) && !url.username && !url.password;
+  }, "Work-session links must use HTTPS or the Codex app scheme without credentials.");
 const syncContinuationSchema = z
   .object({
     revision: revisionSchema,
@@ -172,6 +179,32 @@ const syncTaskObjectSchema = z
     labels: z.array(syncTaskLabelSchema).max(100).default([]),
     status: syncTaskStatusSchema.optional(),
     statusOptions: z.array(syncTaskStatusSchema).min(2).max(20).optional(),
+    workSessions: z
+      .array(
+        z
+          .object({
+            id: z.uuid(),
+            taskId: z.uuid(),
+            provider: z
+              .string()
+              .trim()
+              .min(1)
+              .max(50)
+              .regex(/^[a-z][a-z0-9-]*$/),
+            clientName: z.string().trim().min(1).max(80),
+            role: z.enum(["worker", "reviewer", "verifier"]),
+            status: z.enum(["working", "waiting", "completed", "failed", "cancelled"]),
+            referenceId: z.string().trim().min(1).max(500).nullable(),
+            referenceUrl: syncTaskWorkSessionReferenceUrlSchema.nullable(),
+            version: z.number().int().positive(),
+            startedAt: instantSchema,
+            updatedAt: instantSchema,
+            finishedAt: instantSchema.nullable()
+          })
+          .strict()
+      )
+      .max(100)
+      .default([]),
     recurrenceStatus: z.enum(["active", "paused"]).nullable().default(null),
     recurrenceFutureDates: z.array(dateOnlySchema).max(28).optional(),
     recurrencePreviewTemplate: syncRecurrencePreviewTemplateSchema.optional(),

@@ -40,6 +40,7 @@ python3 /path/to/plugin-creator/scripts/validate_plugin.py plugins/uredan
 python3 /path/to/skill-creator/scripts/quick_validate.py plugins/uredan/skills/capture-work
 python3 /path/to/skill-creator/scripts/quick_validate.py plugins/uredan/skills/plan-day
 python3 /path/to/skill-creator/scripts/quick_validate.py plugins/uredan/skills/review-work
+python3 /path/to/skill-creator/scripts/quick_validate.py plugins/uredan/skills/work-on-task
 claude plugin validate .claude-plugin/marketplace.json --strict
 pnpm mcp:check
 ```

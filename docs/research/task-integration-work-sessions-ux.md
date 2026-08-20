@@ -1,0 +1,162 @@
+# Task integration work sessions UX
+
+Status: accepted product direction and implementation brief
+
+Last reviewed: 2026-08-20
+
+## User outcome and frequency
+
+When a person gives an existing Uredan task to Codex or another connected tool,
+the task should show that the tool is actively contributing without transferring
+human accountability. A copied **Work on this Uredan task** prompt should let an
+installed Uredan plugin register its current work session and, when the task has
+one unambiguous in-progress Status, move the task to that Status as work begins.
+
+The human Uredan owner remains the primary assignee. One task may have several
+subordinate integration sessions in different threads or providers, including
+future implementation, review, and verification clients. Success means the
+owner can see each current contribution on the task card, follow a supplied
+backlink, inspect its lifecycle in task details, and end a stale active session
+without completing or reassigning the task.
+
+This is an occasional action at the beginning and end of externally assisted
+work. It must not add a step to ordinary capture, planning, completion, or task
+editing.
+
+## Existing journey and regression surface
+
+ADR 0033 currently provides **Open in Codex** in the existing single-task menus
+and details header. It prepares a reviewable prompt containing task Markdown
+and the canonical task ID, but Uredan deliberately does not submit the prompt,
+track the resulting Codex thread, or mutate the task. The portable Uredan
+plugin currently has capture, plan-day, and review-work skills; none recognizes
+the handoff prompt, changes Status, or records an integration contribution.
+
+Before this change, the copied-prompt path is **submit prompt -> begin work**.
+After it, an installed plugin performs its server-confirmed registration and an
+optional unambiguous Status transition before task-specific work, without an
+additional user action. Without the plugin or an authenticated Uredan MCP
+connection, the prompt still works as before and the task remains unchanged.
+
+The regression surface is the task card property row and accessible name; task
+details; Status version conflicts; completed and recurring tasks; read-only and
+offline behavior; MCP ownership, scopes, idempotency, and audit records; browser
+sync projection; Open in Codex prompt review; plugin routing; multiple sessions
+on one task; and external-reference safety.
+
+## Current pattern evidence
+
+- [Linear: Assign and delegate issues](https://linear.app/docs/assigning-issues)
+  (reviewed 2026-08-20) keeps one human as the responsible assignee while an
+  agent is a separate delegate. Linear may also move an issue to a started
+  status when work begins, but assignment and workflow status remain separate
+  properties.
+- [Linear developer agent sessions](https://linear.app/developers/agents)
+  (reviewed 2026-08-20) gives every delegated run its own visible lifecycle and
+  relevant context instead of treating an agent identity as the session. This
+  supports multiple contributions over time without overwriting ownership.
+- [GitHub: Managing agent sessions](https://docs.github.com/en/copilot/how-tos/copilot-on-github/use-copilot-agents/manage-and-track-agents)
+  (reviewed 2026-08-20) exposes session history, live progress, stopping, and a
+  direct session log. The useful pattern for Uredan is a bounded backlink and
+  lifecycle, not GitHub's repository-wide agents destination.
+- Official OpenAI documentation reviewed on 2026-08-20 describes plugins as
+  bundles of skills and MCP servers, but did not document a skill runtime value
+  for the current Codex task/thread ID or canonical thread URL. Uredan therefore
+  accepts an optional client-supplied opaque reference and never derives or
+  fabricates a Codex backlink.
+
+## Options and rejected alternatives
+
+1. Replace the human assignee with Codex or model agents as users. Rejected
+   because Uredan is single-user, the owner remains accountable, and one agent
+   identity cannot represent several simultaneous threads or roles.
+2. Append agent names and links to task notes or encode them as Labels. Rejected
+   because it corrupts user-authored content, cannot safely express lifecycle or
+   idempotency, and makes external integration state indistinguishable from task
+   organization.
+3. Add a generic team-membership and multi-assignee model. Rejected because it
+   expands the single-user product contract far beyond the requested external
+   contribution and would introduce permissions and collaboration semantics not
+   needed for this outcome.
+4. Add owner-scoped, many-per-task integration work sessions beneath the
+   implicit owner assignee. Selected because it preserves accountability,
+   supports concurrent Codex threads and future review/verification providers,
+   and keeps Status and task completion as separate canonical concepts.
+
+## Recommended integration and before/after steps
+
+The canonical entity is an integration work session with its own Uredan ID,
+task, provider slug, visible client name, role (`worker`, `reviewer`, or
+`verifier`), lifecycle (`working`, `waiting`, `completed`, `failed`, or
+`cancelled`), optional external reference ID, optional external URL, version,
+and timestamps. The owner is always derived from the authenticated principal.
+An MCP-created row also records the verified OAuth client ID internally so a
+client cannot mutate another connection's active session.
+
+The new `work-on-task` plugin skill activates for explicit Uredan handoff
+prompts with a canonical task ID. It reads the task, creates one fresh Uredan
+work-session ID, and registers a `worker` session for the current client. If the
+task is active and its enabled Status catalog contains exactly one
+`in_progress` definition, the skill assigns that Status using the current task
+version. It does not reopen completed work, guess among several in-progress
+statuses, enable Status, or treat registration failure as success. A Status
+conflict is re-read once and reported independently from session registration.
+
+Active sessions appear in the existing task-card property row as compact client
+chips. A supplied URL makes the client name a direct link; otherwise the chip
+still identifies the active contribution without pretending a backlink exists.
+Task details show **You** as Owner followed by current and recent integration
+sessions. Ending an active session is an online, reversible task-metadata
+mutation that marks the contribution cancelled; it never removes its history,
+changes Status, or completes the task.
+
+The standard path remains **submit task prompt -> work begins**. Registration
+and the optional Status move are plugin-owned setup within that same step. The
+ordinary capture, plan, edit, and complete paths gain no action or modal.
+
+## State, responsive, accessibility, and data contract
+
+- Desktop and 375 px task cards keep the existing wrapping property row. Work
+  session chips use the compact 32 px desktop tier and at least 44 px touch
+  targets when interactive. More than two active sessions collapse to a named
+  `+N` summary; details expose the complete list.
+- Linked sessions are ordinary anchors with the full accessible name and safe
+  external-link behavior. Unlinked sessions are non-interactive status text.
+  Their provider/client name and lifecycle are visible; meaning never depends
+  on color. Keyboard focus and task-details activation remain independent.
+- Loading does not replace the task card. Server and sync snapshots return an
+  empty list when there are no sessions. A failed end action keeps the session
+  and shows a field-local retry message. Read-only or offline details remain
+  readable and disable ending with an explanation. Reduced motion adds no
+  special behavior because sessions do not animate.
+- Starting and ending sessions require `tasks:write`; listing requires
+  `tasks:read`. Missing and foreign task/session IDs are indistinguishable.
+  Starts and state changes are idempotent. Every query includes the owner, and
+  task sync receives an ordinary upsert revision when session metadata changes.
+- External IDs are opaque display metadata, not authentication. External URLs
+  are optional and restricted to HTTPS or the `codex:` scheme. Uredan never
+  follows them server-side, never accepts credentials in them, and never infers
+  a URL from a provider name.
+- Task Trash retains session history with the task. Permanent task deletion
+  cascades its sessions. Account deletion cascades all owner-scoped sessions.
+- Ending a session is not destructive because history remains. This release
+  does not permanently delete individual session history.
+
+## Verification plan
+
+- Validate owner scoping, task existence, multiple concurrent sessions,
+  per-client mutation authority, idempotent replay, lifecycle transitions,
+  optional-reference validation, and task sync revision emission in repository
+  and application tests.
+- Verify browser/MCP capability parity, `tasks:read`/`tasks:write` scopes, tool
+  annotations, safe errors, audit classification, and replay behavior.
+- Exercise the plugin with the supplied copied-prompt example: it registers one
+  Codex worker session, moves to the sole in-progress Status when available,
+  leaves Status unchanged when absent or ambiguous, and never reopens a
+  completed task.
+- Render no-session, one linked session, one unlinked session, concurrent
+  sessions, waiting/failed states, overflow, read-only, offline, and end-error
+  variants in task-card/detail tests and Storybook at desktop and 375 px.
+- Re-run Open in Codex, Status, Planner, Tasks, replica sync, task-details,
+  plugin package, MCP parity, migration-chain, accessibility, formatting,
+  architecture, lint, type, unit, Storybook, and relevant product-build gates.

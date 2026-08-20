@@ -397,6 +397,28 @@ regression contract is recorded in
 [`task-statuses-ux.md`](../research/task-statuses-ux.md) and
 [ADR 0032](../adr/0032-task-status-workflows.md).
 
+## Integration work sessions
+
+The authenticated owner remains every task's accountable assignee. Connected
+AI clients, reviewers, and verification systems appear beneath that ownership
+as separate integration work sessions; they never replace the owner or create a
+second completion truth.
+
+Show active sessions in the existing task-card property row as compact named
+chips. A client-supplied safe backlink makes its name interactive; without one,
+render an honest non-interactive identity rather than deriving a provider URL.
+Task details show **You** as Owner plus current and recent sessions, their roles
+and lifecycle, and an online action to cancel active work without erasing
+history. Several concurrent sessions may coexist and overflow into a named
+summary instead of widening the card.
+
+Session state never silently completes, reopens, assigns, or changes Status on
+its own. A client workflow may separately choose the single unambiguous
+in-progress Status already enabled by the owner. The complete responsive,
+accessibility, state, data, and regression contract is recorded in
+[`task-integration-work-sessions-ux.md`](../research/task-integration-work-sessions-ux.md)
+and ADR 0037.
+
 ## Rich selection controls UX impact
 
 ### User outcome and frequency

@@ -267,6 +267,12 @@ const taskApplicationDispatch: Record<
     application.getTaskStatusesV3(principal, input),
   "statuses.assign_v3": (application, principal, input) =>
     application.assignTaskStatusV3(principal, input),
+  "work_sessions.list": (application, principal, input) =>
+    application.listWorkSessions(principal, input),
+  "work_sessions.start": (application, principal, input) =>
+    application.startWorkSession(principal, input),
+  "work_sessions.update": (application, principal, input) =>
+    application.updateWorkSession(principal, input),
   "saved_views.list": (application, principal, input) =>
     application.listSavedViews(principal, input),
   "saved_views.apply": (application, principal, input) =>
@@ -373,6 +379,9 @@ const taskTitles: Record<TaskCapabilityId, string> = {
   "statuses.update_v3": "Update global and List task statuses",
   "statuses.get_for_tasks_v3": "Get global and List task statuses",
   "statuses.assign_v3": "Assign global or List task status",
+  "work_sessions.list": "List task integration work sessions",
+  "work_sessions.start": "Start task integration work session",
+  "work_sessions.update": "Update task integration work session",
   "saved_views.list": "List saved views",
   "saved_views.apply": "Apply saved-view command",
   "imports.preview": "Preview task import",

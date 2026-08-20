@@ -1297,6 +1297,7 @@ export function TasksClient({
         | "recurrencePreviewTemplate"
         | "reminder"
         | "attachmentPreview"
+        | "workSessions"
       >
     >
   ) {

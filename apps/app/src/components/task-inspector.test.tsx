@@ -70,7 +70,8 @@ function inspectorElement(
     task: PlannerTask,
     originalPlannedMinutes: number,
     createdPlannedMinutes: number
-  ) => Promise<void>
+  ) => Promise<void>,
+  onAdvancedMetadataChange = vi.fn()
 ) {
   return (
     <TaskInspector
@@ -97,7 +98,7 @@ function inspectorElement(
       onSetDue={vi.fn(async () => undefined)}
       onSetStatus={vi.fn(async () => undefined)}
       onAssignList={vi.fn(async () => undefined)}
-      onAdvancedMetadataChange={vi.fn()}
+      onAdvancedMetadataChange={onAdvancedMetadataChange}
       onSplitDuration={onSplitDuration}
       onToggleComplete={vi.fn(async () => true)}
       onUnlinkCalendar={onUnlinkCalendar}
@@ -155,6 +156,78 @@ describe("TaskInspector AI suggestions", () => {
 
     expect(codexButton).toBeDefined();
     expect(codexButton).not.toMatch(/\sdisabled(?:=|\s|>)/);
+  });
+
+  it("keeps the owner primary and lets them cancel an active external work session", async () => {
+    const sessionTask: PlannerTask = {
+      ...task,
+      workSessions: [
+        {
+          id: "22222222-2222-4222-8222-222222222222",
+          taskId: task.id,
+          provider: "codex",
+          clientName: "Codex",
+          role: "worker",
+          status: "working",
+          referenceId: "thread-123",
+          referenceUrl: "codex://task/thread-123",
+          version: 1,
+          startedAt: "2026-08-20T10:00:00.000Z",
+          updatedAt: "2026-08-20T10:00:00.000Z",
+          finishedAt: null
+        }
+      ]
+    };
+    const onAdvancedMetadataChange = vi.fn();
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+
+    try {
+      await act(async () => {
+        root.render(
+          inspectorElement(
+            false,
+            sessionTask,
+            false,
+            vi.fn(async () => undefined),
+            true,
+            vi.fn(async () => undefined),
+            undefined,
+            onAdvancedMetadataChange
+          )
+        );
+      });
+      expect(container.textContent).toContain("You");
+      expect(container.textContent).toContain("Owner");
+      expect(container.textContent).toContain("Codex");
+      const cancel = container.querySelector<HTMLButtonElement>(
+        'button[aria-label="Cancel Codex work session"]'
+      );
+      expect(cancel).not.toBeNull();
+
+      await act(async () => cancel!.click());
+      expect(onAdvancedMetadataChange).toHaveBeenCalledWith(task.id, {
+        version: 4,
+        workSessions: [
+          expect.objectContaining({
+            id: "22222222-2222-4222-8222-222222222222",
+            status: "cancelled",
+            version: 2,
+            finishedAt: expect.any(String)
+          })
+        ]
+      });
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
+
+    const readOnlyHtml = renderInspector(false, sessionTask, true);
+    const readOnlyCancel = readOnlyHtml.match(
+      /<button[^>]*aria-label="Cancel Codex work session"[^>]*>/
+    )?.[0];
+    expect(readOnlyCancel).toContain("disabled");
   });
 
   it("puts the Google Calendar mark and unlink action at the bottom of task details", () => {
