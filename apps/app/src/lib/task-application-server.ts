@@ -1202,6 +1202,20 @@ export function createBrowserTaskApplication(
           }
         };
       },
+      async correctCompletedTimeline(ownerId, input) {
+        assertOwner(ownerId);
+        const task = await activeRepositories.taskRepository.correctCompletedTimeline(
+          ownerId,
+          input.taskId,
+          {
+            plannedStartMinutes: input.plannedStartMinutes,
+            plannedMinutes: input.plannedMinutes,
+            completedAt: input.completedAt
+          },
+          { expectedVersion: input.expectedVersion }
+        );
+        return cacheTask(task);
+      },
       async trash(ownerId, input) {
         assertOwner(ownerId);
         await rejectRecurrenceLifecycleBypass(input.taskId);

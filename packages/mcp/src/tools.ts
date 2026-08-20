@@ -148,6 +148,8 @@ const taskApplicationDispatch: Record<
     application.getTimeline(principal, input),
   "planning.timeline_update": (application, principal, input) =>
     application.setTimeline(principal, input),
+  "planning.completed_timeline_update": (application, principal, input) =>
+    application.correctCompletedTimeline(principal, input),
   "planning.working_hours_read": (application, principal, input) =>
     application.getWorkingHours(principal, input),
   "planning.working_hours_update": (application, principal, input) =>
@@ -306,6 +308,7 @@ const taskTitles: Record<TaskCapabilityId, string> = {
   "tasks.set_due": "Set task due date",
   "planning.timeline_read": "Read day timeline",
   "planning.timeline_update": "Update task timeline start",
+  "planning.completed_timeline_update": "Correct completed task timeline",
   "planning.working_hours_read": "Read working hours",
   "planning.working_hours_update": "Update working hours",
   "planning.increment_read": "Read planning increment",

@@ -910,6 +910,38 @@ describe("planner browser replica", () => {
     replica.close();
   });
 
+  it("persists a completed Timeline correction as one offline mutation", async () => {
+    const databaseName = `replica-completed-timeline-${crypto.randomUUID()}`;
+    const initialTask = task({
+      plannedStartMinutes: 540,
+      plannedMinutes: 30,
+      completedAt: "2026-07-28T07:30:00.000Z"
+    });
+    const replica = createPlannerReplica(
+      options(databaseName, { initialTasks: [initialTask], online: () => false })
+    );
+    await replica.initialize();
+
+    await replica.correctCompletedTimeline(initialTask.id, {
+      plannedStartMinutes: 600,
+      plannedMinutes: 45,
+      completedAt: "2026-07-28T08:45:00.000Z"
+    });
+
+    expect(replica.getSnapshot()).toMatchObject({
+      pendingCount: 1,
+      tasks: [
+        {
+          plannedStartMinutes: 600,
+          plannedMinutes: 45,
+          completedAt: "2026-07-28T08:45:00.000Z"
+        }
+      ]
+    });
+    await replica.purge();
+    replica.close();
+  });
+
   it("settles a timeline start queued from a pre-timeline cached task", async () => {
     const databaseName = `replica-timeline-legacy-${crypto.randomUUID()}`;
     const legacyCachedTask = task();
