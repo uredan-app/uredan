@@ -138,7 +138,6 @@ import {
   TaskListIcon,
   TaskListContextMenuSubmenu,
   TaskListDropdownMenuSubmenu,
-  TaskList,
   TaskPlanContextMenuSubmenu,
   TaskPlanDropdownMenuSubmenu,
   TaskPriorityContextMenuSubmenu,
@@ -321,20 +320,40 @@ import {
   type TaskPagePayload,
   type TasksClientProps
 } from "./tasks/task-library-core";
+import { TaskViewSortableList } from "./tasks/task-view-sortable-list";
 
-export function sameDayListReorderTarget(
+export function listReorderTarget(
   tasks: readonly PlannerTask[],
   taskId: string,
   direction: -1 | 1
 ): string | null {
   const task = tasks.find((candidate) => candidate.id === taskId);
   if (!task) return null;
-  const peers = tasks.filter(
-    (candidate) =>
-      candidate.plannedDate === task.plannedDate && candidate.completed === task.completed
-  );
+  const peers = tasks.filter((candidate) => candidate.completed === task.completed);
   const index = peers.findIndex((candidate) => candidate.id === taskId);
   return peers[index + direction]?.id ?? null;
+}
+
+export function reorderListTaskLane(
+  tasks: readonly PlannerTask[],
+  sourceId: string,
+  targetId: string
+): PlannerTask[] | null {
+  const source = tasks.find((task) => task.id === sourceId);
+  const target = tasks.find((task) => task.id === targetId);
+  if (!source || !target || source.completed !== target.completed) return null;
+  const lane = tasks.filter((task) => task.completed === source.completed);
+  const sourceIndex = lane.findIndex((task) => task.id === sourceId);
+  const targetIndex = lane.findIndex((task) => task.id === targetId);
+  if (sourceIndex < 0 || targetIndex < 0 || sourceIndex === targetIndex) return null;
+  const reorderedLane = [...lane];
+  const [moved] = reorderedLane.splice(sourceIndex, 1);
+  if (!moved) return null;
+  reorderedLane.splice(targetIndex, 0, moved);
+  let nextLaneIndex = 0;
+  return tasks.map((task) =>
+    task.completed === source.completed ? reorderedLane[nextLaneIndex++]! : task
+  );
 }
 
 /**
@@ -6124,24 +6143,35 @@ export function TasksClient({
     filters.completion === "any" &&
     filters.labelIds.length === 0 &&
     filters.sort === "default";
+  const directListCardReorderEnabled =
+    manualListReorderEnabled &&
+    desktopFinePointer &&
+    total !== undefined &&
+    tasks.length >= total &&
+    !taskViewReadOnly &&
+    !taskSelectionMode &&
+    !pendingTaskId &&
+    (mode === "mock" || offlineQuickAdd.online);
 
-  async function reorderListTask(task: PlannerTask, direction: -1 | 1): Promise<void> {
-    if (!manualListReorderEnabled || !task.listId || taskViewReadOnly || pendingTaskId) return;
+  async function reorderListTask(task: PlannerTask, targetId: string): Promise<boolean> {
+    if (!manualListReorderEnabled || !task.listId || taskViewReadOnly || pendingTaskId)
+      return false;
     if (mode === "live" && !offlineQuickAdd.online) {
       setError("List reordering is unavailable while offline.");
-      return;
+      return false;
     }
-    const targetId = sameDayListReorderTarget(tasks, task.id, direction);
-    if (!targetId) return;
+    const previousVisibleOrder = tasks.map(({ id }) => id);
+    let previousCoordinates = new Map<
+      string,
+      Pick<PlannerTask, "sortKey" | "organizationSortKey">
+    >();
+    let optimisticApplied = false;
     setPendingTaskId(task.id);
     try {
       const loadedEveryListTask = total !== undefined && tasks.length >= total;
       const canonical =
         mode === "mock"
-          ? mockTasksRef.current.filter(
-              (candidate) =>
-                candidate.listId === task.listId && !mockTrashIdsRef.current.has(candidate.id)
-            )
+          ? tasks.filter((candidate) => candidate.listId === task.listId)
           : loadedEveryListTask
             ? tasks.filter((candidate) => candidate.listId === task.listId)
             : await loadEveryTaskPage(
@@ -6149,17 +6179,41 @@ export function TasksClient({
                 fetch,
                 10_000
               );
-      const sourceIndex = canonical.findIndex((candidate) => candidate.id === task.id);
-      if (sourceIndex < 0) throw new Error("The task is no longer in this List.");
-      const reordered = [...canonical];
-      const [source] = reordered.splice(sourceIndex, 1);
-      if (!source) throw new Error("The task is no longer in this List.");
-      const targetIndex = reordered.findIndex((candidate) => candidate.id === targetId);
-      if (targetIndex < 0) throw new Error("The neighboring task is no longer available.");
-      reordered.splice(direction < 0 ? targetIndex : targetIndex + 1, 0, source);
+      const reordered = reorderListTaskLane(canonical, task.id, targetId);
+      if (!reordered) throw new Error("The neighboring task is no longer available.");
+      previousCoordinates = new Map(
+        canonical.map((candidate) => [
+          candidate.id,
+          {
+            sortKey: candidate.sortKey,
+            organizationSortKey: candidate.organizationSortKey
+          }
+        ])
+      );
+      const optimistic = mirrorListOrderIntoPlannerDays(canonical, reordered);
+      const optimisticById = new Map(
+        optimistic.map(({ id, sortKey, organizationSortKey }) => [
+          id,
+          { sortKey, organizationSortKey }
+        ])
+      );
+      const optimisticOrderById = new Map(optimistic.map(({ id }, index) => [id, index]));
+      setTasks((current) =>
+        current
+          .map((candidate) => ({
+            ...candidate,
+            ...optimisticById.get(candidate.id)
+          }))
+          .toSorted(
+            (left, right) =>
+              (optimisticOrderById.get(left.id) ?? Number.MAX_SAFE_INTEGER) -
+              (optimisticOrderById.get(right.id) ?? Number.MAX_SAFE_INTEGER)
+          )
+      );
+      optimisticApplied = true;
       const authoritative =
         mode === "mock"
-          ? mirrorListOrderIntoPlannerDays(canonical, reordered).map((candidate) => ({
+          ? optimistic.map((candidate) => ({
               ...candidate,
               version: (candidate.version ?? 0) + 1
             }))
@@ -6208,13 +6262,30 @@ export function TasksClient({
           (candidate) => authoritativeById.get(candidate.id) ?? candidate
         );
       }
-      setStatusMessage(`Moved ${task.title} ${direction < 0 ? "up" : "down"}.`);
+      setStatusMessage(`Moved ${task.title} within this List.`);
+      return true;
     } catch (reorderError) {
+      if (optimisticApplied) {
+        const previousOrderById = new Map(previousVisibleOrder.map((id, index) => [id, index]));
+        setTasks((current) =>
+          current
+            .map((candidate) => ({
+              ...candidate,
+              ...previousCoordinates.get(candidate.id)
+            }))
+            .toSorted(
+              (left, right) =>
+                (previousOrderById.get(left.id) ?? Number.MAX_SAFE_INTEGER) -
+                (previousOrderById.get(right.id) ?? Number.MAX_SAFE_INTEGER)
+            )
+        );
+      }
       setError(
         reorderError instanceof Error
           ? reorderError.message
           : "The task order could not be changed."
       );
+      return false;
     } finally {
       setPendingTaskId(null);
     }
@@ -6338,17 +6409,23 @@ export function TasksClient({
             <ContextMenuSeparator />
             <ContextMenuItem
               icon={<ArrowUpIcon />}
-              disabled={contextMutationDisabled || !sameDayListReorderTarget(tasks, task.id, -1)}
-              onClick={() => void reorderListTask(task, -1)}
+              disabled={contextMutationDisabled || !listReorderTarget(tasks, task.id, -1)}
+              onClick={() => {
+                const targetId = listReorderTarget(tasks, task.id, -1);
+                if (targetId) void reorderListTask(task, targetId);
+              }}
             >
-              Move up on this day
+              Move up in List
             </ContextMenuItem>
             <ContextMenuItem
               icon={<ArrowDownIcon />}
-              disabled={contextMutationDisabled || !sameDayListReorderTarget(tasks, task.id, 1)}
-              onClick={() => void reorderListTask(task, 1)}
+              disabled={contextMutationDisabled || !listReorderTarget(tasks, task.id, 1)}
+              onClick={() => {
+                const targetId = listReorderTarget(tasks, task.id, 1);
+                if (targetId) void reorderListTask(task, targetId);
+              }}
             >
-              Move down on this day
+              Move down in List
             </ContextMenuItem>
           </>
         ) : null}
@@ -6458,17 +6535,23 @@ export function TasksClient({
             <DropdownMenuSeparator />
             <DropdownMenuItem
               icon={<ArrowUpIcon />}
-              disabled={contextMutationDisabled || !sameDayListReorderTarget(tasks, task.id, -1)}
-              onClick={() => void reorderListTask(task, -1)}
+              disabled={contextMutationDisabled || !listReorderTarget(tasks, task.id, -1)}
+              onClick={() => {
+                const targetId = listReorderTarget(tasks, task.id, -1);
+                if (targetId) void reorderListTask(task, targetId);
+              }}
             >
-              Move up on this day
+              Move up in List
             </DropdownMenuItem>
             <DropdownMenuItem
               icon={<ArrowDownIcon />}
-              disabled={contextMutationDisabled || !sameDayListReorderTarget(tasks, task.id, 1)}
-              onClick={() => void reorderListTask(task, 1)}
+              disabled={contextMutationDisabled || !listReorderTarget(tasks, task.id, 1)}
+              onClick={() => {
+                const targetId = listReorderTarget(tasks, task.id, 1);
+                if (targetId) void reorderListTask(task, targetId);
+              }}
             >
-              Move down on this day
+              Move down in List
             </DropdownMenuItem>
           </>
         ) : null}
@@ -9128,8 +9211,17 @@ export function TasksClient({
                         </h2>
                       )}
                       {groupVisible ? (
-                        <TaskList>
-                          {group.tasks.map((task) => {
+                        <TaskViewSortableList
+                          tasks={group.tasks}
+                          group={group.id}
+                          disabled={!directListCardReorderEnabled}
+                          onMove={(sourceId, targetId) => {
+                            const source = tasks.find((task) => task.id === sourceId);
+                            return source
+                              ? reorderListTask(source, targetId)
+                              : Promise.resolve(false);
+                          }}
+                          renderTask={(task) => {
                             const due = taskDueLabel(task, today);
                             const list = lists.find((candidate) => candidate.id === task.listId);
                             const selected = selectedTaskIds.has(task.id);
@@ -9146,7 +9238,6 @@ export function TasksClient({
                               batchSaving;
                             return (
                               <div
-                                key={task.id}
                                 data-task-library-task={task.id}
                                 data-task-library-view={`${group.id}:${task.id}`}
                                 className="flex min-w-0 items-start gap-2"
@@ -9419,8 +9510,8 @@ export function TasksClient({
                                 ) : null}
                               </div>
                             );
-                          })}
-                        </TaskList>
+                          }}
+                        />
                       ) : null}
                     </section>
                   );

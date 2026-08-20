@@ -323,3 +323,97 @@ planning.
 - Browser-test the full desktop and 375 px Plan correction journey, then reopen
   the task and confirm the corrected fixed start and duration remain ordinary
   active planning metadata.
+
+## 2026-08-20 follow-up: direct List-card reordering
+
+### User outcome and frequency
+
+A person occasionally arranging one active List can drag its task cards into a
+useful manual order. If two reordered cards already belong to the same planned
+day, Planner shows the same relative order; the operation never changes either
+card's day. Success means the complete unfiltered List persists the visible
+order, same-day Planner order follows it, and cross-day cards retain their exact
+placements. The existing Tasks -> List entry point and card stack remain the
+only surface, with a zero-step delta for ordinary viewing and editing.
+
+### Existing journey and regression surface
+
+The accepted `tasks.reorder_in_list` capability already writes exact List order
+and mirrors same-day sort slots. Tasks currently exposes only context-menu and
+mobile-menu Move up/down actions, and their browser neighbor resolver wrongly
+skips every card on another planned day. There is no pointer drag on the List
+card stack. The regression surface is List active/completed grouping, complete
+versus paginated results, Default versus computed sorting, search and filters,
+card controls and details activation, selection mode, read-only/offline state,
+touch scrolling, focus and announcements, optimistic conflict recovery, and
+Planner placement/order.
+
+### Current pattern evidence
+
+[ADR 0036](../adr/0036-planner-and-task-library-flow-refinements.md) and this
+brief's 2026-08-19 product review already accept the exact interaction: one
+complete unfiltered List may be manually reordered while hidden or computed
+views remain non-draggable, and the atomic capability mirrors same-day relative
+order without moving tasks between days. The established Planner pattern
+defines card-surface pointer activation, while the accepted List ordering path
+keeps named Move up/down alternatives. Those sources
+were revalidated against the current code and tests on 2026-08-20; another
+external product review would not change this already accepted insertion point
+or data boundary.
+
+### Options and rejected alternatives
+
+1. Keep menu commands only. Rejected because the requested direct card
+   arrangement remains undiscoverable and unnecessarily serial.
+2. Enable drag in every Task view. Rejected because filtered, sorted, saved,
+   smart, labelled, Trash, and incomplete cursor projections do not expose one
+   unambiguous canonical order.
+3. Enable card-surface drag only for the complete active, non-trashed result of
+   one unfiltered active List using Default sort, while keeping named Move
+   up/down actions on every viewport. Selected because it reuses the accepted
+   direct-manipulation model and existing atomic capability without widening
+   persistence semantics.
+
+### Recommended integration and before/after steps
+
+Before, pointer ordering requires opening each card menu and choosing Move up
+or Move down; after, it is drag card -> drop at the intended active-lane
+position. The menu path remains unchanged and becomes capable of crossing a
+planned-day boundary in the List order. A stationary card click still opens
+details. Interactive controls do not initiate drag. Shift+F10 and the mobile
+ellipsis expose the named keyboard, touch, and no-pointer commands.
+
+### State, responsive, accessibility, and data contract
+
+- Desktop/fine pointer uses the full non-interactive card surface with a short
+  movement threshold and no persistent grip. Active cards may reorder only
+  when the complete canonical List result is loaded.
+- Touch does not expose card drag. It retains the visible ellipsis and named
+  Move up/down commands, preserving vertical scroll and 44 px targets.
+- Keyboard uses Shift+F10 and the named Move up/down commands; pointer drag
+  announces pickup, position, drop, and cancellation. Both paths call the same
+  reorder callback.
+- Loading, incomplete pagination, search, filters, non-default sort, saved or
+  computed views, selection mode, pending mutation, read-only, archived List,
+  and offline authority disable drag. Empty and one-card lanes are no-ops.
+- A failed or conflicting reorder leaves the previous visible order intact and
+  reports that nothing moved. The server remains authoritative and exact task
+  versions/idempotency are unchanged.
+- Reordering stays within the active or completed lane. It writes organization
+  order only, except that existing sort-key slots are reassigned among tasks
+  already sharing a planned day. It never changes placement, completion, List,
+  due, label, priority, ownership, or entitlement data, and needs no capability
+  schema or MCP change.
+
+### Verification plan
+
+- Unit-test neighbor resolution across different planned days while preserving
+  completion lanes, plus the existing same-day sort-slot mirror.
+- Browser-test desktop pointer and keyboard reordering in a complete unfiltered
+  List, including cross-day card order and same-day relative order.
+- Verify 375 px named Move up/down access, card-control click behavior, and no
+  horizontal overflow.
+- Prove search, filters, non-default sort, selection, read-only/offline, and
+  incomplete results do not expose a draggable card contract.
+- Re-run the focused Tasks unit/browser tests and repository formatting,
+  architecture, MCP, lint, typecheck, and relevant build gates.
