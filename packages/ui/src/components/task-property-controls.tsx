@@ -36,7 +36,7 @@ const priorityFlagClasses: Record<TaskPriority, string> = {
   high: "text-error-foreground"
 };
 
-const durationPresets = [15, 30, 45, 60] as const;
+const durationPresets = [5, 15, 30, 45, 60] as const;
 
 export type PlannedDurationFormat = "compact" | "long";
 
@@ -57,12 +57,65 @@ function formatPlannedDuration(minutes: number, format: PlannedDurationFormat = 
   return remainingMinutes === 0 ? `${hours}h` : `${hours}h ${remainingMinutes}m`;
 }
 
-function durationDraft(value?: number | null): { hours: string; minutes: string } {
-  if (!value) return { hours: "", minutes: "" };
-  return {
-    hours: String(Math.floor(value / 60)),
-    minutes: String(value % 60)
-  };
+function durationDraft(value?: number | null): string {
+  return value ? formatPlannedDuration(value) : "";
+}
+
+export type PlannedDurationParseResult =
+  { minutes: number | null; error: null } | { minutes: null; error: string };
+
+export function parsePlannedDurationInput(value: string): PlannedDurationParseResult {
+  const normalized = value.trim().toLowerCase();
+  if (!normalized) return { minutes: null, error: null };
+
+  let hours = 0;
+  let minutes = 0;
+  let matched = false;
+
+  if (/^\d+$/.test(normalized)) {
+    minutes = Number(normalized);
+    matched = true;
+  } else {
+    const hourAndMinuteMatch = normalized.match(
+      /^(\d+)\s*(?:h|hr|hrs|hour|hours)\s*(?:(\d+)\s*(?:m|min|mins|minute|minutes)?)?$/
+    );
+    const minuteMatch = normalized.match(/^(\d+)\s*(?:m|min|mins|minute|minutes)$/);
+    const separatedMatch = normalized.match(/^(\d+)\s+(\d+)$/);
+    const colonMatch = normalized.match(/^(\d+):(\d{1,2})$/);
+
+    if (hourAndMinuteMatch) {
+      hours = Number(hourAndMinuteMatch[1]);
+      minutes = Number(hourAndMinuteMatch[2] ?? 0);
+      matched = true;
+    } else if (minuteMatch) {
+      minutes = Number(minuteMatch[1]);
+      matched = true;
+    } else if (separatedMatch || colonMatch) {
+      const match = separatedMatch ?? colonMatch!;
+      hours = Number(match[1]);
+      minutes = Number(match[2]);
+      matched = true;
+    }
+  }
+
+  if (!matched || !Number.isInteger(hours) || !Number.isInteger(minutes) || minutes < 0) {
+    return {
+      minutes: null,
+      error: "Enter minutes or a duration such as 1h30, 1 30, or 1:30."
+    };
+  }
+  if (hours > 0 && minutes > 59) {
+    return { minutes: null, error: "Minutes after an hour must be from 0 to 59." };
+  }
+
+  const totalMinutes = hours * 60 + minutes;
+  if (totalMinutes < 1) {
+    return { minutes: null, error: "Enter at least 1 minute, or leave the field empty to clear." };
+  }
+  if (totalMinutes > 1_440) {
+    return { minutes: null, error: "Planned time cannot be longer than 24 hours." };
+  }
+  return { minutes: totalMinutes, error: null };
 }
 
 type TaskPriorityIndicatorProps = {
@@ -226,13 +279,10 @@ function TaskDurationPicker({
   showIcon = true,
   className
 }: TaskDurationPickerProps) {
-  const hoursInputId = useId();
-  const minutesInputId = useId();
+  const durationInputId = useId();
   const errorId = useId();
   const [open, setOpen] = useState(false);
-  const initialDraft = durationDraft(value);
-  const [draftHours, setDraftHours] = useState(initialDraft.hours);
-  const [draftMinutes, setDraftMinutes] = useState(initialDraft.minutes);
+  const [draftDuration, setDraftDuration] = useState(() => durationDraft(value));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [suggesting, setSuggesting] = useState(false);
@@ -272,9 +322,7 @@ function TaskDurationPicker({
     try {
       const minutes = await onSuggest();
       if (!openRef.current || draftRevision.current !== revision) return;
-      const nextDraft = durationDraft(minutes);
-      setDraftHours(nextDraft.hours);
-      setDraftMinutes(nextDraft.minutes);
+      setDraftDuration(durationDraft(minutes));
       setSuggestionMessage(`Suggested ${formatPlannedDuration(minutes, "long")}. Review and save.`);
     } catch {
       if (openRef.current) setSuggestionError("A time suggestion is unavailable. Try again.");
@@ -285,37 +333,12 @@ function TaskDurationPicker({
 
   function submitCustomMinutes(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const normalizedHours = draftHours.trim();
-    const normalizedMinutes = draftMinutes.trim();
-    if (!normalizedHours && !normalizedMinutes) {
-      void saveMinutes(null);
+    const result = parsePlannedDurationInput(draftDuration);
+    if (result.error) {
+      setError(result.error);
       return;
     }
-
-    const hours = normalizedHours ? Number(normalizedHours) : 0;
-    const minutes = normalizedMinutes ? Number(normalizedMinutes) : 0;
-    if (
-      !Number.isInteger(hours) ||
-      hours < 0 ||
-      hours > 24 ||
-      !Number.isInteger(minutes) ||
-      minutes < 0 ||
-      minutes > 59
-    ) {
-      setError("Enter whole hours from 0 to 24 and minutes from 0 to 59.");
-      return;
-    }
-
-    const totalMinutes = hours * 60 + minutes;
-    if (totalMinutes < 1) {
-      setError("Enter at least 1 minute, or leave both fields empty to clear planned time.");
-      return;
-    }
-    if (totalMinutes > 1440) {
-      setError("Planned time cannot be longer than 24 hours.");
-      return;
-    }
-    void saveMinutes(totalMinutes);
+    void saveMinutes(result.minutes);
   }
 
   return (
@@ -325,9 +348,7 @@ function TaskDurationPicker({
         if (!busy) {
           openRef.current = nextOpen;
           setOpen(nextOpen);
-          const nextDraft = durationDraft(value);
-          setDraftHours(nextDraft.hours);
-          setDraftMinutes(nextDraft.minutes);
+          setDraftDuration(durationDraft(value));
           draftRevision.current = 0;
           if (!nextOpen) {
             setError(null);
@@ -373,9 +394,11 @@ function TaskDurationPicker({
       <PopoverContent align="start" aria-busy={busy || undefined} className="w-64 p-3">
         <PopoverHeader>
           <PopoverTitle>Planned time</PopoverTitle>
-          <PopoverDescription>Estimate this task in hours and minutes.</PopoverDescription>
+          <PopoverDescription>
+            Enter minutes or a compact duration such as 1h30 or 1 30.
+          </PopoverDescription>
         </PopoverHeader>
-        <div className="grid grid-cols-4 gap-1" aria-label="Planned time presets">
+        <div className="grid grid-cols-5 gap-1" aria-label="Planned time presets">
           {durationPresets.map((minutes) => (
             <Button
               key={minutes}
@@ -411,51 +434,26 @@ function TaskDurationPicker({
           </div>
         ) : null}
         <form className="mt-3 grid gap-2" onSubmit={submitCustomMinutes}>
-          <fieldset className="grid grid-cols-2 gap-2">
-            <legend className="sr-only">Custom planned time</legend>
-            <label htmlFor={hoursInputId} className="grid min-w-0 gap-1 text-xs font-medium">
-              Hours
-              <Input
-                id={hoursInputId}
-                type="number"
-                min={0}
-                max={24}
-                step={1}
-                inputMode="numeric"
-                value={draftHours}
-                disabled={busy}
-                aria-invalid={Boolean(error) || undefined}
-                aria-describedby={error ? errorId : undefined}
-                onChange={(event) => {
-                  draftRevision.current += 1;
-                  setDraftHours(event.currentTarget.value);
-                  setError(null);
-                  setSuggestionMessage(null);
-                }}
-              />
-            </label>
-            <label htmlFor={minutesInputId} className="grid min-w-0 gap-1 text-xs font-medium">
-              Minutes
-              <Input
-                id={minutesInputId}
-                type="number"
-                min={0}
-                max={59}
-                step={1}
-                inputMode="numeric"
-                value={draftMinutes}
-                disabled={busy}
-                aria-invalid={Boolean(error) || undefined}
-                aria-describedby={error ? errorId : undefined}
-                onChange={(event) => {
-                  draftRevision.current += 1;
-                  setDraftMinutes(event.currentTarget.value);
-                  setError(null);
-                  setSuggestionMessage(null);
-                }}
-              />
-            </label>
-          </fieldset>
+          <label htmlFor={durationInputId} className="grid min-w-0 gap-1 text-xs font-medium">
+            Duration
+            <Input
+              id={durationInputId}
+              type="text"
+              inputMode="text"
+              autoComplete="off"
+              placeholder="1h 30m"
+              value={draftDuration}
+              disabled={busy}
+              aria-invalid={Boolean(error) || undefined}
+              aria-describedby={error ? errorId : undefined}
+              onChange={(event) => {
+                draftRevision.current += 1;
+                setDraftDuration(event.currentTarget.value);
+                setError(null);
+                setSuggestionMessage(null);
+              }}
+            />
+          </label>
           <Button type="submit" size="sm" disabled={busy}>
             {busy ? "Saving…" : "Save"}
           </Button>

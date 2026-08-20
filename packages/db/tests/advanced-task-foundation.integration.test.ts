@@ -2068,9 +2068,50 @@ describePostgres("advanced task persistence with disposable PostgreSQL", () => {
     await expect(checklist.findTaskIdsByTitle(ownerId, "view")).resolves.toEqual([task.id]);
     await expect(checklist.findTaskIdsByTitle(otherOwnerId, "view")).resolves.toEqual([]);
     await expect(checklist.listProgressForTasks(ownerId, [task.id])).resolves.toEqual([
-      { taskId: task.id, completed: 0, total: 2 }
+      { taskId: task.id, completed: 0, total: 2, plannedMinutes: 0 }
     ]);
     await expect(checklist.listProgressForTasks(otherOwnerId, [task.id])).resolves.toEqual([]);
+
+    // Progress also reports the planned time of the checklist's linked tasks. Items without a
+    // linked task contribute nothing, and the total stays every item.
+    const linkedParent = await tasksRepository.create(ownerId, { title: "Release" });
+    const draftTask = await tasksRepository.create(ownerId, {
+      title: "Draft notes",
+      plannedMinutes: 45
+    });
+    const shipTask = await tasksRepository.create(ownerId, {
+      title: "Ship notes",
+      plannedMinutes: 20
+    });
+    await checklist.replace(ownerId, linkedParent.id, {
+      expectedTaskVersion: linkedParent.version,
+      expectedItemVersions: {},
+      items: [
+        {
+          id: "50000000-0000-4000-8000-000000000011",
+          linkedTaskId: draftTask.id,
+          title: "Draft notes",
+          completed: false,
+          version: 1
+        },
+        {
+          id: "50000000-0000-4000-8000-000000000012",
+          linkedTaskId: shipTask.id,
+          title: "Ship notes",
+          completed: false,
+          version: 1
+        },
+        {
+          id: "50000000-0000-4000-8000-000000000013",
+          title: "Announce",
+          completed: false,
+          version: 1
+        }
+      ]
+    });
+    await expect(checklist.listProgressForTasks(ownerId, [linkedParent.id])).resolves.toEqual([
+      { taskId: linkedParent.id, completed: 0, total: 3, plannedMinutes: 65 }
+    ]);
     await expect(
       checklist.replace(ownerId, task.id, {
         expectedTaskVersion: checklistResult.taskVersion,

@@ -15,7 +15,11 @@ import * as React from "react";
 import { cn } from "../lib/utils";
 import { Button } from "./button";
 import { MarkdownContent } from "./markdown-content";
-import { LabelColorIcon, type TaskLabelColorToken } from "./task-label-picker";
+import {
+  LabelColorIcon,
+  type TaskLabelColorToken,
+  type TaskLabelIconName
+} from "./task-label-picker";
 import { TaskListIcon, type TaskListColorToken, type TaskListIconName } from "./task-list-icon";
 import { TaskOriginLink, type TaskOrigin } from "./task-origin-link";
 import { formatPlannedDuration, TaskPriorityIndicator } from "./task-property-controls";
@@ -44,17 +48,21 @@ export type TaskCardTask = {
   plannedMinutes?: number | null;
   plannedStartMinutes?: number | null;
   plannedStartPassed?: boolean;
+  plannedDateLabel?: string | null;
   priority: TaskPriority;
   completed: boolean;
   rolloverCount: number;
   listName?: string | null;
   listIcon?: TaskListIconName | null;
   listColorToken?: TaskListColorToken | null;
+  listCustomIconUrl?: string | null;
   dueLabel?: string | null;
   dueState?: "overdue" | "today" | "upcoming" | null;
   checklistProgress?: { completed: number; total: number } | null;
+  checklistPlannedMinutes?: number | null;
   labels?: string[];
   labelColorTokens?: TaskLabelColorToken[];
+  labelIcons?: Array<TaskLabelIconName | null>;
   recurrenceStatus?: "active" | "paused" | null;
   reminderLabel?: string | null;
   reminderStatus?: "scheduled" | "suspended" | null;
@@ -80,7 +88,12 @@ export type PlannedRepeatPreview = {
   listName?: string | null;
   listIcon?: TaskListIconName | null;
   listColorToken?: TaskListColorToken | null;
-  labels?: Array<{ name: string; colorToken: TaskLabelColorToken }>;
+  listCustomIconUrl?: string | null;
+  labels?: Array<{
+    name: string;
+    colorToken: TaskLabelColorToken;
+    icon?: TaskLabelIconName | null;
+  }>;
   checklistTotal?: number;
   reminderLabel?: string | null;
   reminderTimeZone?: string | null;
@@ -92,6 +105,7 @@ export type TaskCardProps = {
   onEdit?: (task: TaskCardTask, event: React.MouseEvent<HTMLElement>) => void;
   keyboardShortcuts?: string;
   durationControl?: React.ReactNode;
+  plannedDateControl?: React.ReactNode;
   plannedStartControl?: React.ReactNode;
   priorityControl?: React.ReactNode;
   statusControl?: React.ReactNode;
@@ -129,6 +143,7 @@ function formatTaskStartTime(minutes: number): string {
 
 function getTaskMetadata(task: TaskCardTask): string[] {
   const values: string[] = [];
+  if (task.plannedDateLabel) values.push(`Planned for ${task.plannedDateLabel}`);
   if (task.plannedMinutes) {
     values.push(formatPlannedDuration(task.plannedMinutes, "long"));
   }
@@ -159,6 +174,11 @@ function getTaskMetadata(task: TaskCardTask): string[] {
       `${task.checklistProgress.completed} of ${task.checklistProgress.total} checklist items`
     );
   }
+  if (task.checklistPlannedMinutes && task.checklistPlannedMinutes !== (task.plannedMinutes ?? 0)) {
+    values.push(
+      `Checklist tasks total ${formatPlannedDuration(task.checklistPlannedMinutes, "long")}`
+    );
+  }
   if (task.labels?.length) values.push(`Labels ${task.labels.join(", ")}`);
   if (task.attachmentPreview) values.push(`Image attachment ${task.attachmentPreview.filename}`);
   if (task.origin?.kind === "google_calendar") values.push("Created from Google Calendar");
@@ -181,27 +201,56 @@ function plannedRepeatAccessibleLabel(preview: PlannedRepeatPreview): string {
 }
 
 type TaskCardTimingRowProps = {
+  plannedDateLabel?: string | null;
+  plannedDateControl?: React.ReactNode;
   plannedStartLabel?: string | null;
   plannedStartPassed?: boolean;
   plannedStartControl?: React.ReactNode;
   plannedMinutes?: number | null;
+  checklistPlannedMinutes?: number | null;
   durationControl?: React.ReactNode;
 };
 
 function TaskCardTimingRow({
+  plannedDateLabel,
+  plannedDateControl,
   plannedStartLabel,
   plannedStartPassed = false,
   plannedStartControl,
   plannedMinutes,
+  checklistPlannedMinutes,
   durationControl
 }: TaskCardTimingRowProps) {
-  if (!plannedStartLabel && !plannedMinutes) return null;
+  const showChecklistDuration = Boolean(
+    checklistPlannedMinutes && checklistPlannedMinutes !== (plannedMinutes ?? 0)
+  );
+  if (!plannedDateLabel && !plannedStartLabel && !plannedMinutes && !showChecklistDuration) {
+    return null;
+  }
 
   return (
     <div
       data-slot="task-card-time-row"
       className="flex min-h-11 min-w-0 items-center gap-1 px-1 [&_[data-task-duration-trigger]]:justify-start [&_[data-task-duration-trigger]]:px-0 [&_[data-task-duration-trigger]>span]:translate-y-1 [&_[data-task-scheduled-time-trigger]]:justify-start [&_[data-task-scheduled-time-trigger]]:px-0 [&_[data-task-scheduled-time-trigger]>span]:translate-y-1 sm:min-h-8"
     >
+      {plannedDateLabel ? (
+        <span
+          data-slot="task-card-planned-date"
+          data-task-card-planned-date={plannedDateLabel}
+          className="inline-flex min-h-11 shrink-0 items-center text-[0.6875rem] font-semibold sm:min-h-8"
+        >
+          {plannedDateControl ?? <span className="translate-y-1">{plannedDateLabel}</span>}
+        </span>
+      ) : null}
+      {plannedDateLabel && (plannedStartLabel || plannedMinutes || showChecklistDuration) ? (
+        <span
+          data-slot="task-card-time-separator"
+          aria-hidden="true"
+          className="translate-y-1 text-[0.6875rem] text-muted-foreground"
+        >
+          ·
+        </span>
+      ) : null}
       {plannedStartLabel ? (
         <span
           data-slot="task-card-start-time"
@@ -217,7 +266,7 @@ function TaskCardTimingRow({
           {plannedStartControl ?? <span className="translate-y-1">{plannedStartLabel}</span>}
         </span>
       ) : null}
-      {plannedStartLabel && plannedMinutes ? (
+      {plannedStartLabel && (plannedMinutes || showChecklistDuration) ? (
         <span
           data-slot="task-card-time-separator"
           aria-hidden="true"
@@ -237,6 +286,26 @@ function TaskCardTimingRow({
               {formatPlannedDuration(plannedMinutes)}
             </span>
           )}
+        </span>
+      ) : null}
+      {plannedMinutes && showChecklistDuration ? (
+        <span
+          data-slot="task-card-time-separator"
+          aria-hidden="true"
+          className="translate-y-1 text-[0.6875rem] text-muted-foreground"
+        >
+          ·
+        </span>
+      ) : null}
+      {showChecklistDuration ? (
+        <span
+          role="img"
+          data-task-card-checklist-duration={checklistPlannedMinutes}
+          aria-label={`Checklist tasks total ${formatPlannedDuration(checklistPlannedMinutes!, "long")}`}
+          className="inline-flex translate-y-1 items-center gap-1 text-[0.6875rem] tabular-nums text-muted-foreground"
+        >
+          <ListChecksIcon className="size-3" aria-hidden="true" />
+          <span aria-hidden="true">{formatPlannedDuration(checklistPlannedMinutes!)}</span>
         </span>
       ) : null}
     </div>
@@ -290,6 +359,7 @@ function TaskCard({
   onEdit,
   keyboardShortcuts,
   durationControl,
+  plannedDateControl,
   plannedStartControl,
   priorityControl,
   statusControl,
@@ -321,7 +391,12 @@ function TaskCard({
   const plannedStartPassed = Boolean(
     plannedStartLabel && task.plannedStartPassed && !task.completed
   );
-  const hasTimingMetadata = Boolean(plannedStartLabel || task.plannedMinutes);
+  const hasTimingMetadata = Boolean(
+    task.plannedDateLabel ||
+    plannedStartLabel ||
+    task.plannedMinutes ||
+    (task.checklistPlannedMinutes && task.checklistPlannedMinutes !== (task.plannedMinutes ?? 0))
+  );
   const rolloverLabel = `Rolled over ${task.rolloverCount} ${task.rolloverCount === 1 ? "time" : "times"}`;
   const rolloverValueClassName =
     task.rolloverCount < 10
@@ -375,10 +450,13 @@ function TaskCard({
         timingRow={
           hasTimingMetadata ? (
             <TaskCardTimingRow
+              plannedDateLabel={task.plannedDateLabel}
+              plannedDateControl={plannedDateControl}
               plannedStartLabel={plannedStartLabel}
               plannedStartPassed={plannedStartPassed}
               plannedStartControl={plannedStartControl}
               plannedMinutes={task.plannedMinutes}
+              checklistPlannedMinutes={task.checklistPlannedMinutes}
               durationControl={durationControl}
             />
           ) : undefined
@@ -529,6 +607,7 @@ function TaskCard({
                 <TaskListIcon
                   icon={task.listIcon}
                   colorToken={task.listColorToken}
+                  customIconUrl={task.listCustomIconUrl}
                   className="size-3"
                 />
                 <span aria-hidden="true" className="uredan-task-card-action-text">
@@ -668,7 +747,10 @@ function TaskCard({
                     data-assigned="true"
                     className="inline-flex min-h-11 items-center gap-1 px-2 text-[0.6875rem] text-muted-foreground sm:min-h-8"
                   >
-                    <LabelColorIcon colorToken={task.labelColorTokens?.[index] ?? "stone"} />
+                    <LabelColorIcon
+                      colorToken={task.labelColorTokens?.[index] ?? "stone"}
+                      icon={task.labelIcons?.[index]}
+                    />
                     <span aria-hidden="true" className="uredan-task-card-action-text">
                       {label}
                     </span>
@@ -801,6 +883,7 @@ function PlannedRepeatTaskCard({
                 <TaskListIcon
                   icon={preview.listIcon}
                   colorToken={preview.listColorToken}
+                  customIconUrl={preview.listCustomIconUrl}
                   className="size-3"
                 />
                 <span className="truncate">{preview.listName}</span>
@@ -818,9 +901,9 @@ function PlannedRepeatTaskCard({
                 0/{preview.checklistTotal}
               </span>
             ) : null}
-            {preview.labels?.slice(0, 2).map(({ name, colorToken }) => (
+            {preview.labels?.slice(0, 2).map(({ name, colorToken, icon }) => (
               <span key={name} className="inline-flex min-w-0 items-center gap-1">
-                <LabelColorIcon colorToken={colorToken} />
+                <LabelColorIcon colorToken={colorToken} icon={icon} />
                 <span className="truncate">{name}</span>
               </span>
             ))}

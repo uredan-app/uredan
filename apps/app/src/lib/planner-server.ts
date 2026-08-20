@@ -121,6 +121,7 @@ function requestedAppearance(requestHeaders: Headers): AppearancePreferences {
 type TaskCardMetadata = {
   parentTaskId: string | null;
   checklistProgress: PlannerTask["checklistProgress"];
+  checklistPlannedMinutes: number | null;
   labels: { id: string; name: string }[];
   recurrenceStatus: PlannerTask["recurrenceStatus"];
   recurrenceFutureDates?: string[];
@@ -149,6 +150,7 @@ type TaskMetadataRepositories = {
 const emptyTaskCardMetadata = (): TaskCardMetadata => ({
   parentTaskId: null,
   checklistProgress: null,
+  checklistPlannedMinutes: null,
   labels: [],
   recurrenceStatus: null,
   recurrenceFutureDates: undefined,
@@ -188,6 +190,7 @@ function serializeTask(
     dueDate: task.dueDate,
     dueTime: task.dueTime,
     checklistProgress: metadata.checklistProgress,
+    checklistPlannedMinutes: metadata.checklistPlannedMinutes,
     labels: metadata.labels.map(({ name }) => name),
     labelIds: metadata.labels.map(({ id }) => id),
     recurrenceStatus: metadata.recurrenceStatus,
@@ -237,6 +240,7 @@ function serializeSyncTask(
     dueDate: view?.dueDate ?? null,
     dueTime: view?.dueTime ?? null,
     checklistProgress: metadata.checklistProgress ?? null,
+    checklistPlannedMinutes: metadata.checklistPlannedMinutes ?? null,
     labels: metadata.labels,
     recurrenceStatus: metadata.recurrenceStatus ?? null,
     ...(metadata.recurrenceFutureDates === undefined
@@ -311,7 +315,10 @@ async function loadTaskCardMetadata(
     checklistParentRows.map(({ linkedTaskId, parentTaskId }) => [linkedTaskId, parentTaskId])
   );
   const progressByTask = new Map(
-    progressRows.map(({ taskId, completed, total }) => [taskId, { completed, total }])
+    progressRows.map(({ taskId, completed, total, plannedMinutes }) => [
+      taskId,
+      { completed, total, plannedMinutes }
+    ])
   );
   const labelsByTask = new Map<string, { id: string; name: string }[]>();
   for (const { taskId, label } of labelRows) {
@@ -398,7 +405,13 @@ async function loadTaskCardMetadata(
       task.id,
       {
         parentTaskId: checklistParentByTask.get(task.id) ?? null,
-        checklistProgress: progressByTask.get(task.id) ?? null,
+        checklistProgress: progressByTask.has(task.id)
+          ? {
+              completed: progressByTask.get(task.id)!.completed,
+              total: progressByTask.get(task.id)!.total
+            }
+          : null,
+        checklistPlannedMinutes: progressByTask.get(task.id)?.plannedMinutes ?? null,
         labels: labelsByTask.get(task.id) ?? [],
         recurrenceStatus: recurrenceByTask.get(task.id) ?? null,
         ...(recurrencePreviewToday

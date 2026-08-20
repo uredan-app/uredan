@@ -1,6 +1,15 @@
 "use client";
 
-import { ArrowUpDownIcon, LoaderCircleIcon } from "lucide-react";
+import {
+  ArrowDownIcon,
+  ArrowUpDownIcon,
+  ArrowUpIcon,
+  ChevronsDownIcon,
+  ChevronsUpIcon,
+  FlagTriangleRightIcon,
+  ListIcon,
+  LoaderCircleIcon
+} from "lucide-react";
 import { useState } from "react";
 
 import { cn } from "../lib/utils";
@@ -14,12 +23,12 @@ import {
 } from "./dropdown-menu";
 
 export const DAY_TASK_SORT_OPTIONS = [
-  { value: "priority", label: "Priority" },
-  { value: "shortest", label: "Shortest" },
-  { value: "longest", label: "Longest" },
-  { value: "newest", label: "Newest" },
-  { value: "oldest", label: "Oldest" },
-  { value: "list", label: "List" }
+  { value: "priority", label: "Priority", icon: FlagTriangleRightIcon },
+  { value: "shortest", label: "Shortest", icon: ChevronsDownIcon },
+  { value: "longest", label: "Longest", icon: ChevronsUpIcon },
+  { value: "newest", label: "Newest", icon: ArrowDownIcon },
+  { value: "oldest", label: "Oldest", icon: ArrowUpIcon },
+  { value: "list", label: "List", icon: ListIcon }
 ] as const;
 
 export type DayTaskSortOption = (typeof DAY_TASK_SORT_OPTIONS)[number]["value"];
@@ -88,20 +97,24 @@ function DayTaskSortMenu({
         aria-label={`Sort tasks for ${dateLabel}`}
       >
         <DropdownMenuLabel>Sort flexible tasks</DropdownMenuLabel>
-        {DAY_TASK_SORT_OPTIONS.map((option) => (
-          <DropdownMenuItem
-            key={option.value}
-            disabled={option.value === "list" && !listSortAvailable}
-            title={
-              option.value === "list" && !listSortAvailable
-                ? "List order is unavailable"
-                : undefined
-            }
-            onClick={() => void onSort(option.value)}
-          >
-            {option.label}
-          </DropdownMenuItem>
-        ))}
+        {DAY_TASK_SORT_OPTIONS.map((option) => {
+          const OptionIcon = option.icon;
+          return (
+            <DropdownMenuItem
+              key={option.value}
+              disabled={option.value === "list" && !listSortAvailable}
+              title={
+                option.value === "list" && !listSortAvailable
+                  ? "List order is unavailable"
+                  : undefined
+              }
+              onClick={() => void onSort(option.value)}
+            >
+              <OptionIcon aria-hidden="true" />
+              {option.label}
+            </DropdownMenuItem>
+          );
+        })}
       </DropdownMenuContent>
     </DropdownMenu>
   );

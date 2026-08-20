@@ -283,6 +283,8 @@ export type TaskLibraryList = {
   name: string;
   icon: TaskListIconName | null;
   colorToken: TaskListColorToken | null;
+  customIconUrl?: string | null;
+  hasCustomIcon?: boolean;
   sortKey: number;
   archivedAt: string | null;
   version: number;
@@ -301,6 +303,7 @@ export type TaskLibraryLabel = {
   name: string;
   normalizedName: string;
   colorToken: TaskLabelColorToken;
+  icon?: TaskLabelOption["icon"];
   listId?: string | null;
   archived: boolean;
   version: number;

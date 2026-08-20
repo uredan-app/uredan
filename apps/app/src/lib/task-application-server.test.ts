@@ -108,6 +108,7 @@ function contextWith(
   const baseChecklistRepository = {
     getParentForLinkedTask: vi.fn().mockResolvedValue(null),
     getParentsForLinkedTasks: vi.fn().mockResolvedValue([]),
+    listProgressForTasks: vi.fn().mockResolvedValue([]),
     ...(options.baseChecklistRepository ?? {})
   };
   const baseLabelRepository = options.baseLabelRepository ?? {};
@@ -206,6 +207,8 @@ describe("browser TaskApplication composition", () => {
     const payload = browser.serializeTask(result.task);
 
     expect(getById).toHaveBeenCalledWith(ownerId, taskId);
+    // This read resolves checklist progress, so an absent checklist is reported as null.
+    expect(payload.checklistPlannedMinutes).toBeNull();
     expect(payload).toMatchObject({
       id: taskId,
       listId,
@@ -288,13 +291,14 @@ describe("browser TaskApplication composition", () => {
     });
     const browser = createBrowserTaskApplication(context);
 
-    await browser.application.update(browser.principal, {
+    const updated = await browser.application.update(browser.principal, {
       mutationId,
       taskId,
       expectedVersion: 2,
       changes: { title: "Updated child" }
     });
 
+    expect(browser.serializeTask(updated.task)).not.toHaveProperty("checklistPlannedMinutes");
     expect(replace).toHaveBeenCalledWith(ownerId, secondTaskId, {
       expectedTaskVersion: 7,
       expectedItemVersions: { [taskId]: 4 },
@@ -399,7 +403,9 @@ describe("browser TaskApplication composition", () => {
 
   it("serializes batched checklist and recurrence metadata for canonical task queries", async () => {
     const getTasks = vi.fn().mockResolvedValue([task()]);
-    const listProgressForTasks = vi.fn().mockResolvedValue([{ taskId, completed: 1, total: 2 }]);
+    const listProgressForTasks = vi
+      .fn()
+      .mockResolvedValue([{ taskId, completed: 1, total: 2, plannedMinutes: 65 }]);
     const getStatusesByTasks = vi.fn().mockResolvedValue([{ taskId, status: "paused" as const }]);
     const { context } = contextWith({
       baseListRepository: {
@@ -434,6 +440,7 @@ describe("browser TaskApplication composition", () => {
     expect(browser.serializeTask(result.tasks[0]!)).toMatchObject({
       id: taskId,
       checklistProgress: { completed: 1, total: 2 },
+      checklistPlannedMinutes: 65,
       recurrenceStatus: "paused"
     });
   });
@@ -449,7 +456,9 @@ describe("browser TaskApplication composition", () => {
         tasks: [task({ id: secondTaskId, title: "Second task" })],
         nextCursor: null
       });
-    const listProgressForTasks = vi.fn().mockResolvedValue([{ taskId, completed: 1, total: 2 }]);
+    const listProgressForTasks = vi
+      .fn()
+      .mockResolvedValue([{ taskId, completed: 1, total: 2, plannedMinutes: 65 }]);
     const listForTasks = vi.fn().mockResolvedValue([
       {
         taskId,

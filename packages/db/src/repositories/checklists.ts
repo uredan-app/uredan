@@ -4,7 +4,7 @@ import { z } from "zod";
 
 import { replaceChecklistInputSchema, type ReplaceChecklistInput } from "../advanced-task-inputs";
 import { getDb } from "../client";
-import { taskChecklistItems, type TaskChecklistItem } from "../schema";
+import { taskChecklistItems, tasks, type TaskChecklistItem } from "../schema";
 import {
   AdvancedEntityConflictError,
   assertExactVersionMap,
@@ -23,6 +23,7 @@ export type TaskChecklistProgress = {
   taskId: string;
   completed: number;
   total: number;
+  plannedMinutes: number;
 };
 
 export function createTaskChecklistRepository<
@@ -107,9 +108,17 @@ export function createTaskChecklistRepository<
           completed: sql<number>`count(*) filter (where ${taskChecklistItems.completed})`.mapWith(
             Number
           ),
-          total: sql<number>`count(*)`.mapWith(Number)
+          total: sql<number>`count(*)`.mapWith(Number),
+          plannedMinutes: sql<number>`coalesce(sum(${tasks.plannedMinutes}), 0)`.mapWith(Number)
         })
         .from(taskChecklistItems)
+        .leftJoin(
+          tasks,
+          and(
+            eq(tasks.ownerId, taskChecklistItems.ownerId),
+            eq(tasks.id, taskChecklistItems.linkedTaskId)
+          )
+        )
         .where(
           and(eq(taskChecklistItems.ownerId, ownerId), inArray(taskChecklistItems.taskId, taskIds))
         )

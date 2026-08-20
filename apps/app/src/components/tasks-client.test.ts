@@ -17,9 +17,11 @@ import {
   loadTaskPageWindow,
   mergeTasksInStableOrder,
   mergeUniqueTasks,
+  mirrorListOrderIntoPlannerDays,
   removeLabelAssignmentFromTask,
   resolveLoadedTaskPageCount,
   resolveListTaskScope,
+  sameDayListReorderTarget,
   savedViewDefinition,
   synchronizeTaskLibraryCanonicalTask,
   taskLibraryGroups,
@@ -203,6 +205,45 @@ describe("Tasks view contextual capture", () => {
         }
       )
     ).toBeNull();
+  });
+});
+
+describe("Tasks List manual ordering", () => {
+  const tasks = [
+    task("first", { plannedDate: "2026-08-19", completed: false, sortKey: 1024 }),
+    task("other-day", { plannedDate: "2026-08-20", completed: false, sortKey: 4096 }),
+    task("second", { plannedDate: "2026-08-19", completed: false, sortKey: 3072 }),
+    task("completed", { plannedDate: "2026-08-19", completed: true, sortKey: 5120 })
+  ];
+
+  it("moves only relative to peers on the same day and completion lane", () => {
+    expect(sameDayListReorderTarget(tasks, "first", 1)).toBe("second");
+    expect(sameDayListReorderTarget(tasks, "second", -1)).toBe("first");
+    expect(sameDayListReorderTarget(tasks, "completed", -1)).toBeNull();
+  });
+
+  it("reuses each day's existing sort slots without changing task placement", () => {
+    const [first, otherDay, second, completed] = tasks;
+    const reordered = mirrorListOrderIntoPlannerDays(tasks, [
+      second!,
+      otherDay!,
+      first!,
+      completed!
+    ]);
+
+    expect(
+      reordered.map(({ id, sortKey, organizationSortKey, plannedDate }) => ({
+        id,
+        sortKey,
+        organizationSortKey,
+        plannedDate
+      }))
+    ).toEqual([
+      { id: "second", sortKey: 1024, organizationSortKey: 1024, plannedDate: "2026-08-19" },
+      { id: "other-day", sortKey: 4096, organizationSortKey: 2048, plannedDate: "2026-08-20" },
+      { id: "first", sortKey: 3072, organizationSortKey: 3072, plannedDate: "2026-08-19" },
+      { id: "completed", sortKey: 5120, organizationSortKey: 4096, plannedDate: "2026-08-19" }
+    ]);
   });
 });
 

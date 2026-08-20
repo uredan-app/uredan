@@ -77,6 +77,7 @@ function successfulSyncResponse(request: PlannerSyncRequest): PlannerSyncRespons
           dueDate: null,
           dueTime: null,
           checklistProgress: null,
+          checklistPlannedMinutes: null,
           labels: [],
           recurrenceStatus: null,
           reminder: null,

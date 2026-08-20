@@ -69,6 +69,7 @@ function plannerTask(task: BrowserTaskPayload) {
     dueDate: task.dueDate,
     dueTime: task.dueTime,
     checklistProgress: task.checklistProgress ?? null,
+    checklistPlannedMinutes: task.checklistPlannedMinutes ?? null,
     labels: task.labels?.map(({ name }) => name) ?? [],
     labelIds: task.labels?.map(({ id }) => id) ?? [],
     recurrenceStatus: task.recurrenceStatus ?? null,

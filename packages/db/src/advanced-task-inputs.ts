@@ -31,6 +31,15 @@ export const advancedLabelColorTokenSchema = z.enum([
   "rose",
   "violet"
 ]);
+export const advancedLabelIconSchema = z.enum([
+  "bookmark",
+  "flag",
+  "star",
+  "heart",
+  "leaf",
+  "briefcase",
+  "hash"
+]);
 
 const recurrenceEndSchema = dateOnlySchema.nullable().optional().default(null);
 const recurrenceOccurrenceCountSchema = z
@@ -588,6 +597,7 @@ export const advancedMutationResultSchema = z
 
 export type RecurrenceRule = z.output<typeof recurrenceRuleSchema>;
 export type AdvancedLabelColorToken = z.output<typeof advancedLabelColorTokenSchema>;
+export type AdvancedLabelIcon = z.output<typeof advancedLabelIconSchema>;
 export type RecurrenceTemplate = z.output<typeof recurrenceTemplateSchema>;
 export type CreateRecurrenceSeriesInput = z.input<typeof createRecurrenceSeriesInputSchema>;
 export type PersistRecurrenceTransitionInput = z.input<

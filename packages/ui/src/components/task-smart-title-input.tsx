@@ -22,6 +22,7 @@ export type TaskSmartListOption = {
   name: string;
   icon: TaskListIconName | null;
   colorToken?: TaskListColorToken | null;
+  customIconUrl?: string | null;
 };
 
 export type TaskSmartDirectiveSelection =
@@ -273,7 +274,10 @@ export function TaskSmartTitleInput({
               >
                 {option.selection.kind === "label" ? (
                   option.selection.label.colorToken ? (
-                    <LabelColorIcon colorToken={option.selection.label.colorToken} />
+                    <LabelColorIcon
+                      colorToken={option.selection.label.colorToken}
+                      icon={option.selection.label.icon}
+                    />
                   ) : (
                     <TagIcon aria-hidden="true" className="size-3.5 text-muted-foreground" />
                   )
@@ -281,6 +285,7 @@ export function TaskSmartTitleInput({
                   <TaskListIcon
                     icon={option.selection.list.icon}
                     colorToken={option.selection.list.colorToken}
+                    customIconUrl={option.selection.list.customIconUrl}
                   />
                 ) : option.selection.priority === "none" ? (
                   <ListIcon aria-hidden="true" className="size-3.5 text-muted-foreground" />

@@ -67,6 +67,7 @@ import {
   Link2OffIcon,
   PaperclipIcon,
   RotateCcwIcon,
+  ScissorsIcon,
   Trash2Icon,
   XIcon
 } from "lucide-react";
@@ -99,6 +100,7 @@ type TaskInspectorProps = {
     name: string;
     icon: TaskListIconName | null;
     colorToken?: TaskListColorToken | null;
+    customIconUrl?: string | null;
   }>;
   readOnly: boolean;
   planningDisabled?: boolean;
@@ -138,6 +140,11 @@ type TaskInspectorProps = {
     >
   ) => void;
   onTaskCreated?: (task: PlannerTask) => void | Promise<void>;
+  onSplitDuration?: (
+    task: PlannerTask,
+    originalPlannedMinutes: number,
+    createdPlannedMinutes: number
+  ) => Promise<void>;
   onOpenTask?: (task: PlannerTask) => void | Promise<void>;
   onToggleComplete: (task: PlannerTask, origin: TaskCompletionOrigin) => Promise<boolean>;
   onUnlinkCalendar: (task: PlannerTask) => Promise<void>;
@@ -165,6 +172,16 @@ type TaskInspectorSaveError = {
 
 const PLANNED_DAY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 const LOCAL_TIME_PATTERN = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
+const SCHEDULED_TIME_AUTOSAVE_DELAY_MS = 600;
+
+// A native time input reports every intermediate segment state, including the empty value
+// left behind by a clear that precedes a retype. Only a settled, complete, 5-minute-aligned
+// time is safe to persist without an explicit blur, Tab, or Enter.
+function autoSavableScheduledTime(value: string): boolean {
+  if (!LOCAL_TIME_PATTERN.test(value)) return false;
+  const [, minutes = "0"] = value.split(":");
+  return Number(minutes) % 5 === 0;
+}
 
 function isPlannedDay(value: string | null): boolean {
   return PLANNED_DAY_PATTERN.test(value ?? "");
@@ -223,6 +240,7 @@ function TaskInspector({
   onAssignList,
   onAdvancedMetadataChange,
   onTaskCreated,
+  onSplitDuration,
   onOpenTask,
   onToggleComplete,
   onUnlinkCalendar,
@@ -249,6 +267,13 @@ function TaskInspector({
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [codexPending, setCodexPending] = useState(false);
   const [codexError, setCodexError] = useState<string | null>(null);
+  const [splitOpen, setSplitOpen] = useState(false);
+  const [splitCreatedMinutes, setSplitCreatedMinutes] = useState<number | null>(null);
+  const [splitOriginalMinutes, setSplitOriginalMinutes] = useState<number>(
+    task.plannedMinutes ?? 30
+  );
+  const [splitSaving, setSplitSaving] = useState(false);
+  const [splitError, setSplitError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const deletePendingRef = useRef(false);
   const [attachments, setAttachments] = useState<ClientTaskAttachmentItem[]>([]);
@@ -261,6 +286,7 @@ function TaskInspector({
   );
   const [hasSaved, setHasSaved] = useState(false);
   const scheduledTimeSavedBeforeBlurRef = useRef(false);
+  const scheduledTimeChangeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const dueTimeSavedBeforeBlurRef = useRef(false);
   const dirty =
     draft.title !== committedDraft.title ||
@@ -276,6 +302,15 @@ function TaskInspector({
   useEffect(() => {
     advancedMetadataChangeRef.current = onAdvancedMetadataChange;
   }, [onAdvancedMetadataChange]);
+
+  useEffect(
+    () => () => {
+      if (scheduledTimeChangeTimerRef.current) {
+        clearTimeout(scheduledTimeChangeTimerRef.current);
+      }
+    },
+    []
+  );
 
   useEffect(() => {
     if (task.origin || !unlinkSucceededRef.current) return;
@@ -745,6 +780,20 @@ function TaskInspector({
     }
   }
 
+  async function submitDurationSplit(): Promise<void> {
+    if (!onSplitDuration || splitCreatedMinutes === null || splitSaving) return;
+    setSplitSaving(true);
+    setSplitError(null);
+    try {
+      await onSplitDuration(task, splitOriginalMinutes, splitCreatedMinutes);
+      setSplitOpen(false);
+    } catch (error) {
+      setSplitError(taskInspectorError(error, "The task could not be split. Try again."));
+    } finally {
+      setSplitSaving(false);
+    }
+  }
+
   async function unlinkCalendarOrigin(): Promise<void> {
     if (readOnly || !online || unlinkPending || !task.origin) return;
     setUnlinkError(null);
@@ -825,6 +874,10 @@ function TaskInspector({
       return;
     }
     if (event.key === "Tab") {
+      if (scheduledTimeChangeTimerRef.current) {
+        clearTimeout(scheduledTimeChangeTimerRef.current);
+        scheduledTimeChangeTimerRef.current = null;
+      }
       scheduledTimeSavedBeforeBlurRef.current = true;
       void saveScheduledTime(event.currentTarget.value).catch(() => undefined);
       return;
@@ -1166,6 +1219,102 @@ function TaskInspector({
                 if (!saved) throw new Error("Planned time was not saved.");
               }}
             />
+            {task.plannedMinutes && onSplitDuration ? (
+              <Dialog
+                open={splitOpen}
+                dismissible={!splitSaving}
+                onOpenChange={(open) => {
+                  setSplitOpen(open);
+                  if (open) {
+                    setSplitCreatedMinutes(null);
+                    setSplitOriginalMinutes(task.plannedMinutes ?? 30);
+                  }
+                  setSplitError(null);
+                }}
+              >
+                <DialogTrigger
+                  render={
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      disabled={
+                        readOnly ||
+                        !online ||
+                        task.completed ||
+                        Boolean(task.parentTaskId) ||
+                        Boolean(task.origin)
+                      }
+                      className="text-muted-foreground"
+                    />
+                  }
+                >
+                  <ScissorsIcon aria-hidden="true" />
+                  Split task…
+                </DialogTrigger>
+                <DialogContent closeButtonDisabled={splitSaving}>
+                  <DialogHeader>
+                    <DialogTitle>Split task duration</DialogTitle>
+                    <DialogDescription>
+                      Create an adjacent task and confirm how much time stays on this one.
+                    </DialogDescription>
+                  </DialogHeader>
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <div className="space-y-2">
+                      <span className="block text-sm font-medium">New task</span>
+                      <TaskDurationPicker
+                        value={splitCreatedMinutes}
+                        trigger="field"
+                        disabled={splitSaving}
+                        onSelect={(minutes) => {
+                          setSplitCreatedMinutes(minutes);
+                          if (minutes !== null && task.plannedMinutes) {
+                            setSplitOriginalMinutes(Math.max(1, task.plannedMinutes - minutes));
+                          }
+                        }}
+                      />
+                    </div>
+                    <div className="space-y-2">
+                      <span className="block text-sm font-medium">Keep on original</span>
+                      <TaskDurationPicker
+                        value={splitOriginalMinutes}
+                        trigger="field"
+                        disabled={splitSaving}
+                        onSelect={(minutes) => {
+                          if (minutes !== null) setSplitOriginalMinutes(minutes);
+                        }}
+                      />
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        disabled={splitSaving}
+                        onClick={() => setSplitOriginalMinutes(task.plannedMinutes ?? 30)}
+                      >
+                        Keep previous duration
+                      </Button>
+                    </div>
+                  </div>
+                  {splitError ? <InlineError>{splitError}</InlineError> : null}
+                  <DialogFooter>
+                    <DialogClose
+                      disabled={splitSaving}
+                      className={buttonVariants({ variant: "outline", className: "min-h-11" })}
+                    >
+                      Cancel
+                    </DialogClose>
+                    <Button
+                      type="button"
+                      className="min-h-11"
+                      disabled={splitSaving || splitCreatedMinutes === null}
+                      onClick={() => void submitDurationSplit()}
+                    >
+                      {splitSaving ? "Splitting…" : "Create split task"}
+                    </Button>
+                  </DialogFooter>
+                </DialogContent>
+              </Dialog>
+            ) : null}
           </div>
 
           <div className="space-y-2">
@@ -1199,7 +1348,11 @@ function TaskInspector({
               <SelectValue>
                 {selectedList ? (
                   <span className="flex min-w-0 items-center gap-2">
-                    <TaskListIcon icon={selectedList.icon} colorToken={selectedList.colorToken} />
+                    <TaskListIcon
+                      icon={selectedList.icon}
+                      colorToken={selectedList.colorToken}
+                      customIconUrl={selectedList.customIconUrl}
+                    />
                     <span className="truncate">{selectedList.name}</span>
                   </span>
                 ) : draft.listId === null ? (
@@ -1221,7 +1374,11 @@ function TaskInspector({
                 {listOptions.map((list) => (
                   <SelectItem key={list.id} value={list.id}>
                     <span className="flex items-center gap-2">
-                      <TaskListIcon icon={list.icon} colorToken={list.colorToken} />
+                      <TaskListIcon
+                        icon={list.icon}
+                        colorToken={list.colorToken}
+                        customIconUrl={list.customIconUrl}
+                      />
                       {list.name}
                     </span>
                   </SelectItem>
@@ -1268,11 +1425,26 @@ function TaskInspector({
               setDraft((current) => ({ ...current, scheduledTime }));
               clearFieldError("scheduledTime");
               setHasSaved(false);
+              scheduledTimeSavedBeforeBlurRef.current = false;
+              if (scheduledTimeChangeTimerRef.current) {
+                clearTimeout(scheduledTimeChangeTimerRef.current);
+                scheduledTimeChangeTimerRef.current = null;
+              }
+              if (!autoSavableScheduledTime(scheduledTime)) return;
+              scheduledTimeChangeTimerRef.current = setTimeout(() => {
+                scheduledTimeChangeTimerRef.current = null;
+                scheduledTimeSavedBeforeBlurRef.current = true;
+                void saveScheduledTime(scheduledTime).catch(() => undefined);
+              }, SCHEDULED_TIME_AUTOSAVE_DELAY_MS);
             }}
             onBlur={(event) => {
               if (scheduledTimeSavedBeforeBlurRef.current) {
                 scheduledTimeSavedBeforeBlurRef.current = false;
                 return;
+              }
+              if (scheduledTimeChangeTimerRef.current) {
+                clearTimeout(scheduledTimeChangeTimerRef.current);
+                scheduledTimeChangeTimerRef.current = null;
               }
               void saveScheduledTime(event.currentTarget.value).catch(() => undefined);
             }}

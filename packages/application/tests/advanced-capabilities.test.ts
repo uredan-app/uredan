@@ -24,6 +24,7 @@ const label = {
   name: "Focus",
   normalizedName: "focus",
   colorToken: "blue" as const,
+  icon: null,
   archived: false,
   version: 1
 };
@@ -117,6 +118,10 @@ describe("advanced capability contracts", () => {
       "checklists.promote_legacy",
       "checklists.convert_to_task",
       "tasks.group_as_checklist",
+      "tasks.split_duration",
+      "tasks.reorder_in_list",
+      "lists.get_custom_icon",
+      "lists.set_custom_icon",
       "labels.list",
       "labels.reorder",
       "labels.get_for_task",
@@ -188,6 +193,30 @@ describe("advanced capability contracts", () => {
       },
       mcp: { tool: "list_labels_assign", scope: "tasks:write" }
     });
+    expect(getCapability("tasks.split_duration")).toMatchObject({
+      mode: "write",
+      browser: {
+        entrypoint: "apps/app/src/app/api/task-system/tasks/[taskId]/split-duration/route.ts",
+        operation: "POST"
+      },
+      mcp: { tool: "tasks_split_duration", scope: "tasks:write" }
+    });
+    expect(getCapability("tasks.reorder_in_list")).toMatchObject({
+      mode: "write",
+      browser: {
+        entrypoint: "apps/app/src/app/api/task-system/lists/[listId]/reorder-tasks/route.ts",
+        operation: "PUT"
+      },
+      mcp: { tool: "tasks_reorder_in_list", scope: "tasks:write" }
+    });
+    expect(getCapability("lists.set_custom_icon")).toMatchObject({
+      mode: "write",
+      browser: {
+        entrypoint: "apps/app/src/app/api/task-system/lists/[listId]/custom-icon/route.ts",
+        operation: "PUT|DELETE"
+      },
+      mcp: { tool: "lists_set_custom_icon", scope: "tasks:write" }
+    });
     expect(getCapability("statuses.assign")).toMatchObject({
       browser: {
         entrypoint: "apps/app/src/app/api/task-system/tasks/[taskId]/status/route.ts",
@@ -240,6 +269,138 @@ describe("advanced capability contracts", () => {
       }),
       expect.any(Function)
     );
+  });
+
+  it("validates and dispatches an idempotent duration split", async () => {
+    const input = {
+      idempotencyKey,
+      sourceTaskId: taskId,
+      createdTaskId: nextTaskId,
+      expectedVersion: 3,
+      originalPlannedMinutes: 30,
+      createdPlannedMinutes: 15
+    };
+    const splitTaskDuration = vi.fn().mockResolvedValue({
+      sourceTaskId: taskId,
+      sourceTaskVersion: 4,
+      originalPlannedMinutes: 30,
+      createdTaskId: nextTaskId,
+      createdTaskVersion: 1,
+      createdPlannedMinutes: 15
+    });
+    const { application, executeIdempotently } = createHarness({ splitTaskDuration });
+
+    await expect(application.splitTaskDuration(principal, input)).resolves.toMatchObject({
+      sourceTaskVersion: 4,
+      originalPlannedMinutes: 30,
+      createdTaskVersion: 1,
+      createdPlannedMinutes: 15
+    });
+    expect(splitTaskDuration).toHaveBeenCalledWith(ownerId, input);
+    expect(executeIdempotently).toHaveBeenCalledWith(
+      expect.objectContaining({ operation: "tasks.split_duration", idempotencyKey }),
+      expect.any(Function)
+    );
+  });
+
+  it("reads and writes a private custom List icon through scoped capabilities", async () => {
+    const icon = {
+      contentType: "image/png" as const,
+      contentBase64: "iVBORw0KGgo=",
+      byteSize: 8,
+      updatedAt: "2026-08-19T12:00:00.000Z"
+    };
+    const getCustomListIcon = vi.fn().mockResolvedValue({
+      listId,
+      listVersion: 2,
+      icon
+    });
+    const setCustomListIcon = vi.fn().mockResolvedValue({
+      listId,
+      listVersion: 3,
+      icon: { ...icon, updatedAt: "2026-08-19T12:01:00.000Z" }
+    });
+    const { application, executeIdempotently } = createHarness({
+      getCustomListIcon,
+      setCustomListIcon
+    });
+
+    await expect(application.getCustomListIcon(principal, { listId })).resolves.toMatchObject({
+      listVersion: 2,
+      icon
+    });
+    const input = {
+      idempotencyKey,
+      listId,
+      expectedVersion: 2,
+      icon: {
+        contentType: icon.contentType,
+        contentBase64: icon.contentBase64,
+        byteSize: icon.byteSize
+      }
+    };
+    await expect(application.setCustomListIcon(principal, input)).resolves.toMatchObject({
+      listVersion: 3,
+      icon: { contentType: "image/png" }
+    });
+    expect(getCustomListIcon).toHaveBeenCalledWith(ownerId, { listId });
+    expect(setCustomListIcon).toHaveBeenCalledWith(ownerId, input);
+    expect(executeIdempotently).toHaveBeenCalledWith(
+      expect.objectContaining({ operation: "lists.set_custom_icon", idempotencyKey }),
+      expect.any(Function)
+    );
+  });
+
+  it("dispatches one exact List order with same-day Planner mirroring", async () => {
+    const input = {
+      idempotencyKey,
+      listId,
+      taskIds: [nextTaskId, taskId],
+      expectedVersions: { [nextTaskId]: 2, [taskId]: 3 }
+    };
+    const reorderedTasks = [
+      { id: nextTaskId, version: 3, sortKey: 1024, organizationSortKey: 1024 },
+      { id: taskId, version: 4, sortKey: 2048, organizationSortKey: 2048 }
+    ];
+    const reorderListTasks = vi.fn().mockResolvedValue({ tasks: reorderedTasks });
+    const { application, executeIdempotently } = createHarness({ reorderListTasks });
+
+    await expect(application.reorderListTasks(principal, input)).resolves.toEqual({
+      tasks: reorderedTasks
+    });
+    expect(reorderListTasks).toHaveBeenCalledWith(ownerId, input);
+    expect(executeIdempotently).toHaveBeenCalledWith(
+      expect.objectContaining({ operation: "tasks.reorder_in_list", idempotencyKey }),
+      expect.any(Function)
+    );
+  });
+
+  it("accepts a complete List order as large as the repository allows", () => {
+    const taskIds = Array.from(
+      { length: 1_000 },
+      (_unused, index) => `00000000-0000-4000-8000-${String(index).padStart(12, "0")}`
+    );
+    const schemas = advancedCapabilitySchemasById["tasks.reorder_in_list"];
+    const input = {
+      idempotencyKey,
+      listId,
+      taskIds,
+      expectedVersions: Object.fromEntries(taskIds.map((id) => [id, 1]))
+    };
+
+    // The repository requires the List's complete task set, so the capability must not cap
+    // the order below what a real List can hold.
+    expect(schemas.input.safeParse(input).success).toBe(true);
+    expect(
+      schemas.output.safeParse({
+        tasks: taskIds.map((id, index) => ({
+          id,
+          version: 2,
+          sortKey: (index + 1) * 1024,
+          organizationSortKey: (index + 1) * 1024
+        }))
+      }).success
+    ).toBe(true);
   });
 
   it("validates and dispatches checklist-item conversion as one task write", async () => {

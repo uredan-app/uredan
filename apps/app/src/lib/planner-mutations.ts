@@ -82,6 +82,10 @@ function replaceTask(
     createdAt: task.createdAt ?? previous?.createdAt,
     checklistProgress:
       task.checklistProgress === undefined ? previous?.checklistProgress : task.checklistProgress,
+    checklistPlannedMinutes:
+      task.checklistPlannedMinutes === undefined
+        ? previous?.checklistPlannedMinutes
+        : task.checklistPlannedMinutes,
     labels: task.labels === undefined ? previous?.labels : task.labels,
     labelIds: task.labelIds === undefined ? previous?.labelIds : task.labelIds,
     recurrenceStatus:

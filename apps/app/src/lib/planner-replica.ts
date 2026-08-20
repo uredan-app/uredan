@@ -1,3 +1,4 @@
+import type { TaskLabelOption, TaskListColorToken, TaskListIconName } from "@uredan/ui";
 import Dexie, { type Table } from "dexie";
 
 import type { BillingMode } from "./billing-mode";
@@ -131,7 +132,36 @@ type ReplicaMetaRecord = {
   calendarProjectionEpoch?: string;
   taskProjectionVersion?: number;
   taskProjectionRefreshPending?: boolean;
+  taskMetadataCatalog?: PlannerReplicaTaskMetadataCatalog;
 };
+
+export type PlannerReplicaTaskMetadataList = {
+  id: string;
+  name: string;
+  icon: TaskListIconName | null;
+  colorToken: TaskListColorToken | null;
+  version: number;
+  sortKey?: number;
+  archivedAt?: string | null;
+  hasCustomIcon?: boolean;
+};
+
+export type PlannerReplicaTaskMetadataLabel = TaskLabelOption & {
+  normalizedName?: string;
+  archived?: boolean;
+};
+
+export type PlannerReplicaTaskMetadataCatalog = {
+  schemaVersion: 1;
+  savedAt: string;
+  lists: PlannerReplicaTaskMetadataList[];
+  globalLabels: PlannerReplicaTaskMetadataLabel[];
+  listLabels: PlannerReplicaTaskMetadataLabel[];
+};
+
+export type PlannerReplicaTaskMetadataCatalogUpdate = Partial<
+  Pick<PlannerReplicaTaskMetadataCatalog, "lists" | "globalLabels" | "listLabels">
+>;
 
 export type PlannerReplicaTaskCreationDraftRecord = {
   kind: "contextual" | "quick_add";
@@ -869,6 +899,7 @@ export function syncTasksToPlannerTasks(tasks: SyncTask[]): PlannerTask[] {
       dueDate: task.dueDate,
       dueTime: task.dueTime,
       checklistProgress: task.checklistProgress,
+      checklistPlannedMinutes: task.checklistPlannedMinutes,
       labels: task.labels.map(({ name }) => name),
       labelIds: task.labels.map(({ id }) => id),
       status: task.status,
@@ -914,6 +945,7 @@ function applyMutation(task: SyncTask | null, mutation: SyncMutation, at: string
         dueDate: mutation.task.dueDate ?? null,
         dueTime: mutation.task.dueTime ?? null,
         checklistProgress: null,
+        checklistPlannedMinutes: null,
         labels: [],
         recurrenceStatus: null,
         reminder: null,
@@ -1077,6 +1109,37 @@ export class PlannerReplica {
     return meta;
   }
 
+  async loadTaskMetadataCatalog(): Promise<PlannerReplicaTaskMetadataCatalog | null> {
+    if (!this.initialized) await this.initialize();
+    if (!this.initialized) return null;
+    const meta = await this.meta();
+    const active = await this.db.meta.get(ACTIVE_REPLICA_META_KEY);
+    this.assertActiveSession(meta, active);
+    return meta.taskMetadataCatalog ?? null;
+  }
+
+  async updateTaskMetadataCatalog(
+    update: PlannerReplicaTaskMetadataCatalogUpdate
+  ): Promise<PlannerReplicaTaskMetadataCatalog> {
+    if (!this.initialized) await this.initialize();
+    if (!this.initialized) throw new Error("Planner replica has not been initialized.");
+    return await this.db.transaction("rw", this.db.meta, async () => {
+      const meta = await this.meta();
+      const active = await this.db.meta.get(ACTIVE_REPLICA_META_KEY);
+      this.assertActiveSession(meta, active);
+      const previous = meta.taskMetadataCatalog;
+      const next: PlannerReplicaTaskMetadataCatalog = {
+        schemaVersion: 1,
+        savedAt: this.now(),
+        lists: update.lists ?? previous?.lists ?? [],
+        globalLabels: update.globalLabels ?? previous?.globalLabels ?? [],
+        listLabels: update.listLabels ?? previous?.listLabels ?? []
+      };
+      await this.db.meta.put({ ...meta, taskMetadataCatalog: next });
+      return next;
+    });
+  }
+
   private assertWritable(meta: ReplicaMetaRecord) {
     if (meta.sessionEnding) throw new Error("The planner session is ending.");
     const entitlement = meta.entitlement;
@@ -1124,6 +1187,7 @@ export class PlannerReplica {
       dueDate: task.dueDate ?? null,
       dueTime: task.dueTime ?? null,
       checklistProgress: task.checklistProgress ?? null,
+      checklistPlannedMinutes: task.checklistPlannedMinutes ?? null,
       labels: (task.labelIds ?? []).flatMap((id, index) => {
         const name = task.labels?.[index];
         return name ? [{ id, name }] : [];

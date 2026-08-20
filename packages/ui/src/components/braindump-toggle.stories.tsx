@@ -4,15 +4,27 @@ import { useState } from "react";
 
 import { BraindumpToggle } from "./braindump-toggle";
 
-function ToggleDemo({ initialExpanded = true }: { initialExpanded?: boolean }) {
+function ToggleDemo({
+  count = 0,
+  initialExpanded = true
+}: {
+  count?: number;
+  initialExpanded?: boolean;
+}) {
   const [expanded, setExpanded] = useState(initialExpanded);
 
   return (
-    <BraindumpToggle
-      expanded={expanded}
-      panelId="storybook-braindump"
-      onClick={() => setExpanded((current) => !current)}
-    />
+    <>
+      <BraindumpToggle
+        expanded={expanded}
+        count={count}
+        panelId="storybook-braindump"
+        onClick={() => setExpanded((current) => !current)}
+      />
+      <div id="storybook-braindump" hidden={!expanded}>
+        Braindump panel
+      </div>
+    </>
   );
 }
 
@@ -46,4 +58,15 @@ export const Expanded: Story = {
 
 export const Collapsed: Story = {
   render: () => <ToggleDemo initialExpanded={false} />
+};
+
+export const WithCount: Story = {
+  render: () => <ToggleDemo count={12} />,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByRole("button", { name: "Hide Braindump, 12 tasks" })).toBeVisible();
+    await expect(canvasElement.querySelector("[data-braindump-toggle-count]")).toHaveTextContent(
+      "12"
+    );
+  }
 };

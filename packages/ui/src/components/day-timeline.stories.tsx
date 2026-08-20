@@ -432,9 +432,10 @@ export const CalendarEventsLoading: Story = {
     }
   },
   play: async ({ canvasElement }) => {
-    await expect(
-      canvasElement.querySelector("[data-calendar-events-status='loading']")
-    ).toHaveTextContent("Loading calendar events");
+    const status = canvasElement.querySelector("[data-calendar-events-status='loading']");
+    await expect(status).toHaveTextContent("Loading calendar events");
+    // A transient load is announced only, so the timeline does not shift while it resolves.
+    await expect(status).toHaveClass("sr-only");
     await expect(
       canvasElement.querySelector("[role='button'][data-timeline-fixed='true']")
     ).toHaveAttribute("aria-disabled", "false");
@@ -451,9 +452,11 @@ export const CalendarRefreshFailure: Story = {
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await expect(
-      canvasElement.querySelector("[data-calendar-events-status='error']")
-    ).toHaveTextContent("Calendar events could not be refreshed");
+    const status = canvasElement.querySelector("[data-calendar-events-status='error']");
+    await expect(status).toHaveTextContent("Calendar events could not be refreshed");
+    // A terminal failure has to stay readable, not announced-only.
+    await expect(status).not.toHaveClass("sr-only");
+    await expect(status).toHaveClass("bg-error-surface");
     await expect(canvas.getByText("Weekly planning call", { exact: true })).toBeVisible();
     await expect(
       canvasElement.querySelector("[role='button'][data-timeline-fixed='true']")

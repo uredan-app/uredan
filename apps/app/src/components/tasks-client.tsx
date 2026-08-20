@@ -145,6 +145,7 @@ import {
   TaskLibrary,
   TASK_LABEL_COLOR_NAMES,
   TASK_LABEL_COLOR_TOKENS,
+  TASK_LABEL_ICON_OPTIONS,
   taskListIconOptions,
   buttonVariants,
   cn,
@@ -159,6 +160,7 @@ import {
   type TaskComposerSubmitOptions,
   type TaskDayOption,
   type TaskLabelColorToken,
+  type TaskLabelIconName,
   type TaskLabelOption,
   type TaskLibraryActionSurface,
   type TaskLibraryNavigationSection,
@@ -210,8 +212,9 @@ import {
 import type { SetStateAction } from "react";
 
 import type { UpdateTaskInput } from "./planner-types";
-import { patchTask, patchTimelineStart } from "./planner/planner-core";
+import { patchTask, patchTimelineStart, splitTaskDuration } from "./planner/planner-core";
 import { playTaskCompletionSound, prepareTaskCompletionSound } from "@/lib/task-completion-sound";
+import { listCustomIconUrl, resolveListCustomIconUrl } from "@/lib/task-list-custom-icon";
 import { ListLabelManager, type ListLabelManagerLabel } from "./list-label-manager";
 import { TaskAdvancedProperties } from "./task-advanced-properties";
 import { TaskInspector } from "./task-inspector";
@@ -309,6 +312,79 @@ import {
   type TaskPagePayload,
   type TasksClientProps
 } from "./tasks/task-library-core";
+
+export function sameDayListReorderTarget(
+  tasks: readonly PlannerTask[],
+  taskId: string,
+  direction: -1 | 1
+): string | null {
+  const task = tasks.find((candidate) => candidate.id === taskId);
+  if (!task) return null;
+  const peers = tasks.filter(
+    (candidate) =>
+      candidate.plannedDate === task.plannedDate && candidate.completed === task.completed
+  );
+  const index = peers.findIndex((candidate) => candidate.id === taskId);
+  return peers[index + direction]?.id ?? null;
+}
+
+/**
+ * Optimistic mirror of `plannerSortKeysForListOrder` in
+ * `packages/db/src/repositories/task-lists.ts`, which is the authority. It cannot be imported
+ * here because `@uredan/db` is server-only; the two must be changed together.
+ */
+export function mirrorListOrderIntoPlannerDays(
+  current: readonly PlannerTask[],
+  ordered: readonly PlannerTask[]
+): PlannerTask[] {
+  const slotsByDate = new Map<string, number[]>();
+  for (const task of current) {
+    if (task.plannedDate === null) continue;
+    const slots = slotsByDate.get(task.plannedDate) ?? [];
+    slots.push(task.sortKey);
+    slotsByDate.set(task.plannedDate, slots);
+  }
+  for (const slots of slotsByDate.values()) slots.sort((left, right) => left - right);
+  const nextSlotByDate = new Map<string, number>();
+  return ordered.map((task, index) => {
+    if (task.plannedDate === null) {
+      return { ...task, organizationSortKey: (index + 1) * 1024 };
+    }
+    const slotIndex = nextSlotByDate.get(task.plannedDate) ?? 0;
+    nextSlotByDate.set(task.plannedDate, slotIndex + 1);
+    return {
+      ...task,
+      sortKey: slotsByDate.get(task.plannedDate)?.[slotIndex] ?? task.sortKey,
+      organizationSortKey: (index + 1) * 1024
+    };
+  });
+}
+
+const MAX_CUSTOM_LIST_ICON_BYTES = 128 * 1024;
+const CUSTOM_LIST_ICON_TYPES = new Set(["image/png", "image/jpeg", "image/webp"]);
+
+function readIconFile(file: File): Promise<{ contentBase64: string; dataUrl: string }> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error("The custom icon could not be read."));
+    reader.onload = () => {
+      if (typeof reader.result !== "string") {
+        reject(new Error("The custom icon could not be read."));
+        return;
+      }
+      const separator = reader.result.indexOf(",");
+      if (separator < 0) {
+        reject(new Error("The custom icon could not be read."));
+        return;
+      }
+      resolve({
+        contentBase64: reader.result.slice(separator + 1),
+        dataUrl: reader.result
+      });
+    };
+    reader.readAsDataURL(file);
+  });
+}
 
 export function TasksClient({
   initialTasks,
@@ -482,6 +558,7 @@ export function TasksClient({
   const [filesLoading, setFilesLoading] = useState(false);
   const [filesLoadingMore, setFilesLoadingMore] = useState(false);
   const [filesError, setFilesError] = useState<string | null>(null);
+  const [listIconSaving, setListIconSaving] = useState(false);
   const [loading, setLoading] = useState(mode === "live");
   const [listsLoading, setListsLoading] = useState(mode === "live");
   const [listMetadataResolved, setListMetadataResolved] = useState(mode === "mock");
@@ -498,9 +575,12 @@ export function TasksClient({
   const {
     labelColorOpen,
     labelColorToken,
+    labelIcon,
+    labelIconOpen,
     labelComposerSurface,
     labelName,
     labelRecolorToken,
+    labelReiconIcon,
     labelRemovalConfirmation,
     labelRemovalIntent,
     labelRename,
@@ -534,9 +614,12 @@ export function TasksClient({
     savedViewSaving,
     setLabelColorOpen,
     setLabelColorToken,
+    setLabelIcon,
+    setLabelIconOpen,
     setLabelComposerSurface,
     setLabelName,
     setLabelRecolorToken,
+    setLabelReiconIcon,
     setLabelRemovalConfirmation,
     setLabelRemovalIntent,
     setLabelRename,
@@ -629,6 +712,7 @@ export function TasksClient({
     setLabelComposerSurface(null);
     setLabelRenameOpen(false);
     setLabelColorOpen(false);
+    setLabelIconOpen(false);
     setSavedViewComposerOpen(false);
     setSavedViewRenameOpen(false);
     setManagementError(null);
@@ -1034,6 +1118,55 @@ export function TasksClient({
   }, [filters, localReplicaSnapshot, mode, query, selectedView, taskQueryIdentity, today]);
 
   useResourceLifetime(quickAddReplica, (replica) => replica.close());
+
+  useEffect(() => {
+    if (mode !== "live" || !localReplicaSnapshot.initialized) return;
+    let cancelled = false;
+    void quickAddReplica
+      .loadTaskMetadataCatalog()
+      .then((catalog) => {
+        if (cancelled || !catalog) return;
+        setLists((current) =>
+          current.length > 0
+            ? current
+            : catalog.lists.map((list, index) => ({
+                id: list.id,
+                name: list.name,
+                icon: list.icon,
+                colorToken: list.colorToken,
+                customIconUrl: list.hasCustomIcon ? listCustomIconUrl(list.id, list.version) : null,
+                sortKey: list.sortKey ?? (index + 1) * 1024,
+                archivedAt: list.archivedAt ?? null,
+                version: list.version
+              }))
+        );
+        const toLibraryLabel = (
+          label: (typeof catalog.globalLabels)[number]
+        ): TaskLibraryLabel => ({
+          id: label.id,
+          name: label.name,
+          normalizedName: label.normalizedName ?? label.name.trim().toLocaleLowerCase("en"),
+          colorToken: label.colorToken ?? "stone",
+          icon: label.icon ?? null,
+          listId: label.listId ?? null,
+          archived: label.archived ?? false,
+          version: label.version
+        });
+        setLabels((current) =>
+          current.length > 0 ? current : catalog.globalLabels.map(toLibraryLabel)
+        );
+        setListLabels((current) =>
+          current.length > 0 ? current : catalog.listLabels.map(toLibraryLabel)
+        );
+        setListMetadataResolved(true);
+        setListsLoading(false);
+        setMetadataLoading(false);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [localReplicaSnapshot.initialized, mode, quickAddReplica]);
 
   useEffect(() => {
     if (!offlineCaptureError) {
@@ -1624,8 +1757,14 @@ export function TasksClient({
     )
       .then(([active, archived]) => {
         if (cancelled) return;
-        const loadedLists = [...active.lists, ...archived.lists];
+        const loadedLists = [...active.lists, ...archived.lists].map((list) => ({
+          ...list,
+          customIconUrl: resolveListCustomIconUrl(list) ?? null
+        }));
         setLists(loadedLists);
+        void quickAddReplica
+          .updateTaskMetadataCatalog({ lists: loadedLists })
+          .catch(() => undefined);
         setListMetadataResolved(true);
         if (selectedView === "archived") setTotal(archived.lists.length);
       })
@@ -1644,7 +1783,7 @@ export function TasksClient({
       cancelled = true;
       controller.abort();
     };
-  }, [mode, refreshRevision, selectedView]);
+  }, [mode, quickAddReplica, refreshRevision, selectedView]);
 
   useEffect(() => {
     void refreshRevision;
@@ -1664,7 +1803,11 @@ export function TasksClient({
     )
       .then((payloads) => {
         if (!controller.signal.aborted) {
-          setListLabels(payloads.flatMap(({ labels: scopedLabels }) => scopedLabels));
+          const scopedLabels = payloads.flatMap(({ labels }) => labels);
+          setListLabels(scopedLabels);
+          void quickAddReplica
+            .updateTaskMetadataCatalog({ listLabels: scopedLabels })
+            .catch(() => undefined);
         }
       })
       .catch((listLabelError: unknown) => {
@@ -1676,7 +1819,7 @@ export function TasksClient({
         );
       });
     return () => controller.abort();
-  }, [activeLists, mode, refreshRevision]);
+  }, [activeLists, mode, quickAddReplica, refreshRevision]);
 
   useEffect(() => {
     if (mode === "mock") {
@@ -1721,7 +1864,11 @@ export function TasksClient({
       )
     ])
       .then(([activeLabelsPayload, archivedLabelsPayload, activePayload, archivedPayload]) => {
-        setLabels([...activeLabelsPayload.labels, ...archivedLabelsPayload.labels]);
+        const loadedLabels = [...activeLabelsPayload.labels, ...archivedLabelsPayload.labels];
+        setLabels(loadedLabels);
+        void quickAddReplica
+          .updateTaskMetadataCatalog({ globalLabels: loadedLabels })
+          .catch(() => undefined);
         setSavedViews([...activePayload.views, ...archivedPayload.views]);
       })
       .catch((metadataError: unknown) => {
@@ -1734,7 +1881,7 @@ export function TasksClient({
       })
       .finally(() => setMetadataLoading(false));
     return () => controller.abort();
-  }, [mode, refreshRevision]);
+  }, [mode, quickAddReplica, refreshRevision]);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: navigation setters returned by the focused hook are stable.
   useEffect(() => {
@@ -2405,8 +2552,18 @@ export function TasksClient({
 
   function mergeList(nextList: TaskLibraryList) {
     setLists((current) => {
+      const previous = current.find((list) => list.id === nextList.id);
       const withoutUpdated = current.filter((list) => list.id !== nextList.id);
-      return [...withoutUpdated, nextList];
+      return [
+        ...withoutUpdated,
+        {
+          ...nextList,
+          customIconUrl:
+            nextList.customIconUrl === undefined
+              ? (previous?.customIconUrl ?? null)
+              : nextList.customIconUrl
+        }
+      ];
     });
   }
 
@@ -2473,6 +2630,72 @@ export function TasksClient({
       );
     } finally {
       setListSaving(false);
+    }
+  }
+
+  async function setSelectedListCustomIcon(file: File | null) {
+    if (!selectedList || listIconSaving || readOnly) return;
+    if (mode === "live" && !offlineQuickAdd.online) {
+      setManagementError("Connect to the internet to change a custom List icon.");
+      return;
+    }
+    if (
+      file &&
+      (!CUSTOM_LIST_ICON_TYPES.has(file.type) || file.size > MAX_CUSTOM_LIST_ICON_BYTES)
+    ) {
+      setManagementError("Use a PNG, JPEG, or WebP icon no larger than 128 KB.");
+      return;
+    }
+
+    setListIconSaving(true);
+    setManagementError(null);
+    try {
+      const encoded = file ? await readIconFile(file) : null;
+      if (mode === "mock") {
+        mergeList({
+          ...selectedList,
+          customIconUrl: encoded?.dataUrl ?? null,
+          version: selectedList.version + 1
+        });
+        return;
+      }
+
+      const payload = await readJson<{
+        listId: string;
+        listVersion: number;
+        hasCustomIcon: boolean;
+      }>(
+        await fetch(`/api/task-system/lists/${encodeURIComponent(selectedList.id)}/custom-icon`, {
+          method: file ? "PUT" : "DELETE",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            idempotencyKey: createMutationId(),
+            expectedVersion: selectedList.version,
+            ...(file && encoded
+              ? {
+                  icon: {
+                    contentType: file.type,
+                    contentBase64: encoded.contentBase64,
+                    byteSize: file.size
+                  }
+                }
+              : {})
+          })
+        })
+      );
+      mergeList({
+        ...selectedList,
+        customIconUrl: payload.hasCustomIcon
+          ? listCustomIconUrl(selectedList.id, payload.listVersion)
+          : null,
+        version: payload.listVersion
+      });
+    } catch (iconError) {
+      setManagementError(
+        iconError instanceof Error ? iconError.message : "The custom List icon could not be saved."
+      );
+    } finally {
+      setListIconSaving(false);
     }
   }
 
@@ -3351,6 +3574,7 @@ export function TasksClient({
           id: string;
           name: string;
           colorToken: TaskLabelColorToken;
+          icon: TaskLabelIconName | null;
         }
       | {
           kind: "rename";
@@ -3365,6 +3589,13 @@ export function TasksClient({
           labelId: string;
           expectedVersion: number;
           colorToken: TaskLabelColorToken;
+        }
+      | {
+          kind: "set_icon";
+          idempotencyKey: string;
+          labelId: string;
+          expectedVersion: number;
+          icon: TaskLabelIconName | null;
         }
       | {
           kind: "archive" | "restore";
@@ -3394,6 +3625,7 @@ export function TasksClient({
         name: command.name,
         normalizedName: command.name.trim().toLocaleLowerCase("en"),
         colorToken: command.colorToken,
+        icon: command.icon,
         listId: list.id,
         archived: false,
         version: 1
@@ -3415,6 +3647,7 @@ export function TasksClient({
           }
         : {}),
       ...(command.kind === "set_color" ? { colorToken: command.colorToken } : {}),
+      ...(command.kind === "set_icon" ? { icon: command.icon } : {}),
       ...(command.kind === "archive"
         ? { archived: true }
         : command.kind === "restore"
@@ -3438,7 +3671,8 @@ export function TasksClient({
 
   async function createManagedListLabel(
     name: string,
-    colorToken: TaskLabelColorToken
+    colorToken: TaskLabelColorToken,
+    icon: TaskLabelIconName | null
   ): Promise<TaskLibraryLabel> {
     if (!selectedList) throw new Error("The selected List is no longer available.");
     return withListLabelSaving(async () => {
@@ -3448,7 +3682,8 @@ export function TasksClient({
         idempotencyKey: createMutationId(),
         id: createMutationId(),
         name,
-        colorToken
+        colorToken,
+        icon
       });
       setStatusMessage(`Created ${label.name} for ${selectedList.name}.`);
       return label;
@@ -3483,6 +3718,23 @@ export function TasksClient({
         colorToken
       });
       setStatusMessage(`Changed ${label.name} to ${TASK_LABEL_COLOR_NAMES[colorToken]}.`);
+    });
+  }
+
+  async function reiconManagedListLabel(
+    label: ListLabelManagerLabel,
+    icon: TaskLabelIconName | null
+  ) {
+    if (!selectedList) throw new Error("The selected List is no longer available.");
+    await withListLabelSaving(async () => {
+      await applyListLabelCommand(selectedList, {
+        kind: "set_icon",
+        idempotencyKey: createMutationId(),
+        labelId: label.id,
+        expectedVersion: label.version,
+        icon
+      });
+      setStatusMessage(`Changed the icon for ${label.name}.`);
     });
   }
 
@@ -3544,6 +3796,7 @@ export function TasksClient({
           id: string;
           name: string;
           colorToken: TaskLabelColorToken;
+          icon: TaskLabelIconName | null;
         }
       | {
           kind: "rename";
@@ -3558,6 +3811,13 @@ export function TasksClient({
           labelId: string;
           expectedVersion: number;
           colorToken: TaskLabelColorToken;
+        }
+      | {
+          kind: "set_icon";
+          idempotencyKey: string;
+          labelId: string;
+          expectedVersion: number;
+          icon: TaskLabelIconName | null;
         }
       | {
           kind: "archive" | "restore";
@@ -3587,6 +3847,7 @@ export function TasksClient({
         name: command.name,
         normalizedName: command.name.trim().toLocaleLowerCase("en"),
         colorToken: command.colorToken,
+        icon: command.icon,
         archived: false,
         version: 1
       };
@@ -3604,6 +3865,7 @@ export function TasksClient({
           }
         : {}),
       ...(command.kind === "set_color" ? { colorToken: command.colorToken } : {}),
+      ...(command.kind === "set_icon" ? { icon: command.icon } : {}),
       ...(command.kind === "archive"
         ? { archived: true }
         : command.kind === "restore"
@@ -3688,10 +3950,12 @@ export function TasksClient({
         idempotencyKey: createMutationId(),
         id: createMutationId(),
         name,
-        colorToken: labelColorToken
+        colorToken: labelColorToken,
+        icon: labelIcon
       });
       setLabelName("");
       setLabelColorToken("stone");
+      setLabelIcon(null);
       closeManagementEditors();
       setSelectedView("all");
       setLabelIds([label.id]);
@@ -3764,6 +4028,36 @@ export function TasksClient({
     } catch (colorError) {
       setManagementError(
         colorError instanceof Error ? colorError.message : "The label color could not be changed."
+      );
+    } finally {
+      setLabelSaving(false);
+    }
+  }
+
+  async function reiconSelectedLabel(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (
+      !selectedLabel ||
+      labelReiconIcon === (selectedLabel.icon ?? null) ||
+      labelChangesDisabled
+    ) {
+      return;
+    }
+    setLabelSaving(true);
+    try {
+      await applyLabelCommand({
+        kind: "set_icon",
+        idempotencyKey: createMutationId(),
+        labelId: selectedLabel.id,
+        expectedVersion: selectedLabel.version,
+        icon: labelReiconIcon
+      });
+      closeManagementEditors();
+      setError(null);
+      setStatusMessage(`Changed the icon for ${selectedLabel.name}.`);
+    } catch (iconError) {
+      setManagementError(
+        iconError instanceof Error ? iconError.message : "The label icon could not be changed."
       );
     } finally {
       setLabelSaving(false);
@@ -5480,6 +5774,163 @@ export function TasksClient({
     }
   }
 
+  async function splitInspectedTaskDuration(
+    task: PlannerTask,
+    originalPlannedMinutes: number,
+    createdPlannedMinutes: number
+  ): Promise<void> {
+    if (mode === "live" && !offlineQuickAdd.online) {
+      throw new Error("Task splitting is unavailable while offline.");
+    }
+    const result =
+      mode === "mock"
+        ? {
+            source: {
+              ...task,
+              plannedMinutes: originalPlannedMinutes,
+              version: (task.version ?? 0) + 1
+            },
+            created: {
+              ...task,
+              id: createMutationId(),
+              plannedMinutes: createdPlannedMinutes,
+              plannedStartMinutes:
+                task.plannedStartMinutes == null ||
+                task.plannedStartMinutes + originalPlannedMinutes >= 1440
+                  ? null
+                  : task.plannedStartMinutes + originalPlannedMinutes,
+              sortKey: task.sortKey + 0.5,
+              version: 1
+            }
+          }
+        : await splitTaskDuration(task, originalPlannedMinutes, createdPlannedMinutes);
+    setTasks((current) =>
+      current.flatMap((candidate) =>
+        candidate.id === task.id ? [result.source, result.created] : [candidate]
+      )
+    );
+    mergeBraindumpTaskLocally(result.source);
+    mergeBraindumpTaskLocally(result.created);
+    if (mode === "mock") {
+      mockTasksRef.current = mockTasksRef.current.flatMap((candidate) =>
+        candidate.id === task.id ? [result.source, result.created] : [candidate]
+      );
+    } else {
+      setRefreshRevision((current) => current + 1);
+    }
+    setStatusMessage(
+      `Split ${task.title} into ${originalPlannedMinutes} and ${createdPlannedMinutes} minutes.`
+    );
+  }
+
+  const manualListReorderEnabled =
+    selectedView.startsWith("list:") &&
+    query.trim().length === 0 &&
+    filters.priorities.length === 0 &&
+    filters.listIds.length === 0 &&
+    filters.placement === "any" &&
+    filters.due === "any" &&
+    filters.plannedDate === null &&
+    filters.dueDate === null &&
+    filters.completion === "any" &&
+    filters.labelIds.length === 0 &&
+    filters.sort === "default";
+
+  async function reorderListTask(task: PlannerTask, direction: -1 | 1): Promise<void> {
+    if (!manualListReorderEnabled || !task.listId || taskViewReadOnly || pendingTaskId) return;
+    if (mode === "live" && !offlineQuickAdd.online) {
+      setError("List reordering is unavailable while offline.");
+      return;
+    }
+    const targetId = sameDayListReorderTarget(tasks, task.id, direction);
+    if (!targetId) return;
+    setPendingTaskId(task.id);
+    try {
+      const loadedEveryListTask = total !== undefined && tasks.length >= total;
+      const canonical =
+        mode === "mock"
+          ? mockTasksRef.current.filter(
+              (candidate) =>
+                candidate.listId === task.listId && !mockTrashIdsRef.current.has(candidate.id)
+            )
+          : loadedEveryListTask
+            ? tasks.filter((candidate) => candidate.listId === task.listId)
+            : await loadEveryTaskPage(
+                new URLSearchParams({ view: "list", listId: task.listId }),
+                fetch,
+                10_000
+              );
+      const sourceIndex = canonical.findIndex((candidate) => candidate.id === task.id);
+      if (sourceIndex < 0) throw new Error("The task is no longer in this List.");
+      const reordered = [...canonical];
+      const [source] = reordered.splice(sourceIndex, 1);
+      if (!source) throw new Error("The task is no longer in this List.");
+      const targetIndex = reordered.findIndex((candidate) => candidate.id === targetId);
+      if (targetIndex < 0) throw new Error("The neighboring task is no longer available.");
+      reordered.splice(direction < 0 ? targetIndex : targetIndex + 1, 0, source);
+      const authoritative =
+        mode === "mock"
+          ? mirrorListOrderIntoPlannerDays(canonical, reordered).map((candidate) => ({
+              ...candidate,
+              version: (candidate.version ?? 0) + 1
+            }))
+          : await readJson<{
+              tasks: Array<{
+                id: string;
+                version: number;
+                sortKey: number;
+                organizationSortKey: number;
+              }>;
+            }>(
+              await fetch(
+                `/api/task-system/lists/${encodeURIComponent(task.listId)}/reorder-tasks`,
+                {
+                  method: "PUT",
+                  headers: { "content-type": "application/json" },
+                  body: JSON.stringify({
+                    idempotencyKey: createMutationId(),
+                    taskIds: reordered.map(({ id }) => id),
+                    expectedVersions: exactTaskVersions(reordered)
+                  })
+                }
+              )
+            ).then(({ tasks: updates }) => {
+              const updatesById = new Map(updates.map((update) => [update.id, update]));
+              return reordered.map((candidate) => ({
+                ...candidate,
+                ...updatesById.get(candidate.id)
+              }));
+            });
+      const authoritativeById = new Map(
+        authoritative.map((candidate) => [candidate.id, candidate])
+      );
+      const orderById = new Map(authoritative.map((candidate, index) => [candidate.id, index]));
+      setTasks((current) =>
+        current
+          .map((candidate) => authoritativeById.get(candidate.id) ?? candidate)
+          .toSorted(
+            (left, right) =>
+              (orderById.get(left.id) ?? Number.MAX_SAFE_INTEGER) -
+              (orderById.get(right.id) ?? Number.MAX_SAFE_INTEGER)
+          )
+      );
+      if (mode === "mock") {
+        mockTasksRef.current = mockTasksRef.current.map(
+          (candidate) => authoritativeById.get(candidate.id) ?? candidate
+        );
+      }
+      setStatusMessage(`Moved ${task.title} ${direction < 0 ? "up" : "down"}.`);
+    } catch (reorderError) {
+      setError(
+        reorderError instanceof Error
+          ? reorderError.message
+          : "The task order could not be changed."
+      );
+    } finally {
+      setPendingTaskId(null);
+    }
+  }
+
   function renderTaskContextMenuContent(task: PlannerTask, contextMutationDisabled: boolean) {
     const selected = selectedTaskIds.has(task.id);
     const contextTaskCount = selected ? selectedTaskIds.size : 1;
@@ -5506,7 +5957,7 @@ export function TasksClient({
         <ContextMenuCheckboxItem
           key={labelOption.id}
           checked={selectionState === "mixed" ? "mixed" : selectionState === "all"}
-          icon={<LabelColorIcon colorToken={labelOption.colorToken} />}
+          icon={<LabelColorIcon colorToken={labelOption.colorToken} icon={labelOption.icon} />}
           disabled={
             contextMutationDisabled ||
             contextLabelsLoading ||
@@ -5593,6 +6044,25 @@ export function TasksClient({
           disabled={contextMutationDisabled}
           onSelect={setDueDateForSelectedTasks}
         />
+        {manualListReorderEnabled && !multipleTasksSelected ? (
+          <>
+            <ContextMenuSeparator />
+            <ContextMenuItem
+              icon={<ArrowUpIcon />}
+              disabled={contextMutationDisabled || !sameDayListReorderTarget(tasks, task.id, -1)}
+              onClick={() => void reorderListTask(task, -1)}
+            >
+              Move up on this day
+            </ContextMenuItem>
+            <ContextMenuItem
+              icon={<ArrowDownIcon />}
+              disabled={contextMutationDisabled || !sameDayListReorderTarget(tasks, task.id, 1)}
+              onClick={() => void reorderListTask(task, 1)}
+            >
+              Move down on this day
+            </ContextMenuItem>
+          </>
+        ) : null}
       </TaskActionsContextMenuContent>
     );
   }
@@ -5616,7 +6086,7 @@ export function TasksClient({
       <DropdownMenuCheckboxItem
         key={labelOption.id}
         checked={task.labelIds?.includes(labelOption.id) ?? false}
-        icon={<LabelColorIcon colorToken={labelOption.colorToken} />}
+        icon={<LabelColorIcon colorToken={labelOption.colorToken} icon={labelOption.icon} />}
         disabled={
           contextMutationDisabled ||
           metadataLoading ||
@@ -5694,6 +6164,25 @@ export function TasksClient({
             setInspectedTaskDue(task, dueDate, dueDate ? (task.dueTime ?? null) : null, viewScoped)
           }
         />
+        {manualListReorderEnabled ? (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem
+              icon={<ArrowUpIcon />}
+              disabled={contextMutationDisabled || !sameDayListReorderTarget(tasks, task.id, -1)}
+              onClick={() => void reorderListTask(task, -1)}
+            >
+              Move up on this day
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              icon={<ArrowDownIcon />}
+              disabled={contextMutationDisabled || !sameDayListReorderTarget(tasks, task.id, 1)}
+              onClick={() => void reorderListTask(task, 1)}
+            >
+              Move down on this day
+            </DropdownMenuItem>
+          </>
+        ) : null}
       </TaskActionsDropdownMenu>
     );
   }
@@ -6038,12 +6527,66 @@ export function TasksClient({
               </SelectContent>
             </Select>
           </label>
+          <div className="grid gap-2 rounded-lg border border-border/70 p-3">
+            <div className="flex items-center gap-3">
+              <TaskListIcon
+                icon={listRenameIcon}
+                colorToken={listRenameColorToken}
+                customIconUrl={selectedList?.customIconUrl}
+                className="size-8"
+              />
+              <div className="min-w-0">
+                <p className="text-xs font-medium">Custom icon</p>
+                <p className="text-xs text-muted-foreground">
+                  Static PNG, JPEG, or WebP; up to 512×512 px and 128 KB.
+                </p>
+              </div>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <label
+                className={cn(
+                  buttonVariants({ variant: "outline", size: "sm" }),
+                  (listIconSaving || listSaving || readOnly || !offlineQuickAdd.online) &&
+                    "pointer-events-none opacity-50"
+                )}
+              >
+                <UploadIcon />
+                {listIconSaving ? "Saving…" : "Upload icon"}
+                <input
+                  type="file"
+                  className="sr-only"
+                  accept="image/png,image/jpeg,image/webp"
+                  disabled={listIconSaving || listSaving || readOnly || !offlineQuickAdd.online}
+                  onChange={(event) => {
+                    const file = event.currentTarget.files?.[0] ?? null;
+                    event.currentTarget.value = "";
+                    if (file) void setSelectedListCustomIcon(file);
+                  }}
+                />
+              </label>
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                disabled={listIconSaving || listSaving || readOnly || !offlineQuickAdd.online}
+                onClick={() => void setSelectedListCustomIcon(null)}
+              >
+                <Trash2Icon />
+                Use standard icon
+              </Button>
+            </div>
+            {mode === "live" && !offlineQuickAdd.online ? (
+              <p className="text-xs text-muted-foreground">
+                Connect to the internet to change a custom List icon.
+              </p>
+            ) : null}
+          </div>
           <div className="flex flex-wrap justify-end gap-2">
             <Button
               type="button"
               size="sm"
               variant="ghost"
-              disabled={listSaving}
+              disabled={listSaving || listIconSaving}
               onClick={() => closeManagementEditors()}
             >
               Cancel
@@ -6070,6 +6613,7 @@ export function TasksClient({
           closeManagementEditors(false);
           setLabelName("");
           setLabelColorToken("stone");
+          setLabelIcon(null);
           setLabelComposerSurface(surface);
         } else if (labelComposerSurface === surface) {
           closeManagementEditors();
@@ -6102,7 +6646,7 @@ export function TasksClient({
         >
           <h2 className="text-sm font-semibold">New label</h2>
           {managementError ? <InlineError>{managementError}</InlineError> : null}
-          <div className="grid grid-cols-[auto_minmax(0,1fr)] items-end gap-2">
+          <div className="grid grid-cols-[auto_auto_minmax(0,1fr)] items-end gap-2">
             <div className="grid gap-1 text-xs font-medium">
               <span id={`new-label-color-label-${surface}`}>Label color</span>
               <Select
@@ -6130,6 +6674,39 @@ export function TasksClient({
                 </SelectContent>
               </Select>
             </div>
+            <div className="grid gap-1 text-xs font-medium">
+              <span id={`new-label-icon-label-${surface}`}>Label icon</span>
+              <Select
+                value={labelIcon ?? "__default__"}
+                onValueChange={(value) =>
+                  setLabelIcon(value === "__default__" ? null : (value as TaskLabelIconName))
+                }
+                disabled={labelChangesDisabled}
+              >
+                <SelectTrigger
+                  size="sm"
+                  aria-labelledby={`new-label-icon-label-${surface}`}
+                  className="min-w-8 px-2"
+                >
+                  <SelectValue className="inline-flex items-center">
+                    <LabelColorIcon colorToken={labelColorToken} icon={labelIcon} />
+                  </SelectValue>
+                </SelectTrigger>
+                <SelectContent align="start">
+                  {TASK_LABEL_ICON_OPTIONS.map((option) => (
+                    <SelectItem
+                      key={option.value ?? "default"}
+                      value={option.value ?? "__default__"}
+                    >
+                      <span className="flex items-center gap-2">
+                        <LabelColorIcon colorToken={labelColorToken} icon={option.value} />
+                        {option.label}
+                      </span>
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
             <label className="grid min-w-0 flex-1 gap-1 text-xs font-medium">
               Label name
               <Input
@@ -6150,6 +6727,7 @@ export function TasksClient({
               onClick={() => {
                 setLabelName("");
                 setLabelColorToken("stone");
+                setLabelIcon(null);
                 closeManagementEditors();
               }}
             >
@@ -6210,7 +6788,13 @@ export function TasksClient({
       items: activeLists.map((list) => ({
         id: `list:${list.id}`,
         label: list.name,
-        visual: <TaskListIcon icon={list.icon} colorToken={list.colorToken} />
+        visual: (
+          <TaskListIcon
+            icon={list.icon}
+            colorToken={list.colorToken}
+            customIconUrl={list.customIconUrl}
+          />
+        )
       })),
       action: listCreateAction,
       reorder: {
@@ -6224,7 +6808,7 @@ export function TasksClient({
       items: activeLabels.map((label) => ({
         id: `label:${label.id}`,
         label: label.name,
-        visual: <LabelColorIcon colorToken={label.colorToken} />
+        visual: <LabelColorIcon colorToken={label.colorToken} icon={label.icon} />
       })),
       action: labelCreateAction,
       reorder: {
@@ -6336,7 +6920,11 @@ export function TasksClient({
                 {activeLists.map((list) => (
                   <SelectItem key={list.id} value={list.id}>
                     <span className="flex items-center gap-2">
-                      <TaskListIcon icon={list.icon} colorToken={list.colorToken} />
+                      <TaskListIcon
+                        icon={list.icon}
+                        colorToken={list.colorToken}
+                        customIconUrl={list.customIconUrl}
+                      />
                       {list.name}
                     </span>
                   </SelectItem>
@@ -6516,8 +7104,22 @@ export function TasksClient({
                 });
               }}
             >
-              <LabelColorIcon colorToken={selectedLabel.colorToken} />
+              <LabelColorIcon colorToken={selectedLabel.colorToken} icon={selectedLabel.icon} />
               Change color
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              disabled={labelChangesDisabled}
+              onClick={() => {
+                const trigger = taskLibraryOverflowTriggerRef.current;
+                if (!trigger) return;
+                openManagementEditor(trigger, () => {
+                  setLabelReiconIcon(selectedLabel.icon ?? null);
+                  setLabelIconOpen(true);
+                });
+              }}
+            >
+              <LabelColorIcon colorToken={selectedLabel.colorToken} icon={selectedLabel.icon} />
+              Change icon
             </DropdownMenuItem>
             <DropdownMenuItem
               disabled={labelChangesDisabled || selectedLabelIndex <= 0}
@@ -6793,7 +7395,11 @@ export function TasksClient({
             >
               Cancel
             </Button>
-            <Button type="submit" size="sm" disabled={listSaving || !listRename.trim()}>
+            <Button
+              type="submit"
+              size="sm"
+              disabled={listSaving || listIconSaving || !listRename.trim()}
+            >
               <CheckIcon />
               {listSaving ? "Saving…" : "Save"}
             </Button>
@@ -6828,6 +7434,7 @@ export function TasksClient({
           onCreate={createManagedListLabel}
           onRename={renameManagedListLabel}
           onSetColor={recolorManagedListLabel}
+          onSetIcon={reiconManagedListLabel}
           onArchive={(label) => setManagedListLabelArchived(label, true)}
           onRestore={(label) => setManagedListLabelArchived(label, false)}
           onRemove={permanentlyRemoveManagedListLabel}
@@ -6927,6 +7534,69 @@ export function TasksClient({
             >
               <CheckIcon />
               {labelSaving ? "Saving…" : "Save color"}
+            </Button>
+          </div>
+        </form>
+      ) : null}
+
+      {labelIconOpen && selectedLabel ? (
+        <form
+          role="dialog"
+          aria-label={`Change ${selectedLabel.name} icon`}
+          onSubmit={reiconSelectedLabel}
+          onKeyDown={handleManagementEditorKeyDown}
+          className={TASK_LIBRARY_EDITOR_CLASS_NAME}
+        >
+          <h2 className="text-sm font-semibold">Label icon</h2>
+          {managementError ? <InlineError>{managementError}</InlineError> : null}
+          <div className="grid gap-1 text-xs font-medium">
+            <span id="selected-label-icon-label">Icon for {selectedLabel.name}</span>
+            <Select
+              value={labelReiconIcon ?? "__default__"}
+              onValueChange={(value) =>
+                setLabelReiconIcon(value === "__default__" ? null : (value as TaskLabelIconName))
+              }
+              disabled={labelChangesDisabled}
+            >
+              <SelectTrigger
+                autoFocus
+                size="sm"
+                aria-labelledby="selected-label-icon-label"
+                className="min-w-8 px-2"
+              >
+                <SelectValue className="inline-flex items-center">
+                  <LabelColorIcon colorToken={selectedLabel.colorToken} icon={labelReiconIcon} />
+                </SelectValue>
+              </SelectTrigger>
+              <SelectContent align="start">
+                {TASK_LABEL_ICON_OPTIONS.map((option) => (
+                  <SelectItem key={option.value ?? "default"} value={option.value ?? "__default__"}>
+                    <span className="flex items-center gap-2">
+                      <LabelColorIcon colorToken={selectedLabel.colorToken} icon={option.value} />
+                      {option.label}
+                    </span>
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="flex flex-wrap justify-end gap-2">
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              disabled={labelSaving}
+              onClick={() => closeManagementEditors()}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="submit"
+              size="sm"
+              disabled={labelChangesDisabled || labelReiconIcon === (selectedLabel.icon ?? null)}
+            >
+              <CheckIcon />
+              {labelSaving ? "Saving…" : "Save icon"}
             </Button>
           </div>
         </form>
@@ -7225,12 +7895,15 @@ export function TasksClient({
                 taskCreationDrafts.setContextualOperation(BRAINDUMP_GROUP, operation)
               }
               composerDraftStorageError={taskCreationDrafts.storageError}
-              composerListOptions={activeLists.map(({ id, name, icon, colorToken }) => ({
-                id,
-                name,
-                icon,
-                colorToken
-              }))}
+              composerListOptions={activeLists.map(
+                ({ id, name, icon, colorToken, customIconUrl }) => ({
+                  id,
+                  name,
+                  icon,
+                  colorToken,
+                  customIconUrl
+                })
+              )}
               composerLabelOptions={allActiveLabels}
               composerLabelsLoading={metadataLoading}
               composerMetadataOffline={
@@ -7393,7 +8066,10 @@ export function TasksClient({
                   >
                     <SelectValue className="inline-flex items-center gap-1.5">
                       {selectedLabel ? (
-                        <LabelColorIcon colorToken={selectedLabel.colorToken} />
+                        <LabelColorIcon
+                          colorToken={selectedLabel.colorToken}
+                          icon={selectedLabel.icon}
+                        />
                       ) : null}
                       <span>
                         Label:{" "}
@@ -7415,7 +8091,7 @@ export function TasksClient({
                     {activeLabels.map((label) => (
                       <SelectItem key={label.id} value={label.id}>
                         <span className="flex items-center gap-2">
-                          <LabelColorIcon colorToken={label.colorToken} />
+                          <LabelColorIcon colorToken={label.colorToken} icon={label.icon} />
                           {label.name}
                         </span>
                       </SelectItem>
@@ -7488,7 +8164,11 @@ export function TasksClient({
                                   });
                                 }}
                               />
-                              <TaskListIcon icon={list.icon} colorToken={list.colorToken} />
+                              <TaskListIcon
+                                icon={list.icon}
+                                colorToken={list.colorToken}
+                                customIconUrl={list.customIconUrl}
+                              />
                               <span className="min-w-0 truncate">{list.name}</span>
                             </label>
                           ))
@@ -7506,7 +8186,11 @@ export function TasksClient({
                               >
                                 <Checkbox checked disabled aria-label="Unavailable List filter" />
                                 {list ? (
-                                  <TaskListIcon icon={list.icon} colorToken={list.colorToken} />
+                                  <TaskListIcon
+                                    icon={list.icon}
+                                    colorToken={list.colorToken}
+                                    customIconUrl={list.customIconUrl}
+                                  />
                                 ) : null}
                                 {list ? `${list.name} (archived)` : "Unavailable List"}
                               </label>
@@ -7622,7 +8306,7 @@ export function TasksClient({
                                   changeLabelCriteria(nextLabelIds, labelMatch);
                                 }}
                               />
-                              <LabelColorIcon colorToken={label.colorToken} />
+                              <LabelColorIcon colorToken={label.colorToken} icon={label.icon} />
                               <span className="min-w-0 truncate">{label.name}</span>
                             </label>
                           ))
@@ -7879,7 +8563,11 @@ export function TasksClient({
                       className="flex min-h-14 items-center justify-between gap-3 rounded-lg border border-border bg-background px-3 py-2"
                     >
                       <span className="flex min-w-0 items-center gap-2 truncate text-sm font-medium">
-                        <TaskListIcon icon={list.icon} colorToken={list.colorToken} />
+                        <TaskListIcon
+                          icon={list.icon}
+                          colorToken={list.colorToken}
+                          customIconUrl={list.customIconUrl}
+                        />
                         <span className="truncate">{list.name}</span>
                       </span>
                       <div className="flex shrink-0 items-center gap-1">
@@ -7938,7 +8626,7 @@ export function TasksClient({
                       className="flex min-h-14 flex-col items-stretch justify-between gap-3 rounded-lg border border-border bg-background px-3 py-2 sm:flex-row sm:items-center"
                     >
                       <span className="flex min-w-0 items-center gap-2 text-sm font-medium">
-                        <LabelColorIcon colorToken={label.colorToken} />
+                        <LabelColorIcon colorToken={label.colorToken} icon={label.icon} />
                         <span className="truncate">{label.name}</span>
                       </span>
                       <span className="grid shrink-0 gap-2 sm:flex sm:items-center">
@@ -8008,11 +8696,12 @@ export function TasksClient({
                   placeholder="Add a task"
                   onSubmit={createTaskInSelectedView}
                   dueOptions={dueOptions}
-                  listOptions={activeLists.map(({ id, name, icon, colorToken }) => ({
+                  listOptions={activeLists.map(({ id, name, icon, colorToken, customIconUrl }) => ({
                     id,
                     name,
                     icon,
-                    colorToken
+                    colorToken,
+                    customIconUrl
                   }))}
                   labelOptions={allActiveLabels}
                   labelsLoading={metadataLoading}
@@ -8153,12 +8842,19 @@ export function TasksClient({
                                         listName: list?.name ?? null,
                                         listIcon: list?.icon ?? null,
                                         listColorToken: list?.colorToken ?? null,
+                                        listCustomIconUrl: list?.customIconUrl ?? null,
+                                        plannedDateLabel: task.plannedDate
+                                          ? format(parseISO(task.plannedDate), "MMM d")
+                                          : null,
                                         dueLabel: due?.label ?? null,
                                         dueState: due?.state ?? null,
                                         labels: task.labels,
                                         labelColorTokens: task.labelIds?.map(
                                           (labelId) =>
                                             allLabelsById.get(labelId)?.colorToken ?? "stone"
+                                        ),
+                                        labelIcons: task.labelIds?.map(
+                                          (labelId) => allLabelsById.get(labelId)?.icon ?? null
                                         ),
                                         reminderLabel: task.reminder
                                           ? `${format(parseISO(task.reminder.localDate), "MMM d")} · ${task.reminder.localTime}`
@@ -8181,6 +8877,27 @@ export function TasksClient({
                                                 task,
                                                 plannedStartMinutes
                                               )
+                                            }
+                                          />
+                                        )
+                                      }
+                                      plannedDateControl={
+                                        taskCardReadOnly || !task.plannedDate ? undefined : (
+                                          <TaskDayPicker
+                                            value={task.plannedDate}
+                                            options={planningOptions}
+                                            trigger="icon"
+                                            triggerText={format(
+                                              parseISO(task.plannedDate),
+                                              "MMM d"
+                                            )}
+                                            triggerLabel={`Planned date for ${task.title}: ${format(parseISO(task.plannedDate), "EEEE, MMMM d, yyyy")}`}
+                                            title="Plan task"
+                                            customDateLabel="Choose a planned date"
+                                            selectionErrorMessage="Planned date could not be changed. Try again."
+                                            className="gap-1 px-0 text-muted-foreground [&>svg]:size-3 [&>span]:translate-y-1"
+                                            onSelect={(destination) =>
+                                              moveInspectedTask(task, destination)
                                             }
                                           />
                                         )
@@ -8408,11 +9125,12 @@ export function TasksClient({
               ownerId={mode === "live" ? (offlineReplicaOwnerId ?? null) : null}
               dayOptions={planningOptions}
               dueDayOptions={dueOptions}
-              listOptions={activeLists.map(({ id, name, icon, colorToken }) => ({
+              listOptions={activeLists.map(({ id, name, icon, colorToken, customIconUrl }) => ({
                 id,
                 name,
                 icon,
-                colorToken
+                colorToken,
+                customIconUrl
               }))}
               readOnly={taskViewReadOnly || selectedView === "trash"}
               onSuggestDuration={
@@ -8444,6 +9162,7 @@ export function TasksClient({
               onSetLabels={setInspectedTaskLabels}
               onAdvancedMetadataChange={updateTaskMetadata}
               onTaskCreated={mergeChecklistCreatedTask}
+              onSplitDuration={splitInspectedTaskDuration}
               onOpenTask={openTaskInspector}
               onToggleComplete={(task) =>
                 mutateTask(task, "complete", { completed: !task.completed }, true, false)

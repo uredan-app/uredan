@@ -26,6 +26,7 @@ export type TaskSystemTaskPayload = {
   dueDate: string | null;
   dueTime: string | null;
   checklistProgress?: { completed: number; total: number } | null;
+  checklistPlannedMinutes?: number | null;
   labels?: { id: string; name: string }[];
   recurrenceStatus?: "active" | "paused" | null;
   recurrenceFutureDates?: string[];
@@ -72,6 +73,9 @@ export function taskSystemTaskToPlannerTask(task: TaskSystemTaskPayload): Planne
     dueDate: task.dueDate,
     dueTime: task.dueTime,
     ...("checklistProgress" in task ? { checklistProgress: task.checklistProgress ?? null } : {}),
+    ...("checklistPlannedMinutes" in task
+      ? { checklistPlannedMinutes: task.checklistPlannedMinutes ?? null }
+      : {}),
     ...("labels" in task
       ? {
           labels: task.labels?.map(({ name }) => name) ?? [],

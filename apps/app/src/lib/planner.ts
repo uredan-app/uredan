@@ -127,6 +127,7 @@ export interface PlannerTask {
   dueDate?: string | null;
   dueTime?: string | null;
   checklistProgress?: { completed: number; total: number } | null;
+  checklistPlannedMinutes?: number | null;
   checklistItems?: Array<{
     id: string;
     taskId?: string | null;

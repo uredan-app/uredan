@@ -44,6 +44,7 @@ import {
   type TaskSavedView,
   type TaskView
 } from "@uredan/db";
+import sharp from "sharp";
 
 export type AdvancedRepositories = {
   checklists: ReturnType<typeof createTaskChecklistRepository>;
@@ -306,6 +307,7 @@ function canonicalLabel(label: TaskLabel): taskAdvancedLabelsAndSavedViews.Label
     name: label.name,
     normalizedName: label.normalizedName,
     colorToken: label.colorToken,
+    icon: label.icon,
     archived: label.archivedAt !== null,
     version: label.version
   });
@@ -2182,6 +2184,192 @@ export function createAdvancedTaskPersistencePort(
       };
     },
 
+    async splitTaskDuration(ownerId, input) {
+      return repositories().tasks.runOwnerTransaction(ownerId, async (database) => {
+        const scoped = repositoriesFor(database);
+        const source = await scoped.tasks.getById(ownerId, input.sourceTaskId);
+        if (!source) throw new ApplicationError("NOT_FOUND", "The task was not found.");
+        if (source.version !== input.expectedVersion) {
+          throw new ApplicationError("CONFLICT", "The task changed before it was split.");
+        }
+        if (source.completedAt !== null) {
+          throw new ApplicationError("CONFLICT", "A completed task cannot be split.");
+        }
+        if (source.plannedMinutes === null) {
+          throw new ApplicationError("CONFLICT", "Set a duration before splitting this task.");
+        }
+        if (source.originKind !== null) {
+          throw new ApplicationError("CONFLICT", "Calendar events cannot be split into tasks.");
+        }
+        if (await scoped.recurrence.getByTask(ownerId, source.id)) {
+          throw new ApplicationError("CONFLICT", "Recurring tasks cannot be split.");
+        }
+        if (await scoped.checklists.getParentForLinkedTask(ownerId, source.id)) {
+          throw new ApplicationError("CONFLICT", "Checklist tasks cannot be split.");
+        }
+
+        const [globalLabels, listLabels] = await Promise.all([
+          scoped.labels.getForTask(ownerId, source.id),
+          source.listId
+            ? scoped.labels.getForTask(ownerId, source.id, { listId: source.listId })
+            : Promise.resolve([])
+        ]);
+        const updatedSource = await scoped.tasks.update(
+          ownerId,
+          source.id,
+          { plannedMinutes: input.originalPlannedMinutes },
+          { expectedVersion: source.version }
+        );
+        const nextStart =
+          source.plannedStartMinutes === null
+            ? null
+            : source.plannedStartMinutes + input.originalPlannedMinutes < 1440
+              ? source.plannedStartMinutes + input.originalPlannedMinutes
+              : null;
+        let created = await scoped.tasks.createWithTaskSystemMetadata(ownerId, {
+          id: input.createdTaskId,
+          title: source.title,
+          notes: source.notes,
+          plannedMinutes: input.createdPlannedMinutes,
+          plannedStartMinutes: nextStart,
+          priority: source.priority,
+          plannedDate: source.plannedDate,
+          backlogWeekStart: source.backlogWeekStart,
+          sortKey: source.sortKey + 0.5,
+          listId: source.listId,
+          organizationSortKey:
+            source.organizationSortKey === null ? undefined : source.organizationSortKey + 0.5,
+          dueDate: source.dueDate,
+          dueTime: source.dueTime
+        });
+        if (globalLabels.length > 0) {
+          const assigned = await scoped.labels.setTaskLabels(ownerId, created.id, {
+            expectedTaskVersion: created.version,
+            labelIds: globalLabels.map(({ id }) => id)
+          });
+          created = { ...created, version: assigned.taskVersion };
+        }
+        if (source.listId && listLabels.length > 0) {
+          const assigned = await scoped.labels.setTaskLabels(
+            ownerId,
+            created.id,
+            {
+              expectedTaskVersion: created.version,
+              labelIds: listLabels.map(({ id }) => id)
+            },
+            { listId: source.listId }
+          );
+          created = { ...created, version: assigned.taskVersion };
+        }
+        return {
+          sourceTaskId: updatedSource.id,
+          sourceTaskVersion: updatedSource.version,
+          originalPlannedMinutes: input.originalPlannedMinutes,
+          createdTaskId: created.id,
+          createdTaskVersion: created.version,
+          createdPlannedMinutes: input.createdPlannedMinutes
+        };
+      });
+    },
+
+    async reorderListTasks(ownerId, input) {
+      const reordered = await repositories().lists.reorderTasksWithPlannerDays(
+        ownerId,
+        { listId: input.listId, taskIds: input.taskIds },
+        { expectedVersions: input.expectedVersions }
+      );
+      return {
+        tasks: reordered.map((task) => ({
+          id: task.id,
+          version: task.version,
+          sortKey: task.sortKey,
+          organizationSortKey: task.organizationSortKey ?? task.sortKey
+        }))
+      };
+    },
+
+    async getCustomListIcon(ownerId, input) {
+      const [list, icon] = await Promise.all([
+        repositories().lists.getById(ownerId, input.listId),
+        repositories().lists.getCustomIcon(ownerId, input.listId)
+      ]);
+      if (!list) throw new ApplicationError("NOT_FOUND", "The List was not found.");
+      return {
+        listId: list.id,
+        listVersion: list.version,
+        icon: icon
+          ? {
+              contentType: icon.contentType as "image/png" | "image/jpeg" | "image/webp",
+              contentBase64: icon.contentBase64,
+              byteSize: icon.byteSize,
+              updatedAt: icon.updatedAt.toISOString()
+            }
+          : null
+      };
+    },
+
+    async setCustomListIcon(ownerId, input) {
+      if (input.icon) {
+        const bytes = Buffer.from(input.icon.contentBase64, "base64");
+        if (
+          bytes.byteLength !== input.icon.byteSize ||
+          bytes.byteLength > 131_072 ||
+          bytes.toString("base64") !== input.icon.contentBase64
+        ) {
+          throw new ApplicationError("INVALID_INPUT", "The custom List icon was not valid.");
+        }
+        let metadata: Awaited<ReturnType<ReturnType<typeof sharp>["metadata"]>>;
+        try {
+          metadata = await sharp(bytes, {
+            animated: false,
+            limitInputPixels: 512 * 512
+          }).metadata();
+        } catch {
+          throw new ApplicationError(
+            "INVALID_INPUT",
+            "Use a valid static PNG, JPEG, or WebP List icon."
+          );
+        }
+        const expectedFormat =
+          input.icon.contentType === "image/png"
+            ? "png"
+            : input.icon.contentType === "image/jpeg"
+              ? "jpeg"
+              : "webp";
+        if (
+          metadata.format !== expectedFormat ||
+          !metadata.width ||
+          !metadata.height ||
+          metadata.width > 512 ||
+          metadata.height > 512 ||
+          (metadata.pages ?? 1) > 1
+        ) {
+          throw new ApplicationError(
+            "INVALID_INPUT",
+            "Use a static PNG, JPEG, or WebP icon no larger than 512 by 512 pixels."
+          );
+        }
+      }
+      const persisted = await repositories().lists.setCustomIcon(
+        ownerId,
+        input.listId,
+        input.icon,
+        input.expectedVersion
+      );
+      return {
+        listId: input.listId,
+        listVersion: persisted.listVersion,
+        icon: persisted.icon
+          ? {
+              contentType: persisted.icon.contentType as "image/png" | "image/jpeg" | "image/webp",
+              contentBase64: persisted.icon.contentBase64,
+              byteSize: persisted.icon.byteSize,
+              updatedAt: persisted.icon.updatedAt.toISOString()
+            }
+          : null
+      };
+    },
+
     async listLabels(ownerId, input) {
       return (await repositories().labels.list(ownerId, input)).map(canonicalLabel);
     },
@@ -2214,6 +2402,7 @@ export function createAdvancedTaskPersistencePort(
               id: command.id,
               name: command.name,
               colorToken: command.colorToken,
+              icon: command.icon,
               expectedCount: command.expectedCount
             })
           : command.kind === "rename"
@@ -2230,12 +2419,19 @@ export function createAdvancedTaskPersistencePort(
                   command.colorToken,
                   command.expectedVersion
                 )
-              : await repositories().labels.setArchived(
-                  ownerId,
-                  command.labelId,
-                  command.kind === "archive",
-                  command.expectedVersion
-                );
+              : command.kind === "set_icon"
+                ? await repositories().labels.setIcon(
+                    ownerId,
+                    command.labelId,
+                    command.icon,
+                    command.expectedVersion
+                  )
+                : await repositories().labels.setArchived(
+                    ownerId,
+                    command.labelId,
+                    command.kind === "archive",
+                    command.expectedVersion
+                  );
       return canonicalLabel(persisted);
     },
 
@@ -2316,6 +2512,7 @@ export function createAdvancedTaskPersistencePort(
               listId,
               name: command.name,
               colorToken: command.colorToken,
+              icon: command.icon,
               expectedCount: command.expectedCount
             })
           : command.kind === "rename"
@@ -2332,12 +2529,19 @@ export function createAdvancedTaskPersistencePort(
                   command.colorToken,
                   command.expectedVersion
                 )
-              : await repositories().labels.setArchived(
-                  ownerId,
-                  command.labelId,
-                  command.kind === "archive",
-                  command.expectedVersion
-                );
+              : command.kind === "set_icon"
+                ? await repositories().labels.setIcon(
+                    ownerId,
+                    command.labelId,
+                    command.icon,
+                    command.expectedVersion
+                  )
+                : await repositories().labels.setArchived(
+                    ownerId,
+                    command.labelId,
+                    command.kind === "archive",
+                    command.expectedVersion
+                  );
       if (persisted.listId !== listId) {
         throw new ApplicationError("NOT_FOUND", "The List label was not found.");
       }
@@ -3032,6 +3236,25 @@ export function advancedMutationResources(
   value: unknown
 ): AdvancedMutationResult["resources"] {
   const output = recordValue(value);
+  if (operation === "tasks.reorder_in_list" && Array.isArray(output.tasks)) {
+    return output.tasks.map((value) => {
+      const task = recordValue(value);
+      return {
+        kind: "task_list_order",
+        id: String(task.id),
+        version: Number(task.version)
+      };
+    });
+  }
+  if (operation === "lists.set_custom_icon" && "listId" in output && "listVersion" in output) {
+    return [
+      {
+        kind: "list_custom_icon",
+        id: String(output.listId),
+        version: Number(output.listVersion)
+      }
+    ];
+  }
   if ("series" in output) {
     const series = recordValue(output.series);
     return [
@@ -3070,6 +3293,25 @@ export function advancedMutationResources(
         kind: "task_checklist",
         id: String(output.parentTaskId),
         version: Number(output.parentTaskVersion)
+      }
+    ];
+  }
+  if (
+    "sourceTaskId" in output &&
+    "sourceTaskVersion" in output &&
+    "createdTaskId" in output &&
+    "createdTaskVersion" in output
+  ) {
+    return [
+      {
+        kind: "task_split",
+        id: String(output.sourceTaskId),
+        version: Number(output.sourceTaskVersion)
+      },
+      {
+        kind: "task_split",
+        id: String(output.createdTaskId),
+        version: Number(output.createdTaskVersion)
       }
     ];
   }
@@ -3246,6 +3488,46 @@ export async function replayAdvancedTaskMutation(input: {
           : []
       };
     }
+    case "tasks.split_duration": {
+      const sourceTaskId = String(payload.sourceTaskId);
+      const createdTaskId = String(payload.createdTaskId);
+      const [source, created] = await Promise.all([
+        input.repositories.tasks.getById(input.ownerId, sourceTaskId),
+        input.repositories.tasks.getById(input.ownerId, createdTaskId)
+      ]);
+      if (!source || !created) {
+        throw new ApplicationError("NOT_FOUND", "The split tasks were not found.");
+      }
+      return {
+        sourceTaskId,
+        sourceTaskVersion: source.version,
+        originalPlannedMinutes: Number(payload.originalPlannedMinutes),
+        createdTaskId,
+        createdTaskVersion: created.version,
+        createdPlannedMinutes: Number(payload.createdPlannedMinutes)
+      };
+    }
+    case "tasks.reorder_in_list": {
+      const taskIds = Array.isArray(payload.taskIds) ? payload.taskIds.map(String) : [];
+      const tasks = await Promise.all(
+        taskIds.map((taskId) => input.repositories.tasks.getById(input.ownerId, taskId))
+      );
+      if (tasks.some((task) => task === null)) {
+        throw new ApplicationError("NOT_FOUND", "The reordered tasks were not found.");
+      }
+      return {
+        tasks: tasks.map((task) => ({
+          id: task!.id,
+          version: task!.version,
+          sortKey: task!.sortKey,
+          organizationSortKey: task!.organizationSortKey ?? task!.sortKey
+        }))
+      };
+    }
+    case "lists.set_custom_icon":
+      return input.port.getCustomListIcon(input.ownerId, {
+        listId: String(payload.listId)
+      });
     case "labels.apply": {
       const command = recordValue(payload.command);
       const labelId = String(command.kind === "create" ? command.id : command.labelId);

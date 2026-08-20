@@ -24,6 +24,15 @@ export const labelColorTokenSchema = z.enum([
   "rose",
   "violet"
 ]);
+export const labelIconSchema = z.enum([
+  "bookmark",
+  "flag",
+  "star",
+  "heart",
+  "leaf",
+  "briefcase",
+  "hash"
+]);
 
 export const labelSchema = z
   .object({
@@ -31,6 +40,7 @@ export const labelSchema = z
     name: labelNameSchema,
     normalizedName: z.string().min(1).max(200),
     colorToken: labelColorTokenSchema.default("stone"),
+    icon: labelIconSchema.nullable().default(null),
     archived: z.boolean(),
     version: entityVersionSchema
   })
@@ -95,7 +105,8 @@ export const labelCommandSchema = z.discriminatedUnion("kind", [
       idempotencyKey: idempotencyKeySchema,
       id: advancedEntityIdSchema,
       name: labelNameSchema,
-      colorToken: labelColorTokenSchema.default("stone")
+      colorToken: labelColorTokenSchema.default("stone"),
+      icon: labelIconSchema.nullable().default(null)
     })
     .strict(),
   z
@@ -123,6 +134,15 @@ export const labelCommandSchema = z.discriminatedUnion("kind", [
       expectedVersion: entityVersionSchema,
       colorToken: labelColorTokenSchema
     })
+    .strict(),
+  z
+    .object({
+      kind: z.literal("set_icon"),
+      idempotencyKey: idempotencyKeySchema,
+      labelId: advancedEntityIdSchema,
+      expectedVersion: entityVersionSchema,
+      icon: labelIconSchema.nullable()
+    })
     .strict()
 ]);
 
@@ -149,7 +169,7 @@ export type LabelCommand = z.output<typeof labelCommandSchema>;
 export type LabelTransition = Readonly<{
   labels: readonly Label[];
   label: Label;
-  event: "created" | "renamed" | "color_changed" | "archived" | "restored";
+  event: "created" | "renamed" | "color_changed" | "icon_changed" | "archived" | "restored";
 }>;
 
 export function applyLabelCommand(
@@ -178,6 +198,7 @@ export function applyLabelCommand(
       name: command.name,
       normalizedName,
       colorToken: command.colorToken,
+      icon: command.icon,
       archived: false,
       version: 1
     });
@@ -223,6 +244,16 @@ export function applyLabelCommand(
       version: current.version + 1
     });
     event = "color_changed";
+  } else if (command.kind === "set_icon") {
+    if (current.icon === command.icon) {
+      return domainFailure("INVALID_STATE", "The label already uses that icon.");
+    }
+    label = labelSchema.parse({
+      ...current,
+      icon: command.icon,
+      version: current.version + 1
+    });
+    event = "icon_changed";
   } else {
     const archived = command.kind === "archive";
     if (current.archived === archived) {

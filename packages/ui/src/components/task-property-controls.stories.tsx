@@ -72,8 +72,11 @@ export const Duration: Story = {
     });
     await expect(trigger).toHaveTextContent("45m");
     await userEvent.click(trigger);
-    await expect(body.getByLabelText("Hours")).toHaveValue(0);
-    await expect(body.getByLabelText("Minutes")).toHaveValue(45);
+    const dialog = body.getByRole("dialog", { name: "Planned time" });
+    await expect(within(dialog).getByLabelText("Duration")).toHaveValue("45m");
+    await waitFor(async () => {
+      await expect(within(dialog).getByRole("button", { name: "5m" })).toBeVisible();
+    });
   }
 };
 
@@ -101,8 +104,7 @@ export const DurationSuggestion: Story = {
     );
     await userEvent.click(body.getByRole("button", { name: "Suggest time" }));
     await waitFor(async () => {
-      await expect(body.getByLabelText("Hours")).toHaveValue(1);
-      await expect(body.getByLabelText("Minutes")).toHaveValue(30);
+      await expect(body.getByLabelText("Duration")).toHaveValue("1h 30m");
     });
     await expect(saveSuggestedDuration).not.toHaveBeenCalled();
     await userEvent.click(body.getByRole("button", { name: "Save" }));
@@ -132,14 +134,10 @@ export const LongDuration: Story = {
     });
     await expect(trigger).toHaveTextContent("6h 45m");
     await userEvent.click(trigger);
-    const hours = body.getByLabelText("Hours");
-    const minutes = body.getByLabelText("Minutes");
-    await expect(hours).toHaveValue(6);
-    await expect(minutes).toHaveValue(45);
-    await userEvent.clear(hours);
-    await userEvent.type(hours, "5");
-    await userEvent.clear(minutes);
-    await userEvent.type(minutes, "30");
+    const duration = body.getByLabelText("Duration");
+    await expect(duration).toHaveValue("6h 45m");
+    await userEvent.clear(duration);
+    await userEvent.type(duration, "5 30");
     await userEvent.click(body.getByRole("button", { name: "Save" }));
     await expect(updateLongDuration).toHaveBeenCalledWith(330);
     await waitFor(async () => {
@@ -157,12 +155,11 @@ export const InvalidDuration: Story = {
     const canvas = within(canvasElement);
     const body = within(canvasElement.ownerDocument.body);
     await userEvent.click(canvas.getByRole("button", { name: "Planned time: Not set" }));
-    await userEvent.type(body.getByLabelText("Hours"), "24");
-    await userEvent.type(body.getByLabelText("Minutes"), "1");
+    await userEvent.type(body.getByLabelText("Duration"), "24h 1m");
     await userEvent.click(body.getByRole("button", { name: "Save" }));
     const error = body.getByRole("alert");
     await expect(error).toHaveTextContent("Planned time cannot be longer than 24 hours.");
-    await expect(body.getByLabelText("Hours")).toHaveAttribute(
+    await expect(body.getByLabelText("Duration")).toHaveAttribute(
       "aria-describedby",
       error.getAttribute("id")
     );
@@ -182,18 +179,14 @@ export const DurationSaveError: Story = {
     const body = within(canvasElement.ownerDocument.body);
     const trigger = canvas.getByRole("button", { name: "Planned time: 45 minutes" });
     await userEvent.click(trigger);
-    const hours = body.getByLabelText("Hours");
-    const minutes = body.getByLabelText("Minutes");
-    await userEvent.clear(hours);
-    await userEvent.type(hours, "5");
-    await userEvent.clear(minutes);
-    await userEvent.type(minutes, "30");
+    const duration = body.getByLabelText("Duration");
+    await userEvent.clear(duration);
+    await userEvent.type(duration, "5 30");
     await userEvent.click(body.getByRole("button", { name: "Save" }));
     await expect(body.getByRole("alert")).toHaveTextContent(
       "Planned time could not be changed. Try again."
     );
-    await expect(hours).toHaveValue(5);
-    await expect(minutes).toHaveValue(30);
+    await expect(duration).toHaveValue("5 30");
     await expect(trigger).toHaveTextContent("45m");
   }
 };
@@ -248,8 +241,7 @@ export const FieldTriggers: Story = {
     await expect(suggestionButton).not.toHaveClass("border");
     await userEvent.click(suggestionButton);
     await waitFor(async () => {
-      await expect(body.getByLabelText("Hours")).toHaveValue(1);
-      await expect(body.getByLabelText("Minutes")).toHaveValue(30);
+      await expect(body.getByLabelText("Duration")).toHaveValue("1h 30m");
     });
   }
 };

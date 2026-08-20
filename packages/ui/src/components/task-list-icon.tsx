@@ -1,3 +1,5 @@
+"use client";
+
 import {
   BabyIcon,
   BookOpenIcon,
@@ -29,6 +31,7 @@ import {
   WrenchIcon,
   type LucideIcon
 } from "lucide-react";
+import { useEffect, useState } from "react";
 
 import { cn } from "../lib/utils";
 import { TASK_LABEL_COLOR_CLASS_NAMES, type TaskLabelColorToken } from "./task-label-picker";
@@ -128,6 +131,7 @@ export type TaskListIconProps = {
   icon?: TaskListIconName | null;
   colorToken?: TaskListColorToken | null;
   variant?: "list" | "braindump" | "none";
+  customIconUrl?: string | null;
   className?: string;
 };
 
@@ -135,8 +139,23 @@ export function TaskListIcon({
   icon = null,
   colorToken = null,
   variant = "list",
+  customIconUrl = null,
   className
 }: TaskListIconProps) {
+  const [customIconAvailable, setCustomIconAvailable] = useState(Boolean(customIconUrl));
+  useEffect(() => setCustomIconAvailable(Boolean(customIconUrl)), [customIconUrl]);
+  if (variant === "list" && customIconUrl && customIconAvailable) {
+    return (
+      <img
+        src={customIconUrl}
+        alt=""
+        aria-hidden="true"
+        data-task-list-icon="custom"
+        className={cn("size-4 shrink-0 rounded-sm object-cover", className)}
+        onError={() => setCustomIconAvailable(false)}
+      />
+    );
+  }
   const Icon =
     variant === "braindump"
       ? InboxIcon

@@ -36,6 +36,7 @@ describe("advanced browser task application", () => {
         name: "Focus",
         normalizedName: "focus",
         colorToken: "blue",
+        icon: null,
         archived: false,
         version: 1
       }
@@ -58,6 +59,7 @@ describe("advanced browser task application", () => {
           name: "Focus",
           normalizedName: "focus",
           colorToken: "blue",
+          icon: null,
           archived: false,
           version: 1
         }
@@ -95,6 +97,7 @@ describe("advanced browser task application", () => {
       name: "Focus",
       colorToken: "blue" as const
     };
+    const parsedCommand = { ...command, icon: null };
 
     await browser.application.applyLabel(browser.principal, { command });
 
@@ -103,11 +106,11 @@ describe("advanced browser task application", () => {
         ownerId,
         idempotencyKey: command.idempotencyKey,
         operation: "labels.apply",
-        payload: { command }
+        payload: { command: parsedCommand }
       },
       expect.any(Function)
     );
-    expect(applyLabel).toHaveBeenCalledWith(ownerId, command);
+    expect(applyLabel).toHaveBeenCalledWith(ownerId, parsedCommand);
   });
 
   it("records and replays permanent label deletion without requiring the deleted row", async () => {

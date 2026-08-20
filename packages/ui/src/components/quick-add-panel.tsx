@@ -39,6 +39,7 @@ export type QuickAddListOption = {
   name: string;
   icon: TaskListIconName | null;
   colorToken?: TaskListColorToken | null;
+  customIconUrl?: string | null;
 };
 
 export type QuickAddValue = {
@@ -499,6 +500,7 @@ function QuickAddPanel({
                         <TaskListIcon
                           icon={selectedList.icon}
                           colorToken={selectedList.colorToken}
+                          customIconUrl={selectedList.customIconUrl}
                         />
                         <span className="truncate">{selectedList.name}</span>
                       </span>
@@ -517,7 +519,11 @@ function QuickAddPanel({
                   {listOptions.map((list) => (
                     <SelectItem key={list.id} value={list.id}>
                       <span className="flex items-center gap-2">
-                        <TaskListIcon icon={list.icon} colorToken={list.colorToken} />
+                        <TaskListIcon
+                          icon={list.icon}
+                          colorToken={list.colorToken}
+                          customIconUrl={list.customIconUrl}
+                        />
                         {list.name}
                       </span>
                     </SelectItem>

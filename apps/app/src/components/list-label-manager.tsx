@@ -23,8 +23,10 @@ import {
   SelectValue,
   TASK_LABEL_COLOR_NAMES,
   TASK_LABEL_COLOR_TOKENS,
+  TASK_LABEL_ICON_OPTIONS,
   buttonVariants,
-  type TaskLabelColorToken
+  type TaskLabelColorToken,
+  type TaskLabelIconName
 } from "@uredan/ui";
 import {
   ArchiveIcon,
@@ -40,6 +42,7 @@ export type ListLabelManagerLabel = {
   id: string;
   name: string;
   colorToken: TaskLabelColorToken;
+  icon?: TaskLabelIconName | null;
   archived: boolean;
   version: number;
 };
@@ -55,9 +58,14 @@ type ListLabelManagerProps = {
   className?: string;
   onRetry?: () => void;
   onClose: () => void;
-  onCreate: (name: string, colorToken: TaskLabelColorToken) => Promise<ListLabelManagerLabel>;
+  onCreate: (
+    name: string,
+    colorToken: TaskLabelColorToken,
+    icon: TaskLabelIconName | null
+  ) => Promise<ListLabelManagerLabel>;
   onRename: (label: ListLabelManagerLabel, name: string) => Promise<void>;
   onSetColor: (label: ListLabelManagerLabel, colorToken: TaskLabelColorToken) => Promise<void>;
+  onSetIcon: (label: ListLabelManagerLabel, icon: TaskLabelIconName | null) => Promise<void>;
   onArchive: (label: ListLabelManagerLabel) => Promise<void>;
   onRestore: (label: ListLabelManagerLabel) => Promise<void>;
   onRemove: (label: ListLabelManagerLabel) => Promise<void>;
@@ -65,7 +73,8 @@ type ListLabelManagerProps = {
 
 type Editor =
   | { kind: "rename"; label: ListLabelManagerLabel; name: string }
-  | { kind: "color"; label: ListLabelManagerLabel; colorToken: TaskLabelColorToken };
+  | { kind: "color"; label: ListLabelManagerLabel; colorToken: TaskLabelColorToken }
+  | { kind: "icon"; label: ListLabelManagerLabel; icon: TaskLabelIconName | null };
 
 function errorMessage(error: unknown, fallback: string): string {
   return error instanceof Error ? error.message : fallback;
@@ -94,6 +103,7 @@ function ListLabelManager({
   onCreate,
   onRename,
   onSetColor,
+  onSetIcon,
   onArchive,
   onRestore,
   onRemove
@@ -104,6 +114,7 @@ function ListLabelManager({
   const deleteTriggerRef = useRef<HTMLButtonElement | null>(null);
   const [name, setName] = useState("");
   const [colorToken, setColorToken] = useState<TaskLabelColorToken>("stone");
+  const [icon, setIcon] = useState<TaskLabelIconName | null>(null);
   const [editor, setEditor] = useState<Editor | null>(null);
   const [deleteIntent, setDeleteIntent] = useState<ListLabelManagerLabel | null>(null);
   const [deleteConfirmation, setDeleteConfirmation] = useState("");
@@ -149,9 +160,10 @@ function ListLabelManager({
     if (!nextName || changesDisabled) return;
     setLocalError(null);
     try {
-      const label = await onCreate(nextName, colorToken);
+      const label = await onCreate(nextName, colorToken, icon);
       setName("");
       setColorToken("stone");
+      setIcon(null);
       focusRowAfterUpdate(label.id);
     } catch (createError) {
       setLocalError(errorMessage(createError, "The List label could not be created."));
@@ -167,8 +179,10 @@ function ListLabelManager({
         const nextName = editor.name.trim();
         if (!nextName) return;
         await onRename(editor.label, nextName);
-      } else {
+      } else if (editor.kind === "color") {
         await onSetColor(editor.label, editor.colorToken);
+      } else {
+        await onSetIcon(editor.label, editor.icon);
       }
       const labelId = editor.label.id;
       setEditor(null);
@@ -277,7 +291,7 @@ function ListLabelManager({
 
       <form onSubmit={createLabel} className="grid gap-2 rounded-lg border border-border p-3">
         <h3 className="text-xs font-semibold">New label</h3>
-        <div className="grid grid-cols-[auto_minmax(0,1fr)] items-end gap-2">
+        <div className="grid grid-cols-[auto_auto_minmax(0,1fr)] items-end gap-2">
           <label className="grid gap-1 text-xs font-medium">
             Label color
             <Select
@@ -298,6 +312,32 @@ function ListLabelManager({
                 {TASK_LABEL_COLOR_TOKENS.map((token) => (
                   <SelectItem key={token} value={token}>
                     <ColorOption colorToken={token} />
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </label>
+          <label className="grid gap-1 text-xs font-medium">
+            Label icon
+            <Select
+              value={icon ?? "__default__"}
+              disabled={changesDisabled}
+              onValueChange={(value) =>
+                setIcon(value === "__default__" ? null : (value as TaskLabelIconName))
+              }
+            >
+              <SelectTrigger size="sm" aria-label="New label icon" className="min-w-9 px-2">
+                <SelectValue className="inline-flex items-center">
+                  <LabelColorIcon colorToken={colorToken} icon={icon} />
+                </SelectValue>
+              </SelectTrigger>
+              <SelectContent align="start">
+                {TASK_LABEL_ICON_OPTIONS.map((option) => (
+                  <SelectItem key={option.value ?? "default"} value={option.value ?? "__default__"}>
+                    <span className="flex items-center gap-2">
+                      <LabelColorIcon colorToken={colorToken} icon={option.value} />
+                      {option.label}
+                    </span>
                   </SelectItem>
                 ))}
               </SelectContent>
@@ -330,7 +370,7 @@ function ListLabelManager({
           <div key={label.id} className="grid gap-2 rounded-lg border border-border p-2">
             <div className="flex min-h-11 items-center justify-between gap-3">
               <span className="flex min-w-0 items-center gap-2 text-sm font-medium">
-                <LabelColorIcon colorToken={label.colorToken} />
+                <LabelColorIcon colorToken={label.colorToken} icon={label.icon} />
                 <span className="truncate">{label.name}</span>
               </span>
               <DropdownMenu>
@@ -362,6 +402,15 @@ function ListLabelManager({
                     <LabelColorIcon colorToken={label.colorToken} />
                     Change color
                   </DropdownMenuItem>
+                  <DropdownMenuItem
+                    onClick={() => {
+                      setLocalError(null);
+                      setEditor({ kind: "icon", label, icon: label.icon ?? null });
+                    }}
+                  >
+                    <LabelColorIcon colorToken={label.colorToken} icon={label.icon} />
+                    Change icon
+                  </DropdownMenuItem>
                   <DropdownMenuItem onClick={() => void archiveLabel(label)}>
                     <ArchiveIcon />
                     Archive
@@ -386,7 +435,7 @@ function ListLabelManager({
                       }
                     />
                   </label>
-                ) : (
+                ) : editor.kind === "color" ? (
                   <label className="grid gap-1 text-xs font-medium">
                     Label color
                     <Select
@@ -407,6 +456,43 @@ function ListLabelManager({
                         {TASK_LABEL_COLOR_TOKENS.map((token) => (
                           <SelectItem key={token} value={token}>
                             <ColorOption colorToken={token} />
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </label>
+                ) : (
+                  <label className="grid gap-1 text-xs font-medium">
+                    Label icon
+                    <Select
+                      value={editor.icon ?? "__default__"}
+                      disabled={changesDisabled}
+                      onValueChange={(value) =>
+                        setEditor({
+                          ...editor,
+                          icon: value === "__default__" ? null : (value as TaskLabelIconName)
+                        })
+                      }
+                    >
+                      <SelectTrigger autoFocus aria-label={`Icon for ${label.name}`}>
+                        <SelectValue>
+                          <span className="flex items-center gap-2">
+                            <LabelColorIcon colorToken={label.colorToken} icon={editor.icon} />
+                            {TASK_LABEL_ICON_OPTIONS.find((option) => option.value === editor.icon)
+                              ?.label ?? "Tag"}
+                          </span>
+                        </SelectValue>
+                      </SelectTrigger>
+                      <SelectContent align="start">
+                        {TASK_LABEL_ICON_OPTIONS.map((option) => (
+                          <SelectItem
+                            key={option.value ?? "default"}
+                            value={option.value ?? "__default__"}
+                          >
+                            <span className="flex items-center gap-2">
+                              <LabelColorIcon colorToken={label.colorToken} icon={option.value} />
+                              {option.label}
+                            </span>
                           </SelectItem>
                         ))}
                       </SelectContent>
@@ -434,7 +520,9 @@ function ListLabelManager({
                       changesDisabled ||
                       (editor.kind === "rename"
                         ? !editor.name.trim() || editor.name.trim() === label.name
-                        : editor.colorToken === label.colorToken)
+                        : editor.kind === "color"
+                          ? editor.colorToken === label.colorToken
+                          : editor.icon === (label.icon ?? null))
                     }
                   >
                     {pending ? "Saving…" : "Save"}
@@ -457,7 +545,7 @@ function ListLabelManager({
               className="grid gap-2 rounded-lg border border-border p-2 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center"
             >
               <span className="flex min-w-0 items-center gap-2 text-sm font-medium">
-                <LabelColorIcon colorToken={label.colorToken} />
+                <LabelColorIcon colorToken={label.colorToken} icon={label.icon} />
                 <span className="truncate">{label.name}</span>
               </span>
               <div className="grid gap-2 sm:flex">
