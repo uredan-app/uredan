@@ -950,3 +950,68 @@ fixed selected-week Backlog segment and complete creation surface.
   Backlog at 375 px.
 - Run formatting, architecture, MCP parity, lint, typecheck, focused tests,
   app build, and the relevant desktop/mobile Planner browser matrix.
+
+## Narrow follow-up: Today recovery in an empty current week
+
+Reviewed: 2026-08-20
+
+### User outcome and frequency
+
+Activating **Return to Today** makes Today the leading desktop day when the
+current Backlog has no tasks, while preserving Backlog-first recovery when it
+contains work. The selected date remains Today in both cases.
+
+### Existing journey and regression surface
+
+Initial Planner entry and week arrows currently use the accepted Backlog-or-
+Monday week overview. Today recovery reuses that same helper, which means an
+empty current week aligns Monday even after the user explicitly asked for
+Today. The action count remains one. Regressions include confirmed Backlog
+loading, compact/expanded boundaries, pinned or collapsed Braindump width,
+bounded recycling, Timeline scroll-follow, focus, mobile date selection,
+read-only/offline state, and the separate initial/week-arrow contract.
+
+The accepted continuous-rail research already establishes the 12 px alignment
+helper, canonical Backlog-before-Monday order, and mobile's separate selected-
+date treatment. This refinement chooses between existing targets for one
+existing command, so another external-product comparison would not change the
+integration.
+
+### Options and rejected alternatives
+
+1. Keep Monday as the empty-week Today-recovery target. Rejected because the
+   explicit Today command can leave Today off-screen.
+2. Always align Today, even when Backlog has work. Rejected because it would
+   hide the accepted current-week work boundary.
+3. Change initial entry and week arrows too. Rejected because those commands
+   enter a week rather than recover a named day.
+4. Give Return to Today a Backlog-or-Today target while preserving ordinary
+   Backlog-or-Monday week entry. Selected because it changes only scroll
+   recovery and keeps the complete canonical rail.
+
+### Recommended integration and before/after steps
+
+Return to Today continues to set the selected date to saved-local Today and
+mobile continues to bring that date into view. On desktop, wait for the current
+entry data boundary, then align `backlog:<week-start>` when it has tasks or the
+Today group when it does not. Keep the same 12 px inset, immediate scroll,
+focus, announcements, and bounded range.
+
+### State, responsive, accessibility, and data contract
+
+Loading waits for confirmed replica data before choosing an empty target.
+Errors, read-only, offline, expanded Backlog, reduced motion, pointer, touch,
+keyboard, and focus behavior do not change. Alignment is presentation-only and
+changes no task, placement, schema, ownership, entitlement, application,
+browser, or MCP contract.
+
+### Verification plan
+
+- Unit-test ordinary empty-week entry at Monday, non-empty entry at Backlog,
+  empty current-week Today recovery at Today, and non-empty recovery at
+  Backlog.
+- In desktop browser coverage, displace the rail before Return to Today and
+  assert the 12 px target for both Backlog states with Braindump expanded and
+  collapsed. Retain mobile Today selection and week-arrow coverage.
+- Run focused Planner/navigation tests, browser accessibility and layout,
+  formatting, architecture, MCP, lint, typecheck, tests, and app build.

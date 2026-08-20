@@ -2,7 +2,7 @@
 
 Status: implementation gate
 
-Reviewed: 2026-08-13
+Reviewed: 2026-08-20
 
 Decision: narrow extension of [ADR 0014](../adr/0014-advanced-personal-task-workflows.md),
 [ADR 0018](../adr/0018-task-details-dialog-and-braindump-disclosure.md), and
@@ -18,7 +18,8 @@ are occasional extensions of that existing work.
 
 The insertion points remain the task-card checklist progress action and the
 Checklist section in task details. Conversion is in each item's **More** menu.
-The checklist header adds **Copy checklist** immediately before **Add item**.
+The checklist header adds **Copy checklist** while a persistent **Add a task**
+composer sits immediately below the header before checklist rows.
 Task title and notes fields accept a dropped file or image through the same
 staging/upload path as paste and file selection. No destination, modal, or
 standard-flow confirmation is added.
@@ -119,9 +120,9 @@ validated attachment drafts and does not add a new upload path.
 | Desktop               | The card count opens one bounded anchored checklist popover. Rows wrap to their full title and drag from a labelled handle.                                                                                            |
 | Mobile/touch          | The same popover stays within the viewport, controls remain at least 44 px, rows have no horizontal overflow, and touch-hold drag does not steal ordinary scrolling.                                                   |
 | Keyboard              | The drag handle supports pickup, arrow movement, drop, and Escape; More exposes Convert, Move up, Move down, and Delete. Disabled boundary moves remain named but unavailable.                                         |
-| Focus                 | Opening from a card focuses within the popover. After conversion or deletion, focus moves to the next row, previous row, then Add item. Closing restores the card trigger.                                             |
+| Focus                 | Opening from a card focuses within the popover. After conversion or deletion, focus moves to the next row, previous row, then the persistent Add a task composer. Closing restores the card trigger.                   |
 | Loading               | The existing bounded checklist loading state remains inside details or popover. Card progress stays visible while data loads.                                                                                          |
-| Empty                 | The header can copy only when items exist; the empty checklist keeps Add item and no inert row/menu.                                                                                                                   |
+| Empty                 | The header can copy only when items exist; the empty checklist keeps the persistent Add a task composer and no inert row/menu.                                                                                         |
 | Error                 | Failed conversion leaves the item and creates no task. Failed reorder restores exact order. Failed copy reports that nothing was copied. Failed drop preserves text and reports through the existing attachment error. |
 | Disabled/read-only    | Reading and copying remain available. Add, edit, complete, reorder, convert, delete, and attachment drops are disabled. Offline conversion and attachment drops are unavailable with existing reconnect guidance.      |
 | Rollback              | Conversion is one owner transaction and one idempotency receipt. UI updates only after the authoritative result; a follow-up projection refresh cannot undo the successful conversion.                                 |

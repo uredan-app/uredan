@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import {
   plannerWeekBacklogHasTasks,
   plannerWeekBacklogStartsExpanded,
+  plannerTodayEntryGroup,
   plannerWeekEntryGroup
 } from "./planner-navigation-controller";
 
@@ -25,5 +26,19 @@ describe("planner week entry", () => {
     expect(plannerWeekBacklogHasTasks(groups, weekStart)).toBe(false);
     expect(plannerWeekEntryGroup(groups, weekStart)).toBe(weekStart);
     expect(plannerWeekBacklogStartsExpanded(groups, weekStart, weekStart)).toBe(false);
+  });
+
+  it("anchors Today recovery at Today when the current Backlog is empty", () => {
+    const today = "2026-08-05";
+    const groups = groupTasks(createDemoTasks("2026-07-27"), getPlannerDates("2026-07-27", 28));
+
+    expect(plannerTodayEntryGroup(groups, today)).toBe(today);
+  });
+
+  it("keeps a non-empty current Backlog first during Today recovery", () => {
+    const today = "2026-07-29";
+    const groups = groupTasks(createDemoTasks("2026-07-27"), getPlannerDates("2026-07-27", 28));
+
+    expect(plannerTodayEntryGroup(groups, today)).toBe("backlog:2026-07-27");
   });
 });

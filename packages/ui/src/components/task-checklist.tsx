@@ -9,8 +9,7 @@ import {
   ListChecksIcon,
   PanelRightOpenIcon,
   PlusIcon,
-  Trash2Icon,
-  XIcon
+  Trash2Icon
 } from "lucide-react";
 import {
   type FormEvent,
@@ -44,6 +43,7 @@ import {
 } from "./dropdown-menu";
 import { InlineError } from "./inline-error";
 import { Popover, PopoverContent, PopoverTrigger } from "./popover";
+import { taskCardSurfaceClassName } from "./task-card";
 import { Textarea } from "./textarea";
 
 export type TaskChecklistItem = {
@@ -349,9 +349,8 @@ function TaskChecklist({
   const formId = useId();
   const instructionsId = useId();
   const sectionRef = useRef<HTMLElement>(null);
-  const addTriggerRef = useRef<HTMLButtonElement>(null);
+  const addInputRef = useRef<HTMLTextAreaElement>(null);
   const focusAfterUpgradeRef = useRef(false);
-  const [adding, setAdding] = useState(false);
   const [draft, setDraft] = useState("");
   const [announcement, setAnnouncement] = useState("");
   const [dragAnnouncement, setDragAnnouncement] = useState("");
@@ -363,6 +362,15 @@ function TaskChecklist({
   const disabled = pending || readOnly || offline;
   const progress = items.filter((item) => item.completed).length;
   const legacyItems = items.filter((item) => !item.taskId);
+
+  useLayoutEffect(() => {
+    const input = addInputRef.current;
+    if (!input) return;
+    input.style.height = "auto";
+    const nextHeight = draft.length === 0 ? 44 : Math.min(input.scrollHeight, 160);
+    input.style.height = `${nextHeight}px`;
+    input.style.overflowY = input.scrollHeight > 160 ? "auto" : "hidden";
+  }, [draft]);
 
   useEffect(() => {
     if (!focusAfterUpgradeRef.current || legacyItems.length > 0) return;
@@ -380,7 +388,7 @@ function TaskChecklist({
         const target = row?.querySelector<HTMLElement>(
           "button:not([disabled]), textarea:not([disabled])"
         );
-        (target ?? addTriggerRef.current)?.focus();
+        (target ?? addInputRef.current)?.focus();
       });
     }
     setAnnouncement(message);
@@ -453,13 +461,33 @@ function TaskChecklist({
   async function addItems(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (disabled || titles.length === 0 || items.length + titles.length > 100) return;
+    const form = event.currentTarget;
+    let focusMovedOutside = false;
+    function markOutsideInteraction(interaction: Event) {
+      const target = interaction.target;
+      if (target instanceof Node && target !== document.body && !form.contains(target)) {
+        focusMovedOutside = true;
+      }
+    }
+    document.addEventListener("focusin", markOutsideInteraction);
+    document.addEventListener("pointerdown", markOutsideInteraction, true);
     try {
       await onAdd(titles);
       setDraft("");
-      setAdding(false);
-      requestAnimationFrame(() => addTriggerRef.current?.focus());
+      requestAnimationFrame(() => {
+        const activeElement = document.activeElement;
+        if (
+          !focusMovedOutside &&
+          (activeElement === document.body || form.contains(activeElement))
+        ) {
+          addInputRef.current?.focus();
+        }
+      });
     } catch {
       // Preserve the attempted items while the controlled error surface explains the failure.
+    } finally {
+      document.removeEventListener("focusin", markOutsideInteraction);
+      document.removeEventListener("pointerdown", markOutsideInteraction, true);
     }
   }
 
@@ -490,20 +518,58 @@ function TaskChecklist({
             <CopyIcon aria-hidden="true" />
             Copy
           </Button>
-          <Button
-            ref={addTriggerRef}
-            type="button"
-            variant="ghost"
-            size="sm"
-            disabled={disabled || atLimit}
-            aria-expanded={adding}
-            onClick={() => setAdding(true)}
-          >
-            <PlusIcon aria-hidden="true" />
-            Add item
-          </Button>
         </div>
       </div>
+
+      <form
+        onSubmit={addItems}
+        className={cn(
+          taskCardSurfaceClassName,
+          "flex-row items-center px-2 focus-within:ring-2 focus-within:ring-ring focus-within:ring-offset-2 focus-within:ring-offset-background"
+        )}
+      >
+        <label htmlFor={`${formId}-new-items`} className="sr-only">
+          Add a task to checklist
+        </label>
+        <Textarea
+          ref={addInputRef}
+          id={`${formId}-new-items`}
+          rows={1}
+          value={draft}
+          maxLength={10_000}
+          disabled={disabled || atLimit}
+          placeholder="Add a task"
+          aria-keyshortcuts="Enter Shift+Enter Escape"
+          className="min-h-11 min-w-0 flex-1 resize-none border-0 bg-transparent px-1 py-3 text-[0.9375rem] font-semibold leading-5 shadow-none focus-visible:border-transparent focus-visible:bg-transparent focus-visible:ring-0"
+          onChange={(event) => setDraft(event.currentTarget.value)}
+          onKeyDown={(event) => {
+            if (event.key === "Escape") {
+              event.preventDefault();
+              setDraft("");
+              return;
+            }
+            if (event.key === "Enter" && !event.shiftKey) {
+              event.preventDefault();
+              event.currentTarget.form?.requestSubmit();
+            }
+          }}
+        />
+        {draft.trim() ? (
+          <Button
+            type="submit"
+            size="icon-sm"
+            variant="ghost"
+            disabled={disabled || items.length + titles.length > 100}
+            aria-label={`Add ${titles.length || 1} checklist ${
+              (titles.length || 1) === 1 ? "task" : "tasks"
+            }`}
+            title="Add checklist task"
+            className="shrink-0"
+          >
+            <PlusIcon aria-hidden="true" />
+          </Button>
+        ) : null}
+      </form>
 
       {!loading && legacyItems.length > 0 && onUpgradeLegacy ? (
         <div
@@ -577,65 +643,8 @@ function TaskChecklist({
         </DragDropProvider>
       ) : null}
 
-      {adding ? (
-        <form onSubmit={addItems} className="space-y-2 rounded-md border border-border p-2">
-          <label htmlFor={`${formId}-new-items`} className="text-xs font-medium">
-            New checklist items
-          </label>
-          <Textarea
-            id={`${formId}-new-items`}
-            autoFocus
-            value={draft}
-            maxLength={10_000}
-            disabled={disabled}
-            placeholder="One item per line"
-            className="min-h-20"
-            onChange={(event) => setDraft(event.currentTarget.value)}
-            onKeyDown={(event) => {
-              if (event.key === "Escape") {
-                event.preventDefault();
-                setDraft("");
-                setAdding(false);
-                requestAnimationFrame(() => addTriggerRef.current?.focus());
-              }
-              if (event.key === "Enter" && !event.shiftKey) {
-                event.preventDefault();
-                event.currentTarget.form?.requestSubmit();
-              }
-            }}
-          />
-          <p className="text-xs text-muted-foreground">
-            {titles.length > 1
-              ? `${titles.length} items will be added.`
-              : "Paste multiple lines to add them together."}
-          </p>
-          {items.length + titles.length > 100 ? (
-            <InlineError>A task can contain at most 100 checklist items.</InlineError>
-          ) : null}
-          <div className="flex justify-end gap-2">
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              disabled={pending}
-              onClick={() => {
-                setDraft("");
-                setAdding(false);
-                requestAnimationFrame(() => addTriggerRef.current?.focus());
-              }}
-            >
-              <XIcon />
-              Cancel
-            </Button>
-            <Button
-              type="submit"
-              size="sm"
-              disabled={disabled || titles.length === 0 || items.length + titles.length > 100}
-            >
-              Add {titles.length || 1} {(titles.length || 1) === 1 ? "item" : "items"}
-            </Button>
-          </div>
-        </form>
+      {items.length + titles.length > 100 ? (
+        <InlineError>A task can contain at most 100 checklist items.</InlineError>
       ) : null}
 
       {atLimit ? (
