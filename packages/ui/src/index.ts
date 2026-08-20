@@ -35,6 +35,7 @@ export * from "./components/sheet";
 export * from "./components/sidebar";
 export * from "./components/side-panel";
 export * from "./components/task-card";
+export * from "./components/task-work-sessions";
 export { draftsFromDataTransfer } from "./components/task-attachment-drafts";
 export * from "./components/task-completion-celebration";
 export * from "./components/task-context-menu-actions";

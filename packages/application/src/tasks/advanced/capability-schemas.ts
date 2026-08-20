@@ -49,6 +49,16 @@ import {
   taskStatusSelectionV3Schema
 } from "./statuses";
 import {
+  taskWorkSessionClientNameSchema,
+  taskWorkSessionMutationOutputSchema,
+  taskWorkSessionProviderSchema,
+  taskWorkSessionReferenceIdSchema,
+  taskWorkSessionReferenceUrlSchema,
+  taskWorkSessionRoleSchema,
+  taskWorkSessionsSchema,
+  taskWorkSessionStatusSchema
+} from "./work-sessions";
+import {
   advancedEntityIdSchema,
   dateOnlySchema,
   entityVersionSchema,
@@ -741,6 +751,34 @@ const assignTaskStatusV3OutputSchema = z
   .object({ selection: taskStatusSelectionV3Schema })
   .strict();
 
+const listWorkSessionsInputSchema = z.object({ taskId: taskIdSchema }).strict();
+const listWorkSessionsOutputSchema = z
+  .object({ taskId: taskIdSchema, sessions: taskWorkSessionsSchema })
+  .strict();
+const startWorkSessionInputSchema = z
+  .object({
+    idempotencyKey: idempotencyKeySchema,
+    sessionId: advancedEntityIdSchema,
+    taskId: taskIdSchema,
+    provider: taskWorkSessionProviderSchema,
+    clientName: taskWorkSessionClientNameSchema,
+    role: taskWorkSessionRoleSchema,
+    referenceId: taskWorkSessionReferenceIdSchema.nullable().optional().default(null),
+    referenceUrl: taskWorkSessionReferenceUrlSchema.nullable().optional().default(null)
+  })
+  .strict();
+const updateWorkSessionInputSchema = z
+  .object({
+    idempotencyKey: idempotencyKeySchema,
+    sessionId: advancedEntityIdSchema,
+    taskId: taskIdSchema,
+    expectedVersion: entityVersionSchema,
+    status: taskWorkSessionStatusSchema,
+    referenceId: taskWorkSessionReferenceIdSchema.nullable().optional(),
+    referenceUrl: taskWorkSessionReferenceUrlSchema.nullable().optional()
+  })
+  .strict();
+
 export const advancedCapabilitySchemasById = {
   "recurrence.get": {
     input: recurrenceLookupInputSchema,
@@ -918,6 +956,18 @@ export const advancedCapabilitySchemasById = {
     input: assignTaskStatusInputSchema,
     output: assignTaskStatusV3OutputSchema
   },
+  "work_sessions.list": {
+    input: listWorkSessionsInputSchema,
+    output: listWorkSessionsOutputSchema
+  },
+  "work_sessions.start": {
+    input: startWorkSessionInputSchema,
+    output: taskWorkSessionMutationOutputSchema
+  },
+  "work_sessions.update": {
+    input: updateWorkSessionInputSchema,
+    output: taskWorkSessionMutationOutputSchema
+  },
   "saved_views.list": {
     input: listSavedViewsInputSchema,
     output: listSavedViewsOutputSchema
@@ -965,6 +1015,7 @@ export type AdvancedTaskReadCapabilityId =
   | "statuses.get_for_tasks_v2"
   | "statuses.list_v3"
   | "statuses.get_for_tasks_v3"
+  | "work_sessions.list"
   | "saved_views.list"
   | "imports.status";
 export type AdvancedTaskMutationCapabilityId = Exclude<
@@ -1002,12 +1053,15 @@ export {
   listListLabelsInputSchema,
   listSavedViewsInputSchema,
   listStatusesInputSchema,
+  listWorkSessionsInputSchema,
   previewImportInputSchema,
   promoteLegacyChecklistItemsInputSchema,
   removeLabelInputSchema,
   removeListLabelInputSchema,
   rollbackImportInputSchema,
   updateStatusCatalogInputSchema,
+  startWorkSessionInputSchema,
+  updateWorkSessionInputSchema,
   snoozeReminderInputSchema,
   dismissReminderInputSchema
 };

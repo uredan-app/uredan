@@ -37,6 +37,7 @@ import type {
   TaskStatusSelectionV2,
   TaskStatusSelectionV3
 } from "./statuses";
+import type { TaskWorkSession, TaskWorkSessionMutationOutput } from "./work-sessions";
 
 type SchemaInput<Id extends keyof typeof advancedCapabilitySchemasById> = z.output<
   (typeof advancedCapabilitySchemasById)[Id]["input"]
@@ -249,7 +250,26 @@ export type AdvancedTaskApplicationPort = {
     ownerId: string,
     input: SchemaInput<"imports.rollback">
   ): Promise<SchemaOutput<"imports.rollback">["result"]>;
+  listWorkSessions(ownerId: string, taskId: string): Promise<TaskWorkSession[]>;
+  getWorkSession(
+    ownerId: string,
+    sessionId: string,
+    actor: TaskWorkSessionActor
+  ): Promise<TaskWorkSessionMutationOutput | null>;
+  startWorkSession(
+    ownerId: string,
+    input: SchemaInput<"work_sessions.start"> & TaskWorkSessionActor
+  ): Promise<TaskWorkSessionMutationOutput>;
+  updateWorkSession(
+    ownerId: string,
+    input: SchemaInput<"work_sessions.update"> & TaskWorkSessionActor
+  ): Promise<TaskWorkSessionMutationOutput>;
 };
+
+export type TaskWorkSessionActor = Readonly<{
+  source: "browser" | "mcp";
+  clientId: string | null;
+}>;
 
 export type AdvancedTaskApplicationDependencies = {
   port?: AdvancedTaskApplicationPort;
@@ -805,6 +825,43 @@ export function createAdvancedTaskApplication(dependencies: AdvancedTaskApplicat
         async (port, ownerId, parsed) => ({
           selection: await port.assignTaskStatusV3(ownerId, parsed)
         })
+      );
+    },
+
+    listWorkSessions(principal: ApplicationPrincipal, input: unknown) {
+      return read("work_sessions.list", principal, input, async (port, ownerId, { taskId }) => ({
+        taskId,
+        sessions: await port.listWorkSessions(ownerId, taskId)
+      }));
+    },
+
+    startWorkSession(principal: ApplicationPrincipal, input: unknown) {
+      return mutation(
+        "work_sessions.start",
+        principal,
+        input,
+        ({ idempotencyKey }) => idempotencyKey,
+        (port, ownerId, parsed) =>
+          port.startWorkSession(ownerId, {
+            ...parsed,
+            source: principal.source,
+            clientId: principal.clientId
+          })
+      );
+    },
+
+    updateWorkSession(principal: ApplicationPrincipal, input: unknown) {
+      return mutation(
+        "work_sessions.update",
+        principal,
+        input,
+        ({ idempotencyKey }) => idempotencyKey,
+        (port, ownerId, parsed) =>
+          port.updateWorkSession(ownerId, {
+            ...parsed,
+            source: principal.source,
+            clientId: principal.clientId
+          })
       );
     },
 

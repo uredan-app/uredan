@@ -1982,6 +1982,66 @@
       "exemption": null
     },
     {
+      "id": "work_sessions.list",
+      "description": "List integration work sessions for one owned task without exposing connection credentials.",
+      "application": "work_sessions.list",
+      "authentication": "required",
+      "data": "user",
+      "mode": "read",
+      "inputSchema": "work_sessions.list.input.v1",
+      "outputSchema": "work_sessions.list.output.v1",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/task-system/tasks/[taskId]/work-sessions/route.ts",
+        "operation": "GET"
+      },
+      "mcp": {
+        "tool": "work_sessions_list",
+        "scope": "tasks:read"
+      },
+      "exemption": null
+    },
+    {
+      "id": "work_sessions.start",
+      "description": "Register one provider-neutral integration session as a subordinate contributor to an owned task.",
+      "application": "work_sessions.start",
+      "authentication": "required",
+      "data": "user",
+      "mode": "write",
+      "inputSchema": "work_sessions.start.input.v1",
+      "outputSchema": "work_sessions.start.output.v1",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/task-system/tasks/[taskId]/work-sessions/route.ts",
+        "operation": "POST"
+      },
+      "mcp": {
+        "tool": "work_sessions_start",
+        "scope": "tasks:write"
+      },
+      "exemption": null
+    },
+    {
+      "id": "work_sessions.update",
+      "description": "Update the lifecycle or optional backlink of an owned integration work session without changing task completion.",
+      "application": "work_sessions.update",
+      "authentication": "required",
+      "data": "user",
+      "mode": "write",
+      "inputSchema": "work_sessions.update.input.v1",
+      "outputSchema": "work_sessions.update.output.v1",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/task-system/tasks/[taskId]/work-sessions/[sessionId]/route.ts",
+        "operation": "PATCH"
+      },
+      "mcp": {
+        "tool": "work_sessions_update",
+        "scope": "tasks:write"
+      },
+      "exemption": null
+    },
+    {
       "id": "calendar.events.list",
       "description": "List privacy-minimal read-only external calendar events in a bounded local-date window.",
       "application": "calendar.events.list",

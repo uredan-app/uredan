@@ -1,7 +1,7 @@
 {
   "name": "uredan",
-  "version": "0.2.1",
-  "description": "Capture, plan, and review work in your Uredan planner.",
+  "version": "0.3.0",
+  "description": "Capture, plan, review, and track external work in your Uredan planner.",
   "author": {
     "name": "Uredan",
     "url": "https://uredan.com"
@@ -12,18 +12,18 @@
   "skills": "./skills/",
   "interface": {
     "displayName": "Uredan",
-    "shortDescription": "Capture, plan, and review your Uredan work.",
-    "longDescription": "Work with your Uredan planner through the same authenticated task capabilities used by the browser app. Capture tasks, plan a focused day, and review unfinished work while preserving Uredan ownership, timezone, entitlement, and deletion rules.",
+    "shortDescription": "Plan and track human and external Uredan work.",
+    "longDescription": "Work with your Uredan planner through the same authenticated task capabilities used by the browser app. Capture tasks, plan a focused day, review unfinished work, and register Codex or other external work sessions while preserving human ownership, timezone, entitlement, and deletion rules.",
     "developerName": "Uredan",
     "category": "Productivity",
-    "capabilities": ["Read planner", "Manage tasks", "Permanent delete"],
+    "capabilities": ["Read planner", "Manage tasks", "Track external work", "Permanent delete"],
     "websiteURL": "https://uredan.com/ai",
     "privacyPolicyURL": "https://uredan.com/privacy",
     "termsOfServiceURL": "https://uredan.com/terms",
     "defaultPrompt": [
       "Capture these tasks in my Uredan Braindump.",
-      "Review my Uredan tasks and help me plan today.",
-      "Review my unfinished Uredan work and suggest next steps."
+      "Work on this Uredan task using its task ID.",
+      "Review my Uredan tasks and help me plan today."
     ],
     "brandColor": "#0EA5E9",
     "composerIcon": "./assets/uredan-icon.svg",

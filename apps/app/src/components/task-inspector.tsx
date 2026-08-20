@@ -18,7 +18,7 @@ import {
   type ClientTaskAttachment,
   type ClientTaskAttachmentItem
 } from "@/lib/task-attachments-client";
-import { taskSystemConflictMessage } from "@/lib/task-system-request";
+import { readTaskSystemJson, taskSystemConflictMessage } from "@/lib/task-system-request";
 import {
   Button,
   buttonVariants,
@@ -49,6 +49,7 @@ import {
   TaskOriginLink,
   TaskPriorityPicker,
   TaskStatusPicker,
+  TaskWorkSessions,
   Textarea,
   type TaskAttachmentDraft,
   type TaskCompletionOrigin,
@@ -136,6 +137,7 @@ type TaskInspectorProps = {
         | "recurrencePreviewTemplate"
         | "reminder"
         | "attachmentPreview"
+        | "workSessions"
       >
     >
   ) => void;
@@ -267,6 +269,8 @@ function TaskInspector({
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [codexPending, setCodexPending] = useState(false);
   const [codexError, setCodexError] = useState<string | null>(null);
+  const [workSessionCancelPendingId, setWorkSessionCancelPendingId] = useState<string | null>(null);
+  const [workSessionError, setWorkSessionError] = useState<string | null>(null);
   const [splitOpen, setSplitOpen] = useState(false);
   const [splitCreatedMinutes, setSplitCreatedMinutes] = useState<number | null>(null);
   const [splitOriginalMinutes, setSplitOriginalMinutes] = useState<number>(
@@ -507,6 +511,59 @@ function TaskInspector({
 
   function clearFieldError(field: TaskInspectorField) {
     setSaveError((current) => (current?.field === field ? null : current));
+  }
+
+  async function cancelWorkSession(session: NonNullable<PlannerTask["workSessions"]>[number]) {
+    if (readOnly || workSessionCancelPendingId) return;
+    setWorkSessionCancelPendingId(session.id);
+    setWorkSessionError(null);
+    try {
+      const result =
+        mode === "mock"
+          ? {
+              session: {
+                ...session,
+                status: "cancelled" as const,
+                version: session.version + 1,
+                updatedAt: new Date().toISOString(),
+                finishedAt: new Date().toISOString()
+              },
+              taskVersion: (task.version ?? 0) + 1
+            }
+          : await readTaskSystemJson<{
+              session: NonNullable<PlannerTask["workSessions"]>[number];
+              taskVersion: number;
+            }>(
+              await fetch(
+                `/api/task-system/tasks/${encodeURIComponent(task.id)}/work-sessions/${encodeURIComponent(session.id)}`,
+                {
+                  method: "PATCH",
+                  headers: { "content-type": "application/json" },
+                  body: JSON.stringify({
+                    idempotencyKey: crypto.randomUUID(),
+                    expectedVersion: session.version,
+                    status: "cancelled"
+                  })
+                }
+              ),
+              "The work session could not be cancelled."
+            );
+      const workSessions = (task.workSessions ?? []).map((candidate) =>
+        candidate.id === session.id ? result.session : candidate
+      );
+      advancedMetadataChangeRef.current(task.id, {
+        version: result.taskVersion,
+        workSessions
+      });
+      setHasSaved(true);
+    } catch (error) {
+      setWorkSessionError(
+        taskSystemConflictMessage(error) ??
+          errorMessage(error, "The work session could not be cancelled. Try again.")
+      );
+    } finally {
+      setWorkSessionCancelPendingId(null);
+    }
   }
 
   function beginSave(field: TaskInspectorField) {
@@ -1177,6 +1234,40 @@ function TaskInspector({
             <p className="text-xs text-muted-foreground">Attachments are available when online.</p>
           ) : null}
           {attachmentError ? <InlineError>{attachmentError}</InlineError> : null}
+        </section>
+
+        <section className="space-y-2" aria-labelledby={`${fieldPrefix}-collaborators`}>
+          <span id={`${fieldPrefix}-collaborators`} className="block text-sm font-medium">
+            Assignment
+          </span>
+          <div className="flex items-center gap-2 rounded-md border border-border px-3 py-2">
+            <span className="text-sm font-medium">You</span>
+            <span className="text-xs text-muted-foreground">Owner</span>
+          </div>
+          {task.workSessions?.length ? (
+            <TaskWorkSessions
+              sessions={task.workSessions}
+              variant="details"
+              readOnly={readOnly || (mode === "live" && !online)}
+              cancelDisabledReason={
+                readOnly
+                  ? "Task changes are read only."
+                  : mode === "live" && !online
+                    ? "Reconnect to cancel this work session."
+                    : undefined
+              }
+              cancelPendingId={workSessionCancelPendingId}
+              onCancel={(session) => {
+                const current = task.workSessions?.find(({ id }) => id === session.id);
+                if (current) void cancelWorkSession(current);
+              }}
+            />
+          ) : (
+            <p className="text-xs text-muted-foreground">
+              No external clients are working on this task.
+            </p>
+          )}
+          {workSessionError ? <InlineError>{workSessionError}</InlineError> : null}
         </section>
 
         <div className="grid gap-4 sm:grid-cols-3">

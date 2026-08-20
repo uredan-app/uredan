@@ -145,6 +145,9 @@ describe("advanced capability contracts", () => {
       "statuses.update_v3",
       "statuses.get_for_tasks_v3",
       "statuses.assign_v3",
+      "work_sessions.list",
+      "work_sessions.start",
+      "work_sessions.update",
       "saved_views.list",
       "saved_views.apply",
       "imports.preview",
@@ -909,6 +912,108 @@ describe("advanced capability contracts", () => {
       expect.objectContaining({ operation: "statuses.assign", idempotencyKey }),
       expect.any(Function)
     );
+  });
+
+  it("registers and finishes an MCP work session without changing task completion", async () => {
+    const session = {
+      id: entityId,
+      taskId,
+      provider: "codex",
+      clientName: "Codex",
+      role: "worker" as const,
+      status: "working" as const,
+      referenceId: "thread-123",
+      referenceUrl: "codex://task/thread-123",
+      version: 1,
+      startedAt: "2026-07-30T10:00:00.000Z",
+      updatedAt: "2026-07-30T10:00:00.000Z",
+      finishedAt: null
+    };
+    const startWorkSession = vi.fn().mockResolvedValue({ session, taskVersion: 4 });
+    const updateWorkSession = vi.fn().mockResolvedValue({
+      session: {
+        ...session,
+        status: "completed",
+        version: 2,
+        updatedAt: "2026-07-30T10:30:00.000Z",
+        finishedAt: "2026-07-30T10:30:00.000Z"
+      },
+      taskVersion: 5
+    });
+    const { application, executeIdempotently } = createHarness({
+      startWorkSession,
+      updateWorkSession
+    });
+
+    await expect(
+      application.startWorkSession(principal, {
+        idempotencyKey,
+        sessionId: entityId,
+        taskId,
+        provider: "codex",
+        clientName: "Codex",
+        role: "worker",
+        referenceId: "thread-123",
+        referenceUrl: "codex://task/thread-123"
+      })
+    ).resolves.toEqual({ session, taskVersion: 4 });
+    expect(startWorkSession).toHaveBeenCalledWith(ownerId, {
+      idempotencyKey,
+      sessionId: entityId,
+      taskId,
+      provider: "codex",
+      clientName: "Codex",
+      role: "worker",
+      referenceId: "thread-123",
+      referenceUrl: "codex://task/thread-123",
+      source: "mcp",
+      clientId: "test-client"
+    });
+
+    await expect(
+      application.updateWorkSession(principal, {
+        idempotencyKey,
+        sessionId: entityId,
+        taskId,
+        expectedVersion: 1,
+        status: "completed"
+      })
+    ).resolves.toMatchObject({ session: { status: "completed" }, taskVersion: 5 });
+    expect(updateWorkSession).toHaveBeenCalledWith(ownerId, {
+      idempotencyKey,
+      sessionId: entityId,
+      taskId,
+      expectedVersion: 1,
+      status: "completed",
+      source: "mcp",
+      clientId: "test-client"
+    });
+    expect(executeIdempotently).toHaveBeenCalledWith(
+      expect.objectContaining({ operation: "work_sessions.start", idempotencyKey }),
+      expect.any(Function)
+    );
+    expect(executeIdempotently).toHaveBeenCalledWith(
+      expect.objectContaining({ operation: "work_sessions.update", idempotencyKey }),
+      expect.any(Function)
+    );
+  });
+
+  it("rejects credential-bearing work-session backlinks before persistence", async () => {
+    const startWorkSession = vi.fn();
+    const { application } = createHarness({ startWorkSession });
+
+    await expect(
+      application.startWorkSession(principal, {
+        idempotencyKey,
+        sessionId: entityId,
+        taskId,
+        provider: "codex",
+        clientName: "Codex",
+        role: "worker",
+        referenceUrl: "https://token:secret@example.com/session"
+      })
+    ).rejects.toMatchObject({ code: "INVALID_INPUT" });
+    expect(startWorkSession).not.toHaveBeenCalled();
   });
 
   it("fails closed when advanced persistence has not been composed", async () => {

@@ -2,8 +2,8 @@
 
 This shared source package prepares Uredan for portable Agent Plugins 1.0,
 Codex, and Claude distribution. It bundles the existing remote MCP server with
-three shared workflows: capturing work, planning a day, and reviewing
-unfinished work.
+four shared workflows: capturing work, planning a day, reviewing unfinished
+work, and registering an external client while it works on an existing task.
 
 The portable core lives at `plugin.json`, `skills/`, and `mcp.json`. Codex keeps
 its required native manifest under `.codex-plugin/`. Claude's repository

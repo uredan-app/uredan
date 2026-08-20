@@ -1071,7 +1071,8 @@ export function mergeTaskRecord(existing: PlannerTask, incoming: PlannerTask): P
       : {}),
     ...(incoming.reminder === undefined ? { reminder: existing.reminder } : {}),
     ...(!Object.hasOwn(incoming, "status") ? { status: existing.status } : {}),
-    ...(!Object.hasOwn(incoming, "statusOptions") ? { statusOptions: existing.statusOptions } : {})
+    ...(!Object.hasOwn(incoming, "statusOptions") ? { statusOptions: existing.statusOptions } : {}),
+    ...(!Object.hasOwn(incoming, "workSessions") ? { workSessions: existing.workSessions } : {})
   };
 }
 

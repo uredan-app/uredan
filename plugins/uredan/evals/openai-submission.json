@@ -45,6 +45,19 @@
       "expectedBehavior": "Resolve exactly one task and set completion to true using its current version.",
       "expectedTools": ["tasks_query", "tasks_set_completion_v2"],
       "expectedResult": "A server-confirmed completed task, or a clarification with no write when identity is ambiguous."
+    },
+    {
+      "id": "positive-work-on-copied-task",
+      "prompt": "Work on this Uredan task. Use the task ID to reference it through Uredan if needed. Uredan task ID: 02a39a43-a5f0-4d58-8d4c-20afacd78e52",
+      "expectedBehavior": "Resolve the exact task, register this Codex client as a worker session, attach a backlink only if the host exposes one, and assign the sole enabled in-progress status without changing human ownership or task completion.",
+      "expectedTools": [
+        "tasks_get_v2",
+        "work_sessions_start",
+        "statuses_get_for_tasks_v3",
+        "statuses_assign_v3",
+        "work_sessions_update"
+      ],
+      "expectedResult": "A server-confirmed Codex work session and separately reported task-status result; the Uredan task remains incomplete unless the user explicitly requests completion."
     }
   ],
   "negative": [

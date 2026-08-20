@@ -62,6 +62,21 @@ export type PlannerTaskReminder = {
   status: "scheduled" | "suspended";
 };
 
+export type PlannerTaskWorkSession = {
+  id: string;
+  taskId: string;
+  provider: string;
+  clientName: string;
+  role: "worker" | "reviewer" | "verifier";
+  status: "working" | "waiting" | "completed" | "failed" | "cancelled";
+  referenceId: string | null;
+  referenceUrl: string | null;
+  version: number;
+  startedAt: string;
+  updatedAt: string;
+  finishedAt: string | null;
+};
+
 export type PlannerRecurrencePreviewTemplate = {
   title: string;
   notes: string | null;
@@ -153,6 +168,7 @@ export interface PlannerTask {
   trashed?: boolean;
   status?: PlannerTaskStatus;
   statusOptions?: PlannerTaskStatus[];
+  workSessions?: PlannerTaskWorkSession[];
 }
 
 export interface EntitlementView {

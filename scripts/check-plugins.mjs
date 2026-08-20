@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 import path from "node:path";
 
 const CANONICAL_MCP_URL = "https://app.uredan.com/mcp";
-const EXPECTED_SKILLS = ["capture-work", "plan-day", "review-work"];
+const EXPECTED_SKILLS = ["capture-work", "plan-day", "review-work", "work-on-task"];
 const AGENT_PLUGINS_SPEC_VERSION = "1.0.0";
 const AGENT_PLUGIN_SCHEMA = `https://agent-plugins.org/schemas/${AGENT_PLUGINS_SPEC_VERSION}/plugin.schema.json`;
 const AGENT_PLUGIN_MCP_SCHEMA = `https://agent-plugins.org/schemas/${AGENT_PLUGINS_SPEC_VERSION}/mcp.schema.json`;
@@ -72,7 +72,9 @@ function validateSkill(root, skillName, knownTools) {
     `${agentPath} must declare Streamable HTTP`
   );
 
-  for (const tool of skill.match(/\b(?:tasks|lists|preferences)_[a-z0-9_]+\b/gu) ?? []) {
+  for (const tool of skill.match(
+    /\b(?:tasks|lists|preferences|statuses|work_sessions)_[a-z0-9_]+\b/gu
+  ) ?? []) {
     invariant(knownTools.has(tool), `${skillPath} references unknown MCP tool ${tool}`);
   }
 }

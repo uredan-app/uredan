@@ -8,6 +8,7 @@ import {
   taskAdvancedRecurrence,
   taskAdvancedReminders,
   taskAdvancedStatuses,
+  taskAdvancedWorkSessions,
   taskAdvancedShared,
   type AdvancedTaskApplicationPort,
   type AdvancedTaskMutationCapabilityId
@@ -25,6 +26,7 @@ import {
   createTaskRepository,
   createTaskSavedViewRepository,
   createTaskStatusRepository,
+  createTaskWorkSessionRepository,
   positionKeyFromLegacySortKey,
   recordOwnerTaskChanges,
   taskChecklistItems,
@@ -55,6 +57,7 @@ export type AdvancedRepositories = {
   reminders: ReturnType<typeof createTaskReminderRepository>;
   savedViews: ReturnType<typeof createTaskSavedViewRepository>;
   statuses: ReturnType<typeof createTaskStatusRepository>;
+  workSessions: ReturnType<typeof createTaskWorkSessionRepository>;
   tasks: ReturnType<typeof createTaskRepository>;
 };
 
@@ -76,8 +79,22 @@ export function createAdvancedRepositories(
       ? createTaskSavedViewRepository(database)
       : createTaskSavedViewRepository(),
     statuses: database ? createTaskStatusRepository(database) : createTaskStatusRepository(),
+    workSessions: database
+      ? createTaskWorkSessionRepository(database)
+      : createTaskWorkSessionRepository(),
     tasks: database ? createTaskRepository(database) : createTaskRepository()
   };
+}
+
+function canonicalWorkSession(
+  session: Awaited<ReturnType<AdvancedRepositories["workSessions"]["listForTask"]>>[number]
+): taskAdvancedWorkSessions.TaskWorkSession {
+  return taskAdvancedWorkSessions.taskWorkSessionSchema.parse({
+    ...session,
+    startedAt: session.startedAt.toISOString(),
+    updatedAt: session.updatedAt.toISOString(),
+    finishedAt: session.finishedAt?.toISOString() ?? null
+  });
 }
 
 const digestPort = {
@@ -2701,6 +2718,31 @@ export function createAdvancedTaskPersistencePort(
       return canonicalStatusSelectionV3(await assignStatus(ownerId, input, true));
     },
 
+    async listWorkSessions(ownerId, taskId) {
+      return (await repositories().workSessions.listForTask(ownerId, taskId)).map(
+        canonicalWorkSession
+      );
+    },
+
+    async getWorkSession(ownerId, sessionId, actor) {
+      const result = await repositories().workSessions.getById(ownerId, sessionId, actor);
+      return result
+        ? { session: canonicalWorkSession(result.session), taskVersion: result.taskVersion }
+        : null;
+    },
+
+    async startWorkSession(ownerId, input) {
+      const { idempotencyKey: _idempotencyKey, ...command } = input;
+      const result = await repositories().workSessions.start(ownerId, command);
+      return { session: canonicalWorkSession(result.session), taskVersion: result.taskVersion };
+    },
+
+    async updateWorkSession(ownerId, input) {
+      const { idempotencyKey: _idempotencyKey, ...command } = input;
+      const result = await repositories().workSessions.update(ownerId, command);
+      return { session: canonicalWorkSession(result.session), taskVersion: result.taskVersion };
+    },
+
     async listSavedViews(ownerId, input) {
       return (await repositories().savedViews.list(ownerId, input)).map(canonicalSavedView);
     },
@@ -3236,6 +3278,25 @@ export function advancedMutationResources(
   value: unknown
 ): AdvancedMutationResult["resources"] {
   const output = recordValue(value);
+  if (
+    (operation === "work_sessions.start" || operation === "work_sessions.update") &&
+    "session" in output &&
+    "taskVersion" in output
+  ) {
+    const session = recordValue(output.session);
+    return [
+      {
+        kind: "task_work_session",
+        id: String(session.id),
+        version: Number(session.version)
+      },
+      {
+        kind: "task_work_sessions_projection",
+        id: String(session.taskId),
+        version: Number(output.taskVersion)
+      }
+    ];
+  }
   if (operation === "tasks.reorder_in_list" && Array.isArray(output.tasks)) {
     return output.tasks.map((value) => {
       const task = recordValue(value);
@@ -3418,6 +3479,15 @@ export async function replayAdvancedTaskMutation(input: {
 }): Promise<unknown> {
   const payload = recordValue(input.payload);
   switch (input.operation) {
+    case "work_sessions.start":
+    case "work_sessions.update": {
+      const result = await input.port.getWorkSession(input.ownerId, String(payload.sessionId), {
+        source: "browser",
+        clientId: null
+      });
+      if (!result) throw new ApplicationError("NOT_FOUND", "The work session was not found.");
+      return result;
+    }
     case "recurrence.create":
     case "recurrence.apply": {
       const seriesId = String(payload.seriesId);

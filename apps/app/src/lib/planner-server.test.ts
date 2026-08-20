@@ -16,6 +16,7 @@ const repositoryMocks = vi.hoisted(() => ({
   getRemindersForTasks: vi.fn(),
   getAttachmentPreviews: vi.fn(),
   getStatusesForTasks: vi.fn(),
+  getWorkSessionsForTasks: vi.fn(),
   getSubscription: vi.fn(),
   reconcileReadOnlyReminders: vi.fn(),
   rolloverIncompleteTasks: vi.fn()
@@ -61,6 +62,9 @@ vi.mock("@uredan/db", async (importOriginal) => {
     }),
     createTaskStatusRepository: () => ({
       getForTasks: repositoryMocks.getStatusesForTasks
+    }),
+    createTaskWorkSessionRepository: () => ({
+      listForTasks: repositoryMocks.getWorkSessionsForTasks
     })
   };
 });
@@ -149,6 +153,7 @@ beforeEach(() => {
   };
   subscription = null;
   repositoryMocks.getStatusesForTasks.mockResolvedValue([]);
+  repositoryMocks.getWorkSessionsForTasks.mockResolvedValue([]);
 
   runtimeMocks.getBillingMode.mockReturnValue("live");
   runtimeMocks.isMockAuthMode.mockReturnValue(false);
