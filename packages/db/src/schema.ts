@@ -130,6 +130,71 @@ export const tasks = pgTable(
   ]
 );
 
+export const taskWorkSessions = pgTable(
+  "task_work_sessions",
+  {
+    id: uuid("id").primaryKey(),
+    ownerId: uuid("owner_id")
+      .notNull()
+      .references(() => profiles.userId, { onDelete: "cascade" }),
+    taskId: uuid("task_id")
+      .notNull()
+      .references(() => tasks.id, { onDelete: "cascade" }),
+    oauthClientId: text("oauth_client_id"),
+    provider: text("provider").notNull(),
+    clientName: text("client_name").notNull(),
+    role: text("role").$type<"worker" | "reviewer" | "verifier">().notNull(),
+    status: text("status")
+      .$type<"working" | "waiting" | "completed" | "failed" | "cancelled">()
+      .notNull(),
+    referenceId: text("reference_id"),
+    referenceUrl: text("reference_url"),
+    version: integer("version").notNull().default(1),
+    startedAt: timestamp("started_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
+    finishedAt: timestamp("finished_at", { withTimezone: true, mode: "date" })
+  },
+  (table) => [
+    index("task_work_sessions_owner_task_status_idx").on(
+      table.ownerId,
+      table.taskId,
+      table.status,
+      table.startedAt
+    ),
+    index("task_work_sessions_owner_client_idx").on(table.ownerId, table.oauthClientId),
+    check("task_work_sessions_provider_valid", sql`${table.provider} ~ '^[a-z][a-z0-9-]{0,49}$'`),
+    check(
+      "task_work_sessions_client_name_valid",
+      sql`char_length(btrim(${table.clientName})) between 1 and 80`
+    ),
+    check(
+      "task_work_sessions_oauth_client_valid",
+      sql`${table.oauthClientId} is null or char_length(${table.oauthClientId}) between 1 and 512`
+    ),
+    check(
+      "task_work_sessions_role_valid",
+      sql`${table.role} in ('worker', 'reviewer', 'verifier')`
+    ),
+    check(
+      "task_work_sessions_status_valid",
+      sql`${table.status} in ('working', 'waiting', 'completed', 'failed', 'cancelled')`
+    ),
+    check(
+      "task_work_sessions_reference_id_valid",
+      sql`${table.referenceId} is null or char_length(btrim(${table.referenceId})) between 1 and 500`
+    ),
+    check(
+      "task_work_sessions_reference_url_valid",
+      sql`${table.referenceUrl} is null or (char_length(${table.referenceUrl}) <= 2048 and (${table.referenceUrl} like 'https://%' or ${table.referenceUrl} like 'codex:%'))`
+    ),
+    check("task_work_sessions_version_valid", sql`${table.version} >= 1`),
+    check(
+      "task_work_sessions_finished_state_valid",
+      sql`(${table.status} in ('completed', 'failed', 'cancelled')) = (${table.finishedAt} is not null)`
+    )
+  ]
+);
+
 export const taskAttachments = pgTable(
   "task_attachments",
   {
@@ -2353,6 +2418,8 @@ export type Task = Omit<TaskRow, "version"> & {
   version?: TaskRow["version"];
 };
 export type NewTask = typeof tasks.$inferInsert;
+export type TaskWorkSession = typeof taskWorkSessions.$inferSelect;
+export type NewTaskWorkSession = typeof taskWorkSessions.$inferInsert;
 export type TaskAttachment = typeof taskAttachments.$inferSelect;
 export type NewTaskAttachment = typeof taskAttachments.$inferInsert;
 export type TaskAttachmentCleanup = typeof taskAttachmentCleanup.$inferSelect;

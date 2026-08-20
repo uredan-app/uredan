@@ -218,6 +218,13 @@
       "when": 1787148374525,
       "tag": "0030_fancy_shriek",
       "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "7",
+      "when": 1787222704786,
+      "tag": "0031_nice_moonstone",
+      "breakpoints": true
     }
   ]
 }

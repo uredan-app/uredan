@@ -25,6 +25,7 @@ import { TaskListIcon, type TaskListColorToken, type TaskListIconName } from "./
 import { TaskOriginLink, type TaskOrigin } from "./task-origin-link";
 import { formatPlannedDuration, TaskPriorityIndicator } from "./task-property-controls";
 import { TaskStatusIndicator, type TaskStatusOption } from "./task-status-picker";
+import { TaskWorkSessions, type TaskWorkSessionSummary } from "./task-work-sessions";
 
 const taskCardSurfaceClassName =
   "group relative flex min-h-0 max-w-full flex-col overflow-x-clip rounded-lg border border-transparent bg-card px-2 py-0 text-card-foreground shadow-sm transition-[border-color,background-color,box-shadow,opacity] hover:border-border-strong hover:shadow-md motion-reduce:transition-none";
@@ -75,6 +76,7 @@ export type TaskCardTask = {
   } | null;
   origin?: TaskOrigin | null;
   status?: TaskStatusOption | null;
+  workSessions?: TaskWorkSessionSummary[];
 };
 
 export type PlannedRepeatPreview = {
@@ -160,6 +162,14 @@ function getTaskMetadata(task: TaskCardTask): string[] {
     values.push(`${priorityLabels[task.priority]} priority`);
   }
   if (task.status) values.push(`Status ${task.status.name}`);
+  const activeWorkSessions = task.workSessions?.filter(({ status }) =>
+    ["working", "waiting"].includes(status)
+  );
+  if (activeWorkSessions?.length) {
+    values.push(
+      `External work ${activeWorkSessions.map(({ clientName }) => clientName).join(", ")}`
+    );
+  }
   if (task.rolloverCount > 0) {
     values.push(`Rolled over ${task.rolloverCount} ${task.rolloverCount === 1 ? "time" : "times"}`);
   }
@@ -568,6 +578,7 @@ function TaskCard({
                 </span>
               </span>
             ) : null}
+            {task.workSessions ? <TaskWorkSessions sessions={task.workSessions} /> : null}
             {priorityControl || task.priority !== "none" ? (
               <span
                 data-task-card-optional-control="priority"

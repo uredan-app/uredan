@@ -13,6 +13,7 @@ import {
   createTaskRecurrenceRepository,
   createTaskRepository,
   createTaskStatusRepository,
+  createTaskWorkSessionRepository,
   positionKeyFromLegacySortKey,
   type Profile,
   type ReconcileReadOnlyReminder,
@@ -132,6 +133,7 @@ type TaskCardMetadata = {
   attachmentPreview: PlannerTask["attachmentPreview"];
   status?: PlannerTask["status"];
   statusOptions?: PlannerTask["statusOptions"];
+  workSessions: NonNullable<PlannerTask["workSessions"]>;
 };
 
 type TaskMetadataRepositories = {
@@ -147,6 +149,7 @@ type TaskMetadataRepositories = {
   reminders: Pick<ReturnType<typeof createTaskReminderRepository>, "listForTasks">;
   attachments: Pick<ReturnType<typeof createTaskAttachmentRepository>, "listPreviewsForTasks">;
   statuses?: Pick<ReturnType<typeof createTaskStatusRepository>, "getForTasks">;
+  workSessions?: Pick<ReturnType<typeof createTaskWorkSessionRepository>, "listForTasks">;
 };
 
 const emptyTaskCardMetadata = (): TaskCardMetadata => ({
@@ -160,7 +163,8 @@ const emptyTaskCardMetadata = (): TaskCardMetadata => ({
   reminder: null,
   attachmentPreview: null,
   status: undefined,
-  statusOptions: undefined
+  statusOptions: undefined,
+  workSessions: []
 });
 
 function isTaskView(task: Task | TaskView): task is TaskView {
@@ -207,6 +211,7 @@ function serializeTask(
     ...(metadata.statusOptions
       ? { status: metadata.status, statusOptions: metadata.statusOptions }
       : {}),
+    workSessions: metadata.workSessions,
     origin:
       task.originKind === "google_calendar"
         ? { kind: "google_calendar", externalHref: task.originUrl }
@@ -256,6 +261,7 @@ function serializeSyncTask(
     ...(metadata.statusOptions
       ? { status: metadata.status, statusOptions: metadata.statusOptions }
       : {}),
+    workSessions: metadata.workSessions,
     origin:
       task.originKind === "google_calendar"
         ? { kind: "google_calendar", externalHref: task.originUrl }
@@ -298,7 +304,8 @@ async function loadTaskCardMetadata(
     recurrencePreviewRows,
     reminderRows,
     attachmentRows,
-    statusRows
+    statusRows,
+    workSessionRows
   ] = await Promise.all([
     repositories.checklist.getParentsForLinkedTasks(ownerId, taskIds),
     repositories.checklist.listProgressForTasks(ownerId, taskIds),
@@ -311,6 +318,9 @@ async function loadTaskCardMetadata(
     repositories.attachments.listPreviewsForTasks(ownerId, taskIds),
     repositories.statuses && taskIds.length > 0
       ? repositories.statuses.getForTasks(ownerId, taskIds)
+      : Promise.resolve([]),
+    repositories.workSessions && taskIds.length > 0
+      ? repositories.workSessions.listForTasks(ownerId, taskIds)
       : Promise.resolve([])
   ]);
   const checklistParentByTask = new Map(
@@ -402,6 +412,17 @@ async function loadTaskCardMetadata(
       }
     ])
   );
+  const workSessionsByTask = new Map<string, NonNullable<PlannerTask["workSessions"]>>();
+  for (const session of workSessionRows) {
+    const sessions = workSessionsByTask.get(session.taskId) ?? [];
+    sessions.push({
+      ...session,
+      startedAt: session.startedAt.toISOString(),
+      updatedAt: session.updatedAt.toISOString(),
+      finishedAt: session.finishedAt?.toISOString() ?? null
+    });
+    workSessionsByTask.set(session.taskId, sessions);
+  }
   return new Map(
     tasks.map((task) => [
       task.id,
@@ -424,6 +445,7 @@ async function loadTaskCardMetadata(
           : {}),
         reminder: reminderByTask.get(task.id) ?? null,
         attachmentPreview: attachmentByTask.get(task.id) ?? null,
+        workSessions: workSessionsByTask.get(task.id) ?? [],
         ...statusByTask.get(task.id)
       }
     ])
@@ -533,7 +555,8 @@ async function getLiveContext(
     taskLabelRepository: createTaskLabelRepository(),
     taskRecurrenceRepository: createTaskRecurrenceRepository(),
     taskReminderRepository,
-    taskAttachmentRepository: createTaskAttachmentRepository()
+    taskAttachmentRepository: createTaskAttachmentRepository(),
+    taskWorkSessionRepository: createTaskWorkSessionRepository()
   };
 }
 
@@ -600,7 +623,8 @@ export async function loadPlanner(
       recurrence: context.taskRecurrenceRepository,
       reminders: context.taskReminderRepository,
       attachments: context.taskAttachmentRepository,
-      statuses: createTaskStatusRepository()
+      statuses: createTaskStatusRepository(),
+      workSessions: context.taskWorkSessionRepository
     },
     { recurrencePreviewToday: context.today }
   );
@@ -692,7 +716,8 @@ export async function loadActivePlannerRangePage(
       recurrence: context.taskRecurrenceRepository,
       reminders: context.taskReminderRepository,
       attachments: context.taskAttachmentRepository,
-      statuses: createTaskStatusRepository()
+      statuses: createTaskStatusRepository(),
+      workSessions: context.taskWorkSessionRepository
     },
     { recurrencePreviewToday: context.today }
   );

@@ -397,6 +397,28 @@ regression contract is recorded in
 [`task-statuses-ux.md`](../research/task-statuses-ux.md) and
 [ADR 0032](../adr/0032-task-status-workflows.md).
 
+## Integration work sessions
+
+The authenticated owner remains every task's accountable assignee. Connected
+AI clients, reviewers, and verification systems appear beneath that ownership
+as separate integration work sessions; they never replace the owner or create a
+second completion truth.
+
+Show active sessions in the existing task-card property row as compact named
+chips. A client-supplied safe backlink makes its name interactive; without one,
+render an honest non-interactive identity rather than deriving a provider URL.
+Task details show **You** as Owner plus current and recent sessions, their roles
+and lifecycle, and an online action to cancel active work without erasing
+history. Several concurrent sessions may coexist and overflow into a named
+summary instead of widening the card.
+
+Session state never silently completes, reopens, assigns, or changes Status on
+its own. A client workflow may separately choose the single unambiguous
+in-progress Status already enabled by the owner. The complete responsive,
+accessibility, state, data, and regression contract is recorded in
+[`task-integration-work-sessions-ux.md`](../research/task-integration-work-sessions-ux.md)
+and ADR 0037.
+
 ## Rich selection controls UX impact
 
 ### User outcome and frequency
@@ -728,6 +750,12 @@ Desktop planner:
   from its owning edge over 200 ms using transform and opacity only; reduced
   motion makes the change immediate. Dedicated mobile destinations remain flat
   and transparent where their existing responsive contract requires it.
+- On today's timeline, the current time reads as a single 2 px `destructive`
+  red rule across the full scale width with a small filled dot at its leading
+  edge, above hour rules, working-hour bounds, and due markers. It stays red in
+  light and dark modes so "now" is never mistaken for a neutral grid line or a
+  muted due marker, and it is decorative: the scale keeps its existing
+  accessible name and the rule stays `aria-hidden`. Other days show no rule.
 - Every timeline exposes compact minus and plus controls with a visible scale
   value. Keep the control borderless and transparent so it reads as part of the
   time scale. Zoom changes only pixels per hour in bounded steps, preserves the

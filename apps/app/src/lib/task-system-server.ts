@@ -353,6 +353,7 @@ export const taskLibraryQuerySchema = z
         "planned_asc",
         "due_asc",
         "priority_desc",
+        "status_asc",
         "completed_desc",
         "created_desc"
       ])
@@ -1354,6 +1355,9 @@ function taskLibraryComparator(
     const priorityRank = { none: 0, low: 1, medium: 2, high: 3 };
     return (left, right) =>
       priorityRank[right.priority] - priorityRank[left.priority] || byId(left, right);
+  }
+  if (query.sort === "status_asc") {
+    return byId;
   }
   if (query.sort === "completed_desc") {
     return (left, right) =>

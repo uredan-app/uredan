@@ -515,6 +515,29 @@ describe("task application service", () => {
     });
   });
 
+  it("forwards Status sorting through the provider-neutral task query", async () => {
+    const ports = createPorts();
+    const application = createTaskApplication(ports);
+
+    await application.query(createBrowserPrincipal(ownerId), {
+      view: "list",
+      listId,
+      sort: "status_asc",
+      limit: 25
+    });
+
+    expect(ports.tasks.query).toHaveBeenCalledWith(ownerId, {
+      view: "list",
+      listId,
+      query: "",
+      labelMatch: "any",
+      filters: [],
+      sort: "status_asc",
+      limit: 25,
+      localToday: "2026-07-29"
+    });
+  });
+
   it("enforces MCP scopes before touching user data", async () => {
     const ports = createPorts();
     const application = createTaskApplication(ports);

@@ -105,6 +105,9 @@ export const Default: Story = {
     await expect(canvas.getByRole("heading", { name: "Today timeline" })).toBeVisible();
     await expect(canvas.getByText("August 7", { exact: true })).toBeVisible();
     await expect(canvasElement.querySelector("[data-timeline-header-icon]")).toBeVisible();
+    const currentTime = canvasElement.querySelector<HTMLElement>("[data-timeline-current-time]")!;
+    await expect(currentTime).toBeInTheDocument();
+    await expect(currentTime).toHaveClass("border-destructive");
     block.focus();
     await userEvent.keyboard("{ArrowDown}");
     await expect(onChangeStart).toHaveBeenCalledWith("brief", 545);

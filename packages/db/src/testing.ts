@@ -121,6 +121,7 @@ export async function createPostgresTestHarness(): Promise<PostgresTestHarness> 
         taskReminders: string | null;
         taskSavedViews: string | null;
         taskTrash: string | null;
+        taskWorkSessions: string | null;
         tasks: string | null;
       }>(
         `select
@@ -145,6 +146,7 @@ export async function createPostgresTestHarness(): Promise<PostgresTestHarness> 
            to_regclass('public.task_organization')::text as "taskOrganization",
            to_regclass('public.task_due')::text as "taskDue",
            to_regclass('public.task_trash')::text as "taskTrash",
+           to_regclass('public.task_work_sessions')::text as "taskWorkSessions",
            to_regclass('public.mutation_receipts')::text as "mutationReceipts",
            to_regclass('public.advanced_mutation_receipts')::text as "advancedMutationReceipts",
            to_regclass('public.task_recurrence_series')::text as "taskRecurrenceSeries",
@@ -178,6 +180,7 @@ export async function createPostgresTestHarness(): Promise<PostgresTestHarness> 
         !tables.taskOrganization ||
         !tables.taskDue ||
         !tables.taskTrash ||
+        !tables.taskWorkSessions ||
         !tables.mutationReceipts ||
         !tables.advancedMutationReceipts ||
         !tables.taskRecurrenceSeries ||
@@ -249,6 +252,7 @@ export async function createPostgresTestHarness(): Promise<PostgresTestHarness> 
            task_recurrence_series,
            mutation_receipts,
            task_trash,
+           task_work_sessions,
            task_due,
            task_organization,
            task_lists,

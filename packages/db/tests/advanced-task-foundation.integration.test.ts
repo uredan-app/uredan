@@ -20,6 +20,7 @@ import {
   createTaskRepository,
   createTaskSavedViewRepository,
   createTaskStatusRepository,
+  createTaskWorkSessionRepository,
   PushSubscriptionOwnershipConflictError,
   TaskListConflictError,
   TaskVersionConflictError,
@@ -619,6 +620,147 @@ describePostgres("advanced task persistence with disposable PostgreSQL", () => {
     const inherited = await statusRepository.setListMode(ownerId, list.id, true, edited.version);
     expect(inherited.inherited).toBe(true);
     expect(inherited.statuses.map(({ name }) => name)).toEqual(["New", "To Do", "Doing", "Done"]);
+  });
+
+  it("sorts List tasks by effective Status workflow order with unset tasks last", async () => {
+    const taskRepository = createTaskRepository(harness.database);
+    const listRepository = createTaskListRepository(harness.database);
+    const statusRepository = createTaskStatusRepository(harness.database);
+    const list = await listRepository.create(ownerId, { name: "Status order" });
+    const initialCatalog = await statusRepository.listCatalog(ownerId, list.id);
+    const catalog = await statusRepository.setListSettings(
+      ownerId,
+      list.id,
+      { enabled: true, assignByDefault: false },
+      initialCatalog.version
+    );
+    const unset = await taskRepository.create(ownerId, { title: "Unset" });
+    const doing = await taskRepository.create(ownerId, { title: "Doing" });
+    const started = await taskRepository.create(ownerId, { title: "New" });
+    const done = await taskRepository.create(ownerId, { title: "Done" });
+    const assigned = await listRepository.assignTasks(
+      ownerId,
+      { taskIds: [unset.id, doing.id, started.id, done.id], listId: list.id },
+      {
+        expectedVersions: Object.fromEntries(
+          [unset, doing, started, done].map((task) => [task.id, task.version])
+        )
+      }
+    );
+    const assignedById = new Map(assigned.map((task) => [task.id, task]));
+    const doingStatus = catalog.statuses.find(({ category }) => category === "in_progress")!;
+    const newStatus = catalog.statuses.find(
+      ({ category, isDefault }) => category === "not_started" && isDefault
+    )!;
+    const doneStatus = catalog.statuses.find(
+      ({ category, isDefault }) => category === "complete" && isDefault
+    )!;
+    await statusRepository.assign(
+      ownerId,
+      doing.id,
+      doingStatus.id,
+      assignedById.get(doing.id)!.version
+    );
+    await statusRepository.assign(
+      ownerId,
+      started.id,
+      newStatus.id,
+      assignedById.get(started.id)!.version
+    );
+    const completed = await taskRepository.setCompletion(
+      ownerId,
+      done.id,
+      true,
+      new Date("2026-08-10T09:00:00.000Z"),
+      { expectedVersion: assignedById.get(done.id)!.version }
+    );
+    await statusRepository.assign(ownerId, done.id, doneStatus.id, completed.version);
+
+    const result = await taskRepository.queryLibraryPage(ownerId, {
+      view: "list",
+      listId: list.id,
+      query: "",
+      labelMatch: "any",
+      sort: "status_asc",
+      today: "2026-08-10",
+      limit: 50
+    });
+
+    expect(result.tasks.map(({ title }) => title)).toEqual(["New", "Doing", "Done", "Unset"]);
+  });
+
+  it("tracks multiple owner-scoped work sessions and restricts MCP updates to their client", async () => {
+    const taskRepository = createTaskRepository(harness.database);
+    const workSessions = createTaskWorkSessionRepository(harness.database);
+    const task = await taskRepository.create(ownerId, { title: "Review integration feedback" });
+    const codexSessionId = "70000000-0000-4000-8000-000000000001";
+    const reviewSessionId = "70000000-0000-4000-8000-000000000002";
+    const codexActor = { source: "mcp" as const, clientId: "codex-client" };
+    const reviewActor = { source: "mcp" as const, clientId: "review-client" };
+
+    const codex = await workSessions.start(ownerId, {
+      sessionId: codexSessionId,
+      taskId: task.id,
+      provider: "codex",
+      clientName: "Codex",
+      role: "worker",
+      referenceId: "thread-123",
+      referenceUrl: "codex://task/thread-123",
+      ...codexActor
+    });
+    const review = await workSessions.start(ownerId, {
+      sessionId: reviewSessionId,
+      taskId: task.id,
+      provider: "external-review",
+      clientName: "Review bot",
+      role: "reviewer",
+      referenceId: null,
+      referenceUrl: null,
+      ...reviewActor
+    });
+
+    expect(codex.taskVersion).toBe(task.version + 1);
+    expect(review.taskVersion).toBe(task.version + 2);
+    await expect(workSessions.listForTask(ownerId, task.id)).resolves.toEqual([
+      expect.objectContaining({ id: reviewSessionId, status: "working" }),
+      expect.objectContaining({ id: codexSessionId, status: "working" })
+    ]);
+    expect(Object.hasOwn(codex.session, "oauthClientId")).toBe(false);
+    await expect(workSessions.listForTask(otherOwnerId, task.id)).rejects.toBeInstanceOf(
+      AdvancedEntityNotFoundError
+    );
+    await expect(
+      workSessions.update(ownerId, {
+        sessionId: codexSessionId,
+        taskId: task.id,
+        expectedVersion: 1,
+        status: "completed",
+        ...reviewActor
+      })
+    ).rejects.toBeInstanceOf(AdvancedEntityNotFoundError);
+
+    await expect(
+      workSessions.update(ownerId, {
+        sessionId: codexSessionId,
+        taskId: task.id,
+        expectedVersion: 1,
+        status: "completed",
+        ...codexActor
+      })
+    ).resolves.toMatchObject({
+      session: { status: "completed", version: 2, finishedAt: expect.any(Date) },
+      taskVersion: task.version + 3
+    });
+    await expect(
+      workSessions.update(ownerId, {
+        sessionId: reviewSessionId,
+        taskId: task.id,
+        expectedVersion: 1,
+        status: "cancelled",
+        source: "browser",
+        clientId: null
+      })
+    ).resolves.toMatchObject({ session: { status: "cancelled" } });
   });
 
   it("claims a top-of-hour backlog owner-fairly before filling spare capacity", async () => {

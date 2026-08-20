@@ -2881,6 +2881,7 @@ export function PlannerClient({
           | "attachmentPreview"
           | "status"
           | "statusOptions"
+          | "workSessions"
         >
       >
     ) => {

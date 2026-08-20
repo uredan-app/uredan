@@ -259,6 +259,7 @@ export const SORT_VALUE_LABELS: Record<TaskLibrarySort, string> = {
   planned_asc: "Planned date",
   due_asc: "Due date",
   priority_desc: "Priority",
+  status_asc: "Status",
   completed_desc: "Completion",
   created_desc: "Newest created"
 };
@@ -834,6 +835,20 @@ export function filterMockTasks(
       if (filters.sort === "priority_desc") {
         return priorityRank[right.priority] - priorityRank[left.priority];
       }
+      if (filters.sort === "status_asc") {
+        const categoryRank = { not_started: 0, in_progress: 1, complete: 2 };
+        const leftStatus = effectivePlannerTaskStatus(left);
+        const rightStatus = effectivePlannerTaskStatus(right);
+        return (
+          (leftStatus ? categoryRank[leftStatus.category] : 3) -
+            (rightStatus ? categoryRank[rightStatus.category] : 3) ||
+          (leftStatus?.position ?? Number.MAX_SAFE_INTEGER) -
+            (rightStatus?.position ?? Number.MAX_SAFE_INTEGER) ||
+          (left.organizationSortKey ?? left.sortKey) -
+            (right.organizationSortKey ?? right.sortKey) ||
+          left.id.localeCompare(right.id)
+        );
+      }
       if (filters.sort === "completed_desc") {
         return Number(right.completed) - Number(left.completed);
       }
@@ -1076,7 +1091,8 @@ export function mergeTaskRecord(existing: PlannerTask, incoming: PlannerTask): P
       : {}),
     ...(incoming.reminder === undefined ? { reminder: existing.reminder } : {}),
     ...(!Object.hasOwn(incoming, "status") ? { status: existing.status } : {}),
-    ...(!Object.hasOwn(incoming, "statusOptions") ? { statusOptions: existing.statusOptions } : {})
+    ...(!Object.hasOwn(incoming, "statusOptions") ? { statusOptions: existing.statusOptions } : {}),
+    ...(!Object.hasOwn(incoming, "workSessions") ? { workSessions: existing.workSessions } : {})
   };
 }
 

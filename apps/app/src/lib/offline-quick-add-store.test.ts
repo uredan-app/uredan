@@ -81,6 +81,7 @@ function successfulSyncResponse(request: PlannerSyncRequest): PlannerSyncRespons
           labels: [],
           recurrenceStatus: null,
           reminder: null,
+          workSessions: [],
           revision: "1",
           createdAt: instant,
           updatedAt: instant

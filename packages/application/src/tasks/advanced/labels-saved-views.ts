@@ -364,6 +364,7 @@ export const savedTaskViewDefinitionSchema = z
       "planned_asc",
       "due_asc",
       "priority_desc",
+      "status_asc",
       "completed_desc",
       "created_desc"
     ])

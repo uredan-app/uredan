@@ -11,10 +11,10 @@ describe("plugin distribution package", () => {
   it("keeps the portable package and native marketplace adapters aligned", () => {
     expect(validatePluginPackage(repositoryRoot)).toEqual({
       plugin: "uredan",
-      version: "0.2.1",
+      version: "0.3.0",
       portableSpec: "1.0.0",
-      skills: 3,
-      positiveCases: 5,
+      skills: 4,
+      positiveCases: 6,
       negativeCases: 3
     });
   });

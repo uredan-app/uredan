@@ -2,7 +2,8 @@ import {
   plannerRecurrencePreviewTemplate,
   type PlannerRecurrencePreviewTemplate,
   type PlannerTask,
-  type PlannerTaskStatus
+  type PlannerTaskStatus,
+  type PlannerTaskWorkSession
 } from "./planner";
 import { readTaskSystemJson } from "./task-system-request";
 
@@ -48,6 +49,7 @@ export type TaskSystemTaskPayload = {
   } | null;
   status?: PlannerTaskStatus | null;
   statusOptions?: PlannerTaskStatus[];
+  workSessions?: PlannerTaskWorkSession[];
   deletedAt?: string;
 };
 
@@ -95,6 +97,7 @@ export function taskSystemTaskToPlannerTask(task: TaskSystemTaskPayload): Planne
     ...("status" in task
       ? { status: task.status ?? undefined, statusOptions: task.statusOptions }
       : {}),
+    ...(task.workSessions === undefined ? {} : { workSessions: task.workSessions }),
     ...(task.deletedAt ? { trashed: true } : {})
   };
 }
