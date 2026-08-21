@@ -152,7 +152,7 @@ describe("GitHub work-source provider", () => {
     );
   });
 
-  it("normalizes only minimal Issue and Pull Request fields and relationship precedence", async () => {
+  it("normalizes minimal work fields, bot actors, and relationship precedence", async () => {
     const fetchProvider = vi
       .fn<typeof fetch>()
       .mockResolvedValueOnce(
@@ -164,7 +164,7 @@ describe("GitHub work-source provider", () => {
             state: "open",
             html_url: "https://github.com/uredan-app/uredan/issues/12",
             updated_at: "2026-08-20T08:00:00.000Z",
-            user: { login: "someone" },
+            user: { login: "dependabot[bot]" },
             assignees: [{ login: "aleks" }],
             body: "must be discarded"
           },

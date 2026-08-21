@@ -64,6 +64,14 @@ form, while the original signer accepted only PKCS#8. The selected correction
 parses the provider-generated RSA key and normalizes it to PKCS#8 only in memory
 before signing. It neither changes the secret at rest nor logs key material.
 
+With signing corrected, a bounded production replay reached every installed
+repository and isolated one valid issue actor whose GitHub App login used the
+standard `[bot]` suffix. Repository and installation owners retain their
+stricter login grammar; only issue, pull-request, assignee, and reviewer actors
+accept the exact optional suffix. Other punctuation and control characters
+remain rejected, and actor identities are still used only for relationship
+classification.
+
 Broad `https:` form submission, wildcard form targets, client-side navigation,
 and a second GitHub setup action are rejected. The selected correction adds
 only `https://github.com` to the existing `form-action` allowlist and retains
@@ -102,6 +110,8 @@ unchanged.
   missing, duplicated, unexpected, or non-GitHub issuer before completion.
 - Assert installation-token signing accepts GitHub's generated PKCS#1 App key
   without retaining or logging normalized key material.
+- Assert provider normalization accepts bounded GitHub App actor logins ending
+  in `[bot]` without widening repository-owner or installation-owner grammar.
 - In the released production application, submit **Connect GitHub**, confirm
   GitHub authorization loads, return through the exact callback, and verify the
   connected identity and granted repository count without exposing private

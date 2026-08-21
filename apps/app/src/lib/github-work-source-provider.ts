@@ -44,6 +44,7 @@ const oauthFailureReasonSchema = z.enum([
 ]);
 
 const githubOwnerSchema = z.string().regex(/^[A-Za-z0-9](?:[A-Za-z0-9-]{0,99})$/);
+const githubActorLoginSchema = z.string().regex(/^[A-Za-z0-9](?:[A-Za-z0-9-]{0,99})(?:\[bot\])?$/);
 const githubRepositoryNameSchema = z.string().regex(/^[A-Za-z0-9._-]{1,100}$/);
 
 const userSchema = z
@@ -114,7 +115,7 @@ export async function mapWithConcurrency<Input, Output>(
   return output;
 }
 
-const actorSchema = z.object({ login: githubOwnerSchema }).passthrough();
+const actorSchema = z.object({ login: githubActorLoginSchema }).passthrough();
 const issueSchema = z
   .object({
     node_id: z.string().min(1).max(256),
