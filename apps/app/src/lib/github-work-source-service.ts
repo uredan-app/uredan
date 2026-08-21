@@ -43,6 +43,15 @@ const TRANSIENT_RETRY_BASE_MS = 30_000;
 const TRANSIENT_RETRY_MAX_MS = 15 * 60_000;
 const CIRCUIT_FAILURE_THRESHOLD = 3;
 type GithubOauthCompletionStage = "token_exchange" | "identity" | "persistence" | "discovery";
+type GithubRefreshStage =
+  | "grant"
+  | "installation_discovery"
+  | "installation_token"
+  | "repository_discovery"
+  | "installation_persistence"
+  | "work_discovery"
+  | "work_persistence"
+  | "connection_persistence";
 const tokenGrantSchema = z
   .object({
     accessToken: z.string().min(1).max(4_096),
@@ -205,6 +214,14 @@ function logGithubOauthCompletion(
   };
   if (outcome === "error") console.error("github_oauth_completion", event);
   else console.info("github_oauth_completion", event);
+}
+
+function logGithubRefreshFailure(stage: GithubRefreshStage, error: unknown): void {
+  console.error("github_work_source_refresh_failed", {
+    event: "github_work_source_refresh_failed",
+    stage,
+    reason: oauthCompletionFailureReason(error)
+  });
 }
 
 function cookieValue(
@@ -498,8 +515,10 @@ export function createGithubWorkSourceService(
       if (!connection)
         throw new GithubWorkSourceServiceError("not_found", "GitHub account not found.");
       await repository.markConnectionStatus(ownerId, connectionId, "syncing", null);
+      let stage: GithubRefreshStage = "grant";
       try {
         if (config.github.mode === "mock") {
+          stage = "installation_persistence";
           const installationHash = keyDigest(
             "github-installation",
             "local-installation",
@@ -514,6 +533,7 @@ export function createGithubWorkSourceService(
               repositoryCount: 1
             }
           ]);
+          stage = "work_persistence";
           await repository.replaceInstallationItems(ownerId, connectionId, installationHash, [
             {
               repositoryNodeId: "R_local",
@@ -531,6 +551,7 @@ export function createGithubWorkSourceService(
           ]);
         } else {
           const grant = await usableGrant(ownerId, connection, config);
+          stage = "installation_discovery";
           const installations = await listGithubInstallations(fetchProvider, grant.accessToken);
           const installationRows = [];
           const cohorts: Array<{
@@ -551,11 +572,13 @@ export function createGithubWorkSourceService(
               });
               continue;
             }
+            stage = "installation_token";
             const token = await createGithubInstallationToken(
               fetchProvider,
               config.github as GithubLiveConfig,
               installation.id
             );
+            stage = "repository_discovery";
             const repositories = await listGithubRepositories(fetchProvider, token.token);
             installationRows.push({
               installationId: installation.id,
@@ -567,8 +590,10 @@ export function createGithubWorkSourceService(
             });
             cohorts.push({ installationHash, token: token.token, repositories });
           }
+          stage = "installation_persistence";
           await repository.replaceInstallations(ownerId, connectionId, installationRows);
           for (const cohort of cohorts) {
+            stage = "work_discovery";
             const items = (
               await mapWithConcurrency(cohort.repositories, 4, (repository) =>
                 listGithubRepositoryWork(
@@ -579,6 +604,7 @@ export function createGithubWorkSourceService(
                 )
               )
             ).flat();
+            stage = "work_persistence";
             await repository.replaceInstallationItems(
               ownerId,
               connectionId,
@@ -587,8 +613,10 @@ export function createGithubWorkSourceService(
             );
           }
         }
+        stage = "connection_persistence";
         await repository.markConnectionStatus(ownerId, connectionId, "healthy", null);
       } catch (error) {
+        logGithubRefreshFailure(stage, error);
         const reconnect =
           error instanceof GithubProviderError && error.code === "reconnect_required";
         const retry = reconnect ? null : transientRetry(connection, error);
