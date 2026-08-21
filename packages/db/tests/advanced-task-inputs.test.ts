@@ -143,6 +143,20 @@ describe("advanced task persistence contracts", () => {
         }
       })
     ).toMatchObject({ occurrence: { kind: "undo_close", previous } });
+    expect(
+      persistRecurrenceTransitionInputSchema.parse({
+        ...shared,
+        status: "paused",
+        occurrence: {
+          kind: "reopen_completed",
+          previous,
+          generatedTaskId: "30000000-0000-4000-8000-000000000003"
+        }
+      })
+    ).toMatchObject({
+      status: "paused",
+      occurrence: { kind: "reopen_completed", previous }
+    });
   });
 
   it("stores only validated saved-view operators and one filter per field", () => {

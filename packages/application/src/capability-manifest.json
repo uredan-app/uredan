@@ -203,7 +203,7 @@
     },
     {
       "id": "tasks.set_completion_v2",
-      "description": "Mark a task complete or return it to active work.",
+      "description": "Mark a task complete or return it to active work, including reopening the immediately previous recurring occurrence while its generated follower remains incomplete.",
       "application": "tasks.set_completion_v2",
       "authentication": "required",
       "data": "user",

@@ -549,7 +549,9 @@ export function createTaskRecurrenceRepository<
               ? current?.taskId
               : input.occurrence.kind === "reattach"
                 ? input.occurrence.occurrence.taskId
-                : input.occurrence.previous.taskId;
+                : input.occurrence.kind === "reopen_completed"
+                  ? null
+                  : input.occurrence.previous.taskId;
 
         if (input.occurrence.kind === "preserve") {
           if (input.status !== "stopped" && !current) {
@@ -627,20 +629,32 @@ export function createTaskRecurrenceRepository<
             input.occurrence.kind === "reattach"
               ? input.occurrence.occurrence
               : input.occurrence.previous;
+          const invalidCompletedReopen =
+            input.occurrence.kind === "reopen_completed" &&
+            ((series.status !== "active" && series.status !== "paused") ||
+              input.status !== series.status ||
+              !current ||
+              current.taskId !== input.occurrence.generatedTaskId ||
+              previous.sequence + 1 !== current.sequence);
           if (
-            input.status !== "active" ||
+            (input.occurrence.kind !== "reopen_completed" && input.status !== "active") ||
             (input.occurrence.kind === "reattach" && current) ||
             (input.occurrence.kind === "undo_close" &&
               ((input.occurrence.generatedTaskId === null && current) ||
                 (input.occurrence.generatedTaskId !== null &&
-                  current?.taskId !== input.occurrence.generatedTaskId)))
+                  current?.taskId !== input.occurrence.generatedTaskId))) ||
+            invalidCompletedReopen
           ) {
             throw new AdvancedEntityConflictError(
               "The recurrence occurrence cannot be restored from its current state."
             );
           }
           const expectedPreviousStatus =
-            input.occurrence.kind === "reattach" ? "detached" : "skipped";
+            input.occurrence.kind === "reattach"
+              ? "detached"
+              : input.occurrence.kind === "reopen_completed"
+                ? "completed"
+                : "skipped";
           const [previousRow] = await transaction
             .select()
             .from(taskRecurrenceOccurrences)
@@ -683,6 +697,24 @@ export function createTaskRecurrenceRepository<
                   eq(taskRecurrenceOccurrences.version, current.version)
                 )
               );
+          } else if (input.occurrence.kind === "reopen_completed" && current) {
+            const [removed] = await transaction
+              .delete(taskRecurrenceOccurrences)
+              .where(
+                and(
+                  eq(taskRecurrenceOccurrences.ownerId, ownerId),
+                  eq(taskRecurrenceOccurrences.seriesId, seriesId),
+                  eq(taskRecurrenceOccurrences.taskId, current.taskId),
+                  eq(taskRecurrenceOccurrences.status, "active"),
+                  eq(taskRecurrenceOccurrences.version, current.version)
+                )
+              )
+              .returning({ taskId: taskRecurrenceOccurrences.taskId });
+            if (!removed) {
+              throw new AdvancedEntityConflictError(
+                "The generated recurrence occurrence changed during reopening."
+              );
+            }
           }
         }
 
@@ -707,7 +739,11 @@ export function createTaskRecurrenceRepository<
             status: "active",
             version: 1
           });
-        } else if (input.occurrence.kind === "reattach" || input.occurrence.kind === "undo_close") {
+        } else if (
+          input.occurrence.kind === "reattach" ||
+          input.occurrence.kind === "undo_close" ||
+          input.occurrence.kind === "reopen_completed"
+        ) {
           const previous =
             input.occurrence.kind === "reattach"
               ? input.occurrence.occurrence
@@ -733,7 +769,11 @@ export function createTaskRecurrenceRepository<
                 eq(taskRecurrenceOccurrences.anchorDate, previous.anchorDate),
                 eq(
                   taskRecurrenceOccurrences.status,
-                  input.occurrence.kind === "reattach" ? "detached" : "skipped"
+                  input.occurrence.kind === "reattach"
+                    ? "detached"
+                    : input.occurrence.kind === "reopen_completed"
+                      ? "completed"
+                      : "skipped"
                 )
               )
             )

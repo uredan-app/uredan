@@ -220,6 +220,127 @@ const undoCommand = {
   generatedOccurrenceId: generatedTaskId
 };
 
+const reopenCommand = {
+  kind: "reopen_completed" as const,
+  expectedVersion: 2,
+  idempotencyKey: "50000000-0000-4000-8000-000000000002",
+  previousOccurrence: {
+    id: previousTaskId,
+    sequence: 1,
+    anchorDate: "2026-08-10"
+  },
+  generatedOccurrenceId: generatedTaskId,
+  expectedOccurrenceVersion: 2
+};
+
+function completedPreviousTask(): TaskView {
+  return {
+    ...generatedTask(2),
+    id: previousTaskId,
+    plannedDate: "2026-08-10",
+    completedAt: now
+  };
+}
+
+function reopenHarness(options: { generatedCompleted?: boolean } = {}) {
+  const current = recurrenceSeries();
+  const restored: TaskRecurrenceSeriesView = {
+    ...current,
+    version: 3,
+    currentOccurrence: {
+      ...current.currentOccurrence!,
+      taskId: previousTaskId,
+      sequence: 1,
+      anchorDate: "2026-08-10",
+      version: 3
+    }
+  };
+  const state = {
+    generatedTrashed: false,
+    previousCompleted: true,
+    seriesVersion: 2
+  };
+  const follower = {
+    ...generatedTask(5),
+    title: "Edited incomplete follower",
+    completedAt: options.generatedCompleted ? now : null
+  };
+  const trash = vi.fn(
+    async (
+      _ownerId: string,
+      taskId: string,
+      _options: unknown,
+      afterChange?: (database: TaskRepositoryDatabase) => Promise<void>
+    ) => {
+      expect(taskId).toBe(generatedTaskId);
+      await afterChange?.({} as TaskRepositoryDatabase);
+      state.generatedTrashed = true;
+      return { ...follower, deletedAt: now, version: follower.version + 1 };
+    }
+  );
+  const setCompletion = vi.fn(async (_ownerId: string, taskId: string, completed: boolean) => {
+    expect(taskId).toBe(previousTaskId);
+    expect(completed).toBe(false);
+    state.previousCompleted = false;
+    return { ...completedPreviousTask(), completedAt: null, version: 3 };
+  });
+  const scoped = {
+    reminders: { getForTask: vi.fn().mockResolvedValue(null) },
+    tasks: {
+      getById: vi.fn(async (_ownerId: string, taskId: string) =>
+        taskId === previousTaskId
+          ? state.previousCompleted
+            ? completedPreviousTask()
+            : { ...completedPreviousTask(), completedAt: null, version: 3 }
+          : state.generatedTrashed
+            ? null
+            : follower
+      ),
+      trash,
+      setCompletion
+    }
+  } as unknown as AdvancedRepositories;
+  const persistTransition = vi.fn(
+    async (
+      _ownerId: string,
+      _seriesId: string,
+      input: { occurrence: { kind: string; generatedTaskId: string } },
+      applyEffects?: (database: TaskRepositoryDatabase) => Promise<void>
+    ) => {
+      expect(input.occurrence).toMatchObject({
+        kind: "reopen_completed",
+        generatedTaskId,
+        previous: {
+          taskId: previousTaskId,
+          sequence: 1,
+          anchorDate: "2026-08-10"
+        }
+      });
+      const snapshot = { ...state };
+      try {
+        await applyEffects?.({} as TaskRepositoryDatabase);
+        state.seriesVersion = 3;
+        return restored;
+      } catch (error) {
+        Object.assign(state, snapshot);
+        throw error;
+      }
+    }
+  );
+  const repositories = {
+    recurrence: {
+      getById: vi.fn(async () => current),
+      persistTransition
+    }
+  } as unknown as AdvancedRepositories;
+  const port = createAdvancedTaskPersistencePort({
+    repositories,
+    repositoriesFor: () => scoped
+  });
+
+  return { port, setCompletion, state, trash };
+}
+
 describe("recurrence skip Undo persistence", () => {
   it("atomically removes only the untouched generated rollback artifact", async () => {
     const { deleteActiveGeneratedTask, getForTask, port, state } = harness();
@@ -366,6 +487,54 @@ describe("recurrence skip Undo persistence", () => {
     expect(state).toEqual({
       generatedPresent: true,
       previousTrashed: true,
+      seriesVersion: 2
+    });
+  });
+});
+
+describe("completed recurrence reopen persistence", () => {
+  it("moves an edited incomplete follower to recoverable Trash", async () => {
+    const { port, setCompletion, state, trash } = reopenHarness();
+
+    await expect(
+      port.applyRecurrence(ownerId, { seriesId, command: reopenCommand })
+    ).resolves.toMatchObject({
+      id: seriesId,
+      version: 3,
+      currentOccurrence: { id: previousTaskId }
+    });
+
+    expect(trash).toHaveBeenCalledWith(
+      ownerId,
+      generatedTaskId,
+      { expectedVersion: 5 },
+      expect.any(Function)
+    );
+    expect(setCompletion).toHaveBeenCalledWith(ownerId, previousTaskId, false, expect.any(Date), {
+      expectedVersion: 2
+    });
+    expect(state).toEqual({
+      generatedTrashed: true,
+      previousCompleted: false,
+      seriesVersion: 3
+    });
+  });
+
+  it("preserves both occurrences when the generated follower is already complete", async () => {
+    const { port, setCompletion, state, trash } = reopenHarness({ generatedCompleted: true });
+
+    await expect(
+      port.applyRecurrence(ownerId, { seriesId, command: reopenCommand })
+    ).rejects.toMatchObject({
+      name: "ApplicationError",
+      code: "CONFLICT"
+    });
+
+    expect(trash).not.toHaveBeenCalled();
+    expect(setCompletion).not.toHaveBeenCalled();
+    expect(state).toEqual({
+      generatedTrashed: false,
+      previousCompleted: true,
       seriesVersion: 2
     });
   });

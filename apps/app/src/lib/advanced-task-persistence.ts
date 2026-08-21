@@ -86,6 +86,57 @@ export function createAdvancedRepositories(
   };
 }
 
+export async function reopenCompletedRecurringOccurrence(
+  ownerId: string,
+  input: { taskId: string; expectedTaskVersion: number },
+  options: {
+    repositories?: AdvancedRepositories;
+    getRepositories?: () => AdvancedRepositories;
+    repositoriesFor?: (database: TaskRepositoryDatabase) => AdvancedRepositories;
+  } = {}
+): Promise<TaskView | null> {
+  const repositories = () =>
+    options.getRepositories?.() ?? options.repositories ?? createAdvancedRepositories();
+  const occurrence = await repositories().recurrence.getOccurrenceByTask(ownerId, input.taskId);
+  if (!occurrence || occurrence.status === "detached") return null;
+  if (occurrence.status !== "completed") {
+    throw new ApplicationError(
+      "CONFLICT",
+      "Only a completed recurring occurrence can be reopened."
+    );
+  }
+  const series = await repositories().recurrence.getById(ownerId, occurrence.seriesId);
+  if (!series?.currentOccurrence) {
+    throw new ApplicationError(
+      "CONFLICT",
+      "The following occurrence is no longer available for this reopen."
+    );
+  }
+
+  const port = createAdvancedTaskPersistencePort(options);
+  await port.applyRecurrence(ownerId, {
+    seriesId: series.id,
+    command: {
+      kind: "reopen_completed",
+      expectedVersion: series.version,
+      idempotencyKey: randomUUID(),
+      previousOccurrence: {
+        id: occurrence.taskId,
+        sequence: occurrence.sequence,
+        anchorDate: occurrence.anchorDate
+      },
+      generatedOccurrenceId: series.currentOccurrence.taskId,
+      expectedOccurrenceVersion: input.expectedTaskVersion
+    }
+  });
+
+  const reopened = await repositories().tasks.getById(ownerId, input.taskId);
+  if (!reopened) {
+    throw new ApplicationError("CONFLICT", "The reopened occurrence is no longer available.");
+  }
+  return reopened;
+}
+
 function canonicalWorkSession(
   session: Awaited<ReturnType<AdvancedRepositories["workSessions"]["listForTask"]>>[number]
 ): taskAdvancedWorkSessions.TaskWorkSession {
@@ -1287,32 +1338,44 @@ export function createAdvancedTaskPersistencePort(
     const nextCompleted = next.category === "complete";
     if (currentCompleted !== nextCompleted) {
       const recurrence = await repositories().recurrence.getByTask(ownerId, input.taskId);
-      if (recurrence?.status === "active" || recurrence?.status === "paused") {
-        throw new ApplicationError(
-          "CONFLICT",
-          nextCompleted
-            ? "Complete this recurring task with its Complete action."
-            : "Reopen this recurring task with its Reopen action."
+      let recurrenceHandled = false;
+      if (recurrence) {
+        if (nextCompleted) {
+          throw new ApplicationError(
+            "CONFLICT",
+            "Complete this recurring task with its Complete action."
+          );
+        }
+        const reopened = await reopenCompletedRecurringOccurrence(
+          ownerId,
+          { taskId: input.taskId, expectedTaskVersion: expectedVersion },
+          options
         );
+        if (reopened) {
+          expectedVersion = reopened.version;
+          recurrenceHandled = true;
+        }
       }
-      const updated = await repositories().tasks.setCompletion(
-        ownerId,
-        input.taskId,
-        nextCompleted,
-        new Date(),
-        { expectedVersion },
-        nextCompleted
-          ? async (database) => {
-              await cancelTaskLifecycleReminder(
-                createAdvancedRepositories(database).reminders,
-                ownerId,
-                input.taskId,
-                "task_completed"
-              );
-            }
-          : undefined
-      );
-      expectedVersion = updated.version;
+      if (!recurrenceHandled) {
+        const updated = await repositories().tasks.setCompletion(
+          ownerId,
+          input.taskId,
+          nextCompleted,
+          new Date(),
+          { expectedVersion },
+          nextCompleted
+            ? async (database) => {
+                await cancelTaskLifecycleReminder(
+                  createAdvancedRepositories(database).reminders,
+                  ownerId,
+                  input.taskId,
+                  "task_completed"
+                );
+              }
+            : undefined
+        );
+        expectedVersion = updated.version;
+      }
     }
     return repositories().statuses.assign(ownerId, input.taskId, input.statusId, expectedVersion);
   };
@@ -1393,30 +1456,40 @@ export function createAdvancedTaskPersistencePort(
                     },
                     generatedTaskId: input.command.generatedOccurrenceId
                   }
-                : input.command.kind === "complete" ||
-                    input.command.kind === "skip" ||
-                    input.command.kind === "trash"
+                : input.command.kind === "reopen_completed"
                   ? {
-                      kind: "close" as const,
-                      taskId: input.command.occurrenceId,
-                      ...(transition.closedOccurrence
-                        ? { anchorDate: transition.closedOccurrence.anchorDate }
-                        : {}),
-                      status:
-                        input.command.kind === "complete"
-                          ? ("completed" as const)
-                          : input.command.kind === "skip"
-                            ? ("skipped" as const)
-                            : ("trashed" as const),
-                      next: transition.nextOccurrence
-                        ? {
-                            taskId: transition.nextOccurrence.id,
-                            sequence: transition.nextOccurrence.sequence,
-                            anchorDate: transition.nextOccurrence.anchorDate
-                          }
-                        : null
+                      kind: "reopen_completed" as const,
+                      previous: {
+                        taskId: input.command.previousOccurrence.id,
+                        sequence: input.command.previousOccurrence.sequence,
+                        anchorDate: input.command.previousOccurrence.anchorDate
+                      },
+                      generatedTaskId: input.command.generatedOccurrenceId
                     }
-                  : { kind: "preserve" as const };
+                  : input.command.kind === "complete" ||
+                      input.command.kind === "skip" ||
+                      input.command.kind === "trash"
+                    ? {
+                        kind: "close" as const,
+                        taskId: input.command.occurrenceId,
+                        ...(transition.closedOccurrence
+                          ? { anchorDate: transition.closedOccurrence.anchorDate }
+                          : {}),
+                        status:
+                          input.command.kind === "complete"
+                            ? ("completed" as const)
+                            : input.command.kind === "skip"
+                              ? ("skipped" as const)
+                              : ("trashed" as const),
+                        next: transition.nextOccurrence
+                          ? {
+                              taskId: transition.nextOccurrence.id,
+                              sequence: transition.nextOccurrence.sequence,
+                              anchorDate: transition.nextOccurrence.anchorDate
+                            }
+                          : null
+                      }
+                    : { kind: "preserve" as const };
 
         return {
           expectedVersion: input.command.expectedVersion,
@@ -1514,6 +1587,43 @@ export function createAdvancedTaskPersistencePort(
               "series_stopped",
               "undo-stop"
             );
+          } else if (input.command.kind === "reopen_completed") {
+            const [previousTask, generatedTask] = await Promise.all([
+              scoped.tasks.getById(ownerId, input.command.previousOccurrence.id),
+              scoped.tasks.getById(ownerId, input.command.generatedOccurrenceId)
+            ]);
+            if (
+              !previousTask ||
+              previousTask.completedAt === null ||
+              previousTask.version !== input.command.expectedOccurrenceVersion
+            ) {
+              throw new ApplicationError(
+                "CONFLICT",
+                "The completed occurrence changed before it could be reopened."
+              );
+            }
+            if (!generatedTask || generatedTask.completedAt !== null) {
+              throw new ApplicationError(
+                "CONFLICT",
+                "The following occurrence must still be incomplete before the previous one can be reopened."
+              );
+            }
+            await scoped.tasks.trash(
+              ownerId,
+              generatedTask.id,
+              { expectedVersion: generatedTask.version },
+              async (database) => {
+                await cancelTaskLifecycleReminder(
+                  repositoriesFor(database).reminders,
+                  ownerId,
+                  generatedTask.id,
+                  "task_trashed"
+                );
+              }
+            );
+            await scoped.tasks.setCompletion(ownerId, previousTask.id, false, new Date(), {
+              expectedVersion: previousTask.version
+            });
           } else if (input.command.kind === "undo_skip") {
             const previousTask = await scoped.tasks.getByIdIncludingTrash(
               ownerId,

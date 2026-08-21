@@ -2,7 +2,7 @@
 
 Status: implementation gate
 
-Reviewed: 2026-08-17
+Reviewed: 2026-08-21
 
 Decision: [ADR 0014](../adr/0014-advanced-personal-task-workflows.md)
 
@@ -59,6 +59,117 @@ reminder only when it is still in the future and its latest cancellation reason
 is `series_stopped`; delivered reminders, expired reminders, and cancellations
 for another user or task lifecycle action remain authoritative. The
 reattachment and eligible reminder restoration share one owner transaction.
+
+### Reopen the immediately previous occurrence (2026-08-21)
+
+#### User outcome and frequency
+
+A user can correct an accidental completion after recurrence has already
+created the following task. Reopening is occasional, remains the same direct
+one-action control, and succeeds when that generated following occurrence is
+still current and incomplete. The completed occurrence becomes active again;
+the following task leaves active planning but remains recoverable in Trash.
+
+#### Existing journey and regression surface
+
+The supplied authenticated production capture was inspected on 2026-08-21.
+The user activates **Reopen**, but the ordinary completion capability rejects
+the historical occurrence because the recurrence series has already advanced;
+the local-first shell retains the attempt as a sync conflict. Existing code and
+tests intentionally lock closed recurrence history and route completion through
+the series transition, but expose no inverse completion command after the next
+occurrence is materialized.
+
+Before and after, the standard journey is completed task -> **Reopen**, with a
+zero-step delta and no added focus transition, modal, destination, or editor.
+The adjacent regression surface is the one-active-occurrence invariant,
+completed history, generated-task edits, reminders, checklist state, Trash and
+Restore, sequence uniqueness, optimistic/local-first reconciliation, Status
+transitions, read-only access, concurrent completion, browser/MCP parity, and
+focus fallback across Planner and Tasks.
+
+#### Current pattern evidence
+
+The accepted Uredan recurrence evidence already distinguishes an occurrence
+from its series template, keeps one canonical current occurrence, preserves
+history, and treats Trash as the recoverable task lifecycle. The existing Skip
+Undo proof also establishes that inverse transitions must be owner-locked and
+atomic. The Todoist, Things, and Microsoft To Do sources reviewed above were
+revalidated for this exact insertion point on 2026-08-21; none would justify a
+new control or confirmation. The user supplied the product decision that the
+incomplete following task may be archived when reopening the previous one.
+
+#### Options and rejected alternatives
+
+1. Keep the conflict and require manual cleanup. Rejected because the direct
+   Reopen control claims an inverse transition but cannot correct this common
+   recurrence result.
+2. Permanently delete only an untouched generated task. Rejected because an
+   incomplete following task may contain user edits that should remain
+   recoverable.
+3. Leave the following task active while reopening the previous one. Rejected
+   because it creates two active occurrences and makes later sequence and
+   occurrence-count behavior ambiguous.
+4. Move the incomplete following task to recoverable Trash, detach it from the
+   series, and restore the previous completed occurrence as current in one
+   transaction. Selected because it preserves user data, sequence continuity,
+   and the existing one-action control.
+
+#### Recommended integration and before/after steps
+
+Route Reopen through the same server-authoritative completion capability used
+by browser, offline synchronization, and MCP. Resolve recurrence membership
+under the owner lock. When the requested task is the immediately previous
+completed occurrence and the generated current task is incomplete, atomically:
+
+1. remove the generated task's occurrence link and move that task to Trash;
+2. cancel its pending reminder with the ordinary Trash reason;
+3. clear completion on the previous task; and
+4. restore that previous occurrence as the series current occurrence.
+
+The generated task's title, notes, checklist state, attachments, and other
+edits remain recoverable in Trash. Restoring it later creates a standalone task
+rather than a second series current occurrence. If the generated occurrence is
+complete, is no longer current, is not the next sequence, or either task or the
+series changed concurrently, reject the transition and preserve all state.
+
+#### State, responsive, accessibility, and data contract
+
+- Desktop, 375 px mobile, pointer, touch, keyboard, focus, and reduced-motion
+  behavior do not change. The same labelled Reopen control remains the entry
+  point and the initiating projection retains the existing fallback.
+- Loading and local pending state keep the attempted reopen reviewable until
+  server acknowledgement. Success removes the following task from active
+  projections through the normal replica deletion record. Failure rolls back
+  only the attempted completion field and retains both authoritative tasks.
+- Read-only disables Reopen as before. There is no new empty, disabled,
+  destructive-confirmation, or permission state. Trash is recoverable and
+  permanent deletion remains separately confirmed.
+- Ownership, entitlement, expected task version, series version, occurrence
+  status and sequence, and following-task completion are verified inside one
+  transaction. The task completion browser and MCP adapters share the same
+  capability and stable task result; no owner or lifecycle proof comes from
+  the client.
+- No schema migration or new UI primitive is required. The persistence command
+  adds an internal recurrence transition while the registered completion
+  capability retains its input and output shape.
+
+#### Verification plan
+
+- Domain-test reopening only the immediately previous completed occurrence,
+  preserving paused series state, and rejecting complete, non-current, or
+  non-contiguous following occurrences.
+- Persistence-test the atomic completed -> active restoration, incomplete
+  generated task -> Trash transition, occurrence-link removal, reminder
+  cancellation, edited-task preservation, sequence reuse, owner isolation,
+  task/series version conflicts, and full rollback on failure.
+- Exercise the existing browser route and MCP completion tool with
+  `completed: false`; assert the same reopened task and side effects. Cover the
+  planner sync retry that previously became **Needs attention**.
+- Re-run ordinary non-recurring completion/reopen, active recurrence
+  completion, Status completion/reopen, Trash/Restore, recurrence Undo,
+  reminders, Planner and Tasks projections, formatting, architecture, MCP,
+  lint, typecheck, focused tests, and the relevant build.
 
 ### Completion after moving the current occurrence (2026-08-11)
 
