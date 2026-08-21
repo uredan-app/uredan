@@ -27,6 +27,21 @@ const tokenSchema = z
     token_type: z.literal("bearer")
   })
   .passthrough();
+const oauthErrorSchema = z.object({ error: z.string().trim().min(1).max(100) }).passthrough();
+const oauthFailureReasonSchema = z.enum([
+  "access_denied",
+  "authorization_pending",
+  "bad_refresh_token",
+  "bad_verification_code",
+  "device_flow_disabled",
+  "expired_token",
+  "incorrect_client_credentials",
+  "incorrect_device_code",
+  "redirect_uri_mismatch",
+  "slow_down",
+  "unsupported_grant_type",
+  "unverified_user_email"
+]);
 
 const githubOwnerSchema = z.string().regex(/^[A-Za-z0-9](?:[A-Za-z0-9-]{0,99})$/);
 const githubRepositoryNameSchema = z.string().regex(/^[A-Za-z0-9._-]{1,100}$/);
@@ -132,6 +147,7 @@ const pullSchema = z
 
 export class GithubProviderError extends Error {
   readonly retryAt: Date | null;
+  readonly failureReason: GithubOauthFailureReason | null;
 
   constructor(
     readonly code:
@@ -141,13 +157,20 @@ export class GithubProviderError extends Error {
       | "rate_limited"
       | "reconnect_required",
     message: string,
-    options?: ErrorOptions & { retryAt?: Date }
+    options?: ErrorOptions & { failureReason?: GithubOauthFailureReason; retryAt?: Date }
   ) {
     super(message, options);
     this.name = "GithubProviderError";
     this.retryAt = options?.retryAt ?? null;
+    this.failureReason = options?.failureReason ?? null;
   }
 }
+
+export type GithubOauthFailureReason =
+  | z.infer<typeof oauthFailureReasonSchema>
+  | "http_error"
+  | "invalid_response"
+  | "unknown_oauth_error";
 
 export type GithubUserGrant = Readonly<{
   accessToken: string;
@@ -272,8 +295,25 @@ async function requestJson(
   return boundedJson(response);
 }
 
-function grantFromToken(value: unknown, now = new Date()): GithubUserGrant {
-  const token = tokenSchema.parse(value);
+function oauthFailureReason(value: unknown): GithubOauthFailureReason {
+  const parsed = oauthErrorSchema.safeParse(value);
+  if (!parsed.success) return "invalid_response";
+  const reason = oauthFailureReasonSchema.safeParse(parsed.data.error);
+  return reason.success ? reason.data : "unknown_oauth_error";
+}
+
+function grantFromToken(
+  value: unknown,
+  rejectionCode: "invalid_grant" | "reconnect_required",
+  now = new Date()
+): GithubUserGrant {
+  const parsed = tokenSchema.safeParse(value);
+  if (!parsed.success) {
+    throw new GithubProviderError(rejectionCode, "GitHub rejected the OAuth grant.", {
+      failureReason: oauthFailureReason(value)
+    });
+  }
+  const token = parsed.data;
   return {
     accessToken: token.access_token,
     refreshToken: token.refresh_token,
@@ -289,22 +329,31 @@ export async function exchangeGithubCode(
   verifier: string,
   now = new Date()
 ): Promise<GithubUserGrant> {
+  const body = new URLSearchParams({
+    client_id: config.clientId,
+    client_secret: config.clientSecret,
+    code,
+    redirect_uri: config.callbackUrl,
+    code_verifier: verifier
+  });
   const response = await fetchProvider(TOKEN_ENDPOINT, {
     method: "POST",
     redirect: "error",
     signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-    headers: { Accept: "application/json", "Content-Type": "application/json" },
-    body: JSON.stringify({
-      client_id: config.clientId,
-      client_secret: config.clientSecret,
-      code,
-      redirect_uri: config.callbackUrl,
-      code_verifier: verifier
-    })
+    headers: {
+      Accept: "application/json",
+      "Content-Type": "application/x-www-form-urlencoded"
+    },
+    body
   });
-  if (!response.ok)
-    throw new GithubProviderError("invalid_grant", "GitHub rejected the OAuth code.");
-  return grantFromToken(await boundedJson(response), now);
+  const value = await boundedJson(response);
+  if (!response.ok) {
+    const reason = oauthFailureReason(value);
+    throw new GithubProviderError("invalid_grant", "GitHub rejected the OAuth code.", {
+      failureReason: reason === "invalid_response" ? "http_error" : reason
+    });
+  }
+  return grantFromToken(value, "invalid_grant", now);
 }
 
 export async function refreshGithubGrant(
@@ -313,22 +362,30 @@ export async function refreshGithubGrant(
   refreshToken: string,
   now = new Date()
 ): Promise<GithubUserGrant> {
+  const body = new URLSearchParams({
+    client_id: config.clientId,
+    client_secret: config.clientSecret,
+    grant_type: "refresh_token",
+    refresh_token: refreshToken
+  });
   const response = await fetchProvider(TOKEN_ENDPOINT, {
     method: "POST",
     redirect: "error",
     signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-    headers: { Accept: "application/json", "Content-Type": "application/json" },
-    body: JSON.stringify({
-      client_id: config.clientId,
-      client_secret: config.clientSecret,
-      grant_type: "refresh_token",
-      refresh_token: refreshToken
-    })
+    headers: {
+      Accept: "application/json",
+      "Content-Type": "application/x-www-form-urlencoded"
+    },
+    body
   });
+  const value = await boundedJson(response);
   if (!response.ok) {
-    throw new GithubProviderError("reconnect_required", "GitHub authorization must be renewed.");
+    const reason = oauthFailureReason(value);
+    throw new GithubProviderError("reconnect_required", "GitHub authorization must be renewed.", {
+      failureReason: reason === "invalid_response" ? "http_error" : reason
+    });
   }
-  return grantFromToken(await boundedJson(response), now);
+  return grantFromToken(value, "reconnect_required", now);
 }
 
 export async function revokeGithubGrant(

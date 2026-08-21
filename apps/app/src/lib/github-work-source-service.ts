@@ -42,6 +42,7 @@ const OAUTH_TTL_MS = 10 * 60_000;
 const TRANSIENT_RETRY_BASE_MS = 30_000;
 const TRANSIENT_RETRY_MAX_MS = 15 * 60_000;
 const CIRCUIT_FAILURE_THRESHOLD = 3;
+type GithubOauthCompletionStage = "token_exchange" | "identity" | "persistence" | "discovery";
 const tokenGrantSchema = z
   .object({
     accessToken: z.string().min(1).max(4_096),
@@ -181,6 +182,29 @@ function transientRetry(
     notBefore: new Date(now.getTime() + backoff + jitter),
     reason: consecutiveFailures >= CIRCUIT_FAILURE_THRESHOLD ? "circuit_open" : "sync_failed"
   };
+}
+
+function oauthCompletionFailureReason(error: unknown): string {
+  if (error instanceof GithubProviderError) return error.failureReason ?? error.code;
+  if (error instanceof WorkSourceConflictError) return "conflict";
+  if (error instanceof GithubWorkSourceServiceError) return error.code;
+  if (error instanceof z.ZodError) return "invalid_response";
+  return "internal_error";
+}
+
+function logGithubOauthCompletion(
+  outcome: "cancelled" | "connected" | "error",
+  stage: GithubOauthCompletionStage,
+  error?: unknown
+): void {
+  const event = {
+    event: "github_oauth_completion",
+    outcome,
+    stage,
+    ...(error ? { reason: oauthCompletionFailureReason(error) } : {})
+  };
+  if (outcome === "error") console.error("github_oauth_completion", event);
+  else console.info("github_oauth_completion", event);
 }
 
 function cookieValue(
@@ -358,6 +382,7 @@ export function createGithubWorkSourceService(
       error: string | null;
       oauthCookie: string | null;
     }): Promise<{ kind: "connected" | "cancelled" | "error"; accountId: string | null }> {
+      let stage: GithubOauthCompletionStage = "token_exchange";
       try {
         const config = resolveWorkSourceConfig();
         if (!config.github || !input.oauthCookie) {
@@ -374,7 +399,10 @@ export function createGithubWorkSourceService(
         ) {
           throw new GithubWorkSourceServiceError("invalid_request", "Invalid OAuth transaction.");
         }
-        if (input.error || !input.code) return { kind: "cancelled", accountId: null };
+        if (input.error || !input.code) {
+          logGithubOauthCompletion("cancelled", stage);
+          return { kind: "cancelled", accountId: null };
+        }
         const grant: GithubUserGrant =
           config.github.mode === "mock"
             ? {
@@ -384,10 +412,12 @@ export function createGithubWorkSourceService(
                 refreshTokenExpiresAt: new Date(Date.now() + 180 * 24 * 60 * 60_000)
               }
             : await exchangeGithubCode(fetchProvider, config.github, input.code, payload.verifier);
+        stage = "identity";
         const identity =
           config.github.mode === "mock"
             ? { id: `local-${input.ownerId}`, login: "uredan-local" }
             : await getGithubIdentity(fetchProvider, grant.accessToken);
+        stage = "persistence";
         const connectionId = await persistGrant(
           input.ownerId,
           payload.connectionId,
@@ -395,9 +425,12 @@ export function createGithubWorkSourceService(
           grant,
           config
         );
+        stage = "discovery";
         await this.refresh(input.ownerId, connectionId);
+        logGithubOauthCompletion("connected", stage);
         return { kind: "connected", accountId: connectionId };
       } catch (error) {
+        logGithubOauthCompletion("error", stage, error);
         if (error instanceof WorkSourceConflictError) {
           throw new GithubWorkSourceServiceError("conflict", error.message);
         }

@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import {
   buildGithubAuthorizationUrl,
+  exchangeGithubCode,
   githubRateLimitRetryAt,
   listGithubRepositories,
   listGithubRepositoryWork,
@@ -38,6 +39,84 @@ describe("GitHub work-source provider", () => {
     expect(value.searchParams.get("redirect_uri")).toBe(
       "https://app.uredan.com/api/integrations/github/callback"
     );
+  });
+
+  it("exchanges the code with an exact URL-encoded PKCE request", async () => {
+    const fetchProvider = vi.fn<typeof fetch>().mockResolvedValue(
+      json({
+        access_token: "ghu_access-token",
+        expires_in: 28_800,
+        refresh_token: "ghr_refresh-token",
+        refresh_token_expires_in: 15_897_600,
+        token_type: "bearer"
+      })
+    );
+    const now = new Date("2026-08-21T01:00:00.000Z");
+
+    await expect(
+      exchangeGithubCode(
+        fetchProvider,
+        {
+          clientId: "Iv1.client-id",
+          clientSecret: "client-secret-value",
+          callbackUrl: "https://app.uredan.com/api/integrations/github/callback"
+        },
+        "one-time-code",
+        "v".repeat(64),
+        now
+      )
+    ).resolves.toEqual({
+      accessToken: "ghu_access-token",
+      refreshToken: "ghr_refresh-token",
+      accessTokenExpiresAt: new Date("2026-08-21T09:00:00.000Z"),
+      refreshTokenExpiresAt: new Date("2027-02-21T01:00:00.000Z")
+    });
+
+    const [, request] = fetchProvider.mock.calls[0]!;
+    expect(request).toEqual(
+      expect.objectContaining({
+        method: "POST",
+        redirect: "error",
+        headers: {
+          Accept: "application/json",
+          "Content-Type": "application/x-www-form-urlencoded"
+        }
+      })
+    );
+    expect(request?.body).toBeInstanceOf(URLSearchParams);
+    expect(Object.fromEntries(request?.body as URLSearchParams)).toEqual({
+      client_id: "Iv1.client-id",
+      client_secret: "client-secret-value",
+      code: "one-time-code",
+      redirect_uri: "https://app.uredan.com/api/integrations/github/callback",
+      code_verifier: "v".repeat(64)
+    });
+  });
+
+  it("classifies a successful HTTP OAuth error without retaining provider details", async () => {
+    const fetchProvider = vi.fn<typeof fetch>().mockResolvedValue(
+      json({
+        error: "incorrect_client_credentials",
+        error_description: "sensitive provider detail"
+      })
+    );
+
+    const exchange = exchangeGithubCode(
+      fetchProvider,
+      {
+        clientId: "Iv1.client-id",
+        clientSecret: "client-secret-value",
+        callbackUrl: "https://app.uredan.com/api/integrations/github/callback"
+      },
+      "one-time-code",
+      "v".repeat(64)
+    );
+
+    await expect(exchange).rejects.toMatchObject({
+      code: "invalid_grant",
+      failureReason: "incorrect_client_credentials"
+    });
+    await expect(exchange).rejects.not.toThrow("sensitive provider detail");
   });
 
   it("enumerates every repository page without following arbitrary redirects", async () => {
