@@ -50,6 +50,13 @@ internal completion stage and provider failure class. OAuth codes, tokens,
 state, cookies, user identity, installation identity, and provider response
 content remain excluded from logs.
 
+The subsequent preserved production Network trace showed GitHub returning the
+OAuth authorization-server issuer (`iss`) with the code and state. Uredan's
+callback rejected that standards-based parameter before dispatching completion.
+The selected correction accepts exactly one issuer with the exact GitHub OAuth
+value while still rejecting a missing, duplicated, unexpected, or different
+issuer. This adds no user-visible step and keeps callback data out of telemetry.
+
 Broad `https:` form submission, wildcard form targets, client-side navigation,
 and a second GitHub setup action are rejected. The selected correction adds
 only `https://github.com` to the existing `form-action` allowlist and retains
@@ -84,6 +91,8 @@ unchanged.
 - Assert token exchange failures are parsed into bounded internal classes and
   completion telemetry contains only the event, stage, and allowlisted reason;
   provider payloads and OAuth material must never be logged.
+- Assert the callback accepts exactly one GitHub OAuth issuer and rejects a
+  missing, duplicated, unexpected, or non-GitHub issuer before completion.
 - In the released production application, submit **Connect GitHub**, confirm
   GitHub authorization loads, return through the exact callback, and verify the
   connected identity and granted repository count without exposing private
