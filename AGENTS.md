@@ -309,3 +309,46 @@ A change is complete only when:
 - logs contain no task notes, OAuth tokens, payment details, secrets, or raw
   webhook bodies;
 - the pull request explains validation evidence and any rollout risk.
+
+## Cursor Cloud specific instructions
+
+The startup update script runs `pnpm install --frozen-lockfile`. Node 22 and
+pnpm are already provisioned. Copy the env file once with
+`cp .env.example .env.local`; it ships deterministic `UREDAN_AUTH_MODE=mock`
+and `UREDAN_BILLING_MODE=mock`, so local development needs no Postgres, Neon
+Auth, Stripe, or Google OAuth. Commands and ports are documented in `README.md`
+and `CONTRIBUTING.md`; standard gates (`pnpm lint`, `pnpm typecheck`,
+`pnpm test`, `pnpm db:check`, `pnpm check:architecture`, `pnpm mcp:check`,
+`pnpm build`) run without external services.
+
+Services: `pnpm dev` starts the authenticated planner (`@uredan/app`,
+`http://localhost:3000`), the marketing site (`@uredan/web`,
+`http://localhost:3001`), and Storybook (`http://localhost:6006`) together.
+Use `pnpm dev:app` / `pnpm dev:web` / `pnpm storybook` to run one at a time.
+
+Non-obvious dev caveats (mock mode uses an offline IndexedDB planner replica
+per mock owner, coordinated over `BroadcastChannel`):
+
+- In `next dev`, React Strict Mode double-mounts the replica, so a stale
+  session can be detected and the replica quarantined. It surfaces as an
+  "Offline capture needs attention" toast with the composer disabled and the
+  Braindump appearing empty. This is dev-only. Recover by clearing site data
+  (Chrome DevTools → Application → Clear site data) and reloading; a clean
+  replica creates and persists tasks correctly across reloads. The production
+  build (`next build` / `next start`) and CI do not double-mount and are
+  unaffected.
+- Run Playwright e2e with a single worker locally: `CI=1 pnpm test:e2e:smoke`
+  or add `--workers=1`. The default parallel workers share one mock-owner
+  IndexedDB on a single origin and collide, producing spurious
+  "already contains unverified data" quarantine failures (for example
+  "persists a Braindump capture"). CI already pins `workers: 1`.
+- e2e requires Playwright browsers, which are not part of `pnpm install`.
+  Install them once with
+  `pnpm --filter @uredan/app exec playwright install --with-deps chromium webkit`.
+  `pnpm test:e2e` builds and serves the app; with servers already on 3000/3001
+  it reuses them, so stop `pnpm dev` first if you want it to run its own
+  production build.
+
+`next dev` and `next build` rewrite the committed `apps/*/next-env.d.ts`
+`.next/types` vs `.next/dev/types` reference. That churn is environment noise;
+do not commit it.
