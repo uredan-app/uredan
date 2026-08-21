@@ -13,7 +13,6 @@ import {
   type AnyColumn,
   type SQL
 } from "drizzle-orm";
-import { alias } from "drizzle-orm/pg-core";
 import { z } from "zod";
 
 import { getDb, type Database } from "../client";
@@ -118,8 +117,8 @@ async function refreshOwnerProjectionState(
      where item.owner_id = ${ownerId}
   `);
 
-  const item = alias(externalWorkItems, "snapshot_item");
-  const observation = alias(externalWorkItemObservations, "snapshot_observation");
+  const item = externalWorkItems;
+  const observation = externalWorkItemObservations;
   const relationship = sql<AvailableWorkItemRow["relationship"]>`coalesce((
     select ${observation.relationship}
       from ${observation}

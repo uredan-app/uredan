@@ -72,6 +72,15 @@ accept the exact optional suffix. Other punctuation and control characters
 remain rejected, and actor identities are still used only for relationship
 classification.
 
+After the provider response became valid, the released production refresh
+reached installation persistence but rolled back while refreshing linked-task
+projections. The correlated projection query interpolated Drizzle table aliases
+as standalone relation names, so PostgreSQL rejected the nonexistent
+`snapshot_item` relation even when the owner had no linked GitHub tasks. The
+selected correction references the actual owner-scoped projection tables in
+those subqueries. It changes no user step or authority boundary and retains the
+transactional rollback behavior for genuine persistence failures.
+
 Broad `https:` form submission, wildcard form targets, client-side navigation,
 and a second GitHub setup action are rejected. The selected correction adds
 only `https://github.com` to the existing `form-action` allowlist and retains
@@ -112,6 +121,9 @@ unchanged.
   without retaining or logging normalized key material.
 - Assert provider normalization accepts bounded GitHub App actor logins ending
   in `[bot]` without widening repository-owner or installation-owner grammar.
+- Run installation and item replacement against disposable PostgreSQL and
+  prove the owner projection refresh persists a healthy installation and makes
+  its unlinked work available without referencing synthetic alias relations.
 - In the released production application, submit **Connect GitHub**, confirm
   GitHub authorization loads, return through the exact callback, and verify the
   connected identity and granted repository count without exposing private
