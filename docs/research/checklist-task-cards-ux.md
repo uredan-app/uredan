@@ -399,6 +399,107 @@ planned linked child remains in its date or Backlog destination.
   Braindump grouping, sync protocol/server, Planner and Tasks projection,
   formatting, architecture, MCP, lint, typecheck, app tests, and build gates.
 
+## Task-backed grouping and offline continuity amendment
+
+Reviewed: 2026-08-20
+
+### User outcome and frequency
+
+An owner can group selected tasks without losing their task fields or moving
+the originals to Trash, and can expand a previously synchronized checklist
+while offline. Grouping remains an occasional multi-selection action; reading
+and completing checklist work is frequent. Scheduled-time entry and planned-
+duration editing remain their existing anchored card/detail controls.
+
+### Existing journey and regression surface
+
+The standard flow is select two or more tasks, choose **Group as checklist**,
+review or enter the parent title, then create the parent. Before this amendment
+the server copied titles into legacy checklist rows and trashed each source,
+even though ordinary checklist creation already produced canonical child tasks.
+The offline replica stored child task rows and parent progress, but omitted the
+ordered relationship payload, so expansion attempted an online preparation read
+and surfaced a property-unavailable error. Scheduled-time entry was also
+incorrectly constrained by the auto-arrangement increment, and the planned-time
+AI action followed the presets rather than the popover heading.
+
+The regression surface is the atomic grouping transaction, List inheritance,
+source versions and lifecycle, child projection rules, checklist order and
+completion, sync revisions, offline bootstrap, Planner/Tasks filtering, the
+duration popover's focus order, and Timeline drag/keyboard snapping.
+
+### Current pattern evidence
+
+[Atlassian's current Trello checklist guidance](https://support.atlassian.com/trello/docs/adding-checklists-to-cards/)
+and [ClickUp's current checklist guidance](https://help.clickup.com/hc/en-us/articles/6309942197783-Use-task-checklists)
+were revalidated on 2026-08-20. Both treat richer checklist work as task/card
+work: Trello converts an item when it needs descriptions, attachments, and
+labels, while ClickUp can create tasks or subtasks from individual or all
+checklist items. Uredan already accepted the stronger canonical-child model in
+ADR 0034, so retaining the selected canonical tasks is more consistent than
+copying their titles into a second legacy representation. The existing day-
+Timeline and AI-suggestion research still covers exact-time entry and header-
+level contextual actions; no new destination or modal is added.
+
+### Options and rejected alternatives
+
+1. Keep title-only rows and Trash. Rejected because grouping discards the
+   selected tasks' task-backed continuity and contradicts new checklist writes.
+2. Copy the selected tasks into new child tasks and keep or trash the sources.
+   Rejected because it duplicates identity, completion, and field state.
+3. Link each selected canonical task to the new parent in one owner transaction.
+   Chosen. Mixed Lists converge to the parent's null List; recurring, already-
+   linked, or checklist-owning sources are rejected to preserve one-level rules.
+4. Fetch checklist rows whenever an offline parent expands. Rejected because a
+   disconnected fetch cannot provide deterministic cached behavior.
+5. Replicate ordered relationship rows beside existing child task records.
+   Chosen. Relationship mutations remain online-only until the sync protocol
+   gains a reviewed composite mutation.
+
+### Recommended integration and before/after steps
+
+Grouping keeps the same four user steps and focus/cancellation behavior; only
+the result changes from recoverable source Trash to linked task children. The
+dialog states that fields are preserved. Offline expansion changes from an
+erroring preparation request to immediate cached rendering. Custom scheduled-
+time entry accepts any minute, while Timeline drag, resize, automatic placement,
+and keyboard movement continue to use the saved planning increment. **Suggest
+time** moves into the planned-time popover header without adding a step.
+
+### State, responsive, accessibility, and data contract
+
+- Desktop, 375 px, touch, keyboard, Escape, focus return, and reduced motion
+  reuse the existing dialog, popover, disclosure, and card behavior.
+- Loading keeps the parent and known item titles. Offline hydration renders the
+  ordered cached relationship and cached canonical child fields without a
+  network request; relationship mutation stays visibly disabled offline.
+- Empty, read-only, disabled, error, conflict, and rollback states keep their
+  current surfaces. A failed grouping leaves every source unlinked and creates
+  no parent. Success is non-destructive, so Trash recovery copy is removed.
+- The new v2 grouping capability returns linked task IDs and current source
+  versions. The previous capability retains its old semantics for compatible
+  clients. Owner, entitlement, exact-version, one-level, List inheritance, and
+  idempotency checks remain server-authoritative.
+- Sync task payloads add bounded ordered checklist items. Child tasks remain
+  separate records; the browser joins them locally by task ID. No task content
+  enters coordination metadata or logs.
+
+### Verification plan
+
+- Prove v1 grouping retains its legacy contract and v2 atomically links source
+  tasks, preserves their fields/lifecycle/order, rejects invalid nesting and
+  recurrence, handles mixed Lists, and emits parent/child sync changes.
+- Verify Planner and Tasks update children in place, hide unplaced children,
+  retain planned children, and show the revised dialog copy at desktop and
+  375 px with keyboard cancellation/focus return.
+- Round-trip a 09:37 scheduled time through UI, application, persistence, sync,
+  and replica while retaining increment snapping for Timeline manipulation.
+- Bootstrap the replica online, disconnect, expand a parent, and verify ordered
+  child cards render from IndexedDB without the unavailable-property error.
+- Storybook-test the planned-time header AI position and manual fields during
+  suggestion loading; rerun architecture, MCP, DB, type, unit, Storybook,
+  application build, and focused browser gates.
+
 ## Verification plan
 
 - Domain/application tests cover canonical creation, legacy compatibility,
@@ -421,3 +522,73 @@ planned linked child remains in its date or Backlog destination.
   status pickers, Timeline totals/order, recurrence, reminder delivery state,
   import/grouping, Trash, replica rollback, accessibility, formatting,
   architecture, MCP, database, unit, Storybook, build, and focused Playwright.
+
+## Narrow follow-up: direct checklist capture and duration split placement
+
+Reviewed: 2026-08-20
+
+### User outcome and frequency
+
+A person can type a checklist task as soon as task details opens and can find
+the occasional Split action beside Planned time. Success means checklist entry
+no longer begins with a reveal button and Split no longer consumes a second row
+under the duration field.
+
+### Existing journey and regression surface
+
+The canonical child-task boundary, validation, rollback, parent relationship,
+and expanded-card rendering remain unchanged. Checklist creation changes from
+**Add item** -> type -> submit to type -> submit. Splitting remains one icon
+activation followed by the existing focused dialog. The regression surface is
+Copy, multiline paste, the 100-child limit, loading, pending, failure,
+read-only/offline states, deletion focus, child nesting rejection, Planned time
+layout, split eligibility, dialog cancellation, and focus return.
+
+The accepted title-first Uredan composer already keeps an **Add a task** field
+present and focused after Enter, and existing details labels already pair
+bounded icon actions with their field. This applies those exact patterns, so
+additional external workflow research would not change the decision.
+
+### Options and rejected alternatives
+
+1. Rename **Add item** without removing the reveal step. Rejected because it
+   does not improve direct capture.
+2. Reuse the full Planner composer. Rejected because its optional task
+   properties cannot be applied by the checklist add command.
+3. Put Split in a general overflow. Rejected because it obscures the field the
+   action changes.
+4. Use a persistent lightweight title composer plus a trailing icon-only Split
+   action in the Planned time label row. Selected because it reduces capture by
+   one step without changing canonical child or duration capabilities.
+
+### Recommended integration and before/after steps
+
+Place **Add a task** immediately after the Checklist header and before child
+cards. Enter submits all non-empty lines, successful submission clears the
+draft and keeps focus, Escape clears without hiding the field, and a failed
+submission preserves the draft. Copy remains in the header. Limit, pending,
+read-only, and offline states disable the input without removing it.
+
+Place a Scissors-only **Split task** trigger at the trailing edge of the
+**Planned time** label row. Keep the existing dialog, duration suggestions,
+confirm/cancel flow, and disabled conditions.
+
+### State, responsive, accessibility, and data contract
+
+The composer and Split trigger retain 44 px coarse-pointer targets, shared
+focus rings, complete accessible names, narrow-screen wrapping, and immediate
+reduced-motion behavior. Deletion falls back to the persistent composer after
+next/previous children. Neither change adds a nested checklist, mutation,
+schema, ownership, entitlement, browser, application, or MCP contract.
+
+### Verification plan
+
+- Cover direct Enter submission, continued focus, multiline paste, failure
+  preservation, limit/read-only disabling, Copy, and deletion fallback in the
+  shared checklist story and focused browser test.
+- Assert Split is icon-only, belongs to the Planned time label row, opens the
+  unchanged dialog, returns focus, and preserves all disabled conditions at
+  desktop and 375 px.
+- Re-run checklist application/persistence coverage, shared accessibility,
+  Storybook, focused Planner browser coverage, format, architecture, MCP, lint,
+  typecheck, tests, and relevant builds.

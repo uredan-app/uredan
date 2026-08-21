@@ -7,6 +7,7 @@ import { Suspense } from "react";
 
 import { PlannerClient } from "@/components/planner-client";
 import { resolveCalendarIntegrationRolloutState } from "@/lib/calendar-integration-config";
+import { resolveWorkSourceRolloutState } from "@/lib/work-source-config";
 import { loadPlannerShell, PlannerAuthenticationError } from "@/lib/planner-server";
 import { createPlannerSyncScopeToken } from "@/lib/planner-sync-scope";
 import { isAiTaskSuggestionsEnabled } from "@/lib/task-ai-suggestions";
@@ -57,14 +58,17 @@ async function PlannerPageContent({ searchParams }: PlannerPageProps) {
 
   await connection();
   const requestHeaders = new Headers(await headers());
-  const payload = await loadPlannerShell(requestHeaders, selectedDate ?? startDate).catch(
-    (error) => {
-      if (error instanceof PlannerAuthenticationError) {
-        redirect("/sign-in?returnTo=/planner");
-      }
-      throw error;
+  // The selected day anchors the visible range, while `start` keeps pinning mock Today.
+  const payload = await loadPlannerShell(
+    requestHeaders,
+    selectedDate ?? startDate,
+    startDate
+  ).catch((error) => {
+    if (error instanceof PlannerAuthenticationError) {
+      redirect("/sign-in?returnTo=/planner");
     }
-  );
+    throw error;
+  });
   const rawReadOnly = resolvedSearchParams.readOnly;
   const previewReadOnly =
     payload.mode === "mock" && (Array.isArray(rawReadOnly) ? rawReadOnly[0] : rawReadOnly) === "1";
@@ -100,13 +104,16 @@ async function PlannerPageContent({ searchParams }: PlannerPageProps) {
         })
       : null;
   const calendarConfig = resolveCalendarIntegrationRolloutState();
+  const workSourceConfig = resolveWorkSourceRolloutState(process.env, payload.user.id);
 
   return (
     <PlannerClient
       key={`${payload.user.id}:${payload.timezone}:${payload.today}:${payload.appearance.colorMode}:${payload.appearance.visualTheme}`}
       initialTasks={payload.tasks}
       aiTaskSuggestionsEnabled={payload.mode === "live" && isAiTaskSuggestionsEnabled()}
+      automaticDurationEnabled={payload.automaticDurationEnabled}
       calendarEventsEnabled={calendarConfig.enabled}
+      workSourcesEnabled={payload.mode === "live" && workSourceConfig.available}
       initialNextCursor={payload.nextCursor}
       initialStartDate={payload.startDate}
       initialSelectedDate={selectedDate}

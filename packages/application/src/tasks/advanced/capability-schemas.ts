@@ -411,6 +411,19 @@ const groupTasksAsChecklistOutputSchema = z
   })
   .strict();
 
+const groupTasksAsChecklistTasksOutputSchema = z
+  .object({
+    parentTaskId: taskIdSchema,
+    parentTaskVersion: taskVersionSchema,
+    parentListId: taskIdSchema.nullable(),
+    items: checklistTasksSchema.refine(
+      (items) => items.every(({ taskId }) => taskId !== null),
+      "Every grouped checklist item must link to a task."
+    ),
+    sourceTaskVersions: expectedTaskVersionsSchema
+  })
+  .strict();
+
 const splitTaskDurationInputSchema = z
   .object({
     idempotencyKey: idempotencyKeySchema,
@@ -483,7 +496,7 @@ const reorderListTasksOutputSchema = z
   })
   .strict();
 
-const customListIconSchema = z
+const customIconContentSchema = z
   .object({
     contentType: z.enum(["image/png", "image/jpeg", "image/webp"]),
     contentBase64: z.string().min(1).max(180_000),
@@ -497,7 +510,7 @@ const getCustomListIconOutputSchema = z
   .object({
     listId: taskIdSchema,
     listVersion: taskVersionSchema,
-    icon: customListIconSchema.nullable()
+    icon: customIconContentSchema.nullable()
   })
   .strict();
 const setCustomListIconInputSchema = z
@@ -505,7 +518,24 @@ const setCustomListIconInputSchema = z
     idempotencyKey: idempotencyKeySchema,
     listId: taskIdSchema,
     expectedVersion: taskVersionSchema,
-    icon: customListIconSchema.omit({ updatedAt: true }).nullable()
+    icon: customIconContentSchema.omit({ updatedAt: true }).nullable()
+  })
+  .strict();
+
+const getCustomLabelIconInputSchema = z.object({ labelId: advancedEntityIdSchema }).strict();
+const getCustomLabelIconOutputSchema = z
+  .object({
+    labelId: advancedEntityIdSchema,
+    labelVersion: entityVersionSchema,
+    icon: customIconContentSchema.nullable()
+  })
+  .strict();
+const setCustomLabelIconInputSchema = z
+  .object({
+    idempotencyKey: idempotencyKeySchema,
+    labelId: advancedEntityIdSchema,
+    expectedVersion: entityVersionSchema,
+    icon: customIconContentSchema.omit({ updatedAt: true }).nullable()
   })
   .strict();
 
@@ -848,6 +878,10 @@ export const advancedCapabilitySchemasById = {
     input: groupTasksAsChecklistInputSchema,
     output: groupTasksAsChecklistOutputSchema
   },
+  "tasks.group_as_checklist_v2": {
+    input: groupTasksAsChecklistInputSchema,
+    output: groupTasksAsChecklistTasksOutputSchema
+  },
   "tasks.split_duration": {
     input: splitTaskDurationInputSchema,
     output: splitTaskDurationOutputSchema
@@ -863,6 +897,14 @@ export const advancedCapabilitySchemasById = {
   "lists.set_custom_icon": {
     input: setCustomListIconInputSchema,
     output: getCustomListIconOutputSchema
+  },
+  "labels.get_custom_icon": {
+    input: getCustomLabelIconInputSchema,
+    output: getCustomLabelIconOutputSchema
+  },
+  "labels.set_custom_icon": {
+    input: setCustomLabelIconInputSchema,
+    output: getCustomLabelIconOutputSchema
   },
   "labels.list": {
     input: listLabelsInputSchema,
@@ -1005,6 +1047,7 @@ export type AdvancedTaskReadCapabilityId =
   | "checklists.get"
   | "checklists.get_v2"
   | "lists.get_custom_icon"
+  | "labels.get_custom_icon"
   | "labels.list"
   | "labels.get_for_task"
   | "list_labels.list"
@@ -1039,10 +1082,12 @@ export {
   convertChecklistItemToTaskInputSchema,
   createRecurrenceInputSchema,
   getChecklistInputSchema,
+  getCustomLabelIconInputSchema,
   getCustomListIconInputSchema,
   groupTasksAsChecklistInputSchema,
   splitTaskDurationInputSchema,
   reorderListTasksInputSchema,
+  setCustomLabelIconInputSchema,
   setCustomListIconInputSchema,
   getReminderInputSchema,
   getTaskLabelsInputSchema,

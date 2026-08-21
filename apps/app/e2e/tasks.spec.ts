@@ -189,6 +189,26 @@ async function dragTaskLibraryNavigationItem(source: Locator, target: Locator) {
   );
 }
 
+async function dragTaskViewCard(page: Page, source: Locator, target: Locator) {
+  const [sourceBox, targetBox] = await Promise.all([
+    source.locator("[data-task-card-details]").boundingBox(),
+    target.boundingBox()
+  ]);
+  expect(sourceBox).not.toBeNull();
+  expect(targetBox).not.toBeNull();
+  const start = {
+    x: sourceBox!.x + sourceBox!.width / 2,
+    y: sourceBox!.y + sourceBox!.height / 2
+  };
+  await page.mouse.move(start.x, start.y);
+  await page.mouse.down();
+  await page.mouse.move(start.x + 12, start.y + 8, { steps: 3 });
+  await page.mouse.move(targetBox!.x + targetBox!.width / 2, targetBox!.y + targetBox!.height / 2, {
+    steps: 8
+  });
+  await page.mouse.up();
+}
+
 async function selectTask(page: Page, name: string) {
   const checkbox = page.getByRole("checkbox", { name: `Select ${name}` });
   const positioned = await checkbox.evaluate((element) => {
@@ -434,6 +454,125 @@ test("reorders Lists and labels by dragging desktop sidebar rows", async ({ page
   await dragTaskLibraryNavigationItem(labelRows.nth(0), labelRows.nth(1));
   await expect(labelRows.nth(0)).toContainText("Second label");
   await expect(labelRows.nth(1)).toContainText("First label");
+});
+
+test("reorders complete List cards without moving tasks between planned days", async ({
+  page
+}, testInfo) => {
+  test.skip(
+    testInfo.project.name !== "chromium-desktop-1280",
+    "One desktop reference covers List card pointer and keyboard ordering."
+  );
+  await gotoTasks(page);
+
+  await page.getByRole("button", { name: "Create a List" }).click();
+  await page.getByRole("textbox", { name: "List name" }).fill("Card order");
+  await page.getByRole("button", { name: "Create List" }).click();
+  await selectTaskView(page, "All");
+
+  await page.getByRole("button", { name: "Select", exact: true }).click();
+  for (const title of [
+    "Shape the day before it shapes you",
+    "Review launch notes",
+    "Take a screen-free walk"
+  ]) {
+    await page.getByRole("checkbox", { name: `Select ${title}` }).click();
+  }
+  await page.getByRole("combobox", { name: "Assign selected tasks" }).click();
+  await page.getByRole("option", { name: "Card order" }).click();
+  await selectTaskView(page, "Card order");
+
+  const activeCards = page
+    .locator('[data-task-library-group="active"]')
+    .locator("[data-task-view-sortable]");
+  await expect(activeCards).toHaveCount(3);
+  const orderedTitles = () =>
+    activeCards
+      .locator('[data-slot="task-card"] button[aria-label^="View details"]')
+      .evaluateAll((elements) =>
+        elements.map((element) =>
+          element.getAttribute("aria-label")?.replace("View details for ", "")
+        )
+      );
+  const plannedLabels = () =>
+    activeCards.evaluateAll((elements) =>
+      elements.map((element) =>
+        Array.from(element.querySelectorAll<HTMLElement>('button[aria-label^="Planned date for"]'))
+          .map((control) => control.getAttribute("aria-label"))
+          .join("|")
+      )
+    );
+  const labelsBefore = await plannedLabels();
+
+  await dragTaskViewCard(
+    page,
+    activeCards.filter({ hasText: "Take a screen-free walk" }),
+    activeCards.first()
+  );
+  await expect
+    .poll(orderedTitles)
+    .toEqual([
+      "Take a screen-free walk",
+      "Shape the day before it shapes you",
+      "Review launch notes"
+    ]);
+  expect(await plannedLabels()).toEqual([labelsBefore[2], labelsBefore[0], labelsBefore[1]]);
+
+  await dragTaskViewCard(
+    page,
+    activeCards.filter({ hasText: "Review launch notes" }),
+    activeCards.filter({ hasText: "Shape the day before it shapes you" })
+  );
+  await expect
+    .poll(orderedTitles)
+    .toEqual([
+      "Take a screen-free walk",
+      "Review launch notes",
+      "Shape the day before it shapes you"
+    ]);
+  expect(await plannedLabels()).toEqual([labelsBefore[2], labelsBefore[1], labelsBefore[0]]);
+
+  await openTaskFilters(page);
+  const search = page.getByRole("searchbox", { name: "Search tasks" });
+  await search.fill("Review");
+  await search.press("Enter");
+  await expect(page.locator("[data-task-view-sortable]")).toHaveCount(0);
+});
+
+test("keeps List ordering reachable from the 375 px task menu", async ({ page }, testInfo) => {
+  test.skip(
+    testInfo.project.name !== "chromium-mobile-375",
+    "One 375 px reference covers the non-drag ordering alternative."
+  );
+  await gotoTasks(page);
+  await page.getByRole("button", { name: "Create a List" }).click();
+  await page.getByRole("textbox", { name: "List name" }).fill("Mobile order");
+  await page.getByRole("button", { name: "Create List" }).click();
+  const composer = page.getByRole("textbox", { name: "Add task to Mobile order" });
+  await composer.fill("First mobile card");
+  await composer.press("Enter");
+  await composer.fill("Second mobile card");
+  await composer.press("Enter");
+
+  await page.getByRole("button", { name: "More actions for First mobile card" }).click();
+  const menu = page.getByRole("menu", { name: "Actions for First mobile card" });
+  await expect(menu.getByRole("menuitem", { name: "Move up in List" })).toBeVisible();
+  await menu.getByRole("menuitem", { name: "Move down in List" }).click();
+  const mobileCards = page
+    .locator('[data-task-library-group="active"]')
+    .locator('[data-slot="task-card"] button[aria-label^="View details"]');
+  await expect
+    .poll(() =>
+      mobileCards.evaluateAll((elements) =>
+        elements.map((element) =>
+          element.getAttribute("aria-label")?.replace("View details for ", "")
+        )
+      )
+    )
+    .toEqual(["Second mobile card", "First mobile card"]);
+  await expect
+    .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth))
+    .toBe(true);
 });
 
 test("shares the header Braindump toggle across Tasks and Planner without reserving space", async ({

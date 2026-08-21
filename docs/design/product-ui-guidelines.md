@@ -2,7 +2,7 @@
 
 Status: product design gate
 
-Last updated: 2026-08-17
+Last updated: 2026-08-20
 
 ## Product principle
 
@@ -11,6 +11,122 @@ quiet infrastructure for decisions, not a dashboard competing for attention.
 Use whitespace and alignment before color or decoration. The flat day surface
 may use restrained elevation to distinguish individual task actions without
 turning the planner into a stack of ornamental cards.
+
+## Task capture, detail actions, and Today recovery UX impact
+
+### User outcome and frequency
+
+People can add checklist tasks without first revealing a form, find task
+splitting beside the duration it acts on, and recover Today at the leading edge
+of an otherwise empty current-week rail. Checklist capture and Today recovery
+are frequent; duration splitting is occasional. Success means the checklist
+always begins with **Add a task**, the split action is an icon in the **Planned
+time** label row, and **Return to Today** aligns a non-empty current Backlog
+first or Today itself when that Backlog has no tasks.
+
+### Existing journey and regression surface
+
+Checklist creation currently requires **Add item** -> focus a revealed field ->
+enter content -> submit. The standard Planner composer already keeps its title
+field present, submits on Enter, and restores focus for continued capture. The
+split action currently sits below the duration field even though it changes
+that field. Desktop week entry currently shares one Backlog-or-Monday anchor
+between initial entry, week arrows, and Today recovery, leaving Today off-screen
+after an explicit recovery when the Backlog is empty.
+
+The checklist flow changes from reveal -> type -> submit to type -> submit, a
+one-step reduction. Splitting and Today recovery retain one activation, so
+their step-count delta is zero. Adjacent regressions are checklist Copy,
+multiline paste, the 100-item limit, canonical child creation, deletion focus,
+read-only/offline states, inspector grid alignment, split-dialog focus and
+disabled rules, initial/week-arrow alignment, Backlog loading and expansion,
+desktop virtualization, pinned Braindump widths, mobile date selection, and
+keyboard focus.
+
+### Current pattern evidence
+
+The accepted Uredan title-first composer already establishes a persistent
+**Add a task** field with Enter submission and continued focus. The accepted
+checklist-task contract keeps canonical one-level children and task-field
+rollback, so only the entry control changes. Label rows already place bounded
+icon actions at their trailing edge. The continuous Planner already aligns an
+available Backlog group or a dated group through the same scroll helper. These
+are exact extensions of accepted local patterns; additional external-product
+research would not change their insertion points or information hierarchy.
+
+### Options and rejected alternatives
+
+1. Keep **Add item** and only rename it. Rejected because capture still starts
+   with an unnecessary reveal step.
+2. Reuse the complete Planner composer inside a checklist. Rejected because it
+   would expose properties the checklist add capability cannot apply and
+   duplicate child-detail controls.
+3. Move Split into an overflow menu. Rejected because it hides an action whose
+   scope is exactly the adjacent duration field.
+4. Apply Today alignment to initial entry and week arrows too. Rejected because
+   the request concerns explicit Today recovery and week entry still benefits
+   from its accepted Backlog-or-Monday overview.
+5. Keep a lightweight persistent checklist composer, put an icon-only Split
+   action in the Planned time label row, and give Return to Today its own
+   Backlog-or-Today anchor. Selected because each action stays at its point of
+   use without adding a destination, overlay, or recurring step.
+
+### Recommended integration and before/after steps
+
+Render one always-present **Add a task** textarea immediately below the
+Checklist heading and above existing children. Enter submits all non-empty
+lines and keeps focus in the cleared field for the next task; multiline paste
+remains one bounded submission. Escape clears the draft but does not hide the
+composer. Copy remains the only header action. At the 100-item limit the field
+is disabled and the existing explanation remains adjacent.
+
+Place the existing Split dialog trigger at the top-right of the **Planned
+time** label row. Render only the Scissors icon, with the accessible name and
+hover title **Split task**. Preserve the dialog, values, confirmation,
+cancellation, focus return, and eligibility rules.
+
+On desktop, **Return to Today** keeps Today selected. If the current week's
+Backlog has tasks, align that Backlog at the existing 12 px inset; otherwise
+align Today at that inset. Initial Planner entry and previous/next week arrows
+continue to align a non-empty destination Backlog or an empty week's Monday.
+Mobile continues to bring Today into the selected-date strip.
+
+### State, responsive, accessibility, and data contract
+
+- The checklist composer uses the ordinary 44 px title-input target, wraps on
+  narrow screens without horizontal overflow, and stays visible but disabled
+  in pending, read-only, offline, or limit states. Pointer, touch, keyboard,
+  focus ring, error preservation, multiline paste, and reduced-motion behavior
+  reuse the existing checklist and composer contracts.
+- Failed checklist creation preserves the attempted draft. Successful creation
+  clears it only after authority confirms success and does not steal focus if
+  the user moved elsewhere. Deletion focuses the next item, previous item, then
+  the persistent checklist composer. Delete and Undo remain unchanged.
+- The icon-only Split action retains a 32 px desktop control and at least a
+  44 px coarse-pointer target through the shared responsive button tier. Its
+  accessible name, tooltip, focus ring, disabled state, and dialog focus return
+  do not depend on the icon.
+- Today alignment moves only the desktop scroll position. Loading waits for the
+  existing entry data boundary; errors, read-only, offline, Backlog expansion,
+  reduced motion, and task placement do not change. No focus is moved.
+- No task schema, ownership, entitlement, application capability, browser
+  route, or MCP contract changes. Checklist creation and duration splitting
+  still use their existing server-authoritative capabilities.
+
+### Verification plan
+
+- In shared checklist stories, type and press Enter without a reveal action,
+  assert continued focus, multiline submission, failure preservation,
+  read-only disabling, limit behavior, Copy, and deletion fallback.
+- In task-inspector tests and desktop/375 px browser coverage, assert the Split
+  icon is in the Planned time label row, keeps its accessible name, opens the
+  unchanged dialog, and respects disabled rules.
+- Unit-test empty and non-empty Today anchors separately from ordinary week
+  entry. In desktop browser coverage, horizontally displace the rail, activate
+  Return to Today, and assert Backlog-first with work and Today-first without
+  it; retain mobile Today selection and initial/week-arrow coverage.
+- Run shared UI, Storybook accessibility, focused Planner browser tests,
+  formatting, architecture, MCP, lint, typecheck, tests, and relevant builds.
 
 ## Foundation
 
@@ -155,8 +271,9 @@ People can scan and navigate the Planner with less repeated instructional text
 and less horizontal pressure in its most frequent controls. Success means an
 unassigned task's compact Status action is icon-only, the Braindump header says
 only **Braindump**, and the centered week control is a small circle that always
-returns the Planner to the current week with Today selected. Assigned Status
-names remain visible.
+returns the Planner to the current week with Today selected. ADR 0038 later made
+the assigned Status action icon-only on task cards as well; its name remains in
+the accessible name, hover title, and task details.
 
 ### Existing journey and regression surface
 
@@ -174,8 +291,8 @@ touch targets, and narrow authenticated-header layout.
 ### Current pattern evidence
 
 The shared task-property row already permits truly unset actions to remain
-icon-only while keeping complete accessible names, and assigned values remain
-visible rather than hover-only. The accepted compact authenticated-control
+icon-only while keeping complete accessible names, and at the time of this brief
+assigned values remained visible rather than hover-only. The accepted compact authenticated-control
 guidance uses 32 px desktop controls with 44 px coarse-pointer targets. The
 Braindump panel already has a dedicated Inbox glyph and heading, while its
 composer, empty state, and completed disclosure communicate the useful local
@@ -216,9 +333,9 @@ retry, and footer behavior are unchanged.
 The week picker remains previous week -> Today reset -> next week. Its middle
 control renders one circle, is named and titled **Return to Today**, and returns
 to the saved-timezone current week from every loaded week or horizontal rail
-position. Today remains selected; desktop aligns a non-empty week's Backlog
-first and an empty week at Monday, while mobile brings Today into view. The
-visible day and date labels continue to provide range context.
+position. Today remains selected; desktop aligns a non-empty current-week
+Backlog first and otherwise aligns Today, while mobile brings Today into view.
+The visible day and date labels continue to provide range context.
 
 ### State, responsive, accessibility, and data contract
 
@@ -704,10 +821,10 @@ Use a 4 px base unit and prefer the 8 px rhythm for visible layout:
 Desktop planner:
 
 - One horizontally scrollable, continuous day rail supports planning across
-  week boundaries. Today is the first visible day on initial load and after
-  activating the centered Today control, with one 12 px inter-column gutter
-  inward from the visible rail edge. This keeps the recovered day from feeling
-  flush without exposing any mounted earlier-day column or task card.
+  week boundaries. Initial entry aligns a non-empty destination Backlog or an
+  empty week's Monday. After activating the centered Today control, a non-empty
+  current-week Backlog remains first; otherwise Today is the first visible day,
+  with one 12 px inter-column gutter inward from the visible rail edge.
 - Keep the task rail as the default Planner view. **Plan** belongs to each
   loaded day header and opens that day's in-context timeline; it is not a
   duplicate global-header action. **Done** lives in the focused Timeline card
@@ -893,10 +1010,9 @@ Desktop planner:
   Its translucent semantic surface and restrained backdrop blur let the
   ambient canvas remain visible without weakening foreground contrast.
   Activating the circle selects Today and restores the current week with a
-  non-empty Backlog left-aligned before Monday or an empty week aligned at
-  Monday. Initial desktop entry and both week arrows use that same conditional
-  week anchor. Today may therefore begin off-screen later in the week;
-  horizontal scrolling remains the direct route to it.
+  non-empty Backlog left-aligned before Monday or, when that Backlog is empty,
+  Today left-aligned. Initial desktop entry and both week arrows keep their
+  separate conditional Backlog-or-Monday week anchor.
 
 Mobile planner:
 
@@ -1009,6 +1125,15 @@ Authenticated navigation and Tasks:
 - Search matches titles and notes. Use explicit Load more with stable cursor
   ordering rather than infinite scrolling. Manual order is available only
   where one stable destination owns that order.
+- In a complete, unfiltered active List using Default sort, task cards use the
+  ordinary card-surface pointer drag contract to change that List's manual
+  order. Keep the named Move up/down actions as the keyboard, touch, and
+  no-pointer alternative. Moving a List card never changes its planned day,
+  Backlog week, completion lane, List membership, due data, or other task
+  properties. When reordered List tasks already share one planned day, mirror
+  only their new relative order into that day by reusing their existing Planner
+  sort slots. Search, filters, saved views, Smart Views, labels, Trash,
+  non-default sorts, and incomplete cursor results remain non-draggable.
 - Active Lists and global labels are stable owner-managed sidebar orders. On
   desktop, dragging their complete named row reorders them directly without a
   permanent grip. Keep Move up/down in the selected view overflow as the
@@ -1105,102 +1230,120 @@ No action, destination, focus transition, or completion step changes.
 
 #### User outcome and frequency
 
-People can scan the values a task actually has without empty-state labels
+People can scan a task's title and the two properties that say where it lives —
+its List and its Labels — without an action row of repeated value strings
 competing for horizontal space. This affects every Planner, Braindump, Tasks,
-Plan, and expanded checklist-card visit. Success means assigned properties keep
-their current value beside the icon, unset properties reveal only their icon
-when the card is hovered or contains keyboard focus, and Complete or Reopen
-remains icon-only. Scheduled time and planned duration remain visible above the
-title because they are execution metadata rather than action labels.
+Plan, and expanded checklist-card visit. Success means the action row is
+icon-only at rest, an assigned List or Labels action spells out its name while
+the card is hovered, focused, or selected, and every other action keeps its
+value in its accessible name, hover title, and task details.
 
 #### Existing journey and regression surface
 
 The journey remains scan a task, then activate the same completion, Status,
 priority, duration, List, due-date, Labels, repeat, checklist, source, or
 overflow action in the same DOM and focus order. The standard-flow step delta
-is zero. The regression surface is assigned and unset properties; hover and
-keyboard reveal; selected cards; completed and read-only cards; nested
-checklist cards; long names and wrapping; 375 px touch use; 200% zoom; passive
-planned-repeat previews; and card details, selection, and drag activation.
+is zero. The regression surface is assigned and unset properties; hover,
+keyboard, and selection reveal; completed and read-only cards; nested checklist
+cards; long List and Label names and wrapping; 375 px touch use; 200% zoom;
+passive planned-repeat previews; and card details, selection, and drag
+activation.
 
 #### Current pattern evidence
 
 The accepted compact-task-card research already keeps truly unset actions
-mounted in stable order, collapses them at fine-pointer rest, and reveals their
-icons on card hover or `focus-within`; coarse pointers keep every writable icon
-reachable. That same research keeps assigned values visible and calls out
-completion as an icon-only action. The later all-actions expansion hid useful
-assigned values at rest and revealed empty labels such as **No priority** and
-**No due date** beside **Complete**, which made the frequent row noisier. This
-is a narrow correction to the accepted compact pattern, so additional workflow
-research would not change its insertion point, controls, or outcome.
+mounted in stable order, collapses them at fine-pointer rest, and reveals them
+on card hover, `focus-within`, or selection; coarse pointers keep every writable
+icon reachable. ADR 0021 established the bounded Labels presentation: a colored
+tag glyph, at most two names, then a count. The earlier value-aware correction
+kept every assigned value permanently visible, which restored a dense row of
+**High priority**, Status, due, **Repeating**, reminder, checklist, and source
+strings beside the List and Label names. The user supplied the explicit product
+decision recorded in [ADR 0038](../adr/0038-hover-revealed-task-card-action-names.md):
+reuse the existing reveal for the two recognition names and make every other
+action icon-only. This reuses the accepted reveal rather than introducing a
+control, so additional workflow research would not change its insertion point
+or outcome.
 
 #### Options and rejected alternatives
 
-1. Reveal labels for every action on hover, focus, or selection. Rejected
-   because empty labels and **Complete** add noise without communicating saved
-   task data.
-2. Keep every action icon-only. Rejected because it hides useful List, Label,
-   Status, priority, due-date, repeat, reminder, checklist, and source values
-   that help people scan the task.
-3. Keep assigned values visible, keep Complete or Reopen icon-only, and reveal
-   only the icons for unset controls on hover, `focus-within`, or selection.
-   Selected because it preserves useful metadata and the compact empty-state
-   treatment without changing controls or order.
+1. Keep every assigned value visible at rest. Rejected because the repeated
+   strings crowd 288 px planner columns and outweigh the title.
+2. Reveal every assigned value on hover. Rejected because a hovered row would
+   then expand into the same crowded field dashboard, and priority, Status,
+   due, repeat, reminder, checklist, and source already read from their icons,
+   accessible names, and task-library grouping.
+3. Make every action icon-only with no revealed text. Rejected because List and
+   Label names are the recognition cues people scan for, and their glyphs alone
+   do not distinguish similarly colored Lists or Labels.
+4. Keep every action icon-only at rest and reveal only assigned List and Labels
+   names on card hover, `focus-within`, or selection. Selected because it
+   reuses the accepted reveal, keeps the frequent recognition cue one glance
+   away, and removes the resting value strings without changing controls,
+   order, or activation count.
 
 #### Recommended integration and before/after steps
 
-Canonical task cards show text only when it describes a task value: for
-example **High priority**, **Work**, **Aug 17**, assigned Label names,
-**Repeating**, a reminder, checklist progress, or source. Complete and Reopen
-always show only their stateful check icon. A truly unset Status, priority,
-duration, List, due-date, or Labels control stays collapsed at desktop
-fine-pointer rest; card hover, `focus-within`, or selection restores its icon
-without rendering **Add** or **No value** copy. Touch layouts keep the same
-unset icons directly reachable, still without empty-state labels.
+Canonical task cards render no action text at rest. Completion, Status,
+priority, duration, due date, repeat, reminder, checklist progress, work
+sessions, and read-only source stay icon-only in every state. An assigned List
+or Labels action reveals its name — for Labels, each colored tag glyph, at most
+two names, then a count — when the card is hovered, contains keyboard focus, or
+is selected, alongside the unset-control reveal that already happens. A truly
+unset Status, priority, duration, List, due-date, or Labels control still stays
+collapsed at desktop fine-pointer rest and reveals only its icon, never **Add**
+or **No value** copy.
 
-Every action remains one activation before and after. Revealing an unset icon
-must not reorder controls, move focus, open a surface, shift assigned values,
-or shift timing above the title. Passive planned-repeat previews retain their
-always-readable metadata because they have no action row.
+Every action remains one activation before and after. Revealing a name must not
+reorder controls, move focus, open a surface, or shift the timing metadata
+above the title. Scheduled time and planned duration remain visible above the
+title because they are execution metadata rather than action labels. Passive
+planned-repeat previews retain their always-readable metadata because they have
+no action row.
 
 #### State, responsive, accessibility, and data contract
 
-- Desktop fine-pointer cards keep assigned values visible and reveal only unset
-  control icons on hover, `focus-within`, or selection. Leaving the card or
-  clearing focus/selection collapses those unset icons. The existing 120 ms
-  visual feedback applies; reduced motion makes it immediate.
-- At 375 px and on coarse pointers, every applicable action icon remains
-  visible with at least a 44 px effective target. Assigned values remain
-  visible; unset and completion actions keep complete accessible names, the
-  visible mobile actions menu, and task details, so touch never depends on
-  hover.
-- Long List, Label, Status, reminder, and due values truncate or wrap inside
-  the card without document overflow. Nested cards retain independent direct
-  action rows; expansion never reorders child or sibling controls.
+- Desktop fine-pointer cards show no action text at rest and reveal assigned
+  List and Labels names on hover, `focus-within`, or selection. Leaving the card
+  and clearing focus or selection collapses them again with the unset icons.
+  The existing 120 ms visual feedback applies; reduced motion makes it
+  immediate, and the reveal itself is a discrete display change rather than an
+  animation.
+- At 375 px and on coarse pointers there is no hover, so assigned List and
+  Labels names stay visible and every applicable action icon keeps at least a
+  44 px effective target. Unset and icon-only actions keep complete accessible
+  names, the visible mobile actions menu, and task details, so touch never
+  depends on hover.
+- Every icon-only action keeps its complete accessible name and matching hover
+  title, because that is now the only textual affordance for Status, priority,
+  due date, repeat, reminder, checklist progress, and source. Meaning never
+  depends on a revealed string or on color alone.
+- Long List and Label values truncate or wrap inside the card without document
+  overflow when revealed. Nested cards retain independent direct action rows;
+  expansion never reorders child or sibling controls.
 - Loading, empty, error, disabled, read-only, offline, rollback, destructive,
   and completed behavior keeps the same icons, accessible names, focus order,
-  and mutation authority. Icon-only actions retain their complete accessible
-  names and matching hover titles.
-- No task data, ownership, entitlement, persistence, browser route,
-  application capability, or MCP contract changes.
+  and mutation authority.
+- No task data, ownership, entitlement, persistence, browser route, application
+  capability, or MCP contract changes.
 
 #### Verification plan
 
-- Add shared Storybook interaction coverage that keeps assigned priority,
-  Status, List, due date, Labels, recurrence, reminder, checklist, and source
-  values visible at rest; confirms Complete or Reopen is icon-only; and proves
-  hover, keyboard focus, and selection reveal unset icons without empty copy or
-  changing DOM order.
-- At 375 px, assert every applicable action remains visible, named, and at
-  least 44 px; assigned values remain readable; unset and completion copy stays
-  absent; and the mobile menu still exposes property names.
+- Add shared Storybook interaction coverage that keeps priority, Status, due
+  date, recurrence, reminder, checklist, and source text absent in every state;
+  proves assigned List and Labels names are hidden at desktop rest and revealed
+  by `focus-within` and selection without empty copy or changed DOM order; and
+  confirms Complete or Reopen is icon-only.
+- At 375 px, assert assigned List and Labels names stay readable without hover,
+  every applicable action remains visible, named, and at least 44 px, the other
+  value strings stay absent, and the mobile menu still exposes property names.
 - Cover completed, read-only, nested checklist, long-name, and reduced-motion
   states. Confirm passive planned-repeat metadata is unchanged and no card or
   document horizontal overflow is introduced.
 - Re-run shared UI and Storybook tests, focused desktop/mobile Planner and
-  Tasks browser coverage, formatting, architecture, MCP, lint, typecheck, and
-  relevant builds.
+  Tasks browser coverage including real pointer hover, refreshed visual
+  baselines, formatting, architecture, MCP, lint, typecheck, and relevant
+  builds.
 
 ### Task-card note preview UX impact
 
@@ -1421,10 +1564,15 @@ available before dismissal.
   not use negative bottom spacing that pulls the Completed disclosure over the
   card. Active tasks, the Completed disclosure, and expanded completed tasks
   remain in normal document order inside that scroller.
-- Completed planned-day tasks remain on that day's Timeline as static muted
-  blocks labelled **Completed**. End the block at the saved completion time and
-  derive its start from the task estimate. Do not expose scheduling, reset, or
-  resize actions on completion-history blocks.
+- Completed planned-day tasks remain on that day's Timeline as muted blocks
+  labelled **Completed**. Before an explicit correction, end the block at the
+  saved completion time and derive its start from the task estimate. Let the
+  owner drag the block or use Up/Down and Shift+Up/Down to correct its start,
+  and expose the same bottom-edge pointer/touch and keyboard duration resize as
+  active blocks. Persist the corrected fixed start, duration, and completion
+  end atomically within the task's planned local day. Keep the completed
+  treatment throughout the interaction and do not expose reset-to-automatic,
+  because a history block has no automatic active placement to restore.
 - Keep the Completed disclosure on the flat day surface without a separator
   border. Completed Planner cards use the same near-transparent 35% muted
   semantic surface as future planned-repeat projections while their foreground
@@ -1493,16 +1641,21 @@ A compact task row contains:
    actions when needed.
 
 Optional List, repeat, reminder, checklist progress, label, and read-only task
-origin metadata share one quiet metadata region. Checklist progress is a
+origin metadata share one quiet metadata region. That region is icon-only at
+rest under ADR 0038: only an assigned List and an assigned Labels action spell
+out a visible name, and on desktop fine-pointer cards that name appears while
+the card is hovered, contains keyboard focus, or is selected. Coarse pointers
+and viewports below the desktop breakpoint keep those two names visible because
+they have no hover. Checklist progress is a
 labelled disclosure that expands the parent's one-level canonical checklist
 tasks immediately below that card. It starts collapsed, exposes
 `aria-expanded` and `aria-controls`, and never opens a second checklist
 popover. Scheduled checklist tasks also receive their ordinary Planner
-projection. A calendar-created task shows
-a visible provider name with a calendar icon and links only to its validated
+projection. A calendar-created task shows its provider icon, keeps the provider
+name in its accessible name and hover title, and links only to its validated
 source event; the treatment never implies that task edits synchronize back to
 the provider. Planner rows omit label chips but may use the compact
-named Labels action accepted by ADR 0021. Task-library rows show at most two
+named Labels action accepted by ADR 0021. Task-library rows reveal at most two
 neutral label names plus a count. A compact due control may communicate overdue or due-today
 state with restrained semantic text color while keeping the full state in its
 accessible name, task details, and applicable task-library group heading; do not
@@ -1513,7 +1666,8 @@ ellipsis or labelled task-details field as its non-pointer alternatives.
 Every writable Planner row keeps a compact List control in the DOM even when
 the task has no List. The unset control may be icon-only and visually quiet at
 desktop rest, but keeps a complete **No list** accessible name and reveals on
-hover or keyboard focus; an assigned List shows its icon and name. The anchored choice
+hover or keyboard focus; an assigned List always shows its icon and reveals its
+name with the same hover, focus, or selection state. The anchored choice
 calls the field **List**, includes **No list** as the explicit nullable state,
 and never changes planning placement or due fields. Task details, Quick Add,
 batch assignment, and List-removal feedback use the same terminology rather
@@ -1797,7 +1951,10 @@ and the shared Calendar. Optional Time appears only after a due date exists.
 Planned time and priority reuse the same anchored controls as task cards. The
 planned-time editor exposes separate Hours and Minutes fields so multi-hour
 estimates never require mental conversion to minutes; it still persists one
-bounded total-minute value. Scheduled time remains visibly labelled directly
+bounded total-minute value. When splitting is available, place its icon-only
+**Split task** action at the trailing edge of the **Planned time** label row;
+it opens the existing focused split dialog and never adds a second field row.
+Scheduled time remains visibly labelled directly
 after **Plan for** in task details. A planned-day task may set or clear its
 local `HH:mm` value on the saved five-minute grid; an unplanned or weekly-Backlog
 task keeps the empty control visible but disabled with guidance to choose a day
@@ -1868,6 +2025,14 @@ a confirmation modal. All means the template plus the current active
 occurrence; completed history is never rewritten. Skip, pause, resume, and stop
 are direct and offer Undo where applicable.
 
+Reopen remains the direct inverse of completion for the immediately previous
+recurring occurrence while its generated following occurrence is still
+current and incomplete. The same one-action control reopens the earlier task
+and moves the following task to recoverable Trash as a standalone task; no
+confirmation or recurrence editor step is added. If the following occurrence
+is complete or the series has advanced again, preserve both tasks and report a
+conflict instead of reopening older history.
+
 Use sentence-case product labels in every Repeat field and selected value;
 never expose storage tokens such as `daily` or `planned_date`. Optional repeat
 boundaries must not look like missing form content: show **No limit** for an
@@ -1937,8 +2102,10 @@ down, and Delete together as the keyboard/no-drag path. A scheduled projection
 elsewhere retains ordinary Planner card-surface drag behavior. Legacy rows
 retain their inline editor and Convert to task. Addition, completion, rename,
 reorder, delete, and Undo use the same focus and server-authoritative rollback
-rules as ordinary task fields. The Checklist header offers Copy before Add
-item, and task Markdown nests child titles and completion under the parent so
+rules as ordinary task fields. The Checklist header offers Copy, and an
+always-present **Add a task** composer sits immediately below it before the
+child list. Enter submits and keeps capture focused; Escape clears without
+hiding the composer. Task Markdown nests child titles and completion under the parent so
 exported context is not lost. The full relationship, projection, recurrence,
 lifecycle, and legacy-transition contract is recorded in
 [`checklist-task-cards-ux.md`](../research/checklist-task-cards-ux.md) and
@@ -2208,6 +2375,64 @@ privacy, data, state, and verification contract is recorded in
 [`calendar-integrations-ux.md`](../research/calendar-integrations-ux.md) and
 [ADR 0027](../adr/0027-read-only-calendar-integrations.md).
 
+## GitHub work sources in Settings, Planner, and Tasks
+
+GitHub is a read-only capture source, not an issue tracker inside Uredan. Keep
+identity and GitHub App installation management on canonical
+`/settings/integrations`, after Google Calendar. Do not add a top-level
+destination, onboarding step, permanent Planner lane, repository selector,
+provider color family, automatic import rule, or GitHub write-back. Lead with
+**Turn issues and pull requests into tasks. Uredan cannot change GitHub.**
+
+After at least one usable connection exists, expose one provider-neutral
+**Available work** action in Planner and Tasks. On desktop it swaps into the
+existing optional work-rail footprint and keeps the visible Planner or Tasks
+destination interactive. At 375 px it is a full-width secondary in-shell
+surface with a labelled Back action and exact focus return. Closing restores
+the prior Braindump rail state. Ordinary Quick Add and non-GitHub task flows
+gain no required control or step.
+
+The default result is every active unlinked item in configured scope, not an
+assignment-only inbox. Each row shows provider, Issue or Pull request,
+repository and number, lifecycle state, and relationship in text. Provide a
+direct **Add** to Braindump, labelled **Add to...** for keyboard and touch, a
+validated GitHub source action, bounded search and filters, explicit Load more,
+and Manage connections. Loading preserves panel geometry; stale rows remain
+readable but cannot create tasks; failures stay scoped; offline and read-only
+states disable creation without hiding provenance or cleanup.
+
+Fine-pointer drag begins only from non-interactive row space after the existing
+movement threshold. No task or link exists until drop. Valid destinations are
+Braindump, a visible Planner day, the visible Weekly Backlog, and Tasks views
+whose canonical composer configuration deterministically supplies one
+compatible property set. Upcoming, Overdue, Completed, Files, Archived, Trash,
+ambiguous filters, and read-only views never activate and never fall back.
+**Add to...** submits the same atomic capability for the same destinations.
+Escape cancels drag before menus and closes the Available work panel last.
+
+Task creation, source association, deterministic placement properties, and
+order are one server-authoritative transaction. Pending state disables only the
+source row. Success removes it and announces the destination with a View task
+action; failure keeps the row and focus. A concurrent association returns the
+existing task instead of creating a duplicate. Links survive completion,
+movement, and recoverable Trash; unlink or permanent deletion releases the
+item. Duplicate and future recurrence occurrences do not copy the link.
+
+A linked task shows quiet provider-neutral provenance on cards and in Task
+details. GitHub lifecycle state never changes task completion, priority,
+Status, due state, or styling. **Remove GitHub link** is an explicit Uredan-only
+mutation with Undo and never changes GitHub. Source URLs accept only canonical
+HTTPS `github.com/{owner}/{repository}/issues/{number}` or `/pull/{number}`
+paths validated against the owner-scoped observation.
+
+Discovery and linking use the provider-neutral authenticated application
+boundary with matching browser and MCP semantics under explicit
+`work-sources:read` plus task-write authority for creation. Connection, OAuth,
+installation, reconnect, and disconnect remain account-administration
+exemptions. The full UX, privacy, data, rollout, and verification contract is
+recorded in [PR 344](https://github.com/uredan-app/uredan/pull/344) and
+[ADR 0038](../adr/0038-read-only-github-work-sources.md).
+
 ## AI access in Settings
 
 MCP access is an occasional account integration, not a planner command. Keep it
@@ -2242,14 +2467,28 @@ prefill its existing required parent-title field, but never overwrites user
 input or submits the recoverable-destructive operation.
 
 When **Set duration automatically for new tasks** is enabled in Planning
-settings, creating a task without a supplied duration may return that task with
-one server-generated planned duration. This adds no composer control, prompt,
+settings, creating a task without a supplied duration returns that task with one
+server-generated planned duration. This adds no composer control, prompt,
 confirmation, or capture step. A duration chosen before submission always wins;
 the generated value uses the ordinary editable duration control and can be
 changed or cleared immediately. Disabling the account-level preference affects
-future creation only. Inference failure or timeout still creates the task with
-duration unset, and offline creation keeps the local duration unset until a
-server acknowledgement supplies an estimate.
+future creation only. Inference failure or timeout falls back to a one-hour
+duration rather than leaving the task unset, and offline creation keeps the
+local duration unset until a server acknowledgement supplies the value.
+
+Because that outcome is guaranteed, the new card keeps its duration control in
+the leading timing row from the first frame and shows the shared quiet progress
+indicator there until the authoritative duration arrives. The card must not
+render without a duration and then reflow when one appears. The control stays
+operable during the wait: a duration the user picks wins and ends the indicator,
+and the popover states that in one quiet status line. The indicator is the
+shared `AiProgressIndicator` primitive, reserved for bounded reasoning Uredan
+performs on the user's behalf so later automatic properties reuse one visual
+language. It carries no provider branding, no percentage, and no new action, it
+stops animating under reduced motion, and the trigger reports its state through
+its existing accessible name plus `aria-busy`. It never appears while offline,
+read-only, in mock previews, or when the rollout or the owner preference is off;
+a truly unset duration keeps its existing collapsed action-row affordance.
 
 The duration and label affordances use the same borderless Sparkles icon action
 in compact task controls and task details. Keep **Suggest time** and **Suggest
@@ -2261,6 +2500,8 @@ disable or move the surrounding manual controls.
 Do not add another task-card action, planner-header AI control, chat panel,
 assistant destination, streaming prose, provider branding, glow, gradient, or
 automatic background mutation beyond the bounded new-task duration rule above.
+Do not introduce a second progress treatment for automatic reasoning; extend the
+shared indicator instead.
 Manual controls remain enabled during inference. Use one quiet inline
 unavailable message, keep focus in the current control, and let Escape retain
 its existing focus-return behavior. Suggestions are absent while offline,
@@ -2539,7 +2780,8 @@ The complete interaction and recovery contract is recorded in
   same task. For operations that offer Undo, it restores the source instance
   and exact local order where manual ordering applies; placement reversal uses
   the same movement command.
-- Checklist item deletion focuses its next item, previous item, then Add item.
+- Checklist item deletion focuses its next item, previous item, then the
+  persistent **Add a task** composer.
   Recurring completion uses the initiating task instance's fallback and never
   jumps to the new occurrence in another projection.
 - Import error summaries link to the exact preview row. After commit, focus the
@@ -2561,8 +2803,12 @@ Never remove outlines without supplying the shared focus treatment.
   Parent cards add a checklist-task duration total only when it is positive and
   differs from the parent estimate.
 - Optional label icons use the bounded Lucide set and always accompany the
-  visible label name and existing color. A private raster List icon overrides
-  the curated glyph visually, but the List name and fallback glyph remain.
+  visible label name and existing color. A private raster List or label icon
+  overrides the curated glyph visually, but the name and fallback glyph remain,
+  and a failed image request falls back to that glyph rather than a gap.
+- The custom-icon control belongs to the editor of something that already
+  exists, never a creation form, and offers removal only while an image is
+  stored. Lists and labels share one control so both read the same limits.
 - List-result ordering stays inside the unfiltered selected List through named
   Move up/down card actions. It never changes a task's day, completion, or List.
 - Planner card lift collapses the source slot. The active insertion gap uses the

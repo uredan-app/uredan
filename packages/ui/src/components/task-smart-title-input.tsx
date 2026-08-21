@@ -277,6 +277,7 @@ export function TaskSmartTitleInput({
                     <LabelColorIcon
                       colorToken={option.selection.label.colorToken}
                       icon={option.selection.label.icon}
+                      customIconUrl={option.selection.label.customIconUrl}
                     />
                   ) : (
                     <TagIcon aria-hidden="true" className="size-3.5 text-muted-foreground" />

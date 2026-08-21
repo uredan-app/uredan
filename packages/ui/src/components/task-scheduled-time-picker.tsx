@@ -90,10 +90,6 @@ function TaskScheduledTimePicker({
       setError("Enter a valid 24-hour time.");
       return;
     }
-    if (minutes % 5 !== 0) {
-      setError("Scheduled time uses 5-minute increments.");
-      return;
-    }
     void saveMinutes(minutes);
   }
 
@@ -137,7 +133,7 @@ function TaskScheduledTimePicker({
             <Input
               id={inputId}
               type="time"
-              step={300}
+              step={60}
               value={draft}
               disabled={busy}
               aria-invalid={Boolean(error) || undefined}

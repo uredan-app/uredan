@@ -96,6 +96,10 @@ import {
   type CalendarIntegrationsControllerProps
 } from "./calendar-integrations-controller";
 import { McpAccessController, type McpAccessControllerProps } from "./mcp-access-controller";
+import {
+  GithubIntegrationsController,
+  type GithubIntegrationsControllerProps
+} from "./github-integrations-controller";
 import { activateSettingsSessionForMcpResume, mcpResumeRelayPath } from "./mcp-resume";
 import { settingsSectionPath, type SettingsSectionId } from "./settings-sections";
 
@@ -156,6 +160,7 @@ export type SettingsClientProps = {
     CalendarIntegrationsControllerProps,
     "timeZone" | "replicaOwnerId" | "replicaSessionBinding"
   >;
+  githubAccess?: GithubIntegrationsControllerProps;
   mcpAccess?: Omit<McpAccessControllerProps, "timeZone">;
   quickAdd: RouteQuickAddProps;
 };
@@ -260,6 +265,7 @@ export function SettingsClient({
   automaticDurationEnabled,
   statusSettings,
   calendarAccess,
+  githubAccess,
   mcpAccess,
   quickAdd
 }: SettingsClientProps) {
@@ -1301,14 +1307,17 @@ export function SettingsClient({
         </section>
       ) : null}
 
-      {activeSection === "integrations" && calendarAccess ? (
-        <div className="[&>section]:mt-0">
-          <CalendarIntegrationsController
-            {...calendarAccess}
-            timeZone={savedTimezone}
-            replicaOwnerId={user.id}
-            replicaSessionBinding={replicaSessionBinding}
-          />
+      {activeSection === "integrations" && (calendarAccess || githubAccess) ? (
+        <div className="space-y-6 [&>section]:mt-0">
+          {githubAccess ? <GithubIntegrationsController {...githubAccess} /> : null}
+          {calendarAccess ? (
+            <CalendarIntegrationsController
+              {...calendarAccess}
+              timeZone={savedTimezone}
+              replicaOwnerId={user.id}
+              replicaSessionBinding={replicaSessionBinding}
+            />
+          ) : null}
         </div>
       ) : null}
 

@@ -25,6 +25,7 @@ import {
   weeklyBacklogGroup,
   type PlannerTask
 } from "@/lib/planner";
+import { resolveLabelCustomIconUrl } from "@/lib/task-label-custom-icon";
 import { listCustomIconUrl } from "@/lib/task-list-custom-icon";
 import {
   isPlannerDateHistoryEntry,
@@ -56,6 +57,7 @@ import {
   type PlannerTaskGroups
 } from "@/lib/planner-mutations";
 import { tomorrowTaskInsertionIndex } from "@/lib/tomorrow-task-order";
+import { instantForLocalDateMinutes } from "@/lib/zoned-date";
 import {
   recoverPlannerReplicaSession,
   type PlannerReplica,
@@ -68,6 +70,7 @@ import {
   taskInspectorUrlTaskId
 } from "@/lib/task-inspector-history";
 import { useActivePageRevalidation } from "@/hooks/use-active-page-revalidation";
+import { useAvailableWork } from "@/hooks/use-available-work";
 import { useDesktopFinePointer } from "@/hooks/use-desktop-fine-pointer";
 import { useOfflineQuickAdd } from "@/hooks/use-offline-quick-add";
 import { useResourceLifetime } from "@/hooks/use-resource-lifetime";
@@ -82,6 +85,7 @@ import {
   enrichPlannerTasksWithStatuses,
   setRecurrencePreviewVisibility as persistRecurrencePreviewVisibility,
   taskSystemTaskToPlannerTask,
+  loadTaskSystemTask,
   transitionRecurringTask,
   type TaskSystemTaskPayload
 } from "@/lib/task-system-client";
@@ -109,7 +113,12 @@ import {
 } from "@/lib/planner-drag-collision";
 import { sharedTaskListId } from "@/lib/task-label-context";
 import { canSortUnscheduledDayTasks, sortUnscheduledDayTasks } from "@/lib/day-task-sort";
+import {
+  scheduleGithubExternalSourceUnlink,
+  type ScheduledGithubExternalSourceUnlink
+} from "@/lib/github-external-source-client";
 import { millisecondsUntilNextDateInTimeZone } from "@/lib/zoned-date";
+import { useAutomaticDurationProgress } from "@/lib/automatic-duration-progress";
 import { useCompletionCelebrationPreference } from "@/lib/completion-celebration-preference";
 import { playTaskCompletionSound, prepareTaskCompletionSound } from "@/lib/task-completion-sound";
 import { move } from "@dnd-kit/helpers";
@@ -126,6 +135,7 @@ import { KeyboardSensor, PointerActivationConstraints, PointerSensor } from "@dn
 import { SortableKeyboardPlugin } from "@dnd-kit/dom/sortable";
 import {
   BraindumpPanel,
+  AvailableWorkPanel,
   Button,
   CalendarEventCard,
   calculatePlannedRepeatMinutes,
@@ -190,6 +200,7 @@ import {
   notifications,
   type PricingPlanKey,
   type PlannedRepeatPreview,
+  type AvailableWorkItem,
   type QuickAddListOption,
   type QuickAddValue,
   type QuickAddFollowUp,
@@ -281,6 +292,7 @@ import {
   createPlannerNavigationHandlers,
   plannerWeekBacklogHasTasks,
   plannerWeekBacklogStartsExpanded,
+  plannerTodayEntryGroup,
   plannerWeekEntryGroup
 } from "./planner/planner-navigation-controller";
 import { PlannerMobileDayNavigation } from "./planner/planner-mobile-day-navigation";
@@ -309,10 +321,11 @@ import {
   type SortableTaskProps,
   taskContextLabelGroups,
   minutesInTimeZone,
+  completedAtMinutesForPlannedDate,
   PLANNER_RECYCLE_DAYS,
   PLANNER_SCROLL_EDGE_PX,
   PLANNER_DATE_ALIGNMENT_INSET_PX,
-  PLANNER_TIMELINE_DATE_PROBE_PX,
+  PLANNER_LEADING_DATE_PROBE_PX,
   BULK_PRIORITY_OPTIONS,
   PLANNER_PAN_DISTANCE_PX,
   PLANNER_NOTIFICATION_IDS,
@@ -373,6 +386,7 @@ import {
   splitTaskDuration,
   patchTask,
   patchTimelineStart,
+  patchCompletedTimeline,
   changeTaskTrashState,
   reorderTaskLists,
   reorderTaskOrganization,
@@ -383,10 +397,24 @@ import {
   TimelineDropTargets,
   SortableTask
 } from "./planner/planner-runtime";
+
+/**
+ * Planner reads label catalogs but never mutates their icons, so it only needs the URL the
+ * server's stored-icon flag implies. The label version keys the URL so a replaced image is
+ * never served from cache.
+ */
+function withLabelCustomIcon<
+  TLabel extends { id: string; version: number; hasCustomIcon?: boolean }
+>(label: TLabel): TLabel & { customIconUrl: string | null } {
+  return { ...label, customIconUrl: resolveLabelCustomIconUrl(label) };
+}
+
 export function PlannerClient({
   initialTasks,
   aiTaskSuggestionsEnabled = false,
+  automaticDurationEnabled = true,
   calendarEventsEnabled = false,
+  workSourcesEnabled = false,
   initialNextCursor = null,
   initialStartDate,
   initialToday,
@@ -445,15 +473,17 @@ export function PlannerClient({
     [initialWeekStart]
   );
   const [startDate, setStartDate] = useState(initialWeekStart);
-  const [selectedDate, setSelectedDate] = useState(() => {
-    if (initialSelectedDate && initialDates.includes(initialSelectedDate)) {
-      return initialSelectedDate;
-    }
-    return initialDates.includes(initialToday) ? initialToday : initialWeekStart;
-  });
+  const restoredSelectedDate =
+    initialSelectedDate && initialDates.includes(initialSelectedDate) ? initialSelectedDate : null;
+  const [selectedDate, setSelectedDate] = useState(
+    () =>
+      restoredSelectedDate ??
+      (initialDates.includes(initialToday) ? initialToday : initialWeekStart)
+  );
   const selectedDateRef = useRef(selectedDate);
   const plannerDateHistoryInitializedRef = useRef(false);
   const plannerDateHistoryRestoreRef = useRef(false);
+  const plannerDateHistoryWrittenRef = useRef<string | null>(null);
   const [showWeeklyBacklog, setShowWeeklyBacklog] = useState(false);
   const [expandedDesktopBacklogWeeks, setExpandedDesktopBacklogWeeks] = useState<Set<string>>(
     () =>
@@ -511,6 +541,8 @@ export function PlannerClient({
     setMutationState,
     setResolvedTaskIds
   } = usePlannerStore(initialTasks, initialDates);
+  const durationProgressTasks = useMemo(() => Object.values(groups).flat(), [groups]);
+  const automaticDurationProgress = useAutomaticDurationProgress(durationProgressTasks);
   const quickAddTriggerRef = useRef<HTMLButtonElement>(null);
   const [weeklyReviewOpen, setWeeklyReviewOpen] = useState(initialWeeklyReview !== null);
   const [weeklyReviewSaving, setWeeklyReviewSaving] = useState(false);
@@ -697,11 +729,17 @@ export function PlannerClient({
     );
   const completedBraindumpLoadRef = useRef<Promise<void> | null>(null);
   const scrollTargetWeekRef = useRef<string | null>(initialWeekStart);
+  const scrollTargetTodayRef = useRef(false);
+  const scrollTargetDateRef = useRef<string | null>(restoredSelectedDate);
   const scrollRecycleRef = useRef<{ left: number } | null>(null);
   const scrollRecycleLockedRef = useRef(false);
 
   const resolveWeekEntryGroup = useCallback(
     (weekStart: string) => plannerWeekEntryGroup(groupsRef.current, weekStart),
+    [groupsRef]
+  );
+  const resolveTodayEntryGroup = useCallback(
+    (currentToday: string) => plannerTodayEntryGroup(groupsRef.current, currentToday),
     [groupsRef]
   );
 
@@ -720,7 +758,7 @@ export function PlannerClient({
     plannerScrollLeftRef.current = container.scrollLeft;
   }, []);
 
-  const syncTimelinePanelDateToScroll = useCallback(() => {
+  const syncPlannerDateToScroll = useCallback(() => {
     const container = plannerScrollRef.current;
     if (!container) return null;
 
@@ -728,10 +766,7 @@ export function PlannerClient({
     const pinnedRail = container.querySelector<HTMLElement>("[data-planner-left-rail]");
     const railRect = pinnedRail?.getBoundingClientRect();
     const anchorLeft = railRect ? railRect.right + 12 : containerRect.left;
-    const probeLeft = Math.min(
-      containerRect.right - 1,
-      anchorLeft + PLANNER_TIMELINE_DATE_PROBE_PX
-    );
+    const probeLeft = Math.min(containerRect.right - 1, anchorLeft + PLANNER_LEADING_DATE_PROBE_PX);
     const leadingDate = dates.find((date) => {
       const day = container.querySelector<HTMLElement>(`[data-task-group="${date}"]`);
       if (!day) return false;
@@ -765,6 +800,7 @@ export function PlannerClient({
   useEffect(() => {
     if (!plannerDateHistoryInitializedRef.current) {
       plannerDateHistoryInitializedRef.current = true;
+      plannerDateHistoryWrittenRef.current = selectedDate;
       const directDate = plannerDateFromUrl(window.location.href, "");
       if (directDate && !isPlannerDateHistoryEntry(window.history.state)) {
         window.history.replaceState(
@@ -777,9 +813,15 @@ export function PlannerClient({
     }
     if (plannerDateHistoryRestoreRef.current) {
       plannerDateHistoryRestoreRef.current = false;
+      plannerDateHistoryWrittenRef.current = selectedDate;
       return;
     }
+    // A repeated render must not spend a history entry on a day the URL already carries.
+    if (plannerDateHistoryWrittenRef.current === selectedDate) return;
+    // Task details own the current entry, so the planner day belongs to the one beneath it.
+    if (taskInspectorUrlHasTask(window.location.href)) return;
 
+    plannerDateHistoryWrittenRef.current = selectedDate;
     const update = plannerDateHistoryUpdate({
       href: window.location.href,
       state: window.history.state,
@@ -792,21 +834,42 @@ export function PlannerClient({
 
   useEffect(() => {
     function restorePlannerDateFromHistory() {
-      const nextDate = plannerDateFromUrl(window.location.href, today);
+      const restoredDate = plannerDateFromUrl(window.location.href, "");
+      const nextDate = restoredDate || today;
+      // Closing task details pops an entry that carries the same day, which must
+      // leave the visible range and scroll position untouched.
+      if (nextDate === selectedDateRef.current) return;
+
       const nextStartDate = getPlannerWeekStart(nextDate);
-      if (nextDate !== selectedDateRef.current) {
-        plannerDateHistoryRestoreRef.current = true;
-        selectedDateRef.current = nextDate;
-        setSelectedDate(nextDate);
-      }
+      plannerDateHistoryRestoreRef.current = true;
+      selectedDateRef.current = nextDate;
+      setSelectedDate(nextDate);
+      scrollTargetTodayRef.current = false;
+      scrollTargetWeekRef.current = nextStartDate;
+      scrollTargetDateRef.current = restoredDate || null;
       setStartDate(nextStartDate);
       setShowWeeklyBacklog(false);
       setMobileView("planner");
+      if (window.matchMedia("(max-width: 767px)").matches) return;
+
+      scrollRecycleLockedRef.current = true;
+      requestAnimationFrame(() => {
+        if (scrollTargetWeekRef.current === nextStartDate) {
+          scrollTargetWeekRef.current = null;
+          scrollTargetDateRef.current = null;
+          alignPlannerGroup(restoredDate || resolveWeekEntryGroup(nextStartDate));
+        }
+        requestAnimationFrame(() => {
+          requestAnimationFrame(() => {
+            scrollRecycleLockedRef.current = false;
+          });
+        });
+      });
     }
 
     window.addEventListener("popstate", restorePlannerDateFromHistory);
     return () => window.removeEventListener("popstate", restorePlannerDateFromHistory);
-  }, [setMobileView, today]);
+  }, [alignPlannerGroup, resolveWeekEntryGroup, setMobileView, today]);
 
   const replicaReadOnly = replicaSnapshot?.entitlement?.canWrite === false;
   const readOnly =
@@ -856,6 +919,96 @@ export function PlannerClient({
     },
     [mutationRevisionRef, setMutationState]
   );
+  const availableWorkDestinations = useMemo(
+    () => [
+      { id: "braindump", label: "Braindump", destination: { kind: "braindump" as const } },
+      ...dates.map((date) => ({
+        id: `date:${date}`,
+        label: date === today ? "Today" : format(parseISO(date), "EEE, MMM d"),
+        destination: { kind: "planner_date" as const, plannedDate: date }
+      })),
+      {
+        id: `backlog:${startDate}`,
+        label: "This week's Backlog",
+        destination: { kind: "weekly_backlog" as const, backlogWeekStart: startDate }
+      }
+    ],
+    [dates, startDate, today]
+  );
+  const availableWork = useAvailableWork({
+    enabled: workSourcesEnabled && mode === "live" && !offlineRestore,
+    defaultDestination: { kind: "braindump" },
+    destinations: availableWorkDestinations,
+    onTaskCreated: async (taskId) => {
+      const task = await loadTaskSystemTask(taskId);
+      mutationRevisionRef.current += 1;
+      setMutationState((current) => ({
+        ...current,
+        authoritative: applyPlannerChange(current.authoritative, { kind: "create", task })
+      }));
+      setActionAnnouncement(`Added ${task.title} from GitHub.`);
+    }
+  });
+  const pendingGithubUnlinksRef = useRef(new Map<string, ScheduledGithubExternalSourceUnlink>());
+  const [workRailMode, setWorkRailMode] = useState<"braindump" | "available">("braindump");
+  const availableWorkTriggerRef = useRef<HTMLButtonElement | null>(null);
+
+  function openAvailableWork(event: ReactMouseEvent<HTMLButtonElement>) {
+    availableWorkTriggerRef.current = event.currentTarget;
+    setWorkRailMode("available");
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        document
+          .querySelector<HTMLInputElement>("#planner-available-work input[type='search']")
+          ?.focus();
+      });
+    });
+  }
+
+  function closeAvailableWork() {
+    setWorkRailMode("braindump");
+    requestAnimationFrame(() => availableWorkTriggerRef.current?.focus());
+  }
+
+  useEffect(() => {
+    if (!workSourcesEnabled || readOnly) return;
+    const dragType = "application/x-uredan-work-item";
+    const onDragOver = (event: DragEvent) => {
+      if (event.dataTransfer?.types.includes(dragType)) event.preventDefault();
+    };
+    const onDrop = (event: DragEvent) => {
+      const itemId = event.dataTransfer?.getData(dragType);
+      const target = event.target instanceof Element ? event.target : null;
+      const groupElement = target?.closest<HTMLElement>("[data-task-group]");
+      const item = availableWork.items.find((candidate) => candidate.id === itemId);
+      const group = groupElement?.dataset.taskGroup;
+      if (!item || !group) return;
+      event.preventDefault();
+      const placement = placementForGroup(group);
+      const row = target?.closest<HTMLElement>('[data-slot="planner-task-row"]');
+      const rows = row
+        ? Array.from(groupElement.querySelectorAll<HTMLElement>('[data-slot="planner-task-row"]'))
+        : [];
+      const rowIndex = row ? rows.indexOf(row) : -1;
+      const beforeTaskId = rowIndex >= 0 ? groupsRef.current[group]?.[rowIndex]?.id : undefined;
+      const destination = placement.plannedDate
+        ? { kind: "planner_date" as const, plannedDate: placement.plannedDate, beforeTaskId }
+        : placement.backlogWeekStart
+          ? {
+              kind: "weekly_backlog" as const,
+              backlogWeekStart: placement.backlogWeekStart,
+              beforeTaskId
+            }
+          : { kind: "braindump" as const, beforeTaskId };
+      void availableWork.createTask(item, destination);
+    };
+    document.addEventListener("dragover", onDragOver);
+    document.addEventListener("drop", onDrop);
+    return () => {
+      document.removeEventListener("dragover", onDragOver);
+      document.removeEventListener("drop", onDrop);
+    };
+  }, [availableWork, groupsRef, readOnly, workSourcesEnabled]);
   const offlineQuickAdd = useOfflineQuickAdd({
     replica: quickAddReplica,
     authenticatedOnlineBefore: offlineCaptureEnabled,
@@ -864,6 +1017,13 @@ export function PlannerClient({
   });
   const quickAddOffline = (mode === "live" || offlineCaptureEnabled) && !offlineQuickAdd.online;
   const quickAddReadOnly = readOnly || (quickAddOffline && !offlineCaptureEnabled);
+  /**
+   * A new card may promise an automatic duration only when the same server
+   * rollout, owner preference, and online transport that produce one are
+   * present. Otherwise the card keeps its current unset duration behavior.
+   */
+  const automaticDurationPendingEnabled =
+    aiTaskSuggestionsEnabled && automaticDurationEnabled && mode === "live" && !quickAddOffline;
   const offlineCaptureError = offlineCaptureEnabled
     ? (offlineQuickAdd.storageError ?? offlineQuickAdd.lastError)
     : null;
@@ -959,8 +1119,19 @@ export function PlannerClient({
           (replicaSnapshot?.phase === "idle" && replicaSnapshot.lastSyncedAt !== null);
         if (!entryDataReady) return;
         scrollTargetWeekRef.current = null;
+        const restoredDate = scrollTargetDateRef.current;
+        scrollTargetDateRef.current = null;
         scrollRecycleLockedRef.current = true;
-        alignPlannerGroup(resolveWeekEntryGroup(targetWeek));
+        if (restoredDate) {
+          scrollTargetTodayRef.current = false;
+          alignPlannerGroup(restoredDate);
+        } else {
+          const targetGroup = scrollTargetTodayRef.current
+            ? resolveTodayEntryGroup(today)
+            : resolveWeekEntryGroup(targetWeek);
+          scrollTargetTodayRef.current = false;
+          alignPlannerGroup(targetGroup);
+        }
       }
     }
 
@@ -978,7 +1149,9 @@ export function PlannerClient({
     replicaSnapshot?.lastSyncedAt,
     replicaSnapshot?.phase,
     replicaStartupReady,
+    resolveTodayEntryGroup,
     resolveWeekEntryGroup,
+    today,
     usesReplica
   ]);
 
@@ -1143,13 +1316,15 @@ export function PlannerClient({
           cache: "no-store",
           signal: controller.signal
         }).then((response) =>
-          readJson<{ labels: Array<TaskLabelOption & { archived: boolean }> }>(response)
+          readJson<{
+            labels: Array<TaskLabelOption & { archived: boolean; hasCustomIcon?: boolean }>;
+          }>(response)
         )
       )
     )
       .then((payloads) => {
         if (!controller.signal.aborted) {
-          const labels = payloads.flatMap(({ labels }) => labels);
+          const labels = payloads.flatMap(({ labels }) => labels).map(withLabelCustomIcon);
           setListScopedLabels(labels.filter((label) => !label.archived));
           void replicaRef.current
             ?.updateTaskMetadataCatalog({ listLabels: labels })
@@ -1174,10 +1349,11 @@ export function PlannerClient({
     })
       .then((response) =>
         readJson<{
-          labels: Array<TaskLabelOption & { archived: boolean }>;
+          labels: Array<TaskLabelOption & { archived: boolean; hasCustomIcon?: boolean }>;
         }>(response)
       )
-      .then(({ labels }) => {
+      .then(({ labels: payloadLabels }) => {
+        const labels = payloadLabels.map(withLabelCustomIcon);
         setQuickAddLabels(labels.filter((label) => !label.archived));
         void replicaRef.current
           ?.updateTaskMetadataCatalog({ globalLabels: labels })
@@ -1717,18 +1893,30 @@ export function PlannerClient({
     setGroupingSaving(true);
     setGroupingError(null);
     try {
-      const parent = await groupTasksAsChecklist(title, groupingTasks);
+      const { parent, parentListId, sourceTaskVersions } = await groupTasksAsChecklist(
+        title,
+        groupingTasks
+      );
       setMutationState((current) => {
         let authoritative = current.authoritative;
         for (const source of groupingTasks) {
           authoritative = applyPlannerChange(authoritative, {
-            kind: "delete",
-            taskId: source.id
+            kind: "create",
+            task: {
+              ...source,
+              parentTaskId: parent.id,
+              listId: parentListId,
+              version: sourceTaskVersions[source.id] ?? source.version,
+              ...(source.listId === parentListId
+                ? {}
+                : { status: undefined, statusOptions: undefined })
+            }
           });
         }
         authoritative = applyPlannerChange(authoritative, { kind: "create", task: parent });
         return { ...current, authoritative };
       });
+      if (usesReplica) void syncReplica();
       clearTaskSelection();
       setGroupingDialogOpen(false);
       setGroupingTasks([]);
@@ -2160,6 +2348,9 @@ export function PlannerClient({
       plannerListKey(input.plannedDate, input.backlogWeekStart)
     ];
     const mutationId = beginMutation({ kind: "create", task: optimisticTask }, keys);
+    const automaticDurationExpected =
+      automaticDurationPendingEnabled && optimisticTask.plannedMinutes == null;
+    if (automaticDurationExpected) automaticDurationProgress.begin(optimisticTask.id);
 
     try {
       const saved = await enqueueMutationRef.current(keys, async () => {
@@ -2195,6 +2386,9 @@ export function PlannerClient({
       if (saved) {
         resolvedTaskIdsRef.current.set(optimisticTask.id, saved.id);
         setResolvedTaskIds(new Map(resolvedTaskIdsRef.current));
+      }
+      if (automaticDurationExpected && saved && !createdInReplica) {
+        automaticDurationProgress.cancel([optimisticTask.id, saved.id]);
       }
       let authoritativeTask = saved ?? optimisticTask;
       let attachmentUploadFailed = false;
@@ -2275,6 +2469,7 @@ export function PlannerClient({
       return authoritativeTask;
     } catch {
       failMutation(mutationId);
+      automaticDurationProgress.cancel(optimisticTask.id);
       if (inspectedTaskRef.current?.id === optimisticTask.id) {
         focusTaskComposer(group === BRAINDUMP_GROUP ? null : group);
       }
@@ -2316,9 +2511,64 @@ export function PlannerClient({
     value: QuickAddValue,
     operationKeys: QuickAddOperationKeys,
     attachments: TaskAttachmentDraft[] = [],
-    options: { openDetails?: boolean; source?: "quick-add" | "contextual" } = {}
+    options: { openDetails?: boolean; source?: "quick-add" | "contextual" } = {},
+    externalSource: AvailableWorkItem | null = null
   ): Promise<QuickAddSubmitResult> {
     if (!ensureWritable()) throw new Error("Quick Add is unavailable.");
+    if (externalSource) {
+      if (quickAddOffline || mode !== "live") {
+        throw new Error("GitHub task creation requires an online authenticated session.");
+      }
+      const placement = placementForGroup(value.plannedDestination ?? BRAINDUMP_GROUP);
+      const output = await availableWork.createTaskStrict(
+        externalSource,
+        { kind: "quick_add" },
+        {
+          title: value.title,
+          plannedMinutes: value.plannedMinutes,
+          plannedDate: placement.plannedDate,
+          backlogWeekStart: placement.backlogWeekStart,
+          priority: value.priority,
+          listId: value.listId,
+          dueDate: value.dueDate,
+          dueTime: value.dueTime,
+          labelIds: value.labelIds
+        },
+        operationKeys.createMutationId
+      );
+      if (attachments.length === 0 || output.result === "already_linked") return;
+      let pendingAttachments = [...attachments];
+      const attachFiles = async () => {
+        if (!user.id) throw new Error("Attachment ownership is unavailable.");
+        const result = await attachDraftsToTask(user.id, output.taskId, pendingAttachments);
+        pendingAttachments = result.failures.map(({ draft }) => draft);
+        const preview = result.attachments.find(({ contentType }) =>
+          contentType.startsWith("image/")
+        );
+        if (preview) {
+          updateAdvancedTaskMetadata(output.taskId, {
+            attachmentPreview: {
+              id: preview.id,
+              filename: preview.filename,
+              contentType: preview.contentType
+            }
+          });
+        }
+        if (pendingAttachments.length > 0) throw result.failures[0]!.error;
+      };
+      try {
+        await attachFiles();
+        return;
+      } catch {
+        return {
+          followUp: {
+            id: `quick-add-github-attachments:${output.taskId}`,
+            message: `${value.title} was created from GitHub, but its attachments still need to be uploaded.`,
+            retry: attachFiles
+          }
+        };
+      }
+    }
     if (usesReplica) {
       const placement = placementForGroup(value.plannedDestination ?? BRAINDUMP_GROUP);
       const selectedLabels = value.labelIds.flatMap((labelId) => {
@@ -2765,6 +3015,9 @@ export function PlannerClient({
     if (!ensureWritable()) return;
     const selectedTask = currentTask(task);
     const taskId = selectedTask.id;
+    // A duration the user chooses is authoritative for this card, so the
+    // automatic estimate stops being announced as pending.
+    if (values.plannedMinutes !== undefined) automaticDurationProgress.cancel([task.id, taskId]);
     const keys = [
       taskQueueKey(taskId),
       plannerListKey(selectedTask.plannedDate, selectedTask.backlogWeekStart)
@@ -2814,22 +3067,86 @@ export function PlannerClient({
   async function unlinkTaskCalendarOrigin(task: PlannerTask): Promise<void> {
     if (!ensureWritable() || !task.origin) return;
     const selectedTask = currentTask(task);
+    const selectedOrigin = selectedTask.origin ?? task.origin;
     const keys = [
       taskQueueKey(selectedTask.id),
       plannerListKey(selectedTask.plannedDate, selectedTask.backlogWeekStart)
     ];
+
+    if (selectedOrigin.kind === "github") {
+      const optimistic = { ...selectedTask, origin: undefined };
+      const mutationId = beginMutation(
+        { kind: "update", taskId: selectedTask.id, values: {} },
+        keys
+      );
+      confirmMutation(mutationId, [optimistic]);
+      mergeInspectedTaskResult(optimistic);
+
+      const restoreLink = (announcement: string) => {
+        const current = currentTask(optimistic);
+        const restored = { ...current, origin: selectedOrigin };
+        const restoreMutationId = beginMutation(
+          { kind: "update", taskId: selectedTask.id, values: {} },
+          keys
+        );
+        confirmMutation(restoreMutationId, [restored]);
+        mergeInspectedTaskResult(restored);
+        setActionAnnouncement(announcement);
+      };
+      const notificationId = `planner-github-unlink-${selectedTask.id}`;
+      pendingGithubUnlinksRef.current.get(selectedTask.id)?.cancel();
+      const pending = scheduleGithubExternalSourceUnlink({
+        taskId: selectedTask.id,
+        expectedLinkVersion: selectedOrigin.linkVersion,
+        idempotencyKey: crypto.randomUUID(),
+        mock: mode === "mock",
+        onCommitted: () => {
+          pendingGithubUnlinksRef.current.delete(selectedTask.id);
+          void availableWork.retry();
+        },
+        onFailure: () => {
+          pendingGithubUnlinksRef.current.delete(selectedTask.id);
+          restoreLink(`Restored the GitHub link for ${selectedTask.title}.`);
+          notifications.error("GitHub link wasn’t removed", {
+            id: `${notificationId}-failure`,
+            description: "The confirmed source link was restored. Try again."
+          });
+        }
+      });
+      pendingGithubUnlinksRef.current.set(selectedTask.id, pending);
+      showPlannerNotification(() => {
+        notifications.action(`Removed the GitHub link from ${selectedTask.title}`, {
+          id: notificationId,
+          duration: 5_000,
+          action: {
+            label: "Undo",
+            onClick: () => {
+              const active = pendingGithubUnlinksRef.current.get(selectedTask.id);
+              if (!active?.cancel()) return;
+              pendingGithubUnlinksRef.current.delete(selectedTask.id);
+              notifications.dismiss(notificationId);
+              restoreLink(`Restored the GitHub link for ${selectedTask.title}.`);
+            }
+          }
+        });
+      });
+      setActionAnnouncement(`Removed the GitHub link from ${selectedTask.title}.`);
+      return;
+    }
+
     const mutationId = beginMutation({ kind: "update", taskId: selectedTask.id, values: {} }, keys);
 
     try {
-      const saved = await enqueueMutationRef.current(keys, async () =>
-        mode === "mock"
-          ? {
-              ...selectedTask,
-              origin: undefined,
-              version: (selectedTask.version ?? 0) + 1
-            }
-          : patchTask(selectedTask, { action: "unlink_calendar_origin" })
-      );
+      const saved = await enqueueMutationRef.current(keys, async () => {
+        if (mode === "mock") {
+          return {
+            ...selectedTask,
+            origin: undefined,
+            version: (selectedTask.version ?? 0) + 1
+          };
+        }
+        return patchTask(selectedTask, { action: "unlink_calendar_origin" });
+      });
       confirmMutation(mutationId, [saved]);
       mergeInspectedTaskResult(saved);
       if (usesReplica) void syncReplica();
@@ -2838,7 +3155,7 @@ export function PlannerClient({
     } catch (error) {
       failMutation(mutationId);
       reconcileTaskSystemConflict(error, { contextual: true });
-      throw error instanceof Error ? error : new Error("Calendar unlink failed");
+      throw error instanceof Error ? error : new Error("Source unlink failed");
     }
   }
 
@@ -4169,9 +4486,12 @@ export function PlannerClient({
     plannerMode,
     plannerPanOriginRef,
     plannerScrollLeftRef,
+    resolveTodayEntryGroup,
     resolveWeekEntryGroup,
     scrollRecycleLockedRef,
     scrollRecycleRef,
+    scrollTargetDateRef,
+    scrollTargetTodayRef,
     scrollTargetWeekRef,
     selectedDate,
     selectedDateRef,
@@ -4183,8 +4503,7 @@ export function PlannerClient({
     setShowWeeklyBacklog,
     setStartDate,
     startDate,
-    syncTimelinePanelDateToScroll,
-    timelinePanelOpen,
+    syncPlannerDateToScroll,
     today
   });
 
@@ -4597,7 +4916,13 @@ export function PlannerClient({
           dueTime: task.dueDate === selectedDate ? task.dueTime : null,
           completed: task.completed,
           completedAtMinutes: task.completedAt
-            ? minutesInTimeZone(user.timeZone, new Date(task.completedAt))
+            ? timelinePendingTaskIds.has(task.id) && task.plannedStartMinutes != null
+              ? task.plannedStartMinutes + (task.plannedMinutes ?? 30)
+              : completedAtMinutesForPlannedDate(
+                  user.timeZone,
+                  selectedDate,
+                  new Date(task.completedAt)
+                )
             : null,
           priority: task.priority,
           listName: list?.name ?? null,
@@ -4607,10 +4932,14 @@ export function PlannerClient({
           labelColorTokens: task.labelIds?.map(
             (labelId) => allTaskLabelsById.get(labelId)?.colorToken ?? "stone"
           ),
+          labelIcons: task.labelIds?.map((labelId) => allTaskLabelsById.get(labelId)?.icon ?? null),
+          labelCustomIconUrls: task.labelIds?.map(
+            (labelId) => allTaskLabelsById.get(labelId)?.customIconUrl ?? null
+          ),
           originLabel: task.origin?.kind === "google_calendar" ? "Google Calendar" : null
         };
       }),
-    [allTaskLabelsById, groups, listsById, selectedDate, user.timeZone]
+    [allTaskLabelsById, groups, listsById, selectedDate, timelinePendingTaskIds, user.timeZone]
   );
   const selectedCalendarEvents = calendarEventsByDate[selectedDate] ?? [];
   const selectedCalendarEventsStatus = calendarEventsStatusByDate[selectedDate] ?? "idle";
@@ -4647,6 +4976,7 @@ export function PlannerClient({
     return {
       task: recurrenceStatus && !task.recurrenceStatus ? { ...task, recurrenceStatus } : task,
       aiSuggestionsEnabled: aiTaskSuggestionsEnabled && !quickAddOffline,
+      durationPending: automaticDurationProgress.isPending(task.id),
       list: listsById.get(task.listId ?? ""),
       selectionList: selectedContextList,
       today,
@@ -5053,6 +5383,73 @@ export function PlannerClient({
     }
   }
 
+  async function correctCompletedTimeline(
+    taskId: string,
+    plannedStartMinutes: number,
+    plannedMinutes: number,
+    date = selectedDate
+  ) {
+    if (!ensureWritable()) return;
+    const selectedTask = (groups[date] ?? []).find((task) => task.id === taskId);
+    if (!selectedTask?.completed || !selectedTask.plannedDate) return;
+    const completedAt = instantForLocalDateMinutes(
+      selectedTask.plannedDate,
+      plannedStartMinutes + plannedMinutes,
+      user.timeZone
+    ).toISOString();
+    const keys = [taskQueueKey(taskId)];
+    const mutationId = beginMutation(
+      {
+        kind: "update",
+        taskId,
+        values: { plannedStartMinutes, plannedMinutes, completedAt }
+      },
+      keys
+    );
+    setTimelinePendingTaskIds((current) => new Set(current).add(taskId));
+    try {
+      const saved = await enqueueMutationRef.current(keys, async () => {
+        if (usesReplica && !selectedTask.parentTaskId) {
+          return currentReplica().correctCompletedTimeline(taskId, {
+            plannedStartMinutes,
+            plannedMinutes,
+            completedAt
+          });
+        }
+        if (!usesLiveMutationTransport) {
+          return {
+            ...selectedTask,
+            plannedStartMinutes,
+            plannedMinutes,
+            completedAt,
+            version: (selectedTask.version ?? 0) + 1
+          };
+        }
+        return patchCompletedTimeline(
+          currentTask(selectedTask),
+          plannedStartMinutes,
+          plannedMinutes
+        );
+      });
+      confirmMutation(mutationId, saved ? [saved] : []);
+      if (saved) mergeInspectedTaskResult(saved);
+      if (usesReplica && !selectedTask.parentTaskId) void syncReplica();
+      setActionAnnouncement(
+        `${selectedTask.title} corrected to ${String(Math.floor(plannedStartMinutes / 60)).padStart(2, "0")}:${String(plannedStartMinutes % 60).padStart(2, "0")} for ${plannedMinutes} minutes.`
+      );
+    } catch (error) {
+      failMutation(mutationId);
+      reconcileTaskSystemConflict(error, { contextual: true });
+      setNotice("Completed Timeline timing was not changed. Try again.");
+    } finally {
+      setTimelinePendingTaskIds((current) => {
+        const next = new Set(current);
+        next.delete(taskId);
+        return next;
+      });
+    }
+  }
+
   const renderBraindumpTask = (task: TaskCardTask) => {
     const plannerTask = task as PlannerTask;
     const taskIndex = Math.max(
@@ -5363,7 +5760,7 @@ export function PlannerClient({
             setShowWeeklyBacklog(false);
             setTimelinePanelOpen((current) => {
               const next = !current;
-              if (next) requestAnimationFrame(() => syncTimelinePanelDateToScroll());
+              if (next) requestAnimationFrame(() => syncPlannerDateToScroll());
               return next;
             });
           }}
@@ -5395,7 +5792,12 @@ export function PlannerClient({
               readOnly={quickAddReadOnly}
               offline={quickAddOffline}
               listLabelsOffline={quickAddOffline}
-              onSubmit={createQuickTask}
+              resolveSourceSuggestion={
+                workSourcesEnabled && !quickAddOffline ? availableWork.resolveExactUrl : undefined
+              }
+              onSubmit={(value, operationKeys, attachments, source) =>
+                createQuickTask(value, operationKeys, attachments, {}, source)
+              }
             />
           </QuickAddPopup>
         ) : null}
@@ -5510,6 +5912,7 @@ export function PlannerClient({
                 await setTimelineStart(taskId, startMinutes);
               }}
               onChangeDuration={setTimelineDuration}
+              onCorrectCompletedTiming={correctCompletedTimeline}
               onOpenTask={(taskId) => {
                 const task = (groups[selectedDate] ?? []).find(
                   (candidate) => candidate.id === taskId
@@ -5573,90 +5976,135 @@ export function PlannerClient({
                         mobileView === "braindump" ? "block" : "hidden"
                       )}
                     >
-                      <BraindumpPanel
-                        id="planner-desktop-braindump"
-                        destinationId={BRAINDUMP_GROUP}
-                        tasks={activeBraindumpTasks.map((task) =>
-                          taskCardProjection(task, today, listsById.get(task.listId ?? ""))
-                        )}
-                        completedTasks={completedBraindumpTasks.map((task) =>
-                          taskCardProjection(task, today, listsById.get(task.listId ?? ""))
-                        )}
-                        completedStatus={completedBraindumpStatus}
-                        onLoadCompleted={loadCompletedBraindump}
-                        onClose={isNarrowViewport ? undefined : collapseBraindump}
-                        headerAction={
-                          <DayTaskSortMenu
-                            dateLabel="Braindump"
-                            busy={sortingDay === BRAINDUMP_GROUP}
-                            listSortAvailable={listOrderAvailable}
-                            disabled={
-                              readOnly ||
-                              (placementControlsDisabled && sortingDay !== BRAINDUMP_GROUP) ||
-                              !canSortUnscheduledDayTasks(braindumpTasks)
-                            }
-                            onSort={(option) => sortPlannerGroup(BRAINDUMP_GROUP, option)}
-                          />
-                        }
-                        footer={
-                          showRangePagination ? (
-                            currentRangePagination.exhaustedByUser ? (
-                              <p
-                                ref={loadMoreStatusRef}
-                                role="status"
-                                tabIndex={-1}
-                                className="rounded-md px-3 py-2 text-center text-xs text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                              >
-                                All tasks in this planner range are loaded.
-                              </p>
-                            ) : (
-                              <div className="space-y-2">
-                                <p className="px-2 text-center text-xs leading-5 text-muted-foreground">
-                                  Load all planner tasks to move or reorder them.
-                                </p>
+                      {workRailMode === "available" ? (
+                        <AvailableWorkPanel
+                          id="planner-available-work"
+                          className="h-full min-h-0 min-w-72 overflow-y-auto"
+                          items={availableWork.items}
+                          destinations={availableWorkDestinations}
+                          busyItemId={availableWork.busyItemId}
+                          loading={availableWork.loading}
+                          loadingMore={availableWork.loadingMore}
+                          error={availableWork.error}
+                          query={availableWork.query}
+                          itemKind={availableWork.itemKind}
+                          relationship={availableWork.relationship}
+                          hasMore={availableWork.hasMore}
+                          readOnly={readOnly || quickAddOffline}
+                          onClose={closeAvailableWork}
+                          onAdd={availableWork.add}
+                          onAddTo={availableWork.addTo}
+                          onRetry={availableWork.retry}
+                          onQueryChange={availableWork.setQuery}
+                          onItemKindChange={availableWork.setItemKind}
+                          onRelationshipChange={availableWork.setRelationship}
+                          onLoadMore={availableWork.loadMore}
+                          onItemDragStart={(item, event) => {
+                            event.dataTransfer.effectAllowed = "copy";
+                            event.dataTransfer.setData("application/x-uredan-work-item", item.id);
+                          }}
+                        />
+                      ) : (
+                        <BraindumpPanel
+                          id="planner-desktop-braindump"
+                          destinationId={BRAINDUMP_GROUP}
+                          tasks={activeBraindumpTasks.map((task) =>
+                            taskCardProjection(task, today, listsById.get(task.listId ?? ""))
+                          )}
+                          completedTasks={completedBraindumpTasks.map((task) =>
+                            taskCardProjection(task, today, listsById.get(task.listId ?? ""))
+                          )}
+                          completedStatus={completedBraindumpStatus}
+                          onLoadCompleted={loadCompletedBraindump}
+                          onClose={isNarrowViewport ? undefined : collapseBraindump}
+                          headerAction={
+                            <DayTaskSortMenu
+                              dateLabel="Braindump"
+                              busy={sortingDay === BRAINDUMP_GROUP}
+                              listSortAvailable={listOrderAvailable}
+                              disabled={
+                                readOnly ||
+                                (placementControlsDisabled && sortingDay !== BRAINDUMP_GROUP) ||
+                                !canSortUnscheduledDayTasks(braindumpTasks)
+                              }
+                              onSort={(option) => sortPlannerGroup(BRAINDUMP_GROUP, option)}
+                            />
+                          }
+                          footer={
+                            <div className="space-y-3">
+                              {showRangePagination ? (
+                                currentRangePagination.exhaustedByUser ? (
+                                  <p
+                                    ref={loadMoreStatusRef}
+                                    role="status"
+                                    tabIndex={-1}
+                                    className="rounded-md px-3 py-2 text-center text-xs text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                  >
+                                    All tasks in this planner range are loaded.
+                                  </p>
+                                ) : (
+                                  <div className="space-y-2">
+                                    <p className="px-2 text-center text-xs leading-5 text-muted-foreground">
+                                      Load all planner tasks to move or reorder them.
+                                    </p>
+                                    <Button
+                                      type="button"
+                                      variant="outline"
+                                      className="w-full"
+                                      disabled={
+                                        currentRangePagination.loading || replicaRangeSyncing
+                                      }
+                                      onClick={() => void loadMoreVisiblePlannerRange()}
+                                    >
+                                      {replicaRangeSyncing
+                                        ? "Syncing tasks…"
+                                        : currentRangePagination.loading
+                                          ? "Loading more…"
+                                          : "Load more tasks"}
+                                    </Button>
+                                  </div>
+                                )
+                              ) : null}
+                              {workSourcesEnabled && availableWork.sourcesConfigured ? (
                                 <Button
+                                  ref={availableWorkTriggerRef}
                                   type="button"
                                   variant="outline"
                                   className="w-full"
-                                  disabled={currentRangePagination.loading || replicaRangeSyncing}
-                                  onClick={() => void loadMoreVisiblePlannerRange()}
+                                  onClick={openAvailableWork}
                                 >
-                                  {replicaRangeSyncing
-                                    ? "Syncing tasks…"
-                                    : currentRangePagination.loading
-                                      ? "Loading more…"
-                                      : "Load more tasks"}
+                                  Available work
                                 </Button>
-                              </div>
-                            )
-                          ) : null
-                        }
-                        readOnly={readOnly}
-                        onAddTask={(title, options, operationKeys) =>
-                          createContextualTask(BRAINDUMP_GROUP, title, options, operationKeys)
-                        }
-                        composerDueOptions={quickAddDueOptions}
-                        composerValue={taskCreationDrafts.contextualDraft(BRAINDUMP_GROUP).value}
-                        onComposerDraftChange={(value) =>
-                          taskCreationDrafts.setContextualDraft(BRAINDUMP_GROUP, value)
-                        }
-                        composerOperation={
-                          taskCreationDrafts.contextualDraft(BRAINDUMP_GROUP).operation
-                        }
-                        onComposerOperationChange={(operation) =>
-                          taskCreationDrafts.setContextualOperation(BRAINDUMP_GROUP, operation)
-                        }
-                        composerDraftStorageError={taskCreationDrafts.storageError}
-                        composerListOptions={quickAddLists}
-                        composerLabelOptions={allTaskLabels}
-                        composerLabelsLoading={quickAddLabelsLoading}
-                        composerMetadataOffline={quickAddOffline && !usesReplica}
-                        composerListLabelsOffline={quickAddOffline}
-                        composerAttachmentsOffline={quickAddOffline}
-                        renderTask={renderBraindumpTask}
-                        renderCompletedTask={renderBraindumpTask}
-                        className="h-full md:min-h-0"
-                      />
+                              ) : null}
+                            </div>
+                          }
+                          readOnly={readOnly}
+                          onAddTask={(title, options, operationKeys) =>
+                            createContextualTask(BRAINDUMP_GROUP, title, options, operationKeys)
+                          }
+                          composerDueOptions={quickAddDueOptions}
+                          composerValue={taskCreationDrafts.contextualDraft(BRAINDUMP_GROUP).value}
+                          onComposerDraftChange={(value) =>
+                            taskCreationDrafts.setContextualDraft(BRAINDUMP_GROUP, value)
+                          }
+                          composerOperation={
+                            taskCreationDrafts.contextualDraft(BRAINDUMP_GROUP).operation
+                          }
+                          onComposerOperationChange={(operation) =>
+                            taskCreationDrafts.setContextualOperation(BRAINDUMP_GROUP, operation)
+                          }
+                          composerDraftStorageError={taskCreationDrafts.storageError}
+                          composerListOptions={quickAddLists}
+                          composerLabelOptions={allTaskLabels}
+                          composerLabelsLoading={quickAddLabelsLoading}
+                          composerMetadataOffline={quickAddOffline && !usesReplica}
+                          composerListLabelsOffline={quickAddOffline}
+                          composerAttachmentsOffline={quickAddOffline}
+                          renderTask={renderBraindumpTask}
+                          renderCompletedTask={renderBraindumpTask}
+                          className="h-full md:min-h-0"
+                        />
+                      )}
                     </DropZone>
                   ) : null}
 
@@ -5996,6 +6444,9 @@ export function PlannerClient({
                   }}
                   onChangeDuration={(taskId, durationMinutes) =>
                     setTimelineDuration(taskId, durationMinutes, selectedDate)
+                  }
+                  onCorrectCompletedTiming={(taskId, startMinutes, durationMinutes) =>
+                    correctCompletedTimeline(taskId, startMinutes, durationMinutes, selectedDate)
                   }
                   onOpenTask={(taskId) => {
                     const task = (groups[selectedDate] ?? []).find(

@@ -53,6 +53,7 @@ import {
   type PlannerTaskGroups
 } from "@/lib/planner-mutations";
 import { tomorrowTaskInsertionIndex } from "@/lib/tomorrow-task-order";
+import { dateInTimeZone } from "@/lib/zoned-date";
 import {
   createPlannerReplica,
   recoverPlannerReplicaSession,
@@ -320,6 +321,16 @@ export function minutesInTimeZone(timeZone: string, instant = new Date()): numbe
   return hour * 60 + minute;
 }
 
+export function completedAtMinutesForPlannedDate(
+  timeZone: string,
+  plannedDate: string,
+  instant: Date
+): number {
+  const minutes = minutesInTimeZone(timeZone, instant);
+  const following = format(addDays(parseISO(plannedDate), 1), "yyyy-MM-dd");
+  return dateInTimeZone(instant, timeZone) === following && minutes === 0 ? 1440 : minutes;
+}
+
 export type TaskDragData = {
   taskId: string;
   taskIds: string[];
@@ -343,7 +354,7 @@ export const PLANNER_RECYCLE_DAYS = 7;
 export const PLANNER_SCROLL_EDGE_PX = 160;
 // Keep this at the day-rail gap so mounted earlier columns remain outside the viewport.
 export const PLANNER_DATE_ALIGNMENT_INSET_PX = 12;
-export const PLANNER_TIMELINE_DATE_PROBE_PX = 72;
+export const PLANNER_LEADING_DATE_PROBE_PX = 72;
 export const BULK_PRIORITY_OPTIONS = TASK_CLIENT_PRIORITY_OPTIONS;
 export const PLANNER_PAN_DISTANCE_PX = 5;
 export const PLANNER_NOTIFICATION_IDS = [
@@ -361,8 +372,7 @@ export const PLANNER_NOTIFICATION_IDS = [
   "planner-sign-out"
 ] as const;
 export const SORTABLE_TASK_PLUGINS = [SortableKeyboardPlugin];
-export const TASK_DRAG_INTERACTIVE_SELECTOR =
-  'a, button:not([data-task-card-details]), input, textarea, select, summary, label, [contenteditable]:not([contenteditable="false"]), [role="button"], [role="link"], [data-no-task-drag]';
+export { TASK_DRAG_INTERACTIVE_SELECTOR } from "@/lib/task-drag";
 export const PLANNER_SELECTION_EXCLUDED_SELECTOR =
   'a, button, input, textarea, select, summary, label, [contenteditable]:not([contenteditable="false"]), [role="button"], [role="link"], [data-task-id]';
 export const PLANNER_PAN_EXCLUDED_SELECTOR =
@@ -586,6 +596,9 @@ export function taskCardProjection(
       (labelId) => labelsById?.get(labelId)?.colorToken ?? "stone"
     ),
     labelIcons: task.labelIds?.map((labelId) => labelsById?.get(labelId)?.icon ?? null),
+    labelCustomIconUrls: task.labelIds?.map(
+      (labelId) => labelsById?.get(labelId)?.customIconUrl ?? null
+    ),
     plannedStartPassed:
       !task.completed &&
       task.plannedStartMinutes != null &&
@@ -1184,8 +1197,12 @@ export async function postTask(input: CreateTaskInput): Promise<PlannerTask> {
 export async function groupTasksAsChecklist(
   title: string,
   sourceTasks: PlannerTask[]
-): Promise<PlannerTask> {
-  const response = await fetch("/api/task-system/tasks/group-as-checklist", {
+): Promise<{
+  parent: PlannerTask;
+  parentListId: string | null;
+  sourceTaskVersions: Record<string, number>;
+}> {
+  const response = await fetch("/api/task-system/tasks/group-as-checklist-tasks", {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({
@@ -1196,13 +1213,21 @@ export async function groupTasksAsChecklist(
       expectedVersions: Object.fromEntries(sourceTasks.map(({ id, version }) => [id, version ?? 0]))
     })
   });
-  const result = await readJson<{ parentTaskId: string }>(response);
+  const result = await readJson<{
+    parentTaskId: string;
+    parentListId: string | null;
+    sourceTaskVersions: Record<string, number>;
+  }>(response);
   const parent = await readJson<{ task: TaskSystemTaskPayload }>(
     await fetch(`/api/task-system/tasks/${encodeURIComponent(result.parentTaskId)}`, {
       cache: "no-store"
     })
   );
-  return taskSystemTaskToPlannerTask(parent.task);
+  return {
+    parent: taskSystemTaskToPlannerTask(parent.task),
+    parentListId: result.parentListId,
+    sourceTaskVersions: result.sourceTaskVersions
+  };
 }
 
 export async function splitTaskDuration(
@@ -1277,6 +1302,26 @@ export async function patchTimelineStart(
     version: payload.entry.taskVersion,
     plannedStartMinutes: payload.entry.plannedStartMinutes
   };
+}
+
+export async function patchCompletedTimeline(
+  task: PlannerTask,
+  plannedStartMinutes: number,
+  plannedMinutes: number
+): Promise<PlannerTask> {
+  const response = await fetch("/api/task-system/planning/timeline/completed", {
+    method: "PATCH",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      mutationId: createTaskId(),
+      taskId: task.id,
+      expectedVersion: task.version ?? 0,
+      plannedStartMinutes,
+      plannedMinutes
+    })
+  });
+  const payload = await readJson<{ task: TaskSystemTaskPayload }>(response);
+  return taskSystemTaskToPlannerTask(payload.task);
 }
 
 export async function changeTaskTrashState(

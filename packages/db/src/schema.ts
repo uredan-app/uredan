@@ -1145,6 +1145,36 @@ export const taskLabels = pgTable(
   ]
 );
 
+export const taskLabelCustomIcons = pgTable(
+  "task_label_custom_icons",
+  {
+    ownerId: uuid("owner_id")
+      .notNull()
+      .references(() => profiles.userId, { onDelete: "cascade" }),
+    labelId: uuid("label_id").notNull(),
+    contentType: text("content_type").notNull(),
+    contentBase64: text("content_base64").notNull(),
+    byteSize: integer("byte_size").notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" }).notNull().defaultNow()
+  },
+  (table) => [
+    primaryKey({
+      columns: [table.ownerId, table.labelId],
+      name: "task_label_custom_icons_owner_label_pk"
+    }),
+    foreignKey({
+      columns: [table.ownerId, table.labelId],
+      foreignColumns: [taskLabels.ownerId, taskLabels.id],
+      name: "task_label_custom_icons_owner_label_fk"
+    }).onDelete("cascade"),
+    check(
+      "task_label_custom_icons_content_type_valid",
+      sql`${table.contentType} in ('image/png', 'image/jpeg', 'image/webp')`
+    ),
+    check("task_label_custom_icons_byte_size_valid", sql`${table.byteSize} between 1 and 131072`)
+  ]
+);
+
 export const taskLabelAssignments = pgTable(
   "task_label_assignments",
   {
@@ -1747,6 +1777,378 @@ export const mcpAuditEvents = pgTable(
       "mcp_audit_events_finished_at_valid",
       sql`${table.finishedAt} is null or ${table.finishedAt} >= ${table.startedAt}`
     )
+  ]
+);
+
+export const workSourceConnections = pgTable(
+  "work_source_connections",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ownerId: uuid("owner_id")
+      .notNull()
+      .references(() => profiles.userId, { onDelete: "cascade" }),
+    provider: text("provider").$type<"github">().notNull(),
+    providerSubjectHash: text("provider_subject_hash").notNull(),
+    providerSubjectKeyVersion: text("provider_subject_key_version").notNull(),
+    displayLogin: text("display_login").notNull(),
+    secretCiphertext: text("secret_ciphertext").notNull(),
+    secretNonce: text("secret_nonce").notNull(),
+    secretAuthTag: text("secret_auth_tag").notNull(),
+    secretKeyVersion: text("secret_key_version").notNull(),
+    accessTokenExpiresAt: timestamp("access_token_expires_at", {
+      withTimezone: true,
+      mode: "date"
+    }),
+    refreshTokenExpiresAt: timestamp("refresh_token_expires_at", {
+      withTimezone: true,
+      mode: "date"
+    }),
+    status: text("status")
+      .$type<"healthy" | "syncing" | "stale" | "needs_reconnect" | "unavailable">()
+      .notNull()
+      .default("healthy"),
+    statusReason: text("status_reason"),
+    consecutiveFailures: integer("consecutive_failures").notNull().default(0),
+    retryNotBefore: timestamp("retry_not_before", { withTimezone: true, mode: "date" }),
+    connectedAt: timestamp("connected_at", { withTimezone: true, mode: "date" })
+      .notNull()
+      .defaultNow(),
+    lastConfirmedAt: timestamp("last_confirmed_at", { withTimezone: true, mode: "date" }),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" }).notNull().defaultNow()
+  },
+  (table) => [
+    unique("work_source_connections_owner_id_unique").on(table.ownerId, table.id),
+    unique("work_source_connections_provider_subject_unique").on(
+      table.provider,
+      table.providerSubjectHash
+    ),
+    index("work_source_connections_owner_provider_idx").on(
+      table.ownerId,
+      table.provider,
+      table.connectedAt,
+      table.id
+    ),
+    check("work_source_connections_provider_valid", sql`${table.provider} = 'github'`),
+    check(
+      "work_source_connections_subject_hash_valid",
+      sql`${table.providerSubjectHash} ~ '^[a-f0-9]{64}$'`
+    ),
+    check(
+      "work_source_connections_key_versions_valid",
+      sql`${table.providerSubjectKeyVersion} ~ '^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$' and ${table.secretKeyVersion} ~ '^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$'`
+    ),
+    check(
+      "work_source_connections_login_valid",
+      sql`char_length(btrim(${table.displayLogin})) between 1 and 100`
+    ),
+    check(
+      "work_source_connections_secret_valid",
+      sql`char_length(${table.secretCiphertext}) between 16 and 32768 and ${table.secretNonce} ~ '^[A-Za-z0-9_-]{16,128}$' and ${table.secretAuthTag} ~ '^[A-Za-z0-9_-]{16,128}$'`
+    ),
+    check(
+      "work_source_connections_status_valid",
+      sql`${table.status} in ('healthy', 'syncing', 'stale', 'needs_reconnect', 'unavailable')`
+    ),
+    check(
+      "work_source_connections_status_reason_valid",
+      sql`${table.statusReason} is null or ${table.statusReason} ~ '^[a-z0-9][a-z0-9._-]{0,79}$'`
+    ),
+    check(
+      "work_source_connections_failure_count_valid",
+      sql`${table.consecutiveFailures} between 0 and 1000`
+    )
+  ]
+);
+
+export const githubInstallationObservations = pgTable(
+  "github_installation_observations",
+  {
+    ownerId: uuid("owner_id")
+      .notNull()
+      .references(() => profiles.userId, { onDelete: "cascade" }),
+    connectionId: uuid("connection_id").notNull(),
+    installationId: text("installation_id").notNull(),
+    installationHash: text("installation_hash").notNull(),
+    accountLabel: text("account_label").notNull(),
+    repositorySelection: text("repository_selection").$type<"all" | "selected">().notNull(),
+    repositoryCount: integer("repository_count").notNull().default(0),
+    status: text("status")
+      .$type<"healthy" | "pending_approval" | "stale" | "unavailable">()
+      .notNull()
+      .default("healthy"),
+    lastConfirmedAt: timestamp("last_confirmed_at", { withTimezone: true, mode: "date" }),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" }).notNull().defaultNow()
+  },
+  (table) => [
+    primaryKey({
+      columns: [table.ownerId, table.connectionId, table.installationHash],
+      name: "github_installation_observations_pk"
+    }),
+    foreignKey({
+      columns: [table.ownerId, table.connectionId],
+      foreignColumns: [workSourceConnections.ownerId, workSourceConnections.id],
+      name: "github_installation_observations_owner_connection_fk"
+    }).onDelete("cascade"),
+    index("github_installation_observations_owner_idx").on(
+      table.ownerId,
+      table.status,
+      table.connectionId
+    ),
+    check(
+      "github_installation_observations_id_valid",
+      sql`${table.installationId} ~ '^[1-9][0-9]{0,19}$' and ${table.installationHash} ~ '^[a-f0-9]{64}$'`
+    ),
+    check(
+      "github_installation_observations_label_valid",
+      sql`char_length(btrim(${table.accountLabel})) between 1 and 100`
+    ),
+    check(
+      "github_installation_observations_selection_valid",
+      sql`${table.repositorySelection} in ('all', 'selected')`
+    ),
+    check(
+      "github_installation_observations_count_valid",
+      sql`${table.repositoryCount} between 0 and 100000`
+    ),
+    check(
+      "github_installation_observations_status_valid",
+      sql`${table.status} in ('healthy', 'pending_approval', 'stale', 'unavailable')`
+    )
+  ]
+);
+
+export const externalWorkItems = pgTable(
+  "external_work_items",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ownerId: uuid("owner_id")
+      .notNull()
+      .references(() => profiles.userId, { onDelete: "cascade" }),
+    provider: text("provider").$type<"github">().notNull(),
+    repositoryNodeId: text("repository_node_id").notNull(),
+    itemNodeId: text("item_node_id").notNull(),
+    repositoryOwner: text("repository_owner").notNull(),
+    repositoryName: text("repository_name").notNull(),
+    itemNumber: integer("item_number").notNull(),
+    itemKind: text("item_kind").$type<"issue" | "pull_request">().notNull(),
+    title: text("title").notNull(),
+    lifecycleState: text("lifecycle_state")
+      .$type<"open" | "draft" | "closed" | "merged">()
+      .notNull(),
+    externalUrl: text("external_url").notNull(),
+    providerUpdatedAt: timestamp("provider_updated_at", {
+      withTimezone: true,
+      mode: "date"
+    }).notNull(),
+    lastConfirmedAt: timestamp("last_confirmed_at", { withTimezone: true, mode: "date" }).notNull(),
+    stale: boolean("stale").notNull().default(false),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" }).notNull().defaultNow()
+  },
+  (table) => [
+    unique("external_work_items_owner_id_unique").on(table.ownerId, table.id),
+    unique("external_work_items_identity_unique").on(
+      table.ownerId,
+      table.provider,
+      table.repositoryNodeId,
+      table.itemNodeId
+    ),
+    index("external_work_items_owner_recent_idx").on(
+      table.ownerId,
+      table.providerUpdatedAt,
+      table.id
+    ),
+    check("external_work_items_provider_valid", sql`${table.provider} = 'github'`),
+    check(
+      "external_work_items_identity_valid",
+      sql`char_length(${table.repositoryNodeId}) between 1 and 256 and char_length(${table.itemNodeId}) between 1 and 256`
+    ),
+    check(
+      "external_work_items_repository_valid",
+      sql`char_length(btrim(${table.repositoryOwner})) between 1 and 100 and char_length(btrim(${table.repositoryName})) between 1 and 100`
+    ),
+    check("external_work_items_number_valid", sql`${table.itemNumber} between 1 and 2147483647`),
+    check("external_work_items_kind_valid", sql`${table.itemKind} in ('issue', 'pull_request')`),
+    check(
+      "external_work_items_title_valid",
+      sql`char_length(btrim(${table.title})) between 1 and 500`
+    ),
+    check(
+      "external_work_items_lifecycle_valid",
+      sql`${table.lifecycleState} in ('open', 'draft', 'closed', 'merged')`
+    ),
+    check(
+      "external_work_items_url_valid",
+      sql`char_length(${table.externalUrl}) between 1 and 2048`
+    )
+  ]
+);
+
+export const externalWorkItemObservations = pgTable(
+  "external_work_item_observations",
+  {
+    ownerId: uuid("owner_id")
+      .notNull()
+      .references(() => profiles.userId, { onDelete: "cascade" }),
+    itemId: uuid("item_id").notNull(),
+    connectionId: uuid("connection_id").notNull(),
+    installationHash: text("installation_hash").notNull(),
+    relationship: text("relationship")
+      .$type<"none" | "assigned" | "review_requested" | "author">()
+      .notNull(),
+    lastConfirmedAt: timestamp("last_confirmed_at", { withTimezone: true, mode: "date" }).notNull(),
+    stale: boolean("stale").notNull().default(false),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" }).notNull().defaultNow()
+  },
+  (table) => [
+    primaryKey({
+      columns: [table.ownerId, table.itemId, table.connectionId, table.installationHash],
+      name: "external_work_item_observations_pk"
+    }),
+    foreignKey({
+      columns: [table.ownerId, table.itemId],
+      foreignColumns: [externalWorkItems.ownerId, externalWorkItems.id],
+      name: "external_work_item_observations_owner_item_fk"
+    }).onDelete("cascade"),
+    foreignKey({
+      columns: [table.ownerId, table.connectionId, table.installationHash],
+      foreignColumns: [
+        githubInstallationObservations.ownerId,
+        githubInstallationObservations.connectionId,
+        githubInstallationObservations.installationHash
+      ],
+      name: "external_work_item_observations_installation_fk"
+    }).onDelete("cascade"),
+    index("external_work_item_observations_owner_fresh_idx").on(
+      table.ownerId,
+      table.stale,
+      table.lastConfirmedAt,
+      table.itemId
+    ),
+    check(
+      "external_work_item_observations_relationship_valid",
+      sql`${table.relationship} in ('none', 'assigned', 'review_requested', 'author')`
+    ),
+    check(
+      "external_work_item_observations_installation_hash_valid",
+      sql`${table.installationHash} ~ '^[a-f0-9]{64}$'`
+    )
+  ]
+);
+
+export const taskExternalWorkLinks = pgTable(
+  "task_external_work_links",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ownerId: uuid("owner_id")
+      .notNull()
+      .references(() => profiles.userId, { onDelete: "cascade" }),
+    taskId: uuid("task_id")
+      .notNull()
+      .references(() => tasks.id, { onDelete: "cascade" }),
+    itemId: uuid("item_id").notNull(),
+    provider: text("provider").$type<"github">().notNull(),
+    repositoryOwner: text("repository_owner").notNull(),
+    repositoryName: text("repository_name").notNull(),
+    itemNumber: integer("item_number").notNull(),
+    itemKind: text("item_kind").$type<"issue" | "pull_request">().notNull(),
+    lifecycleState: text("lifecycle_state")
+      .$type<"open" | "draft" | "closed" | "merged">()
+      .notNull(),
+    relationship: text("relationship")
+      .$type<"none" | "assigned" | "review_requested" | "author">()
+      .notNull(),
+    title: text("title").notNull(),
+    externalUrl: text("external_url").notNull(),
+    stale: boolean("stale").notNull().default(false),
+    version: integer("version").notNull().default(1),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" }).notNull().defaultNow()
+  },
+  (table) => [
+    unique("task_external_work_links_owner_id_unique").on(table.ownerId, table.id),
+    unique("task_external_work_links_owner_task_unique").on(table.ownerId, table.taskId),
+    unique("task_external_work_links_owner_item_unique").on(table.ownerId, table.itemId),
+    foreignKey({
+      columns: [table.ownerId, table.itemId],
+      foreignColumns: [externalWorkItems.ownerId, externalWorkItems.id],
+      name: "task_external_work_links_owner_item_fk"
+    }).onDelete("restrict"),
+    index("task_external_work_links_owner_updated_idx").on(
+      table.ownerId,
+      table.updatedAt,
+      table.id
+    ),
+    check("task_external_work_links_provider_valid", sql`${table.provider} = 'github'`),
+    check(
+      "task_external_work_links_snapshot_valid",
+      sql`char_length(btrim(${table.repositoryOwner})) between 1 and 100 and char_length(btrim(${table.repositoryName})) between 1 and 100 and ${table.itemNumber} between 1 and 2147483647 and ${table.itemKind} in ('issue', 'pull_request') and ${table.lifecycleState} in ('open', 'draft', 'closed', 'merged') and ${table.relationship} in ('none', 'assigned', 'review_requested', 'author') and char_length(btrim(${table.title})) between 1 and 500 and char_length(${table.externalUrl}) between 1 and 2048`
+    ),
+    check("task_external_work_links_version_valid", sql`${table.version} >= 1`)
+  ]
+);
+
+export const workSourceMutationReceipts = pgTable(
+  "work_source_mutation_receipts",
+  {
+    ownerId: uuid("owner_id")
+      .notNull()
+      .references(() => profiles.userId, { onDelete: "cascade" }),
+    idempotencyKey: uuid("idempotency_key").notNull(),
+    operation: text("operation").$type<"create_task" | "unlink">().notNull(),
+    requestHash: text("request_hash").notNull(),
+    taskId: uuid("task_id"),
+    itemId: uuid("item_id"),
+    linkId: uuid("link_id"),
+    created: boolean("created").notNull().default(false),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).notNull().defaultNow()
+  },
+  (table) => [
+    primaryKey({
+      columns: [table.ownerId, table.idempotencyKey],
+      name: "work_source_mutation_receipts_pk"
+    }),
+    index("work_source_mutation_receipts_created_idx").on(table.createdAt, table.ownerId),
+    check(
+      "work_source_mutation_receipts_operation_valid",
+      sql`${table.operation} in ('create_task', 'unlink')`
+    ),
+    check(
+      "work_source_mutation_receipts_request_hash_valid",
+      sql`${table.requestHash} ~ '^[a-f0-9]{64}$'`
+    ),
+    check(
+      "work_source_mutation_receipts_result_valid",
+      sql`${table.taskId} is not null and ${table.itemId} is not null and (${table.operation} = 'unlink' or ${table.linkId} is not null)`
+    )
+  ]
+);
+
+export const githubWebhookDeliveries = pgTable(
+  "github_webhook_deliveries",
+  {
+    deliveryHash: text("delivery_hash").primaryKey(),
+    event: text("event").notNull(),
+    action: text("action").notNull(),
+    outcome: text("outcome").$type<"accepted" | "ignored" | "failed">().notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
+    expiresAt: timestamp("expires_at", { withTimezone: true, mode: "date" }).notNull()
+  },
+  (table) => [
+    index("github_webhook_deliveries_expiry_idx").on(table.expiresAt, table.deliveryHash),
+    check("github_webhook_deliveries_hash_valid", sql`${table.deliveryHash} ~ '^[a-f0-9]{64}$'`),
+    check(
+      "github_webhook_deliveries_event_action_valid",
+      sql`${table.event} ~ '^[a-z_]{1,50}$' and ${table.action} ~ '^[a-z_]{1,50}$'`
+    ),
+    check(
+      "github_webhook_deliveries_outcome_valid",
+      sql`${table.outcome} in ('accepted', 'ignored', 'failed')`
+    ),
+    check("github_webhook_deliveries_expiry_valid", sql`${table.expiresAt} > ${table.createdAt}`)
   ]
 );
 
@@ -2445,6 +2847,7 @@ export type PushSubscription = typeof pushSubscriptions.$inferSelect;
 export type ReminderPushDelivery = typeof reminderPushDeliveries.$inferSelect;
 export type TaskChecklistItem = typeof taskChecklistItems.$inferSelect;
 export type TaskLabel = typeof taskLabels.$inferSelect;
+export type TaskLabelCustomIcon = typeof taskLabelCustomIcons.$inferSelect;
 export type TaskLabelAssignment = typeof taskLabelAssignments.$inferSelect;
 export type TaskSavedView = typeof taskSavedViews.$inferSelect;
 export type AdvancedMutationReceipt = typeof advancedMutationReceipts.$inferSelect;
@@ -2460,6 +2863,13 @@ export type McpOAuthGrant = typeof mcpOAuthGrants.$inferSelect;
 export type NewMcpOAuthGrant = typeof mcpOAuthGrants.$inferInsert;
 export type McpAuditEvent = typeof mcpAuditEvents.$inferSelect;
 export type NewMcpAuditEvent = typeof mcpAuditEvents.$inferInsert;
+export type WorkSourceConnection = typeof workSourceConnections.$inferSelect;
+export type GithubInstallationObservation = typeof githubInstallationObservations.$inferSelect;
+export type ExternalWorkItem = typeof externalWorkItems.$inferSelect;
+export type ExternalWorkItemObservation = typeof externalWorkItemObservations.$inferSelect;
+export type TaskExternalWorkLink = typeof taskExternalWorkLinks.$inferSelect;
+export type WorkSourceMutationReceipt = typeof workSourceMutationReceipts.$inferSelect;
+export type GithubWebhookDelivery = typeof githubWebhookDeliveries.$inferSelect;
 export type CalendarConnection = typeof calendarConnections.$inferSelect;
 export type NewCalendarConnection = typeof calendarConnections.$inferInsert;
 export type CalendarConnectionCalendar = typeof calendarConnectionCalendars.$inferSelect;

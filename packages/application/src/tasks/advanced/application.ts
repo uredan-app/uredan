@@ -132,6 +132,10 @@ export type AdvancedTaskApplicationPort = {
     ownerId: string,
     input: SchemaInput<"tasks.group_as_checklist">
   ): Promise<SchemaOutput<"tasks.group_as_checklist">>;
+  groupTasksAsChecklistTasks(
+    ownerId: string,
+    input: SchemaInput<"tasks.group_as_checklist_v2">
+  ): Promise<SchemaOutput<"tasks.group_as_checklist_v2">>;
   splitTaskDuration(
     ownerId: string,
     input: SchemaInput<"tasks.split_duration">
@@ -148,6 +152,14 @@ export type AdvancedTaskApplicationPort = {
     ownerId: string,
     input: SchemaInput<"lists.set_custom_icon">
   ): Promise<SchemaOutput<"lists.set_custom_icon">>;
+  getCustomLabelIcon(
+    ownerId: string,
+    input: SchemaInput<"labels.get_custom_icon">
+  ): Promise<SchemaOutput<"labels.get_custom_icon">>;
+  setCustomLabelIcon(
+    ownerId: string,
+    input: SchemaInput<"labels.set_custom_icon">
+  ): Promise<SchemaOutput<"labels.set_custom_icon">>;
   listLabels(ownerId: string, input: SchemaInput<"labels.list">): Promise<readonly Label[]>;
   reorderLabels(ownerId: string, input: SchemaInput<"labels.reorder">): Promise<readonly Label[]>;
   getTaskLabels(
@@ -582,6 +594,16 @@ export function createAdvancedTaskApplication(dependencies: AdvancedTaskApplicat
       );
     },
 
+    groupTasksAsChecklistTasks(principal: ApplicationPrincipal, input: unknown) {
+      return mutation(
+        "tasks.group_as_checklist_v2",
+        principal,
+        input,
+        ({ idempotencyKey }) => idempotencyKey,
+        (port, ownerId, parsed) => port.groupTasksAsChecklistTasks(ownerId, parsed)
+      );
+    },
+
     splitTaskDuration(principal: ApplicationPrincipal, input: unknown) {
       return mutation(
         "tasks.split_duration",
@@ -615,6 +637,22 @@ export function createAdvancedTaskApplication(dependencies: AdvancedTaskApplicat
         input,
         ({ idempotencyKey }) => idempotencyKey,
         (port, ownerId, parsed) => port.setCustomListIcon(ownerId, parsed)
+      );
+    },
+
+    getCustomLabelIcon(principal: ApplicationPrincipal, input: unknown) {
+      return read("labels.get_custom_icon", principal, input, (port, ownerId, parsed) =>
+        port.getCustomLabelIcon(ownerId, parsed)
+      );
+    },
+
+    setCustomLabelIcon(principal: ApplicationPrincipal, input: unknown) {
+      return mutation(
+        "labels.set_custom_icon",
+        principal,
+        input,
+        ({ idempotencyKey }) => idempotencyKey,
+        (port, ownerId, parsed) => port.setCustomLabelIcon(ownerId, parsed)
       );
     },
 

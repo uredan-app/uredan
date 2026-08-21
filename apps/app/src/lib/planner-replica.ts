@@ -41,7 +41,7 @@ type ReplicaSessionBroadcastMessage = {
 };
 const COMPACTION_SORT_KEY_STEP = 1024;
 const CALENDAR_EVENT_RETENTION_MILLISECONDS = 30 * 24 * 60 * 60_000;
-const TASK_PROJECTION_VERSION = 2;
+const TASK_PROJECTION_VERSION = 3;
 const CALENDAR_PROJECTION_EPOCH_PATTERN =
   /^(0|[1-9][0-9]{0,18}):[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
@@ -267,6 +267,12 @@ export type PlannerReplicaPatch = {
   priority?: TaskPriority;
   dueDate?: string | null;
   dueTime?: string | null;
+};
+
+export type PlannerReplicaCompletedTimelineCorrection = {
+  plannedStartMinutes: number;
+  plannedMinutes: number;
+  completedAt: string;
 };
 
 export type PlannerReplicaLabel = {
@@ -874,7 +880,7 @@ function compareTasks(left: SyncTask, right: SyncTask): number {
 
 export function syncTasksToPlannerTasks(tasks: SyncTask[]): PlannerTask[] {
   const groupIndexes = new Map<string, number>();
-  return [...tasks].sort(compareTasks).map((task) => {
+  const projected = [...tasks].sort(compareTasks).map((task) => {
     const group = placementKey(task);
     const index = groupIndexes.get(group) ?? 0;
     groupIndexes.set(group, index + 1);
@@ -900,6 +906,7 @@ export function syncTasksToPlannerTasks(tasks: SyncTask[]): PlannerTask[] {
       dueTime: task.dueTime,
       checklistProgress: task.checklistProgress,
       checklistPlannedMinutes: task.checklistPlannedMinutes,
+      checklistItems: task.checklistItems,
       labels: task.labels.map(({ name }) => name),
       labelIds: task.labels.map(({ id }) => id),
       status: task.status,
@@ -913,6 +920,25 @@ export function syncTasksToPlannerTasks(tasks: SyncTask[]): PlannerTask[] {
       origin: task.origin ?? null
     };
   });
+  const childrenByParent = new Map<string, PlannerTask[]>();
+  for (const task of projected) {
+    if (!task.parentTaskId) continue;
+    const children = childrenByParent.get(task.parentTaskId) ?? [];
+    children.push(task);
+    childrenByParent.set(task.parentTaskId, children);
+  }
+  return projected.map((task) => {
+    const children = childrenByParent.get(task.id);
+    if (!children) return task;
+    const childrenById = new Map(children.map((child) => [child.id, child]));
+    return {
+      ...task,
+      checklistTasks: (task.checklistItems ?? []).flatMap(({ taskId }) => {
+        const child = taskId ? childrenById.get(taskId) : undefined;
+        return child ? [child] : [];
+      })
+    };
+  });
 }
 
 function mutationFields(mutation: SyncMutation): string[] {
@@ -924,6 +950,8 @@ function mutationFields(mutation: SyncMutation): string[] {
       return Object.keys(mutation.values);
     case "set-completion":
       return ["completion"];
+    case "correct-completed-timeline":
+      return ["plannedStartMinutes", "plannedMinutes", "completion"];
     case "place":
       return ["plannedDate", "backlogWeekStart", "position"];
     case "assign-list":
@@ -947,6 +975,7 @@ function applyMutation(task: SyncTask | null, mutation: SyncMutation, at: string
         dueTime: mutation.task.dueTime ?? null,
         checklistProgress: null,
         checklistPlannedMinutes: null,
+        checklistItems: [],
         labels: [],
         workSessions: [],
         recurrenceStatus: null,
@@ -964,6 +993,14 @@ function applyMutation(task: SyncTask | null, mutation: SyncMutation, at: string
       return { ...task, ...mutation.values, updatedAt: at };
     case "set-completion":
       return { ...task, completedAt: mutation.completed ? at : null, updatedAt: at };
+    case "correct-completed-timeline":
+      return {
+        ...task,
+        plannedStartMinutes: mutation.plannedStartMinutes,
+        plannedMinutes: mutation.plannedMinutes,
+        completedAt: mutation.completedAt,
+        updatedAt: at
+      };
     case "place":
       return {
         ...task,
@@ -1169,7 +1206,7 @@ export class PlannerReplica {
   }
 
   private normalizeSeed(task: PlannerTask | SyncTask, at: string): SyncTask {
-    if (isSyncTask(task)) return task;
+    if (isSyncTask(task)) return { ...task, checklistItems: task.checklistItems ?? [] };
     return {
       id: task.id,
       parentTaskId: task.parentTaskId ?? null,
@@ -1190,6 +1227,10 @@ export class PlannerReplica {
       dueTime: task.dueTime ?? null,
       checklistProgress: task.checklistProgress ?? null,
       checklistPlannedMinutes: task.checklistPlannedMinutes ?? null,
+      checklistItems: (task.checklistItems ?? []).map((item) => ({
+        ...item,
+        taskId: item.taskId ?? null
+      })),
       labels: (task.labelIds ?? []).flatMap((id, index) => {
         const name = task.labels?.[index];
         return name ? [{ id, name }] : [];
@@ -1659,6 +1700,32 @@ export class PlannerReplica {
           baseRevision: current.revision,
           kind: "set-completion",
           completed
+        }
+      };
+    });
+    return syncTasksToPlannerTasks(task ? [task] : [])[0]!;
+  }
+
+  async correctCompletedTimeline(
+    taskId: string,
+    input: PlannerReplicaCompletedTimelineCorrection
+  ): Promise<PlannerTask> {
+    const task = await this.append((_meta, records) => {
+      const current = records.find((record) => record.id === taskId)?.task;
+      if (!current?.completedAt || !current.plannedDate) {
+        throw new Error("A completed task on a planned day is required.");
+      }
+      return {
+        taskId,
+        mutation: {
+          schemaVersion: PLANNER_SYNC_SCHEMA_VERSION,
+          taskId,
+          baseRevision: current.revision,
+          kind: "correct-completed-timeline",
+          ...input,
+          previousPlannedStartMinutes: current.plannedStartMinutes ?? null,
+          previousPlannedMinutes: current.plannedMinutes,
+          previousCompletedAt: current.completedAt
         }
       };
     });
@@ -2199,6 +2266,12 @@ export class PlannerReplica {
     if (values) await this.patch(conflict.taskId, values);
     else if (conflict.mutation.kind === "set-completion") {
       await this.setCompletion(conflict.taskId, conflict.mutation.completed);
+    } else if (conflict.mutation.kind === "correct-completed-timeline") {
+      await this.correctCompletedTimeline(conflict.taskId, {
+        plannedStartMinutes: conflict.mutation.plannedStartMinutes,
+        plannedMinutes: conflict.mutation.plannedMinutes,
+        completedAt: conflict.mutation.completedAt
+      });
     } else if (conflict.mutation.kind === "place") {
       const plannedDate = conflict.mutation.plannedDate;
       const backlogWeekStart = conflict.mutation.backlogWeekStart;

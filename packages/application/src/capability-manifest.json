@@ -203,7 +203,7 @@
     },
     {
       "id": "tasks.set_completion_v2",
-      "description": "Mark a task complete or return it to active work.",
+      "description": "Mark a task complete or return it to active work, including reopening the immediately previous recurring occurrence while its generated follower remains incomplete.",
       "application": "tasks.set_completion_v2",
       "authentication": "required",
       "data": "user",
@@ -357,6 +357,26 @@
       },
       "mcp": {
         "tool": "planning_timeline_update",
+        "scope": "tasks:write"
+      },
+      "exemption": null
+    },
+    {
+      "id": "planning.completed_timeline_update",
+      "description": "Correct a completed task's fixed start, duration, and completion end on its planned local day.",
+      "application": "planning.completed_timeline_update",
+      "authentication": "required",
+      "data": "user",
+      "mode": "write",
+      "inputSchema": "planning.completed_timeline_update.input.v1",
+      "outputSchema": "planning.completed_timeline_update.output.v1",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/task-system/planning/timeline/completed/route.ts",
+        "operation": "PATCH"
+      },
+      "mcp": {
+        "tool": "planning_completed_timeline_update",
         "scope": "tasks:write"
       },
       "exemption": null
@@ -1262,6 +1282,26 @@
       "exemption": null
     },
     {
+      "id": "tasks.group_as_checklist_v2",
+      "description": "Atomically create one parent checklist and preserve the ordered source tasks as canonical linked checklist tasks.",
+      "application": "tasks.group_as_checklist_v2",
+      "authentication": "required",
+      "data": "user",
+      "mode": "write",
+      "inputSchema": "tasks.group_as_checklist_v2.input.v1",
+      "outputSchema": "tasks.group_as_checklist_v2.output.v1",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/task-system/tasks/group-as-checklist-tasks/route.ts",
+        "operation": "POST"
+      },
+      "mcp": {
+        "tool": "tasks_group_as_checklist_v2",
+        "scope": "tasks:write"
+      },
+      "exemption": null
+    },
+    {
       "id": "tasks.split_duration",
       "description": "Atomically create an adjacent sibling task with an allocated duration and set the source task to the confirmed remaining duration.",
       "application": "tasks.split_duration",
@@ -1382,6 +1422,46 @@
       "exemption": null
     },
     {
+      "id": "labels.get_custom_icon",
+      "description": "Read one owned label custom icon and its exact label version.",
+      "application": "labels.get_custom_icon",
+      "authentication": "required",
+      "data": "user",
+      "mode": "read",
+      "inputSchema": "labels.get_custom_icon.input.v1",
+      "outputSchema": "labels.get_custom_icon.output.v1",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/task-system/labels/[labelId]/custom-icon/route.ts",
+        "operation": "GET"
+      },
+      "mcp": {
+        "tool": "labels_get_custom_icon",
+        "scope": "tasks:read"
+      },
+      "exemption": null
+    },
+    {
+      "id": "labels.set_custom_icon",
+      "description": "Set or remove one validated private raster icon for an owned active global or List label.",
+      "application": "labels.set_custom_icon",
+      "authentication": "required",
+      "data": "user",
+      "mode": "write",
+      "inputSchema": "labels.set_custom_icon.input.v1",
+      "outputSchema": "labels.set_custom_icon.output.v1",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/task-system/labels/[labelId]/custom-icon/route.ts",
+        "operation": "PUT|DELETE"
+      },
+      "mcp": {
+        "tool": "labels_set_custom_icon",
+        "scope": "tasks:write"
+      },
+      "exemption": null
+    },
+    {
       "id": "labels.list",
       "description": "List active, archived, or all owner labels.",
       "application": "labels.list",
@@ -1389,7 +1469,7 @@
       "data": "user",
       "mode": "read",
       "inputSchema": "labels.list.input.v1",
-      "outputSchema": "labels.list.output.v3",
+      "outputSchema": "labels.list.output.v4",
       "browser": {
         "kind": "route",
         "entrypoint": "apps/app/src/app/api/task-system/labels/route.ts",
@@ -1409,7 +1489,7 @@
       "data": "user",
       "mode": "write",
       "inputSchema": "labels.reorder.input.v1",
-      "outputSchema": "labels.reorder.output.v2",
+      "outputSchema": "labels.reorder.output.v3",
       "browser": {
         "kind": "route",
         "entrypoint": "apps/app/src/app/api/task-system/labels/reorder/route.ts",
@@ -1429,7 +1509,7 @@
       "data": "user",
       "mode": "read",
       "inputSchema": "labels.get_for_task.input.v1",
-      "outputSchema": "labels.get_for_task.output.v3",
+      "outputSchema": "labels.get_for_task.output.v4",
       "browser": {
         "kind": "route",
         "entrypoint": "apps/app/src/app/api/task-system/tasks/[taskId]/labels/route.ts",
@@ -1448,8 +1528,8 @@
       "authentication": "required",
       "data": "user",
       "mode": "write",
-      "inputSchema": "labels.apply.input.v3",
-      "outputSchema": "labels.apply.output.v3",
+      "inputSchema": "labels.apply.input.v4",
+      "outputSchema": "labels.apply.output.v4",
       "browser": {
         "kind": "route",
         "entrypoint": "apps/app/src/app/api/task-system/labels/route.ts",
@@ -1469,7 +1549,7 @@
       "data": "user",
       "mode": "write",
       "inputSchema": "labels.assign.input.v1",
-      "outputSchema": "labels.assign.output.v3",
+      "outputSchema": "labels.assign.output.v4",
       "browser": {
         "kind": "route",
         "entrypoint": "apps/app/src/app/api/task-system/tasks/[taskId]/labels/route.ts",
@@ -1509,7 +1589,7 @@
       "data": "user",
       "mode": "read",
       "inputSchema": "list_labels.list.input.v1",
-      "outputSchema": "list_labels.list.output.v2",
+      "outputSchema": "list_labels.list.output.v3",
       "browser": {
         "kind": "route",
         "entrypoint": "apps/app/src/app/api/task-system/lists/[listId]/labels/route.ts",
@@ -1529,7 +1609,7 @@
       "data": "user",
       "mode": "read",
       "inputSchema": "list_labels.get_for_task.input.v1",
-      "outputSchema": "list_labels.get_for_task.output.v2",
+      "outputSchema": "list_labels.get_for_task.output.v3",
       "browser": {
         "kind": "route",
         "entrypoint": "apps/app/src/app/api/task-system/tasks/[taskId]/list-labels/route.ts",
@@ -1548,8 +1628,8 @@
       "authentication": "required",
       "data": "user",
       "mode": "write",
-      "inputSchema": "list_labels.apply.input.v2",
-      "outputSchema": "list_labels.apply.output.v2",
+      "inputSchema": "list_labels.apply.input.v3",
+      "outputSchema": "list_labels.apply.output.v3",
       "browser": {
         "kind": "route",
         "entrypoint": "apps/app/src/app/api/task-system/lists/[listId]/labels/route.ts",
@@ -1569,7 +1649,7 @@
       "data": "user",
       "mode": "write",
       "inputSchema": "list_labels.assign.input.v1",
-      "outputSchema": "list_labels.assign.output.v2",
+      "outputSchema": "list_labels.assign.output.v3",
       "browser": {
         "kind": "route",
         "entrypoint": "apps/app/src/app/api/task-system/tasks/[taskId]/list-labels/route.ts",
@@ -2137,6 +2217,67 @@
       },
       "mcp": {
         "tool": "calendar_event_create_task",
+        "scope": "tasks:write"
+      },
+      "exemption": null
+    },
+    {
+      "id": "work_sources.available.list",
+      "description": "List active unlinked external work items in configured owner scope.",
+      "application": "work_sources.available.list",
+      "authentication": "required",
+      "data": "user",
+      "mode": "read",
+      "inputSchema": "work_sources.available.list.input.v1",
+      "outputSchema": "work_sources.available.list.output.v1",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/work-sources/available/route.ts",
+        "operation": "GET"
+      },
+      "mcp": {
+        "tool": "work_items_available",
+        "scope": "work-sources:read"
+      },
+      "exemption": null
+    },
+    {
+      "id": "work_sources.items.create_task",
+      "description": "Explicitly create and deterministically place one Uredan task linked to an owned external work item.",
+      "application": "work_sources.items.create_task",
+      "authentication": "required",
+      "data": "user",
+      "mode": "write",
+      "inputSchema": "work_sources.items.create_task.input.v1",
+      "outputSchema": "work_sources.items.create_task.output.v1",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/work-sources/items/[itemId]/task/route.ts",
+        "operation": "POST"
+      },
+      "mcp": {
+        "tool": "work_item_create_task",
+        "scope": "tasks:write",
+        "additionalScopes": ["work-sources:read"]
+      },
+      "exemption": null
+    },
+    {
+      "id": "tasks.external_source.unlink",
+      "description": "Remove an owned task's external work-source association without changing either record's content.",
+      "application": "tasks.external_source.unlink",
+      "authentication": "required",
+      "data": "user",
+      "mode": "write",
+      "inputSchema": "tasks.external_source.unlink.input.v1",
+      "outputSchema": "tasks.external_source.unlink.output.v1",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/task-system/tasks/[taskId]/external-source/route.ts",
+        "operation": "DELETE"
+      },
+      "mcp": {
+        "tool": "task_external_source_unlink",
         "scope": "tasks:write"
       },
       "exemption": null

@@ -1,5 +1,5 @@
 import { ApplicationError } from "@uredan/application";
-import type { TaskList, TaskView } from "@uredan/db";
+import type { TaskList, TaskRecurrenceSeriesView, TaskView } from "@uredan/db";
 import { describe, expect, it, vi } from "vitest";
 
 import {
@@ -371,6 +371,151 @@ describe("browser TaskApplication composition", () => {
     });
   });
 
+  it("reopens the previous recurring occurrence and moves its incomplete follower to Trash", async () => {
+    let previous = task({
+      completedAt: new Date("2026-08-10T08:00:00.000Z"),
+      version: 2
+    });
+    const generated = task({
+      id: secondTaskId,
+      completedAt: null,
+      plannedDate: "2026-08-11",
+      version: 5
+    });
+    let generatedTrashed = false;
+    const previousOccurrence = {
+      taskId,
+      ownerId,
+      seriesId,
+      sequence: 1,
+      anchorDate: "2026-08-10",
+      status: "completed" as const,
+      version: 2,
+      closedAt: new Date("2026-08-10T08:00:00.000Z"),
+      createdAt: new Date("2026-08-09T08:00:00.000Z"),
+      updatedAt: new Date("2026-08-10T08:00:00.000Z")
+    };
+    const currentSeries: TaskRecurrenceSeriesView = {
+      id: seriesId,
+      ownerId,
+      status: "active",
+      timezone: "Europe/Zagreb",
+      anchorKind: "planned_date",
+      rule: { kind: "daily", interval: 1, endsOn: null, occurrenceCount: null },
+      template: {
+        title: generated.title,
+        notes: generated.notes,
+        plannedMinutes: generated.plannedMinutes,
+        plannedStartMinutes: null,
+        priority: generated.priority,
+        organization: { kind: "list", listId },
+        labelIds: [],
+        checklistTitles: [],
+        reminder: null
+      },
+      version: 7,
+      createdAt: new Date("2026-08-09T08:00:00.000Z"),
+      updatedAt: new Date("2026-08-10T08:00:00.000Z"),
+      exceptionDates: [],
+      currentOccurrence: {
+        ...previousOccurrence,
+        taskId: secondTaskId,
+        sequence: 2,
+        anchorDate: "2026-08-11",
+        status: "active",
+        version: 1,
+        closedAt: null
+      }
+    };
+    const getTask = vi.fn(async (_ownerId: string, requestedTaskId: string) => {
+      if (requestedTaskId === taskId) return previous;
+      if (requestedTaskId === secondTaskId && !generatedTrashed) return generated;
+      return null;
+    });
+    const trash = vi.fn(
+      async (
+        _ownerId: string,
+        requestedTaskId: string,
+        _options: unknown,
+        afterChange?: (database: unknown) => Promise<void>
+      ) => {
+        expect(requestedTaskId).toBe(secondTaskId);
+        generatedTrashed = true;
+        await afterChange?.({});
+        return { ...generated, version: 6, deletedAt: new Date("2026-08-10T09:00:00.000Z") };
+      }
+    );
+    const setCompletion = vi.fn(
+      async (_ownerId: string, requestedTaskId: string, completed: boolean) => {
+        expect(requestedTaskId).toBe(taskId);
+        expect(completed).toBe(false);
+        previous = { ...previous, completedAt: null, version: 3 };
+        return previous;
+      }
+    );
+    const persistTransition = vi.fn(
+      async (
+        _ownerId: string,
+        _seriesId: string,
+        input: { occurrence: { kind: string; generatedTaskId: string } },
+        applyEffects?: (database: unknown) => Promise<void>
+      ) => {
+        expect(input.occurrence).toMatchObject({
+          kind: "reopen_completed",
+          generatedTaskId: secondTaskId,
+          previous: { taskId, sequence: 1, anchorDate: "2026-08-10" }
+        });
+        await applyEffects?.({});
+        return {
+          ...currentSeries,
+          version: 8,
+          currentOccurrence: {
+            ...previousOccurrence,
+            status: "active" as const,
+            closedAt: null,
+            version: 3
+          }
+        };
+      }
+    );
+    const { context } = contextWith({
+      transactionTaskRepository: { getById: getTask, trash, setCompletion },
+      transactionRecurrenceRepository: {
+        getOccurrenceByTask: vi.fn().mockResolvedValue(previousOccurrence),
+        getById: vi.fn().mockResolvedValue(currentSeries),
+        persistTransition
+      },
+      transactionReminderRepository: { getForTask: vi.fn().mockResolvedValue(null) }
+    });
+    const browser = createBrowserTaskApplication(context);
+
+    await expect(
+      browser.application.setCompleted(browser.principal, {
+        mutationId,
+        taskId,
+        expectedVersion: 2,
+        completed: false
+      })
+    ).resolves.toMatchObject({
+      task: {
+        id: taskId,
+        version: 3,
+        lifecycle: { state: "active" }
+      }
+    });
+
+    expect(trash).toHaveBeenCalledWith(
+      ownerId,
+      secondTaskId,
+      { expectedVersion: 5 },
+      expect.any(Function)
+    );
+    expect(generatedTrashed).toBe(true);
+    expect(setCompletion).toHaveBeenCalledWith(ownerId, taskId, false, expect.any(Date), {
+      expectedVersion: 2
+    });
+  });
+
   it("cascades a parent List assignment to linked checklist tasks", async () => {
     const parent = task({ id: secondTaskId, version: 3, listId: null });
     const child = task({ id: taskId, version: 5, listId: listId });
@@ -736,44 +881,38 @@ describe("browser TaskApplication composition", () => {
     expect(baseGet).toHaveBeenCalledTimes(1);
   });
 
-  it.each([
-    { operation: "complete", completed: true },
-    { operation: "reopen", completed: false }
-  ])(
-    "rejects a recurrence-linked historical occurrence before a core $operation",
-    async ({ completed }) => {
-      const setCompletion = vi.fn();
-      const getOccurrenceByTask = vi.fn().mockResolvedValue({
-        taskId,
-        seriesId,
-        status: "completed"
-      });
-      const { context } = contextWith({
-        transactionTaskRepository: { setCompletion },
-        transactionRecurrenceRepository: { getOccurrenceByTask }
-      });
-      const browser = createBrowserTaskApplication(context);
+  it("rejects a recurrence-linked historical occurrence before a core complete", async () => {
+    const setCompletion = vi.fn();
+    const getOccurrenceByTask = vi.fn().mockResolvedValue({
+      taskId,
+      seriesId,
+      status: "completed"
+    });
+    const { context } = contextWith({
+      transactionTaskRepository: { setCompletion },
+      transactionRecurrenceRepository: { getOccurrenceByTask }
+    });
+    const browser = createBrowserTaskApplication(context);
 
-      await expect(
-        browser.application.setCompleted(browser.principal, {
-          mutationId,
-          taskId,
-          expectedVersion: 2,
-          completed
-        })
-      ).rejects.toMatchObject({
-        name: "ApplicationError",
-        code: "CONFLICT",
-        details: {
-          requiredCapability: "recurrence.apply",
-          seriesId,
-          occurrenceId: taskId
-        }
-      });
-      expect(getOccurrenceByTask).toHaveBeenCalledWith(ownerId, taskId);
-      expect(setCompletion).not.toHaveBeenCalled();
-    }
-  );
+    await expect(
+      browser.application.setCompleted(browser.principal, {
+        mutationId,
+        taskId,
+        expectedVersion: 2,
+        completed: true
+      })
+    ).rejects.toMatchObject({
+      name: "ApplicationError",
+      code: "CONFLICT",
+      details: {
+        requiredCapability: "recurrence.apply",
+        seriesId,
+        occurrenceId: taskId
+      }
+    });
+    expect(getOccurrenceByTask).toHaveBeenCalledWith(ownerId, taskId);
+    expect(setCompletion).not.toHaveBeenCalled();
+  });
 
   it("rejects Trash for a recurrence-linked historical occurrence before the core mutation", async () => {
     const trash = vi.fn();

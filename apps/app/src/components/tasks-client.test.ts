@@ -21,7 +21,8 @@ import {
   removeLabelAssignmentFromTask,
   resolveLoadedTaskPageCount,
   resolveListTaskScope,
-  sameDayListReorderTarget,
+  listReorderTarget,
+  reorderListTaskLane,
   savedViewDefinition,
   synchronizeTaskLibraryCanonicalTask,
   taskLibraryGroups,
@@ -216,10 +217,22 @@ describe("Tasks List manual ordering", () => {
     task("completed", { plannedDate: "2026-08-19", completed: true, sortKey: 5120 })
   ];
 
-  it("moves only relative to peers on the same day and completion lane", () => {
-    expect(sameDayListReorderTarget(tasks, "first", 1)).toBe("second");
-    expect(sameDayListReorderTarget(tasks, "second", -1)).toBe("first");
-    expect(sameDayListReorderTarget(tasks, "completed", -1)).toBeNull();
+  it("moves relative to the visible completion lane without treating days as boundaries", () => {
+    expect(listReorderTarget(tasks, "first", 1)).toBe("other-day");
+    expect(listReorderTarget(tasks, "second", -1)).toBe("other-day");
+    expect(listReorderTarget(tasks, "completed", -1)).toBeNull();
+  });
+
+  it("reorders one completion lane while retaining every task's planned day", () => {
+    const reordered = reorderListTaskLane(tasks, "first", "other-day");
+    expect(reordered?.map(({ id }) => id)).toEqual(["other-day", "first", "second", "completed"]);
+    expect(reordered?.map(({ plannedDate }) => plannedDate)).toEqual([
+      "2026-08-20",
+      "2026-08-19",
+      "2026-08-19",
+      "2026-08-19"
+    ]);
+    expect(reorderListTaskLane(tasks, "first", "completed")).toBeNull();
   });
 
   it("reuses each day's existing sort slots without changing task placement", () => {

@@ -4,7 +4,8 @@
 - Date: 2026-07-31
 - Amended: 2026-08-10 (bounded desktop Today alignment, mounted-week Backlog
   disclosure, and empty-disclosure behavior); 2026-08-16 (week-first desktop
-  alignment); 2026-08-17 (uniform Backlog disclosure and Monday default)
+  alignment); 2026-08-17 (uniform Backlog disclosure and Monday default);
+  2026-08-20 (empty-Backlog Today recovery alignment)
 - Partially supersedes:
   [ADR 0013](./0013-personal-task-system-and-navigation.md)
 - Partially superseded by:
@@ -31,12 +32,13 @@ The interaction evidence and regression plan are recorded in
 
 On desktop, the planner uses one horizontally scrolling, continuous week rail.
 Every Monday-Sunday week uses the same compact, expandable Backlog boundary
-immediately before Monday. Opening the planner, activating the centered Today
-control, and using the previous or next week controls align a non-empty
-destination Backlog first with one 12 px inter-column gutter inward from the
-visible rail edge; an empty destination aligns Monday first. Monday through
-Sunday remain in chronological order. Today remains the selected date when the
-current week is restored, but it may begin off-screen later in the week.
+immediately before Monday. Opening the planner and using the previous or next
+week controls align a non-empty destination Backlog first with one 12 px
+inter-column gutter inward from the visible rail edge; an empty destination
+aligns Monday first. Activating the centered Today control keeps that Backlog
+anchor when the current Backlog has tasks and otherwise aligns Today at the
+same inset. Monday through Sunday remain in chronological order. Today remains
+the selected date whenever the current week is restored.
 Previous and next controls move by seven days, while horizontal scrolling loads
 later day columns in week-sized increments.
 The client keeps a bounded 28-day DOM and data window and recycles elapsed
@@ -103,9 +105,9 @@ legibility.
 
 - Planning across a week boundary no longer requires a navigation action.
 - Every explicit desktop week entry has a stable compact Backlog -> Monday ->
-  ... -> Sunday order. A non-empty Backlog owns the recovery position, while an
-  empty week enters at Monday; Today remains selected when the current week is
-  restored.
+  ... -> Sunday order. Initial and week-arrow entry uses Backlog or Monday;
+  Today recovery uses Backlog or Today. Today remains selected when the current
+  week is restored.
 - The DOM, range query, pagination cursor, and drag snapshot stay bounded even
   though the perceived rail is continuous.
 - Week navigation remains available as a coarse seven-day jump and for

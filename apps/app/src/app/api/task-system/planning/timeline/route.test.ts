@@ -66,18 +66,18 @@ describe("day timeline route", () => {
     expect(routeMocks.getTimeline).toHaveBeenCalledWith(principal, { date: "2026-08-06" });
   });
 
-  it("validates and delegates a snapped timeline move", async () => {
+  it("validates and delegates a minute-precise timeline move", async () => {
     routeMocks.setTimeline.mockResolvedValue({
       entry: {
         taskId,
         taskVersion: 3,
         plannedDate: "2026-08-06",
-        plannedStartMinutes: 555,
+        plannedStartMinutes: 556,
         plannedMinutes: 30,
         dueTime: "12:00"
       }
     });
-    const input = { mutationId, taskId, expectedVersion: 2, plannedStartMinutes: 555 };
+    const input = { mutationId, taskId, expectedVersion: 2, plannedStartMinutes: 556 };
     const response = await PATCH(patchRequest(input));
 
     expect(response.status).toBe(200);
@@ -87,9 +87,9 @@ describe("day timeline route", () => {
     expect(routeMocks.setTimeline).toHaveBeenCalledWith(principal, input);
   });
 
-  it("rejects starts outside the five-minute grid before opening a mutation runtime", async () => {
+  it("rejects starts outside the local day before opening a mutation runtime", async () => {
     const response = await PATCH(
-      patchRequest({ mutationId, taskId, expectedVersion: 2, plannedStartMinutes: 556 })
+      patchRequest({ mutationId, taskId, expectedVersion: 2, plannedStartMinutes: 1440 })
     );
 
     expect(response.status).toBe(400);

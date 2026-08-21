@@ -75,6 +75,17 @@ provider OAuth and connection administration may use the accepted
 account-administration exemption. Calendar publishing, non-Google providers,
 and broader two-way behavior remain separately gated.
 
+[ADR 0038](./docs/adr/0038-read-only-github-work-sources.md) accepts one
+bounded external-work expansion: GitHub Issues and Pull Requests may be
+discovered read-only through repository-scoped GitHub App access and explicitly
+turned into linked Uredan tasks. Connections remain in Settings; a
+provider-neutral Available work panel owns discovery, direct Add, deterministic
+Add to..., and desktop drag placement without becoming navigation. GitHub and
+Uredan remain separate authorities, browser and MCP discovery/linking ship
+together, and Uredan never writes issue, pull-request, review, or repository
+data. Other work providers, write-back, automatic import, code-review surfaces,
+and workflow automation remain separately gated.
+
 ## Repository shape
 
 Use pnpm workspaces and Turborepo. The intended dependency direction is:
@@ -298,3 +309,50 @@ A change is complete only when:
 - logs contain no task notes, OAuth tokens, payment details, secrets, or raw
   webhook bodies;
 - the pull request explains validation evidence and any rollout risk.
+
+## Local development and testing notes
+
+These notes apply to every contributor and runner, not only Cursor Cloud.
+
+Local development uses mock auth and billing by default (`UREDAN_AUTH_MODE=mock`
+and `UREDAN_BILLING_MODE=mock` from `.env.example`), so `pnpm dev` needs no
+Postgres, Neon Auth, Stripe, or Google OAuth. `pnpm dev` serves the planner
+(`@uredan/app`, `http://localhost:3000`), the marketing site (`@uredan/web`,
+`http://localhost:3001`), and Storybook (`http://localhost:6006`) together;
+`pnpm dev:app`, `pnpm dev:web`, and `pnpm storybook` run one at a time. The
+root gates (`pnpm test`, `pnpm db:check`, `pnpm check:architecture`,
+`pnpm mcp:check`, `pnpm lint`, `pnpm typecheck`, and the builds) all run
+without external services.
+
+The mock planner uses an offline IndexedDB replica per mock owner, coordinated
+over `BroadcastChannel`. This has two non-obvious consequences:
+
+- Under `next dev`, React Strict Mode double-mounts the replica, so leftover or
+  stale replica state can be detected and quarantined. It surfaces as an
+  "Offline capture needs attention" toast with the Braindump composer disabled
+  and the list appearing empty. Recover by clearing site data (Chrome DevTools
+  → Application → Clear site data) and reloading; a clean replica creates and
+  persists tasks across reloads. `next build`/`next start` and CI do not
+  double-mount and are unaffected.
+- Run Playwright e2e with a single worker outside CI: `CI=1 pnpm test:e2e:smoke`
+  or add `--workers=1`. Default parallel workers share one mock-owner IndexedDB
+  on a single origin and collide, producing spurious "already contains
+  unverified data" quarantine failures such as "persists a Braindump capture".
+  CI already pins `workers: 1`.
+
+e2e requires Playwright browsers, which `pnpm install` does not fetch:
+`pnpm --filter @uredan/app exec playwright install --with-deps chromium webkit`.
+`pnpm test:e2e` builds and serves the app and reuses servers already on
+3000/3001, so stop `pnpm dev` first if you want it to run its own production
+build.
+
+`next dev` and `next build` rewrite the committed `apps/*/next-env.d.ts`
+`.next/types` vs `.next/dev/types` reference. That churn is environment noise;
+do not commit it.
+
+## Cursor Cloud specific instructions
+
+The only Cursor-Cloud-specific configuration is the VM startup update script,
+which runs `pnpm install --frozen-lockfile`. Everything else a cloud agent
+needs is in "Local development and testing notes" above and applies to every
+runner.

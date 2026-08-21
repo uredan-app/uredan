@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import { dateInTimeZone, millisecondsUntilNextDateInTimeZone } from "./zoned-date";
+import {
+  dateInTimeZone,
+  instantForLocalDateMinutes,
+  millisecondsUntilNextDateInTimeZone
+} from "./zoned-date";
 
 describe("zoned calendar dates", () => {
   it("returns date-only values on either side of UTC", () => {
@@ -23,6 +27,17 @@ describe("zoned calendar dates", () => {
     expect(millisecondsUntilNextDateInTimeZone(new Date(instant), timeZone)).toBeCloseTo(
       expected,
       -3
+    );
+  });
+});
+
+describe("zoned wall-clock instants", () => {
+  it("uses the first valid minute after a DST gap and the earlier repeated minute", () => {
+    expect(instantForLocalDateMinutes("2026-03-29", 150, "Europe/Zagreb").toISOString()).toBe(
+      "2026-03-29T01:00:00.000Z"
+    );
+    expect(instantForLocalDateMinutes("2026-10-25", 150, "Europe/Zagreb").toISOString()).toBe(
+      "2026-10-25T00:30:00.000Z"
     );
   });
 });

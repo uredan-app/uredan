@@ -19,6 +19,7 @@ import {
 } from "@/lib/planner";
 import { tomorrowTaskInsertionIndex } from "@/lib/tomorrow-task-order";
 import { useActivePageRevalidation } from "@/hooks/use-active-page-revalidation";
+import { useAvailableWork, type AvailableWorkDestinationInput } from "@/hooks/use-available-work";
 import { useDesktopFinePointer } from "@/hooks/use-desktop-fine-pointer";
 import { useOfflineQuickAdd } from "@/hooks/use-offline-quick-add";
 import { useResourceLifetime } from "@/hooks/use-resource-lifetime";
@@ -30,6 +31,7 @@ import {
 import {
   assignTaskStatus as assignCanonicalTaskStatus,
   enrichPlannerTasksWithStatuses,
+  loadTaskSystemTask,
   taskSystemTaskToPlannerTask,
   transitionRecurringTask,
   type TaskSystemTaskPayload
@@ -40,6 +42,7 @@ import { openCodexTaskHandoff } from "@/lib/codex-task-deep-link";
 import { copyTasksToClipboard } from "@/lib/task-copy";
 import { sharedTaskListId, taskLabelSelectionState } from "@/lib/task-label-context";
 import { visibleTaskIds } from "@/lib/task-selection";
+import { useAutomaticDurationProgress } from "@/lib/automatic-duration-progress";
 import {
   openTaskContextMenuFromKeyboard,
   TASK_ARIA_KEYSHORTCUTS,
@@ -51,6 +54,10 @@ import {
   taskInspectorUrlTaskId
 } from "@/lib/task-inspector-history";
 import { assignQuickAddLabels, assignQuickAddListLabels } from "@/lib/quick-add-labels";
+import {
+  scheduleGithubExternalSourceUnlink,
+  type ScheduledGithubExternalSourceUnlink
+} from "@/lib/github-external-source-client";
 import {
   createPlannerReplica,
   recoverPlannerReplicaSession,
@@ -71,6 +78,7 @@ import {
 } from "@/lib/task-library-views";
 import {
   BraindumpPanel,
+  AvailableWorkPanel,
   Button,
   Checkbox,
   ContextMenu,
@@ -84,6 +92,7 @@ import {
   ContextMenuSubContent,
   ContextMenuSubTrigger,
   ContextMenuTrigger,
+  CustomIconField,
   Dialog,
   DialogClose,
   DialogContent,
@@ -130,7 +139,6 @@ import {
   TaskListIcon,
   TaskListContextMenuSubmenu,
   TaskListDropdownMenuSubmenu,
-  TaskList,
   TaskPlanContextMenuSubmenu,
   TaskPlanDropdownMenuSubmenu,
   TaskPriorityContextMenuSubmenu,
@@ -151,6 +159,7 @@ import {
   cn,
   notifications,
   type QuickAddFollowUp,
+  type AvailableWorkItem,
   type QuickAddOperationKeys,
   type QuickAddSubmitResult,
   type QuickAddValue,
@@ -214,6 +223,7 @@ import type { SetStateAction } from "react";
 import type { UpdateTaskInput } from "./planner-types";
 import { patchTask, patchTimelineStart, splitTaskDuration } from "./planner/planner-core";
 import { playTaskCompletionSound, prepareTaskCompletionSound } from "@/lib/task-completion-sound";
+import { labelCustomIconUrl, resolveLabelCustomIconUrl } from "@/lib/task-label-custom-icon";
 import { listCustomIconUrl, resolveListCustomIconUrl } from "@/lib/task-list-custom-icon";
 import { ListLabelManager, type ListLabelManagerLabel } from "./list-label-manager";
 import { TaskAdvancedProperties } from "./task-advanced-properties";
@@ -312,20 +322,40 @@ import {
   type TaskPagePayload,
   type TasksClientProps
 } from "./tasks/task-library-core";
+import { TaskViewSortableList } from "./tasks/task-view-sortable-list";
 
-export function sameDayListReorderTarget(
+export function listReorderTarget(
   tasks: readonly PlannerTask[],
   taskId: string,
   direction: -1 | 1
 ): string | null {
   const task = tasks.find((candidate) => candidate.id === taskId);
   if (!task) return null;
-  const peers = tasks.filter(
-    (candidate) =>
-      candidate.plannedDate === task.plannedDate && candidate.completed === task.completed
-  );
+  const peers = tasks.filter((candidate) => candidate.completed === task.completed);
   const index = peers.findIndex((candidate) => candidate.id === taskId);
   return peers[index + direction]?.id ?? null;
+}
+
+export function reorderListTaskLane(
+  tasks: readonly PlannerTask[],
+  sourceId: string,
+  targetId: string
+): PlannerTask[] | null {
+  const source = tasks.find((task) => task.id === sourceId);
+  const target = tasks.find((task) => task.id === targetId);
+  if (!source || !target || source.completed !== target.completed) return null;
+  const lane = tasks.filter((task) => task.completed === source.completed);
+  const sourceIndex = lane.findIndex((task) => task.id === sourceId);
+  const targetIndex = lane.findIndex((task) => task.id === targetId);
+  if (sourceIndex < 0 || targetIndex < 0 || sourceIndex === targetIndex) return null;
+  const reorderedLane = [...lane];
+  const [moved] = reorderedLane.splice(sourceIndex, 1);
+  if (!moved) return null;
+  reorderedLane.splice(targetIndex, 0, moved);
+  let nextLaneIndex = 0;
+  return tasks.map((task) =>
+    task.completed === source.completed ? reorderedLane[nextLaneIndex++]! : task
+  );
 }
 
 /**
@@ -360,8 +390,28 @@ export function mirrorListOrderIntoPlannerDays(
   });
 }
 
-const MAX_CUSTOM_LIST_ICON_BYTES = 128 * 1024;
-const CUSTOM_LIST_ICON_TYPES = new Set(["image/png", "image/jpeg", "image/webp"]);
+const MAX_CUSTOM_ICON_BYTES = 128 * 1024;
+const CUSTOM_ICON_TYPES = new Set(["image/png", "image/jpeg", "image/webp"]);
+const CUSTOM_ICON_REJECTED_MESSAGE = "Use a PNG, JPEG, or WebP icon no larger than 128 KB.";
+
+function customIconFileRejected(file: File): boolean {
+  return !CUSTOM_ICON_TYPES.has(file.type) || file.size > MAX_CUSTOM_ICON_BYTES;
+}
+
+/**
+ * The label version keys the icon URL, so a label whose payload omitted custom-icon state still
+ * gets a fresh URL after an unrelated rename or recolor bumped its version.
+ */
+function withLabelCustomIconUrl(
+  label: TaskLibraryLabel,
+  previous?: TaskLibraryLabel
+): TaskLibraryLabel {
+  if (label.customIconUrl !== undefined) return label;
+  return {
+    ...label,
+    customIconUrl: resolveLabelCustomIconUrl(label, previous?.customIconUrl ?? null)
+  };
+}
 
 function readIconFile(file: File): Promise<{ contentBase64: string; dataUrl: string }> {
   return new Promise((resolve, reject) => {
@@ -389,6 +439,8 @@ function readIconFile(file: File): Promise<{ contentBase64: string; dataUrl: str
 export function TasksClient({
   initialTasks,
   aiTaskSuggestionsEnabled = false,
+  automaticDurationEnabled = true,
+  workSourcesEnabled = false,
   initialView,
   initialQuery = "",
   initialPriorities = [],
@@ -559,6 +611,7 @@ export function TasksClient({
   const [filesLoadingMore, setFilesLoadingMore] = useState(false);
   const [filesError, setFilesError] = useState<string | null>(null);
   const [listIconSaving, setListIconSaving] = useState(false);
+  const [labelIconSaving, setLabelIconSaving] = useState(false);
   const [loading, setLoading] = useState(mode === "live");
   const [listsLoading, setListsLoading] = useState(mode === "live");
   const [listMetadataResolved, setListMetadataResolved] = useState(mode === "mock");
@@ -680,6 +733,9 @@ export function TasksClient({
     title: string;
   } | null>(null);
   const [trashUndo, setTrashUndo] = useState<PlannerTask | null>(null);
+  const pendingGithubUnlinksRef = useRef(new Map<string, ScheduledGithubExternalSourceUnlink>());
+  const [workRailMode, setWorkRailMode] = useState<"braindump" | "available">("braindump");
+  const availableWorkTriggerRef = useRef<HTMLButtonElement | null>(null);
   const [hiddenSmartViews, setHiddenSmartViews] = useState<Set<PredefinedSmartViewId>>(
     () => new Set()
   );
@@ -876,6 +932,8 @@ export function TasksClient({
       ),
     [braindumpTasks, completedBraindumpTasks, tasks]
   );
+  const durationProgressTasks = useMemo(() => [...currentTasksById.values()], [currentTasksById]);
+  const automaticDurationProgress = useAutomaticDurationProgress(durationProgressTasks);
   useEffect(() => {
     setBraindumpCount(braindumpTasks.length);
     return () => setBraindumpCount(0);
@@ -1066,6 +1124,13 @@ export function TasksClient({
   });
   const quickAddOffline = mode === "live" && !offlineQuickAdd.online;
   const quickAddReadOnly = readOnly || (quickAddOffline && !offlineCaptureEnabled);
+  /**
+   * A new card may promise an automatic duration only when the same server
+   * rollout, owner preference, and online transport that produce one are
+   * present. Otherwise the card keeps its current unset duration behavior.
+   */
+  const automaticDurationPendingEnabled =
+    aiTaskSuggestionsEnabled && automaticDurationEnabled && mode === "live" && !quickAddOffline;
   useProductShellQuickAdd({
     disabled: quickAddReadOnly,
     expanded: quickAddOpen,
@@ -1148,6 +1213,7 @@ export function TasksClient({
           normalizedName: label.normalizedName ?? label.name.trim().toLocaleLowerCase("en"),
           colorToken: label.colorToken ?? "stone",
           icon: label.icon ?? null,
+          customIconUrl: label.customIconUrl ?? null,
           listId: label.listId ?? null,
           archived: label.archived ?? false,
           version: label.version
@@ -1265,6 +1331,59 @@ export function TasksClient({
 
   async function unlinkTaskCalendarOrigin(task: PlannerTask): Promise<void> {
     if (!task.origin || taskViewReadOnly || selectedView === "trash") return;
+    if (task.origin.kind === "github") {
+      const selectedOrigin = task.origin;
+      const optimistic = { ...task, origin: undefined };
+      mergeTaskLocally(optimistic);
+
+      const restoreLink = (message: string) => {
+        const current =
+          inspectedTaskRef.current?.id === task.id ? inspectedTaskRef.current : optimistic;
+        mergeTaskLocally({ ...current, origin: selectedOrigin });
+        setStatusMessage(message);
+      };
+      const notificationId = `tasks-github-unlink-${task.id}`;
+      pendingGithubUnlinksRef.current.get(task.id)?.cancel();
+      const pending = scheduleGithubExternalSourceUnlink({
+        taskId: task.id,
+        expectedLinkVersion: selectedOrigin.linkVersion,
+        idempotencyKey: crypto.randomUUID(),
+        mock: mode === "mock",
+        onCommitted: () => {
+          pendingGithubUnlinksRef.current.delete(task.id);
+          setRefreshRevision((current) => current + 1);
+          void availableWork.retry();
+        },
+        onFailure: () => {
+          pendingGithubUnlinksRef.current.delete(task.id);
+          restoreLink(`Restored the GitHub link for ${task.title}.`);
+          notifications.error("GitHub link wasn’t removed", {
+            id: `${notificationId}-failure`,
+            description: "The confirmed source link was restored. Try again."
+          });
+        }
+      });
+      pendingGithubUnlinksRef.current.set(task.id, pending);
+      showTasksNotification(() => {
+        notifications.action(`Removed the GitHub link from ${task.title}`, {
+          id: notificationId,
+          duration: 5_000,
+          action: {
+            label: "Undo",
+            onClick: () => {
+              const active = pendingGithubUnlinksRef.current.get(task.id);
+              if (!active?.cancel()) return;
+              pendingGithubUnlinksRef.current.delete(task.id);
+              notifications.dismiss(notificationId);
+              restoreLink(`Restored the GitHub link for ${task.title}.`);
+            }
+          }
+        });
+      });
+      setError(null);
+      setStatusMessage(`Removed the GitHub link from ${task.title}.`);
+      return;
+    }
     try {
       const saved =
         mode === "mock"
@@ -1278,7 +1397,7 @@ export function TasksClient({
       if (!reconcileTaskSystemConflict(unlinkError)) {
         setRefreshRevision((current) => current + 1);
       }
-      throw unlinkError instanceof Error ? unlinkError : new Error("Calendar unlink failed");
+      throw unlinkError instanceof Error ? unlinkError : new Error("Source unlink failed");
     }
   }
 
@@ -1804,7 +1923,9 @@ export function TasksClient({
     )
       .then((payloads) => {
         if (!controller.signal.aborted) {
-          const scopedLabels = payloads.flatMap(({ labels }) => labels);
+          const scopedLabels = payloads
+            .flatMap(({ labels }) => labels)
+            .map((label) => withLabelCustomIconUrl(label));
           setListLabels(scopedLabels);
           void quickAddReplica
             .updateTaskMetadataCatalog({ listLabels: scopedLabels })
@@ -1865,7 +1986,9 @@ export function TasksClient({
       )
     ])
       .then(([activeLabelsPayload, archivedLabelsPayload, activePayload, archivedPayload]) => {
-        const loadedLabels = [...activeLabelsPayload.labels, ...archivedLabelsPayload.labels];
+        const loadedLabels = [...activeLabelsPayload.labels, ...archivedLabelsPayload.labels].map(
+          (label) => withLabelCustomIconUrl(label)
+        );
         setLabels(loadedLabels);
         void quickAddReplica
           .updateTaskMetadataCatalog({ globalLabels: loadedLabels })
@@ -2358,6 +2481,135 @@ export function TasksClient({
     today,
     viewCopy?.title
   ]);
+  const currentAvailableWorkDestination = useMemo<AvailableWorkDestinationInput | null>(() => {
+    if (!taskViewComposer || activeSavedViewId || query.trim()) return null;
+    const inherited = taskViewComposer.inheritedDraft;
+    const hasLabels = inherited.labelIds.length > 0;
+    const hasDueDate = inherited.dueDate !== null;
+    const hasList = inherited.listId !== null;
+    const hasPriority = inherited.priority !== undefined && inherited.priority !== "none";
+    if (
+      selectedView === "today" &&
+      !hasLabels &&
+      !hasDueDate &&
+      !hasList &&
+      !hasPriority &&
+      taskViewComposer.plannedDestination === today
+    ) {
+      return { kind: "today" };
+    }
+    if (
+      selectedView === "important" &&
+      !hasLabels &&
+      !hasDueDate &&
+      !hasList &&
+      inherited.priority === "high" &&
+      taskViewComposer.plannedDestination === null
+    ) {
+      return { kind: "important" };
+    }
+    if (
+      selectedListId &&
+      inherited.listId === selectedListId &&
+      !hasLabels &&
+      !hasDueDate &&
+      !hasPriority &&
+      taskViewComposer.plannedDestination === null
+    ) {
+      return { kind: "list", listId: selectedListId };
+    }
+    if (
+      selectedView === "all" &&
+      !hasLabels &&
+      !hasDueDate &&
+      !hasList &&
+      !hasPriority &&
+      taskViewComposer.plannedDestination === null
+    ) {
+      return { kind: "all_tasks" };
+    }
+    return null;
+  }, [activeSavedViewId, query, selectedListId, selectedView, taskViewComposer, today]);
+  const availableWorkDestinations = useMemo(
+    () => [
+      ...(currentAvailableWorkDestination
+        ? [
+            {
+              id: "current-view",
+              label: viewCopy?.title ?? "Current view",
+              destination: currentAvailableWorkDestination
+            }
+          ]
+        : []),
+      { id: "braindump", label: "Braindump", destination: { kind: "braindump" as const } },
+      {
+        id: "today",
+        label: "Today",
+        destination: { kind: "today" as const }
+      },
+      { id: "important", label: "Important", destination: { kind: "important" as const } },
+      ...activeLists.map((list) => ({
+        id: `list:${list.id}`,
+        label: list.name,
+        destination: { kind: "list" as const, listId: list.id }
+      }))
+    ],
+    [activeLists, currentAvailableWorkDestination, viewCopy?.title]
+  );
+  const availableWork = useAvailableWork({
+    enabled: workSourcesEnabled && mode === "live" && !offlineRestore,
+    defaultDestination: currentAvailableWorkDestination ?? { kind: "braindump" },
+    destinations: availableWorkDestinations,
+    onTaskCreated: async (taskId) => {
+      mergeTaskLocally(await loadTaskSystemTask(taskId));
+      setRefreshRevision((current) => current + 1);
+      setStatusMessage("Added a task from GitHub.");
+    }
+  });
+
+  function openAvailableWork(event: ReactMouseEvent<HTMLButtonElement>) {
+    availableWorkTriggerRef.current = event.currentTarget;
+    setWorkRailMode("available");
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        document
+          .querySelector<HTMLInputElement>("#tasks-available-work input[type='search']")
+          ?.focus();
+      });
+    });
+  }
+
+  function closeAvailableWork() {
+    setWorkRailMode("braindump");
+    requestAnimationFrame(() => availableWorkTriggerRef.current?.focus());
+  }
+
+  useEffect(() => {
+    if (!workSourcesEnabled || taskViewReadOnly || !currentAvailableWorkDestination) return;
+    const dragType = "application/x-uredan-work-item";
+    const onDragOver = (event: DragEvent) => {
+      if (event.dataTransfer?.types.includes(dragType)) event.preventDefault();
+    };
+    const onDrop = (event: DragEvent) => {
+      const itemId = event.dataTransfer?.getData(dragType);
+      const target = event.target instanceof Element ? event.target : null;
+      const taskRow = target?.closest<HTMLElement>("[data-task-library-task]");
+      const taskId = taskRow?.dataset.taskLibraryTask;
+      const item = availableWork.items.find((candidate) => candidate.id === itemId);
+      if (!item || !target?.closest("[data-task-library-group]")) return;
+      event.preventDefault();
+      void availableWork.createTask(item, {
+        ...currentAvailableWorkDestination,
+        ...(taskId ? { beforeTaskId: taskId } : {})
+      });
+    };
+    document.addEventListener("dragover", onDragOver);
+    document.addEventListener("drop", onDrop);
+    return () => {
+      document.removeEventListener("dragover", onDragOver);
+      document.removeEventListener("drop", onDrop);
+    };
+  }, [availableWork, currentAvailableWorkDestination, taskViewReadOnly, workSourcesEnabled]);
 
   function updateTaskViewComposerDraft(
     value: Parameters<typeof taskCreationDrafts.setContextualDraft>[1]
@@ -2641,11 +2893,8 @@ export function TasksClient({
       setManagementError("Connect to the internet to change a custom List icon.");
       return;
     }
-    if (
-      file &&
-      (!CUSTOM_LIST_ICON_TYPES.has(file.type) || file.size > MAX_CUSTOM_LIST_ICON_BYTES)
-    ) {
-      setManagementError("Use a PNG, JPEG, or WebP icon no larger than 128 KB.");
+    if (file && customIconFileRejected(file)) {
+      setManagementError(CUSTOM_ICON_REJECTED_MESSAGE);
       return;
     }
 
@@ -2698,6 +2947,80 @@ export function TasksClient({
       );
     } finally {
       setListIconSaving(false);
+    }
+  }
+
+  /**
+   * Rejects before any request when the browser can already tell the file is unusable, then
+   * writes through the same owner-scoped route for global and List labels. It throws so each
+   * calling surface can show the failure on its own error line.
+   */
+  async function persistLabelCustomIcon(label: TaskLibraryLabel, file: File | null) {
+    if (readOnly) throw new Error("Labels are read-only.");
+    if (mode === "live" && !offlineQuickAdd.online) {
+      throw new Error("Connect to the internet to change a custom label icon.");
+    }
+    if (file && customIconFileRejected(file)) throw new Error(CUSTOM_ICON_REJECTED_MESSAGE);
+
+    setLabelIconSaving(true);
+    try {
+      const encoded = file ? await readIconFile(file) : null;
+      const merge = label.listId ? mergeListLabel : mergeLabel;
+      if (mode === "mock") {
+        merge({
+          ...label,
+          customIconUrl: encoded?.dataUrl ?? null,
+          hasCustomIcon: Boolean(encoded),
+          version: label.version + 1
+        });
+        return;
+      }
+
+      const payload = await readJson<{
+        labelId: string;
+        labelVersion: number;
+        hasCustomIcon: boolean;
+      }>(
+        await fetch(`/api/task-system/labels/${encodeURIComponent(label.id)}/custom-icon`, {
+          method: file ? "PUT" : "DELETE",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            idempotencyKey: createMutationId(),
+            expectedVersion: label.version,
+            ...(file && encoded
+              ? {
+                  icon: {
+                    contentType: file.type,
+                    contentBase64: encoded.contentBase64,
+                    byteSize: file.size
+                  }
+                }
+              : {})
+          })
+        })
+      );
+      merge({
+        ...label,
+        customIconUrl: payload.hasCustomIcon
+          ? labelCustomIconUrl(label.id, payload.labelVersion)
+          : null,
+        hasCustomIcon: payload.hasCustomIcon,
+        version: payload.labelVersion
+      });
+    } finally {
+      setLabelIconSaving(false);
+    }
+  }
+
+  async function setSelectedLabelCustomIcon(file: File | null) {
+    if (!selectedLabel || labelIconSaving) return;
+    setManagementError(null);
+    try {
+      await persistLabelCustomIcon(selectedLabel, file);
+    } catch (iconError) {
+      setManagementError(
+        iconError instanceof Error ? iconError.message : "The custom label icon could not be saved."
+      );
     }
   }
 
@@ -3145,8 +3468,12 @@ export function TasksClient({
     setGroupingSaving(true);
     setGroupingError(null);
     try {
-      const result = await readJson<{ parentTaskId: string }>(
-        await fetch("/api/task-system/tasks/group-as-checklist", {
+      const result = await readJson<{
+        parentTaskId: string;
+        parentListId: string | null;
+        sourceTaskVersions: Record<string, number>;
+      }>(
+        await fetch("/api/task-system/tasks/group-as-checklist-tasks", {
           method: "POST",
           headers: { "content-type": "application/json" },
           body: JSON.stringify({
@@ -3167,7 +3494,21 @@ export function TasksClient({
       const sourceIds = new Set(groupingTasks.map(({ id }) => id));
       setTasks((current) => [
         parent,
-        ...current.filter((task) => !sourceIds.has(task.id) && task.id !== parent.id)
+        ...current
+          .filter((task) => task.id !== parent.id)
+          .map((task) =>
+            sourceIds.has(task.id)
+              ? {
+                  ...task,
+                  parentTaskId: parent.id,
+                  listId: result.parentListId,
+                  version: result.sourceTaskVersions[task.id] ?? task.version,
+                  ...(task.listId === result.parentListId
+                    ? {}
+                    : { status: undefined, statusOptions: undefined })
+                }
+              : task
+          )
       ]);
       for (const source of groupingTasks) removeBraindumpTaskLocally(source.id);
       mergeBraindumpTaskLocally(parent);
@@ -3548,7 +3889,7 @@ export function TasksClient({
       );
       setListLabels((current) => [
         ...current.filter((label) => label.listId !== list.id),
-        ...payload.labels
+        ...payload.labels.map((label) => withLabelCustomIconUrl(label))
       ]);
     } catch (loadError) {
       setListLabelManagerError(
@@ -3562,7 +3903,10 @@ export function TasksClient({
   function mergeListLabel(nextLabel: TaskLibraryLabel) {
     setListLabels((current) => [
       ...current.filter((label) => label.id !== nextLabel.id),
-      nextLabel
+      withLabelCustomIconUrl(
+        nextLabel,
+        current.find((label) => label.id === nextLabel.id)
+      )
     ]);
   }
 
@@ -3740,6 +4084,17 @@ export function TasksClient({
     });
   }
 
+  async function setManagedListLabelCustomIcon(label: ListLabelManagerLabel, file: File | null) {
+    const managed = selectedListLabels.find((candidate) => candidate.id === label.id);
+    if (!managed) throw new Error("The List label is no longer available.");
+    await persistLabelCustomIcon(managed, file);
+    setStatusMessage(
+      file
+        ? `Uploaded a custom icon for ${label.name}.`
+        : `Removed the custom icon for ${label.name}.`
+    );
+  }
+
   async function setManagedListLabelArchived(label: ListLabelManagerLabel, archived: boolean) {
     if (!selectedList) throw new Error("The selected List is no longer available.");
     await withListLabelSaving(async () => {
@@ -3786,7 +4141,13 @@ export function TasksClient({
   }
 
   function mergeLabel(nextLabel: TaskLibraryLabel) {
-    setLabels((current) => [...current.filter((label) => label.id !== nextLabel.id), nextLabel]);
+    setLabels((current) => [
+      ...current.filter((label) => label.id !== nextLabel.id),
+      withLabelCustomIconUrl(
+        nextLabel,
+        current.find((label) => label.id === nextLabel.id)
+      )
+    ]);
   }
 
   async function applyLabelCommand(
@@ -4436,9 +4797,67 @@ export function TasksClient({
   async function createQuickTask(
     value: QuickAddValue,
     operationKeys: QuickAddOperationKeys,
-    attachments: TaskAttachmentDraft[]
+    attachments: TaskAttachmentDraft[],
+    externalSource: AvailableWorkItem | null = null
   ): Promise<QuickAddSubmitResult> {
     const placement = placementForGroup(value.plannedDestination ?? BRAINDUMP_GROUP);
+    if (externalSource) {
+      if (quickAddOffline || mode !== "live") {
+        throw new Error("GitHub task creation requires an online authenticated session.");
+      }
+      const output = await availableWork.createTaskStrict(
+        externalSource,
+        { kind: "quick_add" },
+        {
+          title: value.title,
+          plannedMinutes: value.plannedMinutes,
+          plannedDate: placement.plannedDate,
+          backlogWeekStart: placement.backlogWeekStart,
+          priority: value.priority,
+          listId: value.listId,
+          dueDate: value.dueDate,
+          dueTime: value.dueTime,
+          labelIds: value.labelIds
+        },
+        operationKeys.createMutationId
+      );
+      if (attachments.length === 0 || output.result === "already_linked") return;
+      let pendingAttachments = [...attachments];
+      const attachFiles = async () => {
+        if (!offlineReplicaOwnerId) throw new Error("Attachment ownership is unavailable.");
+        const result = await attachDraftsToTask(
+          offlineReplicaOwnerId,
+          output.taskId,
+          pendingAttachments
+        );
+        pendingAttachments = result.failures.map(({ draft }) => draft);
+        const preview = result.attachments.find(({ contentType }) =>
+          contentType.startsWith("image/")
+        );
+        if (preview) {
+          updateTaskMetadata(output.taskId, {
+            attachmentPreview: {
+              id: preview.id,
+              filename: preview.filename,
+              contentType: preview.contentType
+            }
+          });
+        }
+        if (pendingAttachments.length > 0) throw result.failures[0]!.error;
+      };
+      try {
+        await attachFiles();
+        return;
+      } catch {
+        return {
+          followUp: {
+            id: `quick-add-github-attachments:${output.taskId}`,
+            message: `${value.title} was created from GitHub, but its attachments still need to be uploaded.`,
+            retry: attachFiles
+          }
+        };
+      }
+    }
     if (mode === "live" && offlineCaptureEnabled) {
       await quickAddReplica.initialize();
       const selectedLabels = value.labelIds.flatMap((labelId) => {
@@ -4472,6 +4891,9 @@ export function TasksClient({
       }
       mergeBraindumpTaskLocally(created);
       mergeTaskLocally(created);
+      if (automaticDurationPendingEnabled && created.plannedMinutes == null) {
+        automaticDurationProgress.begin(created.id);
+      }
       setError(null);
       const drain = offlineQuickAdd.drain();
       if (attachments.length > 0 && offlineReplicaOwnerId) {
@@ -4808,6 +5230,9 @@ export function TasksClient({
     if (viewScoped ? taskViewReadOnly : readOnly) {
       throw new Error("Task changes are unavailable while Tasks is read-only.");
     }
+    // A duration the user chooses is authoritative for this card, so the
+    // automatic estimate stops being announced as pending.
+    if (values.plannedMinutes !== undefined) automaticDurationProgress.cancel(task.id);
     try {
       let updated =
         mode === "mock"
@@ -5837,24 +6262,35 @@ export function TasksClient({
     filters.completion === "any" &&
     filters.labelIds.length === 0 &&
     filters.sort === "default";
+  const directListCardReorderEnabled =
+    manualListReorderEnabled &&
+    desktopFinePointer &&
+    total !== undefined &&
+    tasks.length >= total &&
+    !taskViewReadOnly &&
+    !taskSelectionMode &&
+    !pendingTaskId &&
+    (mode === "mock" || offlineQuickAdd.online);
 
-  async function reorderListTask(task: PlannerTask, direction: -1 | 1): Promise<void> {
-    if (!manualListReorderEnabled || !task.listId || taskViewReadOnly || pendingTaskId) return;
+  async function reorderListTask(task: PlannerTask, targetId: string): Promise<boolean> {
+    if (!manualListReorderEnabled || !task.listId || taskViewReadOnly || pendingTaskId)
+      return false;
     if (mode === "live" && !offlineQuickAdd.online) {
       setError("List reordering is unavailable while offline.");
-      return;
+      return false;
     }
-    const targetId = sameDayListReorderTarget(tasks, task.id, direction);
-    if (!targetId) return;
+    const previousVisibleOrder = tasks.map(({ id }) => id);
+    let previousCoordinates = new Map<
+      string,
+      Pick<PlannerTask, "sortKey" | "organizationSortKey">
+    >();
+    let optimisticApplied = false;
     setPendingTaskId(task.id);
     try {
       const loadedEveryListTask = total !== undefined && tasks.length >= total;
       const canonical =
         mode === "mock"
-          ? mockTasksRef.current.filter(
-              (candidate) =>
-                candidate.listId === task.listId && !mockTrashIdsRef.current.has(candidate.id)
-            )
+          ? tasks.filter((candidate) => candidate.listId === task.listId)
           : loadedEveryListTask
             ? tasks.filter((candidate) => candidate.listId === task.listId)
             : await loadEveryTaskPage(
@@ -5862,17 +6298,41 @@ export function TasksClient({
                 fetch,
                 10_000
               );
-      const sourceIndex = canonical.findIndex((candidate) => candidate.id === task.id);
-      if (sourceIndex < 0) throw new Error("The task is no longer in this List.");
-      const reordered = [...canonical];
-      const [source] = reordered.splice(sourceIndex, 1);
-      if (!source) throw new Error("The task is no longer in this List.");
-      const targetIndex = reordered.findIndex((candidate) => candidate.id === targetId);
-      if (targetIndex < 0) throw new Error("The neighboring task is no longer available.");
-      reordered.splice(direction < 0 ? targetIndex : targetIndex + 1, 0, source);
+      const reordered = reorderListTaskLane(canonical, task.id, targetId);
+      if (!reordered) throw new Error("The neighboring task is no longer available.");
+      previousCoordinates = new Map(
+        canonical.map((candidate) => [
+          candidate.id,
+          {
+            sortKey: candidate.sortKey,
+            organizationSortKey: candidate.organizationSortKey
+          }
+        ])
+      );
+      const optimistic = mirrorListOrderIntoPlannerDays(canonical, reordered);
+      const optimisticById = new Map(
+        optimistic.map(({ id, sortKey, organizationSortKey }) => [
+          id,
+          { sortKey, organizationSortKey }
+        ])
+      );
+      const optimisticOrderById = new Map(optimistic.map(({ id }, index) => [id, index]));
+      setTasks((current) =>
+        current
+          .map((candidate) => ({
+            ...candidate,
+            ...optimisticById.get(candidate.id)
+          }))
+          .toSorted(
+            (left, right) =>
+              (optimisticOrderById.get(left.id) ?? Number.MAX_SAFE_INTEGER) -
+              (optimisticOrderById.get(right.id) ?? Number.MAX_SAFE_INTEGER)
+          )
+      );
+      optimisticApplied = true;
       const authoritative =
         mode === "mock"
-          ? mirrorListOrderIntoPlannerDays(canonical, reordered).map((candidate) => ({
+          ? optimistic.map((candidate) => ({
               ...candidate,
               version: (candidate.version ?? 0) + 1
             }))
@@ -5921,13 +6381,30 @@ export function TasksClient({
           (candidate) => authoritativeById.get(candidate.id) ?? candidate
         );
       }
-      setStatusMessage(`Moved ${task.title} ${direction < 0 ? "up" : "down"}.`);
+      setStatusMessage(`Moved ${task.title} within this List.`);
+      return true;
     } catch (reorderError) {
+      if (optimisticApplied) {
+        const previousOrderById = new Map(previousVisibleOrder.map((id, index) => [id, index]));
+        setTasks((current) =>
+          current
+            .map((candidate) => ({
+              ...candidate,
+              ...previousCoordinates.get(candidate.id)
+            }))
+            .toSorted(
+              (left, right) =>
+                (previousOrderById.get(left.id) ?? Number.MAX_SAFE_INTEGER) -
+                (previousOrderById.get(right.id) ?? Number.MAX_SAFE_INTEGER)
+            )
+        );
+      }
       setError(
         reorderError instanceof Error
           ? reorderError.message
           : "The task order could not be changed."
       );
+      return false;
     } finally {
       setPendingTaskId(null);
     }
@@ -5959,7 +6436,13 @@ export function TasksClient({
         <ContextMenuCheckboxItem
           key={labelOption.id}
           checked={selectionState === "mixed" ? "mixed" : selectionState === "all"}
-          icon={<LabelColorIcon colorToken={labelOption.colorToken} icon={labelOption.icon} />}
+          icon={
+            <LabelColorIcon
+              colorToken={labelOption.colorToken}
+              icon={labelOption.icon}
+              customIconUrl={labelOption.customIconUrl}
+            />
+          }
           disabled={
             contextMutationDisabled ||
             contextLabelsLoading ||
@@ -6051,17 +6534,23 @@ export function TasksClient({
             <ContextMenuSeparator />
             <ContextMenuItem
               icon={<ArrowUpIcon />}
-              disabled={contextMutationDisabled || !sameDayListReorderTarget(tasks, task.id, -1)}
-              onClick={() => void reorderListTask(task, -1)}
+              disabled={contextMutationDisabled || !listReorderTarget(tasks, task.id, -1)}
+              onClick={() => {
+                const targetId = listReorderTarget(tasks, task.id, -1);
+                if (targetId) void reorderListTask(task, targetId);
+              }}
             >
-              Move up on this day
+              Move up in List
             </ContextMenuItem>
             <ContextMenuItem
               icon={<ArrowDownIcon />}
-              disabled={contextMutationDisabled || !sameDayListReorderTarget(tasks, task.id, 1)}
-              onClick={() => void reorderListTask(task, 1)}
+              disabled={contextMutationDisabled || !listReorderTarget(tasks, task.id, 1)}
+              onClick={() => {
+                const targetId = listReorderTarget(tasks, task.id, 1);
+                if (targetId) void reorderListTask(task, targetId);
+              }}
             >
-              Move down on this day
+              Move down in List
             </ContextMenuItem>
           </>
         ) : null}
@@ -6088,7 +6577,13 @@ export function TasksClient({
       <DropdownMenuCheckboxItem
         key={labelOption.id}
         checked={task.labelIds?.includes(labelOption.id) ?? false}
-        icon={<LabelColorIcon colorToken={labelOption.colorToken} icon={labelOption.icon} />}
+        icon={
+          <LabelColorIcon
+            colorToken={labelOption.colorToken}
+            icon={labelOption.icon}
+            customIconUrl={labelOption.customIconUrl}
+          />
+        }
         disabled={
           contextMutationDisabled ||
           metadataLoading ||
@@ -6171,17 +6666,23 @@ export function TasksClient({
             <DropdownMenuSeparator />
             <DropdownMenuItem
               icon={<ArrowUpIcon />}
-              disabled={contextMutationDisabled || !sameDayListReorderTarget(tasks, task.id, -1)}
-              onClick={() => void reorderListTask(task, -1)}
+              disabled={contextMutationDisabled || !listReorderTarget(tasks, task.id, -1)}
+              onClick={() => {
+                const targetId = listReorderTarget(tasks, task.id, -1);
+                if (targetId) void reorderListTask(task, targetId);
+              }}
             >
-              Move up on this day
+              Move up in List
             </DropdownMenuItem>
             <DropdownMenuItem
               icon={<ArrowDownIcon />}
-              disabled={contextMutationDisabled || !sameDayListReorderTarget(tasks, task.id, 1)}
-              onClick={() => void reorderListTask(task, 1)}
+              disabled={contextMutationDisabled || !listReorderTarget(tasks, task.id, 1)}
+              onClick={() => {
+                const targetId = listReorderTarget(tasks, task.id, 1);
+                if (targetId) void reorderListTask(task, targetId);
+              }}
             >
-              Move down on this day
+              Move down in List
             </DropdownMenuItem>
           </>
         ) : null}
@@ -6228,6 +6729,7 @@ export function TasksClient({
               }}
               selected={selected || activeInspectedTask?.id === plannerTask.id}
               showPlannedStart
+              durationPending={automaticDurationProgress.isPending(plannerTask.id)}
               readOnly={taskCardReadOnly}
               keyboardShortcuts={TASK_ARIA_KEYSHORTCUTS}
               plannedStartControl={
@@ -6247,6 +6749,7 @@ export function TasksClient({
                     value={plannerTask.plannedMinutes ?? null}
                     taskTitle={plannerTask.title}
                     showIcon={plannerTask.plannedMinutes == null}
+                    pending={automaticDurationProgress.isPending(plannerTask.id)}
                     onSuggest={
                       aiTaskSuggestionsEnabled && mode === "live" && offlineQuickAdd.online
                         ? () => suggestDuration(plannerTask)
@@ -6529,60 +7032,6 @@ export function TasksClient({
               </SelectContent>
             </Select>
           </label>
-          <div className="grid gap-2 rounded-lg border border-border/70 p-3">
-            <div className="flex items-center gap-3">
-              <TaskListIcon
-                icon={listRenameIcon}
-                colorToken={listRenameColorToken}
-                customIconUrl={selectedList?.customIconUrl}
-                className="size-8"
-              />
-              <div className="min-w-0">
-                <p className="text-xs font-medium">Custom icon</p>
-                <p className="text-xs text-muted-foreground">
-                  Static PNG, JPEG, or WebP; up to 512×512 px and 128 KB.
-                </p>
-              </div>
-            </div>
-            <div className="flex flex-wrap gap-2">
-              <label
-                className={cn(
-                  buttonVariants({ variant: "outline", size: "sm" }),
-                  (listIconSaving || listSaving || readOnly || !offlineQuickAdd.online) &&
-                    "pointer-events-none opacity-50"
-                )}
-              >
-                <UploadIcon />
-                {listIconSaving ? "Saving…" : "Upload icon"}
-                <input
-                  type="file"
-                  className="sr-only"
-                  accept="image/png,image/jpeg,image/webp"
-                  disabled={listIconSaving || listSaving || readOnly || !offlineQuickAdd.online}
-                  onChange={(event) => {
-                    const file = event.currentTarget.files?.[0] ?? null;
-                    event.currentTarget.value = "";
-                    if (file) void setSelectedListCustomIcon(file);
-                  }}
-                />
-              </label>
-              <Button
-                type="button"
-                size="sm"
-                variant="ghost"
-                disabled={listIconSaving || listSaving || readOnly || !offlineQuickAdd.online}
-                onClick={() => void setSelectedListCustomIcon(null)}
-              >
-                <Trash2Icon />
-                Use standard icon
-              </Button>
-            </div>
-            {mode === "live" && !offlineQuickAdd.online ? (
-              <p className="text-xs text-muted-foreground">
-                Connect to the internet to change a custom List icon.
-              </p>
-            ) : null}
-          </div>
           <div className="flex flex-wrap justify-end gap-2">
             <Button
               type="button"
@@ -6810,7 +7259,13 @@ export function TasksClient({
       items: activeLabels.map((label) => ({
         id: `label:${label.id}`,
         label: label.name,
-        visual: <LabelColorIcon colorToken={label.colorToken} icon={label.icon} />
+        visual: (
+          <LabelColorIcon
+            colorToken={label.colorToken}
+            icon={label.icon}
+            customIconUrl={label.customIconUrl}
+          />
+        )
       })),
       action: labelCreateAction,
       reorder: {
@@ -7106,7 +7561,11 @@ export function TasksClient({
                 });
               }}
             >
-              <LabelColorIcon colorToken={selectedLabel.colorToken} icon={selectedLabel.icon} />
+              <LabelColorIcon
+                colorToken={selectedLabel.colorToken}
+                icon={selectedLabel.icon}
+                customIconUrl={selectedLabel.customIconUrl}
+              />
               Change color
             </DropdownMenuItem>
             <DropdownMenuItem
@@ -7120,7 +7579,11 @@ export function TasksClient({
                 });
               }}
             >
-              <LabelColorIcon colorToken={selectedLabel.colorToken} icon={selectedLabel.icon} />
+              <LabelColorIcon
+                colorToken={selectedLabel.colorToken}
+                icon={selectedLabel.icon}
+                customIconUrl={selectedLabel.customIconUrl}
+              />
               Change icon
             </DropdownMenuItem>
             <DropdownMenuItem
@@ -7295,6 +7758,9 @@ export function TasksClient({
             readOnly={quickAddReadOnly}
             offline={quickAddOffline}
             listLabelsOffline={quickAddOffline}
+            resolveSourceSuggestion={
+              workSourcesEnabled && !quickAddOffline ? availableWork.resolveExactUrl : undefined
+            }
             onSubmit={createQuickTask}
           />
         </QuickAddPopup>
@@ -7387,6 +7853,27 @@ export function TasksClient({
               </SelectContent>
             </Select>
           </label>
+          <CustomIconField
+            subject="List"
+            hasCustomIcon={Boolean(selectedList.customIconUrl)}
+            saving={listIconSaving}
+            disabled={listSaving || readOnly || (mode === "live" && !offlineQuickAdd.online)}
+            note={
+              mode === "live" && !offlineQuickAdd.online
+                ? "Connect to the internet to change a custom List icon."
+                : null
+            }
+            preview={
+              <TaskListIcon
+                icon={listRenameIcon}
+                colorToken={listRenameColorToken}
+                customIconUrl={selectedList.customIconUrl}
+                className="size-8"
+              />
+            }
+            onSelect={(file) => void setSelectedListCustomIcon(file)}
+            onRemove={() => void setSelectedListCustomIcon(null)}
+          />
           <div className="flex flex-wrap justify-end gap-2">
             <Button
               type="button"
@@ -7437,6 +7924,7 @@ export function TasksClient({
           onRename={renameManagedListLabel}
           onSetColor={recolorManagedListLabel}
           onSetIcon={reiconManagedListLabel}
+          onSetCustomIcon={setManagedListLabelCustomIcon}
           onArchive={(label) => setManagedListLabelArchived(label, true)}
           onRestore={(label) => setManagedListLabelArchived(label, false)}
           onRemove={permanentlyRemoveManagedListLabel}
@@ -7582,6 +8070,27 @@ export function TasksClient({
               </SelectContent>
             </Select>
           </div>
+          <CustomIconField
+            subject="label"
+            hasCustomIcon={Boolean(selectedLabel.customIconUrl)}
+            saving={labelIconSaving}
+            disabled={labelChangesDisabled}
+            note={
+              mode === "live" && !offlineQuickAdd.online
+                ? "Connect to the internet to change a custom label icon."
+                : null
+            }
+            preview={
+              <LabelColorIcon
+                colorToken={selectedLabel.colorToken}
+                icon={labelReiconIcon}
+                customIconUrl={selectedLabel.customIconUrl}
+                className="size-8"
+              />
+            }
+            onSelect={(file) => void setSelectedLabelCustomIcon(file)}
+            onRemove={() => void setSelectedLabelCustomIcon(null)}
+          />
           <div className="flex flex-wrap justify-end gap-2">
             <Button
               type="button"
@@ -7879,66 +8388,111 @@ export function TasksClient({
       >
         {!braindumpCollapsed ? (
           <div className="hidden md:sticky md:top-16 md:block md:h-[calc(100dvh-4.5rem-env(safe-area-inset-top))] md:min-h-0">
-            <BraindumpPanel
-              id="tasks-desktop-braindump"
-              destinationId={BRAINDUMP_GROUP}
-              tasks={braindumpTasks}
-              completedTasks={completedBraindumpTasks}
-              completedStatus={completedBraindumpStatus}
-              onLoadCompleted={loadCompletedDesktopBraindump}
-              onAddTask={createDesktopBraindumpTask}
-              composerDueOptions={dueOptions}
-              composerValue={taskCreationDrafts.contextualDraft(BRAINDUMP_GROUP).value}
-              onComposerDraftChange={(value) =>
-                taskCreationDrafts.setContextualDraft(BRAINDUMP_GROUP, value)
-              }
-              composerOperation={taskCreationDrafts.contextualDraft(BRAINDUMP_GROUP).operation}
-              onComposerOperationChange={(operation) =>
-                taskCreationDrafts.setContextualOperation(BRAINDUMP_GROUP, operation)
-              }
-              composerDraftStorageError={taskCreationDrafts.storageError}
-              composerListOptions={activeLists.map(
-                ({ id, name, icon, colorToken, customIconUrl }) => ({
-                  id,
-                  name,
-                  icon,
-                  colorToken,
-                  customIconUrl
-                })
-              )}
-              composerLabelOptions={allActiveLabels}
-              composerLabelsLoading={metadataLoading}
-              composerMetadataOffline={
-                mode === "live" && !offlineQuickAdd.online && !offlineCaptureEnabled
-              }
-              composerListLabelsOffline={mode === "live" && !offlineQuickAdd.online}
-              composerAttachmentsOffline={mode === "live" && !offlineQuickAdd.online}
-              renderTask={renderDesktopBraindumpTask}
-              renderCompletedTask={renderDesktopBraindumpTask}
-              onClose={collapseDesktopBraindump}
-              readOnly={quickAddReadOnly}
-              className="h-full min-h-0"
-              footer={
-                braindumpError ? (
-                  <div className="space-y-2 px-1 py-1">
-                    {braindumpTasks.length > 0 ? <InlineError>{braindumpError}</InlineError> : null}
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      className="w-full"
-                      onClick={() => setBraindumpRefreshRevision((current) => current + 1)}
-                    >
-                      Retry
-                    </Button>
+            {workRailMode === "available" ? (
+              <AvailableWorkPanel
+                id="tasks-available-work"
+                className="h-full min-h-0 overflow-y-auto"
+                items={availableWork.items}
+                destinations={availableWorkDestinations}
+                busyItemId={availableWork.busyItemId}
+                loading={availableWork.loading}
+                loadingMore={availableWork.loadingMore}
+                error={availableWork.error}
+                query={availableWork.query}
+                itemKind={availableWork.itemKind}
+                relationship={availableWork.relationship}
+                hasMore={availableWork.hasMore}
+                readOnly={quickAddReadOnly}
+                onClose={closeAvailableWork}
+                onAdd={availableWork.add}
+                onAddTo={availableWork.addTo}
+                onRetry={availableWork.retry}
+                onQueryChange={availableWork.setQuery}
+                onItemKindChange={availableWork.setItemKind}
+                onRelationshipChange={availableWork.setRelationship}
+                onLoadMore={availableWork.loadMore}
+                onItemDragStart={(item, event) => {
+                  event.dataTransfer.effectAllowed = "copy";
+                  event.dataTransfer.setData("application/x-uredan-work-item", item.id);
+                }}
+              />
+            ) : (
+              <BraindumpPanel
+                id="tasks-desktop-braindump"
+                destinationId={BRAINDUMP_GROUP}
+                tasks={braindumpTasks}
+                completedTasks={completedBraindumpTasks}
+                completedStatus={completedBraindumpStatus}
+                onLoadCompleted={loadCompletedDesktopBraindump}
+                onAddTask={createDesktopBraindumpTask}
+                composerDueOptions={dueOptions}
+                composerValue={taskCreationDrafts.contextualDraft(BRAINDUMP_GROUP).value}
+                onComposerDraftChange={(value) =>
+                  taskCreationDrafts.setContextualDraft(BRAINDUMP_GROUP, value)
+                }
+                composerOperation={taskCreationDrafts.contextualDraft(BRAINDUMP_GROUP).operation}
+                onComposerOperationChange={(operation) =>
+                  taskCreationDrafts.setContextualOperation(BRAINDUMP_GROUP, operation)
+                }
+                composerDraftStorageError={taskCreationDrafts.storageError}
+                composerListOptions={activeLists.map(
+                  ({ id, name, icon, colorToken, customIconUrl }) => ({
+                    id,
+                    name,
+                    icon,
+                    colorToken,
+                    customIconUrl
+                  })
+                )}
+                composerLabelOptions={allActiveLabels}
+                composerLabelsLoading={metadataLoading}
+                composerMetadataOffline={
+                  mode === "live" && !offlineQuickAdd.online && !offlineCaptureEnabled
+                }
+                composerListLabelsOffline={mode === "live" && !offlineQuickAdd.online}
+                composerAttachmentsOffline={mode === "live" && !offlineQuickAdd.online}
+                renderTask={renderDesktopBraindumpTask}
+                renderCompletedTask={renderDesktopBraindumpTask}
+                onClose={collapseDesktopBraindump}
+                readOnly={quickAddReadOnly}
+                className="h-full min-h-0"
+                footer={
+                  <div className="space-y-3">
+                    {braindumpError ? (
+                      <div className="space-y-2 px-1 py-1">
+                        {braindumpTasks.length > 0 ? (
+                          <InlineError>{braindumpError}</InlineError>
+                        ) : null}
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          className="w-full"
+                          onClick={() => setBraindumpRefreshRevision((current) => current + 1)}
+                        >
+                          Retry
+                        </Button>
+                      </div>
+                    ) : null}
+                    {workSourcesEnabled && availableWork.sourcesConfigured ? (
+                      <Button
+                        ref={availableWorkTriggerRef}
+                        type="button"
+                        variant="outline"
+                        className="w-full"
+                        onClick={openAvailableWork}
+                      >
+                        Available work
+                      </Button>
+                    ) : null}
                   </div>
-                ) : undefined
-              }
-            >
-              {braindumpError && braindumpTasks.length === 0 ? (
-                <InlineError>{braindumpError}</InlineError>
-              ) : undefined}
-            </BraindumpPanel>
+                }
+              >
+                {braindumpError && braindumpTasks.length === 0 ? (
+                  <InlineError>{braindumpError}</InlineError>
+                ) : undefined}
+              </BraindumpPanel>
+            )}
           </div>
         ) : null}
         <TaskLibrary
@@ -8093,7 +8647,11 @@ export function TasksClient({
                     {activeLabels.map((label) => (
                       <SelectItem key={label.id} value={label.id}>
                         <span className="flex items-center gap-2">
-                          <LabelColorIcon colorToken={label.colorToken} icon={label.icon} />
+                          <LabelColorIcon
+                            colorToken={label.colorToken}
+                            icon={label.icon}
+                            customIconUrl={label.customIconUrl}
+                          />
                           {label.name}
                         </span>
                       </SelectItem>
@@ -8309,7 +8867,11 @@ export function TasksClient({
                                   changeLabelCriteria(nextLabelIds, labelMatch);
                                 }}
                               />
-                              <LabelColorIcon colorToken={label.colorToken} icon={label.icon} />
+                              <LabelColorIcon
+                                colorToken={label.colorToken}
+                                icon={label.icon}
+                                customIconUrl={label.customIconUrl}
+                              />
                               <span className="min-w-0 truncate">{label.name}</span>
                             </label>
                           ))
@@ -8629,7 +9191,11 @@ export function TasksClient({
                       className="flex min-h-14 flex-col items-stretch justify-between gap-3 rounded-lg border border-border bg-background px-3 py-2 sm:flex-row sm:items-center"
                     >
                       <span className="flex min-w-0 items-center gap-2 text-sm font-medium">
-                        <LabelColorIcon colorToken={label.colorToken} icon={label.icon} />
+                        <LabelColorIcon
+                          colorToken={label.colorToken}
+                          icon={label.icon}
+                          customIconUrl={label.customIconUrl}
+                        />
                         <span className="truncate">{label.name}</span>
                       </span>
                       <span className="grid shrink-0 gap-2 sm:flex sm:items-center">
@@ -8791,8 +9357,17 @@ export function TasksClient({
                         </h2>
                       )}
                       {groupVisible ? (
-                        <TaskList>
-                          {group.tasks.map((task) => {
+                        <TaskViewSortableList
+                          tasks={group.tasks}
+                          group={group.id}
+                          disabled={!directListCardReorderEnabled}
+                          onMove={(sourceId, targetId) => {
+                            const source = tasks.find((task) => task.id === sourceId);
+                            return source
+                              ? reorderListTask(source, targetId)
+                              : Promise.resolve(false);
+                          }}
+                          renderTask={(task) => {
                             const due = taskDueLabel(task, today);
                             const list = lists.find((candidate) => candidate.id === task.listId);
                             const selected = selectedTaskIds.has(task.id);
@@ -8809,7 +9384,6 @@ export function TasksClient({
                               batchSaving;
                             return (
                               <div
-                                key={task.id}
                                 data-task-library-task={task.id}
                                 data-task-library-view={`${group.id}:${task.id}`}
                                 className="flex min-w-0 items-start gap-2"
@@ -8859,6 +9433,10 @@ export function TasksClient({
                                         labelIcons: task.labelIds?.map(
                                           (labelId) => allLabelsById.get(labelId)?.icon ?? null
                                         ),
+                                        labelCustomIconUrls: task.labelIds?.map(
+                                          (labelId) =>
+                                            allLabelsById.get(labelId)?.customIconUrl ?? null
+                                        ),
                                         reminderLabel: task.reminder
                                           ? `${format(parseISO(task.reminder.localDate), "MMM d")} · ${task.reminder.localTime}`
                                           : null,
@@ -8867,6 +9445,7 @@ export function TasksClient({
                                       }}
                                       selected={selected || activeInspectedTask?.id === task.id}
                                       showPlannedStart
+                                      durationPending={automaticDurationProgress.isPending(task.id)}
                                       readOnly={taskCardReadOnly}
                                       keyboardShortcuts={TASK_ARIA_KEYSHORTCUTS}
                                       plannedStartControl={
@@ -8911,6 +9490,7 @@ export function TasksClient({
                                             value={task.plannedMinutes ?? null}
                                             taskTitle={task.title}
                                             showIcon={task.plannedMinutes == null}
+                                            pending={automaticDurationProgress.isPending(task.id)}
                                             onSuggest={
                                               aiTaskSuggestionsEnabled &&
                                               mode === "live" &&
@@ -9080,8 +9660,8 @@ export function TasksClient({
                                 ) : null}
                               </div>
                             );
-                          })}
-                        </TaskList>
+                          }}
+                        />
                       ) : null}
                     </section>
                   );

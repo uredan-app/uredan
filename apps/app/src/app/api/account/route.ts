@@ -13,6 +13,7 @@ import {
   McpSettingsUnavailableError,
   revokeMcpAccessForAccountDeletion
 } from "@/lib/mcp-settings-server";
+import { revokeGithubConnectionsForAccountDeletion } from "@/lib/github-work-source-service";
 import { getReadablePlannerContext, PlannerAuthenticationError } from "@/lib/planner-server";
 import { validPlannerSyncScopeToken } from "@/lib/planner-sync-scope";
 import { enforceRateLimit, rateLimitPolicies } from "@/lib/rate-limit";
@@ -100,6 +101,7 @@ export async function DELETE(request: Request): Promise<Response> {
       session.user.id,
       calendarDeletionClaim.claimToken
     );
+    await revokeGithubConnectionsForAccountDeletion(session.user.id);
     await revokeMcpAccessForAccountDeletion(session.user.id);
     await prepareTaskAttachmentAccountDeletion(session.user.id);
     await deleteCurrentAuthUser({ requestHeaders: request.headers });

@@ -291,17 +291,17 @@ ordinary task-card treatment is approved for this feature set.
 ## External integration identity
 
 Provider identity is recognition metadata inside Uredan, not an alternate
-product brand. A Google Calendar connection may use a provider-approved mark
-only beside the visible provider name. Do not turn the connection surface,
-button, page, or Timeline into a provider-colored card, accent family,
-gradient, or decorative illustration.
+product brand. Google Calendar and GitHub connections may use a
+provider-approved mark only beside the visible provider name. Do not turn a
+connection surface, button, page, Available work panel, task, or Timeline into
+a provider-colored card, accent family, gradient, or decorative illustration.
 
 When one provider has multiple connected accounts, show its mark once at the
-provider-group heading. Account sections use verified email and calendar text,
-not repeated provider marks, profile photos, domain logos, or account-specific
-brand colors. Work and personal accounts share the same neutral hierarchy;
-color never communicates account identity, connection health, or source
-authority by itself.
+provider-group heading. Account sections use verified email or login and
+provider-resource text, not repeated provider marks, profile photos, domain or
+organization logos, or account-specific brand colors. Work and personal
+accounts share the same neutral hierarchy; color never communicates account
+identity, connection health, or source authority by itself.
 
 External event and calendar colors are subordinate hints and never the only or
 primary source of meaning. Use neutral Uredan surfaces, visible provider or
@@ -311,6 +311,16 @@ blocks: no task checkbox, task-card silhouette, completion motion, or editable
 appearance. This calendar expansion adds no Uredan brand token, logo variant,
 or provider-specific design-system primitive. The accepted boundary is defined
 by [ADR 0027](../adr/0027-read-only-calendar-integrations.md).
+
+GitHub work items use the same neutral source hierarchy: a visible Issue or
+Pull request label, repository and number, lifecycle or relationship text, and
+validated source action. The GitHub mark or Lucide recognition icon is
+subordinate and never replaces visible text. Available work rows remain
+structurally distinct from task cards until explicit creation, and linked task
+provenance never recolors completion, priority, Status, due state, or task
+surfaces. This adds no provider color family, repository avatar, organization
+logo, or GitHub-specific token. The accepted boundary is defined by
+[ADR 0038](../adr/0038-read-only-github-work-sources.md).
 
 Calendar preferences may use a strict owner-chosen `#RRGGBB` display color as
 one subordinate swatch beside the visible calendar name. It never recolors the

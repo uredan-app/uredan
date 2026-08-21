@@ -102,7 +102,12 @@ export const DurationSuggestion: Story = {
         name: "Planned time for Prepare weekly review: 45 minutes"
       })
     );
-    await userEvent.click(body.getByRole("button", { name: "Suggest time" }));
+    const dialog = body.getByRole("dialog", { name: "Planned time" });
+    const suggestionButton = within(dialog).getByRole("button", { name: "Suggest time" });
+    const header = within(dialog).getByText("Planned time").closest('[data-slot="popover-header"]');
+    await expect(header).toBeInTheDocument();
+    await expect(header?.parentElement).toContainElement(suggestionButton);
+    await userEvent.click(suggestionButton);
     await waitFor(async () => {
       await expect(body.getByLabelText("Duration")).toHaveValue("1h 30m");
     });
@@ -202,6 +207,56 @@ export const UnsetDuration: Story = {
         name: "Planned time for Prepare weekly review: Not set"
       })
     ).toBeVisible();
+  }
+};
+
+const savePendingDuration = fn();
+
+export const DurationPendingEstimate: Story = {
+  render: () => (
+    <TaskDurationPicker
+      value={null}
+      taskTitle="Prepare weekly review"
+      pending
+      onSelect={savePendingDuration}
+    />
+  ),
+  play: async ({ canvasElement }) => {
+    savePendingDuration.mockClear();
+    const canvas = within(canvasElement);
+    const body = within(canvasElement.ownerDocument.body);
+    const trigger = canvas.getByRole("button", {
+      name: "Planned time for Prepare weekly review: Estimating"
+    });
+    await expect(trigger).toHaveAttribute("aria-busy", "true");
+    await expect(trigger).toBeEnabled();
+    await expect(trigger.querySelector("[data-ai-progress-indicator]")).toBeVisible();
+    await expect(trigger).not.toHaveTextContent(/AI/i);
+
+    await userEvent.click(trigger);
+    const dialog = body.getByRole("dialog", { name: "Planned time" });
+    await waitFor(async () => {
+      await expect(
+        within(dialog).getByText("Estimating a planned time. Choosing one now keeps your value.")
+      ).toBeVisible();
+    });
+    await expect(within(dialog).getByLabelText("Duration")).toBeEnabled();
+    await userEvent.click(within(dialog).getByRole("button", { name: "30m" }));
+    await expect(savePendingDuration).toHaveBeenCalledWith(30);
+  }
+};
+
+export const DurationPendingReducedMotion: Story = {
+  parameters: { reducedMotion: "reduce" },
+  render: () => (
+    <TaskDurationPicker value={null} taskTitle="Prepare weekly review" pending onSelect={fn()} />
+  ),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const trigger = canvas.getByRole("button", {
+      name: "Planned time for Prepare weekly review: Estimating"
+    });
+    await expect(trigger.querySelector("svg")).toHaveClass("motion-reduce:animate-none");
   }
 };
 

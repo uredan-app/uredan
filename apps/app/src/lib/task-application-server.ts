@@ -23,6 +23,7 @@ import {
   TaskListConflictError,
   TaskListNotFoundError,
   TaskNotFoundError,
+  type ExternalWorkTaskOrigin,
   type MutationReceiptResult,
   type TaskAttachmentLibraryItem,
   type TaskList,
@@ -44,7 +45,9 @@ import {
   cancelDueRelativeReminder,
   cancelTaskLifecycleReminder,
   rescheduleDueRelativeReminder,
-  reschedulePlannedStartRelativeReminder
+  reschedulePlannedStartRelativeReminder,
+  reopenCompletedRecurringOccurrence,
+  type AdvancedRepositories
 } from "./advanced-task-persistence";
 import {
   decodePlannerListCursor,
@@ -94,10 +97,13 @@ export type BrowserTaskPayload = {
     filename: string;
     contentType: string;
   } | null;
-  origin?: {
-    kind: "google_calendar";
-    externalHref: string | null;
-  } | null;
+  origin?:
+    | {
+        kind: "google_calendar";
+        externalHref: string | null;
+      }
+    | ExternalWorkTaskOrigin
+    | null;
 };
 
 export type BrowserTaskListPayload = {
@@ -399,6 +405,14 @@ export function createBrowserTaskApplication(
     taskReminderRepository: context.taskReminderRepository,
     taskAttachmentRepository: context.taskAttachmentRepository
   };
+
+  function recurrenceRepositories(scoped: ActiveRepositories): AdvancedRepositories {
+    return {
+      recurrence: scoped.taskRecurrenceRepository,
+      reminders: scoped.taskReminderRepository,
+      tasks: scoped.taskRepository
+    } as AdvancedRepositories;
+  }
 
   function assertOwner(ownerId: string): void {
     if (ownerId !== context.ownerId) {
@@ -973,6 +987,18 @@ export function createBrowserTaskApplication(
       },
       async setCompleted(ownerId, input) {
         assertOwner(ownerId);
+        if (!input.completed) {
+          const reopened = await reopenCompletedRecurringOccurrence(
+            ownerId,
+            { taskId: input.taskId, expectedTaskVersion: input.expectedVersion },
+            {
+              getRepositories: () => recurrenceRepositories(activeRepositories),
+              repositoriesFor: (database) =>
+                recurrenceRepositories(context.repositoriesFor(database))
+            }
+          );
+          if (reopened) return cacheTask(reopened);
+        }
         await rejectRecurrenceLifecycleBypass(input.taskId);
         const task = await activeRepositories.taskRepository.setCompletion(
           ownerId,
@@ -1202,6 +1228,20 @@ export function createBrowserTaskApplication(
           }
         };
       },
+      async correctCompletedTimeline(ownerId, input) {
+        assertOwner(ownerId);
+        const task = await activeRepositories.taskRepository.correctCompletedTimeline(
+          ownerId,
+          input.taskId,
+          {
+            plannedStartMinutes: input.plannedStartMinutes,
+            plannedMinutes: input.plannedMinutes,
+            completedAt: input.completedAt
+          },
+          { expectedVersion: input.expectedVersion }
+        );
+        return cacheTask(task);
+      },
       async trash(ownerId, input) {
         assertOwner(ownerId);
         await rejectRecurrenceLifecycleBypass(input.taskId);
@@ -1383,9 +1423,10 @@ export function createBrowserTaskApplication(
         ...("reminder" in task ? { reminder: task.reminder } : {}),
         attachmentPreview: attachmentPreviews.get(task.id) ?? null,
         origin:
-          native.originKind === "google_calendar"
+          native.externalWorkOrigin ??
+          (native.originKind === "google_calendar"
             ? { kind: "google_calendar", externalHref: native.originUrl }
-            : null,
+            : null),
         ...(task.lifecycle.state === "trashed" ? { deletedAt: task.lifecycle.trashedAt } : {})
       };
     },

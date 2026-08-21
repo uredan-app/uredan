@@ -305,6 +305,8 @@ export type TaskLibraryLabel = {
   normalizedName: string;
   colorToken: TaskLabelColorToken;
   icon?: TaskLabelOption["icon"];
+  customIconUrl?: string | null;
+  hasCustomIcon?: boolean;
   listId?: string | null;
   archived: boolean;
   version: number;
@@ -347,6 +349,12 @@ export type TaskLibrarySavedView = {
 export type TasksClientProps = {
   initialTasks: PlannerTask[];
   aiTaskSuggestionsEnabled?: boolean;
+  /**
+   * Owner preference for automatic new-task duration. It only decides whether a
+   * new card shows duration progress; the server remains authoritative.
+   */
+  automaticDurationEnabled?: boolean;
+  workSourcesEnabled?: boolean;
   initialView: TaskLibraryView;
   initialQuery?: string;
   initialPriorities?: TaskLibraryPriority[];

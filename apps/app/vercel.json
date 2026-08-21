@@ -26,6 +26,10 @@
     {
       "path": "/api/cron/sync-calendar-integrations",
       "schedule": "* * * * *"
+    },
+    {
+      "path": "/api/cron/sync-github-work-sources",
+      "schedule": "*/5 * * * *"
     }
   ]
 }

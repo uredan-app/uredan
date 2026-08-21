@@ -454,12 +454,9 @@ describe("TaskInspector AI suggestions", () => {
 
       // Clearing the field before retyping must not unschedule the task.
       await type(input, "");
-      // A half-typed minute is not a 5-minute increment the inspector can commit.
+      // Any complete minute is valid, independent of the auto-arrangement increment.
       await type(input, "10:13");
-      expect(onSetScheduledTime).not.toHaveBeenCalled();
-
-      await type(input, "10:15");
-      expect(onSetScheduledTime).toHaveBeenCalledExactlyOnceWith(task, 615);
+      expect(onSetScheduledTime).toHaveBeenCalledExactlyOnceWith(task, 613);
     } finally {
       vi.useRealTimers();
       await act(async () => root.unmount());
@@ -487,10 +484,12 @@ describe("TaskInspector AI suggestions", () => {
           )
         );
       });
-      const splitTrigger = [...container.querySelectorAll("button")].find(
-        (button) => button.textContent?.trim() === "Split task…"
+      const splitTrigger = container.querySelector<HTMLButtonElement>(
+        'button[aria-label="Split task"]'
       );
-      expect(splitTrigger).toBeDefined();
+      expect(splitTrigger).not.toBeNull();
+      expect(splitTrigger?.textContent?.trim()).toBe("");
+      expect(splitTrigger?.parentElement?.textContent).toContain("Planned time");
       await act(async () => splitTrigger!.click());
 
       const dialog = document.querySelector('[role="dialog"]');

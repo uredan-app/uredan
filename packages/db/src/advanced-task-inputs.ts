@@ -38,7 +38,32 @@ export const advancedLabelIconSchema = z.enum([
   "heart",
   "leaf",
   "briefcase",
-  "hash"
+  "hash",
+  "alarm-clock",
+  "zap",
+  "target",
+  "sparkles",
+  "lightbulb",
+  "brain",
+  "bug",
+  "code-2",
+  "laptop",
+  "book-open",
+  "graduation-cap",
+  "palette",
+  "music",
+  "camera",
+  "gamepad-2",
+  "dumbbell",
+  "heart-pulse",
+  "utensils",
+  "coffee",
+  "shopping-cart",
+  "home",
+  "users",
+  "message-circle",
+  "plane",
+  "calendar-days"
 ]);
 
 const recurrenceEndSchema = dateOnlySchema.nullable().optional().default(null);
@@ -122,7 +147,7 @@ export const recurrenceTemplateSchema = z
     title: z.string().trim().min(1).max(500),
     notes: z.string().max(10_000).nullable(),
     plannedMinutes: z.number().int().min(1).max(1440).nullable(),
-    plannedStartMinutes: z.number().int().min(0).max(1439).multipleOf(5).nullable().optional(),
+    plannedStartMinutes: z.number().int().min(0).max(1439).nullable().optional(),
     priority: taskPrioritySchema,
     organization: recurrenceOrganizationSchema,
     labelIds: z
@@ -210,6 +235,13 @@ export const persistRecurrenceTransitionInputSchema = z
           kind: z.literal("undo_close"),
           previous: previousRecurrenceOccurrenceSchema,
           generatedTaskId: advancedEntityIdSchema.nullable()
+        })
+        .strict(),
+      z
+        .object({
+          kind: z.literal("reopen_completed"),
+          previous: previousRecurrenceOccurrenceSchema,
+          generatedTaskId: advancedEntityIdSchema
         })
         .strict()
     ])

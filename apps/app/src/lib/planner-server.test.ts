@@ -10,6 +10,7 @@ const repositoryMocks = vi.hoisted(() => ({
   getPlannerRangePage: vi.fn(),
   getChecklistParents: vi.fn(),
   getChecklistProgress: vi.fn(),
+  getChecklistItems: vi.fn(),
   getLabelsForTasks: vi.fn(),
   getRecurrenceStatuses: vi.fn(),
   getRecurrencePreviewSources: vi.fn(),
@@ -44,6 +45,7 @@ vi.mock("@uredan/db", async (importOriginal) => {
     }),
     createTaskChecklistRepository: () => ({
       getParentsForLinkedTasks: repositoryMocks.getChecklistParents,
+      listForTasks: repositoryMocks.getChecklistItems,
       listProgressForTasks: repositoryMocks.getChecklistProgress
     }),
     createTaskLabelRepository: () => ({
@@ -154,6 +156,7 @@ beforeEach(() => {
   subscription = null;
   repositoryMocks.getStatusesForTasks.mockResolvedValue([]);
   repositoryMocks.getWorkSessionsForTasks.mockResolvedValue([]);
+  repositoryMocks.getChecklistItems.mockResolvedValue([]);
 
   runtimeMocks.getBillingMode.mockReturnValue("live");
   runtimeMocks.isMockAuthMode.mockReturnValue(false);
@@ -247,6 +250,22 @@ describe("planner entitlement clock", () => {
     expect(repositoryMocks.getLabelsForTasks).not.toHaveBeenCalled();
   });
 
+  it("reports the owner automatic-duration preference and defaults it to enabled", async () => {
+    await expect(loadPlannerShell(requestHeaders(trialStartedAt))).resolves.toMatchObject({
+      automaticDurationEnabled: true
+    });
+
+    profile = { ...profile, automaticDurationEnabled: false };
+    await expect(loadPlannerShell(requestHeaders(trialStartedAt))).resolves.toMatchObject({
+      automaticDurationEnabled: false
+    });
+
+    profile = { ...profile, automaticDurationEnabled: null };
+    await expect(loadPlannerShell(requestHeaders(trialStartedAt))).resolves.toMatchObject({
+      automaticDurationEnabled: true
+    });
+  });
+
   it("keeps deferred completed Braindump pagination on the same filtered query", async () => {
     const page = await loadActivePlannerRangePage(requestHeaders(trialStartedAt), {
       startDate: "2026-07-27",
@@ -284,6 +303,41 @@ describe("planner entitlement clock", () => {
 
     expect(page.tasks[0]).toMatchObject({ id: taskId, parentTaskId, plannedDate: "2026-07-28" });
     expect(repositoryMocks.getChecklistParents).toHaveBeenCalledWith(ownerId, [taskId]);
+  });
+
+  it("serializes checklist relationships for local offline projection", async () => {
+    const checklistItemId = "01980000-0000-7000-8000-000000000202";
+    const linkedTaskId = "01980000-0000-7000-8000-000000000203";
+    repositoryMocks.getChecklistItems.mockResolvedValueOnce([
+      {
+        id: checklistItemId,
+        ownerId,
+        taskId,
+        linkedTaskId,
+        title: "Confirm venue",
+        completed: false,
+        sortKey: 1,
+        version: 3,
+        updatedAt: trialStartedAt
+      }
+    ]);
+
+    const page = await loadActivePlannerRangePage(requestHeaders(trialStartedAt), {
+      startDate: "2026-07-27",
+      days: 28,
+      limit: 25
+    });
+
+    expect(page.tasks[0]?.checklistItems).toEqual([
+      {
+        id: checklistItemId,
+        taskId: linkedTaskId,
+        title: "Confirm venue",
+        completed: false,
+        version: 3
+      }
+    ]);
+    expect(repositoryMocks.getChecklistItems).toHaveBeenCalledWith(ownerId, [taskId]);
   });
 
   it("does not expose attachment repository routing fields in planner task previews", async () => {
@@ -679,6 +733,18 @@ describe("planner local calendar dates", () => {
       limit: 100,
       excludeCompletedBraindump: true
     });
+  });
+
+  it("keeps mock Today pinned while a selected day moves the visible range", async () => {
+    runtimeMocks.isMockAuthMode.mockReturnValue(true);
+
+    const payload = await loadPlanner(
+      requestHeaders(new Date("2030-01-15T12:00:00.000Z")),
+      "2026-08-06",
+      "2026-07-27"
+    );
+
+    expect(payload).toMatchObject({ startDate: "2026-08-03", today: "2026-07-27" });
   });
 
   it("pins mock Today to an explicit fixture date", async () => {

@@ -54,6 +54,8 @@ export type PlannerPayload = {
   nextCursor: string | null;
   entitlement: EntitlementView;
   appearance: AppearancePreferences;
+  /** Owner preference that decides whether new tasks receive a generated duration. */
+  automaticDurationEnabled: boolean;
   timezone: string;
   startDate: string;
   today: string;
@@ -123,6 +125,7 @@ type TaskCardMetadata = {
   parentTaskId: string | null;
   checklistProgress: PlannerTask["checklistProgress"];
   checklistPlannedMinutes: number | null;
+  checklistItems: NonNullable<PlannerTask["checklistItems"]>;
   labels: { id: string; name: string }[];
   recurrenceStatus: PlannerTask["recurrenceStatus"];
   recurrenceFutureDates?: string[];
@@ -137,7 +140,7 @@ type TaskCardMetadata = {
 type TaskMetadataRepositories = {
   checklist: Pick<
     ReturnType<typeof createTaskChecklistRepository>,
-    "getParentsForLinkedTasks" | "listProgressForTasks"
+    "getParentsForLinkedTasks" | "listForTasks" | "listProgressForTasks"
   >;
   labels: Pick<ReturnType<typeof createTaskLabelRepository>, "listForTasks">;
   recurrence: Pick<
@@ -154,6 +157,7 @@ const emptyTaskCardMetadata = (): TaskCardMetadata => ({
   parentTaskId: null,
   checklistProgress: null,
   checklistPlannedMinutes: null,
+  checklistItems: [],
   labels: [],
   recurrenceStatus: null,
   recurrenceFutureDates: undefined,
@@ -167,6 +171,13 @@ const emptyTaskCardMetadata = (): TaskCardMetadata => ({
 
 function isTaskView(task: Task | TaskView): task is TaskView {
   return "listId" in task;
+}
+
+function serializedTaskOrigin(task: Task | TaskView): PlannerTask["origin"] {
+  if (isTaskView(task) && task.externalWorkOrigin) return task.externalWorkOrigin;
+  return task.originKind === "google_calendar"
+    ? { kind: "google_calendar", externalHref: task.originUrl }
+    : null;
 }
 
 function serializeTask(
@@ -195,6 +206,10 @@ function serializeTask(
     dueTime: task.dueTime,
     checklistProgress: metadata.checklistProgress,
     checklistPlannedMinutes: metadata.checklistPlannedMinutes,
+    checklistItems: metadata.checklistItems.map((item) => ({
+      ...item,
+      taskId: item.taskId ?? null
+    })),
     labels: metadata.labels.map(({ name }) => name),
     labelIds: metadata.labels.map(({ id }) => id),
     recurrenceStatus: metadata.recurrenceStatus,
@@ -210,10 +225,7 @@ function serializeTask(
       ? { status: metadata.status, statusOptions: metadata.statusOptions }
       : {}),
     workSessions: metadata.workSessions,
-    origin:
-      task.originKind === "google_calendar"
-        ? { kind: "google_calendar", externalHref: task.originUrl }
-        : null
+    origin: serializedTaskOrigin(task)
   };
 }
 
@@ -246,6 +258,10 @@ function serializeSyncTask(
     dueTime: view?.dueTime ?? null,
     checklistProgress: metadata.checklistProgress ?? null,
     checklistPlannedMinutes: metadata.checklistPlannedMinutes ?? null,
+    checklistItems: metadata.checklistItems.map((item) => ({
+      ...item,
+      taskId: item.taskId ?? null
+    })),
     labels: metadata.labels,
     recurrenceStatus: metadata.recurrenceStatus ?? null,
     ...(metadata.recurrenceFutureDates === undefined
@@ -260,10 +276,7 @@ function serializeSyncTask(
       ? { status: metadata.status, statusOptions: metadata.statusOptions }
       : {}),
     workSessions: metadata.workSessions,
-    origin:
-      task.originKind === "google_calendar"
-        ? { kind: "google_calendar", externalHref: task.originUrl }
-        : null,
+    origin: serializedTaskOrigin(task),
     revision: task.revision.toString(),
     createdAt: task.createdAt.toISOString(),
     updatedAt: task.updatedAt.toISOString()
@@ -297,6 +310,7 @@ async function loadTaskCardMetadata(
   const [
     checklistParentRows,
     progressRows,
+    checklistRows,
     labelRows,
     recurrenceRows,
     recurrencePreviewRows,
@@ -307,6 +321,7 @@ async function loadTaskCardMetadata(
   ] = await Promise.all([
     repositories.checklist.getParentsForLinkedTasks(ownerId, taskIds),
     repositories.checklist.listProgressForTasks(ownerId, taskIds),
+    repositories.checklist.listForTasks(ownerId, taskIds),
     repositories.labels.listForTasks(ownerId, taskIds),
     repositories.recurrence.getStatusesByTasks(ownerId, taskIds),
     recurrencePreviewToday
@@ -330,6 +345,18 @@ async function loadTaskCardMetadata(
       { completed, total, plannedMinutes }
     ])
   );
+  const checklistItemsByTask = new Map<string, NonNullable<PlannerTask["checklistItems"]>>();
+  for (const row of checklistRows) {
+    const items = checklistItemsByTask.get(row.taskId) ?? [];
+    items.push({
+      id: row.id,
+      taskId: row.linkedTaskId,
+      title: row.title,
+      completed: row.completed,
+      version: row.version
+    });
+    checklistItemsByTask.set(row.taskId, items);
+  }
   const labelsByTask = new Map<string, { id: string; name: string }[]>();
   for (const { taskId, label } of labelRows) {
     const labels = labelsByTask.get(taskId) ?? [];
@@ -433,6 +460,7 @@ async function loadTaskCardMetadata(
             }
           : null,
         checklistPlannedMinutes: progressByTask.get(task.id)?.plannedMinutes ?? null,
+        checklistItems: checklistItemsByTask.get(task.id) ?? [],
         labels: labelsByTask.get(task.id) ?? [],
         recurrenceStatus: recurrenceByTask.get(task.id) ?? null,
         ...(recurrencePreviewToday
@@ -561,6 +589,7 @@ async function getLiveContext(
 export async function loadPlanner(
   requestHeaders: Headers,
   requestedStartDate?: string,
+  requestedMockToday = requestedStartDate,
   now = requestNow(requestHeaders)
 ): Promise<PlannerPayload> {
   if (isMockAuthMode()) {
@@ -571,8 +600,8 @@ export async function loadPlanner(
       Intl.DateTimeFormat().resolvedOptions().timeZone ??
       "UTC";
     const requestDate = localDate(now, timezone);
-    const today = requestedStartDate ?? requestDate;
-    const startDate = getPlannerWeekStart(today);
+    const today = requestedMockToday ?? requestDate;
+    const startDate = getPlannerWeekStart(requestedStartDate ?? today);
     const appearance = requestedAppearance(requestHeaders);
 
     return {
@@ -592,6 +621,7 @@ export async function loadPlanner(
         trialEndsAt: new Date(now.getTime() + 72 * 60 * 60 * 1000).toISOString()
       },
       appearance,
+      automaticDurationEnabled: true,
       timezone,
       startDate,
       today,
@@ -646,6 +676,7 @@ export async function loadPlanner(
           }),
     entitlement: entitlementView(context.profile, context.subscription, context.entitlement),
     appearance,
+    automaticDurationEnabled: context.profile.automaticDurationEnabled ?? true,
     timezone: context.profile.timezone,
     startDate,
     today: context.today,
@@ -656,9 +687,12 @@ export async function loadPlanner(
 export async function loadPlannerShell(
   requestHeaders: Headers,
   requestedStartDate?: string,
+  requestedMockToday = requestedStartDate,
   now = requestNow(requestHeaders)
 ): Promise<PlannerPayload> {
-  if (isMockAuthMode()) return loadPlanner(requestHeaders, requestedStartDate, now);
+  if (isMockAuthMode()) {
+    return loadPlanner(requestHeaders, requestedStartDate, requestedMockToday, now);
+  }
 
   const context = await getLiveContext(requestHeaders, now, true);
   const startDate = getPlannerWeekStart(requestedStartDate ?? context.today);
@@ -678,6 +712,7 @@ export async function loadPlannerShell(
       colorMode: context.profile.colorMode,
       visualTheme: context.profile.visualTheme
     }),
+    automaticDurationEnabled: context.profile.automaticDurationEnabled ?? true,
     timezone: context.profile.timezone,
     startDate,
     today: context.today,

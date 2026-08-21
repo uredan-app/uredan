@@ -177,12 +177,10 @@ const LOCAL_TIME_PATTERN = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
 const SCHEDULED_TIME_AUTOSAVE_DELAY_MS = 600;
 
 // A native time input reports every intermediate segment state, including the empty value
-// left behind by a clear that precedes a retype. Only a settled, complete, 5-minute-aligned
-// time is safe to persist without an explicit blur, Tab, or Enter.
+// left behind by a clear that precedes a retype. Any settled, complete minute is safe to
+// persist without an explicit blur, Tab, or Enter.
 function autoSavableScheduledTime(value: string): boolean {
-  if (!LOCAL_TIME_PATTERN.test(value)) return false;
-  const [, minutes = "0"] = value.split(":");
-  return Number(minutes) % 5 === 0;
+  return LOCAL_TIME_PATTERN.test(value);
 }
 
 function isPlannedDay(value: string | null): boolean {
@@ -713,13 +711,6 @@ function TaskInspector({
     }
     const [hours = 0, minutes = 0] = value.split(":").map(Number);
     const plannedStartMinutes = value ? hours * 60 + minutes : null;
-    if (plannedStartMinutes !== null && plannedStartMinutes % 5 !== 0) {
-      setSaveError({
-        field: "scheduledTime",
-        message: "Scheduled time uses 5-minute increments."
-      });
-      return;
-    }
     if (value === committedDraftRef.current.scheduledTime) return;
 
     beginSave("scheduledTime");
@@ -865,7 +856,7 @@ function TaskInspector({
       setUnlinkError(
         taskInspectorError(
           unlinkFailure,
-          "The task could not be unlinked from Google Calendar. Try again."
+          `The task could not be unlinked from ${task.origin.kind === "github" ? "GitHub" : "Google Calendar"}. Try again.`
         )
       );
     } finally {
@@ -1295,7 +1286,106 @@ function TaskInspector({
             )}
           </div>
           <div className="space-y-2">
-            <span className="block text-sm font-medium">Planned time</span>
+            <div className="flex min-h-8 items-center justify-between gap-2">
+              <span className="block text-sm font-medium">Planned time</span>
+              {task.plannedMinutes && onSplitDuration ? (
+                <Dialog
+                  open={splitOpen}
+                  dismissible={!splitSaving}
+                  onOpenChange={(open) => {
+                    setSplitOpen(open);
+                    if (open) {
+                      setSplitCreatedMinutes(null);
+                      setSplitOriginalMinutes(task.plannedMinutes ?? 30);
+                    }
+                    setSplitError(null);
+                  }}
+                >
+                  <DialogTrigger
+                    render={
+                      <Button
+                        type="button"
+                        size="icon-sm"
+                        variant="ghost"
+                        disabled={
+                          readOnly ||
+                          !online ||
+                          task.completed ||
+                          Boolean(task.parentTaskId) ||
+                          Boolean(task.origin)
+                        }
+                        aria-label="Split task"
+                        title="Split task"
+                        className="text-muted-foreground"
+                      />
+                    }
+                  >
+                    <ScissorsIcon aria-hidden="true" />
+                  </DialogTrigger>
+                  <DialogContent closeButtonDisabled={splitSaving}>
+                    <DialogHeader>
+                      <DialogTitle>Split task duration</DialogTitle>
+                      <DialogDescription>
+                        Create an adjacent task and confirm how much time stays on this one.
+                      </DialogDescription>
+                    </DialogHeader>
+                    <div className="grid gap-4 sm:grid-cols-2">
+                      <div className="space-y-2">
+                        <span className="block text-sm font-medium">New task</span>
+                        <TaskDurationPicker
+                          value={splitCreatedMinutes}
+                          trigger="field"
+                          disabled={splitSaving}
+                          onSelect={(minutes) => {
+                            setSplitCreatedMinutes(minutes);
+                            if (minutes !== null && task.plannedMinutes) {
+                              setSplitOriginalMinutes(Math.max(1, task.plannedMinutes - minutes));
+                            }
+                          }}
+                        />
+                      </div>
+                      <div className="space-y-2">
+                        <span className="block text-sm font-medium">Keep on original</span>
+                        <TaskDurationPicker
+                          value={splitOriginalMinutes}
+                          trigger="field"
+                          disabled={splitSaving}
+                          onSelect={(minutes) => {
+                            if (minutes !== null) setSplitOriginalMinutes(minutes);
+                          }}
+                        />
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          disabled={splitSaving}
+                          onClick={() => setSplitOriginalMinutes(task.plannedMinutes ?? 30)}
+                        >
+                          Keep previous duration
+                        </Button>
+                      </div>
+                    </div>
+                    {splitError ? <InlineError>{splitError}</InlineError> : null}
+                    <DialogFooter>
+                      <DialogClose
+                        disabled={splitSaving}
+                        className={buttonVariants({ variant: "outline", className: "min-h-11" })}
+                      >
+                        Cancel
+                      </DialogClose>
+                      <Button
+                        type="button"
+                        className="min-h-11"
+                        disabled={splitSaving || splitCreatedMinutes === null}
+                        onClick={() => void submitDurationSplit()}
+                      >
+                        {splitSaving ? "Splitting…" : "Create split task"}
+                      </Button>
+                    </DialogFooter>
+                  </DialogContent>
+                </Dialog>
+              ) : null}
+            </div>
             <TaskDurationPicker
               value={draft.plannedMinutes ? Number(draft.plannedMinutes) : null}
               disabled={readOnly}
@@ -1310,102 +1400,6 @@ function TaskInspector({
                 if (!saved) throw new Error("Planned time was not saved.");
               }}
             />
-            {task.plannedMinutes && onSplitDuration ? (
-              <Dialog
-                open={splitOpen}
-                dismissible={!splitSaving}
-                onOpenChange={(open) => {
-                  setSplitOpen(open);
-                  if (open) {
-                    setSplitCreatedMinutes(null);
-                    setSplitOriginalMinutes(task.plannedMinutes ?? 30);
-                  }
-                  setSplitError(null);
-                }}
-              >
-                <DialogTrigger
-                  render={
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="ghost"
-                      disabled={
-                        readOnly ||
-                        !online ||
-                        task.completed ||
-                        Boolean(task.parentTaskId) ||
-                        Boolean(task.origin)
-                      }
-                      className="text-muted-foreground"
-                    />
-                  }
-                >
-                  <ScissorsIcon aria-hidden="true" />
-                  Split task…
-                </DialogTrigger>
-                <DialogContent closeButtonDisabled={splitSaving}>
-                  <DialogHeader>
-                    <DialogTitle>Split task duration</DialogTitle>
-                    <DialogDescription>
-                      Create an adjacent task and confirm how much time stays on this one.
-                    </DialogDescription>
-                  </DialogHeader>
-                  <div className="grid gap-4 sm:grid-cols-2">
-                    <div className="space-y-2">
-                      <span className="block text-sm font-medium">New task</span>
-                      <TaskDurationPicker
-                        value={splitCreatedMinutes}
-                        trigger="field"
-                        disabled={splitSaving}
-                        onSelect={(minutes) => {
-                          setSplitCreatedMinutes(minutes);
-                          if (minutes !== null && task.plannedMinutes) {
-                            setSplitOriginalMinutes(Math.max(1, task.plannedMinutes - minutes));
-                          }
-                        }}
-                      />
-                    </div>
-                    <div className="space-y-2">
-                      <span className="block text-sm font-medium">Keep on original</span>
-                      <TaskDurationPicker
-                        value={splitOriginalMinutes}
-                        trigger="field"
-                        disabled={splitSaving}
-                        onSelect={(minutes) => {
-                          if (minutes !== null) setSplitOriginalMinutes(minutes);
-                        }}
-                      />
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="ghost"
-                        disabled={splitSaving}
-                        onClick={() => setSplitOriginalMinutes(task.plannedMinutes ?? 30)}
-                      >
-                        Keep previous duration
-                      </Button>
-                    </div>
-                  </div>
-                  {splitError ? <InlineError>{splitError}</InlineError> : null}
-                  <DialogFooter>
-                    <DialogClose
-                      disabled={splitSaving}
-                      className={buttonVariants({ variant: "outline", className: "min-h-11" })}
-                    >
-                      Cancel
-                    </DialogClose>
-                    <Button
-                      type="button"
-                      className="min-h-11"
-                      disabled={splitSaving || splitCreatedMinutes === null}
-                      onClick={() => void submitDurationSplit()}
-                    >
-                      {splitSaving ? "Splitting…" : "Create split task"}
-                    </Button>
-                  </DialogFooter>
-                </DialogContent>
-              </Dialog>
-            ) : null}
           </div>
 
           <div className="space-y-2">
@@ -1505,7 +1499,7 @@ function TaskInspector({
           <Input
             id={`${fieldPrefix}-scheduled-time`}
             type="time"
-            step={300}
+            step={60}
             value={draft.scheduledTime}
             disabled={readOnly || planningDisabled || !isPlannedDay(draft.placementGroup)}
             aria-describedby={
@@ -1618,7 +1612,7 @@ function TaskInspector({
 
         {task.origin ? (
           <section
-            aria-label="Google Calendar source"
+            aria-label={`${task.origin.kind === "github" ? "GitHub" : "Google Calendar"} source`}
             className="flex min-h-11 flex-wrap items-center justify-between gap-2 border-t border-border pt-4 sm:min-h-8"
           >
             <TaskOriginLink origin={task.origin} taskTitle={task.title} />
@@ -1646,10 +1640,14 @@ function TaskInspector({
               </DialogTrigger>
               <DialogContent role="alertdialog" closeButtonDisabled={unlinkPending}>
                 <DialogHeader>
-                  <DialogTitle>Unlink this task from Google Calendar?</DialogTitle>
+                  <DialogTitle>
+                    Unlink this task from{" "}
+                    {task.origin.kind === "github" ? "GitHub" : "Google Calendar"}?
+                  </DialogTitle>
                   <DialogDescription>
-                    The task and Google event will stay unchanged, but the event may appear beside
-                    this task again. This link cannot be restored directly.
+                    {task.origin.kind === "github"
+                      ? "The task and GitHub item will stay unchanged. The issue or pull request will become available for another Uredan task, and this link cannot be restored directly."
+                      : "The task and Google event will stay unchanged. The event may become available again, and this link cannot be restored directly."}
                   </DialogDescription>
                 </DialogHeader>
                 {unlinkError ? <InlineError>{unlinkError}</InlineError> : null}

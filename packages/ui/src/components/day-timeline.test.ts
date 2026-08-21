@@ -236,6 +236,28 @@ describe("day timeline helpers", () => {
     });
   });
 
+  it("uses a consistent corrected fixed start for completed history", () => {
+    const [completed] = arrangeDayTimelineTasks(
+      [
+        {
+          id: "completed",
+          title: "Completed",
+          plannedMinutes: 45,
+          plannedStartMinutes: 600,
+          completed: true,
+          completedAtMinutes: 645
+        }
+      ],
+      540
+    );
+
+    expect(completed).toMatchObject({
+      displayStartMinutes: 600,
+      displayDurationMinutes: 45,
+      fixed: true
+    });
+  });
+
   it("assigns deterministic lanes to overlapping task groups", () => {
     const layout = layoutDayTimelineTasks([
       { id: "a", title: "A", plannedStartMinutes: 540, plannedMinutes: 60 },

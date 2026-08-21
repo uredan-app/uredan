@@ -54,6 +54,23 @@ async function plannerGroupInset(page: Page, group: string): Promise<number> {
   }, group);
 }
 
+async function scrollPlannerToLeadingDay(page: Page, date: string): Promise<void> {
+  const delta = await page.evaluate((targetDate) => {
+    const scroller = document.querySelector<HTMLElement>("[data-planner-scroll-container]");
+    const day = scroller?.querySelector<HTMLElement>(`[data-task-group="${targetDate}"]`);
+    if (!scroller || !day) throw new Error(`Planner day ${targetDate} is not rendered.`);
+
+    const rail = scroller.querySelector<HTMLElement>("[data-planner-left-rail]");
+    const anchorLeft =
+      (rail?.getBoundingClientRect().right ?? scroller.getBoundingClientRect().left) + 12;
+    return day.getBoundingClientRect().left - anchorLeft;
+  }, date);
+
+  await page.locator("[data-planner-scroll-container]").evaluate((scroller, value) => {
+    scroller.scrollLeft += Number(value);
+  }, delta);
+}
+
 test("reviews the previous week once before opening Monday Planner", async ({
   page,
   context
@@ -252,14 +269,14 @@ test("uses native desktop selection and copies the task context as Markdown", as
   const unsetPriority = plannerTask(page, "demo-book", "braindump").locator(
     '[data-task-card-optional-control="priority"][data-assigned="false"]'
   );
-  const assignedValueText = ["High priority", "Planning"].map((label) =>
-    firstArticle.getByText(label, { exact: true })
-  );
+  const namedActionText = firstArticle.getByText("Planning", { exact: true });
+  const iconOnlyValueText = firstArticle.getByText("High priority", { exact: true });
   const unsetPriorityText = plannerTask(page, "demo-book", "braindump").getByText("No priority", {
     exact: true
   });
   await expect(firstArticle.getByText("Complete", { exact: true })).toHaveCount(0);
-  for (const label of assignedValueText) await expect(label).toBeVisible();
+  await expect(namedActionText).toBeHidden();
+  await expect(iconOnlyValueText).toBeHidden();
   await expect(unsetPriorityText).toBeHidden();
   await expect(firstUnsetDue).toHaveCSS("opacity", "0");
   await expect(unsetPriority).toHaveCSS("opacity", "0");
@@ -267,7 +284,8 @@ test("uses native desktop selection and copies the task context as Markdown", as
   await plannerTask(page, "demo-book", "braindump").hover();
   await expect(unsetPriority).toHaveCSS("opacity", "1");
   await firstArticle.hover();
-  for (const label of assignedValueText) await expect(label).toBeVisible();
+  await expect(namedActionText).toBeVisible();
+  await expect(iconOnlyValueText).toBeHidden();
   await expect(unsetPriorityText).toBeHidden();
   await expect(firstUnsetDue).toHaveCSS("opacity", "1");
   const beforeContextBounds = await firstArticle.boundingBox();
@@ -2041,6 +2059,25 @@ test("uses task presence to anchor explicit desktop week navigation", async ({
   }
 });
 
+test("returns to Today first when the current Backlog is empty", async ({ page }) => {
+  test.skip(isCompactLayout(page), "Desktop Today recovery owns the continuous rail alignment.");
+  await gotoPlanner(page);
+
+  await openPlannerTaskPlanning(page, "demo-week", "Outline next week", "backlog:2026-07-27");
+  await plannerTaskDayOption(page, "Today").click();
+  if (await plannerTaskInspector(page).isVisible()) {
+    await plannerTaskInspector(page).getByRole("button", { name: "Close" }).click();
+  }
+  await expect(plannerTask(page, "demo-week", "backlog:2026-07-27")).toHaveCount(0);
+  await expect(plannerTask(page, "demo-week", "2026-07-27")).toBeVisible();
+
+  await page.getByRole("button", { name: "Go to next week" }).click();
+  await expect.poll(() => plannerGroupInset(page, "2026-08-03")).toBeGreaterThanOrEqual(10);
+  await page.getByRole("button", { name: "Return to Today" }).click();
+  await expect.poll(() => plannerGroupInset(page, "2026-07-27")).toBeGreaterThanOrEqual(10);
+  await expect.poll(() => plannerGroupInset(page, "2026-07-27")).toBeLessThanOrEqual(14);
+});
+
 test("keeps an empty following-week Backlog compact until it has a task", async ({ page }) => {
   test.skip(
     isCompactLayout(page),
@@ -3524,6 +3561,69 @@ test("task URL navigation makes Back close details before leaving the planner", 
   await expect(page).toHaveURL(`${APP_URL}/offline`);
 });
 
+test("keeps the scrolled desktop Planner day in the URL through refresh and one Back step", async ({
+  page
+}, testInfo) => {
+  test.skip(
+    !testInfo.project.name.endsWith("desktop-1280"),
+    "The desktop reference owns the horizontal day rail."
+  );
+  await gotoPlanner(page);
+  const entryUrl = page.url();
+
+  await scrollPlannerToLeadingDay(page, "2026-07-30");
+  await expect(page).toHaveURL(`${APP_URL}/planner?start=2026-07-27&date=2026-07-30`);
+  const historyAfterFirstScroll = await page.evaluate(() => window.history.length);
+
+  await scrollPlannerToLeadingDay(page, "2026-07-31");
+  await expect(page).toHaveURL(`${APP_URL}/planner?start=2026-07-27&date=2026-07-31`);
+  expect(await page.evaluate(() => window.history.length)).toBe(historyAfterFirstScroll);
+
+  await page.reload();
+  await expect(page.locator('[data-planner-ready="true"]')).toBeVisible();
+  await expect(page).toHaveURL(`${APP_URL}/planner?start=2026-07-27&date=2026-07-31`);
+  await expect.poll(() => plannerGroupInset(page, "2026-07-31")).toBeGreaterThanOrEqual(10);
+  await expect.poll(() => plannerGroupInset(page, "2026-07-31")).toBeLessThanOrEqual(14);
+
+  await page.goBack();
+  await expect(page).toHaveURL(entryUrl);
+  await expect(page.locator('[data-planner-ready="true"]')).toBeVisible();
+  await expect(page.locator('[data-planner-alignment-group="backlog:2026-07-27"]')).toBeVisible();
+  await expect.poll(() => plannerGroupInset(page, "backlog:2026-07-27")).toBeGreaterThanOrEqual(10);
+  await expect.poll(() => plannerGroupInset(page, "backlog:2026-07-27")).toBeLessThanOrEqual(14);
+});
+
+test("keeps the selected mobile Planner day in the URL and returns to Today with one Back step", async ({
+  page
+}, testInfo) => {
+  test.skip(
+    !testInfo.project.name.endsWith("mobile-375"),
+    "The mobile reference owns single-day navigation."
+  );
+  await gotoPlanner(page);
+  const entryUrl = page.url();
+  const historyBeforeDayChange = await page.evaluate(() => window.history.length);
+
+  await page.getByRole("button", { name: "Tuesday, July 28, 2026", exact: true }).click();
+  await expect(page).toHaveURL(`${APP_URL}/planner?start=2026-07-27&date=2026-07-28`);
+  await page.getByRole("button", { name: "Wednesday, July 29, 2026", exact: true }).click();
+  await expect(page).toHaveURL(`${APP_URL}/planner?start=2026-07-27&date=2026-07-29`);
+  expect(await page.evaluate(() => window.history.length)).toBe(historyBeforeDayChange + 1);
+
+  await page.reload();
+  await expect(page.locator('[data-planner-ready="true"]')).toBeVisible();
+  await expect(page).toHaveURL(`${APP_URL}/planner?start=2026-07-27&date=2026-07-29`);
+  await expect(
+    page.getByRole("button", { name: "Wednesday, July 29, 2026", exact: true })
+  ).toHaveAttribute("aria-current", "date");
+
+  await page.goBack();
+  await expect(page).toHaveURL(entryUrl);
+  await expect(
+    page.getByRole("button", { name: "Monday, July 27, 2026", exact: true })
+  ).toHaveAttribute("aria-current", "date");
+});
+
 test("opening task details preserves the desktop horizontal day position", async ({
   page
 }, testInfo) => {
@@ -3777,14 +3877,32 @@ test("manages checklist, labels, recurrence, and reminder from task details", as
   await expect(inspector.getByRole("combobox", { name: "Repeat pattern" })).toHaveCount(0);
   await expect(inspector.getByLabel("Reminder date")).toHaveCount(0);
 
-  await inspector.getByRole("button", { name: "Add item", exact: true }).click();
-  await inspector
-    .getByRole("textbox", { name: "New checklist items" })
-    .fill("Draft outline\nShare outline");
-  await inspector.getByRole("button", { name: "Add 2 items" }).click();
+  const checklistComposer = inspector.getByRole("textbox", {
+    name: "Add a task to checklist"
+  });
+  await checklistComposer.fill("Draft outline");
+  await checklistComposer.press("Enter");
+  await expect(checklistComposer).toBeFocused();
+  await checklistComposer.fill("Share outline");
+  await checklistComposer.press("Enter");
   await expect(inspector.getByText("0 of 2 complete")).toBeVisible();
   await expect(inspector.locator("[data-checklist-task-card]")).toHaveCount(2);
   await expect(inspector.getByRole("textbox", { name: /Checklist item/ })).toHaveCount(0);
+
+  const plannedTimeLabel = inspector.getByText("Planned time", { exact: true });
+  const splitTask = inspector.getByRole("button", { name: "Split task", exact: true });
+  await expect(splitTask).toBeVisible();
+  const [plannedTimeBox, splitTaskBox] = await Promise.all([
+    plannedTimeLabel.boundingBox(),
+    splitTask.boundingBox()
+  ]);
+  expect(plannedTimeBox).not.toBeNull();
+  expect(splitTaskBox).not.toBeNull();
+  expect(
+    Math.abs(
+      plannedTimeBox!.y + plannedTimeBox!.height / 2 - (splitTaskBox!.y + splitTaskBox!.height / 2)
+    )
+  ).toBeLessThanOrEqual(2);
 
   await inspector.getByRole("button", { name: "Complete: Draft outline" }).click();
   await expect(inspector.getByText("1 of 2 complete")).toBeVisible();
@@ -3961,7 +4079,7 @@ test("manages checklist, labels, recurrence, and reminder from task details", as
     .getByRole("button", { name: "Planned time for Share outline: Not set" })
     .click();
   const childDuration = page.getByRole("dialog", { name: "Planned time" });
-  await childDuration.getByLabel("Minutes").fill("30");
+  await childDuration.getByLabel("Duration").fill("30m");
   await childDuration.getByRole("button", { name: "Save" }).click();
   await expect(
     shareOutlineItem.getByRole("button", {
@@ -4014,9 +4132,9 @@ test("manages checklist, labels, recurrence, and reminder from task details", as
       "Inherited from the parent task. Change the parent List to move both together."
     )
   ).toBeVisible();
-  await expect(childInspector.getByRole("button", { name: "Add item", exact: true })).toHaveCount(
-    0
-  );
+  await expect(
+    childInspector.getByRole("textbox", { name: "Add a task to checklist" })
+  ).toHaveCount(0);
   await expect(childInspector.getByRole("button", { name: "Add repeat" })).toHaveCount(0);
 
   await expect(
@@ -4887,7 +5005,7 @@ test("disables every planner mutation in the read-only fixture", async ({ page }
   ).toBeDisabled();
   await expect(inspector.getByRole("button", { name: /^Change task date:/ })).toBeDisabled();
   await expect(inspector.getByRole("button", { name: /^Set due date:/ })).toBeDisabled();
-  await expect(inspector.getByRole("button", { name: "Add item" })).toBeDisabled();
+  await expect(inspector.getByRole("textbox", { name: "Add a task to checklist" })).toBeDisabled();
   await expect(
     inspector.getByRole("button", {
       name: "Labels for Shape the day before it shapes you: No labels"
@@ -5630,9 +5748,8 @@ test("provides one-day mobile navigation below the desktop breakpoint", async ({
 
   const mobileTask = plannerTask(page, "demo-focus", "2026-07-27");
   await expect(mobileTask.getByText("Complete", { exact: true })).toHaveCount(0);
-  for (const label of ["High priority", "Planning"]) {
-    await expect(mobileTask.getByText(label, { exact: true })).toBeVisible();
-  }
+  await expect(mobileTask.getByText("Planning", { exact: true })).toBeVisible();
+  await expect(mobileTask.getByText("High priority", { exact: true })).toBeHidden();
   await expect(
     mobileTask.getByRole("button", {
       name: "Priority for Shape the day before it shapes you: High priority"

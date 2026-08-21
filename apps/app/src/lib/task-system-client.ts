@@ -28,6 +28,13 @@ export type TaskSystemTaskPayload = {
   dueTime: string | null;
   checklistProgress?: { completed: number; total: number } | null;
   checklistPlannedMinutes?: number | null;
+  checklistItems?: Array<{
+    id: string;
+    taskId: string | null;
+    title: string;
+    completed: boolean;
+    version: number;
+  }>;
   labels?: { id: string; name: string }[];
   recurrenceStatus?: "active" | "paused" | null;
   recurrenceFutureDates?: string[];
@@ -43,10 +50,7 @@ export type TaskSystemTaskPayload = {
     filename: string;
     contentType: string;
   } | null;
-  origin?: {
-    kind: "google_calendar";
-    externalHref: string | null;
-  } | null;
+  origin?: PlannerTask["origin"];
   status?: PlannerTaskStatus | null;
   statusOptions?: PlannerTaskStatus[];
   workSessions?: PlannerTaskWorkSession[];
@@ -78,6 +82,7 @@ export function taskSystemTaskToPlannerTask(task: TaskSystemTaskPayload): Planne
     ...("checklistPlannedMinutes" in task
       ? { checklistPlannedMinutes: task.checklistPlannedMinutes ?? null }
       : {}),
+    ...(task.checklistItems === undefined ? {} : { checklistItems: task.checklistItems }),
     ...("labels" in task
       ? {
           labels: task.labels?.map(({ name }) => name) ?? [],
@@ -233,6 +238,8 @@ async function fetchTask(taskId: string): Promise<PlannerTask> {
   );
   return taskSystemTaskToPlannerTask(payload.task);
 }
+
+export const loadTaskSystemTask = fetchTask;
 
 export async function setRecurrencePreviewVisibility(
   taskId: string,

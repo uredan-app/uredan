@@ -36,10 +36,11 @@ export const Default: Story = {
     await userEvent.click(canvas.getByRole("checkbox", { name: "Complete: Share the notes" }));
     await expect(args.onToggle).toHaveBeenCalledWith(items[1], true);
 
-    await userEvent.click(canvas.getByRole("button", { name: "Add item" }));
-    await userEvent.type(canvas.getByRole("textbox", { name: "New checklist items" }), "First");
-    await userEvent.click(canvas.getByRole("button", { name: "Add 1 item" }));
+    const composer = canvas.getByRole("textbox", { name: "Add a task to checklist" });
+    await userEvent.type(composer, "First{Enter}");
     await expect(args.onAdd).toHaveBeenCalledWith(["First"]);
+    await waitFor(() => expect(composer).toHaveFocus());
+    await expect(composer).toHaveValue("");
 
     await userEvent.click(canvas.getByRole("button", { name: "Copy" }));
     await expect(args.onCopy).toHaveBeenCalledWith(items);
@@ -52,7 +53,39 @@ export const Default: Story = {
 };
 
 export const Empty: Story = {
-  args: { items: [] }
+  args: { items: [] },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByRole("textbox", { name: "Add a task to checklist" })).toBeVisible();
+    await expect(canvas.queryByRole("button", { name: "Add item" })).toBeNull();
+  }
+};
+
+export const MultilinePaste: Story = {
+  args: { items: [] },
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    const composer = canvas.getByRole("textbox", { name: "Add a task to checklist" });
+    await userEvent.type(composer, "First{shift>}{enter}{/shift}Second");
+    await userEvent.click(canvas.getByRole("button", { name: "Add 2 checklist tasks" }));
+    await expect(args.onAdd).toHaveBeenCalledWith(["First", "Second"]);
+  }
+};
+
+export const FailedAddPreservesDraft: Story = {
+  args: {
+    items: [],
+    error: "The checklist could not be saved.",
+    onAdd: fn(async () => {
+      throw new globalThis.Error("Save failed");
+    })
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const composer = canvas.getByRole("textbox", { name: "Add a task to checklist" });
+    await userEvent.type(composer, "Keep this draft{Enter}");
+    await expect(composer).toHaveValue("Keep this draft");
+  }
 };
 
 export const CanonicalTaskItems: Story = {
@@ -93,9 +126,11 @@ export const CanonicalTaskItems: Story = {
     await expect(canvas.queryByRole("textbox", { name: "Checklist item 2" })).toBeNull();
     await expect(canvas.getByText("30m")).toBeVisible();
     const label = canvas.getByText("Deep work");
-    await expect(label).toBeVisible();
+    await expect(label).not.toBeVisible();
     canvas.getByRole("button", { name: "View details for Share the notes" }).focus();
-    await expect(label).toBeVisible();
+    await waitFor(async () => {
+      await expect(label).toBeVisible();
+    });
     await userEvent.click(canvas.getByRole("button", { name: "Complete: Share the notes" }));
     await expect(args.onToggle).toHaveBeenCalledWith({ ...items[1], taskId: "task-item-2" }, true);
 
@@ -187,11 +222,42 @@ export const Undo: Story = {
 };
 
 export const ReadOnly: Story = {
-  args: { readOnly: true }
+  args: { readOnly: true },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByRole("textbox", { name: "Add a task to checklist" })).toBeDisabled();
+  }
 };
 
 export const Offline: Story = {
   args: { offline: true }
+};
+
+export const AtLimit: Story = {
+  args: {
+    items: Array.from({ length: 100 }, (_, index) => ({
+      id: `item-${index + 1}`,
+      title: `Checklist task ${index + 1}`,
+      completed: false,
+      version: 1
+    }))
+  },
+  render: (args) => (
+    <TaskChecklist
+      {...args}
+      renderItem={(item, { reorderControl }) => (
+        <div className="flex min-h-11 items-center gap-1 px-2 py-3">
+          {reorderControl}
+          <span>{item.title}</span>
+        </div>
+      )}
+    />
+  ),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByRole("textbox", { name: "Add a task to checklist" })).toBeDisabled();
+    await expect(canvas.getByText("This checklist has reached its 100-item limit.")).toBeVisible();
+  }
 };
 
 export const Narrow: Story = {

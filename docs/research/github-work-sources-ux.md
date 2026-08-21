@@ -11,6 +11,74 @@ Related decisions: [ADR 0010](../adr/0010-offline-first-task-sync.md),
 [ADR 0012](../adr/0012-mcp-first-application-access.md), and
 [ADR 0027](../adr/0027-read-only-calendar-integrations.md).
 
+## GitHub Connect CSP correction impact
+
+Reviewed: 2026-08-21
+
+### User outcome and frequency
+
+The occasional Settings setup journey must let an eligible signed-in owner
+submit **Connect GitHub**, follow Uredan's server-generated authorization
+redirect to GitHub, and return to the same Integrations section. The production
+journey currently stops after the submit because the application Content
+Security Policy permits the Google authorization destination but not GitHub's
+exact authorization origin.
+
+### Insertion point and step delta
+
+The insertion point remains the existing **Connect GitHub** form on canonical
+`/settings/integrations`. The expected sequence remains Connect, GitHub-owned
+authorization, then return to Uredan, so the correction adds zero controls,
+prompts, modals, or standard-flow steps and changes no copy, layout, focus
+order, or provider authority.
+
+### Current pattern evidence and options
+
+The running production product was revalidated in Microsoft Edge at the
+installed-app setup return. Its console reported that the form submission to
+Uredan's GitHub connect route violated `form-action`; the route's redirect
+destination was absent from the exact allowlist. Google Calendar already uses
+the accepted pattern: submit to a same-origin route and allow only the exact
+provider authorization origin needed by the redirect.
+
+Broad `https:` form submission, wildcard form targets, client-side navigation,
+and a second GitHub setup action are rejected. The selected correction adds
+only `https://github.com` to the existing `form-action` allowlist and retains
+the server-owned POST, PKCE, owner/session-bound state, and exact callback.
+
+### Responsive, input, and state impact
+
+Desktop, narrow viewport, touch, keyboard, focus, loading, empty, error,
+disabled, read-only, rollback, and destructive behavior remain unchanged
+because no rendered component or interaction contract changes. The submit
+keeps its native keyboard and touch behavior. Provider-off and read-only states
+still disable the action, and authorization cancellation or failure still
+returns through the existing scoped Settings outcome. Reduced motion and
+offline presentation do not apply to the external browser navigation itself.
+
+### Adjacent regression surface
+
+Preserve the Google Calendar OAuth destination, deny arbitrary form targets,
+keep the GitHub form relative and POST-only, and do not widen script, connect,
+frame, image, or navigation policy. Existing account, installation,
+disconnect, feature-gate, entitlement, callback, and MCP contracts remain
+unchanged.
+
+### Whole-journey verification
+
+- Assert the generated application CSP allows `'self'`, the exact Google
+  authorization origin, and the exact GitHub authorization origin while still
+  rejecting wildcard and scheme-wide form targets.
+- Assert the Settings GitHub connect action remains a relative same-origin
+  POST and the authorization route still returns its server-generated GitHub
+  redirect under the existing security checks.
+- In the released production application, submit **Connect GitHub**, confirm
+  GitHub authorization loads, return through the exact callback, and verify the
+  connected identity and granted repository count without exposing private
+  work content.
+- Recheck Google Calendar authorization entry and the provider-off/read-only
+  disabled states as adjacent regressions.
+
 ## User outcome and frequency
 
 A signed-in Uredan owner who works in GitHub can review every active, unlinked

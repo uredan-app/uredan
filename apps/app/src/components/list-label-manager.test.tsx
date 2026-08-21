@@ -37,6 +37,7 @@ function renderManager(
       onRename={vi.fn(async () => undefined)}
       onSetColor={vi.fn(async () => undefined)}
       onSetIcon={vi.fn(async () => undefined)}
+      onSetCustomIcon={vi.fn(async () => undefined)}
       onArchive={vi.fn(async () => undefined)}
       onRestore={vi.fn(async () => undefined)}
       onRemove={vi.fn(async () => undefined)}

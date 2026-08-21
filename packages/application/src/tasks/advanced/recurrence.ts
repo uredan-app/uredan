@@ -94,7 +94,7 @@ export const recurrenceTemplateSchema = z
     title: normalizedTaskTitleSchema,
     notes: z.string().max(10_000).nullable(),
     plannedMinutes: z.number().int().min(1).max(1440).nullable(),
-    plannedStartMinutes: z.number().int().min(0).max(1439).multipleOf(5).nullable().optional(),
+    plannedStartMinutes: z.number().int().min(0).max(1439).nullable().optional(),
     priority: taskPrioritySchema,
     organization: taskOrganizationSchema,
     labelIds: z
@@ -168,6 +168,15 @@ export const recurrenceCommandSchema = z.discriminatedUnion("kind", [
       ...recurrenceCommandBase,
       previousOccurrence: recurrenceOccurrenceSchema,
       generatedOccurrenceId: advancedEntityIdSchema.nullable()
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal("reopen_completed"),
+      ...recurrenceCommandBase,
+      previousOccurrence: recurrenceOccurrenceSchema,
+      generatedOccurrenceId: advancedEntityIdSchema,
+      expectedOccurrenceVersion: entityVersionSchema
     })
     .strict(),
   z
@@ -282,6 +291,12 @@ export type RecurrenceEffect =
       kind: "undo_skipped_occurrence";
       previousOccurrence: NonNullable<RecurrenceSeries["currentOccurrence"]>;
       generatedOccurrenceId: string | null;
+    }>
+  | Readonly<{
+      kind: "reopen_completed_occurrence";
+      previousOccurrence: NonNullable<RecurrenceSeries["currentOccurrence"]>;
+      generatedOccurrenceId: string;
+      expectedOccurrenceVersion: number;
     }>;
 
 export type RecurrenceTransition = Readonly<{
@@ -711,6 +726,37 @@ export function transitionRecurrence(
           kind: "undo_skipped_occurrence" as const,
           previousOccurrence: command.previousOccurrence,
           generatedOccurrenceId: command.generatedOccurrenceId
+        }
+      ]
+    });
+  }
+
+  if (command.kind === "reopen_completed") {
+    if (
+      (series.status !== "active" && series.status !== "paused") ||
+      !series.currentOccurrence ||
+      series.currentOccurrence.id !== command.generatedOccurrenceId ||
+      command.previousOccurrence.sequence + 1 !== series.currentOccurrence.sequence
+    ) {
+      return domainFailure(
+        "INVALID_STATE",
+        "Only the immediately previous completed occurrence can be reopened."
+      );
+    }
+    return domainSuccess({
+      series: recurrenceSeriesSchema.parse({
+        ...series,
+        currentOccurrence: command.previousOccurrence,
+        version: series.version + 1
+      }),
+      closedOccurrence: null,
+      nextOccurrence: null,
+      effects: [
+        {
+          kind: "reopen_completed_occurrence" as const,
+          previousOccurrence: command.previousOccurrence,
+          generatedOccurrenceId: command.generatedOccurrenceId,
+          expectedOccurrenceVersion: command.expectedOccurrenceVersion
         }
       ]
     });

@@ -276,7 +276,7 @@ import {
   PLANNER_RECYCLE_DAYS,
   PLANNER_SCROLL_EDGE_PX,
   PLANNER_DATE_ALIGNMENT_INSET_PX,
-  PLANNER_TIMELINE_DATE_PROBE_PX,
+  PLANNER_LEADING_DATE_PROBE_PX,
   PLANNER_PAN_DISTANCE_PX,
   PLANNER_NOTIFICATION_IDS,
   SORTABLE_TASK_PLUGINS,
@@ -628,6 +628,8 @@ export function TimelineDropTargets({
 export type SortableTaskProps = {
   task: PlannerTask;
   aiSuggestionsEnabled: boolean;
+  /** Shows automatic-duration progress while the server estimates a planned time. */
+  durationPending?: boolean;
   list?: QuickAddListOption;
   selectionList?: QuickAddListOption;
   today: string;
@@ -693,6 +695,7 @@ export type SortableTaskProps = {
 export function SortableTask({
   task,
   aiSuggestionsEnabled,
+  durationPending = false,
   list,
   selectionList,
   today,
@@ -866,6 +869,7 @@ export function SortableTask({
           <TaskCard
             task={projectedTask}
             showPlannedStart
+            durationPending={durationPending}
             deemphasized={deemphasized}
             readOnly={readOnly}
             selected={selected}
@@ -890,6 +894,7 @@ export function SortableTask({
                   taskTitle={task.title}
                   disabled={inlinePropertiesDisabled}
                   showIcon={task.plannedMinutes == null}
+                  pending={durationPending}
                   onSuggest={aiSuggestionsEnabled ? () => suggestTaskDuration(task) : undefined}
                   onSelect={(plannedMinutes) => onUpdate(task, { plannedMinutes })}
                 />
@@ -1056,6 +1061,7 @@ export function SortableTask({
                         <LabelColorIcon
                           colorToken={labelOption.colorToken ?? "stone"}
                           icon={labelOption.icon}
+                          customIconUrl={labelOption.customIconUrl}
                         />
                       }
                       disabled={inlinePropertiesDisabled || labelsLoading || labelsOffline}
@@ -1082,6 +1088,7 @@ export function SortableTask({
                         <LabelColorIcon
                           colorToken={labelOption.colorToken ?? "stone"}
                           icon={labelOption.icon}
+                          customIconUrl={labelOption.customIconUrl}
                         />
                       }
                       disabled={
@@ -1178,6 +1185,7 @@ export function SortableTask({
                     <LabelColorIcon
                       colorToken={labelOption.colorToken ?? "stone"}
                       icon={labelOption.icon}
+                      customIconUrl={labelOption.customIconUrl}
                     />
                   }
                   disabled={readOnly || labelsLoading || labelsOffline}
@@ -1203,6 +1211,7 @@ export function SortableTask({
                     <LabelColorIcon
                       colorToken={labelOption.colorToken ?? "stone"}
                       icon={labelOption.icon}
+                      customIconUrl={labelOption.customIconUrl}
                     />
                   }
                   disabled={readOnly || labelsLoading || labelsOffline || listLabelsOffline}

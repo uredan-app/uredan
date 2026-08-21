@@ -80,8 +80,8 @@ function TaskGroupingDialogForm({
         <DialogHeader>
           <DialogTitle>Group {count} tasks into a checklist</DialogTitle>
           <DialogDescription>
-            Create one parent task. The selected tasks become checklist items and move to
-            recoverable Trash.
+            Create one parent task. The selected tasks become linked checklist tasks and keep their
+            details.
           </DialogDescription>
         </DialogHeader>
         <div className="mt-5 space-y-2">

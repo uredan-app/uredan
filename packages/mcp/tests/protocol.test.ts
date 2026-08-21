@@ -44,6 +44,7 @@ const applicationMethodByCapability = {
   "tasks.clear_due": "clearDue",
   "planning.timeline_read": "getTimeline",
   "planning.timeline_update": "setTimeline",
+  "planning.completed_timeline_update": "correctCompletedTimeline",
   "planning.working_hours_read": "getWorkingHours",
   "planning.working_hours_update": "updateWorkingHours",
   "planning.increment_read": "getPlanningIncrement",
@@ -89,10 +90,13 @@ const applicationMethodByCapability = {
   "checklists.promote_legacy": "promoteLegacyChecklistItems",
   "checklists.convert_to_task": "convertChecklistItemToTask",
   "tasks.group_as_checklist": "groupTasksAsChecklist",
+  "tasks.group_as_checklist_v2": "groupTasksAsChecklistTasks",
   "tasks.split_duration": "splitTaskDuration",
   "tasks.reorder_in_list": "reorderListTasks",
   "lists.get_custom_icon": "getCustomListIcon",
   "lists.set_custom_icon": "setCustomListIcon",
+  "labels.get_custom_icon": "getCustomLabelIcon",
+  "labels.set_custom_icon": "setCustomLabelIcon",
   "labels.list": "listLabels",
   "labels.reorder": "reorderLabels",
   "labels.get_for_task": "getTaskLabels",
@@ -251,6 +255,17 @@ function createPorts(): TaskApplicationPorts {
           plannedStartMinutes: 555,
           plannedMinutes: 20,
           dueTime: null
+        }
+      }),
+      correctCompletedTimeline: vi.fn().mockResolvedValue({
+        ...task,
+        version: 4,
+        plannedStartMinutes: 540,
+        plannedMinutes: 20,
+        lifecycle: {
+          state: "completed",
+          completedAt: "2026-07-29T07:20:00.000Z",
+          trashedAt: null
         }
       }),
       trash: vi.fn().mockResolvedValue({
@@ -479,6 +494,51 @@ describe("MCP protocol transport", () => {
       nextCursor: null
     });
     expect(JSON.parse(result.content[0]!.text)).toEqual(result.structuredContent);
+  });
+
+  it("routes recurring-task reopen through the canonical completion capability", async () => {
+    const ports = createPorts();
+    vi.mocked(ports.tasks.setCompleted).mockResolvedValue({
+      ...task,
+      version: 4,
+      lifecycle: {
+        state: "active",
+        completedAt: null,
+        trashedAt: null
+      }
+    });
+    const post = createProtocolHandler(createTaskApplication(ports));
+
+    const response = await post(
+      protocolRequest({
+        jsonrpc: "2.0",
+        id: 30,
+        method: "tools/call",
+        params: {
+          name: "tasks_set_completion_v2",
+          arguments: {
+            mutationId,
+            taskId,
+            expectedVersion: 3,
+            completed: false
+          }
+        }
+      })
+    );
+    const rpc = await parseResponse(response);
+
+    expect(ports.tasks.setCompleted).toHaveBeenCalledWith(ownerId, {
+      taskId,
+      expectedVersion: 3,
+      completed: false
+    });
+    expect((rpc.result as { structuredContent: unknown }).structuredContent).toMatchObject({
+      task: {
+        id: taskId,
+        version: 4,
+        lifecycle: { state: "active" }
+      }
+    });
   });
 
   it("dispatches smart-view and List tools through the same application boundary", async () => {

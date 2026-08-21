@@ -1,0 +1,263 @@
+import {
+  ApplicationError,
+  createTrustedBrowserPrincipal,
+  createWorkSourceApplication,
+  type ApplicationPrincipal,
+  type WorkItemCreateTaskInput,
+  type WorkSourceApplication,
+  type WorkSourceEntitlementPort,
+  type WorkSourceMutationPort,
+  type WorkSourceProjectionPort
+} from "@uredan/application";
+import { evaluateEntitlement } from "@uredan/billing";
+import {
+  createProfileRepository,
+  createSubscriptionRepository,
+  createTaskRepository,
+  createWorkSourceRepository,
+  TaskConflictError,
+  TaskNotFoundError,
+  WorkSourceConflictError,
+  type WorkSourceRepository
+} from "@uredan/db";
+
+import { PlannerAuthenticationError } from "./planner-server";
+import { getBillingMode, getViewerSession } from "./runtime";
+import { resolveWorkSourceRolloutState } from "./work-source-config";
+import { dateInTimeZone } from "./zoned-date";
+
+type DestinationMetadata = Readonly<{
+  plannedDate: string | null;
+  backlogWeekStart: string | null;
+  listId: string | null;
+  priority: "none" | "low" | "medium" | "high";
+  dueDate: string | null;
+  labelIds: string[];
+  beforeTaskId?: string;
+  afterTaskId?: string;
+}>;
+
+function destinationMetadata(input: WorkItemCreateTaskInput, today: string): DestinationMetadata {
+  const destination = input.destination;
+  switch (destination.kind) {
+    case "braindump":
+      return {
+        plannedDate: null,
+        backlogWeekStart: null,
+        listId: null,
+        priority: "none" as const,
+        dueDate: null,
+        labelIds: [] as string[],
+        beforeTaskId: destination.beforeTaskId,
+        afterTaskId: destination.afterTaskId
+      };
+    case "planner_date":
+      return {
+        plannedDate: destination.plannedDate,
+        backlogWeekStart: null,
+        listId: null,
+        priority: "none" as const,
+        dueDate: null,
+        labelIds: [] as string[],
+        beforeTaskId: destination.beforeTaskId,
+        afterTaskId: destination.afterTaskId
+      };
+    case "today":
+      return {
+        plannedDate: today,
+        backlogWeekStart: null,
+        listId: null,
+        priority: "none" as const,
+        dueDate: null,
+        labelIds: [] as string[]
+      };
+    case "weekly_backlog":
+      return {
+        plannedDate: null,
+        backlogWeekStart: destination.backlogWeekStart,
+        listId: null,
+        priority: "none" as const,
+        dueDate: null,
+        labelIds: [] as string[],
+        beforeTaskId: destination.beforeTaskId,
+        afterTaskId: destination.afterTaskId
+      };
+    case "important":
+      return {
+        plannedDate: null,
+        backlogWeekStart: null,
+        listId: null,
+        priority: "high" as const,
+        dueDate: null,
+        labelIds: [] as string[]
+      };
+    case "list":
+      return {
+        plannedDate: null,
+        backlogWeekStart: null,
+        listId: destination.listId,
+        priority: "none" as const,
+        dueDate: null,
+        labelIds: [] as string[]
+      };
+    case "quick_add":
+      return {
+        plannedDate: input.taskDraft?.plannedDate ?? null,
+        backlogWeekStart: input.taskDraft?.backlogWeekStart ?? null,
+        listId: input.taskDraft?.listId ?? null,
+        priority: input.taskDraft?.priority ?? ("none" as const),
+        dueDate: input.taskDraft?.dueDate ?? null,
+        labelIds: input.taskDraft?.labelIds ?? []
+      };
+    case "all_tasks":
+      return {
+        plannedDate: null,
+        backlogWeekStart: null,
+        listId: null,
+        priority: "none" as const,
+        dueDate: null,
+        labelIds: [] as string[]
+      };
+  }
+}
+
+export function createWorkSourceProjectionPort(
+  repository: WorkSourceRepository
+): WorkSourceProjectionPort {
+  return {
+    async listAvailable(ownerId, input) {
+      if (!resolveWorkSourceRolloutState(process.env, ownerId).available) {
+        throw new ApplicationError("UNAVAILABLE", "Work sources are temporarily unavailable.");
+      }
+      const page = await repository.listAvailable(ownerId, input);
+      const sourcesConfigured = await repository.hasUsableConnection(ownerId);
+      return {
+        nextCursor: page.nextCursor,
+        sourcesConfigured,
+        items: page.items.map((item) => ({
+          id: item.id,
+          provider: item.provider,
+          title: item.title,
+          itemKind: item.itemKind,
+          lifecycleState: item.lifecycleState,
+          relationship: item.relationship,
+          repository: {
+            owner: item.repositoryOwner,
+            name: item.repositoryName,
+            number: item.itemNumber
+          },
+          accountLabels: item.accountLabels,
+          externalUrl: item.externalUrl,
+          providerUpdatedAt: item.providerUpdatedAt.toISOString(),
+          lastConfirmedAt: item.lastConfirmedAt.toISOString(),
+          stale: item.stale
+        }))
+      };
+    }
+  };
+}
+
+function createWorkSourceMutationPort(repository: WorkSourceRepository): WorkSourceMutationPort {
+  const tasks = createTaskRepository();
+  const profiles = createProfileRepository();
+  return {
+    async createTask(ownerId, input) {
+      try {
+        if (!resolveWorkSourceRolloutState(process.env, ownerId).available) {
+          throw new ApplicationError("UNAVAILABLE", "Work sources are temporarily unavailable.");
+        }
+        const item = await repository.getItem(ownerId, input.itemId);
+        if (!item) throw new ApplicationError("NOT_FOUND", "The GitHub item was not found.");
+        const profile = await profiles.get(ownerId);
+        if (!profile) throw new ApplicationError("NOT_FOUND", "The owner profile was not found.");
+        const metadata = destinationMetadata(input, dateInTimeZone(new Date(), profile.timezone));
+        const result = await tasks.createFromExternalWorkItem(ownerId, {
+          itemId: input.itemId,
+          idempotencyKey: input.idempotencyKey,
+          title: input.taskDraft?.title ?? item.title,
+          notes: input.taskDraft?.notes ?? null,
+          plannedMinutes: input.taskDraft?.plannedMinutes ?? null,
+          plannedStartMinutes: null,
+          plannedDate: metadata.plannedDate,
+          backlogWeekStart: metadata.backlogWeekStart,
+          priority: metadata.priority,
+          listId: metadata.listId,
+          dueDate: metadata.dueDate,
+          dueTime:
+            input.destination.kind === "quick_add" ? (input.taskDraft?.dueTime ?? null) : null,
+          labelIds: metadata.labelIds,
+          beforeTaskId: metadata.beforeTaskId,
+          afterTaskId: metadata.afterTaskId
+        });
+        return { ...result, destination: input.destination };
+      } catch (error) {
+        if (error instanceof TaskConflictError || error instanceof WorkSourceConflictError) {
+          throw new ApplicationError("CONFLICT", error.message);
+        }
+        throw error;
+      }
+    },
+    async unlink(ownerId, input) {
+      try {
+        return await tasks.unlinkExternalWorkItem(ownerId, input);
+      } catch (error) {
+        if (error instanceof TaskNotFoundError) {
+          throw new ApplicationError("NOT_FOUND", "The linked task was not found.");
+        }
+        if (error instanceof TaskConflictError) {
+          throw new ApplicationError("CONFLICT", error.message);
+        }
+        throw error;
+      }
+    }
+  };
+}
+
+function createWorkSourceEntitlementPort(): WorkSourceEntitlementPort {
+  const profiles = createProfileRepository();
+  const subscriptions = createSubscriptionRepository();
+  return {
+    async canWrite(ownerId, now) {
+      const profile = await profiles.get(ownerId);
+      if (!profile) return false;
+      return evaluateEntitlement({
+        trialEndsAt: profile.trialEndsAt,
+        subscription: await subscriptions.getForOwner(ownerId),
+        unlimitedAlphaAccess: getBillingMode() === "disabled",
+        now
+      }).canWrite;
+    }
+  };
+}
+
+export type WorkSourceApplicationRuntime = Readonly<{
+  application: WorkSourceApplication;
+  projections: WorkSourceProjectionPort;
+}>;
+
+export function createWorkSourceApplicationRuntime(
+  repository: WorkSourceRepository = createWorkSourceRepository()
+): WorkSourceApplicationRuntime {
+  const projections = createWorkSourceProjectionPort(repository);
+  return {
+    projections,
+    application: createWorkSourceApplication({
+      projections,
+      mutations: createWorkSourceMutationPort(repository),
+      entitlements: createWorkSourceEntitlementPort()
+    })
+  };
+}
+
+export async function getBrowserWorkSourceApplication(
+  requestHeaders: Headers,
+  repository: WorkSourceRepository = createWorkSourceRepository()
+): Promise<WorkSourceApplicationRuntime & { ownerId: string; principal: ApplicationPrincipal }> {
+  const session = await getViewerSession(requestHeaders);
+  if (!session) throw new PlannerAuthenticationError();
+  return {
+    ...createWorkSourceApplicationRuntime(repository),
+    ownerId: session.user.id,
+    principal: createTrustedBrowserPrincipal(session.user.id)
+  };
+}

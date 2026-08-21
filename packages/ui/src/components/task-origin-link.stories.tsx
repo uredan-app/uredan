@@ -46,6 +46,103 @@ export const Linked: Story = {
   }
 };
 
+export const GithubIssue: Story = {
+  args: {
+    origin: {
+      kind: "github",
+      externalHref: "https://github.com/uredan-app/uredan/issues/344",
+      repositoryOwner: "uredan-app",
+      repositoryName: "uredan",
+      itemNumber: 344,
+      itemKind: "issue",
+      lifecycleState: "open",
+      relationship: "assigned",
+      stale: false,
+      linkVersion: 1
+    }
+  },
+  play: async ({ canvasElement }) => {
+    const link = within(canvasElement).getByRole("link", {
+      name: "Open uredan-app/uredan#344 · Issue · Open · Assigned for Weekly product review in GitHub"
+    });
+    await expect(within(canvasElement).getByText(/uredan-app\/uredan#344/)).toBeVisible();
+    await userEvent.tab();
+    await expect(link).toHaveFocus();
+    await expect(link).toHaveAttribute("href", "https://github.com/uredan-app/uredan/issues/344");
+  }
+};
+
+export const GithubReviewRequest: Story = {
+  args: {
+    origin: {
+      kind: "github",
+      externalHref: "https://github.com/uredan-app/uredan/pull/345",
+      repositoryOwner: "uredan-app",
+      repositoryName: "uredan",
+      itemNumber: 345,
+      itemKind: "pull_request",
+      lifecycleState: "draft",
+      relationship: "review_requested",
+      stale: false,
+      linkVersion: 2
+    }
+  }
+};
+
+export const GithubMergedAuthoredPullRequest: Story = {
+  args: {
+    origin: {
+      kind: "github",
+      externalHref: "https://github.com/uredan-app/uredan/pull/343",
+      repositoryOwner: "uredan-app",
+      repositoryName: "uredan",
+      itemNumber: 343,
+      itemKind: "pull_request",
+      lifecycleState: "merged",
+      relationship: "author",
+      stale: true,
+      linkVersion: 4
+    }
+  }
+};
+
+export const GithubClosedIssue: Story = {
+  args: {
+    origin: {
+      kind: "github",
+      externalHref: "https://github.com/uredan-app/uredan/issues/342",
+      repositoryOwner: "uredan-app",
+      repositoryName: "uredan",
+      itemNumber: 342,
+      itemKind: "issue",
+      lifecycleState: "closed",
+      relationship: "none",
+      stale: false,
+      linkVersion: 2
+    }
+  }
+};
+
+export const UnsafeGithubLink: Story = {
+  args: {
+    origin: {
+      kind: "github",
+      externalHref: "https://example.com/uredan-app/uredan/issues/344",
+      repositoryOwner: "uredan-app",
+      repositoryName: "uredan",
+      itemNumber: 344,
+      itemKind: "issue",
+      lifecycleState: "open",
+      relationship: "assigned",
+      stale: false,
+      linkVersion: 1
+    }
+  },
+  play: async ({ canvasElement }) => {
+    await expect(within(canvasElement).queryByRole("link")).not.toBeInTheDocument();
+  }
+};
+
 export const NarrowTouchTarget: Story = {
   parameters: { viewport: { defaultViewport: "mobile1" } },
   play: async ({ canvasElement }) => {

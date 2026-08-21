@@ -1827,9 +1827,10 @@ function serializeTaskVersionConflict(task: TaskView) {
     dueDate: task.dueDate,
     dueTime: task.dueTime,
     origin:
-      task.originKind === "google_calendar"
+      task.externalWorkOrigin ??
+      (task.originKind === "google_calendar"
         ? { kind: "google_calendar" as const, externalHref: task.originUrl }
-        : null,
+        : null),
     createdAt: task.createdAt.toISOString(),
     updatedAt: task.updatedAt.toISOString(),
     ...("deletedAt" in task && task.deletedAt instanceof Date

@@ -2,9 +2,10 @@
 
 - Status: Accepted
 - Date: 2026-08-06
-- Amended: 2026-08-14 (chronological scheduled-task order)
+- Amended: 2026-08-20 (minute-precise scheduled-time entry)
 - Partially superseded by:
-  [ADR 0027](./0027-read-only-calendar-integrations.md)
+  [ADR 0027](./0027-read-only-calendar-integrations.md) and
+  [ADR 0036](./0036-planner-and-task-library-flow-refinements.md)
 - Extends: [ADR 0012](./0012-mcp-first-application-access.md),
   [ADR 0014](./0014-advanced-personal-task-workflows.md),
   [ADR 0016](./0016-continuous-desktop-planner.md), and
@@ -28,7 +29,7 @@ integration, or replace the continuous list Planner.
 Accept one in-context **Plan** mode for a selected planned day.
 
 - A task on a planned day may have one nullable `planned_start_minutes` value,
-  measured from local midnight in five-minute increments. A value makes the
+  measured from local midnight in whole minutes. A value makes the
   task a fixed block. A null value keeps it flexible: Plan derives a display
   start from working-hours start, list order, and duration, flowing around fixed
   blocks without persisting the derived start. Timeline placement is planning
@@ -101,6 +102,10 @@ Accept one in-context **Plan** mode for a selected planned day.
   supports Up/Down by one increment and Shift+Up/Down by one hour. Dragging a
   flexible task persists that start and fixes it. Clearing a fixed start returns
   the task to automatic placement.
+- Direct scheduled-time entry accepts any valid whole minute of the local day.
+  The saved planning increment belongs only to automatic arrangement and direct
+  Timeline drag, resize, and keyboard stepping; it never rounds or rejects a
+  time the owner types into the scheduled-time control.
 - The focused Plan surface uses the canonical task cards in effective day
   order, including their details and property actions, context menu, selection,
   and pointer/keyboard reorder behavior. Dropping one of those cards onto the
@@ -112,12 +117,16 @@ Accept one in-context **Plan** mode for a selected planned day.
   increment. Resizing a flexible task reflows following flexible tasks; fixed
   blocks remain anchored and flexible blocks flow around them.
 - A completed task remains on its canonical planned day and may remain visible
-  on that day's Timeline. Its static block ends at `completed_at` in the
-  owner's saved timezone and begins one planned duration earlier, using the
-  existing 30-minute display fallback and clipping at local midnight. Completed
-  blocks do not influence active automatic placement and cannot be moved,
-  resized, reset, or scheduled with the keyboard. Reopening removes the history
-  block and restores normal planning behavior.
+  on that day's Timeline. Until explicitly corrected, its history block ends at
+  `completed_at` in the owner's saved timezone and begins one planned duration
+  earlier, using the existing 30-minute display fallback and clipping at local
+  midnight. ADR 0036 later allows the owner to move or resize that block by
+  pointer, touch, or keyboard. One atomic correction stores the fixed start,
+  duration, and corresponding completion instant within the same planned local
+  day. Completed blocks still do not influence active automatic placement and
+  expose no reset-to-automatic action. Reopening removes the history treatment
+  and restores normal planning behavior with the corrected fixed start and
+  duration.
 
 Timeline placement, planning increment, and working-hours preferences are
 owner-scoped and server-authoritative. They ship through browser and MCP
@@ -144,8 +153,10 @@ optimize list order, or change duration.
   Flexible derived starts are presentation state and cause no write on entry.
 - Working hours and the planning increment have dedicated versioned read and
   update capabilities, so existing preference contracts remain unchanged.
-- The timeline v1 schema accepts five-minute values; every previously accepted
-  15-minute value remains valid.
+- The timeline schema accepts any whole minute from 00:00 through 23:59. This is
+  a backward-compatible widening: every previously accepted five-minute value
+  remains valid, while planning-increment preferences continue to govern only
+  arrangement and direct Timeline manipulation.
 - Fixed overlaps remain visible in deterministic side-by-side lanes with an
   accessible conflict description. Flexible tasks never overlap a fixed block;
   later flexible tasks reflow deterministically.

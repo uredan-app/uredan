@@ -86,6 +86,18 @@ provider-identity keyrings. Key names are deterministic SHA-256 IDs, and old
 keys remain configured until the authenticated retirement inventory is clear.
 Calendar consent never reuses or authenticates the Neon Auth session.
 
+GitHub work sources follow the same two-stage, off-by-default rollout shape.
+`UREDAN_WORK_SOURCES_ENABLED` exposes the provider-neutral cleanup and task-link
+foundation; `UREDAN_GITHUB_ENABLED` permits GitHub App authorization, read-only
+synchronization, Available work, and exact-URL Quick Add suggestions. The
+integration reads only selected repository metadata, issues, pull requests,
+assignment, and review-request state. It never changes GitHub. Hosted
+environments require `UREDAN_GITHUB_MODE=live`, an environment-specific GitHub
+App, exact same-origin callback and webhook URLs, and separate versioned
+credential-encryption and provider-identity keyrings. See
+[`docs/deployment.md`](./docs/deployment.md#read-only-github-work-source-rollout-gate)
+for the rollout and rollback gate.
+
 `UREDAN_AI_TASK_SUGGESTIONS_ENABLED` also defaults to `false`. When explicitly
 enabled with a dedicated
 `UREDAN_TASK_SUGGESTIONS_AI_GATEWAY_API_KEY`, the existing duration, label, and

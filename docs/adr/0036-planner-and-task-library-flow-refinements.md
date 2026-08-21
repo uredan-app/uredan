@@ -2,6 +2,9 @@
 
 - Status: Accepted
 - Date: 2026-08-19
+- Amended: 2026-08-20 (completed Timeline correction)
+- Partially superseded by:
+  [ADR 0039](./0039-custom-label-icons-and-expanded-icon-presets.md)
 - Partially supersedes:
   [ADR 0017](./0017-task-property-inputs-and-calendar-layout.md),
   [ADR 0020](./0020-card-surface-task-movement-and-translucent-planner-chrome.md),
@@ -84,10 +87,19 @@ creates neither a partial copy nor a partial duration update. Browser and MCP
 adapters share the contract.
 
 Plan includes completed tasks in its reorderable task rail. Completion remains
-visually explicit, and reordering changes only the selected day's canonical
-order. Completed tasks do not become automatically reschedulable and calendar
-blocks remain distinct. The existing red current-time rule remains the
-timeline authority.
+visually explicit, and rail reordering changes only the selected day's
+canonical order. A completed Timeline block also supports the existing direct
+move and duration-resize gestures plus their keyboard equivalents so an owner
+can correct an inaccurate completion record. One versioned owner-scoped
+capability atomically stores the corrected fixed start, planned duration, and
+completion instant on the task's existing planned local day. The completion
+instant is the corrected start plus duration in the owner's saved timezone;
+the block cannot be moved or extended beyond that local day. This is an
+explicit history correction, not automatic rescheduling, tracked time, a timer,
+or a second actual-duration field. A completed block has no reset-to-automatic
+action; reopening restores the corrected fixed start and duration to ordinary
+active planning. Calendar blocks remain distinct, and the existing red
+current-time rule remains the timeline authority.
 
 The unfiltered active result for one selected user List becomes manually
 reorderable through named card actions and the versioned
@@ -152,6 +164,8 @@ reduced-motion behavior stays direct rather than decorative.
 - Task splitting and List-view reordering add owner-scoped transactional
   capabilities and matching browser/MCP tools instead of browser-only
   compositions.
+- Completed Timeline correction adds one browser/MCP capability and reuses the
+  existing task columns; no migration or second time-tracking model is needed.
 - `task_labels` gains nullable icon metadata. Private List images require an
   additive owned content table and authenticated read/write capabilities; old
   List contracts receive their exact prior shapes.

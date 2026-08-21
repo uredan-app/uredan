@@ -123,6 +123,11 @@ export const rateLimitPolicies = {
     limit: 30,
     windowMs: 10 * 60_000
   },
+  workSourceSyncCron: {
+    scope: "work-source-sync-cron",
+    limit: 30,
+    windowMs: 10 * 60_000
+  },
   reminderDeliveryCron: {
     scope: "reminder-delivery-cron",
     limit: 30,

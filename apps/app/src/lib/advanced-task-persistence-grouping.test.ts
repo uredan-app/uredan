@@ -57,16 +57,39 @@ function harness() {
   );
   const replace = vi.fn(async (_ownerId, _taskId, input) => ({
     taskVersion: 2,
-    items: input.items
+    items: input.items.map((item: { linkedTaskId?: string | null }) => ({
+      ...item,
+      linkedTaskId: item.linkedTaskId ?? null
+    }))
   }));
   const trash = vi.fn().mockImplementation(async (_ownerId, taskId) => sourceTasks.get(taskId));
+  const touchRelationshipMetadata = vi.fn(async () =>
+    [...sourceTasks.values()].map((sourceTask) => ({
+      ...sourceTask,
+      version: sourceTask.version + 1
+    }))
+  );
+  const assignTasks = vi.fn(async () =>
+    [...sourceTasks.values()].map((sourceTask) => ({
+      ...sourceTask,
+      listId: null,
+      version: sourceTask.version + 1
+    }))
+  );
   const repositories = {
     tasks: {
       getById: vi.fn(async (_ownerId, taskId) => sourceTasks.get(taskId) ?? null),
       createWithTaskSystemMetadata,
-      trash
+      trash,
+      touchRelationshipMetadata,
+      runOwnerTransaction: vi.fn(async (_ownerId, operation) => operation({}))
     },
-    checklists: { replace },
+    checklists: {
+      replace,
+      getParentForLinkedTask: vi.fn().mockResolvedValue(null),
+      listForTask: vi.fn().mockResolvedValue([])
+    },
+    lists: { assignTasks },
     recurrence: { getByTask: vi.fn().mockResolvedValue(null) }
   } as unknown as AdvancedRepositories;
   return {
@@ -76,7 +99,9 @@ function harness() {
     }),
     createWithTaskSystemMetadata,
     replace,
-    trash
+    trash,
+    touchRelationshipMetadata,
+    assignTasks
   };
 }
 
@@ -135,5 +160,40 @@ describe("task grouping persistence", () => {
     ).rejects.toMatchObject({ code: "CONFLICT" });
     expect(createWithTaskSystemMetadata).not.toHaveBeenCalled();
     expect(trash).not.toHaveBeenCalled();
+  });
+
+  it("creates linked checklist tasks without trashing the selected source tasks", async () => {
+    const { port, replace, trash, touchRelationshipMetadata, assignTasks } = harness();
+    const result = await port.groupTasksAsChecklistTasks(ownerId, {
+      idempotencyKey: "group-selected-tasks-v2-0001",
+      parentTaskId: parentId,
+      title: "Prepare launch",
+      sourceTaskIds: [firstId, secondId],
+      expectedVersions: { [firstId]: 2, [secondId]: 4 }
+    });
+
+    expect(replace).toHaveBeenCalledWith(
+      ownerId,
+      parentId,
+      expect.objectContaining({
+        items: [
+          expect.objectContaining({ linkedTaskId: firstId, title: "First step" }),
+          expect.objectContaining({ linkedTaskId: secondId, title: "Second step" })
+        ]
+      })
+    );
+    expect(touchRelationshipMetadata).toHaveBeenCalledWith(ownerId, {
+      taskIds: [firstId, secondId],
+      expectedVersions: { [firstId]: 2, [secondId]: 4 }
+    });
+    expect(assignTasks).not.toHaveBeenCalled();
+    expect(trash).not.toHaveBeenCalled();
+    expect(result).toMatchObject({
+      parentTaskId: parentId,
+      parentTaskVersion: 2,
+      parentListId: "55555555-5555-4555-8555-555555555555",
+      items: [{ taskId: firstId }, { taskId: secondId }],
+      sourceTaskVersions: { [firstId]: 3, [secondId]: 5 }
+    });
   });
 });
