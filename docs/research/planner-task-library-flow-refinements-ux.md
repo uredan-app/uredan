@@ -226,6 +226,90 @@ ADR 0036 explicitly changes source-ghost, custom-icon, or ordering behavior.
   lint, typecheck, unit/integration, Storybook, build, and focused Playwright
   gates.
 
+## Extension: the scrolled desktop day owns the restorable date
+
+Reviewed: 2026-08-20. Narrow extension of the ADR 0036 date decision above; no
+new destination, command, standard-flow step, or capability.
+
+### User outcome and existing journey
+
+ADR 0036 restores the Planner day from the `date` query parameter, but only the
+mobile day strip, week navigation, and range recycling moved that value.
+Desktop day-to-day reading is horizontal scrolling inside one 28-day rail, so a
+person could scroll three weeks ahead, refresh, and land on the week they
+started from. Two implementation defects made the accepted behavior unreachable
+in the browser at all: the history writes replayed Next's private router state
+(`__NA`, `__PRIVATE_NEXTJS_INTERNALS_TREE`, `_N`), which makes the patched
+`pushState`/`replaceState` treat the call as an internal router write and drop
+both the custom marker and the requested URL, so no `date` ever reached the
+address bar and every day change spent a history entry; and the mock/preview
+shell derived Today from the same request value as the visible range, so a
+dated URL redefined Today on refresh.
+
+Scrolling is the most frequent desktop Planner action, so its insertion point is
+the existing rail. No new control appears.
+
+### Decision
+
+The desktop rail's leading day is the selected day. The scroll handler already
+resolved that day for the Timeline panel; it now resolves it whenever the rail
+settles on a wider viewport, which keeps the Timeline panel, the day the URL
+carries, and the day a refresh restores in one state. History writes drop Next's
+private router keys before adding the Planner marker, so the first day change
+pushes exactly one entry and later ones replace it, and Back still returns to the
+day the visit started on. A dated URL aligns that exact day at the standard 12 px
+leading inset on entry and after Back or Forward, instead of aligning its week.
+`start` is preserved so a preview link keeps pinning mock Today, and mock Today
+is read from `start` while the visible range follows `date`.
+
+### Rejected alternatives
+
+1. Keep the URL synchronized only from explicit navigation. Rejected because
+   desktop navigation is mostly scrolling, so refresh would keep discarding the
+   position ADR 0036 promised to restore.
+2. Track a separate scroll-only URL value beside the selected day. Rejected
+   because refresh would then restore a day the pre-refresh session never had
+   selected, and the Timeline panel would disagree with the rail.
+3. Debounce the history write until scrolling settles. Rejected after testing:
+   a deferred write can land after task details push their own entry, which
+   turns the details Back step into a day change and moves the rail.
+4. Push every scrolled day. Rejected for the reason ADR 0036 already gives for
+   arrow navigation: Back must not replay a rail sweep.
+5. Realign the rail on every history entry. Rejected because closing task
+   details pops one entry with the same day, and that must not move the rail.
+
+### Responsive, input, and state contract
+
+- **Desktop/fine pointer:** wheel, trackpad, drag-pan, and week jumps resolve
+  the same leading day. Alignment keeps the 12 px inset and the task-presence
+  entry anchor for an undated visit.
+- **Mobile/touch:** unchanged. The day strip, swipes, and Backlog toggle remain
+  the only day changes, and no realignment runs under 768 px.
+- **Keyboard/focus:** no control, name, or focus order changes; restoring a day
+  moves scroll position only, never focus.
+- **Task details:** while details own the current entry, the Planner writes no
+  day into it; closing them keeps the exact rail position.
+- **Drag, recycling, and programmatic alignment:** an in-flight drag, a locked
+  recycle, and entry alignment never rewrite the day.
+- **Loading, empty, error, read-only, offline:** the day is presentation state,
+  so every entitlement and replica state behaves as before and no mutation,
+  rollback, or destructive path is added.
+- **Reduced motion:** alignment stays a direct scroll assignment.
+
+### Verification
+
+- Unit-test that the history update keeps its marker beside preserved caller
+  state, drops Next's private keys, pushes once and then replaces, and that mock
+  Today stays pinned while a selected day moves the range.
+- Browser-test at 1280 px that scrolling the rail writes the leading day, that a
+  second scrolled day adds no history entry, that refresh restores that day at
+  the leading inset, and that Back returns to the entry day and anchor.
+- Browser-test at 375 px that day selection writes one entry, survives refresh,
+  and returns to Today in one Back step.
+- Re-run the Planner Playwright suite, including the desktop task-details
+  horizontal-position, timeline date-follow, week-navigation anchor, and
+  task-URL Back gates.
+
 ## Completed Timeline correction amendment
 
 ### User outcome and frequency

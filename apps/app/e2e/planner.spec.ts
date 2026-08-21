@@ -54,6 +54,23 @@ async function plannerGroupInset(page: Page, group: string): Promise<number> {
   }, group);
 }
 
+async function scrollPlannerToLeadingDay(page: Page, date: string): Promise<void> {
+  const delta = await page.evaluate((targetDate) => {
+    const scroller = document.querySelector<HTMLElement>("[data-planner-scroll-container]");
+    const day = scroller?.querySelector<HTMLElement>(`[data-task-group="${targetDate}"]`);
+    if (!scroller || !day) throw new Error(`Planner day ${targetDate} is not rendered.`);
+
+    const rail = scroller.querySelector<HTMLElement>("[data-planner-left-rail]");
+    const anchorLeft =
+      (rail?.getBoundingClientRect().right ?? scroller.getBoundingClientRect().left) + 12;
+    return day.getBoundingClientRect().left - anchorLeft;
+  }, date);
+
+  await page.locator("[data-planner-scroll-container]").evaluate((scroller, value) => {
+    scroller.scrollLeft += Number(value);
+  }, delta);
+}
+
 test("reviews the previous week once before opening Monday Planner", async ({
   page,
   context
@@ -3542,6 +3559,69 @@ test("task URL navigation makes Back close details before leaving the planner", 
   await expect(plannerTaskInspector(page)).toBeHidden();
   await page.goBack();
   await expect(page).toHaveURL(`${APP_URL}/offline`);
+});
+
+test("keeps the scrolled desktop Planner day in the URL through refresh and one Back step", async ({
+  page
+}, testInfo) => {
+  test.skip(
+    !testInfo.project.name.endsWith("desktop-1280"),
+    "The desktop reference owns the horizontal day rail."
+  );
+  await gotoPlanner(page);
+  const entryUrl = page.url();
+
+  await scrollPlannerToLeadingDay(page, "2026-07-30");
+  await expect(page).toHaveURL(`${APP_URL}/planner?start=2026-07-27&date=2026-07-30`);
+  const historyAfterFirstScroll = await page.evaluate(() => window.history.length);
+
+  await scrollPlannerToLeadingDay(page, "2026-07-31");
+  await expect(page).toHaveURL(`${APP_URL}/planner?start=2026-07-27&date=2026-07-31`);
+  expect(await page.evaluate(() => window.history.length)).toBe(historyAfterFirstScroll);
+
+  await page.reload();
+  await expect(page.locator('[data-planner-ready="true"]')).toBeVisible();
+  await expect(page).toHaveURL(`${APP_URL}/planner?start=2026-07-27&date=2026-07-31`);
+  await expect.poll(() => plannerGroupInset(page, "2026-07-31")).toBeGreaterThanOrEqual(10);
+  await expect.poll(() => plannerGroupInset(page, "2026-07-31")).toBeLessThanOrEqual(14);
+
+  await page.goBack();
+  await expect(page).toHaveURL(entryUrl);
+  await expect(page.locator('[data-planner-ready="true"]')).toBeVisible();
+  await expect(page.locator('[data-planner-alignment-group="backlog:2026-07-27"]')).toBeVisible();
+  await expect.poll(() => plannerGroupInset(page, "backlog:2026-07-27")).toBeGreaterThanOrEqual(10);
+  await expect.poll(() => plannerGroupInset(page, "backlog:2026-07-27")).toBeLessThanOrEqual(14);
+});
+
+test("keeps the selected mobile Planner day in the URL and returns to Today with one Back step", async ({
+  page
+}, testInfo) => {
+  test.skip(
+    !testInfo.project.name.endsWith("mobile-375"),
+    "The mobile reference owns single-day navigation."
+  );
+  await gotoPlanner(page);
+  const entryUrl = page.url();
+  const historyBeforeDayChange = await page.evaluate(() => window.history.length);
+
+  await page.getByRole("button", { name: "Tuesday, July 28, 2026", exact: true }).click();
+  await expect(page).toHaveURL(`${APP_URL}/planner?start=2026-07-27&date=2026-07-28`);
+  await page.getByRole("button", { name: "Wednesday, July 29, 2026", exact: true }).click();
+  await expect(page).toHaveURL(`${APP_URL}/planner?start=2026-07-27&date=2026-07-29`);
+  expect(await page.evaluate(() => window.history.length)).toBe(historyBeforeDayChange + 1);
+
+  await page.reload();
+  await expect(page.locator('[data-planner-ready="true"]')).toBeVisible();
+  await expect(page).toHaveURL(`${APP_URL}/planner?start=2026-07-27&date=2026-07-29`);
+  await expect(
+    page.getByRole("button", { name: "Wednesday, July 29, 2026", exact: true })
+  ).toHaveAttribute("aria-current", "date");
+
+  await page.goBack();
+  await expect(page).toHaveURL(entryUrl);
+  await expect(
+    page.getByRole("button", { name: "Monday, July 27, 2026", exact: true })
+  ).toHaveAttribute("aria-current", "date");
 });
 
 test("opening task details preserves the desktop horizontal day position", async ({
