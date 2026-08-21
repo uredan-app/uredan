@@ -41,6 +41,15 @@ destination was absent from the exact allowlist. Google Calendar already uses
 the accepted pattern: submit to a same-origin route and allow only the exact
 provider authorization origin needed by the redirect.
 
+After that redirect correction was released, the same production journey was
+revalidated through GitHub authorization. GitHub returned to the exact Uredan
+callback, the owner/session-bound transaction validated, and Uredan returned a
+generic connection error before saving an account. The callback must therefore
+retain its content-free public failure while recording only an allowlisted
+internal completion stage and provider failure class. OAuth codes, tokens,
+state, cookies, user identity, installation identity, and provider response
+content remain excluded from logs.
+
 Broad `https:` form submission, wildcard form targets, client-side navigation,
 and a second GitHub setup action are rejected. The selected correction adds
 only `https://github.com` to the existing `form-action` allowlist and retains
@@ -72,6 +81,9 @@ unchanged.
 - Assert the Settings GitHub connect action remains a relative same-origin
   POST and the authorization route still returns its server-generated GitHub
   redirect under the existing security checks.
+- Assert token exchange failures are parsed into bounded internal classes and
+  completion telemetry contains only the event, stage, and allowlisted reason;
+  provider payloads and OAuth material must never be logged.
 - In the released production application, submit **Connect GitHub**, confirm
   GitHub authorization loads, return through the exact callback, and verify the
   connected identity and granted repository count without exposing private
