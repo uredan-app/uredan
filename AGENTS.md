@@ -75,6 +75,17 @@ provider OAuth and connection administration may use the accepted
 account-administration exemption. Calendar publishing, non-Google providers,
 and broader two-way behavior remain separately gated.
 
+[ADR 0038](./docs/adr/0038-read-only-github-work-sources.md) accepts one
+bounded external-work expansion: GitHub Issues and Pull Requests may be
+discovered read-only through repository-scoped GitHub App access and explicitly
+turned into linked Uredan tasks. Connections remain in Settings; a
+provider-neutral Available work panel owns discovery, direct Add, deterministic
+Add to..., and desktop drag placement without becoming navigation. GitHub and
+Uredan remain separate authorities, browser and MCP discovery/linking ship
+together, and Uredan never writes issue, pull-request, review, or repository
+data. Other work providers, write-back, automatic import, code-review surfaces,
+and workflow automation remain separately gated.
+
 ## Repository shape
 
 Use pnpm workspaces and Turborepo. The intended dependency direction is:

@@ -48,7 +48,7 @@ const settingsSectionDefinitions = [
     id: "integrations",
     label: settingsSectionLabels.integrations,
     icon: BlocksIcon,
-    requiresCalendar: true
+    requiresIntegration: true
   },
   { id: "subscription", label: settingsSectionLabels.subscription, icon: CreditCardIcon },
   {
@@ -69,11 +69,11 @@ function sectionFromPathname(pathname: string): SettingsSectionId {
 
 export function SettingsLayout({
   children,
-  hasCalendarAccess,
+  hasIntegrationAccess,
   hasMcpAccess
 }: {
   children: ReactNode;
-  hasCalendarAccess: boolean;
+  hasIntegrationAccess: boolean;
   hasMcpAccess: boolean;
 }) {
   const pathname = usePathname();
@@ -84,7 +84,7 @@ export function SettingsLayout({
   const visibleSettingsSections = settingsSectionDefinitions.filter(
     (section) =>
       (!("requiresMcp" in section) || !section.requiresMcp || hasMcpAccess) &&
-      (!("requiresCalendar" in section) || !section.requiresCalendar || hasCalendarAccess)
+      (!("requiresIntegration" in section) || !section.requiresIntegration || hasIntegrationAccess)
   );
 
   useEffect(() => setReady(true), []);

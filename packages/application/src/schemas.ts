@@ -73,7 +73,8 @@ export const applicationScopeSchema = z.enum([
   "preferences:read",
   "preferences:write",
   "calendar:read",
-  "calendar:write"
+  "calendar:write",
+  "work-sources:read"
 ]);
 
 export const applicationScopes = applicationScopeSchema.options;

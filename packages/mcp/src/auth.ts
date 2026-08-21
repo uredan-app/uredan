@@ -5,7 +5,7 @@ import { createRemoteJWKSet, jwtVerify, type JWTPayload } from "jose";
 import { z } from "zod";
 
 import type { EnabledMcpConfig, WorkosMcpConfig } from "./config";
-import { uredanMcpScopes } from "./metadata";
+import { uredanMcpScopes, uredanMcpStandardIdentityGrantScopes } from "./metadata";
 import { McpProviderError, resolveStandaloneConnectAuthorization } from "./workos";
 
 const digestSchema = z.string().regex(/^[a-f0-9]{64}$/);
@@ -144,7 +144,7 @@ function resolveProviderScopes(scopes: readonly string[]): readonly z.output<typ
   const isStandardIdentityGrant =
     identityScopes.includes("openid") &&
     identityScopes.every((scope) => workosIdentityScopeSchema.safeParse(scope).success);
-  return isStandardIdentityGrant ? uredanMcpScopes : [];
+  return isStandardIdentityGrant ? uredanMcpStandardIdentityGrantScopes : [];
 }
 
 async function defaultVerifyJwt(token: string, config: WorkosMcpConfig): Promise<JWTPayload> {

@@ -11,6 +11,8 @@ export {
   mcpCapabilityRegistrations,
   taskCapabilityIds,
   taskCapabilityRegistry,
+  workSourceCapabilityIds,
+  workSourceCapabilityRegistry,
   type CalendarManifestCapabilityId,
   type CalendarCapabilityRegistryEntry,
   type CapabilityId,
@@ -20,7 +22,9 @@ export {
   type McpCapabilityRegistration,
   type TaskCapabilityId,
   type TaskCapabilityRegistryEntry,
-  type TaskReadCapabilityId
+  type TaskReadCapabilityId,
+  type WorkSourceManifestCapabilityId,
+  type WorkSourceCapabilityRegistryEntry
 } from "./capabilities";
 export { TASK_NOTES_MAX_LENGTH, TASK_TITLE_MAX_LENGTH } from "./task-content-limits";
 export {
@@ -72,9 +76,42 @@ export {
   rateLimitedError,
   readOnlyError,
   taskNotFoundError,
+  unavailableError,
   type ApplicationErrorCode,
   type ApplicationErrorOptions
 } from "./errors";
+export {
+  externalWorkItemKindSchema,
+  externalWorkItemLifecycleSchema,
+  externalWorkItemRelationshipSchema,
+  externalWorkItemSchema,
+  githubExternalUrlSchema,
+  taskExternalSourceUnlinkInputSchema,
+  taskExternalSourceUnlinkOutputSchema,
+  workItemCreateTaskInputSchema,
+  workItemCreateTaskOutputSchema,
+  workItemTaskDestinationSchema,
+  workSourceAvailableListInputSchema,
+  workSourceAvailableListOutputSchema,
+  workSourceCapabilitySchemasById,
+  workSourceProviderSchema,
+  type ExternalWorkItem,
+  type TaskExternalSourceUnlinkInput,
+  type TaskExternalSourceUnlinkOutput,
+  type WorkItemCreateTaskInput,
+  type WorkItemCreateTaskOutput,
+  type WorkItemTaskDestination,
+  type WorkSourceAvailableListInput,
+  type WorkSourceAvailableListOutput,
+  type WorkSourceCapabilityId
+} from "./work-sources/schemas";
+export type {
+  WorkSourceApplicationPorts,
+  WorkSourceEntitlementPort,
+  WorkSourceMutationPort,
+  WorkSourceProjectionPort
+} from "./work-sources/ports";
+export { createWorkSourceApplication, type WorkSourceApplication } from "./work-sources/service";
 export {
   ApplicationPrincipal,
   assertApplicationPrincipal,

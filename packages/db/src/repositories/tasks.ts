@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 
 import {
   and,
@@ -27,9 +27,12 @@ import { positionKeyFromLegacySortKey } from "../position";
 import {
   calendarEventPlannerStates,
   calendarProjectionStates,
+  externalWorkItemObservations,
+  externalWorkItems,
   taskChecklistItems,
   taskAttachments,
   taskDue,
+  taskExternalWorkLinks,
   taskLabelAssignments,
   taskLabels,
   taskLists,
@@ -39,6 +42,7 @@ import {
   taskStatusSelections,
   taskTrash,
   tasks,
+  workSourceMutationReceipts,
   type Task
 } from "../schema";
 import { enqueueTaskAttachmentCleanup } from "./attachments";
@@ -84,6 +88,7 @@ import {
   TaskNotTrashedError,
   TaskReorderConflictError,
   TaskVersionConflictError,
+  type ExternalWorkTaskOrigin,
   type TaskRepositoryDatabase,
   type TaskView
 } from "./task-helpers";
@@ -94,6 +99,7 @@ export {
   TaskNotTrashedError,
   TaskReorderConflictError,
   TaskVersionConflictError,
+  type ExternalWorkTaskOrigin,
   type TaskRepositoryDatabase,
   type TaskView
 };
@@ -109,6 +115,33 @@ export interface CreateCalendarEventTaskInput extends CreateTaskInput {
   originEventId: string;
   originUrl: string | null;
 }
+
+export interface CreateExternalWorkItemTaskInput extends CreateTaskSystemMetadataInput {
+  itemId: string;
+  idempotencyKey: string;
+  labelIds: string[];
+  beforeTaskId?: string;
+  afterTaskId?: string;
+}
+
+export type CreateExternalWorkItemTaskResult = Readonly<{
+  taskId: string;
+  itemId: string;
+  linkId: string;
+  result: "created" | "already_linked";
+}>;
+
+export interface UnlinkExternalWorkItemInput {
+  taskId: string;
+  expectedLinkVersion: number;
+  idempotencyKey: string;
+}
+
+export type UnlinkExternalWorkItemResult = Readonly<{
+  taskId: string;
+  itemId: string;
+  unlinked: true;
+}>;
 
 export type TrashedTaskView = TaskView & {
   deletedAt: Date;
@@ -755,6 +788,71 @@ function parseReorderMutationOptions(
   return taskVersionsOptionsSchema.parse(options ?? {});
 }
 
+function stableMutationHash(value: unknown): string {
+  const sortValue = (input: unknown): unknown => {
+    if (Array.isArray(input)) return input.map(sortValue);
+    if (input === null || typeof input !== "object") return input;
+    return Object.fromEntries(
+      Object.entries(input as Record<string, unknown>)
+        .sort(([left], [right]) => left.localeCompare(right))
+        .map(([key, entry]) => [key, sortValue(entry)])
+    );
+  };
+  return createHash("sha256")
+    .update(JSON.stringify(sortValue(value)))
+    .digest("hex");
+}
+
+const createExternalWorkItemTaskInputSchema = z
+  .object({
+    itemId: z.uuid(),
+    idempotencyKey: z.uuid(),
+    id: z.uuid().optional(),
+    title: z.string().trim().min(1).max(500),
+    notes: z.string().max(10_000).nullable().optional().default(null),
+    plannedMinutes: z.number().int().min(1).max(1_440).nullable().optional().default(null),
+    plannedStartMinutes: z
+      .number()
+      .int()
+      .min(0)
+      .max(1_439)
+      .multipleOf(5)
+      .nullable()
+      .optional()
+      .default(null),
+    priority: z.enum(["none", "low", "medium", "high"]).optional().default("none"),
+    plannedDate: z.string().nullable().optional().default(null),
+    backlogWeekStart: z.string().nullable().optional().default(null),
+    sortKey: z.number().finite().optional(),
+    listId: z.uuid().nullable(),
+    organizationSortKey: z.number().finite().optional(),
+    dueDate: z.string().nullable().optional().default(null),
+    dueTime: z.string().nullable().optional().default(null),
+    labelIds: z.array(z.uuid()).max(100),
+    beforeTaskId: z.uuid().optional(),
+    afterTaskId: z.uuid().optional()
+  })
+  .strict()
+  .superRefine(({ beforeTaskId, afterTaskId, labelIds }, context) => {
+    if (beforeTaskId && afterTaskId) {
+      context.addIssue({
+        code: "custom",
+        message: "A destination can use a before or after anchor, not both."
+      });
+    }
+    if (new Set(labelIds).size !== labelIds.length) {
+      context.addIssue({ code: "custom", message: "Label IDs must be unique." });
+    }
+  });
+
+const unlinkExternalWorkItemInputSchema = z
+  .object({
+    taskId: z.uuid(),
+    expectedLinkVersion: z.number().int().positive(),
+    idempotencyKey: z.uuid()
+  })
+  .strict();
+
 export function createTaskRepository<TQueryResult extends PgQueryResultHKT = PgQueryResultHKT>(
   database: TaskRepositoryDatabase<TQueryResult> = getDb() as unknown as TaskRepositoryDatabase<TQueryResult>
 ) {
@@ -811,6 +909,76 @@ export function createTaskRepository<TQueryResult extends PgQueryResultHKT = PgQ
       .limit(1);
 
     return firstTask ? firstTask.sortKey - SORT_KEY_STEP : SORT_KEY_STEP;
+  }
+
+  async function anchoredSortKey(
+    taskDatabase: TaskRepositoryDatabase<TQueryResult>,
+    ownerId: string,
+    input: Readonly<{
+      beforeTaskId?: string;
+      afterTaskId?: string;
+      placement: TaskPlacement;
+      listId: string | null;
+      organization: boolean;
+    }>
+  ): Promise<number | undefined> {
+    const anchorId = input.beforeTaskId ?? input.afterTaskId;
+    if (!anchorId) return undefined;
+    const effectiveSortKey = input.organization
+      ? sql<number>`coalesce(${taskOrganization.sortKey}, ${tasks.sortKey})`
+      : sql<number>`${tasks.sortKey}`;
+    const condition = and(
+      activeTaskCondition(ownerId),
+      eq(tasks.id, anchorId),
+      input.organization
+        ? input.listId === null
+          ? isNull(taskOrganization.listId)
+          : eq(taskOrganization.listId, input.listId)
+        : listCondition(ownerId, input.placement)
+    );
+    const [anchor] = await taskDatabase
+      .select({ sortKey: effectiveSortKey })
+      .from(tasks)
+      .leftJoin(
+        taskOrganization,
+        and(eq(taskOrganization.taskId, tasks.id), eq(taskOrganization.ownerId, tasks.ownerId))
+      )
+      .leftJoin(
+        taskTrash,
+        and(eq(taskTrash.taskId, tasks.id), eq(taskTrash.ownerId, tasks.ownerId))
+      )
+      .where(condition)
+      .limit(1);
+    if (!anchor) throw new TaskConflictError("The destination anchor is unavailable.");
+
+    const neighborCondition = and(
+      activeTaskCondition(ownerId),
+      input.organization
+        ? input.listId === null
+          ? isNull(taskOrganization.listId)
+          : eq(taskOrganization.listId, input.listId)
+        : listCondition(ownerId, input.placement),
+      input.beforeTaskId
+        ? lt(effectiveSortKey, anchor.sortKey)
+        : gt(effectiveSortKey, anchor.sortKey)
+    );
+    const [neighbor] = await taskDatabase
+      .select({ sortKey: effectiveSortKey })
+      .from(tasks)
+      .leftJoin(
+        taskOrganization,
+        and(eq(taskOrganization.taskId, tasks.id), eq(taskOrganization.ownerId, tasks.ownerId))
+      )
+      .leftJoin(
+        taskTrash,
+        and(eq(taskTrash.taskId, tasks.id), eq(taskTrash.ownerId, tasks.ownerId))
+      )
+      .where(neighborCondition)
+      .orderBy(input.beforeTaskId ? desc(effectiveSortKey) : asc(effectiveSortKey))
+      .limit(1);
+    return neighbor
+      ? (neighbor.sortKey + anchor.sortKey) / 2
+      : anchor.sortKey + (input.beforeTaskId ? -SORT_KEY_STEP : SORT_KEY_STEP);
   }
 
   async function getRequiredActiveView(
@@ -1374,6 +1542,308 @@ export function createTaskRepository<TQueryResult extends PgQueryResultHKT = PgQ
           originUrl,
           originEventId
         });
+      });
+    },
+
+    async createFromExternalWorkItem(
+      ownerId: string,
+      inputValue: CreateExternalWorkItemTaskInput
+    ): Promise<CreateExternalWorkItemTaskResult> {
+      const input = createExternalWorkItemTaskInputSchema.parse(inputValue);
+      const requestHash = stableMutationHash({
+        ...input,
+        labelIds: [...input.labelIds].sort()
+      });
+      return runTaskTransaction(database, async (taskDatabase) => {
+        await reconcileOwnerTaskChanges(taskDatabase, ownerId);
+        const [receipt] = await taskDatabase
+          .select()
+          .from(workSourceMutationReceipts)
+          .where(
+            and(
+              eq(workSourceMutationReceipts.ownerId, ownerId),
+              eq(workSourceMutationReceipts.idempotencyKey, input.idempotencyKey)
+            )
+          )
+          .limit(1);
+        if (receipt) {
+          if (
+            receipt.operation !== "create_task" ||
+            receipt.requestHash !== requestHash ||
+            !receipt.taskId ||
+            !receipt.itemId ||
+            !receipt.linkId
+          ) {
+            throw new TaskConflictError("The idempotency key was already used for another change.");
+          }
+          return {
+            taskId: receipt.taskId,
+            itemId: receipt.itemId,
+            linkId: receipt.linkId,
+            result: receipt.created ? "created" : "already_linked"
+          };
+        }
+
+        const [existingLink] = await taskDatabase
+          .select({
+            id: taskExternalWorkLinks.id,
+            itemId: taskExternalWorkLinks.itemId,
+            taskId: taskExternalWorkLinks.taskId
+          })
+          .from(taskExternalWorkLinks)
+          .where(
+            and(
+              eq(taskExternalWorkLinks.ownerId, ownerId),
+              eq(taskExternalWorkLinks.itemId, input.itemId)
+            )
+          )
+          .limit(1);
+        if (existingLink) {
+          await taskDatabase.insert(workSourceMutationReceipts).values({
+            ownerId,
+            idempotencyKey: input.idempotencyKey,
+            operation: "create_task",
+            requestHash,
+            taskId: existingLink.taskId,
+            itemId: existingLink.itemId,
+            linkId: existingLink.id,
+            created: false
+          });
+          return {
+            taskId: existingLink.taskId,
+            itemId: existingLink.itemId,
+            linkId: existingLink.id,
+            result: "already_linked"
+          };
+        }
+
+        const relationship = sql<"none" | "assigned" | "review_requested" | "author">`coalesce((
+          select ${externalWorkItemObservations.relationship}
+          from ${externalWorkItemObservations}
+          where ${externalWorkItemObservations.ownerId} = ${ownerId}
+            and ${externalWorkItemObservations.itemId} = ${externalWorkItems.id}
+            and ${externalWorkItemObservations.stale} = false
+          order by case ${externalWorkItemObservations.relationship}
+            when 'review_requested' then 0
+            when 'assigned' then 1
+            when 'author' then 2
+            else 3
+          end, ${externalWorkItemObservations.lastConfirmedAt} desc
+          limit 1
+        ), 'none')`;
+        const [item] = await taskDatabase
+          .select({
+            id: externalWorkItems.id,
+            provider: externalWorkItems.provider,
+            repositoryOwner: externalWorkItems.repositoryOwner,
+            repositoryName: externalWorkItems.repositoryName,
+            itemNumber: externalWorkItems.itemNumber,
+            itemKind: externalWorkItems.itemKind,
+            lifecycleState: externalWorkItems.lifecycleState,
+            title: externalWorkItems.title,
+            externalUrl: externalWorkItems.externalUrl,
+            stale: externalWorkItems.stale,
+            relationship
+          })
+          .from(externalWorkItems)
+          .where(
+            and(
+              eq(externalWorkItems.ownerId, ownerId),
+              eq(externalWorkItems.id, input.itemId),
+              eq(externalWorkItems.stale, false)
+            )
+          )
+          .limit(1);
+        if (!item) throw new TaskConflictError("The GitHub item is no longer available.");
+
+        if (input.labelIds.length > 0) {
+          const labels = await taskDatabase
+            .select({ id: taskLabels.id })
+            .from(taskLabels)
+            .where(
+              and(
+                eq(taskLabels.ownerId, ownerId),
+                inArray(taskLabels.id, input.labelIds),
+                isNull(taskLabels.archivedAt),
+                input.listId === null
+                  ? isNull(taskLabels.listId)
+                  : eq(taskLabels.listId, input.listId)
+              )
+            );
+          if (labels.length !== input.labelIds.length) {
+            throw new TaskConflictError("A selected label is unavailable for this destination.");
+          }
+        }
+
+        const placement = {
+          plannedDate: input.plannedDate,
+          backlogWeekStart: input.backlogWeekStart
+        };
+        const anchoredPlanKey = await anchoredSortKey(taskDatabase, ownerId, {
+          beforeTaskId: input.beforeTaskId,
+          afterTaskId: input.afterTaskId,
+          placement,
+          listId: input.listId,
+          organization: false
+        });
+        const anchoredOrganizationKey = await anchoredSortKey(taskDatabase, ownerId, {
+          beforeTaskId: input.beforeTaskId,
+          afterTaskId: input.afterTaskId,
+          placement,
+          listId: input.listId,
+          organization: true
+        });
+        const task = await createTaskRecord(
+          taskDatabase,
+          ownerId,
+          {
+            id: input.id,
+            title: input.title,
+            notes: input.notes,
+            plannedMinutes: input.plannedMinutes,
+            plannedStartMinutes: input.plannedStartMinutes,
+            priority: input.priority,
+            plannedDate: input.plannedDate,
+            backlogWeekStart: input.backlogWeekStart,
+            sortKey: anchoredPlanKey ?? input.sortKey
+          },
+          {
+            listId: input.listId,
+            organizationSortKey: anchoredOrganizationKey ?? input.organizationSortKey,
+            dueDate: input.dueDate,
+            dueTime: input.dueTime
+          }
+        );
+        if (input.labelIds.length > 0) {
+          await taskDatabase
+            .insert(taskLabelAssignments)
+            .values(input.labelIds.map((labelId) => ({ ownerId, taskId: task.id, labelId })));
+        }
+        const [link] = await taskDatabase
+          .insert(taskExternalWorkLinks)
+          .values({
+            ownerId,
+            taskId: task.id,
+            itemId: item.id,
+            provider: item.provider,
+            repositoryOwner: item.repositoryOwner,
+            repositoryName: item.repositoryName,
+            itemNumber: item.itemNumber,
+            itemKind: item.itemKind,
+            lifecycleState: item.lifecycleState,
+            relationship: item.relationship,
+            title: item.title,
+            externalUrl: item.externalUrl,
+            stale: item.stale
+          })
+          .returning({ id: taskExternalWorkLinks.id });
+        if (!link) throw new TaskConflictError("The GitHub task link could not be created.");
+        await taskDatabase.insert(workSourceMutationReceipts).values({
+          ownerId,
+          idempotencyKey: input.idempotencyKey,
+          operation: "create_task",
+          requestHash,
+          taskId: task.id,
+          itemId: item.id,
+          linkId: link.id,
+          created: true
+        });
+        return {
+          taskId: task.id,
+          itemId: item.id,
+          linkId: link.id,
+          result: "created"
+        };
+      });
+    },
+
+    async unlinkExternalWorkItem(
+      ownerId: string,
+      inputValue: UnlinkExternalWorkItemInput
+    ): Promise<UnlinkExternalWorkItemResult> {
+      const input = unlinkExternalWorkItemInputSchema.parse(inputValue);
+      const requestHash = stableMutationHash(input);
+      return runTaskTransaction(database, async (taskDatabase) => {
+        await reconcileOwnerTaskChanges(taskDatabase, ownerId);
+        const [receipt] = await taskDatabase
+          .select()
+          .from(workSourceMutationReceipts)
+          .where(
+            and(
+              eq(workSourceMutationReceipts.ownerId, ownerId),
+              eq(workSourceMutationReceipts.idempotencyKey, input.idempotencyKey)
+            )
+          )
+          .limit(1);
+        if (receipt) {
+          if (
+            receipt.operation !== "unlink" ||
+            receipt.requestHash !== requestHash ||
+            !receipt.taskId ||
+            !receipt.itemId
+          ) {
+            throw new TaskConflictError("The idempotency key was already used for another change.");
+          }
+          return { taskId: receipt.taskId, itemId: receipt.itemId, unlinked: true };
+        }
+
+        const [link] = await taskDatabase
+          .select()
+          .from(taskExternalWorkLinks)
+          .where(
+            and(
+              eq(taskExternalWorkLinks.ownerId, ownerId),
+              eq(taskExternalWorkLinks.taskId, input.taskId)
+            )
+          )
+          .limit(1);
+        if (!link) throw new TaskConflictError("The task is no longer linked to GitHub.");
+        if (link.version !== input.expectedLinkVersion) {
+          throw new TaskConflictError("The GitHub task link changed. Refresh and try again.");
+        }
+        const [taskState] = await taskDatabase
+          .select({ id: tasks.id, trashedAt: taskTrash.deletedAt })
+          .from(tasks)
+          .leftJoin(
+            taskTrash,
+            and(eq(taskTrash.ownerId, tasks.ownerId), eq(taskTrash.taskId, tasks.id))
+          )
+          .where(and(eq(tasks.ownerId, ownerId), eq(tasks.id, input.taskId)))
+          .limit(1);
+        if (!taskState) throw new TaskNotFoundError(input.taskId);
+        await taskDatabase
+          .delete(taskExternalWorkLinks)
+          .where(
+            and(
+              eq(taskExternalWorkLinks.ownerId, ownerId),
+              eq(taskExternalWorkLinks.id, link.id),
+              eq(taskExternalWorkLinks.version, input.expectedLinkVersion)
+            )
+          );
+        const revision = await allocateOwnerTaskRevision(taskDatabase, ownerId);
+        const updatedAt = new Date();
+        await taskDatabase
+          .update(tasks)
+          .set({ revision, version: nextTaskVersion(), updatedAt })
+          .where(and(eq(tasks.ownerId, ownerId), eq(tasks.id, input.taskId)));
+        await recordOwnerTaskChanges(taskDatabase, ownerId, revision, [
+          {
+            taskId: input.taskId,
+            changeKind: taskState.trashedAt ? "delete" : "upsert",
+            changedAt: updatedAt
+          }
+        ]);
+        await taskDatabase.insert(workSourceMutationReceipts).values({
+          ownerId,
+          idempotencyKey: input.idempotencyKey,
+          operation: "unlink",
+          requestHash,
+          taskId: input.taskId,
+          itemId: link.itemId,
+          linkId: link.id,
+          created: false
+        });
+        return { taskId: input.taskId, itemId: link.itemId, unlinked: true };
       });
     },
 

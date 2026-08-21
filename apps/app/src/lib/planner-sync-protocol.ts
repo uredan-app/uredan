@@ -86,12 +86,28 @@ const syncTaskAttachmentPreviewSchema = z
     contentType: z.string().trim().min(1).max(200)
   })
   .strict();
-const syncTaskOriginSchema = z
-  .object({
-    kind: z.literal("google_calendar"),
-    externalHref: z.url().max(4_096).nullable()
-  })
-  .strict();
+const syncTaskOriginSchema = z.discriminatedUnion("kind", [
+  z
+    .object({
+      kind: z.literal("google_calendar"),
+      externalHref: z.url().max(4_096).nullable()
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal("github"),
+      externalHref: z.url().max(2_048),
+      repositoryOwner: z.string().trim().min(1).max(100),
+      repositoryName: z.string().trim().min(1).max(100),
+      itemNumber: z.number().int().positive(),
+      itemKind: z.enum(["issue", "pull_request"]),
+      lifecycleState: z.enum(["open", "draft", "closed", "merged"]),
+      relationship: z.enum(["none", "assigned", "review_requested", "author"]),
+      stale: z.boolean(),
+      linkVersion: z.number().int().positive()
+    })
+    .strict()
+]);
 const syncTaskWorkSessionReferenceUrlSchema = z
   .url()
   .max(2_048)

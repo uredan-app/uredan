@@ -352,6 +352,7 @@ export type TasksClientProps = {
    * new card shows duration progress; the server remains authoritative.
    */
   automaticDurationEnabled?: boolean;
+  workSourcesEnabled?: boolean;
   initialView: TaskLibraryView;
   initialQuery?: string;
   initialPriorities?: TaskLibraryPriority[];

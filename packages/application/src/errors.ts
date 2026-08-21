@@ -88,6 +88,12 @@ export function rateLimitedError(retryAfterSeconds: number): ApplicationError {
   });
 }
 
+export function unavailableError(
+  message = "The requested service is temporarily unavailable."
+): ApplicationError {
+  return new ApplicationError("UNAVAILABLE", message);
+}
+
 export function normalizeApplicationError(error: unknown): ApplicationError {
   if (error instanceof ApplicationError) return error;
   if (error instanceof z.ZodError) return invalidInputError(error);

@@ -186,7 +186,7 @@ describe("MCP bearer verification", () => {
     expect(result).toMatchObject({ ownerId, scopes: ["tasks:read"] });
   });
 
-  it("maps an exact standard WorkOS identity grant to the fixed Uredan capability policy", async () => {
+  it("keeps the fixed legacy policy for a standard WorkOS identity grant", async () => {
     const store = grantStore();
     const result = await verifyWorkosMcpToken("signed.jwt.value", workosConfig, {
       grantStore: store,
@@ -209,6 +209,19 @@ describe("MCP bearer verification", () => {
     expect(store.authorize).toHaveBeenCalledWith(
       expect.objectContaining({ scopes: result.scopes })
     );
+  });
+
+  it("admits work-source discovery only from an explicit provider capability grant", async () => {
+    const result = await verifyWorkosMcpToken("signed.jwt.value", workosConfig, {
+      grantStore: grantStore(),
+      resolveAuthorization: vi.fn(async () => ({
+        ownerId,
+        scopes: ["work-sources:read"]
+      })),
+      verifyJwt: vi.fn(async () => payload({ scope: "work-sources:read" }))
+    });
+
+    expect(result.scopes).toEqual(["work-sources:read"]);
   });
 
   it("retains a narrower Uredan capability asserted by the token over the standard grant", async () => {

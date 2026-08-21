@@ -1,0 +1,646 @@
+import { createHmac, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
+
+import {
+  createWorkSourceRepository,
+  WorkSourceConflictError,
+  type WorkSourceConnection,
+  type WorkSourceRepository
+} from "@uredan/db";
+import { z } from "zod";
+
+import {
+  buildGithubAuthorizationUrl,
+  createGithubInstallationToken,
+  exchangeGithubCode,
+  getGithubIdentity,
+  GithubProviderError,
+  listGithubInstallations,
+  listGithubRepositories,
+  listGithubRepositoryWork,
+  mapWithConcurrency,
+  refreshGithubGrant,
+  revokeGithubGrant,
+  type GithubIdentity,
+  type GithubUserGrant
+} from "./github-work-source-provider";
+import {
+  resolveWorkSourceConfig,
+  resolveWorkSourceRolloutState,
+  type GithubLiveConfig,
+  type WorkSourceConfig
+} from "./work-source-config";
+import {
+  decryptWorkSourceSecret,
+  encryptWorkSourceSecret,
+  workSourceIdentityHash,
+  type WorkSourceSecretEnvelope,
+  type WorkSourceSecretKeyring
+} from "./work-source-secret-envelope";
+
+const OAUTH_COOKIE = "uredan_github_oauth";
+const OAUTH_TTL_MS = 10 * 60_000;
+const TRANSIENT_RETRY_BASE_MS = 30_000;
+const TRANSIENT_RETRY_MAX_MS = 15 * 60_000;
+const CIRCUIT_FAILURE_THRESHOLD = 3;
+const tokenGrantSchema = z
+  .object({
+    accessToken: z.string().min(1).max(4_096),
+    refreshToken: z.string().min(1).max(4_096),
+    accessTokenExpiresAt: z.iso.datetime({ offset: true }),
+    refreshTokenExpiresAt: z.iso.datetime({ offset: true })
+  })
+  .strict();
+const oauthPayloadSchema = z
+  .object({
+    connectionId: z.uuid(),
+    state: z.string().regex(/^[A-Za-z0-9_-]{43,128}$/),
+    verifier: z.string().regex(/^[A-Za-z0-9_-]{43,128}$/),
+    sessionHash: z.string().regex(/^[a-f0-9]{64}$/),
+    expiresAt: z.iso.datetime({ offset: true })
+  })
+  .strict();
+const oauthCookieSchema = z
+  .object({
+    connectionId: z.uuid(),
+    envelope: z
+      .object({
+        authTag: z.string(),
+        ciphertext: z.string(),
+        keyVersion: z.string(),
+        nonce: z.string()
+      })
+      .strict()
+  })
+  .strict();
+
+export class GithubWorkSourceServiceError extends Error {
+  constructor(
+    readonly code: "conflict" | "invalid_request" | "not_found" | "read_only" | "unavailable",
+    message: string,
+    options?: ErrorOptions
+  ) {
+    super(message, options);
+    this.name = "GithubWorkSourceServiceError";
+  }
+}
+
+export type GithubAccountsState = Readonly<{
+  enabled: boolean;
+  available: boolean;
+  readOnly: boolean;
+  installationUrl: string | null;
+  accounts: Array<{
+    id: string;
+    provider: "github";
+    label: string;
+    status: WorkSourceConnection["status"];
+    statusReason: string | null;
+    lastConfirmedAt: string | null;
+    installations: Array<{
+      accountLabel: string;
+      repositorySelection: "all" | "selected";
+      repositoryCount: number;
+      status: "healthy" | "pending_approval" | "stale" | "unavailable";
+      lastConfirmedAt: string | null;
+    }>;
+  }>;
+}>;
+
+function keyDigest(label: string, value: string, keyring: WorkSourceSecretKeyring): string {
+  const key = keyring.keys.get(keyring.activeKeyVersion);
+  if (!key) throw new Error("The work-source identity key is unavailable.");
+  return createHmac("sha256", key)
+    .update("uredan-work-source-digest-v1")
+    .update(`\0${label}\0`)
+    .update(value)
+    .digest("hex");
+}
+
+export function githubInstallationIdentityHash(
+  installationId: string,
+  config: WorkSourceConfig
+): string {
+  if (!/^[1-9]\d{0,19}$/.test(installationId) || !config.secrets) {
+    throw new GithubWorkSourceServiceError("invalid_request", "Invalid GitHub installation.");
+  }
+  return keyDigest("github-installation", installationId, config.secrets.identityKeys);
+}
+
+function safeEqual(left: string, right: string): boolean {
+  const a = Buffer.from(left);
+  const b = Buffer.from(right);
+  return a.length === b.length && timingSafeEqual(a, b);
+}
+
+function serializeGrant(grant: GithubUserGrant): string {
+  return JSON.stringify({
+    accessToken: grant.accessToken,
+    refreshToken: grant.refreshToken,
+    accessTokenExpiresAt: grant.accessTokenExpiresAt.toISOString(),
+    refreshTokenExpiresAt: grant.refreshTokenExpiresAt.toISOString()
+  });
+}
+
+function parseGrant(value: string): GithubUserGrant {
+  const parsed = tokenGrantSchema.parse(JSON.parse(value));
+  return {
+    accessToken: parsed.accessToken,
+    refreshToken: parsed.refreshToken,
+    accessTokenExpiresAt: new Date(parsed.accessTokenExpiresAt),
+    refreshTokenExpiresAt: new Date(parsed.refreshTokenExpiresAt)
+  };
+}
+
+function connectionEnvelope(connection: WorkSourceConnection): WorkSourceSecretEnvelope {
+  return {
+    authTag: connection.secretAuthTag,
+    ciphertext: connection.secretCiphertext,
+    keyVersion: connection.secretKeyVersion,
+    nonce: connection.secretNonce
+  };
+}
+
+function transientRetry(
+  connection: WorkSourceConnection,
+  error: unknown,
+  now = new Date()
+): { consecutiveFailures: number; notBefore: Date; reason: string } {
+  const consecutiveFailures = Math.min(connection.consecutiveFailures + 1, 1_000);
+  if (error instanceof GithubProviderError && error.code === "rate_limited") {
+    return {
+      consecutiveFailures,
+      notBefore: error.retryAt ?? new Date(now.getTime() + 60_000),
+      reason: "rate_limited"
+    };
+  }
+  const exponent = Math.min(consecutiveFailures - 1, 8);
+  const backoff = Math.min(TRANSIENT_RETRY_BASE_MS * 2 ** exponent, TRANSIENT_RETRY_MAX_MS);
+  const jitter = (randomBytes(2).readUInt16BE(0) / 65_535) * backoff * 0.25;
+  return {
+    consecutiveFailures,
+    notBefore: new Date(now.getTime() + backoff + jitter),
+    reason: consecutiveFailures >= CIRCUIT_FAILURE_THRESHOLD ? "circuit_open" : "sync_failed"
+  };
+}
+
+function cookieValue(
+  ownerId: string,
+  connectionId: string,
+  payload: z.output<typeof oauthPayloadSchema>,
+  config: WorkSourceConfig
+): string {
+  const envelope = encryptWorkSourceSecret(
+    JSON.stringify(payload),
+    { ownerId, connectionId, purpose: "oauth-transaction" },
+    config.secrets!.credentialKeys
+  );
+  return Buffer.from(JSON.stringify({ connectionId, envelope }), "utf8").toString("base64url");
+}
+
+function parseCookie(
+  ownerId: string,
+  raw: string,
+  config: WorkSourceConfig
+): z.output<typeof oauthPayloadSchema> {
+  const cookie = oauthCookieSchema.parse(
+    JSON.parse(Buffer.from(raw, "base64url").toString("utf8"))
+  );
+  return oauthPayloadSchema.parse(
+    JSON.parse(
+      decryptWorkSourceSecret(
+        cookie.envelope,
+        { ownerId, connectionId: cookie.connectionId, purpose: "oauth-transaction" },
+        config.secrets!.credentialKeys
+      )
+    )
+  );
+}
+
+function cookieHeader(value: string, secure: boolean): string {
+  return `${OAUTH_COOKIE}=${value}; Path=/api/integrations/github/callback; HttpOnly; SameSite=Lax; Max-Age=600${secure ? "; Secure" : ""}`;
+}
+
+export function clearGithubOauthCookie(secure: boolean): string {
+  return `${OAUTH_COOKIE}=; Path=/api/integrations/github/callback; HttpOnly; SameSite=Lax; Max-Age=0${secure ? "; Secure" : ""}`;
+}
+
+export function githubOauthCookie(request: Request): string | null {
+  const cookies = request.headers.get("cookie") ?? "";
+  for (const entry of cookies.split(";")) {
+    const [name, ...parts] = entry.trim().split("=");
+    if (name === OAUTH_COOKIE) return parts.join("=") || null;
+  }
+  return null;
+}
+
+export function createGithubWorkSourceService(
+  repository: WorkSourceRepository = createWorkSourceRepository(),
+  fetchProvider: typeof fetch = fetch
+) {
+  async function persistGrant(
+    ownerId: string,
+    connectionId: string,
+    identity: GithubIdentity,
+    grant: GithubUserGrant,
+    config: WorkSourceConfig
+  ): Promise<string> {
+    const providerIdentity = workSourceIdentityHash(identity.id, config.secrets!.identityKeys);
+    const claimed = await repository.getConnectionByProviderSubjectHash(providerIdentity.hash);
+    if (claimed && claimed.ownerId !== ownerId) {
+      throw new WorkSourceConflictError(
+        "This GitHub identity is already connected to another Uredan account."
+      );
+    }
+    const effectiveConnectionId = claimed?.id ?? connectionId;
+    const secret = encryptWorkSourceSecret(
+      serializeGrant(grant),
+      { ownerId, connectionId: effectiveConnectionId, purpose: "provider-token" },
+      config.secrets!.credentialKeys
+    );
+    await repository.confirmConnection(ownerId, {
+      connectionId: effectiveConnectionId,
+      providerSubjectHash: providerIdentity.hash,
+      providerSubjectKeyVersion: providerIdentity.keyVersion,
+      displayLogin: identity.login,
+      secret,
+      accessTokenExpiresAt: grant.accessTokenExpiresAt,
+      refreshTokenExpiresAt: grant.refreshTokenExpiresAt
+    });
+    return effectiveConnectionId;
+  }
+
+  async function usableGrant(
+    ownerId: string,
+    connection: WorkSourceConnection,
+    config: WorkSourceConfig
+  ): Promise<GithubUserGrant> {
+    let grant = parseGrant(
+      decryptWorkSourceSecret(
+        connectionEnvelope(connection),
+        { ownerId, connectionId: connection.id, purpose: "provider-token" },
+        config.secrets!.credentialKeys
+      )
+    );
+    if (grant.refreshTokenExpiresAt <= new Date()) {
+      await repository.markConnectionStatus(
+        ownerId,
+        connection.id,
+        "needs_reconnect",
+        "token_expired"
+      );
+      throw new GithubWorkSourceServiceError(
+        "unavailable",
+        "GitHub authorization must be renewed."
+      );
+    }
+    if (grant.accessTokenExpiresAt.getTime() <= Date.now() + 60_000) {
+      if (config.github?.mode !== "live") return grant;
+      grant = await refreshGithubGrant(fetchProvider, config.github, grant.refreshToken);
+      const secret = encryptWorkSourceSecret(
+        serializeGrant(grant),
+        { ownerId, connectionId: connection.id, purpose: "provider-token" },
+        config.secrets!.credentialKeys
+      );
+      const updated = await repository.updateConnectionGrant(ownerId, connection.id, {
+        secret,
+        accessTokenExpiresAt: grant.accessTokenExpiresAt,
+        refreshTokenExpiresAt: grant.refreshTokenExpiresAt
+      });
+      if (!updated) {
+        throw new GithubWorkSourceServiceError("not_found", "GitHub account not found.");
+      }
+    }
+    return grant;
+  }
+
+  return {
+    async beginAuthorization(input: {
+      ownerId: string;
+      sessionId: string;
+      canWrite: boolean;
+      connectionId?: string;
+    }): Promise<{ authorizationUrl: string; setCookie: string }> {
+      if (!input.canWrite)
+        throw new GithubWorkSourceServiceError("read_only", "Read-only planner.");
+      const config = resolveWorkSourceConfig();
+      if (!resolveWorkSourceRolloutState(process.env, input.ownerId).available || !config.github) {
+        throw new GithubWorkSourceServiceError("unavailable", "GitHub integration is unavailable.");
+      }
+      const connectionId = z.uuid().parse(input.connectionId ?? randomUUID());
+      if (input.connectionId && !(await repository.getConnection(input.ownerId, connectionId))) {
+        throw new GithubWorkSourceServiceError("not_found", "GitHub account not found.");
+      }
+      const state = randomBytes(32).toString("base64url");
+      const verifier = randomBytes(48).toString("base64url");
+      const payload = oauthPayloadSchema.parse({
+        connectionId,
+        state,
+        verifier,
+        sessionHash: keyDigest("oauth-session", input.sessionId, config.secrets!.identityKeys),
+        expiresAt: new Date(Date.now() + OAUTH_TTL_MS).toISOString()
+      });
+      const secure = config.appOrigin.startsWith("https://");
+      const authorizationUrl =
+        config.github.mode === "mock"
+          ? `${config.github.callbackUrl}?state=${encodeURIComponent(state)}&code=mock`
+          : buildGithubAuthorizationUrl(config.github, state, verifier);
+      return {
+        authorizationUrl,
+        setCookie: cookieHeader(cookieValue(input.ownerId, connectionId, payload, config), secure)
+      };
+    },
+
+    async completeAuthorization(input: {
+      ownerId: string;
+      sessionId: string;
+      state: string;
+      code: string | null;
+      error: string | null;
+      oauthCookie: string | null;
+    }): Promise<{ kind: "connected" | "cancelled" | "error"; accountId: string | null }> {
+      try {
+        const config = resolveWorkSourceConfig();
+        if (!config.github || !input.oauthCookie) {
+          throw new GithubWorkSourceServiceError("invalid_request", "Missing OAuth transaction.");
+        }
+        const payload = parseCookie(input.ownerId, input.oauthCookie, config);
+        if (
+          payload.expiresAt <= new Date().toISOString() ||
+          !safeEqual(payload.state, input.state) ||
+          !safeEqual(
+            payload.sessionHash,
+            keyDigest("oauth-session", input.sessionId, config.secrets!.identityKeys)
+          )
+        ) {
+          throw new GithubWorkSourceServiceError("invalid_request", "Invalid OAuth transaction.");
+        }
+        if (input.error || !input.code) return { kind: "cancelled", accountId: null };
+        const grant: GithubUserGrant =
+          config.github.mode === "mock"
+            ? {
+                accessToken: "mock-access-token",
+                refreshToken: "mock-refresh-token",
+                accessTokenExpiresAt: new Date(Date.now() + 8 * 60 * 60_000),
+                refreshTokenExpiresAt: new Date(Date.now() + 180 * 24 * 60 * 60_000)
+              }
+            : await exchangeGithubCode(fetchProvider, config.github, input.code, payload.verifier);
+        const identity =
+          config.github.mode === "mock"
+            ? { id: `local-${input.ownerId}`, login: "uredan-local" }
+            : await getGithubIdentity(fetchProvider, grant.accessToken);
+        const connectionId = await persistGrant(
+          input.ownerId,
+          payload.connectionId,
+          identity,
+          grant,
+          config
+        );
+        await this.refresh(input.ownerId, connectionId);
+        return { kind: "connected", accountId: connectionId };
+      } catch (error) {
+        if (error instanceof WorkSourceConflictError) {
+          throw new GithubWorkSourceServiceError("conflict", error.message);
+        }
+        if (error instanceof GithubWorkSourceServiceError) throw error;
+        return { kind: "error", accountId: null };
+      }
+    },
+
+    async accounts(ownerId: string, readOnly: boolean): Promise<GithubAccountsState> {
+      const rollout = resolveWorkSourceRolloutState(process.env, ownerId);
+      if (!rollout.enabled) {
+        return { enabled: false, available: false, readOnly, installationUrl: null, accounts: [] };
+      }
+      let installationUrl: string | null = null;
+      try {
+        const config = resolveWorkSourceConfig();
+        installationUrl = config.github
+          ? `https://github.com/apps/${config.github.appSlug}/installations/new`
+          : null;
+      } catch {
+        installationUrl = null;
+      }
+      const [connections, installations] = await Promise.all([
+        repository.listConnections(ownerId),
+        repository.listInstallations(ownerId)
+      ]);
+      return {
+        enabled: true,
+        available: rollout.available,
+        readOnly,
+        installationUrl,
+        accounts: connections.map((connection) => ({
+          id: connection.id,
+          provider: "github" as const,
+          label: connection.displayLogin,
+          status: connection.status,
+          statusReason: connection.statusReason,
+          lastConfirmedAt: connection.lastConfirmedAt?.toISOString() ?? null,
+          installations: installations
+            .filter((installation) => installation.connectionId === connection.id)
+            .map((installation) => ({
+              accountLabel: installation.accountLabel,
+              repositorySelection: installation.repositorySelection,
+              repositoryCount: installation.repositoryCount,
+              status: installation.status,
+              lastConfirmedAt: installation.lastConfirmedAt?.toISOString() ?? null
+            }))
+        }))
+      };
+    },
+
+    async refresh(
+      ownerId: string,
+      connectionId: string,
+      options: { background?: boolean } = {}
+    ): Promise<void> {
+      const config = resolveWorkSourceConfig();
+      if (
+        !config.github ||
+        (!options.background && !resolveWorkSourceRolloutState(process.env, ownerId).available)
+      ) {
+        throw new GithubWorkSourceServiceError("unavailable", "GitHub integration is unavailable.");
+      }
+      const connection = await repository.getConnection(ownerId, connectionId);
+      if (!connection)
+        throw new GithubWorkSourceServiceError("not_found", "GitHub account not found.");
+      await repository.markConnectionStatus(ownerId, connectionId, "syncing", null);
+      try {
+        if (config.github.mode === "mock") {
+          const installationHash = keyDigest(
+            "github-installation",
+            "local-installation",
+            config.secrets!.identityKeys
+          );
+          await repository.replaceInstallations(ownerId, connectionId, [
+            {
+              installationId: "1",
+              installationHash,
+              accountLabel: "uredan-local",
+              repositorySelection: "selected",
+              repositoryCount: 1
+            }
+          ]);
+          await repository.replaceInstallationItems(ownerId, connectionId, installationHash, [
+            {
+              repositoryNodeId: "R_local",
+              itemNodeId: "I_local_1",
+              repositoryOwner: "uredan-local",
+              repositoryName: "tasks",
+              itemNumber: 1,
+              itemKind: "issue",
+              title: "Review the GitHub work-source integration",
+              lifecycleState: "open",
+              externalUrl: "https://github.com/uredan-local/tasks/issues/1",
+              providerUpdatedAt: new Date(),
+              relationship: "assigned"
+            }
+          ]);
+        } else {
+          const grant = await usableGrant(ownerId, connection, config);
+          const installations = await listGithubInstallations(fetchProvider, grant.accessToken);
+          const installationRows = [];
+          const cohorts: Array<{
+            installationHash: string;
+            token: string;
+            repositories: Awaited<ReturnType<typeof listGithubRepositories>>;
+          }> = [];
+          for (const installation of installations) {
+            const installationHash = githubInstallationIdentityHash(installation.id, config);
+            if (installation.suspended) {
+              installationRows.push({
+                installationId: installation.id,
+                installationHash,
+                accountLabel: installation.accountLabel,
+                repositorySelection: installation.repositorySelection,
+                repositoryCount: 0,
+                status: "unavailable" as const
+              });
+              continue;
+            }
+            const token = await createGithubInstallationToken(
+              fetchProvider,
+              config.github as GithubLiveConfig,
+              installation.id
+            );
+            const repositories = await listGithubRepositories(fetchProvider, token.token);
+            installationRows.push({
+              installationId: installation.id,
+              installationHash,
+              accountLabel: installation.accountLabel,
+              repositorySelection: installation.repositorySelection,
+              repositoryCount: repositories.length,
+              status: "healthy" as const
+            });
+            cohorts.push({ installationHash, token: token.token, repositories });
+          }
+          await repository.replaceInstallations(ownerId, connectionId, installationRows);
+          for (const cohort of cohorts) {
+            const items = (
+              await mapWithConcurrency(cohort.repositories, 4, (repository) =>
+                listGithubRepositoryWork(
+                  fetchProvider,
+                  cohort.token,
+                  repository,
+                  connection.displayLogin
+                )
+              )
+            ).flat();
+            await repository.replaceInstallationItems(
+              ownerId,
+              connectionId,
+              cohort.installationHash,
+              items
+            );
+          }
+        }
+        await repository.markConnectionStatus(ownerId, connectionId, "healthy", null);
+      } catch (error) {
+        const reconnect =
+          error instanceof GithubProviderError && error.code === "reconnect_required";
+        const retry = reconnect ? null : transientRetry(connection, error);
+        await repository.markConnectionStatus(
+          ownerId,
+          connectionId,
+          reconnect ? "needs_reconnect" : "stale",
+          reconnect ? "token_expired" : retry!.reason,
+          new Date(),
+          retry
+        );
+        throw new GithubWorkSourceServiceError("unavailable", "GitHub refresh failed.", {
+          cause: error
+        });
+      }
+    },
+
+    async reconcileDue(limit = 8): Promise<{ claimed: number; synced: number; failed: number }> {
+      const targets = await repository.claimScheduledRefreshTargets({ limit });
+      const outcomes = await Promise.allSettled(
+        targets.map((target) =>
+          this.refresh(target.ownerId, target.connectionId, { background: true })
+        )
+      );
+      const synced = outcomes.filter(({ status }) => status === "fulfilled").length;
+      return { claimed: targets.length, synced, failed: outcomes.length - synced };
+    },
+
+    async maintenance(): Promise<Awaited<ReturnType<WorkSourceRepository["maintenance"]>>> {
+      return repository.maintenance();
+    },
+
+    async accountDeletion(ownerId: string): Promise<{ remoteUnconfirmed: number }> {
+      const connections = await repository.listConnections(ownerId);
+      const outcomes = await Promise.allSettled(
+        connections.map((connection) => this.disconnect(ownerId, connection.id))
+      );
+      const localFailure = outcomes.find((outcome) => outcome.status === "rejected");
+      if (localFailure?.status === "rejected") throw localFailure.reason;
+      return {
+        remoteUnconfirmed: outcomes.filter(
+          (outcome) =>
+            outcome.status === "fulfilled" && outcome.value.remoteRevocation === "unconfirmed"
+        ).length
+      };
+    },
+
+    async disconnect(
+      ownerId: string,
+      connectionId: string
+    ): Promise<{ remoteRevocation: "confirmed" | "unconfirmed" }> {
+      const connection = await repository.getConnection(ownerId, connectionId);
+      if (!connection) {
+        throw new GithubWorkSourceServiceError("not_found", "GitHub account not found.");
+      }
+      let remoteRevocation: "confirmed" | "unconfirmed" = "unconfirmed";
+      try {
+        const config = resolveWorkSourceConfig();
+        if (config.github?.mode === "mock") {
+          remoteRevocation = "confirmed";
+        } else if (config.github?.mode === "live" && config.secrets) {
+          const grant = parseGrant(
+            decryptWorkSourceSecret(
+              connectionEnvelope(connection),
+              { ownerId, connectionId, purpose: "provider-token" },
+              config.secrets.credentialKeys
+            )
+          );
+          if (await revokeGithubGrant(fetchProvider, config.github, grant.accessToken)) {
+            remoteRevocation = "confirmed";
+          }
+        }
+      } catch {
+        remoteRevocation = "unconfirmed";
+      }
+      if (!(await repository.disconnect(ownerId, connectionId))) {
+        throw new GithubWorkSourceServiceError("not_found", "GitHub account not found.");
+      }
+      return { remoteRevocation };
+    }
+  };
+}
+
+export async function revokeGithubConnectionsForAccountDeletion(
+  ownerId: string
+): Promise<{ remoteUnconfirmed: number }> {
+  return createGithubWorkSourceService().accountDeletion(ownerId);
+}

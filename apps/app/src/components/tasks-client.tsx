@@ -19,6 +19,7 @@ import {
 } from "@/lib/planner";
 import { tomorrowTaskInsertionIndex } from "@/lib/tomorrow-task-order";
 import { useActivePageRevalidation } from "@/hooks/use-active-page-revalidation";
+import { useAvailableWork, type AvailableWorkDestinationInput } from "@/hooks/use-available-work";
 import { useDesktopFinePointer } from "@/hooks/use-desktop-fine-pointer";
 import { useOfflineQuickAdd } from "@/hooks/use-offline-quick-add";
 import { useResourceLifetime } from "@/hooks/use-resource-lifetime";
@@ -30,6 +31,7 @@ import {
 import {
   assignTaskStatus as assignCanonicalTaskStatus,
   enrichPlannerTasksWithStatuses,
+  loadTaskSystemTask,
   taskSystemTaskToPlannerTask,
   transitionRecurringTask,
   type TaskSystemTaskPayload
@@ -53,6 +55,10 @@ import {
 } from "@/lib/task-inspector-history";
 import { assignQuickAddLabels, assignQuickAddListLabels } from "@/lib/quick-add-labels";
 import {
+  scheduleGithubExternalSourceUnlink,
+  type ScheduledGithubExternalSourceUnlink
+} from "@/lib/github-external-source-client";
+import {
   createPlannerReplica,
   recoverPlannerReplicaSession,
   type PlannerReplica
@@ -72,6 +78,7 @@ import {
 } from "@/lib/task-library-views";
 import {
   BraindumpPanel,
+  AvailableWorkPanel,
   Button,
   Checkbox,
   ContextMenu,
@@ -152,6 +159,7 @@ import {
   cn,
   notifications,
   type QuickAddFollowUp,
+  type AvailableWorkItem,
   type QuickAddOperationKeys,
   type QuickAddSubmitResult,
   type QuickAddValue,
@@ -391,6 +399,7 @@ export function TasksClient({
   initialTasks,
   aiTaskSuggestionsEnabled = false,
   automaticDurationEnabled = true,
+  workSourcesEnabled = false,
   initialView,
   initialQuery = "",
   initialPriorities = [],
@@ -682,6 +691,9 @@ export function TasksClient({
     title: string;
   } | null>(null);
   const [trashUndo, setTrashUndo] = useState<PlannerTask | null>(null);
+  const pendingGithubUnlinksRef = useRef(new Map<string, ScheduledGithubExternalSourceUnlink>());
+  const [workRailMode, setWorkRailMode] = useState<"braindump" | "available">("braindump");
+  const availableWorkTriggerRef = useRef<HTMLButtonElement | null>(null);
   const [hiddenSmartViews, setHiddenSmartViews] = useState<Set<PredefinedSmartViewId>>(
     () => new Set()
   );
@@ -1276,6 +1288,59 @@ export function TasksClient({
 
   async function unlinkTaskCalendarOrigin(task: PlannerTask): Promise<void> {
     if (!task.origin || taskViewReadOnly || selectedView === "trash") return;
+    if (task.origin.kind === "github") {
+      const selectedOrigin = task.origin;
+      const optimistic = { ...task, origin: undefined };
+      mergeTaskLocally(optimistic);
+
+      const restoreLink = (message: string) => {
+        const current =
+          inspectedTaskRef.current?.id === task.id ? inspectedTaskRef.current : optimistic;
+        mergeTaskLocally({ ...current, origin: selectedOrigin });
+        setStatusMessage(message);
+      };
+      const notificationId = `tasks-github-unlink-${task.id}`;
+      pendingGithubUnlinksRef.current.get(task.id)?.cancel();
+      const pending = scheduleGithubExternalSourceUnlink({
+        taskId: task.id,
+        expectedLinkVersion: selectedOrigin.linkVersion,
+        idempotencyKey: crypto.randomUUID(),
+        mock: mode === "mock",
+        onCommitted: () => {
+          pendingGithubUnlinksRef.current.delete(task.id);
+          setRefreshRevision((current) => current + 1);
+          void availableWork.retry();
+        },
+        onFailure: () => {
+          pendingGithubUnlinksRef.current.delete(task.id);
+          restoreLink(`Restored the GitHub link for ${task.title}.`);
+          notifications.error("GitHub link wasn’t removed", {
+            id: `${notificationId}-failure`,
+            description: "The confirmed source link was restored. Try again."
+          });
+        }
+      });
+      pendingGithubUnlinksRef.current.set(task.id, pending);
+      showTasksNotification(() => {
+        notifications.action(`Removed the GitHub link from ${task.title}`, {
+          id: notificationId,
+          duration: 5_000,
+          action: {
+            label: "Undo",
+            onClick: () => {
+              const active = pendingGithubUnlinksRef.current.get(task.id);
+              if (!active?.cancel()) return;
+              pendingGithubUnlinksRef.current.delete(task.id);
+              notifications.dismiss(notificationId);
+              restoreLink(`Restored the GitHub link for ${task.title}.`);
+            }
+          }
+        });
+      });
+      setError(null);
+      setStatusMessage(`Removed the GitHub link from ${task.title}.`);
+      return;
+    }
     try {
       const saved =
         mode === "mock"
@@ -1289,7 +1354,7 @@ export function TasksClient({
       if (!reconcileTaskSystemConflict(unlinkError)) {
         setRefreshRevision((current) => current + 1);
       }
-      throw unlinkError instanceof Error ? unlinkError : new Error("Calendar unlink failed");
+      throw unlinkError instanceof Error ? unlinkError : new Error("Source unlink failed");
     }
   }
 
@@ -2369,6 +2434,135 @@ export function TasksClient({
     today,
     viewCopy?.title
   ]);
+  const currentAvailableWorkDestination = useMemo<AvailableWorkDestinationInput | null>(() => {
+    if (!taskViewComposer || activeSavedViewId || query.trim()) return null;
+    const inherited = taskViewComposer.inheritedDraft;
+    const hasLabels = inherited.labelIds.length > 0;
+    const hasDueDate = inherited.dueDate !== null;
+    const hasList = inherited.listId !== null;
+    const hasPriority = inherited.priority !== undefined && inherited.priority !== "none";
+    if (
+      selectedView === "today" &&
+      !hasLabels &&
+      !hasDueDate &&
+      !hasList &&
+      !hasPriority &&
+      taskViewComposer.plannedDestination === today
+    ) {
+      return { kind: "today" };
+    }
+    if (
+      selectedView === "important" &&
+      !hasLabels &&
+      !hasDueDate &&
+      !hasList &&
+      inherited.priority === "high" &&
+      taskViewComposer.plannedDestination === null
+    ) {
+      return { kind: "important" };
+    }
+    if (
+      selectedListId &&
+      inherited.listId === selectedListId &&
+      !hasLabels &&
+      !hasDueDate &&
+      !hasPriority &&
+      taskViewComposer.plannedDestination === null
+    ) {
+      return { kind: "list", listId: selectedListId };
+    }
+    if (
+      selectedView === "all" &&
+      !hasLabels &&
+      !hasDueDate &&
+      !hasList &&
+      !hasPriority &&
+      taskViewComposer.plannedDestination === null
+    ) {
+      return { kind: "all_tasks" };
+    }
+    return null;
+  }, [activeSavedViewId, query, selectedListId, selectedView, taskViewComposer, today]);
+  const availableWorkDestinations = useMemo(
+    () => [
+      ...(currentAvailableWorkDestination
+        ? [
+            {
+              id: "current-view",
+              label: viewCopy?.title ?? "Current view",
+              destination: currentAvailableWorkDestination
+            }
+          ]
+        : []),
+      { id: "braindump", label: "Braindump", destination: { kind: "braindump" as const } },
+      {
+        id: "today",
+        label: "Today",
+        destination: { kind: "today" as const }
+      },
+      { id: "important", label: "Important", destination: { kind: "important" as const } },
+      ...activeLists.map((list) => ({
+        id: `list:${list.id}`,
+        label: list.name,
+        destination: { kind: "list" as const, listId: list.id }
+      }))
+    ],
+    [activeLists, currentAvailableWorkDestination, viewCopy?.title]
+  );
+  const availableWork = useAvailableWork({
+    enabled: workSourcesEnabled && mode === "live" && !offlineRestore,
+    defaultDestination: currentAvailableWorkDestination ?? { kind: "braindump" },
+    destinations: availableWorkDestinations,
+    onTaskCreated: async (taskId) => {
+      mergeTaskLocally(await loadTaskSystemTask(taskId));
+      setRefreshRevision((current) => current + 1);
+      setStatusMessage("Added a task from GitHub.");
+    }
+  });
+
+  function openAvailableWork(event: ReactMouseEvent<HTMLButtonElement>) {
+    availableWorkTriggerRef.current = event.currentTarget;
+    setWorkRailMode("available");
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        document
+          .querySelector<HTMLInputElement>("#tasks-available-work input[type='search']")
+          ?.focus();
+      });
+    });
+  }
+
+  function closeAvailableWork() {
+    setWorkRailMode("braindump");
+    requestAnimationFrame(() => availableWorkTriggerRef.current?.focus());
+  }
+
+  useEffect(() => {
+    if (!workSourcesEnabled || taskViewReadOnly || !currentAvailableWorkDestination) return;
+    const dragType = "application/x-uredan-work-item";
+    const onDragOver = (event: DragEvent) => {
+      if (event.dataTransfer?.types.includes(dragType)) event.preventDefault();
+    };
+    const onDrop = (event: DragEvent) => {
+      const itemId = event.dataTransfer?.getData(dragType);
+      const target = event.target instanceof Element ? event.target : null;
+      const taskRow = target?.closest<HTMLElement>("[data-task-library-task]");
+      const taskId = taskRow?.dataset.taskLibraryTask;
+      const item = availableWork.items.find((candidate) => candidate.id === itemId);
+      if (!item || !target?.closest("[data-task-library-group]")) return;
+      event.preventDefault();
+      void availableWork.createTask(item, {
+        ...currentAvailableWorkDestination,
+        ...(taskId ? { beforeTaskId: taskId } : {})
+      });
+    };
+    document.addEventListener("dragover", onDragOver);
+    document.addEventListener("drop", onDrop);
+    return () => {
+      document.removeEventListener("dragover", onDragOver);
+      document.removeEventListener("drop", onDrop);
+    };
+  }, [availableWork, currentAvailableWorkDestination, taskViewReadOnly, workSourcesEnabled]);
 
   function updateTaskViewComposerDraft(
     value: Parameters<typeof taskCreationDrafts.setContextualDraft>[1]
@@ -4447,9 +4641,67 @@ export function TasksClient({
   async function createQuickTask(
     value: QuickAddValue,
     operationKeys: QuickAddOperationKeys,
-    attachments: TaskAttachmentDraft[]
+    attachments: TaskAttachmentDraft[],
+    externalSource: AvailableWorkItem | null = null
   ): Promise<QuickAddSubmitResult> {
     const placement = placementForGroup(value.plannedDestination ?? BRAINDUMP_GROUP);
+    if (externalSource) {
+      if (quickAddOffline || mode !== "live") {
+        throw new Error("GitHub task creation requires an online authenticated session.");
+      }
+      const output = await availableWork.createTaskStrict(
+        externalSource,
+        { kind: "quick_add" },
+        {
+          title: value.title,
+          plannedMinutes: value.plannedMinutes,
+          plannedDate: placement.plannedDate,
+          backlogWeekStart: placement.backlogWeekStart,
+          priority: value.priority,
+          listId: value.listId,
+          dueDate: value.dueDate,
+          dueTime: value.dueTime,
+          labelIds: value.labelIds
+        },
+        operationKeys.createMutationId
+      );
+      if (attachments.length === 0 || output.result === "already_linked") return;
+      let pendingAttachments = [...attachments];
+      const attachFiles = async () => {
+        if (!offlineReplicaOwnerId) throw new Error("Attachment ownership is unavailable.");
+        const result = await attachDraftsToTask(
+          offlineReplicaOwnerId,
+          output.taskId,
+          pendingAttachments
+        );
+        pendingAttachments = result.failures.map(({ draft }) => draft);
+        const preview = result.attachments.find(({ contentType }) =>
+          contentType.startsWith("image/")
+        );
+        if (preview) {
+          updateTaskMetadata(output.taskId, {
+            attachmentPreview: {
+              id: preview.id,
+              filename: preview.filename,
+              contentType: preview.contentType
+            }
+          });
+        }
+        if (pendingAttachments.length > 0) throw result.failures[0]!.error;
+      };
+      try {
+        await attachFiles();
+        return;
+      } catch {
+        return {
+          followUp: {
+            id: `quick-add-github-attachments:${output.taskId}`,
+            message: `${value.title} was created from GitHub, but its attachments still need to be uploaded.`,
+            retry: attachFiles
+          }
+        };
+      }
+    }
     if (mode === "live" && offlineCaptureEnabled) {
       await quickAddReplica.initialize();
       const selectedLabels = value.labelIds.flatMap((labelId) => {
@@ -7314,6 +7566,9 @@ export function TasksClient({
             readOnly={quickAddReadOnly}
             offline={quickAddOffline}
             listLabelsOffline={quickAddOffline}
+            resolveSourceSuggestion={
+              workSourcesEnabled && !quickAddOffline ? availableWork.resolveExactUrl : undefined
+            }
             onSubmit={createQuickTask}
           />
         </QuickAddPopup>
@@ -7898,66 +8153,111 @@ export function TasksClient({
       >
         {!braindumpCollapsed ? (
           <div className="hidden md:sticky md:top-16 md:block md:h-[calc(100dvh-4.5rem-env(safe-area-inset-top))] md:min-h-0">
-            <BraindumpPanel
-              id="tasks-desktop-braindump"
-              destinationId={BRAINDUMP_GROUP}
-              tasks={braindumpTasks}
-              completedTasks={completedBraindumpTasks}
-              completedStatus={completedBraindumpStatus}
-              onLoadCompleted={loadCompletedDesktopBraindump}
-              onAddTask={createDesktopBraindumpTask}
-              composerDueOptions={dueOptions}
-              composerValue={taskCreationDrafts.contextualDraft(BRAINDUMP_GROUP).value}
-              onComposerDraftChange={(value) =>
-                taskCreationDrafts.setContextualDraft(BRAINDUMP_GROUP, value)
-              }
-              composerOperation={taskCreationDrafts.contextualDraft(BRAINDUMP_GROUP).operation}
-              onComposerOperationChange={(operation) =>
-                taskCreationDrafts.setContextualOperation(BRAINDUMP_GROUP, operation)
-              }
-              composerDraftStorageError={taskCreationDrafts.storageError}
-              composerListOptions={activeLists.map(
-                ({ id, name, icon, colorToken, customIconUrl }) => ({
-                  id,
-                  name,
-                  icon,
-                  colorToken,
-                  customIconUrl
-                })
-              )}
-              composerLabelOptions={allActiveLabels}
-              composerLabelsLoading={metadataLoading}
-              composerMetadataOffline={
-                mode === "live" && !offlineQuickAdd.online && !offlineCaptureEnabled
-              }
-              composerListLabelsOffline={mode === "live" && !offlineQuickAdd.online}
-              composerAttachmentsOffline={mode === "live" && !offlineQuickAdd.online}
-              renderTask={renderDesktopBraindumpTask}
-              renderCompletedTask={renderDesktopBraindumpTask}
-              onClose={collapseDesktopBraindump}
-              readOnly={quickAddReadOnly}
-              className="h-full min-h-0"
-              footer={
-                braindumpError ? (
-                  <div className="space-y-2 px-1 py-1">
-                    {braindumpTasks.length > 0 ? <InlineError>{braindumpError}</InlineError> : null}
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      className="w-full"
-                      onClick={() => setBraindumpRefreshRevision((current) => current + 1)}
-                    >
-                      Retry
-                    </Button>
+            {workRailMode === "available" ? (
+              <AvailableWorkPanel
+                id="tasks-available-work"
+                className="h-full min-h-0 overflow-y-auto"
+                items={availableWork.items}
+                destinations={availableWorkDestinations}
+                busyItemId={availableWork.busyItemId}
+                loading={availableWork.loading}
+                loadingMore={availableWork.loadingMore}
+                error={availableWork.error}
+                query={availableWork.query}
+                itemKind={availableWork.itemKind}
+                relationship={availableWork.relationship}
+                hasMore={availableWork.hasMore}
+                readOnly={quickAddReadOnly}
+                onClose={closeAvailableWork}
+                onAdd={availableWork.add}
+                onAddTo={availableWork.addTo}
+                onRetry={availableWork.retry}
+                onQueryChange={availableWork.setQuery}
+                onItemKindChange={availableWork.setItemKind}
+                onRelationshipChange={availableWork.setRelationship}
+                onLoadMore={availableWork.loadMore}
+                onItemDragStart={(item, event) => {
+                  event.dataTransfer.effectAllowed = "copy";
+                  event.dataTransfer.setData("application/x-uredan-work-item", item.id);
+                }}
+              />
+            ) : (
+              <BraindumpPanel
+                id="tasks-desktop-braindump"
+                destinationId={BRAINDUMP_GROUP}
+                tasks={braindumpTasks}
+                completedTasks={completedBraindumpTasks}
+                completedStatus={completedBraindumpStatus}
+                onLoadCompleted={loadCompletedDesktopBraindump}
+                onAddTask={createDesktopBraindumpTask}
+                composerDueOptions={dueOptions}
+                composerValue={taskCreationDrafts.contextualDraft(BRAINDUMP_GROUP).value}
+                onComposerDraftChange={(value) =>
+                  taskCreationDrafts.setContextualDraft(BRAINDUMP_GROUP, value)
+                }
+                composerOperation={taskCreationDrafts.contextualDraft(BRAINDUMP_GROUP).operation}
+                onComposerOperationChange={(operation) =>
+                  taskCreationDrafts.setContextualOperation(BRAINDUMP_GROUP, operation)
+                }
+                composerDraftStorageError={taskCreationDrafts.storageError}
+                composerListOptions={activeLists.map(
+                  ({ id, name, icon, colorToken, customIconUrl }) => ({
+                    id,
+                    name,
+                    icon,
+                    colorToken,
+                    customIconUrl
+                  })
+                )}
+                composerLabelOptions={allActiveLabels}
+                composerLabelsLoading={metadataLoading}
+                composerMetadataOffline={
+                  mode === "live" && !offlineQuickAdd.online && !offlineCaptureEnabled
+                }
+                composerListLabelsOffline={mode === "live" && !offlineQuickAdd.online}
+                composerAttachmentsOffline={mode === "live" && !offlineQuickAdd.online}
+                renderTask={renderDesktopBraindumpTask}
+                renderCompletedTask={renderDesktopBraindumpTask}
+                onClose={collapseDesktopBraindump}
+                readOnly={quickAddReadOnly}
+                className="h-full min-h-0"
+                footer={
+                  <div className="space-y-3">
+                    {braindumpError ? (
+                      <div className="space-y-2 px-1 py-1">
+                        {braindumpTasks.length > 0 ? (
+                          <InlineError>{braindumpError}</InlineError>
+                        ) : null}
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          className="w-full"
+                          onClick={() => setBraindumpRefreshRevision((current) => current + 1)}
+                        >
+                          Retry
+                        </Button>
+                      </div>
+                    ) : null}
+                    {workSourcesEnabled && availableWork.sourcesConfigured ? (
+                      <Button
+                        ref={availableWorkTriggerRef}
+                        type="button"
+                        variant="outline"
+                        className="w-full"
+                        onClick={openAvailableWork}
+                      >
+                        Available work
+                      </Button>
+                    ) : null}
                   </div>
-                ) : undefined
-              }
-            >
-              {braindumpError && braindumpTasks.length === 0 ? (
-                <InlineError>{braindumpError}</InlineError>
-              ) : undefined}
-            </BraindumpPanel>
+                }
+              >
+                {braindumpError && braindumpTasks.length === 0 ? (
+                  <InlineError>{braindumpError}</InlineError>
+                ) : undefined}
+              </BraindumpPanel>
+            )}
           </div>
         ) : null}
         <TaskLibrary

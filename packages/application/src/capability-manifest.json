@@ -2160,6 +2160,67 @@
         "scope": "tasks:write"
       },
       "exemption": null
+    },
+    {
+      "id": "work_sources.available.list",
+      "description": "List active unlinked external work items in configured owner scope.",
+      "application": "work_sources.available.list",
+      "authentication": "required",
+      "data": "user",
+      "mode": "read",
+      "inputSchema": "work_sources.available.list.input.v1",
+      "outputSchema": "work_sources.available.list.output.v1",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/work-sources/available/route.ts",
+        "operation": "GET"
+      },
+      "mcp": {
+        "tool": "work_items_available",
+        "scope": "work-sources:read"
+      },
+      "exemption": null
+    },
+    {
+      "id": "work_sources.items.create_task",
+      "description": "Explicitly create and deterministically place one Uredan task linked to an owned external work item.",
+      "application": "work_sources.items.create_task",
+      "authentication": "required",
+      "data": "user",
+      "mode": "write",
+      "inputSchema": "work_sources.items.create_task.input.v1",
+      "outputSchema": "work_sources.items.create_task.output.v1",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/work-sources/items/[itemId]/task/route.ts",
+        "operation": "POST"
+      },
+      "mcp": {
+        "tool": "work_item_create_task",
+        "scope": "tasks:write",
+        "additionalScopes": ["work-sources:read"]
+      },
+      "exemption": null
+    },
+    {
+      "id": "tasks.external_source.unlink",
+      "description": "Remove an owned task's external work-source association without changing either record's content.",
+      "application": "tasks.external_source.unlink",
+      "authentication": "required",
+      "data": "user",
+      "mode": "write",
+      "inputSchema": "tasks.external_source.unlink.input.v1",
+      "outputSchema": "tasks.external_source.unlink.output.v1",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/task-system/tasks/[taskId]/external-source/route.ts",
+        "operation": "DELETE"
+      },
+      "mcp": {
+        "tool": "task_external_source_unlink",
+        "scope": "tasks:write"
+      },
+      "exemption": null
     }
   ]
 }

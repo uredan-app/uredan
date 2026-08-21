@@ -198,6 +198,7 @@ function getTaskMetadata(task: TaskCardTask): string[] {
   if (task.labels?.length) values.push(`Labels ${task.labels.join(", ")}`);
   if (task.attachmentPreview) values.push(`Image attachment ${task.attachmentPreview.filename}`);
   if (task.origin?.kind === "google_calendar") values.push("Created from Google Calendar");
+  if (task.origin?.kind === "github") values.push("Created from GitHub");
   return values;
 }
 

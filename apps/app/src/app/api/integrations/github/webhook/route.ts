@@ -1,0 +1,128 @@
+import { createHmac } from "node:crypto";
+
+import { createWorkSourceRepository } from "@uredan/db";
+import { after } from "next/server";
+import { z } from "zod";
+
+import { verifyGithubWebhookSignature } from "@/lib/github-work-source-provider";
+import {
+  createGithubWorkSourceService,
+  githubInstallationIdentityHash
+} from "@/lib/github-work-source-service";
+import { noStoreGithubResponse } from "@/lib/github-integration-route";
+import { resolveWorkSourceConfig } from "@/lib/work-source-config";
+import { workSourceIdentityHash } from "@/lib/work-source-secret-envelope";
+
+const supportedActions: Readonly<Record<string, ReadonlySet<string>>> = {
+  issues: new Set([
+    "assigned",
+    "closed",
+    "deleted",
+    "edited",
+    "opened",
+    "reopened",
+    "transferred",
+    "unassigned"
+  ]),
+  pull_request: new Set([
+    "assigned",
+    "closed",
+    "converted_to_draft",
+    "edited",
+    "opened",
+    "ready_for_review",
+    "reopened",
+    "review_request_removed",
+    "review_requested",
+    "unassigned"
+  ]),
+  installation: new Set(["created", "deleted", "new_permissions_accepted", "suspend", "unsuspend"]),
+  installation_repositories: new Set(["added", "removed"]),
+  github_app_authorization: new Set(["revoked"])
+};
+const deliveryHeader = z.string().regex(/^[0-9a-f-]{36}$/i);
+const eventHeader = z.string().regex(/^[a-z_]{1,50}$/);
+const webhookPayloadSchema = z
+  .object({
+    action: z
+      .string()
+      .regex(/^[a-z_]{1,50}$/)
+      .optional(),
+    hook: z.object({ app_id: z.number().int().positive() }).passthrough().optional(),
+    installation: z
+      .object({ id: z.number().int().positive(), app_id: z.number().int().positive().optional() })
+      .passthrough()
+      .optional(),
+    sender: z.object({ id: z.number().int().positive() }).passthrough().optional()
+  })
+  .passthrough();
+
+async function boundedBody(request: Request): Promise<Buffer> {
+  const declared = request.headers.get("content-length");
+  if (declared && (!/^\d+$/.test(declared) || Number(declared) > 1_048_576)) {
+    throw new Error("Invalid webhook size.");
+  }
+  const bytes = Buffer.from(await request.arrayBuffer());
+  if (bytes.length < 2 || bytes.length > 1_048_576) throw new Error("Invalid webhook size.");
+  return bytes;
+}
+
+export async function POST(request: Request): Promise<Response> {
+  try {
+    const config = resolveWorkSourceConfig();
+    if (config.github?.mode !== "live") return new Response(null, { status: 404 });
+    const body = await boundedBody(request);
+    if (
+      !verifyGithubWebhookSignature(
+        body,
+        request.headers.get("x-hub-signature-256"),
+        config.github.webhookSecret
+      )
+    ) {
+      return noStoreGithubResponse(Response.json({ error: "Invalid signature." }, { status: 401 }));
+    }
+    const delivery = deliveryHeader.parse(request.headers.get("x-github-delivery"));
+    const event = eventHeader.parse(request.headers.get("x-github-event"));
+    const parsed = webhookPayloadSchema.parse(JSON.parse(body.toString("utf8")));
+    const action = parsed.action ?? "none";
+    const payloadAppId = parsed.hook?.app_id ?? parsed.installation?.app_id;
+    if (payloadAppId && String(payloadAppId) !== config.github.appId) {
+      return noStoreGithubResponse(
+        Response.json({ error: "Invalid GitHub App." }, { status: 400 })
+      );
+    }
+    const outcome = supportedActions[event]?.has(action) ? "accepted" : "ignored";
+    const deliveryHash = createHmac("sha256", config.github.webhookSecret)
+      .update("uredan-github-delivery-v1\0")
+      .update(delivery)
+      .digest("hex");
+    const repository = createWorkSourceRepository();
+    const recorded = await repository.recordWebhookDelivery(deliveryHash, event, action, outcome);
+    if (recorded && outcome === "accepted") {
+      const targets = parsed.installation
+        ? await repository.listRefreshTargetsByInstallationHash(
+            githubInstallationIdentityHash(String(parsed.installation.id), config)
+          )
+        : event === "github_app_authorization" && parsed.sender
+          ? await repository.listRefreshTargetsByProviderSubjectHash(
+              workSourceIdentityHash(String(parsed.sender.id), config.secrets!.identityKeys).hash
+            )
+          : [];
+      if (targets.length > 0) {
+        after(async () => {
+          const service = createGithubWorkSourceService(repository);
+          await Promise.allSettled(
+            targets.map((target) =>
+              service.refresh(target.ownerId, target.connectionId, { background: true })
+            )
+          );
+        });
+      }
+    }
+    return noStoreGithubResponse(
+      new Response(null, { status: outcome === "accepted" && recorded ? 202 : 204 })
+    );
+  } catch {
+    return noStoreGithubResponse(Response.json({ error: "Invalid webhook." }, { status: 400 }));
+  }
+}

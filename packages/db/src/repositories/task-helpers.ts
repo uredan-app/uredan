@@ -2,7 +2,14 @@ import { and, eq, getTableColumns, inArray, sql, type SQL } from "drizzle-orm";
 import type { PgDatabase, PgQueryResultHKT } from "drizzle-orm/pg-core";
 
 import type * as schema from "../schema";
-import { taskDue, taskOrganization, taskTrash, tasks, type Task } from "../schema";
+import {
+  taskDue,
+  taskExternalWorkLinks,
+  taskOrganization,
+  taskTrash,
+  tasks,
+  type Task
+} from "../schema";
 
 export const SORT_KEY_STEP = 1024;
 const TRANSACTION_CONFLICT_CODES = new Set(["40001", "40P01"]);
@@ -10,12 +17,26 @@ const TRANSACTION_CONFLICT_CODES = new Set(["40001", "40P01"]);
 export type TaskRepositoryDatabase<TQueryResult extends PgQueryResultHKT = PgQueryResultHKT> =
   PgDatabase<TQueryResult, typeof schema>;
 
+export type ExternalWorkTaskOrigin = Readonly<{
+  kind: "github";
+  externalHref: string;
+  repositoryOwner: string;
+  repositoryName: string;
+  itemNumber: number;
+  itemKind: "issue" | "pull_request";
+  lifecycleState: "open" | "draft" | "closed" | "merged";
+  relationship: "none" | "assigned" | "review_requested" | "author";
+  stale: boolean;
+  linkVersion: number;
+}>;
+
 export type TaskView = Omit<Task, "version"> & {
   version: number;
   listId: string | null;
   organizationSortKey: number;
   dueDate: string | null;
   dueTime: string | null;
+  externalWorkOrigin?: ExternalWorkTaskOrigin | null;
 };
 
 export class TaskNotFoundError extends Error {
@@ -73,7 +94,25 @@ export const taskViewSelection = {
       when ${taskDue.dueTime} is null then null
       else to_char(${taskDue.dueTime}, 'HH24:MI')
     end
-  `
+  `,
+  externalWorkOrigin: sql<ExternalWorkTaskOrigin | null>`(
+    select jsonb_build_object(
+      'kind', 'github',
+      'externalHref', ${taskExternalWorkLinks.externalUrl},
+      'repositoryOwner', ${taskExternalWorkLinks.repositoryOwner},
+      'repositoryName', ${taskExternalWorkLinks.repositoryName},
+      'itemNumber', ${taskExternalWorkLinks.itemNumber},
+      'itemKind', ${taskExternalWorkLinks.itemKind},
+      'lifecycleState', ${taskExternalWorkLinks.lifecycleState},
+      'relationship', ${taskExternalWorkLinks.relationship},
+      'stale', ${taskExternalWorkLinks.stale},
+      'linkVersion', ${taskExternalWorkLinks.version}
+    )
+    from ${taskExternalWorkLinks}
+    where ${taskExternalWorkLinks.ownerId} = ${tasks.ownerId}
+      and ${taskExternalWorkLinks.taskId} = ${tasks.id}
+    limit 1
+  )`
 };
 
 export function activeTaskCondition(ownerId: string): SQL {

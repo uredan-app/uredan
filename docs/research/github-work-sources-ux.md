@@ -1,0 +1,950 @@
+# GitHub issues and pull requests UX impact
+
+Status: proposed implementation plan
+
+Reviewed: 2026-08-16
+
+Product decision: this is a new product-contract expansion and requires a new
+accepted ADR before feature implementation.
+
+Related decisions: [ADR 0010](../adr/0010-offline-first-task-sync.md),
+[ADR 0012](../adr/0012-mcp-first-application-access.md), and
+[ADR 0027](../adr/0027-read-only-calendar-integrations.md).
+
+## User outcome and frequency
+
+A signed-in Uredan owner who works in GitHub can review every active, unlinked
+issue or pull request in the repositories they connected, then create one
+linked Uredan task with a direct **Add** action or by dragging the source item
+to a valid Planner or Tasks destination. GitHub remains authoritative for the
+issue or pull request. Uredan remains authoritative for the resulting task,
+including its title, notes, List, Labels, planned date, scheduled time,
+estimate, due date, recurrence, reminder, completion, and Trash lifecycle.
+
+Connection and repository-access management is occasional. Reviewing available
+work and adding or placing an item may happen during daily capture and
+planning. Reading the source identity and current GitHub state may happen on
+every Planner or Tasks visit after a linked task exists.
+
+Success means the owner can:
+
+- connect one or more GitHub identities through a least-privilege GitHub App;
+- use only repositories made available to that app installation;
+- review all active issues and pull requests that do not have a current Uredan
+  task association, with optional source, repository, type, state, and
+  relationship filters;
+- click **Add** to create one linked task in Braindump, or drag the item to a
+  valid Planner or Tasks destination to create and place it atomically;
+- use a labelled non-drag **Add to...** alternative on keyboard and touch, or
+  recognize an exact pasted GitHub URL in Quick Add;
+- open the exact source in GitHub and see its last-confirmed type, repository,
+  number, relationship, and lifecycle state;
+- keep planning, editing, completing, moving, duplicating, recurring, and
+  deleting the Uredan task without changing GitHub; and
+- disconnect GitHub without deleting Uredan tasks or leaving credentials in
+  Uredan.
+
+The feature does not make Uredan an issue tracker, code-review client, general
+GitHub browser, notification inbox, or automation engine.
+
+## Existing journey and regression surface
+
+### Current Uredan journey
+
+Authenticated Settings already owns the canonical **Integrations** route after
+Notifications and before Subscription. Google Calendar establishes the
+accepted pattern: one provider heading, independently manageable accounts,
+provider-owned authorization, scoped failure and cleanup, and no top-level
+application destination.
+
+The authenticated shell already owns one non-modal Quick Add surface. The
+ordinary flow is open Quick Add, enter a title, optionally add details, and add
+the task to Braindump. Exact title drafts, optional properties, attachments,
+idempotency, offline durability, Escape behavior, and focus return already have
+one owner-and-session-bound contract. Existing title suggestions never change a
+draft until the user explicitly accepts a result.
+
+Planner already supports pointer, touch-hold, and keyboard movement among
+Braindump, visible day columns, and Weekly Backlog. Tasks already derives a
+deterministic composer configuration for a view only when one new task can be
+made to satisfy that view without guessing. Today inherits planned today, All
+inherits no property, Important inherits high priority, and List or compatible
+filter views inherit their exact deterministic properties. Upcoming, Overdue,
+Completed, Files, Archived items, Trash, and ambiguous filters are not writable
+destinations.
+
+Tasks created from Google Calendar already demonstrate direct one-action task
+creation and durable external-source provenance without synchronizing task
+edits back to the provider. Calendar events are intentionally excluded from
+drag handling today. GitHub must extend the provider-neutral presentation and
+reuse the direct-create contract while adding a separately specified
+source-item drag contract without changing stable Calendar behavior.
+
+The running authenticated product was not launched because this planning pass
+did not have an authenticated local integration environment. The current
+journey was traced through the product and brand guides, accepted ADRs,
+Settings, Quick Add, Planner drag, Tasks composer-configuration, shared
+task-origin components and stories, and existing desktop/mobile end-to-end
+coverage. Live competitor accounts were not used; current first-party product
+and platform documentation supplied the external evidence below.
+
+### Before and after steps
+
+The ordinary non-GitHub task flow gains zero controls, prompts, modals, or
+required steps. The GitHub action is present only after at least one usable
+GitHub connection exists.
+
+| Journey                     | Before                                                 | Proposed after                                                                          | Step delta                                                      |
+| --------------------------- | ------------------------------------------------------ | --------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
+| Ordinary Quick Add          | Open, enter title, Add task                            | Unchanged                                                                               | 0                                                               |
+| Browse available work       | Open GitHub and inspect repositories                   | Open Available work and scan every active unlinked item                                 | One in-product overview                                         |
+| Add available item          | Copy from GitHub, open Quick Add, paste/edit, Add task | Click Add; create one linked Braindump task                                             | One direct action replaces copying                              |
+| Place available item        | Create task, then move it                              | Drag to Braindump, a Planner day/Backlog, or a deterministic Tasks destination and drop | Creation and placement become one atomic gesture                |
+| Keyboard or touch placement | Create task, then use Plan or properties               | Open Add to..., choose one valid destination                                            | One labelled non-drag path                                      |
+| Exact GitHub URL            | Paste URL as ordinary title text, edit, Add task       | Paste URL, explicitly accept suggestion, Add task                                       | +1 explicit acceptance; ignoring it preserves the old text path |
+| Connect GitHub              | Not available                                          | Settings, Integrations, Connect GitHub, GitHub-owned authorization/installation, return | New occasional setup path                                       |
+| Read linked source          | Manually retain a URL in task content                  | Use visible GitHub provenance and validated source link                                 | 0 task-mutation steps                                           |
+| Complete linked work        | Complete Uredan task manually                          | Unchanged; GitHub state is informational                                                | 0                                                               |
+
+### Adjacent regression surface
+
+The plan must preserve:
+
+- ordinary title-only Quick Add, smart directives, attachments, draft restore,
+  offline queueing, and submit focus;
+- Planner and Tasks drag collision, insertion, ordering, cancellation,
+  auto-scroll, keyboard announcements, touch scrolling, and optimistic
+  rollback;
+- Braindump, task details, task selection, context menus, duplicate,
+  recurrence, checklist conversion, Trash, restore, and permanent deletion;
+- Google Calendar connection, event projection, event-to-task creation, task
+  provenance, provider URL validation, and cleanup;
+- Settings route order, desktop sidebar, narrow selector, callback return,
+  account deletion, sign-out, read-only entitlement, and feature-off redirects;
+- browser/offline replica owner and session fences;
+- application/browser/MCP capability parity and stable existing contracts;
+- 375 px, 200% zoom, touch targets, keyboard order, Escape unwinding, focus
+  return, reduced motion, light/dark themes, and safe-area behavior; and
+- logs, analytics, runtime events, and notifications remaining free of task and
+  provider content.
+
+## Current pattern evidence
+
+Reviewed from current official documentation on 2026-08-16:
+
+- [Sunsama's GitHub integration](https://help.sunsama.com/docs/integrations/github/)
+  uses a GitHub App, lets the user control organization and repository access,
+  requests read-only Issues and Pull Requests access without source-code
+  access, supports pulling issues and pull requests into the task list, and
+  recognizes a pasted GitHub issue URL. Its documented
+  [Linear source panel](https://help.sunsama.com/docs/integrations/linear/) lets
+  users hide already imported items and drag an issue into the task list or
+  calendar. Uredan adopts an unlinked-by-default overview, explicit task
+  creation, repository-scoped access, direct placement, and exact-URL
+  recognition, but not provider write-back or activity-based daily review.
+- [Akiflow's GitHub integration](https://product.akiflow.com/help/articles/5162538-github)
+  imports configured repository work by assignee, Issue/Pull Request kind, and
+  optional label selection. Its unified Inbox is discoverable, but automatic
+  task import is rejected because Uredan must keep external items distinct
+  until the owner explicitly creates a task.
+- [Morgen's task integrations](https://www.morgen.so/guides/import-tasks-from-your-external-tools)
+  provide one cross-provider task list, per-integration views, source filters,
+  and calendar drag placement. Uredan adopts the provider-neutral overview and
+  direct placement, but does not treat every discovered source item as an
+  existing task.
+- [Linear's GitHub integration](https://linear.app/docs/github-integration)
+  links issues and pull requests, supports status automation, and can provide
+  bidirectional issue synchronization and code review. It demonstrates the
+  value of durable source identity and lifecycle state, but its write-back,
+  code access, review UI, comments, and workflow automation exceed Uredan's
+  day-planning outcome and are rejected for this version.
+- GitHub documents that a
+  [GitHub App can be limited to selected repositories and separate Issues and
+  Pull requests permissions](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/differences-between-github-apps-and-oauth-apps),
+  while an OAuth App's broad `repo` scope grants much wider repository access.
+  This supports a GitHub App with no Contents permission.
+- GitHub recommends selecting the minimum app permissions and explains that
+  permissions determine both API access and available webhook events in
+  [Choosing permissions for a GitHub App](https://docs.github.com/en/apps/creating-github-apps/registering-a-github-app/choosing-permissions-for-a-github-app).
+- GitHub's current
+  [review-request endpoints](https://docs.github.com/en/rest/pulls/review-requests)
+  and [issue and pull-request search filters](https://docs.github.com/en/issues/tracking-your-work-with-issues/using-issues/filtering-and-searching-issues-and-pull-requests)
+  expose requested-review and assigned-work semantics without requiring code or
+  review-comment ingestion.
+- GitHub's
+  [webhook guidance](https://docs.github.com/en/webhooks/using-webhooks/best-practices-for-using-webhooks)
+  requires a secret, HTTPS, fast acknowledgement, event/action validation, and
+  `X-GitHub-Delivery` handling. GitHub does not automatically redeliver failed
+  deliveries, so webhook hints cannot be the correctness authority.
+- GitHub recommends expiring user-to-server tokens. Current
+  [refresh-token guidance](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/refreshing-user-access-tokens)
+  documents eight-hour access tokens and rotating refresh tokens. Uredan should
+  enable expiration and encrypt both token types with isolated environment
+  keys.
+
+These products and platform mechanisms are evidence, not requirements. Uredan
+retains its own information hierarchy, neutral visual language, account model,
+task authority, privacy boundary, and application/MCP architecture.
+
+## Options and rejected alternatives
+
+1. **Add a GitHub top-level destination or permanent Planner lane.** Rejected
+   because raw issues and pull requests are capture sources, not scheduled
+   Uredan work. A new destination would compete with Planner, Braindump, and
+   Tasks and add a mode to ordinary planning.
+2. **Automatically create tasks for assigned issues and review requests.**
+   Rejected because assignment does not establish when or whether the user
+   intends to plan the work. It would create clutter, duplicate lifecycle
+   authority, and mutate the task system in the background.
+3. **Synchronize title, labels, assignees, comments, state, completion, or due
+   dates in both directions.** Rejected because the two systems use different
+   meanings, requires write permissions, makes conflicts unavoidable, and
+   could change team-visible GitHub data from a personal planner.
+4. **Render pull-request diffs, files, checks, comments, approvals, or merge
+   controls.** Rejected because it requires code and broader repository access
+   and turns Uredan into a review client.
+5. **Support only pasted URLs.** Rejected as the sole entry because it helps
+   while already viewing GitHub but does not let a user review assigned work or
+   review requests during planning.
+6. **Make Quick Add the only integration browser.** Rejected because the owner
+   cannot maintain an overview of every unlinked item or drag a source item to
+   a visible destination from a nested picker. It also duplicates discovery if
+   an Available work overview exists.
+7. **Add a permanent second source rail beside Braindump.** Rejected because it
+   would make the already dense Planner and Tasks layouts carry two work rails
+   and reduce the visible destination area even while sources are closed.
+8. **Use a provider-neutral Available work panel in the existing work-rail
+   footprint, with direct Add, drag placement, a labelled Add to... alternative,
+   and exact-URL recognition.** Selected because source and destination remain
+   visible together on desktop, ordinary Braindump and task creation remain
+   unchanged, and no background import or top-level destination is added.
+
+## Recommended integration and before/after steps
+
+### Product boundary
+
+A GitHub item and a Uredan task remain distinct canonical records. A GitHub
+item:
+
+- is never created as a task automatically or by background synchronization;
+- can produce at most one linked Uredan task while that association remains;
+- supplies a bounded default title and read-only source metadata only after an
+  explicit Add, Add to..., accepted URL suggestion, or completed drop;
+- supplies no task property itself; only the explicit Uredan destination may
+  assign a List, Label, priority, planned date, Weekly Backlog week, or exact
+  order during atomic creation;
+- never assigns an estimate, due date, recurrence, reminder, completion state,
+  or fixed Timeline start unless a later destination contract explicitly
+  supports that property;
+- never changes because its Uredan task changes;
+- never completes, reopens, closes, labels, assigns, comments on, reviews, or
+  merges anything in GitHub;
+- never exposes its body, comments, reviews, diff, files, commits, checks,
+  deployment data, other participants, or raw API payload to Uredan; and
+- remains outside Planner, Braindump, Tasks search results, saved-view
+  criteria, notifications, Timeline, and task history until a Uredan task is
+  explicitly created.
+
+The linked task remains an ordinary canonical task. Its GitHub relationship is
+read-only provenance, not organization, placement, deadline, progress, or
+completion truth.
+
+### Settings and connection management
+
+Add **GitHub** as a second provider group on canonical
+`/settings/integrations`, after Google Calendar. Use one provider-approved mark
+beside the visible provider name and the copy:
+
+> Turn issues and pull requests into tasks. Uredan cannot change GitHub.
+
+Do not add a top-level navigation destination, onboarding step, permanent
+second Planner rail, provider color family, profile avatar, organization logo,
+or account-wide GitHub mode. The ordinary Settings shell, Stone surfaces,
+Figtree type, Lucide action icons, focus treatment, and 44 px touch targets
+remain authoritative.
+
+One Uredan owner may connect multiple GitHub identities, such as work and
+personal accounts. Each account section uses the verified GitHub login as text
+and exposes:
+
+- connection state and last-confirmed update;
+- available GitHub App installations and their account or organization name;
+- the number of repositories currently granted to the installation;
+- **Install GitHub App** when no repository installation is available;
+- **Manage repository access** as a validated GitHub-owned external action;
+- conditional **Reconnect**; and
+- **Disconnect account**.
+
+Installation and repository selection remain GitHub-owned. Uredan does not add
+a duplicate repository-selection form. Available work includes every active
+Issue and open or draft Pull Request in the repositories granted to the app,
+subject to explicit pagination; assignment, requested-review, authorship, item
+kind, repository, and provider are filters rather than hidden inclusion rules.
+A pending organization-owner approval stays scoped to that installation and
+does not block other accounts or local task work.
+
+The preferred setup is one GitHub-owned handoff that authorizes the identity
+and installs or selects the app where the user has permission. When an
+organization requires owner approval, Uredan returns to the same account
+section with a quiet pending state and a **Manage request on GitHub** action.
+No polling screen or Uredan setup wizard blocks Settings.
+
+Disconnect uses one confirmation because it immediately interrupts an external
+integration. It names the GitHub login, states that GitHub data will stop
+updating, and explains that existing Uredan tasks remain. Uredan revokes and
+purges that user's local credentials and provider cache. It must not uninstall
+a GitHub App installation because the installation may be organization-owned
+or used by another Uredan owner. When remote authorization revocation cannot be
+confirmed, Uredan still removes local credentials and provides a validated
+GitHub settings link for manual review.
+
+### Available work overview and rail
+
+After at least one usable work-source connection exists, expose one
+provider-neutral **Available work** action in the authenticated Planner and
+Tasks context. It is not app navigation and is absent when the platform gate is
+off or no source is connected. It opens the same non-modal source panel from
+either surface.
+
+On desktop, Available work occupies the existing optional work-rail footprint
+rather than adding another permanent column beside Braindump. Switching the
+rail from Braindump to Available work is explicit and reversible; closing it
+returns the exact prior rail state and focus. Planner day columns or Weekly
+Backlog, and Tasks local navigation and results, remain visible and interactive
+while the source panel is open so a source row can be dragged to them.
+
+Available work contains every active item in configured provider scope whose
+exact owner/provider/resource identity has no current task association. The
+default is **All unlinked**, not only work assigned to the owner. The panel has:
+
+- one search field matching bounded title, source container name, and item
+  number;
+- provider, account, repository or project, item-kind, lifecycle-state, and
+  relationship filters shown only when applicable;
+- a recent-first unified result list with visible provider, item kind,
+  repository or project and number, current state, and owner relationship;
+- an explicit **Load more** action with stable cursor ordering;
+- one direct **Add** action and one labelled **Add to...** non-drag action per
+  item; and
+- one **Manage connections** link to Settings for recovery or access changes.
+
+Resolved provider history is not part of the default availability set: version
+one excludes closed Issues and closed or merged Pull Requests. A future
+explicit history filter may reveal them, but an unbounded provider archive must
+not be loaded merely because it is unlinked. Search remains restricted to the
+provider scope granted by its connection and never becomes an arbitrary GitHub
+query language.
+
+Clicking **Add** is one direct action, like Calendar event conversion. It
+atomically creates the linked task with the bounded provider title and no List,
+Label, priority, due date, fixed start, or execution placement, so the task
+enters Braindump. While pending, the source row stays in place with its actions
+disabled. Success removes it from Available work and announces **Added to
+Braindump** with a **View task** action. Failure leaves the row, focus, and
+destination unchanged.
+
+**Add to...** is the keyboard, touch, and no-drag equivalent. It lists only
+currently valid destinations and submits the same atomic mutation as a drop.
+It never offers a destination that would need an invented past/future date,
+completion state, incompatible List/Label combination, or ambiguous saved-view
+filter.
+
+### Direct drag creation and destination semantics
+
+Desktop fine-pointer drag begins only from non-interactive source-row space
+after the existing movement threshold. The source item remains an external
+record during pickup and hover; no task, link, optimistic replica row, or
+provider mutation exists until drop. A drag overlay preserves the source title
+and provenance, while only valid visible destinations expose the existing
+quiet insertion or destination treatment.
+
+Dropping calls one application capability that creates the task, source link,
+destination properties, and exact destination order atomically:
+
+| Drop destination                      | Created task semantics                                                                            |
+| ------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| Braindump                             | No execution placement; insert at the exact Braindump position                                    |
+| Planner day                           | Set that local date as `plannedDate`; insert at the exact day position                            |
+| Weekly Backlog                        | Set the visible `backlogWeekStart`; insert at the exact Backlog position                          |
+| Today smart view                      | Use the existing deterministic composer rule: `plannedDate` is today                              |
+| All smart view                        | No inherited property; create an ordinary active Braindump task                                   |
+| Important smart view                  | Set priority to High                                                                              |
+| Active List                           | Assign that exact List                                                                            |
+| Label, saved view, or filtered result | Allow only when the existing task-view composer configuration derives one compatible property set |
+
+Upcoming, Overdue, Completed, Files, Archived items, Trash, and any ambiguous or
+read-only filtered view are not drop targets. Their navigation and result
+surfaces never activate during the drag. The contract does not manufacture a
+future or past due date, mark a new task complete, broaden a filter, or silently
+fall back to Braindump after the user targeted an invalid view.
+
+Dropping over the active Tasks result pane uses the selected view's same
+deterministic configuration. Dropping on a visible valid local-navigation row
+uses that row's configuration without navigating first. Escape cancels without
+mutation. A failed drop removes the optimistic insertion treatment and keeps
+the source row available. If another tab, device, or MCP client linked the item
+first, the server returns the existing task identity; the row leaves Available
+work and the client offers **View task** rather than creating a duplicate.
+
+Pointer drag is an additional convenience, never the only creation or
+placement path. Existing task pointer, touch-hold, and keyboard reordering keep
+their current semantics. Source rows do not join task selection, context menus,
+or reorder handling, and task rows never become draggable back into Available
+work.
+
+### Exact URL recognition
+
+When the complete trimmed Quick Add title is exactly a supported GitHub issue
+or pull-request URL and the owner has access through a connected installation,
+show one anchored source suggestion using the same result component. Do not
+fetch or transform mixed prose, Markdown links, unsupported GitHub paths,
+fragments, enterprise hosts, or URLs while offline.
+
+The URL remains ordinary title text until the user explicitly accepts the
+suggestion. Acceptance replaces the still-unedited URL with the default title
+and adds the source summary. Escape closes the suggestion before Quick Add;
+ignoring it and submitting retains the existing plain-text behavior. This
+matches the explicit-acceptance contract of current smart title directives.
+
+### Linked task presentation and lifecycle
+
+Generalize the shared task-origin presentation to a provider-neutral union
+while keeping Google Calendar output stable. A GitHub-linked task shows one
+quiet source row on task cards and in task details:
+
+- GitHub mark or Lucide Git pull-request/issue recognition icon;
+- visible `owner/repository#number` text;
+- **Issue**, **Pull request**, **Review requested**, or **Author** text as
+  applicable;
+- the last-confirmed `Open`, `Draft`, `Closed`, or `Merged` state; and
+- an external-link action only for a validated canonical GitHub URL.
+
+The GitHub state never changes the task's completion state, status workflow,
+priority, planned date, due state, or styling. A closed issue or merged pull
+request uses quiet metadata; the existing **Complete** control remains the only
+task-completion action. Do not add a second Complete prompt, automatic
+completion, success notification, or completion sound.
+
+Task details offer **Remove GitHub link** beside the source metadata. Removal
+is a direct, reversible Uredan-only mutation with Undo; it never changes
+GitHub. Disconnecting the provider keeps the durable task and its owner-created
+source snapshot, marks provider state unavailable, and removes live refresh.
+
+The association remains attached through Complete, Move, List assignment,
+Checklist child placement, Archive projections, and recoverable Trash. A
+linked item therefore remains **Already added** while its task is in Trash; the
+Available work lookup points to the existing task rather than creating a second
+task. Restore preserves the association. Permanent task deletion or confirmed
+Remove GitHub link makes the item eligible for a new task.
+
+Duplicate never copies the GitHub association. A recurring task's future
+occurrences do not inherit it. Grouping linked tasks as checklist children
+keeps each association on its source child and gives the new parent no source.
+Copy as Markdown, plain-text copy, imports, and CSV exports retain their current
+content contracts and do not add provider metadata in this version.
+
+## State, responsive, accessibility, and data contract
+
+### Responsive and input behavior
+
+- Desktop uses the existing Settings content width and swaps the optional work
+  rail between Braindump and Available work without adding a fourth Tasks
+  column or a second Planner rail. The visible Planner or Tasks surface remains
+  a drop destination.
+- Below 768 px and at 375 px, Available work opens as a full-width secondary
+  in-shell surface with a labelled Back action that restores the exact Planner
+  or Tasks context and focus. Cross-screen touch drag does not apply; **Add**
+  and **Add to...** provide the complete flow without a gesture-only action.
+- Long logins, organization names, repository names, numbers, and task titles
+  wrap or truncate with their complete accessible name. No provider content
+  controls page width.
+- Touch controls retain at least 44 x 44 px effective targets. Desktop compact
+  controls retain the accepted 32 px visual tier.
+- Opening Available work focuses its heading, with the search field next in
+  tab order. Escape cancels an active source drag first, closes an open filter
+  or **Add to...** menu next, then closes the panel and returns focus to its
+  exact invoker. Exact-URL suggestion and Quick Add keep their existing nested
+  Escape order.
+- Results use one semantic list with provider or relationship grouping only
+  when the owner selects it. Every row
+  exposes type, repository, number, state, and relationship without relying on
+  color, provider icon, or hover.
+- Source drag uses the existing pickup, destination, drop, and cancellation
+  announcements. The **Add to...** menu names the same valid destinations for
+  keyboard and touch. Successful creation moves focus to the next available
+  source row, or to the empty state when no row remains.
+- Reduced motion makes panel, status, insertion, and source-summary transitions
+  immediate. No source event creates confetti, sound, or decorative motion.
+- Provider-owned authorization and installation are the only external
+  navigation interruptions. Disconnect is the only confirmation dialog.
+
+### State matrix
+
+| State                         | Required behavior                                                                                                                                        |
+| ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Loading accounts              | Preserve provider geometry; keep confirmed accounts visible and label only the refreshing section                                                        |
+| Loading available work        | Preserve panel dimensions and filters; show stable row skeletons only in the result region                                                               |
+| Empty                         | Say that every active item in the configured sources is already linked or no active item is available; retain filters and Settings recovery              |
+| Search with no match          | Keep the query and say no matching available work was found; do not broaden provider scope or filters                                                    |
+| Provider error                | Keep last-confirmed rows readable but stale; disable Add and drag for unverified items and offer scoped Retry or Manage connections                      |
+| Rate limited                  | Retain cached results as stale where available, show a bounded retry time, and avoid repeated provider requests                                          |
+| Permission lost               | Mark only the affected account, installation, or item unavailable; keep Uredan tasks usable                                                              |
+| Organization approval pending | Show pending text and Manage request on GitHub; do not poll aggressively or block other accounts                                                         |
+| Active source drag            | Keep the source row present; activate only valid visible destinations; Escape cancels without mutation                                                   |
+| Invalid drop target           | Show no insertion treatment, announce that the view cannot accept a new task, and never fall back to another destination                                 |
+| Pending Add or drop           | Disable that source row only; keep unrelated rows and task interactions available; do not remove the source until authoritative success                  |
+| Offline                       | Keep last-confirmed available work readable but disable Add, Add to..., and source drag; linked task provenance remains readable                         |
+| Read-only entitlement         | Keep linked tasks, source links, Disconnect, and Available work readable; disable Connect, Reconnect, Add, Add to..., drag, and Remove link consistently |
+| Provider kill switch          | Keep Settings cleanup and last-confirmed task provenance visible; disable authorization, discovery, Add, drag, and refresh                               |
+| Duplicate association         | Do not create a second task; remove the now-linked row and offer the authoritative existing task                                                         |
+| Create rollback               | Create task, association, placement, and order atomically; failure creates none, removes insertion feedback, and preserves the source row and focus      |
+| Remove-link rollback          | Keep the confirmed link until the local transaction succeeds; Undo restores the exact link and Available work eligibility                                |
+| Disconnect local failure      | Keep the account confirmed, leave the dialog open, and focus Retry                                                                                       |
+| Disconnect remote uncertainty | Purge local credentials, explain manual GitHub access review, and never claim GitHub confirmed revocation                                                |
+| Account deletion              | Cancel billing first, block new provider callbacks, purge GitHub credentials and projections, revoke MCP, then delete the Neon identity                  |
+
+### Data ownership and normalized projection
+
+The server constructs every owner from the validated Neon session or MCP
+principal. No route, tool, webhook, provider callback, or client payload accepts
+an owner ID. Every database query carries an explicit owner predicate even when
+row-level policies also exist.
+
+The provider-neutral work-item projection stores only:
+
+- Uredan opaque item ID;
+- owner, provider kind, connection and observation linkage;
+- immutable provider repository and item identity;
+- Issue or Pull request kind;
+- bounded repository owner/name and item number;
+- bounded title;
+- Open, Draft, Closed, or Merged lifecycle state;
+- Assigned, Review requested, or Author relationship to the connected user;
+- validated canonical source URL;
+- provider update time, last-confirmed time, and stale state; and
+- synchronization version and content-free failure class.
+
+Do not ingest or persist issue bodies, pull-request bodies, comments, review
+comments, reviews, diffs, files, commits, branch names, checks, deployments,
+labels, milestones, projects, reactions, locations, other assignees, other
+reviewers, avatars, email addresses, raw provider payloads, or repository
+contents. Transient boundary parsing must discard excluded fields immediately.
+
+Repository and item node IDs are provider identity; repository name, item
+number, title, URL, and timestamps are not identity. An exact item observed
+through more than one installation or GitHub identity renders once per Uredan
+owner, with separate source observations so removing one access path does not
+erase another confirmed path.
+
+Unlinked discovery projections expire within seven days after last
+confirmation. Linked item state remains while its task association exists and
+then follows the same seven-day cleanup window. Content-free webhook delivery
+deduplication records expire after 30 days. Disconnect purges credentials,
+connection observations, and otherwise-unreferenced projections; an explicitly
+linked task retains only its Uredan-owned bounded provenance snapshot and stale
+or disconnected state.
+
+### URL and content safety
+
+Provider strings are untrusted plain text. Normalize Unicode, remove control
+characters, enforce UTF-8 byte limits, and render through React text nodes.
+Never render provider Markdown or HTML.
+
+An accepted source URL must be HTTPS with no username, password, custom port,
+query-derived redirect, or unsupported hostname. Version one accepts only
+canonical `github.com/{owner}/{repository}/issues/{positive-number}` and
+`github.com/{owner}/{repository}/pull/{positive-number}` paths. Normalize or
+discard fragments. Validate repository and item identity against the
+owner-scoped provider observation before rendering or opening the link.
+
+GitHub Enterprise Cloud custom domains and GitHub Enterprise Server are later
+provider decisions because custom callback/API hosts, app registration,
+version support, SSRF protection, and trust configuration need independent
+review.
+
+## Application, persistence, and MCP plan
+
+### Provider-neutral application boundary
+
+Create a server-only `work-sources` slice in `@uredan/application`. Browser
+routes and MCP tools construct trusted principals and call the same use cases.
+Transport code must not import the database repository or reproduce ownership,
+entitlement, item identity, link uniqueness, task creation, or unlink logic.
+
+Proposed version-one capabilities are:
+
+| Capability ID                    | Browser entry                                            | MCP tool                      | Scope                                 |
+| -------------------------------- | -------------------------------------------------------- | ----------------------------- | ------------------------------------- |
+| `work_sources.available.list`    | `GET /api/work-sources/available`                        | `work_items_available`        | `work-sources:read`                   |
+| `work_sources.items.create_task` | `POST /api/work-sources/items/[itemId]/task`             | `work_item_create_task`       | `work-sources:read` and `tasks:write` |
+| `tasks.external_source.unlink`   | `DELETE /api/task-system/tasks/[taskId]/external-source` | `task_external_source_unlink` | `tasks:write`                         |
+
+Available-list input accepts only bounded query, provider, account, source
+container, item kind, lifecycle state, relationship, page size, and opaque
+cursor values. The application capability itself guarantees active and
+unlinked semantics; clients cannot request linked records and filter them
+locally.
+
+Create-task input accepts the Uredan item ID, one versioned destination union,
+an optional ordinary validated task draft for the explicit Quick Add path, and
+an idempotency key. Destination variants cover Braindump with insertion,
+Planner date with insertion, Weekly Backlog with insertion, and a deterministic
+Tasks-view configuration derived and revalidated by the application layer. A
+client may not submit arbitrary inherited smart-view properties as authority.
+Unlink accepts the owned task ID, resource version, and idempotency key. No
+contract accepts raw credentials, provider access tokens, provider login as
+authority, repository URL as authority, provider sort keys, or owner ID.
+
+Successful reads and writes return authoritative versioned schemas with stable
+errors such as `INVALID_INPUT`, `NOT_FOUND`, `READ_ONLY`, `CONFLICT`,
+`PROVIDER_UNAVAILABLE`, and `RATE_LIMITED`. Foreign and missing connections,
+items, repositories, and tasks are indistinguishable.
+
+Register every capability and versioned schema in the application manifest.
+GitHub connection, authorization callback, installation management, reconnect,
+and disconnect are account-administration capabilities and may use the ADR 0012
+browser-only exemption with an explicit reason. Discovery and task linking are
+user-data/workflow capabilities and require browser/MCP parity in the same
+change. Existing MCP grants receive no `work-sources:read` access implicitly.
+
+### Additive persistence
+
+Do not repurpose the current Calendar-specific `tasks.origin_event_id` or
+silently widen a deployed contract. Add provider-neutral work-source tables and
+join their projection into task responses:
+
+- `work_source_connections`: owner, provider, environment-keyed provider
+  subject hash, encrypted user credential envelope, display login, state,
+  token expiry, and last confirmation;
+- `github_installation_observations`: connection, installation identity,
+  account/organization display name, repository-access summary, state, and
+  last confirmation;
+- `external_work_items`: owner-scoped canonical provider repository/item
+  identity and the privacy-minimal projection;
+- `external_work_item_observations`: connection/installation-specific access,
+  freshness, sync cursor or query fingerprint, and failure state;
+- `task_external_work_links`: owner, task, item, bounded durable provenance
+  snapshot, link state, version, and timestamps; and
+- `github_webhook_deliveries`: environment-keyed delivery UUID HMAC,
+  event/action allowlist value, outcome, and retention timestamp.
+
+Use unique constraints for provider subject per environment, exact canonical
+item per owner/provider/repository/item identity, observation per access path,
+and one current task link per item. Trash keeps the current link; confirmed
+unlink or permanent deletion releases it. Every mutation that changes task
+visibility or provenance emits the canonical owner change needed by browser
+replicas without using a provider update as a conflicting user edit.
+
+The migration is expand-only, reviewed SQL. Existing application versions must
+continue to read and write tasks while the new tables are unused. No migration
+contains seed data, production identifiers, token material, or provider
+content. Rollback disables application paths and leaves additive records for a
+forward fix.
+
+## GitHub provider, authorization, and synchronization
+
+### GitHub App permissions and credentials
+
+Use separate production and nonproduction GitHub Apps with exact callback,
+setup, and webhook URLs. Preview and development use synthetic repositories and
+test identities; production tokens, installations, private titles, and
+projections never enter Preview.
+
+Request only:
+
+- mandatory repository metadata read access;
+- Issues: read; and
+- Pull requests: read.
+
+Do not request Contents, Actions, Checks, Commit statuses, Deployments,
+Discussions, Members, Administration, Workflows, Secrets, Codespaces, Pages,
+Webhooks write, Issues write, or Pull requests write. A future permission
+increase requires a new product/security decision and a fresh GitHub approval;
+it must not be bundled with this read-only release.
+
+Use Authorization Code with PKCE, signed owner/session-bound state, exact HTTPS
+callback validation, and expiring GitHub App user access tokens. Encrypt access
+and rotating refresh tokens with a dedicated environment-isolated keyring.
+Keep the GitHub App private key and webhook secret in production-only secret
+configuration. Mint installation access tokens just in time and never persist
+them.
+
+One GitHub user identity may bind to only one Uredan owner within an
+environment so revoking that user's grant cannot affect a second Uredan
+account. A GitHub App installation may legitimately serve multiple Uredan
+owners in the same organization and must not be unique to one owner. Every
+provider read uses the intersection of the user's access, the app's permissions,
+the installation's repository grant, and the local owner connection.
+
+### Discovery and item synchronization
+
+Discovery is an online, owner-initiated, paginated read. Fetch every open Issue
+and open or draft Pull Request in repositories granted to the installation,
+then remove items with a current owner-scoped Uredan link before returning the
+page. Assignment, review request, authorship, repository, and kind narrow the
+view only when the owner explicitly selects those filters. Persist or refresh
+only the minimal result projection.
+
+Bound each request and page, but do not silently cap total availability or use
+GitHub Search's result ceiling as the definition of “all.” The provider adapter
+must enumerate granted repositories, use complete repository-level pagination,
+and issue an opaque composite cursor that can resume every partition with
+stable recent-first merge ordering. Reject repeated, expired, cross-filter, or
+malformed cursors. Repository access removal immediately removes its unlinked
+items while leaving linked task provenance intact.
+
+Subscribe only to the GitHub App events needed to detect access and linked-item
+changes:
+
+- `github_app_authorization`;
+- `installation` and `installation_repositories`;
+- `issues`;
+- `pull_request`; and
+- `pull_request_review` when needed to refresh review-request relationship.
+
+Verify the webhook signature against the raw request bytes before parsing.
+Validate `X-GitHub-Event`, action, hook/app identity, installation identity,
+repository identity, and `X-GitHub-Delivery`; deduplicate an environment-keyed
+HMAC of the delivery UUID and acknowledge within GitHub's required window.
+Treat the payload only as a content-free change hint. Enqueue an authoritative
+provider refetch rather than copying the webhook's title, body, users, or state
+into Uredan.
+
+Webhooks are not correctness authority. A scheduled reconciler refreshes
+linked items, recent discovery projections, installation access, and expiring
+user grants within bounded, owner-fair claims. Use conditional requests where
+supported, respect primary and secondary GitHub rate limits, honor retry
+headers, apply bounded exponential backoff with jitter, and open a scoped
+circuit after repeated transient failures. Healthy accounts and local task work
+continue when another GitHub account or installation fails.
+
+Revocation, repository removal, `404`, `401`, and organization-policy failure
+must distinguish confirmed access loss from transient failure internally while
+returning privacy-safe user states. Absence during a transient failure never
+deletes a projection. Confirmed repository removal immediately stops refresh
+and makes only the affected sources unavailable.
+
+### Privacy-safe operations
+
+Logs, analytics, audit events, traces, and notifications must exclude GitHub
+tokens, authorization headers, OAuth codes, webhook bodies, raw provider
+responses, provider user/repository/item IDs, logins, organization and
+repository names, issue or pull-request titles, URLs, branches, comments, code,
+task IDs, task content, and network addresses.
+
+Content-free audit records may include a Uredan request ID, opaque connection
+handle, provider kind, allowlisted operation, allowlisted result or reason,
+timestamp, duration, rate-limit class, and whether a projection was stale.
+Webhook diagnostics may include only an internal delivery handle derived from
+the UUID HMAC, allowlisted event/action, signature result, processing outcome,
+and duration.
+
+Provider strings and errors are never interpolated into public failures.
+Provider response size, request count, redirects, timeouts, pagination, and
+JSON depth are bounded. All outbound hosts are fixed GitHub API or OAuth hosts;
+Uredan never fetches a user-supplied API URL.
+
+## Rollout, rollback, and implementation sequence
+
+### Feature gates
+
+Use independent default-off gates:
+
+- `UREDAN_WORK_SOURCES_ENABLED` for the provider-neutral application and UI;
+- `UREDAN_GITHUB_ENABLED` for GitHub authorization, discovery, webhooks, and
+  synchronization; and
+- `UREDAN_GITHUB_ROLLOUT_OWNER_IDS` for the smallest initial owner allowlist.
+
+Before any connection exists, the platform gate may hide GitHub and reject
+work-source routes and MCP tools. Once connections exist, disabling the GitHub
+provider must retain Settings, stale provenance, and Disconnect while stopping
+new authorization, discovery, and refresh. Do not make cleanup unreachable.
+
+### Ordered implementation slices
+
+1. **Decision and design gate**
+   - Accept a new ADR covering product scope, read-only authority, GitHub App
+     permissions, connection/installations, data retention, browser/MCP
+     parity, lifecycle, rollout, and rollback.
+   - Update the product UI guide and generalize the brand guide's external
+     integration identity beyond Google Calendar without adding provider color
+     or a new token family.
+   - Keep this brief linked from the ADR and implementation pull requests.
+2. **Provider-neutral foundation, flags off**
+   - Add versioned schemas, ports, application service, manifest entries, mock
+     provider, additive migration, repositories, owner predicates, and
+     content-free audit boundaries.
+   - Generalize task-origin serialization and shared presentation while
+     preserving existing Google Calendar schemas and behavior.
+   - Prove task/link atomicity, uniqueness, Trash, restore, unlink/Undo,
+     duplicate, recurrence, checklist grouping, sync, and account deletion.
+3. **Deterministic product UI, mock provider**
+   - Add the GitHub provider group to Integrations.
+   - Add the provider-neutral Available work overview, desktop work-rail swap,
+     narrow in-shell surface, direct **Add**, **Add to...**, exact-URL
+     suggestion, and linked task provenance.
+   - Reuse the canonical Planner placement and Tasks composer-configuration
+     contracts for valid destinations; add atomic source drag creation without
+     changing task reordering or Calendar event behavior.
+   - Cover loading, empty, filtering, drag pickup/hover/drop/cancel, invalid
+     destinations, exact insertion, error, offline, read-only, stale,
+     permission, duplicate, rollback, provider-off, keyboard, touch, and
+     reduced-motion states before live OAuth.
+4. **Isolated GitHub App adapter**
+   - Add PKCE authorization, setup return, account/installations projection,
+     token refresh, JIT installation token, provider schemas, bounded discovery,
+     canonical URL policy, signed webhook intake, scheduled reconciliation,
+     rate-limit handling, circuit breaker, reconnect, disconnect, and cleanup.
+   - Validate consumer and organization accounts, selected repositories,
+     organization approval, access changes, private repositories, duplicate
+     observations, authorization revocation, and account deletion.
+5. **MCP and interoperability**
+   - Add `work-sources:read` to the isolated WorkOS resource, tool generation,
+     consent copy, registry parity, JSON Schema conversion tests, and generic
+     client coverage.
+   - Existing grants remain unchanged until the user authorizes the new scope.
+6. **Production readiness and allowlisted rollout**
+   - Configure a production-owned verified GitHub App, exact domains, privacy
+     and support metadata, keyrings, webhook secret, private key, kill switch,
+     cron capacity, rate-limit telemetry, and alerts.
+   - Run a real-account smoke for public and private repositories, work and
+     personal identities, organization installation, all-unlinked coverage,
+     relationship filters, direct Add, Planner and Tasks-view drop placement,
+     invalid destinations, URL recognition, stale state, unlink, disconnect,
+     revocation, and account deletion.
+   - Enable only the smallest owner allowlist through the protected production
+     release, observe bounded health, then remove the allowlist through a later
+     reviewed release.
+
+Rollback disables the GitHub provider gate, stops provider work, marks retained
+linked sources stale, and leaves Settings cleanup available. If no connections
+or linked sources remain, the platform gate may then hide work sources. The
+previous compatible application can be promoted without reversing additive
+migrations. Provider permissions are never increased during rollback.
+
+## Verification plan
+
+### Contract and security verification
+
+- Unit-test provider response normalization, UTF-8 limits, state and
+  relationship mapping, exact GitHub URL validation, redirect rejection,
+  cursor bounds, rate-limit parsing, retry timing, and secret exclusion.
+- Verify PKCE, state, nonce where applicable, exact callback/setup return,
+  environment isolation, token encryption/rotation, JIT installation tokens,
+  provider-subject uniqueness, and shared-installation behavior.
+- Verify raw-body webhook HMAC, constant-time signature comparison, delivery
+  deduplication, event/action/app/installation/repository allowlists, fast
+  acknowledgement, authoritative refetch, replay, out-of-order hints, and
+  failed-delivery reconciliation.
+- Fuzz provider strings, JSON depth, pagination, redirects, URLs, Unicode,
+  control characters, long repository/title values, and malformed errors.
+
+### Application and database verification
+
+- Run the complete migration chain against disposable PostgreSQL and review the
+  generated expand-only SQL and forward-fix notes.
+- Prove explicit owner predicates and cross-owner isolation for connections,
+  installations, items, observations, links, discovery cursors, webhook
+  delivery records, and cleanup.
+- Prove exact-item deduplication across multiple connections/installations,
+  one current task association, available-list anti-join, atomic
+  create/link/destination/order, idempotent retries, duplicate detection,
+  provider failure rollback, and resource-version conflicts.
+- Prove every supported drop destination produces the same task properties and
+  exact order as its existing native composer or move path. Prove unsupported
+  and ambiguous views cannot be submitted by a forged browser or MCP payload.
+- Prove Complete, Reopen, Move, reorder, List/Label/status changes, Trash,
+  restore, permanent delete, unlink/Undo, Duplicate, recurrence materialization,
+  checklist grouping, sign-out, read-only entitlement, provider disconnect, and
+  account deletion preserve the decisions in this brief.
+- Prove provider status refresh changes only source metadata and does not
+  overwrite a newer task edit, create completion feedback, or mutate GitHub.
+
+### Browser, shared UI, and accessibility verification
+
+- Add shared task-origin stories for Google Calendar plus GitHub Issue, review
+  request, authored pull request, Open, Draft, Closed, Merged, stale,
+  disconnected, invalid URL, long repository, dark mode, keyboard focus,
+  reduced motion, and narrow width.
+- Add shared Available work stories and interaction coverage for desktop rail,
+  375 px in-shell surface, all-unlinked default, provider/repository/type/state
+  filters, search, pagination, multiple accounts, direct Add, Add to..., valid
+  and invalid drop targets, pending, duplicate, rollback, stale, offline,
+  read-only, long content, dark mode, 200% zoom, and reduced motion.
+- Add focused Quick Add coverage for exact-URL suggestion, explicit acceptance,
+  mixed-text non-match, source draft editing/removal,
+  attachment/smart-directive coexistence, restore, duplicate, rollback,
+  offline, and read-only states; do not add a second full source browser there.
+- Verify Settings connection, installation, pending approval, reconnect,
+  provider-off, rate-limited, disconnect confirmation, local failure, remote
+  uncertainty, long labels, focus recovery, and cleanup at desktop and 375 px.
+- Exercise keyboard-only and screen-reader paths, 200% zoom, 44 px touch
+  targets, high contrast, reduced motion, light/dark themes, safe areas, and no
+  horizontal overflow.
+- Exercise pointer drag from Available work to Braindump, visible Planner days,
+  Weekly Backlog, Today, All, Important, active Lists, and deterministic saved
+  or filtered views. Assert exact insertion feedback and persisted order,
+  auto-scroll, Escape cancellation, invalid-view exclusion, destination
+  unmount, concurrent-link conflict, and failure rollback.
+- Exercise **Add to...** with keyboard and touch for the same destinations and
+  prove it returns the same application result without requiring drag.
+- Re-run the unchanged ordinary Quick Add journey and compare its controls,
+  action count, focus, Escape, draft persistence, offline behavior, and errors
+  with the recorded baseline.
+- Re-run Planner, Braindump, Tasks, task details, Google Calendar provenance,
+  task selection/context menu, copy, Duplicate, recurrence, checklist, Trash,
+  restore, mobile navigation, and Settings route regression coverage.
+
+### Browser/MCP parity and release verification
+
+- Test canonical application schemas and stable errors through both browser
+  routes and MCP tools; run `pnpm mcp:check` and JSON Schema conversion for all
+  registered work-source tools.
+- Verify browser and MCP list the same owner-scoped items under the same bounds,
+  create the same task/link atomically, and apply the same read-only,
+  idempotency, conflict, provider-failure, and unlink rules.
+- Verify a token without `work-sources:read` cannot discover items, a token
+  without `tasks:write` cannot create or unlink, existing grants do not expand,
+  and connection administration remains browser-only.
+- Run `pnpm format:check`, `pnpm check:architecture`, `pnpm mcp:check`,
+  `pnpm lint`, `pnpm typecheck`, `pnpm db:check`, relevant unit/integration and
+  Storybook interaction/accessibility tests, `pnpm storybook:build`, app build,
+  and focused desktop/mobile Playwright coverage.
+- Before enablement, verify exact-commit CI, additive production migration,
+  protected release provenance, production GitHub App configuration, webhook
+  delivery, scheduled reconciliation, kill switch, privacy-safe runtime logs,
+  and authenticated public/private repository smoke. A merge, green CI, HTTP
+  200, or enabled flag alone is not complete production evidence.
+
+## Decision required before implementation
+
+Accept or revise the following as one ADR-backed product decision:
+
+1. GitHub is a read-only work source for explicit task creation, not a synced
+   issue tracker or code-review client.
+2. Settings owns connection and installation management. A provider-neutral
+   Available work panel owns the all-unlinked overview, direct Add, and drag or
+   Add to... placement; Quick Add retains exact-URL recognition only. No
+   top-level destination or raw Planner projection is added.
+3. Version one includes every open Issue and open or draft Pull Request in the
+   repositories granted to the GitHub App. Assignment, review request,
+   authorship, repository, kind, and provider are explicit filters, not hidden
+   inclusion rules; closed and merged history is excluded by default.
+4. GitHub App repository access is GitHub-owned; Uredan adds no duplicate
+   repository selector and ingests only the privacy-minimal projection needed
+   to list and link available work.
+5. Linked GitHub state is informational. Uredan completion never writes to
+   GitHub, and GitHub closure or merge never completes a Uredan task.
+6. One source association remains through recoverable Trash; unlink or
+   permanent deletion releases the item for another task. Duplicate and future
+   recurrence occurrences never copy the association.
+7. Click Add creates a connected Braindump task. A completed desktop drop or
+   Add to... selection atomically creates the task, link, deterministic
+   destination properties, and exact order. Invalid or ambiguous smart views
+   never guess or silently fall back.
+8. Browser and MCP discovery/linking ship together under a new explicit
+   `work-sources:read` scope, while OAuth and installation administration use
+   the accepted account-administration exemption.
+
+No feature code, live GitHub App, migration, production configuration, or
+rollout should begin until this boundary is accepted.
