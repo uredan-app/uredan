@@ -1,4 +1,4 @@
-import { createHash, createHmac, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, createPrivateKey, timingSafeEqual } from "node:crypto";
 
 import { importPKCS8, SignJWT } from "jose";
 import { z } from "zod";
@@ -454,7 +454,19 @@ export async function listGithubInstallations(
 
 async function appJwt(config: Pick<GithubLiveConfig, "appId" | "privateKey">): Promise<string> {
   const now = Math.floor(Date.now() / 1_000);
-  const key = await importPKCS8(config.privateKey, "RS256");
+  let key: Awaited<ReturnType<typeof importPKCS8>>;
+  try {
+    const pkcs8 = createPrivateKey(config.privateKey)
+      .export({ format: "pem", type: "pkcs8" })
+      .toString();
+    key = await importPKCS8(pkcs8, "RS256");
+  } catch (error) {
+    throw new GithubProviderError(
+      "invalid_configuration",
+      "The GitHub App private key is invalid.",
+      { cause: error }
+    );
+  }
   return new SignJWT({})
     .setProtectedHeader({ alg: "RS256", typ: "JWT" })
     .setIssuer(config.appId)
