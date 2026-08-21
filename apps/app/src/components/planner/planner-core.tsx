@@ -354,7 +354,7 @@ export const PLANNER_RECYCLE_DAYS = 7;
 export const PLANNER_SCROLL_EDGE_PX = 160;
 // Keep this at the day-rail gap so mounted earlier columns remain outside the viewport.
 export const PLANNER_DATE_ALIGNMENT_INSET_PX = 12;
-export const PLANNER_TIMELINE_DATE_PROBE_PX = 72;
+export const PLANNER_LEADING_DATE_PROBE_PX = 72;
 export const BULK_PRIORITY_OPTIONS = TASK_CLIENT_PRIORITY_OPTIONS;
 export const PLANNER_PAN_DISTANCE_PX = 5;
 export const PLANNER_NOTIFICATION_IDS = [

@@ -1,17 +1,17 @@
+import {
+  historyStateRecord,
+  withoutNextInternalHistoryState,
+  type HistoryStateRecord
+} from "@/lib/history-state";
+
 const TASK_INSPECTOR_HISTORY_KEY = "__uredanTaskInspector";
 const TASK_INSPECTOR_QUERY_PARAMETER = "task";
 const MAX_TASK_INSPECTOR_ID_LENGTH = 200;
 
-type HistoryRecord = Record<string, unknown>;
-
-function historyRecord(value: unknown): HistoryRecord {
-  return value !== null && typeof value === "object" && !Array.isArray(value)
-    ? (value as HistoryRecord)
-    : {};
-}
+type HistoryRecord = HistoryStateRecord;
 
 export function taskInspectorHistoryTaskId(state: unknown): string | null {
-  const record = historyRecord(state);
+  const record = historyStateRecord(state);
   const marker = record[TASK_INSPECTOR_HISTORY_KEY];
   if (marker === null || typeof marker !== "object" || Array.isArray(marker)) return null;
   const taskId = (marker as HistoryRecord).taskId;
@@ -45,20 +45,14 @@ export function withTaskInspectorUrl(url: string | URL, taskId: string | null): 
 }
 
 export function withTaskInspectorHistory(state: unknown, taskId: string): HistoryRecord {
-  const next: HistoryRecord = {
-    ...historyRecord(state),
+  return {
+    ...withoutNextInternalHistoryState(state),
     [TASK_INSPECTOR_HISTORY_KEY]: { taskId }
   };
-  // Next's public pushState/replaceState patch copies these fields itself. Passing
-  // them back marks the call as an internal router write and drops custom state.
-  delete next.__NA;
-  delete next.__PRIVATE_NEXTJS_INTERNALS_TREE;
-  delete next._N;
-  return next;
 }
 
 export function withoutTaskInspectorHistory(state: unknown): HistoryRecord {
-  const next = { ...historyRecord(state) };
+  const next = historyStateRecord(state);
   delete next[TASK_INSPECTOR_HISTORY_KEY];
   return next;
 }

@@ -15,7 +15,9 @@ describe("planner date history", () => {
       today: "2026-08-19"
     });
     expect(first.mode).toBe("push");
-    expect(first.url).toBe("https://app.uredan.test/planner?view=planner&date=2026-08-20");
+    expect(first.url).toBe(
+      "https://app.uredan.test/planner?start=2026-08-17&view=planner&date=2026-08-20"
+    );
     expect(first.state.keep).toBe(true);
     expect(isPlannerDateHistoryEntry(first.state)).toBe(true);
 
@@ -27,6 +29,33 @@ describe("planner date history", () => {
     });
     expect(next.mode).toBe("replace");
     expect(plannerDateFromUrl(next.url, "2026-08-19")).toBe("2026-08-21");
+  });
+
+  it("keeps its own marker instead of replaying private router state", () => {
+    const update = plannerDateHistoryUpdate({
+      href: "https://app.uredan.test/planner",
+      state: {
+        __NA: true,
+        __PRIVATE_NEXTJS_INTERNALS_TREE: { tree: [] },
+        _N: true,
+        index: 2
+      },
+      selectedDate: "2026-08-20",
+      today: "2026-08-19"
+    });
+
+    expect(update.mode).toBe("push");
+    expect(update.state).toEqual({ __uredanPlannerDateEntry: true, index: 2 });
+    expect(update.url).toBe("https://app.uredan.test/planner?date=2026-08-20");
+
+    const next = plannerDateHistoryUpdate({
+      href: update.url,
+      state: update.state,
+      selectedDate: "2026-08-21",
+      today: "2026-08-19"
+    });
+    expect(next.mode).toBe("replace");
+    expect(Object.keys(next.state).sort()).toEqual(["__uredanPlannerDateEntry", "index"]);
   });
 
   it("removes the date when returning to today and rejects invalid URL dates", () => {

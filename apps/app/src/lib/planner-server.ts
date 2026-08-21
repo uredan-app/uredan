@@ -589,6 +589,7 @@ async function getLiveContext(
 export async function loadPlanner(
   requestHeaders: Headers,
   requestedStartDate?: string,
+  requestedMockToday = requestedStartDate,
   now = requestNow(requestHeaders)
 ): Promise<PlannerPayload> {
   if (isMockAuthMode()) {
@@ -599,8 +600,8 @@ export async function loadPlanner(
       Intl.DateTimeFormat().resolvedOptions().timeZone ??
       "UTC";
     const requestDate = localDate(now, timezone);
-    const today = requestedStartDate ?? requestDate;
-    const startDate = getPlannerWeekStart(today);
+    const today = requestedMockToday ?? requestDate;
+    const startDate = getPlannerWeekStart(requestedStartDate ?? today);
     const appearance = requestedAppearance(requestHeaders);
 
     return {
@@ -686,9 +687,12 @@ export async function loadPlanner(
 export async function loadPlannerShell(
   requestHeaders: Headers,
   requestedStartDate?: string,
+  requestedMockToday = requestedStartDate,
   now = requestNow(requestHeaders)
 ): Promise<PlannerPayload> {
-  if (isMockAuthMode()) return loadPlanner(requestHeaders, requestedStartDate, now);
+  if (isMockAuthMode()) {
+    return loadPlanner(requestHeaders, requestedStartDate, requestedMockToday, now);
+  }
 
   const context = await getLiveContext(requestHeaders, now, true);
   const startDate = getPlannerWeekStart(requestedStartDate ?? context.today);
