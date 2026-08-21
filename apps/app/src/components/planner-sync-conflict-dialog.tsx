@@ -48,6 +48,8 @@ function attemptedChange(conflict: PlannerReplicaConflict): string {
         .join(" · ");
     case "set-completion":
       return mutation.completed ? "Mark complete" : "Mark incomplete";
+    case "correct-completed-timeline":
+      return "Correct completed task timing";
     case "place":
       return mutation.plannedDate ? `Move to ${mutation.plannedDate}` : "Move to Braindump";
     case "assign-list":

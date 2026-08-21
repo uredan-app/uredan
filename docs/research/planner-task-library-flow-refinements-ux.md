@@ -1,6 +1,6 @@
 # Planner and task-library flow refinements UX impact
 
-Reviewed: 2026-08-19
+Reviewed: 2026-08-20
 
 Decision: [ADR 0036](../adr/0036-planner-and-task-library-flow-refinements.md)
 
@@ -225,3 +225,101 @@ ADR 0036 explicitly changes source-ghost, custom-icon, or ordering behavior.
   account deletion, formatting, architecture, MCP registry, migration chain,
   lint, typecheck, unit/integration, Storybook, build, and focused Playwright
   gates.
+
+## Completed Timeline correction amendment
+
+### User outcome and frequency
+
+An owner can correct a completed task whose recorded Timeline position or
+estimate is inaccurate without reopening it, losing completion state, or
+leaving Plan. This is an occasional correction at the existing completed block.
+Success means moving the block changes its fixed start and completion end
+together, while resizing keeps its start and changes its duration and completion
+end together.
+
+### Existing journey and regression surface
+
+Plan already includes completed canonical cards in its reorderable left rail,
+and the Timeline already renders a muted completed history block derived from
+completion time and planned duration. The block currently opens details but
+suppresses pointer, touch, keyboard movement, and resize. The amended journey is
+still **open Plan -> manipulate the completed block -> saved**; the standard-flow
+step delta is zero. Adjacent regression surfaces are active fixed and automatic
+blocks, completed rail order, completion/reopen, task details, current-time and
+due markers, calendar-event lanes, offline replay, version-conflict rollback,
+read-only access, narrow Plan, focus, and reduced motion.
+
+### Current pattern evidence
+
+The existing Uredan Timeline is the exact accepted pattern: active blocks
+already snap pointer/touch movement and keyboard arrows to the saved planning
+increment, and the bottom handle already supports pointer/touch and keyboard
+duration changes. The Sunsama planned/actual-time evidence reviewed above still
+supports correcting time directly at the task/day boundary, while Uredan keeps
+its narrower model of one planned duration and one completion instant. This is
+a bounded extension of an accepted interaction, so inspecting another external
+workflow would not change the insertion point or control hierarchy.
+
+### Options and rejected alternatives
+
+1. Require Reopen, edit, and Complete again. Rejected because it changes task
+   lifecycle, may trigger recurrence or completion feedback, and records the
+   correction as a new completion action.
+2. Edit only the visible block in client state. Rejected because refresh,
+   another client, weekly review, and MCP would retain contradictory history.
+3. Send separate start, duration, and completion writes. Rejected because a
+   partial failure can leave the block internally inconsistent.
+4. Reuse direct block manipulation and persist one atomic completed-timing
+   correction. Selected because it adds no surface or step and keeps server,
+   browser, MCP, and replica semantics aligned.
+
+### Recommended integration and before/after steps
+
+Keep the completed block's muted surface, visible **Completed** label, details
+activation, and lane behavior. Enable the existing block drag and Up/Down or
+Shift+Up/Down commands. Enable its bottom resize handle with the existing
+pointer/touch and keyboard contract. Movement preserves duration and changes the
+completion end; resize preserves start and changes the completion end. Snap to
+the saved increment and constrain the complete interval to the same local day.
+Do not show reset-to-automatic: completed history has no automatic active
+placement, and reopening is the existing lifecycle path back to ordinary
+planning.
+
+### State, responsive, accessibility, and data contract
+
+- Desktop, mobile Plan, pointer, and touch use the same direct manipulation and
+  movement threshold as active blocks. The completed surface remains visible
+  during preview; reduced motion adds no animation.
+- The block and resize handle expose the existing arrow-key instructions,
+  focus rings, and increment/hour shortcuts. Enter or Space still opens details
+  without also moving the task. Pointer movement suppresses accidental details
+  activation exactly as it does for active blocks.
+- Read-only or pending blocks remain inspectable but non-mutable. Loading and
+  empty states do not change. A failed or conflicted correction restores the
+  prior start, duration, completion end, rail order, and focus; no destructive
+  confirmation applies.
+- The owner-scoped, versioned application capability accepts task ID, expected
+  version, local start, and duration. Server authority verifies that the task
+  is completed on a planned day, resolves the completion end in the saved IANA
+  timezone, and atomically updates `planned_start_minutes`, `planned_minutes`,
+  `completed_at`, version, revision, and change log. The interval may end at
+  local midnight but cannot cross into another day. Browser and MCP adapters
+  call the same capability, and the semantic offline outbox replays it with
+  field-aware conflict detection. No schema migration, actual-time field,
+  timer, due-time change, List change, or calendar-event mutation is introduced.
+
+### Verification plan
+
+- Unit-test completed arrangement before correction, corrected fixed starts,
+  midnight bounds, pointer/keyboard movement, duration resize, details
+  activation suppression, read-only/pending state, and active-block regression.
+- Repository/application-test owner isolation, completion/planned-day guards,
+  expected-version conflict, timezone and DST conversion, one atomic revision,
+  idempotent MCP/browser output, and unchanged due/List/order data.
+- Replica-test optimistic projection, offline replay, conflict rollback, and
+  reconciliation of the authoritative completion instant.
+- Storybook-test the completed block's muted identity, move shortcuts, resize
+  handle, details action, narrow viewport, read-only state, and reduced motion.
+- Browser-test the full desktop and 375 px Plan correction journey, then reopen
+  the task and confirm the corrected fixed start and duration remain ordinary
+  active planning metadata.

@@ -269,6 +269,12 @@ export type PlannerReplicaPatch = {
   dueTime?: string | null;
 };
 
+export type PlannerReplicaCompletedTimelineCorrection = {
+  plannedStartMinutes: number;
+  plannedMinutes: number;
+  completedAt: string;
+};
+
 export type PlannerReplicaLabel = {
   id: string;
   name: string;
@@ -924,6 +930,8 @@ function mutationFields(mutation: SyncMutation): string[] {
       return Object.keys(mutation.values);
     case "set-completion":
       return ["completion"];
+    case "correct-completed-timeline":
+      return ["plannedStartMinutes", "plannedMinutes", "completion"];
     case "place":
       return ["plannedDate", "backlogWeekStart", "position"];
     case "assign-list":
@@ -964,6 +972,14 @@ function applyMutation(task: SyncTask | null, mutation: SyncMutation, at: string
       return { ...task, ...mutation.values, updatedAt: at };
     case "set-completion":
       return { ...task, completedAt: mutation.completed ? at : null, updatedAt: at };
+    case "correct-completed-timeline":
+      return {
+        ...task,
+        plannedStartMinutes: mutation.plannedStartMinutes,
+        plannedMinutes: mutation.plannedMinutes,
+        completedAt: mutation.completedAt,
+        updatedAt: at
+      };
     case "place":
       return {
         ...task,
@@ -1665,6 +1681,32 @@ export class PlannerReplica {
     return syncTasksToPlannerTasks(task ? [task] : [])[0]!;
   }
 
+  async correctCompletedTimeline(
+    taskId: string,
+    input: PlannerReplicaCompletedTimelineCorrection
+  ): Promise<PlannerTask> {
+    const task = await this.append((_meta, records) => {
+      const current = records.find((record) => record.id === taskId)?.task;
+      if (!current?.completedAt || !current.plannedDate) {
+        throw new Error("A completed task on a planned day is required.");
+      }
+      return {
+        taskId,
+        mutation: {
+          schemaVersion: PLANNER_SYNC_SCHEMA_VERSION,
+          taskId,
+          baseRevision: current.revision,
+          kind: "correct-completed-timeline",
+          ...input,
+          previousPlannedStartMinutes: current.plannedStartMinutes ?? null,
+          previousPlannedMinutes: current.plannedMinutes,
+          previousCompletedAt: current.completedAt
+        }
+      };
+    });
+    return syncTasksToPlannerTasks(task ? [task] : [])[0]!;
+  }
+
   async assignList(
     taskId: string,
     listId: string | null,
@@ -2199,6 +2241,12 @@ export class PlannerReplica {
     if (values) await this.patch(conflict.taskId, values);
     else if (conflict.mutation.kind === "set-completion") {
       await this.setCompletion(conflict.taskId, conflict.mutation.completed);
+    } else if (conflict.mutation.kind === "correct-completed-timeline") {
+      await this.correctCompletedTimeline(conflict.taskId, {
+        plannedStartMinutes: conflict.mutation.plannedStartMinutes,
+        plannedMinutes: conflict.mutation.plannedMinutes,
+        completedAt: conflict.mutation.completedAt
+      });
     } else if (conflict.mutation.kind === "place") {
       const plannedDate = conflict.mutation.plannedDate;
       const backlogWeekStart = conflict.mutation.backlogWeekStart;

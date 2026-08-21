@@ -347,6 +347,22 @@ const strictSyncMutationSchema = z.discriminatedUnion("kind", [
   z
     .object({
       ...mutationBase,
+      kind: z.literal("correct-completed-timeline"),
+      plannedStartMinutes: plannedStartMinutesSchema,
+      plannedMinutes: z.number().int().min(1).max(1440),
+      completedAt: instantSchema,
+      previousPlannedStartMinutes: plannedStartMinutesSchema.nullable(),
+      previousPlannedMinutes: nullableMinutesSchema,
+      previousCompletedAt: instantSchema
+    })
+    .strict()
+    .refine(
+      ({ plannedStartMinutes, plannedMinutes }) => plannedStartMinutes + plannedMinutes <= 1440,
+      "A completed Timeline correction must remain within its planned local day."
+    ),
+  z
+    .object({
+      ...mutationBase,
       kind: z.literal("place"),
       plannedDate: dateOnlySchema.nullable(),
       backlogWeekStart: backlogWeekStartSchema.nullable(),

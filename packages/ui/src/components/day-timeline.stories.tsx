@@ -6,6 +6,7 @@ import { TaskCard } from "./task-card";
 
 const onChangeStart = fn();
 const onChangeDuration = fn();
+const onCorrectCompletedTiming = fn();
 const onOpenTask = fn();
 const onCreateTaskFromEvent = fn();
 const tasks: DayTimelineTask[] = [
@@ -68,6 +69,7 @@ const meta = {
     planningIncrementMinutes: 5,
     onChangeStart,
     onChangeDuration,
+    onCorrectCompletedTiming,
     onOpenTask,
     onCreateTaskFromEvent
   }
@@ -79,6 +81,7 @@ type Story = StoryObj<typeof meta>;
 export const Default: Story = {
   play: async ({ canvasElement }) => {
     onOpenTask.mockClear();
+    onCorrectCompletedTiming.mockClear();
     const canvas = within(canvasElement);
     const block = canvas.getByRole("button", {
       name: /Prepare the launch brief, scheduled at 09:00/
@@ -224,12 +227,19 @@ export const CompletedHistory: Story = {
     });
     await expect(completed).toHaveAttribute("data-timeline-completed", "true");
     await expect(completed).toHaveAttribute("data-timeline-tone", "muted");
-    await expect(completed).toHaveAttribute("aria-keyshortcuts", "Enter Space");
+    await expect(completed).toHaveAttribute(
+      "aria-keyshortcuts",
+      "Enter Space ArrowUp ArrowDown Shift+ArrowUp Shift+ArrowDown"
+    );
     fireEvent.click(completed);
     await expect(onOpenTask).toHaveBeenCalledWith("completed");
-    await expect(
-      canvas.queryByRole("button", { name: /Resize Send the signed agreement/ })
-    ).not.toBeInTheDocument();
+    completed.focus();
+    await userEvent.keyboard("{ArrowDown}");
+    await expect(onCorrectCompletedTiming).toHaveBeenCalledWith("completed", 665, 30);
+    const resize = canvas.getByRole("button", { name: /Resize Send the signed agreement/ });
+    resize.focus();
+    await userEvent.keyboard("{ArrowDown}");
+    await expect(onCorrectCompletedTiming).toHaveBeenCalledWith("completed", 660, 35);
   }
 };
 

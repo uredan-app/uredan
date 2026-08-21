@@ -362,6 +362,26 @@
       "exemption": null
     },
     {
+      "id": "planning.completed_timeline_update",
+      "description": "Correct a completed task's fixed start, duration, and completion end on its planned local day.",
+      "application": "planning.completed_timeline_update",
+      "authentication": "required",
+      "data": "user",
+      "mode": "write",
+      "inputSchema": "planning.completed_timeline_update.input.v1",
+      "outputSchema": "planning.completed_timeline_update.output.v1",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/task-system/planning/timeline/completed/route.ts",
+        "operation": "PATCH"
+      },
+      "mcp": {
+        "tool": "planning_completed_timeline_update",
+        "scope": "tasks:write"
+      },
+      "exemption": null
+    },
+    {
       "id": "planning.working_hours_read",
       "description": "Read the owner's daily working-hours window used by the Planner timeline.",
       "application": "planning.working_hours_read",

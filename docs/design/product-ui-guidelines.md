@@ -1536,10 +1536,15 @@ available before dismissal.
   not use negative bottom spacing that pulls the Completed disclosure over the
   card. Active tasks, the Completed disclosure, and expanded completed tasks
   remain in normal document order inside that scroller.
-- Completed planned-day tasks remain on that day's Timeline as static muted
-  blocks labelled **Completed**. End the block at the saved completion time and
-  derive its start from the task estimate. Do not expose scheduling, reset, or
-  resize actions on completion-history blocks.
+- Completed planned-day tasks remain on that day's Timeline as muted blocks
+  labelled **Completed**. Before an explicit correction, end the block at the
+  saved completion time and derive its start from the task estimate. Let the
+  owner drag the block or use Up/Down and Shift+Up/Down to correct its start,
+  and expose the same bottom-edge pointer/touch and keyboard duration resize as
+  active blocks. Persist the corrected fixed start, duration, and completion
+  end atomically within the task's planned local day. Keep the completed
+  treatment throughout the interaction and do not expose reset-to-automatic,
+  because a history block has no automatic active placement to restore.
 - Keep the Completed disclosure on the flat day surface without a separator
   border. Completed Planner cards use the same near-transparent 35% muted
   semantic surface as future planned-repeat projections while their foreground

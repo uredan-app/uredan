@@ -160,6 +160,12 @@ export type TrashTaskPage = Readonly<{
 
 export type ReorderTaskMutationOptions = TaskVersionsOptions;
 
+export type CompletedTimelineCorrectionInput = Readonly<{
+  plannedStartMinutes: number;
+  plannedMinutes: number;
+  completedAt: Date;
+}>;
+
 async function bumpLinkedCalendarProjectionEpoch<TQueryResult extends PgQueryResultHKT>(
   taskDatabase: TaskRepositoryDatabase<TQueryResult>,
   ownerId: string,
@@ -2347,6 +2353,76 @@ export function createTaskRepository<TQueryResult extends PgQueryResultHKT = PgQ
         ]);
         const changed = await getRequiredActiveView(taskDatabase, ownerId, taskId);
         if (afterChange) await afterChange(taskDatabase, changed);
+        return getRequiredActiveView(taskDatabase, ownerId, taskId);
+      });
+    },
+
+    async correctCompletedTimeline(
+      ownerId: string,
+      taskId: string,
+      input: CompletedTimelineCorrectionInput,
+      options: TaskMutationOptions = {}
+    ): Promise<TaskView> {
+      const parsedInput = z
+        .object({
+          plannedStartMinutes: z.number().int().min(0).max(1439).multipleOf(5),
+          plannedMinutes: z.number().int().min(1).max(1440),
+          completedAt: z.date()
+        })
+        .strict()
+        .refine(
+          ({ plannedStartMinutes, plannedMinutes }) => plannedStartMinutes + plannedMinutes <= 1440,
+          { path: ["plannedMinutes"] }
+        )
+        .parse(input);
+      const parsedOptions = taskMutationOptionsSchema.parse(options);
+      return runTaskTransaction(database, async (taskDatabase) => {
+        await reconcileOwnerTaskChanges(taskDatabase, ownerId);
+        const current = await requireCurrentTaskVersion(
+          taskDatabase,
+          ownerId,
+          taskId,
+          parsedOptions.expectedVersion
+        );
+        if (current.completedAt === null || current.plannedDate === null) {
+          throw new TaskConflictError(
+            "Only a completed task on a planned day can correct Timeline history."
+          );
+        }
+        const revision = await allocateOwnerTaskRevision(taskDatabase, ownerId);
+        const updatedAt = new Date();
+        const [updated] = await taskDatabase
+          .update(tasks)
+          .set({
+            plannedStartMinutes: parsedInput.plannedStartMinutes,
+            plannedMinutes: parsedInput.plannedMinutes,
+            completedAt: parsedInput.completedAt,
+            positionKey: current.positionKey ?? positionKeyFromLegacySortKey(current.sortKey),
+            revision,
+            version: nextTaskVersion(),
+            updatedAt
+          })
+          .where(
+            and(
+              activeTaskCondition(ownerId),
+              eq(tasks.id, taskId),
+              isNotNull(tasks.completedAt),
+              isNotNull(tasks.plannedDate),
+              expectedTaskVersionCondition(parsedOptions.expectedVersion)
+            )
+          )
+          .returning();
+
+        if (!updated && parsedOptions.expectedVersion !== undefined) {
+          const latest = await getActiveTaskView(taskDatabase, ownerId, taskId);
+          if (latest) {
+            throw new TaskVersionConflictError(parsedOptions.expectedVersion, latest);
+          }
+        }
+        const task = requireTask(updated, taskId);
+        await recordOwnerTaskChanges(taskDatabase, ownerId, revision, [
+          { taskId, changeKind: "upsert", changedAt: task.updatedAt }
+        ]);
         return getRequiredActiveView(taskDatabase, ownerId, taskId);
       });
     },

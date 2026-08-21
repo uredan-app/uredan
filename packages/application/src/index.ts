@@ -65,6 +65,7 @@ export type {
   CalendarProjectionPort
 } from "./calendar/ports";
 export { createCalendarApplication, type CalendarApplication } from "./calendar/service";
+export { instantForLocalDateMinutes } from "./tasks/local-time";
 export {
   ApplicationError,
   applicationErrorCodeSchema,

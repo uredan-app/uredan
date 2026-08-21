@@ -84,6 +84,7 @@ const LEGACY_RECEIPT_MUTATION_KIND = {
   create: "create",
   patch: "patch",
   "set-completion": "set-completion",
+  "correct-completed-timeline": "patch",
   place: "place",
   "assign-list": "patch",
   "set-labels": "patch",
@@ -771,6 +772,50 @@ function createPostgresSyncPersistence(database: Database = getDb()): PlannerSyn
             });
           } catch (error) {
             const result = await canonicalConflict(error, ["completion"]);
+            if (result) return result;
+            throw error;
+          }
+          const updated = await currentTaskView();
+          if (!updated) throw new Error("The task disappeared during synchronization.");
+          return storeResult(appliedResult(mutation.mutationId, requireTaskRevision(updated)));
+        }
+
+        if (mutation.kind === "correct-completed-timeline") {
+          const currentCompletedAt = current.completedAt?.toISOString() ?? null;
+          const alreadyApplied =
+            current.plannedStartMinutes === mutation.plannedStartMinutes &&
+            current.plannedMinutes === mutation.plannedMinutes &&
+            currentCompletedAt === mutation.completedAt;
+          if (alreadyApplied) {
+            return storeResult(appliedResult(mutation.mutationId, requireTaskRevision(current)));
+          }
+          const changedFields = [
+            current.plannedStartMinutes !== mutation.previousPlannedStartMinutes
+              ? "plannedStartMinutes"
+              : null,
+            current.plannedMinutes !== mutation.previousPlannedMinutes ? "plannedMinutes" : null,
+            currentCompletedAt !== mutation.previousCompletedAt ? "completion" : null
+          ].filter((field): field is string => field !== null);
+          if (changedFields.length > 0) {
+            return storeResult(
+              conflictResult(mutation.mutationId, "changed-field", changedFields, current)
+            );
+          }
+
+          try {
+            await canonical.application.correctCompletedTimeline(canonical.principal, {
+              mutationId: mutation.mutationId,
+              taskId: mutation.taskId,
+              expectedVersion: current.version ?? 0,
+              plannedStartMinutes: mutation.plannedStartMinutes,
+              plannedMinutes: mutation.plannedMinutes
+            });
+          } catch (error) {
+            const result = await canonicalConflict(error, [
+              "plannedStartMinutes",
+              "plannedMinutes",
+              "completion"
+            ]);
             if (result) return result;
             throw error;
           }

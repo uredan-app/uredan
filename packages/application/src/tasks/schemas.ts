@@ -637,6 +637,23 @@ export const setTaskTimelineInputSchema = z
   })
   .strict();
 export const setTaskTimelineOutputSchema = z.object({ entry: timelineEntrySchema }).strict();
+export const correctCompletedTimelineInputSchema = z
+  .object({
+    mutationId: mutationIdSchema,
+    taskId: taskIdSchema,
+    expectedVersion: taskVersionSchema,
+    plannedStartMinutes: plannedStartMinutesSchema,
+    plannedMinutes: z.number().int().min(1).max(1440)
+  })
+  .strict()
+  .refine(
+    ({ plannedStartMinutes, plannedMinutes }) => plannedStartMinutes + plannedMinutes <= 1440,
+    {
+      message: "A completed Timeline correction must remain within its planned local day.",
+      path: ["plannedMinutes"]
+    }
+  );
+export const correctCompletedTimelineOutputSchema = taskResultSchema;
 export const workingHoursSchema = z
   .object({
     startMinutes: z.number().int().min(0).max(1425).multipleOf(15),
@@ -1061,6 +1078,10 @@ export const capabilitySchemasById = {
     input: setTaskTimelineInputSchema,
     output: setTaskTimelineOutputSchema
   },
+  "planning.completed_timeline_update": {
+    input: correctCompletedTimelineInputSchema,
+    output: correctCompletedTimelineOutputSchema
+  },
   "planning.working_hours_read": {
     input: getWorkingHoursInputSchema,
     output: getWorkingHoursOutputSchema
@@ -1204,6 +1225,7 @@ export type TaskMutationCapabilityId =
   | "tasks.reorder_organization"
   | "tasks.set_due"
   | "tasks.set_timeline"
+  | "tasks.correct_completed_timeline"
   | "tasks.clear_due"
   | "tasks.trash"
   | "tasks.restore"

@@ -44,6 +44,7 @@ const applicationMethodByCapability = {
   "tasks.clear_due": "clearDue",
   "planning.timeline_read": "getTimeline",
   "planning.timeline_update": "setTimeline",
+  "planning.completed_timeline_update": "correctCompletedTimeline",
   "planning.working_hours_read": "getWorkingHours",
   "planning.working_hours_update": "updateWorkingHours",
   "planning.increment_read": "getPlanningIncrement",
@@ -251,6 +252,17 @@ function createPorts(): TaskApplicationPorts {
           plannedStartMinutes: 555,
           plannedMinutes: 20,
           dueTime: null
+        }
+      }),
+      correctCompletedTimeline: vi.fn().mockResolvedValue({
+        ...task,
+        version: 4,
+        plannedStartMinutes: 540,
+        plannedMinutes: 20,
+        lifecycle: {
+          state: "completed",
+          completedAt: "2026-07-29T07:20:00.000Z",
+          trashedAt: null
         }
       }),
       trash: vi.fn().mockResolvedValue({
