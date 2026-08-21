@@ -1124,6 +1124,15 @@ Authenticated navigation and Tasks:
 - Search matches titles and notes. Use explicit Load more with stable cursor
   ordering rather than infinite scrolling. Manual order is available only
   where one stable destination owns that order.
+- In a complete, unfiltered active List using Default sort, task cards use the
+  ordinary card-surface pointer drag contract to change that List's manual
+  order. Keep the named Move up/down actions as the keyboard, touch, and
+  no-pointer alternative. Moving a List card never changes its planned day,
+  Backlog week, completion lane, List membership, due data, or other task
+  properties. When reordered List tasks already share one planned day, mirror
+  only their new relative order into that day by reusing their existing Planner
+  sort slots. Search, filters, saved views, Smart Views, labels, Trash,
+  non-default sorts, and incomplete cursor results remain non-draggable.
 - Active Lists and global labels are stable owner-managed sidebar orders. On
   desktop, dragging their complete named row reorders them directly without a
   permanent grip. Keep Move up/down in the selected view overflow as the

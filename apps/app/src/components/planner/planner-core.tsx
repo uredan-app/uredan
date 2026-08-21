@@ -372,8 +372,7 @@ export const PLANNER_NOTIFICATION_IDS = [
   "planner-sign-out"
 ] as const;
 export const SORTABLE_TASK_PLUGINS = [SortableKeyboardPlugin];
-export const TASK_DRAG_INTERACTIVE_SELECTOR =
-  'a, button:not([data-task-card-details]), input, textarea, select, summary, label, [contenteditable]:not([contenteditable="false"]), [role="button"], [role="link"], [data-no-task-drag]';
+export { TASK_DRAG_INTERACTIVE_SELECTOR } from "@/lib/task-drag";
 export const PLANNER_SELECTION_EXCLUDED_SELECTOR =
   'a, button, input, textarea, select, summary, label, [contenteditable]:not([contenteditable="false"]), [role="button"], [role="link"], [data-task-id]';
 export const PLANNER_PAN_EXCLUDED_SELECTOR =
