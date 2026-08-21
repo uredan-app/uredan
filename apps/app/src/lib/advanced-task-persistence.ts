@@ -3664,6 +3664,29 @@ export async function replayAdvancedTaskMutation(input: {
           : []
       };
     }
+    case "tasks.group_as_checklist_v2": {
+      const parentTaskId = String(payload.parentTaskId);
+      const sourceTaskIds = Array.isArray(payload.sourceTaskIds)
+        ? payload.sourceTaskIds.map(String)
+        : [];
+      const [parent, checklist, sourceTasks] = await Promise.all([
+        input.repositories.tasks.getById(input.ownerId, parentTaskId),
+        input.port.getChecklistTasks(input.ownerId, parentTaskId),
+        Promise.all(
+          sourceTaskIds.map((taskId) => input.repositories.tasks.getById(input.ownerId, taskId))
+        )
+      ]);
+      if (!parent || sourceTasks.some((task) => task === null)) {
+        throw new ApplicationError("NOT_FOUND", "The grouped checklist tasks were not found.");
+      }
+      return {
+        parentTaskId,
+        parentTaskVersion: checklist.taskVersion,
+        parentListId: parent.listId,
+        items: checklist.items,
+        sourceTaskVersions: Object.fromEntries(sourceTasks.map((task) => [task!.id, task!.version]))
+      };
+    }
     case "tasks.split_duration": {
       const sourceTaskId = String(payload.sourceTaskId);
       const createdTaskId = String(payload.createdTaskId);
