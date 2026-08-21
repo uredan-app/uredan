@@ -81,6 +81,15 @@ selected correction references the actual owner-scoped projection tables in
 those subqueries. It changes no user step or authority boundary and retains the
 transactional rollback behavior for genuine persistence failures.
 
+The repaired production journey then confirmed the staged owner account as
+healthy across two GitHub App installations and five granted repositories. The
+mobile Braindump opened Available work, loaded its first 25 unlinked items, and
+showed no provider error. After that proof, the production owner-cohort variable
+was removed. With the global platform and GitHub gates still enabled, absence of
+that optional cohort makes the existing Settings and Available work journey
+available to every authenticated owner; each owner must still authorize GitHub
+and choose repository access in GitHub's installation UI.
+
 Broad `https:` form submission, wildcard form targets, client-side navigation,
 and a second GitHub setup action are rejected. The selected correction adds
 only `https://github.com` to the existing `form-action` allowlist and retains

@@ -198,13 +198,11 @@ export function resolveWorkSourceRolloutState(
   try {
     const config = resolveWorkSourceConfig(environment);
     const allowlist = ownerAllowlist(environment);
+    const availableToOwner =
+      ownerId === undefined || allowlist === null || allowlist.has(rolloutOwnerId.parse(ownerId));
     return {
       enabled: config.platformEnabled,
-      available:
-        config.githubEnabled &&
-        (ownerId === undefined ||
-          allowlist === null ||
-          allowlist.has(rolloutOwnerId.parse(ownerId)))
+      available: config.githubEnabled && availableToOwner
     };
   } catch {
     return { enabled: true, available: false };

@@ -133,6 +133,21 @@ describe("work-source configuration", () => {
     });
   });
 
+  it("makes configured GitHub available to every owner when no cohort is present", () => {
+    const firstOwnerId = "7ba1c3bf-4ef5-4398-9d7f-5176cbce3fb6";
+    const secondOwnerId = "c11df663-f531-4d6d-abd9-65d3301b5321";
+    const environment = liveEnvironment();
+
+    expect(resolveWorkSourceRolloutState(environment, firstOwnerId)).toEqual({
+      enabled: true,
+      available: true
+    });
+    expect(resolveWorkSourceRolloutState(environment, secondOwnerId)).toEqual({
+      enabled: true,
+      available: true
+    });
+  });
+
   it("fails the owner cohort closed when it is malformed or duplicated", () => {
     const ownerId = "7ba1c3bf-4ef5-4398-9d7f-5176cbce3fb6";
     expect(
