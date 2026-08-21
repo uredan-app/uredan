@@ -11,7 +11,8 @@ import {
 import { resolveWorkSourceConfig } from "@/lib/work-source-config";
 import { enforceRateLimit, rateLimitPolicies } from "@/lib/rate-limit";
 
-const accepted = new Set(["state", "code", "error", "error_description"]);
+const githubOauthIssuer = "https://github.com/login/oauth";
+const accepted = new Set(["iss", "state", "code", "error", "error_description"]);
 
 export async function GET(request: Request): Promise<Response> {
   try {
@@ -24,6 +25,8 @@ export async function GET(request: Request): Promise<Response> {
     const search = new URL(request.url).searchParams;
     if (
       [...search.keys()].some((key) => !accepted.has(key)) ||
+      search.getAll("iss").length !== 1 ||
+      search.get("iss") !== githubOauthIssuer ||
       search.getAll("state").length !== 1 ||
       search.getAll("code").length > 1 ||
       search.getAll("error").length > 1 ||
