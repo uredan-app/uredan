@@ -494,6 +494,51 @@ describe("MCP protocol transport", () => {
     expect(JSON.parse(result.content[0]!.text)).toEqual(result.structuredContent);
   });
 
+  it("routes recurring-task reopen through the canonical completion capability", async () => {
+    const ports = createPorts();
+    vi.mocked(ports.tasks.setCompleted).mockResolvedValue({
+      ...task,
+      version: 4,
+      lifecycle: {
+        state: "active",
+        completedAt: null,
+        trashedAt: null
+      }
+    });
+    const post = createProtocolHandler(createTaskApplication(ports));
+
+    const response = await post(
+      protocolRequest({
+        jsonrpc: "2.0",
+        id: 30,
+        method: "tools/call",
+        params: {
+          name: "tasks_set_completion_v2",
+          arguments: {
+            mutationId,
+            taskId,
+            expectedVersion: 3,
+            completed: false
+          }
+        }
+      })
+    );
+    const rpc = await parseResponse(response);
+
+    expect(ports.tasks.setCompleted).toHaveBeenCalledWith(ownerId, {
+      taskId,
+      expectedVersion: 3,
+      completed: false
+    });
+    expect((rpc.result as { structuredContent: unknown }).structuredContent).toMatchObject({
+      task: {
+        id: taskId,
+        version: 4,
+        lifecycle: { state: "active" }
+      }
+    });
+  });
+
   it("dispatches smart-view and List tools through the same application boundary", async () => {
     const ports = createPorts();
     const application = createTaskApplication(ports);

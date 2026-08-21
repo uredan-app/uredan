@@ -1311,6 +1311,134 @@ describePostgres("advanced task persistence with disposable PostgreSQL", () => {
     await expect(taskRepository.getById(ownerId, nextTaskId)).resolves.toBeNull();
   });
 
+  it("atomically reopens a completed occurrence and moves its incomplete follower to Trash", async () => {
+    const taskRepository = createTaskRepository(harness.database);
+    const recurrenceRepository = createTaskRecurrenceRepository(harness.database);
+    const previousTask = await taskRepository.create(ownerId, {
+      title: recurrenceTemplate.title,
+      plannedDate: "2026-08-10"
+    });
+    await recurrenceRepository.create(ownerId, {
+      id: seriesId,
+      status: "active",
+      timezone: "Europe/Zagreb",
+      anchorKind: "planned_date",
+      rule: { kind: "daily", interval: 1, endsOn: null },
+      template: recurrenceTemplate,
+      occurrence: {
+        taskId: previousTask.id,
+        sequence: 1,
+        anchorDate: "2026-08-10"
+      }
+    });
+    const recurrenceTask = await taskRepository.getById(ownerId, previousTask.id);
+    if (!recurrenceTask) throw new Error("Expected recurrence task.");
+    await recurrenceRepository.persistTransition(
+      ownerId,
+      seriesId,
+      {
+        expectedVersion: 1,
+        status: "active",
+        timezone: "Europe/Zagreb",
+        anchorKind: "planned_date",
+        rule: { kind: "daily", interval: 1, endsOn: null },
+        template: recurrenceTemplate,
+        occurrence: {
+          kind: "close",
+          taskId: previousTask.id,
+          status: "completed",
+          next: {
+            taskId: nextTaskId,
+            sequence: 2,
+            anchorDate: "2026-08-11"
+          }
+        }
+      },
+      async (transaction) => {
+        const scopedTasks = createTaskRepository(transaction);
+        await scopedTasks.setCompletion(
+          ownerId,
+          previousTask.id,
+          true,
+          new Date("2026-08-10T10:00:00.000Z"),
+          { expectedVersion: recurrenceTask.version }
+        );
+        await transaction.insert(tasks).values({
+          id: nextTaskId,
+          ownerId,
+          title: recurrenceTemplate.title,
+          plannedDate: "2026-08-11",
+          version: 1
+        });
+      }
+    );
+    const editedFollower = await taskRepository.update(
+      ownerId,
+      nextTaskId,
+      { title: "Edited incomplete follower" },
+      { expectedVersion: 1 }
+    );
+    const completedPrevious = await taskRepository.getById(ownerId, previousTask.id);
+    if (!completedPrevious) throw new Error("Expected completed recurrence task.");
+
+    await recurrenceRepository.persistTransition(
+      ownerId,
+      seriesId,
+      {
+        expectedVersion: 2,
+        status: "active",
+        timezone: "Europe/Zagreb",
+        anchorKind: "planned_date",
+        rule: { kind: "daily", interval: 1, endsOn: null },
+        template: recurrenceTemplate,
+        occurrence: {
+          kind: "reopen_completed",
+          previous: {
+            taskId: previousTask.id,
+            sequence: 1,
+            anchorDate: "2026-08-10"
+          },
+          generatedTaskId: nextTaskId
+        }
+      },
+      async (transaction) => {
+        const scopedTasks = createTaskRepository(transaction);
+        await scopedTasks.trash(ownerId, nextTaskId, {
+          expectedVersion: editedFollower.version
+        });
+        await scopedTasks.setCompletion(ownerId, previousTask.id, false, new Date(), {
+          expectedVersion: completedPrevious.version
+        });
+      }
+    );
+
+    await expect(recurrenceRepository.getById(ownerId, seriesId)).resolves.toMatchObject({
+      version: 3,
+      currentOccurrence: {
+        taskId: previousTask.id,
+        sequence: 1,
+        status: "active"
+      }
+    });
+    await expect(taskRepository.getById(ownerId, previousTask.id)).resolves.toMatchObject({
+      completedAt: null
+    });
+    await expect(taskRepository.getById(ownerId, nextTaskId)).resolves.toBeNull();
+    await expect(recurrenceRepository.getOccurrenceByTask(ownerId, nextTaskId)).resolves.toBeNull();
+    const trashedFollower = (await taskRepository.getTrash(ownerId)).find(
+      (candidate) => candidate.id === nextTaskId
+    );
+    expect(trashedFollower).toMatchObject({ title: "Edited incomplete follower" });
+
+    await taskRepository.restore(ownerId, nextTaskId, {
+      expectedVersion: trashedFollower!.version
+    });
+    await expect(taskRepository.getById(ownerId, nextTaskId)).resolves.toMatchObject({
+      title: "Edited incomplete follower"
+    });
+    await expect(recurrenceRepository.getOccurrenceByTask(ownerId, nextTaskId)).resolves.toBeNull();
+  });
+
   it("rolls back recurrence Undo when the generated task version changed", async () => {
     const { previousTask, recurrenceRepository, taskRepository } =
       await createSkippedSeriesFixture();

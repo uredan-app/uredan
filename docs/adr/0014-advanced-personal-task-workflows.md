@@ -5,7 +5,8 @@
 - Amended: 2026-08-09 (calendar overlay supersession); 2026-08-11
   (completion after moving a recurring occurrence); 2026-08-13
   (planned-start reminders and recurring reminder defaults); 2026-08-17
-  (single-date planned-repeat exceptions)
+  (single-date planned-repeat exceptions); 2026-08-21
+  (reopening the immediately previous completed occurrence)
 - Partially supersedes:
   [ADR 0013](./0013-personal-task-system-and-navigation.md)
 - Partially superseded by:
@@ -152,6 +153,19 @@ For a planned-date series, they also copy the nullable scheduled Timeline time;
 a due-date series stores no scheduled time because its occurrence has no
 planned day. Checklist completion resets. A non-anchor planned or due date is
 not inferred or copied as a stale absolute date.
+
+Reopening the immediately previous completed occurrence is a recurrence-aware
+inverse transition. It is available only while the generated following
+occurrence is still the current occurrence and remains incomplete. In one
+owner-scoped transaction, Uredan reopens the completed occurrence as the
+series current occurrence, moves the generated following task to recoverable
+Trash, cancels that task's pending reminder, and removes its occurrence link
+so restoring it later produces a standalone task. This preserves edits made to
+the following task without retaining two active occurrences or blocking the
+series sequence. If the following occurrence is complete, the series has
+advanced again, or either task changed concurrently, reopening conflicts and
+preserves the authoritative state. The direct Reopen control gains no
+confirmation or additional step.
 
 ### Reminders and time authority
 

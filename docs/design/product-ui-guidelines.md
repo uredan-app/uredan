@@ -2025,6 +2025,14 @@ a confirmation modal. All means the template plus the current active
 occurrence; completed history is never rewritten. Skip, pause, resume, and stop
 are direct and offer Undo where applicable.
 
+Reopen remains the direct inverse of completion for the immediately previous
+recurring occurrence while its generated following occurrence is still
+current and incomplete. The same one-action control reopens the earlier task
+and moves the following task to recoverable Trash as a standalone task; no
+confirmation or recurrence editor step is added. If the following occurrence
+is complete or the series has advanced again, preserve both tasks and report a
+conflict instead of reopening older history.
+
 Use sentence-case product labels in every Repeat field and selected value;
 never expose storage tokens such as `daily` or `planned_date`. Optional repeat
 boundaries must not look like missing form content: show **No limit** for an

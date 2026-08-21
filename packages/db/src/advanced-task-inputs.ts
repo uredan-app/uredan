@@ -211,6 +211,13 @@ export const persistRecurrenceTransitionInputSchema = z
           previous: previousRecurrenceOccurrenceSchema,
           generatedTaskId: advancedEntityIdSchema.nullable()
         })
+        .strict(),
+      z
+        .object({
+          kind: z.literal("reopen_completed"),
+          previous: previousRecurrenceOccurrenceSchema,
+          generatedTaskId: advancedEntityIdSchema
+        })
         .strict()
     ])
   })

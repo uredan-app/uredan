@@ -45,7 +45,9 @@ import {
   cancelDueRelativeReminder,
   cancelTaskLifecycleReminder,
   rescheduleDueRelativeReminder,
-  reschedulePlannedStartRelativeReminder
+  reschedulePlannedStartRelativeReminder,
+  reopenCompletedRecurringOccurrence,
+  type AdvancedRepositories
 } from "./advanced-task-persistence";
 import {
   decodePlannerListCursor,
@@ -403,6 +405,14 @@ export function createBrowserTaskApplication(
     taskReminderRepository: context.taskReminderRepository,
     taskAttachmentRepository: context.taskAttachmentRepository
   };
+
+  function recurrenceRepositories(scoped: ActiveRepositories): AdvancedRepositories {
+    return {
+      recurrence: scoped.taskRecurrenceRepository,
+      reminders: scoped.taskReminderRepository,
+      tasks: scoped.taskRepository
+    } as AdvancedRepositories;
+  }
 
   function assertOwner(ownerId: string): void {
     if (ownerId !== context.ownerId) {
@@ -977,6 +987,18 @@ export function createBrowserTaskApplication(
       },
       async setCompleted(ownerId, input) {
         assertOwner(ownerId);
+        if (!input.completed) {
+          const reopened = await reopenCompletedRecurringOccurrence(
+            ownerId,
+            { taskId: input.taskId, expectedTaskVersion: input.expectedVersion },
+            {
+              getRepositories: () => recurrenceRepositories(activeRepositories),
+              repositoriesFor: (database) =>
+                recurrenceRepositories(context.repositoriesFor(database))
+            }
+          );
+          if (reopened) return cacheTask(reopened);
+        }
         await rejectRecurrenceLifecycleBypass(input.taskId);
         const task = await activeRepositories.taskRepository.setCompletion(
           ownerId,

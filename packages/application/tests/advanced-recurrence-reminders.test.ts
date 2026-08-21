@@ -876,6 +876,72 @@ describe("advanced recurrence domain", () => {
       }
     });
   });
+
+  it("reopens only the completed occurrence immediately before the current one", () => {
+    expect(
+      transitionRecurrence(
+        {
+          ...recurrenceSeries,
+          status: "paused",
+          currentOccurrence: {
+            id: nextOccurrenceId,
+            sequence: recurrenceSeries.currentOccurrence!.sequence + 1,
+            anchorDate: "2026-07-02"
+          }
+        },
+        {
+          kind: "reopen_completed",
+          expectedVersion: recurrenceSeries.version,
+          idempotencyKey: "recurrence-completion-reopen-0001",
+          previousOccurrence: recurrenceSeries.currentOccurrence!,
+          generatedOccurrenceId: nextOccurrenceId,
+          expectedOccurrenceVersion: 4
+        }
+      )
+    ).toMatchObject({
+      ok: true,
+      value: {
+        series: {
+          status: "paused",
+          currentOccurrence: { id: occurrenceId, sequence: 8 },
+          version: recurrenceSeries.version + 1
+        },
+        effects: [
+          {
+            kind: "reopen_completed_occurrence",
+            generatedOccurrenceId: nextOccurrenceId,
+            expectedOccurrenceVersion: 4
+          }
+        ]
+      }
+    });
+  });
+
+  it("rejects reopening after the recurrence advances beyond the following occurrence", () => {
+    expect(
+      transitionRecurrence(
+        {
+          ...recurrenceSeries,
+          currentOccurrence: {
+            id: nextOccurrenceId,
+            sequence: recurrenceSeries.currentOccurrence!.sequence + 2,
+            anchorDate: "2026-07-03"
+          }
+        },
+        {
+          kind: "reopen_completed",
+          expectedVersion: recurrenceSeries.version,
+          idempotencyKey: "recurrence-completion-reopen-stale-0001",
+          previousOccurrence: recurrenceSeries.currentOccurrence!,
+          generatedOccurrenceId: nextOccurrenceId,
+          expectedOccurrenceVersion: 4
+        }
+      )
+    ).toMatchObject({
+      ok: false,
+      error: { code: "INVALID_STATE" }
+    });
+  });
 });
 
 describe("advanced idempotency domain", () => {
