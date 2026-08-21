@@ -12,7 +12,7 @@ export const contentSecurityPolicy = [
   "frame-src 'none'",
   "frame-ancestors 'none'",
   "base-uri 'self'",
-  "form-action 'self' https://accounts.google.com",
+  "form-action 'self' https://accounts.google.com https://github.com",
   ...(isVercelProduction ? ["upgrade-insecure-requests"] : [])
 ].join("; ");
 

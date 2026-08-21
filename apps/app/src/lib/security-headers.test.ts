@@ -9,8 +9,11 @@ describe("content security policy", () => {
     expect(contentSecurityPolicy).not.toContain("connect-src https:");
   });
 
-  it("allows the Google Calendar OAuth redirect without allowing arbitrary form targets", () => {
-    expect(contentSecurityPolicy).toContain("form-action 'self' https://accounts.google.com");
+  it("allows exact OAuth redirect origins without allowing arbitrary form targets", () => {
+    expect(contentSecurityPolicy).toContain(
+      "form-action 'self' https://accounts.google.com https://github.com"
+    );
+    expect(contentSecurityPolicy).not.toContain("https://*.github.com");
     expect(contentSecurityPolicy).not.toContain("form-action *");
     expect(contentSecurityPolicy).not.toContain("form-action https:");
   });
