@@ -743,6 +743,16 @@ does not provide branch or Environment deployment-branch protection. Upgrade
 to GitHub Pro (or move release control to a separately protected repository)
 if the release must be isolated from other repository writers.
 
+If a merge commit is already on `main` but its tree differs from its reviewed
+pull-request head, the release fails closed. Repair that history only through a
+new, CI-verified pull request based on the affected merge. After that repair PR
+merges, an operator may manually dispatch **Release production** with the
+affected merge's full lowercase SHA as `provenance_base_override_sha`. The
+one-time override is accepted only for `workflow_dispatch`; the current release
+must still be newer than the override, reach it through an unbroken merged-PR
+chain, match the repair PR head tree, and pass exact-head CI. Automatic status
+releases and later releases continue to use the successful deployment ledger.
+
 Configure the `production-database` GitHub Environment as a secret boundary
 without required reviewers or a wait timer:
 
