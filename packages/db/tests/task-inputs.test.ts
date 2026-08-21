@@ -50,7 +50,7 @@ describe("task inputs", () => {
         plannedDate: "2026-08-06",
         plannedStartMinutes: 546
       }).success
-    ).toBe(false);
+    ).toBe(true);
   });
 
   it("rejects impossible calendar dates", () => {

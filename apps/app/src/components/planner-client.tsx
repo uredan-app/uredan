@@ -1842,18 +1842,30 @@ export function PlannerClient({
     setGroupingSaving(true);
     setGroupingError(null);
     try {
-      const parent = await groupTasksAsChecklist(title, groupingTasks);
+      const { parent, parentListId, sourceTaskVersions } = await groupTasksAsChecklist(
+        title,
+        groupingTasks
+      );
       setMutationState((current) => {
         let authoritative = current.authoritative;
         for (const source of groupingTasks) {
           authoritative = applyPlannerChange(authoritative, {
-            kind: "delete",
-            taskId: source.id
+            kind: "create",
+            task: {
+              ...source,
+              parentTaskId: parent.id,
+              listId: parentListId,
+              version: sourceTaskVersions[source.id] ?? source.version,
+              ...(source.listId === parentListId
+                ? {}
+                : { status: undefined, statusOptions: undefined })
+            }
           });
         }
         authoritative = applyPlannerChange(authoritative, { kind: "create", task: parent });
         return { ...current, authoritative };
       });
+      if (usesReplica) void syncReplica();
       clearTaskSelection();
       setGroupingDialogOpen(false);
       setGroupingTasks([]);

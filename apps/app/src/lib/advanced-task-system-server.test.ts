@@ -196,6 +196,64 @@ describe("advanced browser task application", () => {
     expect(getChecklistTasks).toHaveBeenCalledWith(ownerId, taskId);
   });
 
+  it("replays grouped checklist tasks from the authoritative parent and source tasks", async () => {
+    const parentTaskId = "11111111-1111-4111-8111-111111111111";
+    const firstTaskId = "22222222-2222-4222-8222-222222222222";
+    const secondTaskId = "33333333-3333-4333-8333-333333333333";
+    const listId = "44444444-4444-4444-8444-444444444444";
+    const checklist = {
+      taskId: parentTaskId,
+      taskVersion: 4,
+      items: [
+        {
+          id: "55555555-5555-4555-8555-555555555555",
+          taskId: firstTaskId,
+          title: "Draft announcement",
+          completed: false,
+          version: 1
+        },
+        {
+          id: "66666666-6666-4666-8666-666666666666",
+          taskId: secondTaskId,
+          title: "Share announcement",
+          completed: false,
+          version: 1
+        }
+      ]
+    };
+    const getChecklistTasks = vi.fn().mockResolvedValue(checklist);
+    const getById = vi.fn(async (_ownerId: string, taskId: string) => {
+      if (taskId === parentTaskId) return { id: parentTaskId, listId };
+      if (taskId === firstTaskId) return { id: firstTaskId, version: 3 };
+      if (taskId === secondTaskId) return { id: secondTaskId, version: 5 };
+      return null;
+    });
+
+    await expect(
+      replayAdvancedTaskMutation({
+        operation: "tasks.group_as_checklist_v2",
+        ownerId,
+        payload: {
+          idempotencyKey: "group-selected-tasks-v2-0001",
+          parentTaskId,
+          title: "Prepare announcement",
+          sourceTaskIds: [firstTaskId, secondTaskId],
+          expectedVersions: { [firstTaskId]: 2, [secondTaskId]: 4 }
+        },
+        repositories: { tasks: { getById } } as unknown as AdvancedRepositories,
+        port: fakePort({ getChecklistTasks })
+      })
+    ).resolves.toEqual({
+      parentTaskId,
+      parentTaskVersion: 4,
+      parentListId: listId,
+      items: checklist.items,
+      sourceTaskVersions: { [firstTaskId]: 3, [secondTaskId]: 5 }
+    });
+    expect(getChecklistTasks).toHaveBeenCalledWith(ownerId, parentTaskId);
+    expect(getById).toHaveBeenCalledTimes(3);
+  });
+
   it("uses the request instant instead of a fabricated local-noon reminder clock", async () => {
     const setReminder = vi.fn().mockRejectedValue(new Error("stop after observing input"));
     const executeIdempotently: AdvancedTaskApplicationDependencies["executeIdempotently"] = async (

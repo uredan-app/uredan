@@ -1,6 +1,6 @@
 import { createHmac } from "node:crypto";
 
-import { createTaskRepository } from "@uredan/db";
+import { createTaskChecklistRepository, createTaskRepository } from "@uredan/db";
 import { createPostgresTestHarness, type PostgresTestHarness } from "@uredan/db/testing";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -15,6 +15,7 @@ import {
 import { PUT as reorderVersionedTasks } from "../task-system/planning/reorder/route";
 import { POST as createVersionedTask } from "../task-system/tasks/route";
 import { POST as groupTasksAsChecklist } from "../task-system/tasks/group-as-checklist/route";
+import { POST as groupTasksAsChecklistTasks } from "../task-system/tasks/group-as-checklist-tasks/route";
 import {
   GET as getChecklist,
   PATCH as applyChecklist,
@@ -308,6 +309,60 @@ describePostgres("canonical planner-range route with disposable PostgreSQL", () 
         expect.objectContaining({ id: second.id, trashed: true })
       ])
     );
+  });
+
+  it("groups selected tasks as canonical linked checklist tasks without trashing them", async () => {
+    const repository = createTaskRepository();
+    const checklistRepository = createTaskChecklistRepository();
+    const first = await repository.create(ownerA, {
+      title: "Draft the outline",
+      plannedDate: currentDay,
+      backlogWeekStart: null
+    });
+    const second = await repository.create(ownerA, {
+      title: "Share the outline",
+      plannedDate: currentDay,
+      backlogWeekStart: null
+    });
+    const parentTaskId = mutationId(92);
+    const body = {
+      idempotencyKey: mutationId(93),
+      parentTaskId,
+      title: "Prepare the launch",
+      sourceTaskIds: [first.id, second.id],
+      expectedVersions: { [first.id]: first.version, [second.id]: second.version }
+    };
+
+    const response = await groupTasksAsChecklistTasks(
+      routeRequest("/api/task-system/tasks/group-as-checklist-tasks", "POST", ownerA, body)
+    );
+    const responsePayload = await response.json();
+
+    expect(response.status, JSON.stringify(responsePayload)).toBe(201);
+    expect(responsePayload).toMatchObject({
+      parentTaskId,
+      parentTaskVersion: 2,
+      items: [
+        { taskId: first.id, title: "Draft the outline", completed: false, version: 1 },
+        { taskId: second.id, title: "Share the outline", completed: false, version: 1 }
+      ]
+    });
+    const [currentFirst, currentSecond] = await Promise.all([
+      repository.getById(ownerA, first.id),
+      repository.getById(ownerA, second.id)
+    ]);
+    expect(currentFirst).toMatchObject({ id: first.id, version: first.version + 1 });
+    expect(currentSecond).toMatchObject({ id: second.id, version: second.version + 1 });
+    await expect(checklistRepository.listForTask(ownerA, parentTaskId)).resolves.toMatchObject([
+      { linkedTaskId: first.id, title: "Draft the outline" },
+      { linkedTaskId: second.id, title: "Share the outline" }
+    ]);
+
+    const replay = await groupTasksAsChecklistTasks(
+      routeRequest("/api/task-system/tasks/group-as-checklist-tasks", "POST", ownerA, body)
+    );
+    expect(replay.status).toBe(201);
+    await expect(replay.json()).resolves.toEqual(responsePayload);
   });
 
   it("atomically converts a checklist item to an owner task and replays idempotently", async () => {

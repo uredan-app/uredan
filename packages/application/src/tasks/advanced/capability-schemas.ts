@@ -411,6 +411,19 @@ const groupTasksAsChecklistOutputSchema = z
   })
   .strict();
 
+const groupTasksAsChecklistTasksOutputSchema = z
+  .object({
+    parentTaskId: taskIdSchema,
+    parentTaskVersion: taskVersionSchema,
+    parentListId: taskIdSchema.nullable(),
+    items: checklistTasksSchema.refine(
+      (items) => items.every(({ taskId }) => taskId !== null),
+      "Every grouped checklist item must link to a task."
+    ),
+    sourceTaskVersions: expectedTaskVersionsSchema
+  })
+  .strict();
+
 const splitTaskDurationInputSchema = z
   .object({
     idempotencyKey: idempotencyKeySchema,
@@ -847,6 +860,10 @@ export const advancedCapabilitySchemasById = {
   "tasks.group_as_checklist": {
     input: groupTasksAsChecklistInputSchema,
     output: groupTasksAsChecklistOutputSchema
+  },
+  "tasks.group_as_checklist_v2": {
+    input: groupTasksAsChecklistInputSchema,
+    output: groupTasksAsChecklistTasksOutputSchema
   },
   "tasks.split_duration": {
     input: splitTaskDurationInputSchema,

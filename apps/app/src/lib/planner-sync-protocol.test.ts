@@ -90,7 +90,7 @@ describe("planner sync protocol", () => {
     ).toThrow();
   });
 
-  it("accepts an independent five-minute timeline patch and rejects invalid edits", () => {
+  it("accepts an independent minute-precise timeline patch and rejects mixed edits", () => {
     const timelinePatch = {
       schemaVersion: PLANNER_SYNC_SCHEMA_VERSION,
       mutationId: "00000000-0000-4000-8000-000000000001",
@@ -140,7 +140,7 @@ describe("planner sync protocol", () => {
           }
         ]
       }).success
-    ).toBe(false);
+    ).toBe(true);
   });
 
   it("accepts one bounded completed Timeline correction", () => {

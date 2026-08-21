@@ -24,6 +24,7 @@ export const Default: Story = {
     submit.mockClear();
     const body = within(document.body);
     const title = body.getByRole("textbox", { name: "Parent task title" });
+    await expect(body.getByText(/linked checklist tasks and keep their details/)).toBeVisible();
     await expect(title).toHaveFocus();
     await userEvent.type(title, "Prepare launch{Enter}");
     await expect(submit).toHaveBeenCalledWith("Prepare launch");

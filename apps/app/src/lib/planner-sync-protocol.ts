@@ -32,7 +32,7 @@ const backlogWeekStartSchema = dateOnlySchema.refine(
 const instantSchema = z.iso.datetime({ offset: true });
 const nullableNotesSchema = z.string().max(10_000).nullable();
 const nullableMinutesSchema = z.number().int().min(1).max(1_440).nullable();
-const plannedStartMinutesSchema = z.number().int().min(0).max(1439).multipleOf(5);
+const plannedStartMinutesSchema = z.number().int().min(0).max(1439);
 const taskPrioritySchema = z.enum(["none", "low", "medium", "high"]);
 const positionKeySchema = z.string().regex(POSITION_KEY_PATTERN);
 const dueTimeSchema = z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/);
@@ -58,6 +58,15 @@ const syncTaskReminderSchema = z
     localTime: dueTimeSchema,
     timezone: z.string().trim().min(1).max(100),
     status: z.enum(["scheduled", "suspended"])
+  })
+  .strict();
+const syncChecklistTaskItemSchema = z
+  .object({
+    id: z.uuid(),
+    taskId: z.uuid().nullable(),
+    title: z.string().trim().min(1).max(500),
+    completed: z.boolean(),
+    version: z.number().int().nonnegative()
   })
   .strict();
 const syncRecurrencePreviewTemplateSchema = z
@@ -192,6 +201,7 @@ const syncTaskObjectSchema = z
       .nullable()
       .default(null),
     checklistPlannedMinutes: z.number().int().nonnegative().max(144_000).nullable().default(null),
+    checklistItems: z.array(syncChecklistTaskItemSchema).max(100).optional(),
     labels: z.array(syncTaskLabelSchema).max(100).default([]),
     status: syncTaskStatusSchema.optional(),
     statusOptions: z.array(syncTaskStatusSchema).min(2).max(20).optional(),

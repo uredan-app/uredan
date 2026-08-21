@@ -41,7 +41,7 @@ type ReplicaSessionBroadcastMessage = {
 };
 const COMPACTION_SORT_KEY_STEP = 1024;
 const CALENDAR_EVENT_RETENTION_MILLISECONDS = 30 * 24 * 60 * 60_000;
-const TASK_PROJECTION_VERSION = 2;
+const TASK_PROJECTION_VERSION = 3;
 const CALENDAR_PROJECTION_EPOCH_PATTERN =
   /^(0|[1-9][0-9]{0,18}):[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
@@ -880,7 +880,7 @@ function compareTasks(left: SyncTask, right: SyncTask): number {
 
 export function syncTasksToPlannerTasks(tasks: SyncTask[]): PlannerTask[] {
   const groupIndexes = new Map<string, number>();
-  return [...tasks].sort(compareTasks).map((task) => {
+  const projected = [...tasks].sort(compareTasks).map((task) => {
     const group = placementKey(task);
     const index = groupIndexes.get(group) ?? 0;
     groupIndexes.set(group, index + 1);
@@ -906,6 +906,7 @@ export function syncTasksToPlannerTasks(tasks: SyncTask[]): PlannerTask[] {
       dueTime: task.dueTime,
       checklistProgress: task.checklistProgress,
       checklistPlannedMinutes: task.checklistPlannedMinutes,
+      checklistItems: task.checklistItems,
       labels: task.labels.map(({ name }) => name),
       labelIds: task.labels.map(({ id }) => id),
       status: task.status,
@@ -917,6 +918,25 @@ export function syncTasksToPlannerTasks(tasks: SyncTask[]): PlannerTask[] {
       reminder: task.reminder,
       attachmentPreview: task.attachmentPreview ?? null,
       origin: task.origin ?? null
+    };
+  });
+  const childrenByParent = new Map<string, PlannerTask[]>();
+  for (const task of projected) {
+    if (!task.parentTaskId) continue;
+    const children = childrenByParent.get(task.parentTaskId) ?? [];
+    children.push(task);
+    childrenByParent.set(task.parentTaskId, children);
+  }
+  return projected.map((task) => {
+    const children = childrenByParent.get(task.id);
+    if (!children) return task;
+    const childrenById = new Map(children.map((child) => [child.id, child]));
+    return {
+      ...task,
+      checklistTasks: (task.checklistItems ?? []).flatMap(({ taskId }) => {
+        const child = taskId ? childrenById.get(taskId) : undefined;
+        return child ? [child] : [];
+      })
     };
   });
 }
@@ -955,6 +975,7 @@ function applyMutation(task: SyncTask | null, mutation: SyncMutation, at: string
         dueTime: mutation.task.dueTime ?? null,
         checklistProgress: null,
         checklistPlannedMinutes: null,
+        checklistItems: [],
         labels: [],
         workSessions: [],
         recurrenceStatus: null,
@@ -1185,7 +1206,7 @@ export class PlannerReplica {
   }
 
   private normalizeSeed(task: PlannerTask | SyncTask, at: string): SyncTask {
-    if (isSyncTask(task)) return task;
+    if (isSyncTask(task)) return { ...task, checklistItems: task.checklistItems ?? [] };
     return {
       id: task.id,
       parentTaskId: task.parentTaskId ?? null,
@@ -1206,6 +1227,10 @@ export class PlannerReplica {
       dueTime: task.dueTime ?? null,
       checklistProgress: task.checklistProgress ?? null,
       checklistPlannedMinutes: task.checklistPlannedMinutes ?? null,
+      checklistItems: (task.checklistItems ?? []).map((item) => ({
+        ...item,
+        taskId: item.taskId ?? null
+      })),
       labels: (task.labelIds ?? []).flatMap((id, index) => {
         const name = task.labels?.[index];
         return name ? [{ id, name }] : [];

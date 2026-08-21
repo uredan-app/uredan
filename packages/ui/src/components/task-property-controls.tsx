@@ -414,12 +414,24 @@ function TaskDurationPicker({
         )}
       </PopoverTrigger>
       <PopoverContent align="start" aria-busy={busy || undefined} className="w-64 p-3">
-        <PopoverHeader>
-          <PopoverTitle>Planned time</PopoverTitle>
-          <PopoverDescription>
-            Enter minutes or a compact duration such as 1h30 or 1 30.
-          </PopoverDescription>
-        </PopoverHeader>
+        <div className="flex items-start justify-between gap-2">
+          <PopoverHeader className="min-w-0 flex-1">
+            <PopoverTitle>Planned time</PopoverTitle>
+            <PopoverDescription>
+              Enter minutes or a compact duration such as 1h30 or 1 30.
+            </PopoverDescription>
+          </PopoverHeader>
+          {onSuggest ? (
+            <AiSuggestionButton
+              label="Suggest time"
+              loadingLabel="Suggesting time..."
+              loading={suggesting}
+              disabled={busy}
+              className="-mr-1 -mt-1 shrink-0"
+              onClick={() => void suggestMinutes()}
+            />
+          ) : null}
+        </div>
         {pending ? (
           <p role="status" className="mb-2 text-xs text-muted-foreground">
             Estimating a planned time. Choosing one now keeps your value.
@@ -439,17 +451,8 @@ function TaskDurationPicker({
             </Button>
           ))}
         </div>
-        {onSuggest ? (
+        {onSuggest && (suggestionMessage || suggestionError) ? (
           <div className="mt-2 grid gap-1">
-            <div className="flex justify-end">
-              <AiSuggestionButton
-                label="Suggest time"
-                loadingLabel="Suggesting time..."
-                loading={suggesting}
-                disabled={busy}
-                onClick={() => void suggestMinutes()}
-              />
-            </div>
             {suggestionMessage ? (
               <p role="status" className="text-xs text-muted-foreground">
                 {suggestionMessage}

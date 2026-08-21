@@ -1282,6 +1282,26 @@
       "exemption": null
     },
     {
+      "id": "tasks.group_as_checklist_v2",
+      "description": "Atomically create one parent checklist and preserve the ordered source tasks as canonical linked checklist tasks.",
+      "application": "tasks.group_as_checklist_v2",
+      "authentication": "required",
+      "data": "user",
+      "mode": "write",
+      "inputSchema": "tasks.group_as_checklist_v2.input.v1",
+      "outputSchema": "tasks.group_as_checklist_v2.output.v1",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/task-system/tasks/group-as-checklist-tasks/route.ts",
+        "operation": "POST"
+      },
+      "mcp": {
+        "tool": "tasks_group_as_checklist_v2",
+        "scope": "tasks:write"
+      },
+      "exemption": null
+    },
+    {
       "id": "tasks.split_duration",
       "description": "Atomically create an adjacent sibling task with an allocated duration and set the source task to the confirmed remaining duration.",
       "application": "tasks.split_duration",

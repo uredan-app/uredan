@@ -2201,6 +2201,112 @@ export function createAdvancedTaskPersistencePort(
       };
     },
 
+    async groupTasksAsChecklistTasks(ownerId, input) {
+      return repositories().tasks.runOwnerTransaction(ownerId, async (database) => {
+        const scoped = repositoriesFor(database);
+        const sourceTasks = await Promise.all(
+          input.sourceTaskIds.map((taskId) => scoped.tasks.getById(ownerId, taskId))
+        );
+        if (sourceTasks.some((task) => task === null)) {
+          throw new ApplicationError("NOT_FOUND", "A selected task was not found.");
+        }
+        const tasksToGroup = sourceTasks as TaskView[];
+        for (const task of tasksToGroup) {
+          if (task.version !== input.expectedVersions[task.id]) {
+            throw new ApplicationError(
+              "CONFLICT",
+              "A selected task changed before the group was created."
+            );
+          }
+          const [parentLink, recurrence, childRows] = await Promise.all([
+            scoped.checklists.getParentForLinkedTask(ownerId, task.id),
+            scoped.recurrence.getByTask(ownerId, task.id),
+            scoped.checklists.listForTask(ownerId, task.id)
+          ]);
+          if (parentLink) {
+            throw new ApplicationError(
+              "CONFLICT",
+              "A checklist task cannot be grouped into another checklist."
+            );
+          }
+          if (childRows.length > 0) {
+            throw new ApplicationError(
+              "CONFLICT",
+              "A task with checklist items cannot become a checklist task."
+            );
+          }
+          if (recurrence) {
+            throw new ApplicationError(
+              "CONFLICT",
+              "Recurring tasks cannot be converted into checklist tasks."
+            );
+          }
+        }
+
+        const first = tasksToGroup[0]!;
+        const sharesPlacement = tasksToGroup.every(
+          (task) =>
+            task.plannedDate === first.plannedDate &&
+            task.backlogWeekStart === first.backlogWeekStart
+        );
+        const sharesOrganization = tasksToGroup.every((task) => task.listId === first.listId);
+        const parentListId = sharesOrganization ? first.listId : null;
+        const parent = await scoped.tasks.createWithTaskSystemMetadata(ownerId, {
+          id: input.parentTaskId,
+          title: input.title,
+          notes: null,
+          plannedMinutes: null,
+          plannedStartMinutes: null,
+          priority: "none",
+          plannedDate: sharesPlacement ? first.plannedDate : null,
+          backlogWeekStart: sharesPlacement ? first.backlogWeekStart : null,
+          ...(sharesPlacement ? { sortKey: first.sortKey } : {}),
+          listId: parentListId,
+          ...(sharesOrganization ? { organizationSortKey: first.organizationSortKey } : {}),
+          dueDate: null,
+          dueTime: null
+        });
+
+        let linkedTasks = tasksToGroup;
+        if (!sharesOrganization) {
+          linkedTasks = await scoped.lists.assignTasks(
+            ownerId,
+            { taskIds: input.sourceTaskIds, listId: null },
+            { expectedVersions: input.expectedVersions }
+          );
+        }
+
+        const checklist = await scoped.checklists.replace(ownerId, parent.id, {
+          expectedTaskVersion: parent.version,
+          expectedItemVersions: {},
+          items: linkedTasks.map((task) => ({
+            id: randomUUID(),
+            linkedTaskId: task.id,
+            title: task.title,
+            completed: task.completedAt !== null,
+            version: 1
+          }))
+        });
+
+        if (sharesOrganization) {
+          linkedTasks = await scoped.tasks.touchRelationshipMetadata(ownerId, {
+            taskIds: input.sourceTaskIds,
+            expectedVersions: input.expectedVersions
+          });
+        }
+
+        return {
+          parentTaskId: parent.id,
+          parentTaskVersion: checklist.taskVersion,
+          parentListId,
+          items: canonicalChecklistTasks(checklist.items),
+          sourceTaskVersions: Object.fromEntries(
+            linkedTasks.map(({ id, version }) => [id, version])
+          )
+        };
+      });
+    },
+
     async splitTaskDuration(ownerId, input) {
       return repositories().tasks.runOwnerTransaction(ownerId, async (database) => {
         const scoped = repositoriesFor(database);
@@ -3556,6 +3662,29 @@ export async function replayAdvancedTaskMutation(input: {
         trashedTaskIds: Array.isArray(payload.sourceTaskIds)
           ? payload.sourceTaskIds.map(String)
           : []
+      };
+    }
+    case "tasks.group_as_checklist_v2": {
+      const parentTaskId = String(payload.parentTaskId);
+      const sourceTaskIds = Array.isArray(payload.sourceTaskIds)
+        ? payload.sourceTaskIds.map(String)
+        : [];
+      const [parent, checklist, sourceTasks] = await Promise.all([
+        input.repositories.tasks.getById(input.ownerId, parentTaskId),
+        input.port.getChecklistTasks(input.ownerId, parentTaskId),
+        Promise.all(
+          sourceTaskIds.map((taskId) => input.repositories.tasks.getById(input.ownerId, taskId))
+        )
+      ]);
+      if (!parent || sourceTasks.some((task) => task === null)) {
+        throw new ApplicationError("NOT_FOUND", "The grouped checklist tasks were not found.");
+      }
+      return {
+        parentTaskId,
+        parentTaskVersion: checklist.taskVersion,
+        parentListId: parent.listId,
+        items: checklist.items,
+        sourceTaskVersions: Object.fromEntries(sourceTasks.map((task) => [task!.id, task!.version]))
       };
     }
     case "tasks.split_duration": {
