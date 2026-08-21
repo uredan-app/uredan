@@ -126,9 +126,11 @@ export const CanonicalTaskItems: Story = {
     await expect(canvas.queryByRole("textbox", { name: "Checklist item 2" })).toBeNull();
     await expect(canvas.getByText("30m")).toBeVisible();
     const label = canvas.getByText("Deep work");
-    await expect(label).toBeVisible();
+    await expect(label).not.toBeVisible();
     canvas.getByRole("button", { name: "View details for Share the notes" }).focus();
-    await expect(label).toBeVisible();
+    await waitFor(async () => {
+      await expect(label).toBeVisible();
+    });
     await userEvent.click(canvas.getByRole("button", { name: "Complete: Share the notes" }));
     await expect(args.onToggle).toHaveBeenCalledWith({ ...items[1], taskId: "task-item-2" }, true);
 

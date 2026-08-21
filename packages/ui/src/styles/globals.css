@@ -538,30 +538,26 @@ html[data-alpha-notice-dismissed="true"] [data-slot="alpha-banner"] {
   min-width: 2.75rem;
 }
 
-[data-slot="task-card"]
-  > [data-slot="task-card-action-row"]
-  [data-assigned="true"]
-  .uredan-task-card-action-text,
-[data-slot="task-card"]
-  > [data-slot="task-card-action-row"]
-  [data-assigned="true"].uredan-task-card-action-text {
-  display: inline;
-}
-
-[data-slot="task-card"]
-  > [data-slot="task-card-action-row"]
-  [data-assigned="true"]
-  .uredan-task-card-expandable-action,
-[data-slot="task-card"]
-  > [data-slot="task-card-action-row"]
-  [data-assigned="true"].uredan-task-card-expandable-action {
-  width: auto;
-  padding-inline: 0.5rem;
-}
-
 @media (min-width: 640px) {
   [data-slot="task-card"] > [data-slot="task-card-action-row"] .uredan-task-card-expandable-action {
     min-width: 2rem;
+  }
+}
+
+@media (max-width: 767.98px), (hover: none), (pointer: coarse) {
+  [data-slot="task-card"]
+    > [data-slot="task-card-action-row"]
+    [data-task-card-named-action][data-assigned="true"]
+    .uredan-task-card-action-text {
+    display: inline;
+  }
+
+  [data-slot="task-card"]
+    > [data-slot="task-card-action-row"]
+    [data-task-card-named-action][data-assigned="true"]
+    .uredan-task-card-expandable-action {
+    width: auto;
+    padding-inline: 0.5rem;
   }
 }
 
@@ -596,5 +592,36 @@ html[data-alpha-notice-dismissed="true"] [data-slot="alpha-banner"] {
     overflow: visible;
     pointer-events: auto;
     opacity: 1;
+  }
+
+  [data-slot="task-card"]:hover
+    > [data-slot="task-card-action-row"]
+    [data-task-card-named-action][data-assigned="true"]
+    .uredan-task-card-action-text,
+  [data-slot="task-card"]:focus-within
+    > [data-slot="task-card-action-row"]
+    [data-task-card-named-action][data-assigned="true"]
+    .uredan-task-card-action-text,
+  [data-slot="task-card"][data-selected]
+    > [data-slot="task-card-action-row"]
+    [data-task-card-named-action][data-assigned="true"]
+    .uredan-task-card-action-text {
+    display: inline;
+  }
+
+  [data-slot="task-card"]:hover
+    > [data-slot="task-card-action-row"]
+    [data-task-card-named-action][data-assigned="true"]
+    .uredan-task-card-expandable-action,
+  [data-slot="task-card"]:focus-within
+    > [data-slot="task-card-action-row"]
+    [data-task-card-named-action][data-assigned="true"]
+    .uredan-task-card-expandable-action,
+  [data-slot="task-card"][data-selected]
+    > [data-slot="task-card-action-row"]
+    [data-task-card-named-action][data-assigned="true"]
+    .uredan-task-card-expandable-action {
+    width: auto;
+    padding-inline: 0.5rem;
   }
 }

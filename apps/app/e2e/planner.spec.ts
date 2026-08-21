@@ -252,14 +252,14 @@ test("uses native desktop selection and copies the task context as Markdown", as
   const unsetPriority = plannerTask(page, "demo-book", "braindump").locator(
     '[data-task-card-optional-control="priority"][data-assigned="false"]'
   );
-  const assignedValueText = ["High priority", "Planning"].map((label) =>
-    firstArticle.getByText(label, { exact: true })
-  );
+  const namedActionText = firstArticle.getByText("Planning", { exact: true });
+  const iconOnlyValueText = firstArticle.getByText("High priority", { exact: true });
   const unsetPriorityText = plannerTask(page, "demo-book", "braindump").getByText("No priority", {
     exact: true
   });
   await expect(firstArticle.getByText("Complete", { exact: true })).toHaveCount(0);
-  for (const label of assignedValueText) await expect(label).toBeVisible();
+  await expect(namedActionText).toBeHidden();
+  await expect(iconOnlyValueText).toBeHidden();
   await expect(unsetPriorityText).toBeHidden();
   await expect(firstUnsetDue).toHaveCSS("opacity", "0");
   await expect(unsetPriority).toHaveCSS("opacity", "0");
@@ -267,7 +267,8 @@ test("uses native desktop selection and copies the task context as Markdown", as
   await plannerTask(page, "demo-book", "braindump").hover();
   await expect(unsetPriority).toHaveCSS("opacity", "1");
   await firstArticle.hover();
-  for (const label of assignedValueText) await expect(label).toBeVisible();
+  await expect(namedActionText).toBeVisible();
+  await expect(iconOnlyValueText).toBeHidden();
   await expect(unsetPriorityText).toBeHidden();
   await expect(firstUnsetDue).toHaveCSS("opacity", "1");
   const beforeContextBounds = await firstArticle.boundingBox();
@@ -5667,9 +5668,8 @@ test("provides one-day mobile navigation below the desktop breakpoint", async ({
 
   const mobileTask = plannerTask(page, "demo-focus", "2026-07-27");
   await expect(mobileTask.getByText("Complete", { exact: true })).toHaveCount(0);
-  for (const label of ["High priority", "Planning"]) {
-    await expect(mobileTask.getByText(label, { exact: true })).toBeVisible();
-  }
+  await expect(mobileTask.getByText("Planning", { exact: true })).toBeVisible();
+  await expect(mobileTask.getByText("High priority", { exact: true })).toBeHidden();
   await expect(
     mobileTask.getByRole("button", {
       name: "Priority for Shape the day before it shapes you: High priority"
