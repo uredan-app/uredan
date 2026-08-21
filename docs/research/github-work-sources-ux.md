@@ -57,6 +57,13 @@ The selected correction accepts exactly one issuer with the exact GitHub OAuth
 value while still rejecting a missing, duplicated, unexpected, or different
 issuer. This adds no user-visible step and keeps callback data out of telemetry.
 
+After the issuer correction, production completed token exchange, identity
+lookup, and credential persistence but repository discovery failed while
+signing an installation request. GitHub downloads App private keys in PKCS#1
+form, while the original signer accepted only PKCS#8. The selected correction
+parses the provider-generated RSA key and normalizes it to PKCS#8 only in memory
+before signing. It neither changes the secret at rest nor logs key material.
+
 Broad `https:` form submission, wildcard form targets, client-side navigation,
 and a second GitHub setup action are rejected. The selected correction adds
 only `https://github.com` to the existing `form-action` allowlist and retains
@@ -93,6 +100,8 @@ unchanged.
   provider payloads and OAuth material must never be logged.
 - Assert the callback accepts exactly one GitHub OAuth issuer and rejects a
   missing, duplicated, unexpected, or non-GitHub issuer before completion.
+- Assert installation-token signing accepts GitHub's generated PKCS#1 App key
+  without retaining or logging normalized key material.
 - In the released production application, submit **Connect GitHub**, confirm
   GitHub authorization loads, return through the exact callback, and verify the
   connected identity and granted repository count without exposing private

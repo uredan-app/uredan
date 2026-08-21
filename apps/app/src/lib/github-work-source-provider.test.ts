@@ -1,9 +1,10 @@
-import { createHmac } from "node:crypto";
+import { createHmac, generateKeyPairSync } from "node:crypto";
 
 import { describe, expect, it, vi } from "vitest";
 
 import {
   buildGithubAuthorizationUrl,
+  createGithubInstallationToken,
   exchangeGithubCode,
   githubRateLimitRetryAt,
   listGithubRepositories,
@@ -275,6 +276,35 @@ describe("GitHub work-source provider", () => {
         redirect: "error",
         body: JSON.stringify({ access_token: "ghu_user-token" }),
         headers: expect.objectContaining({ Authorization: expect.stringMatching(/^Basic /) })
+      })
+    );
+  });
+
+  it("signs installation requests with GitHub-generated PKCS#1 private keys", async () => {
+    const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2_048 });
+    const githubPrivateKey = privateKey.export({ format: "pem", type: "pkcs1" }).toString();
+    const fetchProvider = vi.fn<typeof fetch>().mockResolvedValue(
+      json({
+        token: "ghs_installation-token",
+        expires_at: "2026-08-21T02:00:00.000Z"
+      })
+    );
+
+    await expect(
+      createGithubInstallationToken(
+        fetchProvider,
+        { appId: "1234567", privateKey: githubPrivateKey },
+        "987654321"
+      )
+    ).resolves.toEqual({
+      token: "ghs_installation-token",
+      expiresAt: new Date("2026-08-21T02:00:00.000Z")
+    });
+    expect(fetchProvider).toHaveBeenCalledWith(
+      "https://api.github.com/app/installations/987654321/access_tokens",
+      expect.objectContaining({
+        method: "POST",
+        headers: expect.objectContaining({ Authorization: expect.stringMatching(/^Bearer /) })
       })
     );
   });
