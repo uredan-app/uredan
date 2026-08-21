@@ -65,6 +65,7 @@ export type TaskCardTask = {
   labels?: string[];
   labelColorTokens?: TaskLabelColorToken[];
   labelIcons?: Array<TaskLabelIconName | null>;
+  labelCustomIconUrls?: Array<string | null>;
   recurrenceStatus?: "active" | "paused" | null;
   reminderLabel?: string | null;
   reminderStatus?: "scheduled" | "suspended" | null;
@@ -96,6 +97,7 @@ export type PlannedRepeatPreview = {
     name: string;
     colorToken: TaskLabelColorToken;
     icon?: TaskLabelIconName | null;
+    customIconUrl?: string | null;
   }>;
   checklistTotal?: number;
   reminderLabel?: string | null;
@@ -782,6 +784,7 @@ function TaskCard({
                     <LabelColorIcon
                       colorToken={task.labelColorTokens?.[index] ?? "stone"}
                       icon={task.labelIcons?.[index]}
+                      customIconUrl={task.labelCustomIconUrls?.[index]}
                     />
                     <span aria-hidden="true" className="uredan-task-card-action-text">
                       {label}
@@ -940,9 +943,9 @@ function PlannedRepeatTaskCard({
                 0/{preview.checklistTotal}
               </span>
             ) : null}
-            {preview.labels?.slice(0, 2).map(({ name, colorToken, icon }) => (
+            {preview.labels?.slice(0, 2).map(({ name, colorToken, icon, customIconUrl }) => (
               <span key={name} className="inline-flex min-w-0 items-center gap-1">
-                <LabelColorIcon colorToken={colorToken} icon={icon} />
+                <LabelColorIcon colorToken={colorToken} icon={icon} customIconUrl={customIconUrl} />
                 <span className="truncate">{name}</span>
               </span>
             ))}

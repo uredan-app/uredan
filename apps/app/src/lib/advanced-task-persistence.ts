@@ -369,24 +369,92 @@ export function expirePastScheduledReminder(
   });
 }
 
-function canonicalLabel(label: TaskLabel): taskAdvancedLabelsAndSavedViews.Label {
+const CUSTOM_ICON_MAX_BYTES = 131_072;
+const CUSTOM_ICON_MAX_EDGE = 512;
+
+/**
+ * A stored custom icon is owner-private content served straight back to the browser, so the
+ * bytes are decoded and probed before any write: the declared size must match, the payload must
+ * round-trip as base64, and the real image must be a static raster of the declared media type.
+ */
+async function assertValidCustomIcon(icon: {
+  contentType: "image/png" | "image/jpeg" | "image/webp";
+  contentBase64: string;
+  byteSize: number;
+}): Promise<void> {
+  const bytes = Buffer.from(icon.contentBase64, "base64");
+  if (
+    bytes.byteLength !== icon.byteSize ||
+    bytes.byteLength > CUSTOM_ICON_MAX_BYTES ||
+    bytes.toString("base64") !== icon.contentBase64
+  ) {
+    throw new ApplicationError("INVALID_INPUT", "The custom icon was not valid.");
+  }
+  let metadata: Awaited<ReturnType<ReturnType<typeof sharp>["metadata"]>>;
+  try {
+    metadata = await sharp(bytes, {
+      animated: false,
+      limitInputPixels: CUSTOM_ICON_MAX_EDGE * CUSTOM_ICON_MAX_EDGE
+    }).metadata();
+  } catch {
+    throw new ApplicationError("INVALID_INPUT", "Use a valid static PNG, JPEG, or WebP icon.");
+  }
+  const expectedFormat =
+    icon.contentType === "image/png" ? "png" : icon.contentType === "image/jpeg" ? "jpeg" : "webp";
+  if (
+    metadata.format !== expectedFormat ||
+    !metadata.width ||
+    !metadata.height ||
+    metadata.width > CUSTOM_ICON_MAX_EDGE ||
+    metadata.height > CUSTOM_ICON_MAX_EDGE ||
+    (metadata.pages ?? 1) > 1
+  ) {
+    throw new ApplicationError(
+      "INVALID_INPUT",
+      "Use a static PNG, JPEG, or WebP icon no larger than 512 by 512 pixels."
+    );
+  }
+}
+
+function serializeCustomIcon(icon: {
+  contentType: string;
+  contentBase64: string;
+  byteSize: number;
+  updatedAt: Date;
+}) {
+  return {
+    contentType: icon.contentType as "image/png" | "image/jpeg" | "image/webp",
+    contentBase64: icon.contentBase64,
+    byteSize: icon.byteSize,
+    updatedAt: icon.updatedAt.toISOString()
+  };
+}
+
+function canonicalLabel(
+  label: TaskLabel,
+  hasCustomIcon?: boolean
+): taskAdvancedLabelsAndSavedViews.Label {
   return taskAdvancedLabelsAndSavedViews.labelSchema.parse({
     id: label.id,
     name: label.name,
     normalizedName: label.normalizedName,
     colorToken: label.colorToken,
     icon: label.icon,
+    ...(hasCustomIcon === undefined ? {} : { hasCustomIcon }),
     archived: label.archivedAt !== null,
     version: label.version
   });
 }
 
-function canonicalListLabel(label: TaskLabel): taskAdvancedLabelsAndSavedViews.ListLabel {
+function canonicalListLabel(
+  label: TaskLabel,
+  hasCustomIcon?: boolean
+): taskAdvancedLabelsAndSavedViews.ListLabel {
   if (label.listId === null) {
     throw new ApplicationError("UNAVAILABLE", "The List label could not be resolved.");
   }
   return taskAdvancedLabelsAndSavedViews.listLabelSchema.parse({
-    ...canonicalLabel(label),
+    ...canonicalLabel(label, hasCustomIcon),
     listId: label.listId
   });
 }
@@ -2530,59 +2598,12 @@ export function createAdvancedTaskPersistencePort(
       return {
         listId: list.id,
         listVersion: list.version,
-        icon: icon
-          ? {
-              contentType: icon.contentType as "image/png" | "image/jpeg" | "image/webp",
-              contentBase64: icon.contentBase64,
-              byteSize: icon.byteSize,
-              updatedAt: icon.updatedAt.toISOString()
-            }
-          : null
+        icon: icon ? serializeCustomIcon(icon) : null
       };
     },
 
     async setCustomListIcon(ownerId, input) {
-      if (input.icon) {
-        const bytes = Buffer.from(input.icon.contentBase64, "base64");
-        if (
-          bytes.byteLength !== input.icon.byteSize ||
-          bytes.byteLength > 131_072 ||
-          bytes.toString("base64") !== input.icon.contentBase64
-        ) {
-          throw new ApplicationError("INVALID_INPUT", "The custom List icon was not valid.");
-        }
-        let metadata: Awaited<ReturnType<ReturnType<typeof sharp>["metadata"]>>;
-        try {
-          metadata = await sharp(bytes, {
-            animated: false,
-            limitInputPixels: 512 * 512
-          }).metadata();
-        } catch {
-          throw new ApplicationError(
-            "INVALID_INPUT",
-            "Use a valid static PNG, JPEG, or WebP List icon."
-          );
-        }
-        const expectedFormat =
-          input.icon.contentType === "image/png"
-            ? "png"
-            : input.icon.contentType === "image/jpeg"
-              ? "jpeg"
-              : "webp";
-        if (
-          metadata.format !== expectedFormat ||
-          !metadata.width ||
-          !metadata.height ||
-          metadata.width > 512 ||
-          metadata.height > 512 ||
-          (metadata.pages ?? 1) > 1
-        ) {
-          throw new ApplicationError(
-            "INVALID_INPUT",
-            "Use a static PNG, JPEG, or WebP icon no larger than 512 by 512 pixels."
-          );
-        }
-      }
+      if (input.icon) await assertValidCustomIcon(input.icon);
       const persisted = await repositories().lists.setCustomIcon(
         ownerId,
         input.listId,
@@ -2592,41 +2613,71 @@ export function createAdvancedTaskPersistencePort(
       return {
         listId: input.listId,
         listVersion: persisted.listVersion,
-        icon: persisted.icon
-          ? {
-              contentType: persisted.icon.contentType as "image/png" | "image/jpeg" | "image/webp",
-              contentBase64: persisted.icon.contentBase64,
-              byteSize: persisted.icon.byteSize,
-              updatedAt: persisted.icon.updatedAt.toISOString()
-            }
-          : null
+        icon: persisted.icon ? serializeCustomIcon(persisted.icon) : null
+      };
+    },
+
+    async getCustomLabelIcon(ownerId, input) {
+      const [label, icon] = await Promise.all([
+        repositories().labels.getById(ownerId, input.labelId),
+        repositories().labels.getCustomIcon(ownerId, input.labelId)
+      ]);
+      if (!label) throw new ApplicationError("NOT_FOUND", "The label was not found.");
+      return {
+        labelId: label.id,
+        labelVersion: label.version,
+        icon: icon ? serializeCustomIcon(icon) : null
+      };
+    },
+
+    async setCustomLabelIcon(ownerId, input) {
+      if (input.icon) await assertValidCustomIcon(input.icon);
+      const persisted = await repositories().labels.setCustomIcon(
+        ownerId,
+        input.labelId,
+        input.icon,
+        input.expectedVersion
+      );
+      return {
+        labelId: input.labelId,
+        labelVersion: persisted.labelVersion,
+        icon: persisted.icon ? serializeCustomIcon(persisted.icon) : null
       };
     },
 
     async listLabels(ownerId, input) {
-      return (await repositories().labels.list(ownerId, input)).map(canonicalLabel);
+      const [labels, customIconLabelIds] = await Promise.all([
+        repositories().labels.list(ownerId, input),
+        repositories().labels.listCustomIconLabelIds(ownerId)
+      ]);
+      const withCustomIcon = new Set(customIconLabelIds);
+      return labels.map((label) => canonicalLabel(label, withCustomIcon.has(label.id)));
     },
 
     async reorderLabels(ownerId, input) {
-      return (await repositories().labels.reorder(ownerId, input)).map(canonicalLabel);
+      const reordered = await repositories().labels.reorder(ownerId, input);
+      const withCustomIcon = new Set(await repositories().labels.listCustomIconLabelIds(ownerId));
+      return reordered.map((label) => canonicalLabel(label, withCustomIcon.has(label.id)));
     },
 
     async getTaskLabels(ownerId, taskId) {
-      const [task, labels] = await Promise.all([
+      const [task, labels, customIconLabelIds] = await Promise.all([
         repositories().tasks.getById(ownerId, taskId),
-        repositories().labels.getForTask(ownerId, taskId)
+        repositories().labels.getForTask(ownerId, taskId),
+        repositories().labels.listCustomIconLabelIds(ownerId)
       ]);
       if (!task) throw new ApplicationError("NOT_FOUND", "The task was not found.");
+      const withCustomIcon = new Set(customIconLabelIds);
       return {
         taskId,
         taskVersion: task.version,
-        labels: labels.map(canonicalLabel)
+        labels: labels.map((label) => canonicalLabel(label, withCustomIcon.has(label.id)))
       };
     },
 
     async applyLabel(ownerId, command) {
       const current = (await repositories().labels.list(ownerId, { archived: "all" })).map(
-        canonicalLabel
+        (label) => canonicalLabel(label)
       );
       requireDomainResult(taskAdvancedLabelsAndSavedViews.applyLabelCommand(current, command));
       const persisted =
@@ -2665,7 +2716,12 @@ export function createAdvancedTaskPersistencePort(
                     command.kind === "archive",
                     command.expectedVersion
                   );
-      return canonicalLabel(persisted);
+      return canonicalLabel(
+        persisted,
+        command.kind === "create"
+          ? false
+          : (await repositories().labels.getCustomIcon(ownerId, command.labelId)) !== null
+      );
     },
 
     async assignLabels(ownerId, input) {
@@ -2673,16 +2729,17 @@ export function createAdvancedTaskPersistencePort(
         expectedTaskVersion: input.expectedTaskVersion,
         labelIds: input.labelIds
       });
+      const withCustomIcon = new Set(await repositories().labels.listCustomIconLabelIds(ownerId));
       return {
         taskId: input.taskId,
         taskVersion: persisted.taskVersion,
-        labels: persisted.labels.map(canonicalLabel)
+        labels: persisted.labels.map((label) => canonicalLabel(label, withCustomIcon.has(label.id)))
       };
     },
 
     async removeLabel(ownerId, input) {
       const current = (await repositories().labels.list(ownerId, { archived: "all" })).map(
-        canonicalLabel
+        (label) => canonicalLabel(label)
       );
       requireDomainResult(taskAdvancedLabelsAndSavedViews.validateLabelRemoval(current, input));
       const removed = await repositories().labels.remove(ownerId, input.labelId, {
@@ -2698,12 +2755,15 @@ export function createAdvancedTaskPersistencePort(
     async listListLabels(ownerId, input) {
       const list = await repositories().lists.getById(ownerId, input.listId);
       if (!list) throw new ApplicationError("NOT_FOUND", "The List was not found.");
-      return (
-        await repositories().labels.list(ownerId, {
+      const [labels, customIconLabelIds] = await Promise.all([
+        repositories().labels.list(ownerId, {
           archived: input.archived,
           listId: input.listId
-        })
-      ).map(canonicalListLabel);
+        }),
+        repositories().labels.listCustomIconLabelIds(ownerId)
+      ]);
+      const withCustomIcon = new Set(customIconLabelIds);
+      return labels.map((label) => canonicalListLabel(label, withCustomIcon.has(label.id)));
     },
 
     async getTaskListLabels(ownerId, input) {
@@ -2715,14 +2775,15 @@ export function createAdvancedTaskPersistencePort(
       if (task.listId !== input.listId) {
         throw new ApplicationError("CONFLICT", "The task belongs to another List.");
       }
+      const [labels, customIconLabelIds] = await Promise.all([
+        repositories().labels.getForTask(ownerId, input.taskId, { listId: input.listId }),
+        repositories().labels.listCustomIconLabelIds(ownerId)
+      ]);
+      const withCustomIcon = new Set(customIconLabelIds);
       return {
         taskId: input.taskId,
         taskVersion: task.version,
-        labels: (
-          await repositories().labels.getForTask(ownerId, input.taskId, {
-            listId: input.listId
-          })
-        ).map(canonicalListLabel)
+        labels: labels.map((label) => canonicalListLabel(label, withCustomIcon.has(label.id)))
       };
     },
 
@@ -2733,7 +2794,7 @@ export function createAdvancedTaskPersistencePort(
         throw new ApplicationError("CONFLICT", "Restore the List before changing its labels.");
       }
       const current = (await repositories().labels.list(ownerId, { archived: "all", listId })).map(
-        canonicalListLabel
+        (label) => canonicalListLabel(label)
       );
       requireDomainResult(
         taskAdvancedLabelsAndSavedViews.applyListLabelCommand(listId, current, command)
@@ -2778,7 +2839,12 @@ export function createAdvancedTaskPersistencePort(
       if (persisted.listId !== listId) {
         throw new ApplicationError("NOT_FOUND", "The List label was not found.");
       }
-      return canonicalListLabel(persisted);
+      return canonicalListLabel(
+        persisted,
+        command.kind === "create"
+          ? false
+          : (await repositories().labels.getCustomIcon(ownerId, command.labelId)) !== null
+      );
     },
 
     async assignListLabels(ownerId, input) {
@@ -2791,10 +2857,13 @@ export function createAdvancedTaskPersistencePort(
         },
         { listId: input.listId }
       );
+      const withCustomIcon = new Set(await repositories().labels.listCustomIconLabelIds(ownerId));
       return {
         taskId: input.taskId,
         taskVersion: persisted.taskVersion,
-        labels: persisted.labels.map(canonicalListLabel)
+        labels: persisted.labels.map((label) =>
+          canonicalListLabel(label, withCustomIcon.has(label.id))
+        )
       };
     },
 
@@ -2804,7 +2873,7 @@ export function createAdvancedTaskPersistencePort(
           archived: "all",
           listId: input.listId
         })
-      ).map(canonicalListLabel);
+      ).map((label) => canonicalListLabel(label));
       requireDomainResult(
         taskAdvancedLabelsAndSavedViews.validateListLabelRemoval(input.listId, current, input)
       );

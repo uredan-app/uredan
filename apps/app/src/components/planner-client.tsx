@@ -25,6 +25,7 @@ import {
   weeklyBacklogGroup,
   type PlannerTask
 } from "@/lib/planner";
+import { resolveLabelCustomIconUrl } from "@/lib/task-label-custom-icon";
 import { listCustomIconUrl } from "@/lib/task-list-custom-icon";
 import {
   isPlannerDateHistoryEntry,
@@ -396,6 +397,18 @@ import {
   TimelineDropTargets,
   SortableTask
 } from "./planner/planner-runtime";
+
+/**
+ * Planner reads label catalogs but never mutates their icons, so it only needs the URL the
+ * server's stored-icon flag implies. The label version keys the URL so a replaced image is
+ * never served from cache.
+ */
+function withLabelCustomIcon<
+  TLabel extends { id: string; version: number; hasCustomIcon?: boolean }
+>(label: TLabel): TLabel & { customIconUrl: string | null } {
+  return { ...label, customIconUrl: resolveLabelCustomIconUrl(label) };
+}
+
 export function PlannerClient({
   initialTasks,
   aiTaskSuggestionsEnabled = false,
@@ -1303,13 +1316,15 @@ export function PlannerClient({
           cache: "no-store",
           signal: controller.signal
         }).then((response) =>
-          readJson<{ labels: Array<TaskLabelOption & { archived: boolean }> }>(response)
+          readJson<{
+            labels: Array<TaskLabelOption & { archived: boolean; hasCustomIcon?: boolean }>;
+          }>(response)
         )
       )
     )
       .then((payloads) => {
         if (!controller.signal.aborted) {
-          const labels = payloads.flatMap(({ labels }) => labels);
+          const labels = payloads.flatMap(({ labels }) => labels).map(withLabelCustomIcon);
           setListScopedLabels(labels.filter((label) => !label.archived));
           void replicaRef.current
             ?.updateTaskMetadataCatalog({ listLabels: labels })
@@ -1334,10 +1349,11 @@ export function PlannerClient({
     })
       .then((response) =>
         readJson<{
-          labels: Array<TaskLabelOption & { archived: boolean }>;
+          labels: Array<TaskLabelOption & { archived: boolean; hasCustomIcon?: boolean }>;
         }>(response)
       )
-      .then(({ labels }) => {
+      .then(({ labels: payloadLabels }) => {
+        const labels = payloadLabels.map(withLabelCustomIcon);
         setQuickAddLabels(labels.filter((label) => !label.archived));
         void replicaRef.current
           ?.updateTaskMetadataCatalog({ globalLabels: labels })
@@ -4915,6 +4931,10 @@ export function PlannerClient({
           labels: task.labels,
           labelColorTokens: task.labelIds?.map(
             (labelId) => allTaskLabelsById.get(labelId)?.colorToken ?? "stone"
+          ),
+          labelIcons: task.labelIds?.map((labelId) => allTaskLabelsById.get(labelId)?.icon ?? null),
+          labelCustomIconUrls: task.labelIds?.map(
+            (labelId) => allTaskLabelsById.get(labelId)?.customIconUrl ?? null
           ),
           originLabel: task.origin?.kind === "google_calendar" ? "Google Calendar" : null
         };

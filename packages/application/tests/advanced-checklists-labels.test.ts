@@ -10,6 +10,8 @@ import {
   applyListLabelCommand,
   applySavedTaskViewCommand,
   inspectSavedTaskViewReferences,
+  labelIconSchema,
+  labelSchema,
   savedTaskViewDefinitionSchema,
   validateLabelRemoval,
   validateListLabelRemoval
@@ -290,6 +292,33 @@ describe("advanced label domain", () => {
       ok: true,
       value: { label: { listId, icon: "briefcase", version: 1 } }
     });
+  });
+
+  it("keeps the label icon vocabulary bounded while it recognises more subjects", () => {
+    // Every icon accepted before the vocabulary widened must still parse.
+    for (const icon of ["bookmark", "flag", "star", "heart", "leaf", "briefcase", "hash"]) {
+      expect(labelIconSchema.safeParse(icon).success).toBe(true);
+    }
+    expect(labelIconSchema.safeParse("alarm-clock").success).toBe(true);
+    expect(labelIconSchema.safeParse("graduation-cap").success).toBe(true);
+    expect(labelIconSchema.safeParse("not-a-lucide-icon").success).toBe(false);
+    expect(labelIconSchema.options.length).toBe(new Set(labelIconSchema.options).size);
+  });
+
+  it("treats a label without reported custom-icon state as unresolved rather than absent", () => {
+    const base = {
+      id: firstId,
+      name: "Deep work",
+      normalizedName: "deep work",
+      colorToken: "blue",
+      icon: "brain",
+      archived: false,
+      version: 3
+    } as const;
+
+    expect(labelSchema.parse(base).hasCustomIcon).toBeUndefined();
+    expect(labelSchema.parse({ ...base, hasCustomIcon: true }).hasCustomIcon).toBe(true);
+    expect(labelSchema.safeParse({ ...base, hasCustomIcon: "yes" }).success).toBe(false);
   });
 
   it("keeps List-label catalogs scoped and validates removal in the same List", () => {

@@ -1145,6 +1145,36 @@ export const taskLabels = pgTable(
   ]
 );
 
+export const taskLabelCustomIcons = pgTable(
+  "task_label_custom_icons",
+  {
+    ownerId: uuid("owner_id")
+      .notNull()
+      .references(() => profiles.userId, { onDelete: "cascade" }),
+    labelId: uuid("label_id").notNull(),
+    contentType: text("content_type").notNull(),
+    contentBase64: text("content_base64").notNull(),
+    byteSize: integer("byte_size").notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" }).notNull().defaultNow()
+  },
+  (table) => [
+    primaryKey({
+      columns: [table.ownerId, table.labelId],
+      name: "task_label_custom_icons_owner_label_pk"
+    }),
+    foreignKey({
+      columns: [table.ownerId, table.labelId],
+      foreignColumns: [taskLabels.ownerId, taskLabels.id],
+      name: "task_label_custom_icons_owner_label_fk"
+    }).onDelete("cascade"),
+    check(
+      "task_label_custom_icons_content_type_valid",
+      sql`${table.contentType} in ('image/png', 'image/jpeg', 'image/webp')`
+    ),
+    check("task_label_custom_icons_byte_size_valid", sql`${table.byteSize} between 1 and 131072`)
+  ]
+);
+
 export const taskLabelAssignments = pgTable(
   "task_label_assignments",
   {
@@ -2817,6 +2847,7 @@ export type PushSubscription = typeof pushSubscriptions.$inferSelect;
 export type ReminderPushDelivery = typeof reminderPushDeliveries.$inferSelect;
 export type TaskChecklistItem = typeof taskChecklistItems.$inferSelect;
 export type TaskLabel = typeof taskLabels.$inferSelect;
+export type TaskLabelCustomIcon = typeof taskLabelCustomIcons.$inferSelect;
 export type TaskLabelAssignment = typeof taskLabelAssignments.$inferSelect;
 export type TaskSavedView = typeof taskSavedViews.$inferSelect;
 export type AdvancedMutationReceipt = typeof advancedMutationReceipts.$inferSelect;

@@ -3,6 +3,8 @@
 - Status: Accepted
 - Date: 2026-08-19
 - Amended: 2026-08-20 (completed Timeline correction)
+- Partially superseded by:
+  [ADR 0039](./0039-custom-label-icons-and-expanded-icon-presets.md)
 - Partially supersedes:
   [ADR 0017](./0017-task-property-inputs-and-calendar-layout.md),
   [ADR 0020](./0020-card-surface-task-movement-and-translucent-planner-chrome.md),

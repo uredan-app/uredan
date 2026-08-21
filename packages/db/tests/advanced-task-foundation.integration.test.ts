@@ -2168,6 +2168,52 @@ describePostgres("advanced task persistence with disposable PostgreSQL", () => {
     await expect(labels.countActiveTaskAssignments(ownerId, label.id)).resolves.toBe(0);
   });
 
+  it("stores one owner-scoped custom label icon and falls back when it is removed", async () => {
+    const labels = createTaskLabelRepository(harness.database);
+    const pngBase64 =
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9ZQmcAAAAASUVORK5CYII=";
+    const icon = {
+      contentType: "image/png" as const,
+      contentBase64: pngBase64,
+      byteSize: Buffer.from(pngBase64, "base64").byteLength
+    };
+    const label = await labels.create(ownerId, {
+      id: "61000000-0000-4000-8000-000000000091",
+      name: "Custom icon label",
+      expectedCount: 0
+    });
+
+    await expect(labels.getCustomIcon(ownerId, label.id)).resolves.toBeNull();
+    await expect(labels.listCustomIconLabelIds(ownerId)).resolves.toEqual([]);
+
+    const stored = await labels.setCustomIcon(ownerId, label.id, icon, label.version);
+    expect(stored.labelVersion).toBe(label.version + 1);
+    expect(stored.icon).toMatchObject(icon);
+    await expect(labels.listCustomIconLabelIds(ownerId)).resolves.toEqual([label.id]);
+    // Another owner never sees the bytes even with the exact label ID.
+    await expect(labels.listCustomIconLabelIds(otherOwnerId)).resolves.toEqual([]);
+    await expect(labels.getCustomIcon(otherOwnerId, label.id)).rejects.toBeInstanceOf(
+      AdvancedEntityNotFoundError
+    );
+
+    await expect(
+      labels.setCustomIcon(ownerId, label.id, icon, label.version)
+    ).rejects.toBeInstanceOf(AdvancedEntityVersionConflictError);
+    await expect(
+      labels.setCustomIcon(
+        ownerId,
+        label.id,
+        { ...icon, byteSize: icon.byteSize + 1 },
+        stored.labelVersion
+      )
+    ).rejects.toThrow();
+
+    const removed = await labels.setCustomIcon(ownerId, label.id, null, stored.labelVersion);
+    expect(removed.icon).toBeNull();
+    await expect(labels.getCustomIcon(ownerId, label.id)).resolves.toBeNull();
+    await expect(labels.listCustomIconLabelIds(ownerId)).resolves.toEqual([]);
+  });
+
   it("persists one exact active global-label order and rejects stale versions", async () => {
     const labels = createTaskLabelRepository(harness.database);
     const first = await labels.create(ownerId, {

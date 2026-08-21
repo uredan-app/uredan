@@ -2803,8 +2803,12 @@ Never remove outlines without supplying the shared focus treatment.
   Parent cards add a checklist-task duration total only when it is positive and
   differs from the parent estimate.
 - Optional label icons use the bounded Lucide set and always accompany the
-  visible label name and existing color. A private raster List icon overrides
-  the curated glyph visually, but the List name and fallback glyph remain.
+  visible label name and existing color. A private raster List or label icon
+  overrides the curated glyph visually, but the name and fallback glyph remain,
+  and a failed image request falls back to that glyph rather than a gap.
+- The custom-icon control belongs to the editor of something that already
+  exists, never a creation form, and offers removal only while an image is
+  stored. Lists and labels share one control so both read the same limits.
 - List-result ordering stays inside the unfiltered selected List through named
   Move up/down card actions. It never changes a task's day, completion, or List.
 - Planner card lift collapses the source slot. The active insertion gap uses the

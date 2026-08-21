@@ -123,6 +123,8 @@ describe("advanced capability contracts", () => {
       "tasks.reorder_in_list",
       "lists.get_custom_icon",
       "lists.set_custom_icon",
+      "labels.get_custom_icon",
+      "labels.set_custom_icon",
       "labels.list",
       "labels.reorder",
       "labels.get_for_task",

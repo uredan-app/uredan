@@ -31,7 +31,32 @@ export const labelIconSchema = z.enum([
   "heart",
   "leaf",
   "briefcase",
-  "hash"
+  "hash",
+  "alarm-clock",
+  "zap",
+  "target",
+  "sparkles",
+  "lightbulb",
+  "brain",
+  "bug",
+  "code-2",
+  "laptop",
+  "book-open",
+  "graduation-cap",
+  "palette",
+  "music",
+  "camera",
+  "gamepad-2",
+  "dumbbell",
+  "heart-pulse",
+  "utensils",
+  "coffee",
+  "shopping-cart",
+  "home",
+  "users",
+  "message-circle",
+  "plane",
+  "calendar-days"
 ]);
 
 export const labelSchema = z
@@ -41,6 +66,8 @@ export const labelSchema = z
     normalizedName: z.string().min(1).max(200),
     colorToken: labelColorTokenSchema.default("stone"),
     icon: labelIconSchema.nullable().default(null),
+    // Omitted by results that did not resolve custom-icon state, so a caller keeps what it knows.
+    hasCustomIcon: z.boolean().optional(),
     archived: z.boolean(),
     version: entityVersionSchema
   })

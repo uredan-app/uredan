@@ -38,7 +38,32 @@ export const advancedLabelIconSchema = z.enum([
   "heart",
   "leaf",
   "briefcase",
-  "hash"
+  "hash",
+  "alarm-clock",
+  "zap",
+  "target",
+  "sparkles",
+  "lightbulb",
+  "brain",
+  "bug",
+  "code-2",
+  "laptop",
+  "book-open",
+  "graduation-cap",
+  "palette",
+  "music",
+  "camera",
+  "gamepad-2",
+  "dumbbell",
+  "heart-pulse",
+  "utensils",
+  "coffee",
+  "shopping-cart",
+  "home",
+  "users",
+  "message-circle",
+  "plane",
+  "calendar-days"
 ]);
 
 const recurrenceEndSchema = dateOnlySchema.nullable().optional().default(null);

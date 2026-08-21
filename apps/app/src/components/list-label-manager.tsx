@@ -2,6 +2,7 @@
 
 import {
   Button,
+  CustomIconField,
   Dialog,
   DialogClose,
   DialogContent,
@@ -43,6 +44,7 @@ export type ListLabelManagerLabel = {
   name: string;
   colorToken: TaskLabelColorToken;
   icon?: TaskLabelIconName | null;
+  customIconUrl?: string | null;
   archived: boolean;
   version: number;
 };
@@ -66,6 +68,7 @@ type ListLabelManagerProps = {
   onRename: (label: ListLabelManagerLabel, name: string) => Promise<void>;
   onSetColor: (label: ListLabelManagerLabel, colorToken: TaskLabelColorToken) => Promise<void>;
   onSetIcon: (label: ListLabelManagerLabel, icon: TaskLabelIconName | null) => Promise<void>;
+  onSetCustomIcon: (label: ListLabelManagerLabel, file: File | null) => Promise<void>;
   onArchive: (label: ListLabelManagerLabel) => Promise<void>;
   onRestore: (label: ListLabelManagerLabel) => Promise<void>;
   onRemove: (label: ListLabelManagerLabel) => Promise<void>;
@@ -104,6 +107,7 @@ function ListLabelManager({
   onRename,
   onSetColor,
   onSetIcon,
+  onSetCustomIcon,
   onArchive,
   onRestore,
   onRemove
@@ -119,6 +123,7 @@ function ListLabelManager({
   const [deleteIntent, setDeleteIntent] = useState<ListLabelManagerLabel | null>(null);
   const [deleteConfirmation, setDeleteConfirmation] = useState("");
   const [localError, setLocalError] = useState<string | null>(null);
+  const [customIconSaving, setCustomIconSaving] = useState<string | null>(null);
   const activeLabels = labels.filter((label) => !label.archived);
   const archivedLabels = labels.filter((label) => label.archived);
   const changesDisabled = disabled || loading || pending;
@@ -189,6 +194,19 @@ function ListLabelManager({
       focusRowAfterUpdate(labelId);
     } catch (saveError) {
       setLocalError(errorMessage(saveError, "The List label could not be updated."));
+    }
+  }
+
+  async function saveCustomIcon(label: ListLabelManagerLabel, file: File | null) {
+    if (changesDisabled || customIconSaving) return;
+    setLocalError(null);
+    setCustomIconSaving(label.id);
+    try {
+      await onSetCustomIcon(label, file);
+    } catch (iconError) {
+      setLocalError(errorMessage(iconError, "The custom label icon could not be saved."));
+    } finally {
+      setCustomIconSaving(null);
     }
   }
 
@@ -370,7 +388,11 @@ function ListLabelManager({
           <div key={label.id} className="grid gap-2 rounded-lg border border-border p-2">
             <div className="flex min-h-11 items-center justify-between gap-3">
               <span className="flex min-w-0 items-center gap-2 text-sm font-medium">
-                <LabelColorIcon colorToken={label.colorToken} icon={label.icon} />
+                <LabelColorIcon
+                  colorToken={label.colorToken}
+                  icon={label.icon}
+                  customIconUrl={label.customIconUrl}
+                />
                 <span className="truncate">{label.name}</span>
               </span>
               <DropdownMenu>
@@ -408,7 +430,11 @@ function ListLabelManager({
                       setEditor({ kind: "icon", label, icon: label.icon ?? null });
                     }}
                   >
-                    <LabelColorIcon colorToken={label.colorToken} icon={label.icon} />
+                    <LabelColorIcon
+                      colorToken={label.colorToken}
+                      icon={label.icon}
+                      customIconUrl={label.customIconUrl}
+                    />
                     Change icon
                   </DropdownMenuItem>
                   <DropdownMenuItem onClick={() => void archiveLabel(label)}>
@@ -462,42 +488,66 @@ function ListLabelManager({
                     </Select>
                   </label>
                 ) : (
-                  <label className="grid gap-1 text-xs font-medium">
-                    Label icon
-                    <Select
-                      value={editor.icon ?? "__default__"}
-                      disabled={changesDisabled}
-                      onValueChange={(value) =>
-                        setEditor({
-                          ...editor,
-                          icon: value === "__default__" ? null : (value as TaskLabelIconName)
-                        })
-                      }
-                    >
-                      <SelectTrigger autoFocus aria-label={`Icon for ${label.name}`}>
-                        <SelectValue>
-                          <span className="flex items-center gap-2">
-                            <LabelColorIcon colorToken={label.colorToken} icon={editor.icon} />
-                            {TASK_LABEL_ICON_OPTIONS.find((option) => option.value === editor.icon)
-                              ?.label ?? "Tag"}
-                          </span>
-                        </SelectValue>
-                      </SelectTrigger>
-                      <SelectContent align="start">
-                        {TASK_LABEL_ICON_OPTIONS.map((option) => (
-                          <SelectItem
-                            key={option.value ?? "default"}
-                            value={option.value ?? "__default__"}
-                          >
+                  <>
+                    <label className="grid gap-1 text-xs font-medium">
+                      Label icon
+                      <Select
+                        value={editor.icon ?? "__default__"}
+                        disabled={changesDisabled}
+                        onValueChange={(value) =>
+                          setEditor({
+                            ...editor,
+                            icon: value === "__default__" ? null : (value as TaskLabelIconName)
+                          })
+                        }
+                      >
+                        <SelectTrigger autoFocus aria-label={`Icon for ${label.name}`}>
+                          <SelectValue>
                             <span className="flex items-center gap-2">
-                              <LabelColorIcon colorToken={label.colorToken} icon={option.value} />
-                              {option.label}
+                              <LabelColorIcon
+                                colorToken={label.colorToken}
+                                icon={editor.icon}
+                                customIconUrl={label.customIconUrl}
+                              />
+                              {TASK_LABEL_ICON_OPTIONS.find(
+                                (option) => option.value === editor.icon
+                              )?.label ?? "Tag"}
                             </span>
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </label>
+                          </SelectValue>
+                        </SelectTrigger>
+                        <SelectContent align="start">
+                          {TASK_LABEL_ICON_OPTIONS.map((option) => (
+                            <SelectItem
+                              key={option.value ?? "default"}
+                              value={option.value ?? "__default__"}
+                            >
+                              <span className="flex items-center gap-2">
+                                <LabelColorIcon colorToken={label.colorToken} icon={option.value} />
+                                {option.label}
+                              </span>
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </label>
+                    <CustomIconField
+                      subject="label"
+                      hasCustomIcon={Boolean(label.customIconUrl)}
+                      saving={customIconSaving === label.id}
+                      disabled={changesDisabled || Boolean(customIconSaving)}
+                      note={disabledReason ?? null}
+                      preview={
+                        <LabelColorIcon
+                          colorToken={label.colorToken}
+                          icon={editor.icon}
+                          customIconUrl={label.customIconUrl}
+                          className="size-8"
+                        />
+                      }
+                      onSelect={(file) => void saveCustomIcon(label, file)}
+                      onRemove={() => void saveCustomIcon(label, null)}
+                    />
+                  </>
                 )}
                 <div className="flex justify-end gap-2">
                   <Button
@@ -545,7 +595,11 @@ function ListLabelManager({
               className="grid gap-2 rounded-lg border border-border p-2 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center"
             >
               <span className="flex min-w-0 items-center gap-2 text-sm font-medium">
-                <LabelColorIcon colorToken={label.colorToken} icon={label.icon} />
+                <LabelColorIcon
+                  colorToken={label.colorToken}
+                  icon={label.icon}
+                  customIconUrl={label.customIconUrl}
+                />
                 <span className="truncate">{label.name}</span>
               </span>
               <div className="grid gap-2 sm:flex">

@@ -305,6 +305,8 @@ export type TaskLibraryLabel = {
   normalizedName: string;
   colorToken: TaskLabelColorToken;
   icon?: TaskLabelOption["icon"];
+  customIconUrl?: string | null;
+  hasCustomIcon?: boolean;
   listId?: string | null;
   archived: boolean;
   version: number;
