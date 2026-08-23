@@ -524,6 +524,10 @@ second completion truth.
 Show active sessions in the existing task-card property row as compact named
 chips. A client-supplied safe backlink makes its name interactive; without one,
 render an honest non-interactive identity rather than deriving a provider URL.
+ChatGPT, Codex, Claude, and Cursor labels are client-reported display metadata
+selected only from explicit host execution context. They are not authentication
+claims. Missing, unsupported, ambiguous, or user-authored identity uses
+**External client**, never a guessed named host.
 Task details show **You** as Owner plus current and recent sessions, their roles
 and lifecycle, and an online action to cancel active work without erasing
 history. Several concurrent sessions may coexist and overflow into a named
@@ -2432,6 +2436,59 @@ installation, reconnect, and disconnect remain account-administration
 exemptions. The full UX, privacy, data, rollout, and verification contract is
 recorded in [PR 344](https://github.com/uredan-app/uredan/pull/344) and
 [ADR 0038](../adr/0038-read-only-github-work-sources.md).
+
+## Provider-neutral integrations platform
+
+General integrations reuse the accepted Calendar, GitHub, MCP, and work-session
+surfaces; they do not add another destination or task system. Keep connection,
+permission, resource, health, reconnect, pause, and disconnect controls on
+canonical `/settings/integrations`. Render one neutral provider group with
+repeated independently authorized account sections. Use
+**Connect -> provider consent -> confirm only genuinely ambiguous resources ->
+done**, then progressively disclose advanced resource and capability controls
+inline. Do not add a nickname step, global account switcher, setup wizard,
+Planner-header action, onboarding requirement, permanent provider lane, generic
+integration inbox, or recurring planning step.
+
+Calendar retains its accepted Planner/Plan/Timeline projection. Compatible work
+items, selected messages, and operational signals use the optional contextual
+**Available work** surface or a provider-side **Add to Uredan** action on an
+already selected item. **Add** creates a linked Braindump task. **Add to...**
+and a completed valid desktop drag create and place it atomically through the
+same provider-neutral capability. Keyboard and touch retain the labelled
+non-drag path. Nothing becomes a task through observation, assignment,
+mention, delivery, or provider lifecycle alone.
+
+Every linked task keeps provider-neutral provenance visible without hover or
+color-only meaning. Compact projections may summarize one source plus
+**+N sources**; task details list every source, safe account/resource scope,
+relationship mode, configured directions, last confirmation, actionable health,
+and validated **Open in source** action. Source identity and health are
+separate: healthy synchronization stays quiet, while stale, paused,
+permission-required, source-deleted, or failed state appears at the smallest
+useful scope. Uredan-owned task fields and local task work remain available when
+a provider is offline or degraded.
+
+Expose capability directions separately as **Observe**, **Capture/link**,
+**Prepare externally**, **Publish after review**, and later **Keep selected
+fields in sync**. Do not render one global two-way switch. Outbound capabilities
+remain off until separately accepted and enabled; request additional permission
+just in time, preview the exact account, destination or recipient, and content,
+and claim success only after provider acknowledgement. Unlink, Uredan task
+deletion, provider mutation, disconnect, and Uredan account deletion remain
+distinct operations with explicit consequences.
+
+At 375 px and 200% zoom, account, resource, source, state, and draft content
+wrap without document overflow; repeated sections stack and controls retain
+44 px targets. Source identity, relationship, health, target, and action remain
+available to keyboard and assistive technology without provider color or hover.
+External handoff, callback, cancellation, duplicate account, wrong-account
+reconnect, one-account failure, disconnect, and disappearing-row focus follow
+the complete contract in
+[`integrations-ux.md`](../research/integrations-ux.md). Browser and MCP adapters
+share owner-scoped application semantics under
+[ADR 0040](../adr/0040-bounded-provider-integration-platform.md), with only the
+accepted account-administration and provider-presentation exemptions.
 
 ## AI access in Settings
 

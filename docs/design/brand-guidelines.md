@@ -322,6 +322,20 @@ surfaces. This adds no provider color family, repository avatar, organization
 logo, or GitHub-specific token. The accepted boundary is defined by
 [ADR 0038](../adr/0038-read-only-github-work-sources.md).
 
+Every later registered provider follows the same provider-neutral identity
+rule accepted by
+[ADR 0040](../adr/0040-bounded-provider-integration-platform.md). A
+provider-approved mark may appear once beside the visible provider-group name
+and as subordinate recognition metadata on a selected source or linked task.
+It never creates a provider-colored page, task surface, connection-health
+color, account avatar, ambient theme, gradient, animation, or component token.
+Compact multi-source summaries keep complete text and accessible names; task
+details list every provider and source. Healthy state stays neutral and quiet.
+Pending, stale, permission, failure, outbound delivery, and destructive states
+use existing semantic Uredan tokens plus explicit text, never provider color or
+logo treatment. Preparing or publishing externally adds no celebratory motion,
+sound, or alternate brand identity.
+
 Calendar preferences may use a strict owner-chosen `#RRGGBB` display color as
 one subordinate swatch beside the visible calendar name. It never recolors the
 Google mark, provider/account state, task cards, dialogs, ordinary controls, or

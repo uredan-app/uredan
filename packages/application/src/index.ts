@@ -113,6 +113,29 @@ export type {
 } from "./work-sources/ports";
 export { createWorkSourceApplication, type WorkSourceApplication } from "./work-sources/service";
 export {
+  assertIntegrationProviderUrl,
+  assertIntegrationProviderPolicy,
+  integrationDirections,
+  integrationDirectionSchema,
+  integrationDirectionSupportSchema,
+  integrationProviderManifestSchema,
+  integrationProviderPolicySchema,
+  IntegrationProviderPolicyError,
+  IntegrationProviderUrlError,
+  parseIntegrationProviderManifest,
+  type IntegrationDirection,
+  type IntegrationProviderManifest,
+  type IntegrationProviderPolicy,
+  type ReadonlyIntegrationProviderManifest
+} from "./integrations/provider-manifest";
+export { githubProviderManifestV1 } from "./integrations/provider-manifests/github-v1";
+export { googleCalendarProviderManifestV1 } from "./integrations/provider-manifests/google-calendar-v1";
+export {
+  createIntegrationProviderRegistry,
+  integrationProviderRegistry,
+  type IntegrationProviderRegistry
+} from "./integrations/provider-registry";
+export {
   ApplicationPrincipal,
   assertApplicationPrincipal,
   createTrustedApplicationPrincipal,

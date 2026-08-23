@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-08-14
-- Amended: 2026-08-15
+- Amended: 2026-08-15, 2026-08-23
 - Extends:
   [ADR 0012](./0012-mcp-first-application-access.md),
   [ADR 0013](./0013-personal-task-system-and-navigation.md), and
@@ -54,6 +54,13 @@ browser route, MCP tool, scope, database state, entitlement rule, server call,
 or audit event. Existing provider-neutral MCP access remains the only boundary
 through which an AI client may read or mutate canonical Uredan data.
 
+[ADR 0037](./0037-task-integration-work-sessions.md) separately allows an
+installed ChatGPT, Codex, Claude, Cursor, or other compatible client to register
+an observable subordinate work session after the user submits an explicit
+handoff. That later capability does not rename, relocate, duplicate, or add a
+step to **Open in Codex**, and it does not let the presentation handoff claim
+that submission or work began.
+
 ## Consequences
 
 - A user can explicitly continue one code-oriented task in Codex without a new
@@ -64,6 +71,7 @@ through which an AI client may read or mutate canonical Uredan data.
 - Workspace matching depends on the local Codex app already knowing a checkout
   with the canonical Uredan Git remote. Uredan does not collect a local path or
   claim a match when none exists.
-- Any automatic submission, thread synchronization, completion callback,
-  additional AI provider, per-task repository association, or server-side AI
-  behavior requires a separate product and capability decision.
+- Any automatic submission, conversation synchronization, completion callback,
+  per-task repository association, or provider-specific server behavior
+  requires a separate product and capability decision. Provider-neutral work
+  sessions remain governed by ADR 0037.

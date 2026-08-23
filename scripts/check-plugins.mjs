@@ -7,6 +7,32 @@ const EXPECTED_SKILLS = ["capture-work", "plan-day", "review-work", "work-on-tas
 const AGENT_PLUGINS_SPEC_VERSION = "1.0.0";
 const AGENT_PLUGIN_SCHEMA = `https://agent-plugins.org/schemas/${AGENT_PLUGINS_SPEC_VERSION}/plugin.schema.json`;
 const AGENT_PLUGIN_MCP_SCHEMA = `https://agent-plugins.org/schemas/${AGENT_PLUGINS_SPEC_VERSION}/mcp.schema.json`;
+const WORK_SESSION_IDENTITIES = new Map([
+  ["chatgpt", { provider: "chatgpt", clientName: "ChatGPT" }],
+  ["codex", { provider: "codex", clientName: "Codex" }],
+  ["claude", { provider: "claude", clientName: "Claude" }],
+  ["cursor", { provider: "cursor", clientName: "Cursor" }],
+  ["fallback", { provider: "external-client", clientName: "External client" }]
+]);
+const REQUIRED_WORK_SESSION_EVALS = [
+  "positive-work-on-task-chatgpt",
+  "positive-work-on-copied-task",
+  "positive-work-on-task-claude",
+  "positive-work-on-task-cursor",
+  "positive-work-on-task-neutral-fallback",
+  "positive-work-session-idempotent-replay",
+  "positive-work-session-follow-up",
+  "positive-work-session-concurrent-client",
+  "positive-work-session-ambiguous-status",
+  "positive-work-session-completed-task",
+  "positive-work-session-unsafe-reference",
+  "negative-cross-client-session-update",
+  "negative-read-only-session-start",
+  "negative-expired-grant-session-start",
+  "negative-revoked-grant-session-start",
+  "negative-feature-off-session-start",
+  "negative-hidden-runtime-reference-request"
+];
 const PORTABLE_MANIFEST_FIELDS = new Set([
   "$schema",
   "name",
@@ -76,6 +102,19 @@ function validateSkill(root, skillName, knownTools) {
     /\b(?:tasks|lists|preferences|statuses|work_sessions)_[a-z0-9_]+\b/gu
   ) ?? []) {
     invariant(knownTools.has(tool), `${skillPath} references unknown MCP tool ${tool}`);
+  }
+
+  if (skillName === "work-on-task") {
+    for (const [hostContext, identity] of WORK_SESSION_IDENTITIES) {
+      invariant(
+        skill.includes(`\`${identity.provider}\``) && skill.includes(`\`${identity.clientName}\``),
+        `${skillPath} is missing the ${hostContext} identity profile`
+      );
+    }
+    invariant(
+      !skill.includes("with provider `codex`, client name `Codex`"),
+      `${skillPath} must not default every host to Codex`
+    );
   }
 }
 
@@ -214,11 +253,47 @@ export function validatePluginPackage(
   ]);
   for (const skillName of EXPECTED_SKILLS) validateSkill(root, skillName, knownTools);
 
+  invariant(
+    Array.isArray(evals.workSessionIdentityProfiles) &&
+      evals.workSessionIdentityProfiles.length === WORK_SESSION_IDENTITIES.size,
+    "Work-session evals must declare every supported identity profile"
+  );
+  const identityProfiles = new Map(
+    evals.workSessionIdentityProfiles.map((profile) => [profile.hostContext, profile])
+  );
+  for (const [hostContext, identity] of WORK_SESSION_IDENTITIES) {
+    invariant(
+      JSON.stringify(identityProfiles.get(hostContext)) ===
+        JSON.stringify({ hostContext, ...identity }),
+      `Work-session ${hostContext} identity profile is invalid`
+    );
+  }
+
+  const evalCases = new Map(
+    [...evals.positive, ...evals.negative].map((testCase) => [testCase.id, testCase])
+  );
+  for (const id of REQUIRED_WORK_SESSION_EVALS) {
+    invariant(evalCases.has(id), `Plugin eval coverage is missing ${id}`);
+  }
+  for (const testCase of evalCases.values()) {
+    for (const tool of [...(testCase.expectedTools ?? []), ...(testCase.forbiddenTools ?? [])]) {
+      invariant(knownTools.has(tool), `Plugin eval ${testCase.id} references unknown tool ${tool}`);
+    }
+    if (testCase.expectedSessionIdentity) {
+      invariant(
+        JSON.stringify(testCase.expectedSessionIdentity) ===
+          JSON.stringify(WORK_SESSION_IDENTITIES.get(testCase.hostContext)),
+        `Plugin eval ${testCase.id} has an invalid host identity overlay`
+      );
+    }
+  }
+
   return {
     plugin: codexManifest.name,
     version: codexManifest.version,
     portableSpec: AGENT_PLUGINS_SPEC_VERSION,
     skills: EXPECTED_SKILLS.length,
+    identityProfiles: WORK_SESSION_IDENTITIES.size,
     positiveCases: evals.positive.length,
     negativeCases: evals.negative.length
   };
@@ -228,6 +303,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   const result = validatePluginPackage();
   console.log(
     `Plugin validation passed: ${result.plugin}@${result.version}, ${result.skills} skills, ` +
-      `${result.positiveCases} positive and ${result.negativeCases} negative cases.`
+      `${result.identityProfiles} identities, ${result.positiveCases} positive and ` +
+      `${result.negativeCases} negative cases.`
   );
 }

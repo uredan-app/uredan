@@ -1,6 +1,6 @@
 {
   "name": "uredan",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Capture, plan, review, and track external work in your Uredan planner.",
   "author": {
     "name": "Uredan",
@@ -13,7 +13,7 @@
   "interface": {
     "displayName": "Uredan",
     "shortDescription": "Plan and track human and external Uredan work.",
-    "longDescription": "Work with your Uredan planner through the same authenticated task capabilities used by the browser app. Capture tasks, plan a focused day, review unfinished work, and register Codex or other external work sessions while preserving human ownership, timezone, entitlement, and deletion rules.",
+    "longDescription": "Work with your Uredan planner through the same authenticated task capabilities used by the browser app. Capture tasks, plan a focused day, review unfinished work, and register honestly labelled external work sessions while preserving human ownership, timezone, entitlement, and deletion rules.",
     "developerName": "Uredan",
     "category": "Productivity",
     "capabilities": ["Read planner", "Manage tasks", "Track external work", "Permanent delete"],
