@@ -1,0 +1,160 @@
+# Provider integration implementation contract
+
+Status: implementation and conformance guide
+
+The product and interaction decision is
+[ADR 0040](./adr/0040-bounded-provider-integration-platform.md). The complete
+journey and regression gate is
+[Provider-neutral integrations platform UX](./research/integrations-ux.md).
+This guide describes how a provider implementation proves that decision in
+code and in a pull request.
+
+## Runtime manifests
+
+Provider manifests are server-only application contracts under
+`packages/application/src/integrations`. They are deliberately separate from
+`capability-manifest.json`: a provider manifest describes what an external
+system supports, while the application capability manifest proves browser/MCP
+parity for an authenticated Uredan use case.
+
+The production registry currently contains exact v1 manifests for the two
+accepted, implemented providers:
+
+- Google Calendar under ADR 0027; and
+- GitHub read-only work sources under ADR 0038.
+
+A roadmap entry does not belong in the production registry. Register a new
+provider only after its provider-specific ADR accepts current permissions,
+identity, retention, provider review, UX, rollout, and rollback evidence and an
+adapter has passed conformance.
+
+Each manifest declares:
+
+- an exact provider and manifest version, surface, independent platform and
+  provider gates, and prospective disable behavior;
+- immutable issuer/tenant/subject account identity, zero-to-many independent
+  connections or an ADR-backed exception, and connection-independent resource
+  identity;
+- selectable resources, canonical URL policy, item types, field authority, and
+  each explicitly supported or unsupported direction;
+- minimum and just-in-time escalated scopes, explicit activation, confirmation,
+  and stop-future-work behavior;
+- webhook verification, delivery identity, polling, cursor, refetch, retry,
+  replay, ordering, rate-limit, and outbound idempotency behavior;
+- source lifecycle and disconnect semantics; and
+- connection/resource health, local-task availability, retention, redaction,
+  and content-free observability.
+
+`assertIntegrationProviderPolicy` accepts only the exact manifest version. An
+enabled capability must name a declared item type and supported direction and
+must possess every declared permission. Selected-field synchronization must
+name one or more fields explicitly authorized for that direction. Unsupported
+directions therefore cannot become active Settings policy.
+
+## Provider implementation sequence
+
+1. Complete the UX-safe feature gate and accept the provider ADR. Record the
+   before/after step count, insertion point, responsive and focus behavior,
+   permissions, external identity, retention, review/distribution, kill switch,
+   and whole-journey verification.
+2. Add and test one exact provider manifest without widening an existing DTO,
+   database check, feature flag, or UI merely because a provider ID now exists.
+3. Add a deterministic adapter behind provider-neutral application ports. The
+   adapter parses bounded provider input and emits provider-neutral commands or
+   projections; it never imports database repositories, browser transport, MCP,
+   React, or UI code.
+4. Add independently authorized connections and connection-resource
+   observations with stable issuer/tenant/subject and canonical resource
+   identity. Reconnect and duplicate callbacks must be idempotent. One account
+   failure or disconnect must not affect another.
+5. Add each authenticated read or mutation as a versioned
+   `@uredan/application` capability, then compose both browser and MCP adapters
+   or record one narrowly accepted account-administration/provider-presentation
+   exemption.
+6. Use expand-only migrations and rolling-deploy-compatible readers/writers.
+   Do not widen a provider constraint until every scheduler, cleanup job,
+   repository, adapter, and rollback version can distinguish providers safely.
+7. Reuse Settings -> Integrations, Calendar projections, contextual Available
+   work, canonical task capture, task details, and shared UI primitives. Add
+   Storybook interaction and accessibility coverage for every new shared
+   export.
+8. Pass the deterministic conformance, architecture, MCP, migration, privacy,
+   responsive, accessibility, and regression gates before enabling a mock or
+   real provider cohort.
+9. Roll out with independent default-off platform and provider gates. Verify an
+   isolated staging account, exact deployed SHA, provider acknowledgement,
+   content-free telemetry, cleanup, and kill-switch rollback before broader
+   availability.
+
+## Required conformance scenarios
+
+Every provider fixture covers applicable exact counts and stable outcomes for:
+
+- zero, one, and several accounts/resources; duplicate and wrong-account
+  callbacks; and one-account permission loss, pause, reconnect, or disconnect;
+- one exact resource observed through two grants without duplicate canonical
+  records, while both observations remain independently recoverable;
+- duplicate, delayed, malformed, missing, and out-of-order events; replay;
+  provider outage; rate limiting; cursor/watch expiry; and authoritative
+  refetch;
+- minimum permission, just-in-time escalation, partial grant, downgrade,
+  revocation, and a provider with only partial feature support;
+- source create/update/close/reopen/transfer/delete/archive behavior that the
+  manifest actually supports, and honest unsupported behavior for the rest;
+- idempotent capture and outbound commands, exact-version conflicts, retry with
+  the same key, and provider acknowledgement before success;
+- stale/degraded state, provider and capability kill switches, failed remote
+  revocation, local cleanup, retention, and account deletion across every
+  connection; and
+- owner isolation and logs/analytics that contain no tokens, webhook secrets or
+  bodies, task notes, message bodies, payment details, provider content, or raw
+  exceptions.
+
+## Pull request evidence template
+
+Copy this checklist into every provider or materially changed capability pull
+request and replace each placeholder with exact evidence.
+
+```markdown
+## Provider contract
+
+- Provider manifest/version:
+- Accepted ADR and UX brief:
+- Supported directions and item/resource types:
+- Explicitly unsupported directions:
+- Source-owned fields / Uredan-owned fields:
+- Minimum scopes / JIT escalated scopes:
+- Identity tuple and multiple-account behavior:
+- Retention, health, webhook/poll/retry, disconnect, and kill-switch behavior:
+
+## Application and data
+
+- Shared application capability IDs:
+- Browser entrypoints:
+- MCP tools and least-privilege scopes, or accepted exemptions:
+- Expand-only migration and rolling-deploy compatibility:
+- Owner, entitlement, exact-version, idempotency, and safe-error evidence:
+
+## UX and regression
+
+- Before/after standard-flow steps and insertion point:
+- Loading, empty, error, disabled, read-only, offline, stale, rollback, and destructive states:
+- Desktop, 375 px, 200% zoom, keyboard, touch, focus, screen reader, high contrast, and reduced motion:
+- Existing Planner, Tasks, Calendar, Available work, details, Trash/restore, and account-deletion regressions:
+
+## Validation and rollout
+
+- Focused unit/integration/conformance tests:
+- `pnpm format:check`:
+- `pnpm check:architecture`:
+- `pnpm mcp:check`:
+- `pnpm lint` / `pnpm typecheck` / relevant tests and builds:
+- Mock or isolated staging proof:
+- Exact deployed SHA, provider acknowledgement, and content-free telemetry:
+- Platform/provider flags, cohort, rollback, and cleanup proof:
+- Known limitations or blocked provider review:
+```
+
+Green local tests, a provider manifest, or a preview do not prove provider app
+approval, production OAuth, production data access, deployment, or live
+behavior. Report each state separately.

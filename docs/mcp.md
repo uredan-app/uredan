@@ -113,8 +113,12 @@ OAuth flow in the browser; never create or paste a personal access token.
 
 - Codex: add a remote Streamable HTTP MCP server using the canonical URL and
   complete the browser authorization.
+- ChatGPT: add and test the plugin or MCP connection in a supported account and
+  workspace, then complete the browser authorization.
 - Claude: add a custom connector using the same URL, select Connect, and review
   the requested scopes.
+- Cursor: add the same remote Streamable HTTP endpoint through its MCP or plugin
+  setup and complete the browser authorization.
 - Generic client: discover protected-resource metadata from the server,
   negotiate Streamable HTTP, request the exact resource indicator and needed
   scopes, and use Authorization Code with PKCE S256.
@@ -123,9 +127,13 @@ Client product labels and availability can change. These instructions describe
 the interoperable server contract; Uredan does not branch server behavior by
 client.
 
-The repository also contains a shared Codex and Claude package at
-`plugins/uredan`. It is prepared for local marketplace testing but does not
-enable the endpoint or prove a public release. Follow
+The repository also contains a shared portable package at `plugins/uredan` with
+thin host distribution adapters. Its `work-on-task` workflow can display
+ChatGPT, Codex, Claude, or Cursor only when the host execution context explicitly
+identifies that active host; otherwise it records **External client**. Display
+identity never replaces the signed OAuth client ID used for mutation ownership.
+The package is prepared for local host testing but does not enable the endpoint
+or prove a public release. Follow
 [`plugin-marketplaces.md`](./plugin-marketplaces.md) for package validation,
 vendor submission, later updates, and the additional release blockers.
 
@@ -229,7 +237,7 @@ activate the runtime.
 Keep the feature flag off until the complete root validation, disposable
 database contract suite, protected-resource discovery, OAuth failure paths,
 content-free telemetry, provider/rate-limit/audit outage behavior, and the same
-smoke suite in MCP Inspector, Codex, Claude, and one generic client pass in an
+smoke suite in MCP Inspector, ChatGPT, Codex, Claude, Cursor, and one generic client pass in an
 isolated nonproduction environment.
 
 Production enablement follows the protected release workflow. Rollback sets

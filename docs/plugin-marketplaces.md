@@ -5,11 +5,12 @@ gate and reviewer-account readiness.
 
 Uredan uses one shared source package at [`plugins/uredan`](../plugins/uredan).
 Its root `plugin.json`, `skills/`, and `mcp.json` implement the portable Agent
-Plugins 1.0 contract. The required Codex manifest and Claude marketplace entry
-remain as thin distribution adapters around that portable core. Every supported
-host connects to the same `https://app.uredan.com/mcp` protected resource and
-loads the same bounded skills. The package adds no browser route, planner
-control, token flow, or background mutation.
+Plugins 1.0 contract. The required Codex manifest, Claude marketplace entry,
+and portable host metadata remain thin distribution adapters around that core.
+ChatGPT, Codex, Claude, and Cursor all connect to the same
+`https://app.uredan.com/mcp` protected resource and load the same bounded
+skills. The package adds no browser route, planner control, token flow, or
+background mutation.
 
 ## Release contract
 
@@ -22,6 +23,12 @@ Treat the following as one versioned release unit:
 - `plugins/uredan/evals/openai-submission.json`;
 - `.agents/plugins/marketplace.json` and
   `.claude-plugin/marketplace.json`.
+
+The same unit includes the ChatGPT, Codex, Claude, Cursor, and neutral
+work-session identity overlays in the checked-in eval fixture. A host name is
+used only when explicit active-host context supplies it; otherwise the portable
+workflow records **External client**. These display fields never replace the
+verified OAuth client ID used for update ownership.
 
 Keep the portable and Codex manifest versions aligned with the Claude
 marketplace entry and use strict semantic versions. Patch versions fix copy or
@@ -79,8 +86,8 @@ Do not submit either marketplace listing until all of these are true:
 1. The complete WorkOS configuration, grant persistence, endpoint discovery,
    audit, rate-limit, and OAuth failure-path tests in [`mcp.md`](./mcp.md) pass
    in isolated non-production and production environments.
-2. MCP Inspector, Codex, Claude, and one generic client complete authenticated
-   non-production smokes, followed by protected production smokes.
+2. MCP Inspector, ChatGPT, Codex, Claude, Cursor, and one generic client complete
+   authenticated non-production smokes, followed by protected production smokes.
 3. `https://app.uredan.com/mcp` is publicly reachable over HTTPS and production
    no longer has `UREDAN_MCP_ENABLED=false`.
 4. Uredan has a public support URL suitable for marketplace review. The current
@@ -89,7 +96,7 @@ Do not submit either marketplace listing until all of these are true:
    without MFA, SMS, email confirmation, private networking, or production data.
    The current Google-only sign-in needs an explicitly reviewed solution before
    credentials are supplied.
-6. The five positive and three negative cases in
+6. The positive and negative cases in
    `plugins/uredan/evals/openai-submission.json` pass from fresh host profiles.
 
 A valid package, approved listing, successful unauthenticated health response,
@@ -110,8 +117,8 @@ distribution; it does not publish the plugin publicly.
    schemas, and `readOnlyHint`, `openWorldHint`, and `destructiveHint` against
    the capability manifests.
 4. Upload the final `plugins/uredan/skills` bundle, copy the three starter
-   prompts from the Codex manifest, and enter the checked-in five positive and
-   three negative cases with their synthetic fixture.
+   prompts from the Codex manifest, and enter the checked-in positive and
+   negative cases with their synthetic fixture.
 5. Use the checked-in listing copy, icon, website, privacy, and terms metadata;
    provide the reviewed public support URL and accurate country availability.
 6. Submit for review. Approval does not publish automatically: inspect the

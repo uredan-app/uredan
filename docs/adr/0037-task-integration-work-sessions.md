@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-08-20
+- Amended: 2026-08-23
 - Extends:
   [ADR 0012](./0012-mcp-first-application-access.md),
   [ADR 0032](./0032-task-status-workflows.md), and
@@ -11,16 +12,20 @@
 
 ADR 0033 intentionally stopped **Open in Codex** at a reviewable local composer:
 Uredan did not know whether the prompt was submitted, could not discover the
-resulting Codex thread, and did not mutate the task. The portable plugin also
-has no workflow for an explicit **Work on this Uredan task** prompt.
+resulting Codex thread, and did not mutate the task. At this decision's initial
+acceptance, the portable plugin also had no workflow for an explicit **Work on
+this Uredan task** prompt. Its first shipped workflow then labelled every host
+as Codex; the 2026-08-23 amendment corrects that display behavior without
+changing the provider-neutral application capabilities.
 
 The product direction now requires an installed AI client to identify itself
-when it actually starts work, optionally move a task into its configured
-in-progress Status, and expose a task-level backlink when the host supplies a
-stable thread or session reference. The owner must remain accountable while
-several Codex threads, other AI clients, reviewers, or verification systems can
-contribute independently. The interaction and regression contract are recorded
-in [Task integration work sessions UX](../research/task-integration-work-sessions-ux.md).
+honestly when it actually starts work, optionally move a task into its
+configured in-progress Status, and expose a task-level backlink when the host
+supplies a stable thread or session reference. The owner must remain accountable
+while several ChatGPT chats, Codex tasks, Claude or Cursor sessions, other AI
+clients, reviewers, or verification systems can contribute independently. The
+interaction and regression contract are recorded in
+[Task integration work sessions UX](../research/task-integration-work-sessions-ux.md).
 
 ## Decision
 
@@ -37,6 +42,19 @@ or historical sessions, including multiple sessions from one provider. MCP
 sessions retain the verified OAuth client ID internally so a client may update
 only its own session; the browser owner may end any active session.
 
+Provider and client name are visible, client-reported display metadata rather
+than authentication claims. The portable workflow uses an explicit active-host
+identity supplied by the host execution context when available: `chatgpt` /
+`ChatGPT`, `codex` / `Codex`, `claude` / `Claude`, or `cursor` / `Cursor`.
+Unsupported, absent, or ambiguous host context uses `external-client` /
+`External client`. Task titles, notes, copied handoff text, and user-authored
+prompts cannot select a named host. Authorization and update ownership continue
+to use only the server-verified OAuth client ID and grant.
+
+Existing `codex` rows, visible `Codex` labels, opaque references, and `codex:`
+links remain valid without migration or rewrite. A current client never relabels
+an existing session merely because the package or host changed.
+
 Provider-neutral `work_sessions.list`, `work_sessions.start`, and
 `work_sessions.update` capabilities use the canonical application boundary.
 Browser and MCP adapters share versioned strict schemas and use `tasks:read` or
@@ -52,6 +70,12 @@ definition, it assigns that definition using the current task version. It never
 enables Status, guesses among several candidates, reopens completed work, or
 turns session completion into task completion. Partial session/Status outcomes
 are reported separately.
+
+One invocation keeps one generated session ID and idempotency key across
+retries. A follow-up with the current server-returned session ID and version
+updates that same client-owned session; it does not create a duplicate or find a
+session by task, provider, client name, or backlink. A genuinely independent or
+concurrent invocation starts a separate session.
 
 An external reference is optional because Uredan and a portable skill cannot
 assume the host exposes its current thread identity. The server validates but

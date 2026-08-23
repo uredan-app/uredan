@@ -98,6 +98,11 @@ credential-encryption and provider-identity keyrings. See
 [`docs/deployment.md`](./docs/deployment.md#read-only-github-work-source-rollout-gate)
 for the rollout and rollback gate.
 
+All provider work now follows the bounded manifest, conformance, identity,
+permission, browser/MCP, and pull-request evidence contract in
+[`docs/integrations.md`](./docs/integrations.md). Registering a provider in the
+roadmap does not enable it or widen the shipped Calendar and GitHub boundaries.
+
 `UREDAN_AI_TASK_SUGGESTIONS_ENABLED` also defaults to `false`. When explicitly
 enabled with a dedicated
 `UREDAN_TASK_SUGGESTIONS_AI_GATEWAY_API_KEY`, the existing duration, label, and

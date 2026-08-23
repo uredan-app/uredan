@@ -1,7 +1,7 @@
 # Uredan plugin
 
 This shared source package prepares Uredan for portable Agent Plugins 1.0,
-Codex, and Claude distribution. It bundles the existing remote MCP server with
+ChatGPT, Codex, Claude, and Cursor distribution. It bundles the existing remote MCP server with
 four shared workflows: capturing work, planning a day, reviewing unfinished
 work, and registering an external client while it works on an existing task.
 
@@ -11,6 +11,13 @@ marketplace entry defines its metadata and component paths without duplicating
 a plugin-level manifest. Both native hosts use `.mcp.json` as their
 compatibility MCP declaration. These adapters must remain metadata- and
 version-aligned with the portable core.
+
+The `work-on-task` workflow uses an explicit active-host identity from host
+execution context when available: ChatGPT, Codex, Claude, or Cursor. Missing,
+unsupported, ambiguous, or user-authored identity becomes **External client**.
+That visible label is display metadata only; the Uredan server continues to bind
+session mutations to the verified OAuth client ID. A backlink is absent unless
+the host explicitly exposes a stable safe reference.
 
 The package registers the production MCP resource at
 `https://app.uredan.com/mcp`. The endpoint is OAuth-protected: installing the

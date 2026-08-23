@@ -86,6 +86,19 @@ together, and Uredan never writes issue, pull-request, review, or repository
 data. Other work providers, write-back, automatic import, code-review surfaces,
 and workflow automation remain separately gated.
 
+[ADR 0040](./docs/adr/0040-bounded-provider-integration-platform.md) accepts
+the provider-neutral generalization of the Calendar, GitHub, MCP, and work-session
+precedents. Connection administration remains in Settings; selected provider
+items reuse Calendar projections, contextual Available work, canonical task
+capture, and task-detail provenance without adding a destination, integration
+inbox, or recurring Planner step. Providers declare versioned observe,
+capture/link, prepare, publish-after-review, and selected-field-sync
+capabilities with independent accounts, connection-independent resource
+identity, least-privilege scopes, health/recovery, and browser/MCP parity.
+External systems remain authoritative for their resources while Uredan owns the
+task lifecycle. Outbound mutation, many-source task consolidation, signed
+events, and arbitrary automation remain separately gated.
+
 ## Repository shape
 
 Use pnpm workspaces and Turborepo. The intended dependency direction is:

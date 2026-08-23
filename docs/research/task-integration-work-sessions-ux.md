@@ -2,15 +2,16 @@
 
 Status: accepted product direction and implementation brief
 
-Last reviewed: 2026-08-20
+Last reviewed: 2026-08-23
 
 ## User outcome and frequency
 
-When a person gives an existing Uredan task to Codex or another connected tool,
-the task should show that the tool is actively contributing without transferring
-human accountability. A copied **Work on this Uredan task** prompt should let an
-installed Uredan plugin register its current work session and, when the task has
-one unambiguous in-progress Status, move the task to that Status as work begins.
+When a person gives an existing Uredan task to ChatGPT, Codex, Claude, Cursor,
+or another connected tool, the task should show that the tool is actively
+contributing without transferring human accountability. A copied **Work on this
+Uredan task** prompt should let an installed Uredan plugin register its current
+work session and, when the task has one unambiguous in-progress Status, move the
+task to that Status as work begins.
 
 The human Uredan owner remains the primary assignee. One task may have several
 subordinate integration sessions in different threads or providers, including
@@ -29,14 +30,18 @@ ADR 0033 currently provides **Open in Codex** in the existing single-task menus
 and details header. It prepares a reviewable prompt containing task Markdown
 and the canonical task ID, but Uredan deliberately does not submit the prompt,
 track the resulting Codex thread, or mutate the task. The portable Uredan
-plugin currently has capture, plan-day, and review-work skills; none recognizes
-the handoff prompt, changes Status, or records an integration contribution.
+plugin added a `work-on-task` workflow, but its first version unconditionally
+labelled every session `codex` / `Codex`. That is incorrect in ChatGPT, Claude,
+Cursor, an unsupported compatible client, or any runtime that does not expose
+its host identity.
 
 Before this change, the copied-prompt path is **submit prompt -> begin work**.
 After it, an installed plugin performs its server-confirmed registration and an
 optional unambiguous Status transition before task-specific work, without an
 additional user action. Without the plugin or an authenticated Uredan MCP
 connection, the prompt still works as before and the task remains unchanged.
+The identity amendment changes no step, focus transition, responsive surface,
+or Uredan-rendered control.
 
 The regression surface is the task card property row and accessible name; task
 details; Status version conflicts; completed and recurring tasks; read-only and
@@ -59,11 +64,20 @@ on one task; and external-reference safety.
   (reviewed 2026-08-20) exposes session history, live progress, stopping, and a
   direct session log. The useful pattern for Uredan is a bounded backlink and
   lifecycle, not GitHub's repository-wide agents destination.
-- Official OpenAI documentation reviewed on 2026-08-20 describes plugins as
-  bundles of skills and MCP servers, but did not document a skill runtime value
-  for the current Codex task/thread ID or canonical thread URL. Uredan therefore
-  accepts an optional client-supplied opaque reference and never derives or
-  fabricates a Codex backlink.
+- Official OpenAI documentation reviewed again on 2026-08-23 documents
+  [ChatGPT plugin connection and evaluation](https://developers.openai.com/plugins/deploy/connect-chatgpt)
+  separately from
+  [Codex plugin packaging](https://developers.openai.com/plugins/build/plugins).
+  It still does not document a portable skill runtime value for a verified host
+  name, current chat/task ID, or canonical conversation URL. Uredan therefore
+  accepts an explicit host identity only from host execution context, treats it
+  as display metadata, and never derives or fabricates a backlink.
+
+This credential-free slice revalidated the checked-in task menu, detail,
+session projection, plugin, and test contracts. Authenticated ChatGPT, Codex,
+Claude, and Cursor profiles and a live MCP endpoint were not available, so
+fresh-profile host injection, OAuth, and backlink behavior remain explicit
+release gates rather than claimed runtime proof.
 
 ## Options and rejected alternatives
 
@@ -82,6 +96,15 @@ on one task; and external-reference safety.
    implicit owner assignee. Selected because it preserves accountability,
    supports concurrent Codex threads and future review/verification providers,
    and keeps Status and task completion as separate canonical concepts.
+5. Keep separate ChatGPT, Codex, Claude, and Cursor workflow copies. Rejected
+   because identical application semantics and safety rules would drift.
+6. Infer a named client from prompt text, task notes, a URL, tool availability,
+   or package location. Rejected because user-controlled or incidental content
+   cannot honestly establish the active host.
+7. Use one portable workflow with a closed supported-host display mapping and a
+   neutral fallback. Selected because it distinguishes the named clients when
+   the runtime explicitly supplies that context and remains truthful when it
+   does not, without changing server authorization.
 
 ## Recommended integration and before/after steps
 
@@ -93,10 +116,23 @@ and timestamps. The owner is always derived from the authenticated principal.
 An MCP-created row also records the verified OAuth client ID internally so a
 client cannot mutate another connection's active session.
 
-The new `work-on-task` plugin skill activates for explicit Uredan handoff
-prompts with a canonical task ID. It reads the task, creates one fresh Uredan
-work-session ID, and registers a `worker` session for the current client. If the
-task is active and its enabled Status catalog contains exactly one
+The `work-on-task` plugin skill activates for explicit Uredan handoff prompts
+with a canonical task ID. It reads the task, creates one fresh Uredan
+work-session ID and idempotency key for that invocation, and registers a
+`worker` session for the current client. Retries reuse those values. Follow-ups
+update the same session only when the current server-returned ID and version are
+available in the active host context; otherwise they do not guess by task,
+provider, client name, or backlink.
+
+The display mapping is `chatgpt` / `ChatGPT`, `codex` / `Codex`, `claude` /
+`Claude`, and `cursor` / `Cursor`. When host identity is missing, unsupported,
+or ambiguous, the skill sends `external-client` / `External client`. Named
+identity must come from explicit host execution context, never from task or
+prompt content, and is not authorization. The server continues binding the row
+and later updates to the verified OAuth client ID. Existing Codex sessions and
+`codex:` links remain unchanged.
+
+If the task is active and its enabled Status catalog contains exactly one
 `in_progress` definition, the skill assigns that Status using the current task
 version. It does not reopen completed work, guess among several in-progress
 statuses, enable Status, or treat registration failure as success. A Status
@@ -129,6 +165,11 @@ ordinary capture, plan, edit, and complete paths gain no action or modal.
   and shows a field-local retry message. Read-only or offline details remain
   readable and disable ending with an explanation. Reduced motion adds no
   special behavior because sessions do not animate.
+- Host identity resolution has no loading UI. Missing, unsupported, ambiguous,
+  or user-claimed identity resolves immediately to **External client**. A
+  feature-off, disconnected, expired, or revoked MCP grant creates no claimed
+  session; the client reports setup failure separately from any work it could
+  complete without Uredan.
 - Starting and ending sessions require `tasks:write`; listing requires
   `tasks:read`. Missing and foreign task/session IDs are indistinguishable.
   Starts and state changes are idempotent. Every query includes the owner, and
@@ -137,6 +178,11 @@ ordinary capture, plan, edit, and complete paths gain no action or modal.
   are optional and restricted to HTTPS or the `codex:` scheme. Uredan never
   follows them server-side, never accepts credentials in them, and never infers
   a URL from a provider name.
+- The copied prompt includes only the canonical task ID and user-visible task
+  Markdown already accepted by ADR 0033. It excludes credentials, owner IDs,
+  hidden history, attachment bodies, calendar source URLs, unrelated tasks,
+  and raw conversation content. The workflow neither persists nor logs the
+  prompt or host messages.
 - Task Trash retains session history with the task. Permanent task deletion
   cascades its sessions. Account deletion cascades all owner-scoped sessions.
 - Ending a session is not destructive because history remains. This release
@@ -151,9 +197,18 @@ ordinary capture, plan, edit, and complete paths gain no action or modal.
 - Verify browser/MCP capability parity, `tasks:read`/`tasks:write` scopes, tool
   annotations, safe errors, audit classification, and replay behavior.
 - Exercise the plugin with the supplied copied-prompt example: it registers one
-  Codex worker session, moves to the sole in-progress Status when available,
-  leaves Status unchanged when absent or ambiguous, and never reopens a
-  completed task.
+  correctly labelled ChatGPT, Codex, Claude, or Cursor worker session when the
+  host explicitly identifies itself, otherwise uses **External client**. It
+  moves to the sole in-progress Status when available, leaves Status unchanged
+  when absent or ambiguous, and never reopens a completed task.
+- Replay a start with the same invocation IDs, continue a follow-up with the
+  returned session version, and start independent concurrent clients. Verify
+  no replay duplicate, no cross-client update, no provider-based lookup, and
+  no relabelling of legacy Codex rows.
+- Cover absent and user-spoofed identity, unsafe and missing references,
+  completed/read-only tasks, feature-off, disconnected, expired/revoked grants,
+  partial Status failure, and server rejection. Registration, Status movement,
+  work outcome, backlink presence, and task completion remain distinct facts.
 - Render no-session, one linked session, one unlinked session, concurrent
   sessions, waiting/failed states, overflow, read-only, offline, and end-error
   variants in task-card/detail tests and Storybook at desktop and 375 px.
