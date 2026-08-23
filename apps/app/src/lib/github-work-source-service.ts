@@ -32,7 +32,8 @@ import {
 import {
   decryptWorkSourceSecret,
   encryptWorkSourceSecret,
-  workSourceIdentityHash,
+  workSourceIdentityHashes,
+  type WorkSourceProviderIdentityHash,
   type WorkSourceSecretEnvelope,
   type WorkSourceSecretKeyring
 } from "./work-source-secret-envelope";
@@ -45,6 +46,7 @@ const CIRCUIT_FAILURE_THRESHOLD = 3;
 type GithubOauthCompletionStage = "token_exchange" | "identity" | "persistence" | "discovery";
 type GithubRefreshStage =
   | "grant"
+  | "identity"
   | "installation_discovery"
   | "installation_token"
   | "repository_discovery"
@@ -63,7 +65,7 @@ const tokenGrantSchema = z
 const oauthPayloadSchema = z
   .object({
     connectionId: z.uuid(),
-    state: z.string().regex(/^[A-Za-z0-9_-]{43,128}$/),
+    state: z.string().regex(/^(?:[A-Za-z0-9_-]{43,128}|r\.[A-Za-z0-9_-]{43})$/),
     verifier: z.string().regex(/^[A-Za-z0-9_-]{43,128}$/),
     sessionHash: z.string().regex(/^[a-f0-9]{64}$/),
     expiresAt: z.iso.datetime({ offset: true })
@@ -116,30 +118,66 @@ export type GithubAccountsState = Readonly<{
   }>;
 }>;
 
+function keyDigests(
+  label: string,
+  value: string,
+  keyring: WorkSourceSecretKeyring
+): readonly WorkSourceProviderIdentityHash[] {
+  const versions = [
+    keyring.activeKeyVersion,
+    ...[...keyring.keys.keys()]
+      .filter((version) => version !== keyring.activeKeyVersion)
+      .sort((left, right) => left.localeCompare(right))
+  ];
+  return versions.map((keyVersion) => {
+    const key = keyring.keys.get(keyVersion);
+    if (!key) throw new Error("The work-source identity key is unavailable.");
+    return {
+      keyVersion,
+      hash: createHmac("sha256", key)
+        .update("uredan-work-source-digest-v1")
+        .update(`\0${label}\0`)
+        .update(value)
+        .digest("hex")
+    };
+  });
+}
+
 function keyDigest(label: string, value: string, keyring: WorkSourceSecretKeyring): string {
-  const key = keyring.keys.get(keyring.activeKeyVersion);
-  if (!key) throw new Error("The work-source identity key is unavailable.");
-  return createHmac("sha256", key)
-    .update("uredan-work-source-digest-v1")
-    .update(`\0${label}\0`)
-    .update(value)
-    .digest("hex");
+  const digest = keyDigests(label, value, keyring)[0];
+  if (!digest) throw new Error("The work-source identity key is unavailable.");
+  return digest.hash;
+}
+
+export function githubInstallationIdentityHashes(
+  installationId: string,
+  config: WorkSourceConfig
+): readonly WorkSourceProviderIdentityHash[] {
+  if (!/^[1-9]\d{0,19}$/.test(installationId) || !config.secrets) {
+    throw new GithubWorkSourceServiceError("invalid_request", "Invalid GitHub installation.");
+  }
+  return keyDigests("github-installation", installationId, config.secrets.identityKeys);
 }
 
 export function githubInstallationIdentityHash(
   installationId: string,
   config: WorkSourceConfig
 ): string {
-  if (!/^[1-9]\d{0,19}$/.test(installationId) || !config.secrets) {
-    throw new GithubWorkSourceServiceError("invalid_request", "Invalid GitHub installation.");
-  }
-  return keyDigest("github-installation", installationId, config.secrets.identityKeys);
+  const identity = githubInstallationIdentityHashes(installationId, config)[0];
+  if (!identity) throw new Error("The work-source identity key is unavailable.");
+  return identity.hash;
 }
 
 function safeEqual(left: string, right: string): boolean {
   const a = Buffer.from(left);
   const b = Buffer.from(right);
   return a.length === b.length && timingSafeEqual(a, b);
+}
+
+function oauthStateIntent(state: string): "add" | "reconnect" | "legacy" {
+  if (state.length === 45 && state.startsWith("a_")) return "add";
+  if (state.length === 45 && state.startsWith("r.")) return "reconnect";
+  return "legacy";
 }
 
 function serializeGrant(grant: GithubUserGrant): string {
@@ -281,18 +319,35 @@ export function createGithubWorkSourceService(
   async function persistGrant(
     ownerId: string,
     connectionId: string,
+    reconnectConnectionId: string | null,
     identity: GithubIdentity,
     grant: GithubUserGrant,
     config: WorkSourceConfig
   ): Promise<string> {
-    const providerIdentity = workSourceIdentityHash(identity.id, config.secrets!.identityKeys);
-    const claimed = await repository.getConnectionByProviderSubjectHash(providerIdentity.hash);
+    const providerIdentities = workSourceIdentityHashes(identity.id, config.secrets!.identityKeys);
+    const providerIdentity = providerIdentities[0];
+    if (!providerIdentity) throw new Error("The active work-source identity key is unavailable.");
+    const claimed = await repository.getConnectionByProviderSubjectHashes(providerIdentities);
     if (claimed && claimed.ownerId !== ownerId) {
       throw new WorkSourceConflictError(
         "This GitHub identity is already connected to another Uredan account."
       );
     }
-    const effectiveConnectionId = claimed?.id ?? connectionId;
+    let effectiveConnectionId: string;
+    if (reconnectConnectionId) {
+      const intended = await repository.getConnection(ownerId, reconnectConnectionId);
+      if (!intended) {
+        throw new WorkSourceConflictError("The GitHub connection changed. Refresh and try again.");
+      }
+      if (!claimed || claimed.id !== intended.id) {
+        throw new WorkSourceConflictError(
+          "The authorized GitHub identity does not match the account being reconnected."
+        );
+      }
+      effectiveConnectionId = intended.id;
+    } else {
+      effectiveConnectionId = claimed?.id ?? connectionId;
+    }
     const secret = encryptWorkSourceSecret(
       serializeGrant(grant),
       { ownerId, connectionId: effectiveConnectionId, purpose: "provider-token" },
@@ -302,6 +357,8 @@ export function createGithubWorkSourceService(
       connectionId: effectiveConnectionId,
       providerSubjectHash: providerIdentity.hash,
       providerSubjectKeyVersion: providerIdentity.keyVersion,
+      providerSubjectCandidates: providerIdentities,
+      requireExisting: reconnectConnectionId !== null,
       displayLogin: identity.login,
       secret,
       accessTokenExpiresAt: grant.accessTokenExpiresAt,
@@ -371,7 +428,7 @@ export function createGithubWorkSourceService(
       if (input.connectionId && !(await repository.getConnection(input.ownerId, connectionId))) {
         throw new GithubWorkSourceServiceError("not_found", "GitHub account not found.");
       }
-      const state = randomBytes(32).toString("base64url");
+      const state = `${input.connectionId ? "r." : "a_"}${randomBytes(32).toString("base64url")}`;
       const verifier = randomBytes(48).toString("base64url");
       const payload = oauthPayloadSchema.parse({
         connectionId,
@@ -409,9 +466,8 @@ export function createGithubWorkSourceService(
         if (
           payload.expiresAt <= new Date().toISOString() ||
           !safeEqual(payload.state, input.state) ||
-          !safeEqual(
-            payload.sessionHash,
-            keyDigest("oauth-session", input.sessionId, config.secrets!.identityKeys)
+          !keyDigests("oauth-session", input.sessionId, config.secrets!.identityKeys).some(
+            ({ hash }) => safeEqual(payload.sessionHash, hash)
           )
         ) {
           throw new GithubWorkSourceServiceError("invalid_request", "Invalid OAuth transaction.");
@@ -419,6 +475,18 @@ export function createGithubWorkSourceService(
         if (input.error || !input.code) {
           logGithubOauthCompletion("cancelled", stage);
           return { kind: "cancelled", accountId: null };
+        }
+        const intent = oauthStateIntent(payload.state);
+        let reconnectConnectionId = intent === "reconnect" ? payload.connectionId : null;
+        if (intent === "legacy") {
+          const legacyTarget = await repository.getConnection(input.ownerId, payload.connectionId);
+          if (!legacyTarget) {
+            throw new GithubWorkSourceServiceError(
+              "invalid_request",
+              "The OAuth transaction must be restarted after the integration update."
+            );
+          }
+          reconnectConnectionId = legacyTarget.id;
         }
         const grant: GithubUserGrant =
           config.github.mode === "mock"
@@ -438,6 +506,7 @@ export function createGithubWorkSourceService(
         const connectionId = await persistGrant(
           input.ownerId,
           payload.connectionId,
+          reconnectConnectionId,
           identity,
           grant,
           config
@@ -519,11 +588,9 @@ export function createGithubWorkSourceService(
       try {
         if (config.github.mode === "mock") {
           stage = "installation_persistence";
-          const installationHash = keyDigest(
-            "github-installation",
-            "local-installation",
-            config.secrets!.identityKeys
-          );
+          const installationHash =
+            (await repository.getInstallationHash(ownerId, connectionId, "1")) ??
+            keyDigest("github-installation", "local-installation", config.secrets!.identityKeys);
           await repository.replaceInstallations(ownerId, connectionId, [
             {
               installationId: "1",
@@ -551,6 +618,13 @@ export function createGithubWorkSourceService(
           ]);
         } else {
           const grant = await usableGrant(ownerId, connection, config);
+          if (
+            connection.providerSubjectKeyVersion !== config.secrets!.identityKeys.activeKeyVersion
+          ) {
+            stage = "identity";
+            const identity = await getGithubIdentity(fetchProvider, grant.accessToken);
+            await persistGrant(ownerId, connectionId, connectionId, identity, grant, config);
+          }
           stage = "installation_discovery";
           const installations = await listGithubInstallations(fetchProvider, grant.accessToken);
           const installationRows = [];
@@ -560,7 +634,9 @@ export function createGithubWorkSourceService(
             repositories: Awaited<ReturnType<typeof listGithubRepositories>>;
           }> = [];
           for (const installation of installations) {
-            const installationHash = githubInstallationIdentityHash(installation.id, config);
+            const installationHash =
+              (await repository.getInstallationHash(ownerId, connectionId, installation.id)) ??
+              githubInstallationIdentityHash(installation.id, config);
             if (installation.suspended) {
               installationRows.push({
                 installationId: installation.id,

@@ -214,6 +214,17 @@ links as one provider plus **+N sources**; the complete list is never hidden in
 details. Unlink changes only Uredan's relationship. Task completion, move,
 Trash, restore, or local property edits never silently mutate a provider item.
 
+The compatibility release that prepares this model adds no visible source,
+control, focus transition, route, or standard-flow step. Existing cards and
+offline planner data continue to expose one deterministic compatibility source.
+Existing single-source unlink remains one confirmation and one server-authoritative
+mutation. If later data contains several active links while a legacy client is
+still in use, that client receives a non-mutating conflict and keeps the task and
+every source intact; it never detaches an arbitrary source. Exact-link controls
+and the **+N sources** summary ship only with the later plural browser/MCP and UI
+slice, with their loading, error, offline, read-only, rollback, focus-return,
+touch, keyboard, and 375 px states verified together.
+
 ### Capability directions and outbound review
 
 Every provider declares separate versioned capabilities:

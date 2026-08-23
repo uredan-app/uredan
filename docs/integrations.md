@@ -86,6 +86,50 @@ directions therefore cannot become active Settings policy.
    content-free telemetry, cleanup, and kill-switch rollback before broader
    availability.
 
+## External-source compatibility release
+
+Plural task-source links use a compatibility release before any second link can
+be written. That release is deliberately not a user-visible launch:
+
+1. Add provider-subject, provider-instance, canonical resource-identity, link
+   lifecycle, relationship-mode, and direction-policy fields through an
+   expand-only migration. New identity-reference and canonical fields remain
+   nullable wherever the previously deployed writer can still create a row;
+   the reference constraint follows in a later online hardening migration.
+2. Interpret existing nullable GitHub rows as the exact `github.com` provider
+   instance without migration-time data changes, and preserve the existing
+   GitHub constraints during the rolling-deploy window.
+3. Dual-write the new fields from the current GitHub adapter and lazily repair a
+   legacy nullable identity when the same exact account or item is confirmed
+   again. Keep fresh Add OAuth payloads readable by the preceding strict parser.
+   Reconnect intent uses a fail-closed marker in the opaque `state` value that
+   the preceding parser rejects, so a reconnect routed to an old binary asks the
+   owner to retry instead of executing the old upsert behavior. On the current
+   binary the reconnect target must still exist inside the persistence
+   transaction, and an ambiguous predecessor transaction whose target is gone
+   is likewise rejected with a restart instead of recreating an account.
+4. Make every reader, refresh, retention, cleanup, and Available work anti-join
+   consider only active links. Keep a deterministic compatibility origin for
+   existing Planner and offline schema v1: `created_from` first, then creation
+   time, then link ID.
+5. Keep `work_sources.available.list`,
+   `work_sources.items.create_task`, and `tasks.external_source.unlink`
+   unchanged. The legacy unlink path physically removes exactly one active link
+   as it does today; if a future row contains several, it fails without
+   mutation instead of selecting one arbitrarily.
+6. Leave plural attach, exact-link detach/relink, task-details collection UI,
+   planner protocol v2, and every new provider behind later versioned
+   browser/MCP capabilities and a default-off platform flag.
+
+Once multiple or detached links exist, rollback means disabling future plural
+writes and promoting a compatibility-aware reader. It never means reverting to
+a binary that ignores link state, dropping additive columns, or deleting audit
+rows. A later online migration must make `item_id` nullable and replace the
+legacy one-link-per-task and one-task-per-item constraints before tombstones or
+plural writes can be enabled. A later hardening migration may make canonical
+fields non-null only after every retained writer dual-writes and a repair
+inventory proves there are no null or colliding identities.
+
 ## Required conformance scenarios
 
 Every provider fixture covers applicable exact counts and stable outcomes for:

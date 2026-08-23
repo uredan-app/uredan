@@ -111,6 +111,14 @@ export const taskViewSelection = {
     from ${taskExternalWorkLinks}
     where ${taskExternalWorkLinks.ownerId} = ${tasks.ownerId}
       and ${taskExternalWorkLinks.taskId} = ${tasks.id}
+      and coalesce(${taskExternalWorkLinks.state}, 'active') = 'active'
+    order by
+      case coalesce(${taskExternalWorkLinks.relationshipMode}, 'created_from')
+        when 'created_from' then 0
+        else 1
+      end,
+      ${taskExternalWorkLinks.createdAt} asc,
+      ${taskExternalWorkLinks.id} asc
     limit 1
   )`
 };

@@ -21,6 +21,7 @@ import {
   externalWorkItems,
   githubInstallationObservations,
   githubWebhookDeliveries,
+  integrationProviderSubjects,
   taskExternalWorkLinks,
   taskTrash,
   tasks,
@@ -72,6 +73,55 @@ export class WorkSourceConflictError extends Error {
     super(message);
     this.name = "WorkSourceConflictError";
   }
+}
+
+export type WorkSourceProviderIdentityHash = Readonly<{
+  hash: string;
+  keyVersion: string;
+}>;
+
+const providerIdentityHashSchema = z
+  .object({
+    hash: z.string().regex(/^[a-f0-9]{64}$/),
+    keyVersion: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$/)
+  })
+  .strict();
+
+function normalizeProviderIdentityHashes(
+  values: readonly WorkSourceProviderIdentityHash[]
+): WorkSourceProviderIdentityHash[] {
+  const parsed = z.array(providerIdentityHashSchema).min(1).max(8).parse(values);
+  if (
+    new Set(parsed.map(({ hash }) => hash)).size !== parsed.length ||
+    new Set(parsed.map(({ keyVersion }) => keyVersion)).size !== parsed.length
+  ) {
+    throw new RangeError("Work-source provider identity candidates must be unique.");
+  }
+  return parsed;
+}
+
+function normalizeDigestHashes(values: readonly string[]): string[] {
+  const parsed = z
+    .array(z.string().regex(/^[a-f0-9]{64}$/))
+    .min(1)
+    .max(8)
+    .parse(values);
+  if (new Set(parsed).size !== parsed.length) {
+    throw new RangeError("Work-source identity hashes must be unique.");
+  }
+  return parsed;
+}
+
+function providerIdentityCandidateCondition(
+  candidates: readonly WorkSourceProviderIdentityHash[],
+  hashColumn: AnyColumn,
+  keyVersionColumn: AnyColumn
+): SQL {
+  return or(
+    ...candidates.map((candidate) =>
+      and(eq(hashColumn, candidate.hash), eq(keyVersionColumn, candidate.keyVersion))
+    )
+  )!;
 }
 
 function decodeCursor(cursor: string | undefined): { at: Date; id: string } | null {
@@ -134,10 +184,19 @@ async function refreshOwnerProjectionState(
     sql<
       TColumn["_"]["data"]
     >`(select ${column} from ${item} where ${item.ownerId} = ${ownerId} and ${item.id} = ${taskExternalWorkLinks.itemId})`;
+  const providerInstance = sql<string>`coalesce(${itemValue(item.providerInstance)}, 'github.com')`;
+  const resourceType = sql<string>`coalesce(${itemValue(item.resourceType)}, ${itemValue(item.itemKind)})`;
+  const providerResourceId = sql<string>`coalesce(${itemValue(item.providerResourceId)}, ${itemValue(item.itemNodeId)})`;
+  const state = sql<"active">`coalesce(${taskExternalWorkLinks.state}, 'active')`;
+  const relationshipMode = sql<"created_from">`coalesce(${taskExternalWorkLinks.relationshipMode}, 'created_from')`;
+  const directionPolicyVersion = sql<string>`coalesce(${taskExternalWorkLinks.directionPolicyVersion}, 'github-read-only-v1')`;
   const changedLinks = await database
     .update(taskExternalWorkLinks)
     .set({
       repositoryOwner: itemValue(item.repositoryOwner),
+      providerInstance,
+      resourceType,
+      providerResourceId,
       repositoryName: itemValue(item.repositoryName),
       itemNumber: itemValue(item.itemNumber),
       itemKind: itemValue(item.itemKind),
@@ -146,12 +205,16 @@ async function refreshOwnerProjectionState(
       title: itemValue(item.title),
       externalUrl: itemValue(item.externalUrl),
       stale: itemValue(item.stale),
+      state,
+      relationshipMode,
+      directionPolicyVersion,
       version: sql`${taskExternalWorkLinks.version} + 1`,
       updatedAt: now
     })
     .where(
       and(
         eq(taskExternalWorkLinks.ownerId, ownerId),
+        sql`coalesce(${taskExternalWorkLinks.state}, 'active') = 'active'`,
         sql`exists (
           select 1 from ${item}
            where ${item.ownerId} = ${ownerId}
@@ -160,11 +223,16 @@ async function refreshOwnerProjectionState(
                   ${taskExternalWorkLinks.itemNumber}, ${taskExternalWorkLinks.itemKind},
                   ${taskExternalWorkLinks.lifecycleState}, ${taskExternalWorkLinks.relationship},
                   ${taskExternalWorkLinks.title}, ${taskExternalWorkLinks.externalUrl},
-                  ${taskExternalWorkLinks.stale})
+                  ${taskExternalWorkLinks.stale}, ${taskExternalWorkLinks.providerInstance},
+                  ${taskExternalWorkLinks.resourceType}, ${taskExternalWorkLinks.providerResourceId},
+                  ${taskExternalWorkLinks.state}, ${taskExternalWorkLinks.relationshipMode},
+                  ${taskExternalWorkLinks.directionPolicyVersion})
                  is distinct from
                  (${item.repositoryOwner}, ${item.repositoryName}, ${item.itemNumber},
                   ${item.itemKind}, ${item.lifecycleState}, ${relationship}, ${item.title},
-                  ${item.externalUrl}, ${item.stale})
+                  ${item.externalUrl}, ${item.stale}, ${providerInstance}, ${resourceType},
+                  ${providerResourceId}, ${state}, ${relationshipMode},
+                  ${directionPolicyVersion})
         )`
       )
     )
@@ -386,12 +454,58 @@ export function createWorkSourceRepository(database: Database = getDb()) {
       );
     },
 
+    async getConnectionByProviderSubjectHashes(
+      providerSubjectHashes: readonly WorkSourceProviderIdentityHash[]
+    ): Promise<WorkSourceConnection | null> {
+      const candidates = normalizeProviderIdentityHashes(providerSubjectHashes);
+      const connections = await database
+        .select({ ...getTableColumns(workSourceConnections) })
+        .from(workSourceConnections)
+        .leftJoin(
+          integrationProviderSubjects,
+          and(
+            eq(integrationProviderSubjects.ownerId, workSourceConnections.ownerId),
+            eq(integrationProviderSubjects.id, workSourceConnections.providerSubjectId),
+            eq(integrationProviderSubjects.provider, workSourceConnections.provider),
+            eq(
+              integrationProviderSubjects.providerInstance,
+              sql<string>`coalesce(${workSourceConnections.providerInstance}, 'github.com')`
+            )
+          )
+        )
+        .where(
+          and(
+            eq(workSourceConnections.provider, "github"),
+            sql`coalesce(${workSourceConnections.providerInstance}, 'github.com') = 'github.com'`,
+            or(
+              providerIdentityCandidateCondition(
+                candidates,
+                workSourceConnections.providerSubjectHash,
+                workSourceConnections.providerSubjectKeyVersion
+              ),
+              providerIdentityCandidateCondition(
+                candidates,
+                integrationProviderSubjects.providerSubjectHash,
+                integrationProviderSubjects.providerSubjectKeyVersion
+              )
+            )
+          )
+        )
+        .limit(2);
+      if (connections.length > 1) {
+        throw new WorkSourceConflictError("Duplicate GitHub identities require repair.");
+      }
+      return connections[0] ?? null;
+    },
+
     async confirmConnection(
       ownerId: string,
       input: Readonly<{
         connectionId: string;
         providerSubjectHash: string;
         providerSubjectKeyVersion: string;
+        providerSubjectCandidates?: readonly WorkSourceProviderIdentityHash[];
+        requireExisting?: boolean;
         displayLogin: string;
         secret: WorkSourceSecretEnvelope;
         accessTokenExpiresAt: Date | null;
@@ -399,24 +513,63 @@ export function createWorkSourceRepository(database: Database = getDb()) {
       }>,
       now = new Date()
     ): Promise<WorkSourceConnection> {
+      const providerSubjectCandidates = normalizeProviderIdentityHashes(
+        input.providerSubjectCandidates ?? [
+          {
+            hash: input.providerSubjectHash,
+            keyVersion: input.providerSubjectKeyVersion
+          }
+        ]
+      );
+      if (
+        !providerSubjectCandidates.some(
+          ({ hash, keyVersion }) =>
+            hash === input.providerSubjectHash && keyVersion === input.providerSubjectKeyVersion
+        )
+      ) {
+        throw new RangeError("The active provider identity must be included in its candidates.");
+      }
       return database.transaction(async (transaction) => {
-        const [claimed] = await transaction
-          .select({ ownerId: workSourceConnections.ownerId, id: workSourceConnections.id })
+        for (const candidateHash of providerSubjectCandidates.map(({ hash }) => hash).sort()) {
+          await transaction.execute(
+            sql`select pg_advisory_xact_lock(hashtextextended(${candidateHash}::text, 29))`
+          );
+        }
+        const claimedConnections = await transaction
+          .select({ ...getTableColumns(workSourceConnections) })
           .from(workSourceConnections)
           .where(
             and(
               eq(workSourceConnections.provider, "github"),
-              eq(workSourceConnections.providerSubjectHash, input.providerSubjectHash)
+              sql`coalesce(${workSourceConnections.providerInstance}, 'github.com') = 'github.com'`,
+              providerIdentityCandidateCondition(
+                providerSubjectCandidates,
+                workSourceConnections.providerSubjectHash,
+                workSourceConnections.providerSubjectKeyVersion
+              )
             )
           )
-          .limit(1);
+          .for("update")
+          .limit(2);
+        if (claimedConnections.length > 1) {
+          throw new WorkSourceConflictError("Duplicate GitHub identities require repair.");
+        }
+        const claimed = claimedConnections[0];
         if (claimed && claimed.ownerId !== ownerId) {
           throw new WorkSourceConflictError(
             "This GitHub identity is already connected to another Uredan account."
           );
         }
+        if (claimed && claimed.id !== input.connectionId) {
+          throw new WorkSourceConflictError(
+            "The GitHub connection changed. Refresh and try again."
+          );
+        }
         const [existing] = await transaction
-          .select({ id: workSourceConnections.id })
+          .select({
+            id: workSourceConnections.id,
+            providerSubjectId: workSourceConnections.providerSubjectId
+          })
           .from(workSourceConnections)
           .where(
             and(
@@ -424,8 +577,121 @@ export function createWorkSourceRepository(database: Database = getDb()) {
               eq(workSourceConnections.id, input.connectionId)
             )
           )
+          .for("update")
           .limit(1);
+        if (input.requireExisting && !existing) {
+          throw new WorkSourceConflictError(
+            "The GitHub connection changed. Refresh and try again."
+          );
+        }
+        const claimedSubjects = await transaction
+          .select()
+          .from(integrationProviderSubjects)
+          .where(
+            and(
+              eq(integrationProviderSubjects.provider, "github"),
+              eq(integrationProviderSubjects.providerInstance, "github.com"),
+              providerIdentityCandidateCondition(
+                providerSubjectCandidates,
+                integrationProviderSubjects.providerSubjectHash,
+                integrationProviderSubjects.providerSubjectKeyVersion
+              )
+            )
+          )
+          .for("update")
+          .limit(2);
+        if (claimedSubjects.length > 1) {
+          throw new WorkSourceConflictError("Duplicate GitHub identities require repair.");
+        }
+        let claimedSubject: (typeof claimedSubjects)[number] | undefined = claimedSubjects[0];
+        if (claimedSubject && claimedSubject.ownerId !== ownerId) {
+          const [subjectConnection] = await transaction
+            .select({ id: workSourceConnections.id })
+            .from(workSourceConnections)
+            .where(
+              and(
+                eq(workSourceConnections.ownerId, claimedSubject.ownerId),
+                eq(workSourceConnections.providerSubjectId, claimedSubject.id)
+              )
+            )
+            .for("update")
+            .limit(1);
+          if (subjectConnection) {
+            throw new WorkSourceConflictError(
+              "This GitHub identity is already connected to another Uredan account."
+            );
+          }
+          const [releasedSubject] = await transaction
+            .delete(integrationProviderSubjects)
+            .where(
+              and(
+                eq(integrationProviderSubjects.ownerId, claimedSubject.ownerId),
+                eq(integrationProviderSubjects.id, claimedSubject.id),
+                sql`not exists (
+                  select 1 from ${workSourceConnections} connection
+                   where connection.owner_id = ${claimedSubject.ownerId}
+                     and connection.provider_subject_id = ${claimedSubject.id}
+                )`
+              )
+            )
+            .returning({ id: integrationProviderSubjects.id });
+          if (!releasedSubject) {
+            throw new WorkSourceConflictError(
+              "This GitHub identity is already connected to another Uredan account."
+            );
+          }
+          claimedSubject = undefined;
+        }
+        const [boundSubject] = existing?.providerSubjectId
+          ? await transaction
+              .select()
+              .from(integrationProviderSubjects)
+              .where(eq(integrationProviderSubjects.id, existing.providerSubjectId))
+              .for("update")
+              .limit(1)
+          : [];
+        if (boundSubject && boundSubject.ownerId !== ownerId) {
+          throw new WorkSourceConflictError("The GitHub identity binding requires repair.");
+        }
+        if (boundSubject && claimedSubject && boundSubject.id !== claimedSubject.id) {
+          throw new WorkSourceConflictError("Duplicate GitHub identities require repair.");
+        }
+        const subject = boundSubject ?? claimedSubject;
+        const [savedSubject] = subject
+          ? await transaction
+              .update(integrationProviderSubjects)
+              .set({
+                providerSubjectHash: input.providerSubjectHash,
+                providerSubjectKeyVersion: input.providerSubjectKeyVersion,
+                updatedAt: now
+              })
+              .where(
+                and(
+                  eq(integrationProviderSubjects.ownerId, ownerId),
+                  eq(integrationProviderSubjects.id, subject.id),
+                  eq(integrationProviderSubjects.provider, "github"),
+                  eq(integrationProviderSubjects.providerInstance, "github.com")
+                )
+              )
+              .returning({ id: integrationProviderSubjects.id })
+          : await transaction
+              .insert(integrationProviderSubjects)
+              .values({
+                ownerId,
+                provider: "github",
+                providerInstance: "github.com",
+                providerSubjectHash: input.providerSubjectHash,
+                providerSubjectKeyVersion: input.providerSubjectKeyVersion,
+                createdAt: now,
+                updatedAt: now
+              })
+              .returning({ id: integrationProviderSubjects.id });
+        if (!savedSubject) {
+          throw new WorkSourceConflictError("The GitHub identity was not saved.");
+        }
         const values = {
+          providerInstance: "github.com",
+          providerSubjectId: savedSubject.id,
           providerSubjectHash: input.providerSubjectHash,
           providerSubjectKeyVersion: input.providerSubjectKeyVersion,
           displayLogin: input.displayLogin,
@@ -538,7 +804,10 @@ export function createWorkSourceRepository(database: Database = getDb()) {
               eq(workSourceConnections.id, connectionId)
             )
           )
-          .returning({ id: workSourceConnections.id });
+          .returning({
+            id: workSourceConnections.id,
+            providerSubjectId: workSourceConnections.providerSubjectId
+          });
         if (!deleted) return false;
         await refreshOwnerProjectionState(transaction as unknown as Database, ownerId, new Date());
         await transaction.delete(externalWorkItems).where(
@@ -548,9 +817,23 @@ export function createWorkSourceRepository(database: Database = getDb()) {
             sql`not exists (
                 select 1 from ${taskExternalWorkLinks} link
                  where link.owner_id = ${ownerId} and link.item_id = ${externalWorkItems.id}
+                   and coalesce(link.state, 'active') = 'active'
               )`
           )
         );
+        if (deleted.providerSubjectId) {
+          await transaction.delete(integrationProviderSubjects).where(
+            and(
+              eq(integrationProviderSubjects.ownerId, ownerId),
+              eq(integrationProviderSubjects.id, deleted.providerSubjectId),
+              sql`not exists (
+                select 1 from ${workSourceConnections} connection
+                 where connection.owner_id = ${ownerId}
+                   and connection.provider_subject_id = ${deleted.providerSubjectId}
+              )`
+            )
+          );
+        }
         return true;
       });
     },
@@ -574,6 +857,39 @@ export function createWorkSourceRepository(database: Database = getDb()) {
         );
     },
 
+    async getInstallationHash(
+      ownerId: string,
+      connectionId: string,
+      installationId: string
+    ): Promise<string | null> {
+      const parsedOwnerId = z.uuid().parse(ownerId);
+      const parsedConnectionId = z.uuid().parse(connectionId);
+      const parsedInstallationId = z
+        .string()
+        .regex(/^[1-9][0-9]{0,19}$/)
+        .parse(installationId);
+      const installations = await database
+        .select({ installationHash: githubInstallationObservations.installationHash })
+        .from(githubInstallationObservations)
+        .where(
+          and(
+            eq(githubInstallationObservations.ownerId, parsedOwnerId),
+            eq(githubInstallationObservations.connectionId, parsedConnectionId),
+            eq(githubInstallationObservations.installationId, parsedInstallationId)
+          )
+        )
+        .orderBy(
+          desc(githubInstallationObservations.lastConfirmedAt),
+          desc(githubInstallationObservations.updatedAt),
+          desc(githubInstallationObservations.installationHash)
+        )
+        .limit(2);
+      if (installations.length > 1) {
+        throw new WorkSourceConflictError("Duplicate GitHub installations require repair.");
+      }
+      return installations[0]?.installationHash ?? null;
+    },
+
     async listRefreshTargetsByInstallationHash(
       installationHash: string
     ): Promise<Array<{ ownerId: string; connectionId: string }>> {
@@ -586,6 +902,42 @@ export function createWorkSourceRepository(database: Database = getDb()) {
         .where(eq(githubInstallationObservations.installationHash, installationHash));
     },
 
+    async listRefreshTargetsByInstallationHashes(
+      installationHashes: readonly string[]
+    ): Promise<Array<{ ownerId: string; connectionId: string }>> {
+      const hashes = normalizeDigestHashes(installationHashes);
+      return database
+        .selectDistinct({
+          ownerId: githubInstallationObservations.ownerId,
+          connectionId: githubInstallationObservations.connectionId
+        })
+        .from(githubInstallationObservations)
+        .where(inArray(githubInstallationObservations.installationHash, hashes));
+    },
+
+    async listRefreshTargetsByInstallationIdentity(input: {
+      installationId: string;
+      installationHashes: readonly string[];
+    }): Promise<Array<{ ownerId: string; connectionId: string }>> {
+      const installationId = z
+        .string()
+        .regex(/^[1-9][0-9]{0,19}$/)
+        .parse(input.installationId);
+      const hashes = normalizeDigestHashes(input.installationHashes);
+      return database
+        .selectDistinct({
+          ownerId: githubInstallationObservations.ownerId,
+          connectionId: githubInstallationObservations.connectionId
+        })
+        .from(githubInstallationObservations)
+        .where(
+          or(
+            eq(githubInstallationObservations.installationId, installationId),
+            inArray(githubInstallationObservations.installationHash, hashes)
+          )
+        );
+    },
+
     async listRefreshTargetsByProviderSubjectHash(
       providerSubjectHash: string
     ): Promise<Array<{ ownerId: string; connectionId: string }>> {
@@ -596,6 +948,48 @@ export function createWorkSourceRepository(database: Database = getDb()) {
           and(
             eq(workSourceConnections.provider, "github"),
             eq(workSourceConnections.providerSubjectHash, providerSubjectHash)
+          )
+        );
+    },
+
+    async listRefreshTargetsByProviderSubjectHashes(
+      providerSubjectHashes: readonly WorkSourceProviderIdentityHash[]
+    ): Promise<Array<{ ownerId: string; connectionId: string }>> {
+      const candidates = normalizeProviderIdentityHashes(providerSubjectHashes);
+      return database
+        .selectDistinct({
+          ownerId: workSourceConnections.ownerId,
+          connectionId: workSourceConnections.id
+        })
+        .from(workSourceConnections)
+        .leftJoin(
+          integrationProviderSubjects,
+          and(
+            eq(integrationProviderSubjects.ownerId, workSourceConnections.ownerId),
+            eq(integrationProviderSubjects.id, workSourceConnections.providerSubjectId),
+            eq(integrationProviderSubjects.provider, workSourceConnections.provider),
+            eq(
+              integrationProviderSubjects.providerInstance,
+              sql<string>`coalesce(${workSourceConnections.providerInstance}, 'github.com')`
+            )
+          )
+        )
+        .where(
+          and(
+            eq(workSourceConnections.provider, "github"),
+            sql`coalesce(${workSourceConnections.providerInstance}, 'github.com') = 'github.com'`,
+            or(
+              providerIdentityCandidateCondition(
+                candidates,
+                workSourceConnections.providerSubjectHash,
+                workSourceConnections.providerSubjectKeyVersion
+              ),
+              providerIdentityCandidateCondition(
+                candidates,
+                integrationProviderSubjects.providerSubjectHash,
+                integrationProviderSubjects.providerSubjectKeyVersion
+              )
+            )
           )
         );
     },
@@ -689,6 +1083,9 @@ export function createWorkSourceRepository(database: Database = getDb()) {
             .values({
               ownerId,
               provider: "github",
+              providerInstance: "github.com",
+              resourceType: observation.itemKind,
+              providerResourceId: observation.itemNodeId,
               repositoryNodeId: observation.repositoryNodeId,
               itemNodeId: observation.itemNodeId,
               repositoryOwner: observation.repositoryOwner,
@@ -712,6 +1109,9 @@ export function createWorkSourceRepository(database: Database = getDb()) {
                 externalWorkItems.itemNodeId
               ],
               set: {
+                providerInstance: "github.com",
+                resourceType: observation.itemKind,
+                providerResourceId: observation.itemNodeId,
                 repositoryOwner: observation.repositoryOwner,
                 repositoryName: observation.repositoryName,
                 itemNumber: observation.itemNumber,
@@ -829,6 +1229,7 @@ export function createWorkSourceRepository(database: Database = getDb()) {
         sql<boolean>`not exists (
           select 1 from ${taskExternalWorkLinks} link
            where link.owner_id = ${ownerId} and link.item_id = ${externalWorkItems.id}
+             and coalesce(link.state, 'active') = 'active'
         )`,
         cursor
           ? or(
@@ -901,10 +1302,18 @@ export function createWorkSourceRepository(database: Database = getDb()) {
                   select 1 from ${taskExternalWorkLinks} link
                    where link.owner_id = ${externalWorkItems.ownerId}
                      and link.item_id = ${externalWorkItems.id}
+                     and coalesce(link.state, 'active') = 'active'
                 )`
             )
           )
           .returning({ id: externalWorkItems.id });
+        await transaction.delete(integrationProviderSubjects).where(
+          sql`not exists (
+            select 1 from ${workSourceConnections} connection
+             where connection.owner_id = ${integrationProviderSubjects.ownerId}
+               and connection.provider_subject_id = ${integrationProviderSubjects.id}
+          )`
+        );
         return [deliveries, receipts, items] as const;
       });
       return {

@@ -7,11 +7,11 @@ import { z } from "zod";
 import { verifyGithubWebhookSignature } from "@/lib/github-work-source-provider";
 import {
   createGithubWorkSourceService,
-  githubInstallationIdentityHash
+  githubInstallationIdentityHashes
 } from "@/lib/github-work-source-service";
 import { noStoreGithubResponse } from "@/lib/github-integration-route";
 import { resolveWorkSourceConfig } from "@/lib/work-source-config";
-import { workSourceIdentityHash } from "@/lib/work-source-secret-envelope";
+import { workSourceIdentityHashes } from "@/lib/work-source-secret-envelope";
 
 const supportedActions: Readonly<Record<string, ReadonlySet<string>>> = {
   issues: new Set([
@@ -100,12 +100,16 @@ export async function POST(request: Request): Promise<Response> {
     const recorded = await repository.recordWebhookDelivery(deliveryHash, event, action, outcome);
     if (recorded && outcome === "accepted") {
       const targets = parsed.installation
-        ? await repository.listRefreshTargetsByInstallationHash(
-            githubInstallationIdentityHash(String(parsed.installation.id), config)
-          )
+        ? await repository.listRefreshTargetsByInstallationIdentity({
+            installationId: String(parsed.installation.id),
+            installationHashes: githubInstallationIdentityHashes(
+              String(parsed.installation.id),
+              config
+            ).map(({ hash }) => hash)
+          })
         : event === "github_app_authorization" && parsed.sender
-          ? await repository.listRefreshTargetsByProviderSubjectHash(
-              workSourceIdentityHash(String(parsed.sender.id), config.secrets!.identityKeys).hash
+          ? await repository.listRefreshTargetsByProviderSubjectHashes(
+              workSourceIdentityHashes(String(parsed.sender.id), config.secrets!.identityKeys)
             )
           : [];
       if (targets.length > 0) {

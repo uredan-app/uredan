@@ -1780,6 +1780,53 @@ export const mcpAuditEvents = pgTable(
   ]
 );
 
+export const integrationProviderSubjects = pgTable(
+  "integration_provider_subjects",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ownerId: uuid("owner_id")
+      .notNull()
+      .references(() => profiles.userId, { onDelete: "cascade" }),
+    provider: text("provider").notNull(),
+    providerInstance: text("provider_instance").notNull(),
+    providerSubjectHash: text("provider_subject_hash").notNull(),
+    providerSubjectKeyVersion: text("provider_subject_key_version").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" }).notNull().defaultNow()
+  },
+  (table) => [
+    unique("integration_provider_subjects_owner_id_unique").on(table.ownerId, table.id),
+    unique("integration_provider_subjects_identity_unique").on(
+      table.provider,
+      table.providerInstance,
+      table.providerSubjectHash
+    ),
+    index("integration_provider_subjects_owner_provider_idx").on(
+      table.ownerId,
+      table.provider,
+      table.providerInstance,
+      table.createdAt,
+      table.id
+    ),
+    check(
+      "integration_provider_subjects_provider_valid",
+      sql`${table.provider} ~ '^[a-z][a-z0-9_]{0,63}$'`
+    ),
+    check(
+      "integration_provider_subjects_instance_valid",
+      sql`char_length(btrim(${table.providerInstance})) between 1 and 512`
+    ),
+    check(
+      "integration_provider_subjects_subject_hash_valid",
+      sql`${table.providerSubjectHash} ~ '^[a-f0-9]{64}$'`
+    ),
+    check(
+      "integration_provider_subjects_key_version_valid",
+      sql`${table.providerSubjectKeyVersion} ~ '^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$'`
+    )
+  ]
+);
+
 export const workSourceConnections = pgTable(
   "work_source_connections",
   {
@@ -1788,6 +1835,8 @@ export const workSourceConnections = pgTable(
       .notNull()
       .references(() => profiles.userId, { onDelete: "cascade" }),
     provider: text("provider").$type<"github">().notNull(),
+    providerInstance: text("provider_instance"),
+    providerSubjectId: uuid("provider_subject_id"),
     providerSubjectHash: text("provider_subject_hash").notNull(),
     providerSubjectKeyVersion: text("provider_subject_key_version").notNull(),
     displayLogin: text("display_login").notNull(),
@@ -1927,6 +1976,9 @@ export const externalWorkItems = pgTable(
       .notNull()
       .references(() => profiles.userId, { onDelete: "cascade" }),
     provider: text("provider").$type<"github">().notNull(),
+    providerInstance: text("provider_instance"),
+    resourceType: text("resource_type"),
+    providerResourceId: text("provider_resource_id"),
     repositoryNodeId: text("repository_node_id").notNull(),
     itemNodeId: text("item_node_id").notNull(),
     repositoryOwner: text("repository_owner").notNull(),
@@ -2051,6 +2103,9 @@ export const taskExternalWorkLinks = pgTable(
       .references(() => tasks.id, { onDelete: "cascade" }),
     itemId: uuid("item_id").notNull(),
     provider: text("provider").$type<"github">().notNull(),
+    providerInstance: text("provider_instance"),
+    resourceType: text("resource_type"),
+    providerResourceId: text("provider_resource_id"),
     repositoryOwner: text("repository_owner").notNull(),
     repositoryName: text("repository_name").notNull(),
     itemNumber: integer("item_number").notNull(),
@@ -2064,6 +2119,11 @@ export const taskExternalWorkLinks = pgTable(
     title: text("title").notNull(),
     externalUrl: text("external_url").notNull(),
     stale: boolean("stale").notNull().default(false),
+    state: text("state").$type<"active" | "detached">(),
+    relationshipMode: text("relationship_mode").$type<"created_from" | "attached">(),
+    directionPolicyVersion: text("direction_policy_version"),
+    detachedAt: timestamp("detached_at", { withTimezone: true, mode: "date" }),
+    detachedReason: text("detached_reason"),
     version: integer("version").notNull().default(1),
     createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" }).notNull().defaultNow()
