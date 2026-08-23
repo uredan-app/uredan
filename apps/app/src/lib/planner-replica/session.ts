@@ -1,0 +1,613 @@
+import type { EntitlementView } from "../planner";
+
+import { calendarProjectionEpoch, reconcileCalendarProjectionEpochMeta } from "./calendar-cache";
+import { migratePlannerReplicaNamespace } from "./namespace";
+import {
+  ACTIVE_REPLICA_META_KEY,
+  DEFAULT_REPLICA_DATABASE_NAME,
+  ReplicaDatabase,
+  SESSION_ACTIVATION_META_KEY,
+  activeReplicaMeta,
+  broadcastActiveReplicaSession,
+  replicaChannelName,
+  sessionActivationMeta,
+  sessionEndingMeta,
+  type PlannerReplicaBootstrap,
+  type PlannerReplicaBootstrapOptions,
+  type PlannerReplicaBootstrapSnapshot,
+  type PlannerReplicaCalendarEventPurgeOptions,
+  type PlannerReplicaSessionActivationOptions,
+  type PlannerReplicaSessionEndOptions,
+  type PlannerReplicaSessionEndResult,
+  type PlannerReplicaTaskCreationDraftRecord,
+  type ReplicaBroadcastMessage,
+  type ReplicaEntitlement,
+  type ReplicaMetaRecord
+} from "./storage";
+
+export function hasValidBootstrap(
+  meta: ReplicaMetaRecord
+): meta is ReplicaMetaRecord & { bootstrap: PlannerReplicaBootstrap } {
+  const bootstrap = meta.bootstrap;
+  const entitlement = meta.entitlement;
+  if (
+    meta.sessionEnding ||
+    !meta.seeded ||
+    !meta.fullySynced ||
+    !bootstrap ||
+    bootstrap.schemaVersion !== 1 ||
+    bootstrap.user.id !== meta.ownerId ||
+    typeof bootstrap.user.id !== "string" ||
+    (bootstrap.user.name !== null && typeof bootstrap.user.name !== "string") ||
+    typeof bootstrap.user.email !== "string" ||
+    bootstrap.user.email.length === 0 ||
+    (bootstrap.user.avatarUrl !== null && typeof bootstrap.user.avatarUrl !== "string") ||
+    typeof bootstrap.user.timeZone !== "string" ||
+    typeof bootstrap.offlineAccessEndsAt !== "string" ||
+    Number.isNaN(new Date(bootstrap.offlineAccessEndsAt).getTime()) ||
+    !["mock", "disabled", "live"].includes(bootstrap.billingMode) ||
+    !["mock", "live"].includes(bootstrap.mode) ||
+    (entitlement !== null &&
+      (!["trialing", "active", "past_due", "expired", "read_only"].includes(entitlement.state) ||
+        typeof entitlement.canWrite !== "boolean" ||
+        (entitlement.writeEndsAt !== null &&
+          (typeof entitlement.writeEndsAt !== "string" ||
+            Number.isNaN(new Date(entitlement.writeEndsAt).getTime())))))
+  ) {
+    return false;
+  }
+  try {
+    new Intl.DateTimeFormat("en", { timeZone: bootstrap.user.timeZone }).format();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function clearReplicaForSessionEnd(
+  database: ReplicaDatabase,
+  ownerId: string,
+  discardPending: boolean,
+  sessionBinding?: string | null,
+  retainFence = true
+): Promise<PlannerReplicaSessionEndResult> {
+  return database.transaction(
+    "rw",
+    database.tasks,
+    database.outbox,
+    database.meta,
+    database.conflicts,
+    database.calendarEventRanges,
+    async () => {
+      const [meta, active, taskCount, pendingCount, conflictCount, calendarRangeCount] =
+        await Promise.all([
+          database.meta.get(ownerId),
+          database.meta.get(ACTIVE_REPLICA_META_KEY),
+          database.tasks.where("ownerId").equals(ownerId).count(),
+          database.outbox.where("ownerId").equals(ownerId).count(),
+          database.conflicts.where("ownerId").equals(ownerId).count(),
+          database.calendarEventRanges.where("ownerId").equals(ownerId).count()
+        ]);
+      if (!discardPending && (pendingCount > 0 || conflictCount > 0)) {
+        return { status: "blocked", pendingCount, conflictCount };
+      }
+
+      const fenceBinding = retainFence ? (sessionBinding ?? meta?.sessionBinding) : undefined;
+      await Promise.all([
+        database.tasks.where("ownerId").equals(ownerId).delete(),
+        database.outbox.where("ownerId").equals(ownerId).delete(),
+        database.conflicts.where("ownerId").equals(ownerId).delete(),
+        database.calendarEventRanges.where("ownerId").equals(ownerId).delete(),
+        fenceBinding
+          ? database.meta.put(sessionEndingMeta(ownerId, fenceBinding))
+          : database.meta.delete(ownerId),
+        retainFence
+          ? database.meta.put(sessionActivationMeta(crypto.randomUUID(), "cancelled"))
+          : Promise.resolve(),
+        retainFence || active?.activeOwnerId === ownerId
+          ? database.meta.delete(ACTIVE_REPLICA_META_KEY)
+          : Promise.resolve()
+      ]);
+      return {
+        status: "cleared",
+        hadReplica:
+          meta !== undefined ||
+          taskCount > 0 ||
+          pendingCount > 0 ||
+          conflictCount > 0 ||
+          calendarRangeCount > 0,
+        fenced: fenceBinding !== undefined
+      };
+    }
+  );
+}
+
+function entitlementView(entitlement: ReplicaEntitlement | null): EntitlementView {
+  if (!entitlement) return { state: "read_only", canWrite: false };
+  const writeEnd =
+    entitlement.writeEndsAt === null
+      ? {}
+      : entitlement.state === "trialing"
+        ? { trialEndsAt: entitlement.writeEndsAt }
+        : { currentPeriodEnd: entitlement.writeEndsAt };
+  return {
+    state: entitlement.state,
+    canWrite: entitlement.canWrite,
+    ...writeEnd
+  };
+}
+
+export async function loadLatestPlannerReplicaBootstrap(
+  options: PlannerReplicaBootstrapOptions = {}
+): Promise<PlannerReplicaBootstrapSnapshot | null> {
+  await migratePlannerReplicaNamespace(options);
+  const databaseName = options.databaseName ?? DEFAULT_REPLICA_DATABASE_NAME;
+  const database = new ReplicaDatabase(databaseName, options.indexedDB, options.IDBKeyRange);
+  try {
+    await database.open();
+    const [active, activation] = await Promise.all([
+      database.meta.get(ACTIVE_REPLICA_META_KEY),
+      database.meta.get(SESSION_ACTIVATION_META_KEY)
+    ]);
+    if (
+      activation?.activationState &&
+      ["pending", "failed", "cancelled"].includes(activation.activationState)
+    ) {
+      return null;
+    }
+    if (!active?.activeOwnerId) return null;
+    const latest = await database.meta.get(active.activeOwnerId);
+    if (!latest || !hasValidBootstrap(latest)) return null;
+    if (
+      new Date(latest.bootstrap.offlineAccessEndsAt).getTime() <=
+      (options.now ?? (() => new Date()))().getTime()
+    ) {
+      return null;
+    }
+    return {
+      ownerId: latest.ownerId,
+      bootstrap: latest.bootstrap,
+      entitlement: entitlementView(latest.entitlement)
+    };
+  } finally {
+    database.close();
+  }
+}
+
+export type PlannerReplicaStatus = {
+  pendingCount: number;
+  conflictCount: number;
+};
+
+export async function getPlannerReplicaStatus(
+  ownerId: string,
+  options: PlannerReplicaBootstrapOptions = {}
+): Promise<PlannerReplicaStatus | null> {
+  await migratePlannerReplicaNamespace(options);
+  const databaseName = options.databaseName ?? DEFAULT_REPLICA_DATABASE_NAME;
+  const database = new ReplicaDatabase(databaseName, options.indexedDB, options.IDBKeyRange);
+  try {
+    await database.open();
+    const meta = await database.meta.get(ownerId);
+    if (!meta || meta.sessionEnding) return null;
+    const [pendingCount, conflictCount] = await Promise.all([
+      database.outbox.where("ownerId").equals(ownerId).count(),
+      database.conflicts.where("ownerId").equals(ownerId).count()
+    ]);
+    return { pendingCount, conflictCount };
+  } finally {
+    database.close();
+  }
+}
+
+function activeDraftSession(
+  ownerId: string,
+  sessionBinding: string | null,
+  meta: ReplicaMetaRecord | undefined,
+  active: ReplicaMetaRecord | undefined
+): meta is ReplicaMetaRecord {
+  if (!meta || meta.sessionEnding || active?.activeOwnerId !== ownerId) return false;
+  if (sessionBinding !== null) {
+    return meta.sessionBinding === sessionBinding && active.activeSessionBinding === sessionBinding;
+  }
+  return (
+    active.activeSessionBinding === undefined || meta.sessionBinding === active.activeSessionBinding
+  );
+}
+
+function assertTaskCreationDraftKey(key: string): void {
+  if (!key || key.length > 200) throw new Error("The task draft key was not valid.");
+}
+
+export async function loadPlannerReplicaTaskCreationDrafts(
+  ownerId: string,
+  sessionBinding: string | null,
+  options: PlannerReplicaBootstrapOptions = {}
+): Promise<Record<string, PlannerReplicaTaskCreationDraftRecord>> {
+  await migratePlannerReplicaNamespace(options);
+  const databaseName = options.databaseName ?? DEFAULT_REPLICA_DATABASE_NAME;
+  const database = new ReplicaDatabase(databaseName, options.indexedDB, options.IDBKeyRange);
+  try {
+    await database.open();
+    const [meta, active] = await Promise.all([
+      database.meta.get(ownerId),
+      database.meta.get(ACTIVE_REPLICA_META_KEY)
+    ]);
+    if (!activeDraftSession(ownerId, sessionBinding, meta, active)) return {};
+    return { ...(meta.taskCreationDrafts ?? {}) };
+  } finally {
+    database.close();
+  }
+}
+
+export async function savePlannerReplicaTaskCreationDraft(
+  ownerId: string,
+  sessionBinding: string | null,
+  key: string,
+  draft: PlannerReplicaTaskCreationDraftRecord | null,
+  options: PlannerReplicaBootstrapOptions = {}
+): Promise<void> {
+  assertTaskCreationDraftKey(key);
+  await migratePlannerReplicaNamespace(options);
+  const databaseName = options.databaseName ?? DEFAULT_REPLICA_DATABASE_NAME;
+  const database = new ReplicaDatabase(databaseName, options.indexedDB, options.IDBKeyRange);
+  try {
+    await database.open();
+    await database.transaction("rw", database.meta, async () => {
+      const [meta, active] = await Promise.all([
+        database.meta.get(ownerId),
+        database.meta.get(ACTIVE_REPLICA_META_KEY)
+      ]);
+      if (!activeDraftSession(ownerId, sessionBinding, meta, active)) {
+        throw new Error("The active planner session changed before the task draft was saved.");
+      }
+      const taskCreationDrafts = { ...(meta.taskCreationDrafts ?? {}) };
+      if (draft === null) delete taskCreationDrafts[key];
+      else taskCreationDrafts[key] = draft;
+      await database.meta.put({
+        ...meta,
+        ...(Object.keys(taskCreationDrafts).length > 0
+          ? { taskCreationDrafts }
+          : { taskCreationDrafts: undefined })
+      });
+    });
+  } finally {
+    database.close();
+  }
+}
+
+async function activateVerifiedPlannerReplicaSession(
+  ownerId: string,
+  sessionBinding: string,
+  recoverEndingSession: boolean,
+  options: PlannerReplicaSessionActivationOptions
+): Promise<void> {
+  const fetcher = options.fetch ?? globalThis.fetch;
+  if (!fetcher) throw new Error("Fetch is unavailable.");
+  await migratePlannerReplicaNamespace(options);
+  const databaseName = options.databaseName ?? DEFAULT_REPLICA_DATABASE_NAME;
+  const database = new ReplicaDatabase(databaseName, options.indexedDB, options.IDBKeyRange);
+  let activationAttemptId = crypto.randomUUID();
+  let ownsAttempt = true;
+  let activated = false;
+  let quarantined = false;
+  try {
+    await database.open();
+    await database.transaction("rw", database.meta, async () => {
+      const [attempt, active] = await Promise.all([
+        database.meta.get(SESSION_ACTIVATION_META_KEY),
+        database.meta.get(ACTIVE_REPLICA_META_KEY)
+      ]);
+      if (
+        attempt?.activationState === "pending" &&
+        attempt.activationOwnerId === ownerId &&
+        attempt.activationSessionBinding === sessionBinding &&
+        attempt.activationAttemptId
+      ) {
+        activationAttemptId = attempt.activationAttemptId;
+        ownsAttempt = false;
+        return;
+      }
+      await database.meta.put(
+        sessionActivationMeta(activationAttemptId, "pending", ownerId, sessionBinding)
+      );
+      if (active?.activeOwnerId !== ownerId || active.activeSessionBinding !== sessionBinding) {
+        await database.meta.delete(ACTIVE_REPLICA_META_KEY);
+        quarantined = true;
+      }
+    });
+    if (quarantined) broadcastActiveReplicaSession(databaseName, null, null);
+    const verification = await fetcher("/api/sync/session", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ scopeToken: sessionBinding })
+    });
+    if (!verification.ok) {
+      throw new Error("The authenticated planner session could not be verified.");
+    }
+    const payload = (await verification.json()) as { ownerId?: unknown };
+    if (payload.ownerId !== ownerId) {
+      throw new Error("The authenticated planner account changed.");
+    }
+
+    await database.transaction(
+      "rw",
+      database.tasks,
+      database.outbox,
+      database.meta,
+      database.conflicts,
+      database.calendarEventRanges,
+      async () => {
+        const attempt = await database.meta.get(SESSION_ACTIVATION_META_KEY);
+        if (
+          attempt?.activationAttemptId !== activationAttemptId ||
+          !["pending", "failed"].includes(attempt.activationState ?? "")
+        ) {
+          const active = await database.meta.get(ACTIVE_REPLICA_META_KEY);
+          if (active?.activeOwnerId === ownerId && active.activeSessionBinding === sessionBinding) {
+            activated = true;
+            return;
+          }
+          throw new Error("The planner session activation was superseded.");
+        }
+        const meta = await database.meta.get(ownerId);
+        if (meta?.sessionEnding) {
+          if (!recoverEndingSession && meta.sessionBinding === sessionBinding) {
+            throw new Error("The planner session is ending.");
+          }
+          await Promise.all([
+            database.tasks.where("ownerId").equals(ownerId).delete(),
+            database.outbox.where("ownerId").equals(ownerId).delete(),
+            database.conflicts.where("ownerId").equals(ownerId).delete(),
+            database.calendarEventRanges.where("ownerId").equals(ownerId).delete(),
+            database.meta.delete(ownerId)
+          ]);
+        }
+        await Promise.all([
+          database.meta.put(activeReplicaMeta(ownerId, sessionBinding)),
+          database.meta.delete(SESSION_ACTIVATION_META_KEY)
+        ]);
+        activated = true;
+      }
+    );
+  } catch (error) {
+    if (ownsAttempt) {
+      await database
+        .transaction("rw", database.meta, async () => {
+          const attempt = await database.meta.get(SESSION_ACTIVATION_META_KEY);
+          if (attempt?.activationAttemptId === activationAttemptId) {
+            await database.meta.put(
+              sessionActivationMeta(activationAttemptId, "failed", ownerId, sessionBinding)
+            );
+          }
+        })
+        .catch(() => undefined);
+    }
+    throw error;
+  } finally {
+    database.close();
+  }
+  if (activated) broadcastActiveReplicaSession(databaseName, ownerId, sessionBinding);
+}
+
+export async function activatePlannerReplicaSession(
+  ownerId: string,
+  sessionBinding: string,
+  options: PlannerReplicaSessionActivationOptions = {}
+): Promise<void> {
+  await activateVerifiedPlannerReplicaSession(ownerId, sessionBinding, false, options);
+}
+
+export async function recoverPlannerReplicaSession(
+  ownerId: string,
+  sessionBinding: string,
+  options: PlannerReplicaSessionActivationOptions = {}
+): Promise<void> {
+  await activateVerifiedPlannerReplicaSession(ownerId, sessionBinding, true, options);
+}
+
+export async function reconcilePlannerReplicaCalendarProjectionEpoch(
+  ownerId: string,
+  projectionEpochValue: string,
+  options: PlannerReplicaCalendarEventPurgeOptions = {}
+): Promise<boolean | null> {
+  const projectionEpoch = calendarProjectionEpoch(projectionEpochValue).value;
+  await migratePlannerReplicaNamespace(options);
+  const databaseName = options.databaseName ?? DEFAULT_REPLICA_DATABASE_NAME;
+  const database = new ReplicaDatabase(databaseName, options.indexedDB, options.IDBKeyRange);
+  const sessionBinding = options.sessionBinding ?? null;
+
+  const reconcileWithFence = async (
+    verifiedCurrentSession: boolean
+  ): Promise<"changed" | "current" | "stale" | "empty" | "verification-required"> =>
+    await database.transaction("rw", database.calendarEventRanges, database.meta, async () => {
+      const [rangeCount, meta, active] = await Promise.all([
+        database.calendarEventRanges.where("ownerId").equals(ownerId).count(),
+        database.meta.get(ownerId),
+        database.meta.get(ACTIVE_REPLICA_META_KEY)
+      ]);
+      if (!meta && rangeCount === 0) return "empty";
+      if (!meta || meta.sessionEnding) throw new Error("The planner session is ending.");
+      const activeSessionMatches =
+        active?.activeOwnerId === ownerId &&
+        (sessionBinding === null || active.activeSessionBinding === sessionBinding);
+      const storedSessionMatches =
+        sessionBinding === null || meta.sessionBinding === sessionBinding;
+      if (!activeSessionMatches || (!verifiedCurrentSession && !storedSessionMatches)) {
+        return "verification-required";
+      }
+      const next = reconcileCalendarProjectionEpochMeta(meta, projectionEpoch);
+      if (next.status !== "changed") return next.status;
+      await database.calendarEventRanges.where("ownerId").equals(ownerId).delete();
+      await database.meta.put(next.meta);
+      return next.status;
+    });
+
+  let result: "changed" | "current" | "stale" | "empty" | "verification-required";
+  try {
+    await database.open();
+    result = await reconcileWithFence(false);
+    if (result === "verification-required") {
+      database.close();
+      if (!sessionBinding) {
+        throw new Error("The authenticated planner session must be activated online.");
+      }
+      await activatePlannerReplicaSession(ownerId, sessionBinding, {
+        databaseName,
+        indexedDB: options.indexedDB,
+        IDBKeyRange: options.IDBKeyRange,
+        fetch: options.fetch
+      });
+      await database.open();
+      result = await reconcileWithFence(true);
+      if (result === "verification-required") {
+        throw new Error("The authenticated planner session could not be verified.");
+      }
+    }
+  } finally {
+    database.close();
+  }
+
+  if (result === "changed" && typeof window !== "undefined" && "BroadcastChannel" in window) {
+    const channel = new BroadcastChannel(replicaChannelName(databaseName, ownerId));
+    channel.postMessage({
+      kind: "calendar-events-purged",
+      requestSync: false
+    } satisfies ReplicaBroadcastMessage);
+    channel.close();
+  }
+  if (result === "stale") return null;
+  return result === "changed";
+}
+
+export async function purgePlannerReplicaCalendarEventRanges(
+  ownerId: string,
+  options: PlannerReplicaCalendarEventPurgeOptions = {}
+): Promise<boolean> {
+  await migratePlannerReplicaNamespace(options);
+  const databaseName = options.databaseName ?? DEFAULT_REPLICA_DATABASE_NAME;
+  const database = new ReplicaDatabase(databaseName, options.indexedDB, options.IDBKeyRange);
+  const sessionBinding = options.sessionBinding ?? null;
+
+  const clearWithFence = async (
+    verifiedCurrentSession: boolean
+  ): Promise<"cleared" | "empty" | "verification-required"> =>
+    await database.transaction("rw", database.calendarEventRanges, database.meta, async () => {
+      const [rangeCount, meta, active] = await Promise.all([
+        database.calendarEventRanges.where("ownerId").equals(ownerId).count(),
+        database.meta.get(ownerId),
+        database.meta.get(ACTIVE_REPLICA_META_KEY)
+      ]);
+      if (rangeCount === 0) return "empty";
+      if (meta?.sessionEnding) throw new Error("The planner session is ending.");
+      const activeSessionMatches =
+        active?.activeOwnerId === ownerId &&
+        (sessionBinding === null || active.activeSessionBinding === sessionBinding);
+      const storedSessionMatches =
+        sessionBinding === null || meta?.sessionBinding === sessionBinding;
+      if (!activeSessionMatches || (!verifiedCurrentSession && !storedSessionMatches)) {
+        return "verification-required";
+      }
+      await database.calendarEventRanges.where("ownerId").equals(ownerId).delete();
+      return "cleared";
+    });
+
+  let result: "cleared" | "empty" | "verification-required";
+  try {
+    await database.open();
+    result = await clearWithFence(false);
+    if (result === "verification-required") {
+      database.close();
+      if (!sessionBinding) {
+        throw new Error("The authenticated planner session must be activated online.");
+      }
+      await activatePlannerReplicaSession(ownerId, sessionBinding, {
+        databaseName,
+        indexedDB: options.indexedDB,
+        IDBKeyRange: options.IDBKeyRange,
+        fetch: options.fetch
+      });
+      await database.open();
+      result = await clearWithFence(true);
+      if (result === "verification-required") {
+        throw new Error("The authenticated planner session could not be verified.");
+      }
+    }
+  } finally {
+    database.close();
+  }
+
+  if (
+    (result === "cleared" || result === "empty") &&
+    typeof window !== "undefined" &&
+    "BroadcastChannel" in window
+  ) {
+    const channel = new BroadcastChannel(replicaChannelName(databaseName, ownerId));
+    channel.postMessage({
+      kind: "calendar-events-purged",
+      requestSync: false
+    } satisfies ReplicaBroadcastMessage);
+    channel.close();
+  }
+  return result === "cleared";
+}
+
+export async function preparePlannerReplicaForSessionEnd(
+  ownerId: string,
+  options: PlannerReplicaSessionEndOptions = {}
+): Promise<PlannerReplicaSessionEndResult> {
+  await migratePlannerReplicaNamespace(options);
+  const databaseName = options.databaseName ?? DEFAULT_REPLICA_DATABASE_NAME;
+  const database = new ReplicaDatabase(databaseName, options.indexedDB, options.IDBKeyRange);
+  try {
+    await database.open();
+    const result = await clearReplicaForSessionEnd(
+      database,
+      ownerId,
+      options.discardPending ?? false,
+      options.sessionBinding,
+      true
+    );
+    if (
+      result.status === "cleared" &&
+      (result.hadReplica || result.fenced) &&
+      typeof window !== "undefined" &&
+      "BroadcastChannel" in window
+    ) {
+      const channel = new BroadcastChannel(replicaChannelName(databaseName, ownerId));
+      channel.postMessage({ kind: "purged", requestSync: false } satisfies ReplicaBroadcastMessage);
+      channel.close();
+    }
+    if (result.status === "cleared" && result.fenced) {
+      broadcastActiveReplicaSession(databaseName, null, null);
+    }
+    return result;
+  } finally {
+    database.close();
+  }
+}
+
+export async function purgePlannerReplica(
+  ownerId: string,
+  options: PlannerReplicaBootstrapOptions = {}
+): Promise<boolean> {
+  await migratePlannerReplicaNamespace(options);
+  const databaseName = options.databaseName ?? DEFAULT_REPLICA_DATABASE_NAME;
+  const database = new ReplicaDatabase(databaseName, options.indexedDB, options.IDBKeyRange);
+  let purged = false;
+  try {
+    await database.open();
+    const result = await clearReplicaForSessionEnd(database, ownerId, true, null, false);
+    purged = result.status === "cleared" && result.hadReplica;
+  } finally {
+    database.close();
+  }
+
+  if (purged && typeof window !== "undefined" && "BroadcastChannel" in window) {
+    const channel = new BroadcastChannel(replicaChannelName(databaseName, ownerId));
+    channel.postMessage({ kind: "purged", requestSync: false } satisfies ReplicaBroadcastMessage);
+    channel.close();
+  }
+  return purged;
+}

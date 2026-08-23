@@ -88,6 +88,23 @@ smoke because Vercel does not invoke Preview Cron Jobs. MCP reminder mutations
 continue to call the same owner-scoped application capabilities and never gain
 access to Web Push credentials.
 
+### Contract ownership and retirement
+
+The original `tasks_*` tools, preference tools, browser adapters, strict schemas, and
+`capability-registry.json` remain a frozen compatibility surface. New or materially changed
+task behavior belongs in `capability-manifest.json` behind a versioned capability and tool;
+`pnpm mcp:check` verifies an independent canonical fingerprint of every original registry
+entry and the exact legacy-service method set, so registry drift or a new method added only to
+the original service is rejected. Internal implementations may converge on shared use cases,
+but that does not retire the original adapters or exports.
+
+No original contract is currently deprecated. A later retirement requires a separate
+accepted migration decision, successor parity, first-party and known-client migration, at
+least 180 days of published support, then 90 consecutive days of privacy-safe zero use, a
+staged reversible disablement, and explicit owner approval. See
+[`application-capability-lifecycle.md`](./application-capability-lifecycle.md) for the exact
+inventory and evidence gates.
+
 ## Client setup
 
 The canonical URL is the `UREDAN_MCP_RESOURCE_URL` shown in authenticated

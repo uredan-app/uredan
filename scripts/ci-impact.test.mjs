@@ -72,7 +72,7 @@ describe("CI impact classification", () => {
 
   it("retains browser smoke for client libraries and end-to-end tests", () => {
     expect(classifyCiImpact(["apps/app/src/lib/task-system-client.ts"]).browser).toBe(true);
-    expect(classifyCiImpact(["apps/app/e2e/planner.spec.ts"]).browser).toBe(true);
+    expect(classifyCiImpact(["apps/app/e2e/planner/plan-and-timeline.spec.ts"]).browser).toBe(true);
   });
 
   it("runs database coverage for provider-neutral capability changes", () => {
@@ -91,7 +91,7 @@ describe("CI impact classification", () => {
   it("keeps test and Storybook-only changes out of production releases", () => {
     expect(
       classifyCiImpact([
-        "apps/app/e2e/planner.spec.ts",
+        "apps/app/e2e/planner/plan-and-timeline.spec.ts",
         "apps/storybook/src/planner.stories.tsx",
         "packages/ui/src/components/button.test.tsx"
       ])

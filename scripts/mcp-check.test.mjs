@@ -1,49 +1,78 @@
-import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
 import { tmpdir } from "node:os";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { runMcpChecks } from "./mcp-check.mjs";
 
 const temporaryRoots = [];
+const originalRegistry = JSON.parse(
+  await readFile(
+    new URL("../packages/application/src/capability-registry.json", import.meta.url),
+    "utf8"
+  )
+);
+const originalLegacyServiceMethods = [
+  "listTasks",
+  "getTask",
+  "createTask",
+  "updateTask",
+  "updateTaskAtomically",
+  "setTaskCompleted",
+  "moveTask",
+  "reorderTask",
+  "deleteTask",
+  "getPreferences",
+  "updatePreferences",
+  "getWeeklyReviewStatus",
+  "completeWeeklyReview",
+  "execute"
+];
+
+function legacyServiceSource(additionalMethods = []) {
+  return `export interface UredanApplicationService {\n${[
+    ...originalLegacyServiceMethods,
+    ...additionalMethods
+  ]
+    .map((method) => `  ${method}(): unknown;`)
+    .join("\n")}\n}\n`;
+}
 
 async function fixture(overrides = {}) {
   const root = await mkdtemp(join(tmpdir(), "uredan-mcp-check-"));
   temporaryRoots.push(root);
   const adapter = "apps/app/src/app/api/tasks/route.ts";
-  const registry = {
-    registryVersion: 1,
-    capabilities: [
-      {
-        id: "tasks.list",
-        useCase: "listTasks",
-        browser: { adapter },
-        mcp: { tool: "tasks_list", scope: "tasks:read", schemaVersion: 1 },
-        exemption: null,
-        ...overrides.capability
-      }
-    ],
-    ...overrides.registry
-  };
+  const registry = structuredClone(originalRegistry);
+  if (overrides.capability) Object.assign(registry.capabilities[0], overrides.capability);
+  if (overrides.additionalCapability) registry.capabilities.push(overrides.additionalCapability);
+  if (overrides.registry) Object.assign(registry, overrides.registry);
 
   await mkdir(join(root, "packages/application/src"), { recursive: true });
   await mkdir(join(root, "packages/mcp/src"), { recursive: true });
-  await mkdir(join(root, "apps/app/src/app/api/tasks"), { recursive: true });
   await mkdir(join(root, "apps/web/src"), { recursive: true });
   await writeFile(
     join(root, "packages/application/src/capability-registry.json"),
     JSON.stringify(registry)
   );
   await writeFile(
+    join(root, "packages/application/src/service.ts"),
+    overrides.legacyServiceSource ?? legacyServiceSource(overrides.additionalServiceMethods)
+  );
+  await writeFile(
     join(root, "packages/mcp/src/index.ts"),
     overrides.mcpSource ??
       'import { capabilityRegistry } from "@uredan/application";\nexport { capabilityRegistry };\n'
   );
-  await writeFile(
-    join(root, adapter),
-    overrides.adapterSource ??
+  for (const adapterPath of new Set(
+    registry.capabilities.map((capability) => capability.browser?.adapter).filter(Boolean)
+  )) {
+    await mkdir(dirname(join(root, adapterPath)), { recursive: true });
+    await writeFile(
+      join(root, adapterPath),
       'import { createApplicationService } from "@uredan/application";\nexport const service = createApplicationService;\n'
-  );
+    );
+  }
+  if (overrides.adapterSource) await writeFile(join(root, adapter), overrides.adapterSource);
   if (overrides.clientSource) {
     await mkdir(join(root, "apps/app/src/components"), { recursive: true });
     await writeFile(join(root, "apps/app/src/components/client.tsx"), overrides.clientSource);
@@ -61,15 +90,56 @@ describe("MCP architecture checks", () => {
     await expect(runMcpChecks(root)).resolves.toEqual([]);
   });
 
-  it.each(["tasks.set_completion", "tasks.set-completion"])(
-    "accepts stable separated segments in dotted capability ID %s",
-    async (id) => {
-      const root = await fixture({
-        capability: { id }
-      });
-      await expect(runMcpChecks(root)).resolves.toEqual([]);
-    }
-  );
+  it("rejects a new task capability in the frozen original registry", async () => {
+    const root = await fixture({
+      additionalCapability: {
+        ...structuredClone(originalRegistry.capabilities[0]),
+        id: "tasks.schedule",
+        useCase: "scheduleTask",
+        mcp: {
+          ...structuredClone(originalRegistry.capabilities[0].mcp),
+          tool: "tasks_schedule"
+        }
+      }
+    });
+    const violations = await runMcpChecks(root);
+    expect(violations).toContain(
+      "tasks.schedule: new task capabilities belong in capability-manifest.json; the original v1 registry is frozen."
+    );
+    expect(violations).toContain(
+      "packages/application/src/capability-registry.json: original v1 registry contracts changed; add new or materially changed capabilities to capability-manifest.json instead."
+    );
+  });
+
+  it("rejects changes to an original v1 registry contract", async () => {
+    const root = await fixture({
+      capability: {
+        mcp: {
+          ...structuredClone(originalRegistry.capabilities[0].mcp),
+          scope: "tasks:write"
+        }
+      }
+    });
+    expect(await runMcpChecks(root)).toContain(
+      "packages/application/src/capability-registry.json: original v1 registry contracts changed; add new or materially changed capabilities to capability-manifest.json instead."
+    );
+  });
+
+  it("rejects removal of an original v1 registry contract", async () => {
+    const root = await fixture({
+      registry: { capabilities: structuredClone(originalRegistry.capabilities.slice(1)) }
+    });
+    expect(await runMcpChecks(root)).toContain(
+      "packages/application/src/capability-registry.json: original v1 registry contracts changed; add new or materially changed capabilities to capability-manifest.json instead."
+    );
+  });
+
+  it("rejects a new method on the original application service", async () => {
+    const root = await fixture({ additionalServiceMethods: ["scheduleTask"] });
+    expect(await runMcpChecks(root)).toContain(
+      "packages/application/src/service.ts: original UredanApplicationService methods are frozen (unexpected method(s): scheduleTask); add new task capabilities through capability-manifest.json and TaskApplication."
+    );
+  });
 
   it("rejects an unstable or missing tool schema version", async () => {
     const root = await fixture({

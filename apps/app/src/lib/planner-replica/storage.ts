@@ -1,0 +1,447 @@
+import type { TaskLabelOption, TaskListColorToken, TaskListIconName } from "@uredan/ui";
+import Dexie, { type Table } from "dexie";
+
+import type { BillingMode } from "../billing-mode";
+import type { CalendarEventProjection } from "../calendar-events-client";
+import type { EntitlementView, PlannerTask, TaskPriority } from "../planner";
+import type {
+  PlannerSyncResponse,
+  SyncChange,
+  SyncContinuation,
+  SyncMutation,
+  SyncMutationResult,
+  SyncTask
+} from "../planner-sync-protocol";
+
+export type ReplicaMode = "live" | "mock";
+export type ReplicaPhase = "idle" | "offline" | "syncing" | "error";
+export type ReplicaBroadcastMessage = {
+  kind: "changed" | "purged" | "calendar-events-purged";
+  requestSync: boolean;
+};
+export type ReplicaSessionBroadcastMessage = {
+  kind: "active-session";
+  ownerId: string | null;
+  sessionBinding: string | null;
+};
+export const COMPACTION_SORT_KEY_STEP = 1024;
+export const CALENDAR_EVENT_RETENTION_MILLISECONDS = 30 * 24 * 60 * 60_000;
+export const TASK_PROJECTION_VERSION = 3;
+export const CALENDAR_PROJECTION_EPOCH_PATTERN =
+  /^(0|[1-9][0-9]{0,18}):[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+export class PositionCompactionRequiredError extends Error {
+  constructor() {
+    super("The destination needs position compaction.");
+    this.name = "PositionCompactionRequiredError";
+  }
+}
+export type ReplicaEntitlement = PlannerSyncResponse["entitlement"];
+export type PlannerReplicaBootstrap = {
+  schemaVersion: 1;
+  user: {
+    id: string;
+    name: string | null;
+    email: string;
+    avatarUrl: string | null;
+    timeZone: string;
+  };
+  billingMode: BillingMode;
+  mode: ReplicaMode;
+  offlineAccessEndsAt: string;
+};
+
+export type FailedMutationResult =
+  | Extract<SyncMutationResult, { status: "conflict" }>
+  | Extract<SyncMutationResult, { status: "rejected" }>;
+
+export type ReplicaTaskRecord = {
+  ownerId: string;
+  id: string;
+  serverTask: SyncTask | null;
+  task: SyncTask | null;
+  seededFromInitial?: boolean;
+};
+
+export type ReplicaCalendarEventRangeRecord = {
+  ownerId: string;
+  startDate: string;
+  endDate: string;
+  projectionEpoch: string;
+  events: CalendarEventProjection[];
+  cachedAt: string;
+};
+
+export type PlannerReplicaCalendarEventRange = Omit<ReplicaCalendarEventRangeRecord, "ownerId">;
+
+export type PlannerReplicaCalendarEventRangeInput = Pick<
+  PlannerReplicaCalendarEventRange,
+  "startDate" | "endDate" | "projectionEpoch" | "events"
+>;
+
+export type ReplicaOutboxRecord = {
+  ownerId: string;
+  mutationId: string;
+  taskId: string;
+  sequenceKey: string;
+  mutation: SyncMutation;
+  createdAt: string;
+  attempts: number;
+};
+
+export type ReplicaMetaRecord = {
+  ownerId: string;
+  clientId: string;
+  clientSequence: string;
+  cursor: string | null;
+  continuation?: SyncContinuation | null;
+  stagedChanges?: SyncChange[];
+  initialSnapshotTaskIds?: string[];
+  seeded: boolean;
+  fullySynced?: boolean;
+  lastSyncedAt: string | null;
+  lastError: string | null;
+  entitlement: ReplicaEntitlement | null;
+  bootstrap?: PlannerReplicaBootstrap;
+  lastOpenedAt?: string;
+  activeOwnerId?: string;
+  activeSessionBinding?: string;
+  sessionBinding?: string;
+  sessionEnding?: boolean;
+  activationAttemptId?: string;
+  activationOwnerId?: string;
+  activationSessionBinding?: string;
+  activationState?: "pending" | "failed" | "cancelled";
+  namespaceMigrationCompleted?: boolean;
+  taskCreationDrafts?: Record<string, PlannerReplicaTaskCreationDraftRecord>;
+  calendarProjectionEpoch?: string;
+  taskProjectionVersion?: number;
+  taskProjectionRefreshPending?: boolean;
+  taskMetadataCatalog?: PlannerReplicaTaskMetadataCatalog;
+};
+
+export type PlannerReplicaTaskMetadataList = {
+  id: string;
+  name: string;
+  icon: TaskListIconName | null;
+  colorToken: TaskListColorToken | null;
+  version: number;
+  sortKey?: number;
+  archivedAt?: string | null;
+  hasCustomIcon?: boolean;
+};
+
+export type PlannerReplicaTaskMetadataLabel = TaskLabelOption & {
+  normalizedName?: string;
+  archived?: boolean;
+};
+
+export type PlannerReplicaTaskMetadataCatalog = {
+  schemaVersion: 1;
+  savedAt: string;
+  lists: PlannerReplicaTaskMetadataList[];
+  globalLabels: PlannerReplicaTaskMetadataLabel[];
+  listLabels: PlannerReplicaTaskMetadataLabel[];
+};
+
+export type PlannerReplicaTaskMetadataCatalogUpdate = Partial<
+  Pick<PlannerReplicaTaskMetadataCatalog, "lists" | "globalLabels" | "listLabels">
+>;
+
+export type PlannerReplicaTaskCreationDraftRecord = {
+  kind: "contextual" | "quick_add";
+  value: unknown;
+  operation: unknown;
+  updatedAt: string;
+};
+
+export type PlannerReplicaConflict = {
+  ownerId: string;
+  mutationId: string;
+  taskId: string;
+  mutation: SyncMutation;
+  status: "conflict" | "rejected";
+  reason: string;
+  fields: string[];
+  taskTitle: string;
+  localTask: SyncTask | null;
+  serverTask: SyncTask | null;
+  createdAt: string;
+};
+
+export class ReplicaDatabase extends Dexie {
+  tasks!: Table<ReplicaTaskRecord, [string, string]>;
+  outbox!: Table<ReplicaOutboxRecord, [string, string]>;
+  meta!: Table<ReplicaMetaRecord, string>;
+  conflicts!: Table<PlannerReplicaConflict, [string, string]>;
+  calendarEventRanges!: Table<ReplicaCalendarEventRangeRecord, [string, string, string]>;
+
+  constructor(name: string, indexedDB?: IDBFactory, IDBKeyRangeImpl?: typeof IDBKeyRange) {
+    super(
+      name,
+      indexedDB && IDBKeyRangeImpl ? { indexedDB, IDBKeyRange: IDBKeyRangeImpl } : undefined
+    );
+    this.version(1).stores({
+      tasks: "[ownerId+id], ownerId",
+      outbox: "[ownerId+mutationId], ownerId, [ownerId+sequenceKey], [ownerId+taskId]",
+      meta: "ownerId",
+      conflicts: "[ownerId+mutationId], ownerId, [ownerId+taskId]"
+    });
+    this.version(2).stores({
+      tasks: "[ownerId+id], ownerId",
+      outbox: "[ownerId+mutationId], ownerId, [ownerId+sequenceKey], [ownerId+taskId]",
+      meta: "ownerId",
+      conflicts: "[ownerId+mutationId], ownerId, [ownerId+taskId]",
+      calendarEventRanges: "[ownerId+startDate+endDate], ownerId, [ownerId+startDate]"
+    });
+    this.version(3)
+      .stores({
+        tasks: "[ownerId+id], ownerId",
+        outbox: "[ownerId+mutationId], ownerId, [ownerId+sequenceKey], [ownerId+taskId]",
+        meta: "ownerId",
+        conflicts: "[ownerId+mutationId], ownerId, [ownerId+taskId]",
+        calendarEventRanges: "[ownerId+startDate+endDate], ownerId, [ownerId+startDate]"
+      })
+      .upgrade(async (transaction) => {
+        // V2 ranges predate the server projection epoch and cannot be proven current.
+        await transaction.table("calendarEventRanges").clear();
+      });
+  }
+}
+
+export type PlannerReplicaSnapshot = {
+  initialized: boolean;
+  tasks: PlannerTask[];
+  syncTasks: SyncTask[];
+  pendingCount: number;
+  pendingCreates: PlannerReplicaPendingCreate[];
+  conflicts: PlannerReplicaConflict[];
+  phase: ReplicaPhase;
+  lastSyncedAt: string | null;
+  storageError: string | null;
+  entitlement: ReplicaEntitlement | null;
+};
+
+export type PlannerReplicaPendingCreate = {
+  taskId: string;
+  mutationId: string;
+  title: string;
+  createdAt: string;
+  attempts: number;
+  status: "waiting" | "syncing" | "needs_attention";
+  reason: string | null;
+};
+
+export type PlannerReplicaCreateInput = {
+  id?: string;
+  title: string;
+  notes?: string | null;
+  plannedMinutes?: number | null;
+  priority?: TaskPriority;
+  plannedDate: string | null;
+  backlogWeekStart: string | null;
+  dueDate?: string | null;
+  dueTime?: string | null;
+};
+
+export type PlannerReplicaPatch = {
+  title?: string;
+  notes?: string | null;
+  plannedMinutes?: number | null;
+  plannedStartMinutes?: number | null;
+  priority?: TaskPriority;
+  dueDate?: string | null;
+  dueTime?: string | null;
+};
+
+export type PlannerReplicaCompletedTimelineCorrection = {
+  plannedStartMinutes: number;
+  plannedMinutes: number;
+  completedAt: string;
+};
+
+export type PlannerReplicaLabel = {
+  id: string;
+  name: string;
+};
+
+export type PlannerReplicaOptions = {
+  ownerId: string;
+  mode: ReplicaMode;
+  initialTasks?: readonly (PlannerTask | SyncTask)[];
+  entitlement?: EntitlementView | ReplicaEntitlement;
+  bootstrap?: PlannerReplicaBootstrap;
+  cursor?: string | null;
+  databaseName?: string;
+  indexedDB?: IDBFactory;
+  IDBKeyRange?: typeof globalThis.IDBKeyRange;
+  fetch?: typeof globalThis.fetch;
+  now?: () => Date;
+  randomUUID?: () => string;
+  online?: () => boolean;
+  retryDelaysMs?: readonly number[];
+  syncScopeToken?: string | null;
+  sessionVerificationFetch?: typeof globalThis.fetch;
+};
+
+export type PlannerReplicaBootstrapSnapshot = {
+  ownerId: string;
+  bootstrap: PlannerReplicaBootstrap;
+  entitlement: EntitlementView;
+};
+
+export type PlannerReplicaBootstrapOptions = {
+  databaseName?: string;
+  indexedDB?: IDBFactory;
+  IDBKeyRange?: typeof globalThis.IDBKeyRange;
+  now?: () => Date;
+};
+
+export type PlannerReplicaSessionEndResult =
+  | {
+      status: "blocked";
+      pendingCount: number;
+      conflictCount: number;
+    }
+  | {
+      status: "cleared";
+      hadReplica: boolean;
+      fenced: boolean;
+    };
+
+export type PlannerReplicaSessionEndOptions = PlannerReplicaBootstrapOptions & {
+  discardPending?: boolean;
+  sessionBinding?: string | null;
+};
+
+export type PlannerReplicaSessionActivationOptions = PlannerReplicaBootstrapOptions & {
+  fetch?: typeof globalThis.fetch;
+};
+
+export type PlannerReplicaCalendarEventPurgeOptions = PlannerReplicaSessionActivationOptions & {
+  sessionBinding?: string | null;
+};
+
+export const DEFAULT_REPLICA_DATABASE_NAME = "uredan-planner-replica-v1";
+export const TRANSITIONAL_REPLICA_DATABASE_NAME = "nunc-planner-replica-v1";
+export const ACTIVE_REPLICA_META_KEY = "__uredan_active_owner__";
+export const TRANSITIONAL_ACTIVE_REPLICA_META_KEY = "__nunc_active_owner__";
+export const SESSION_ACTIVATION_META_KEY = "__uredan_session_activation__";
+export const TRANSITIONAL_SESSION_ACTIVATION_META_KEY = "__nunc_session_activation__";
+export const NAMESPACE_MIGRATION_META_KEY = "__uredan_namespace_migration__";
+export const REPLICA_CHANNEL_PREFIX = "uredan-planner";
+export const TRANSITIONAL_REPLICA_CHANNEL_PREFIX = "nunc-planner";
+export const NAMESPACE_MIGRATION_LOCK_NAME = `${REPLICA_CHANNEL_PREFIX}:namespace-migration:v1`;
+export const PLANNER_REPLICA_CALENDAR_EVENT_RANGE_LIMIT = 32;
+
+export function sessionChannelName(databaseName: string): string {
+  return `${REPLICA_CHANNEL_PREFIX}:${databaseName}:active-session`;
+}
+
+export function transitionalSessionChannelName(databaseName: string): string {
+  return `${TRANSITIONAL_REPLICA_CHANNEL_PREFIX}:${databaseName}:active-session`;
+}
+
+export function replicaChannelName(databaseName: string, ownerId: string): string {
+  return `${REPLICA_CHANNEL_PREFIX}:${databaseName}:${ownerId}`;
+}
+
+export function syncLockName(coordinationKey: string): string {
+  return `${REPLICA_CHANNEL_PREFIX}-sync:${coordinationKey}`;
+}
+
+export function broadcastActiveReplicaSession(
+  databaseName: string,
+  ownerId: string | null,
+  sessionBinding: string | null
+) {
+  if (typeof window === "undefined" || !("BroadcastChannel" in window)) return;
+  const channel = new BroadcastChannel(sessionChannelName(databaseName));
+  channel.postMessage({
+    kind: "active-session",
+    ownerId,
+    sessionBinding
+  } satisfies ReplicaSessionBroadcastMessage);
+  channel.close();
+}
+
+export function activeReplicaMeta(
+  ownerId: string,
+  sessionBinding?: string | null
+): ReplicaMetaRecord {
+  return {
+    ownerId: ACTIVE_REPLICA_META_KEY,
+    clientId: "",
+    clientSequence: "0",
+    cursor: null,
+    continuation: null,
+    stagedChanges: [],
+    seeded: false,
+    fullySynced: false,
+    lastSyncedAt: null,
+    lastError: null,
+    entitlement: null,
+    activeOwnerId: ownerId,
+    ...(sessionBinding ? { activeSessionBinding: sessionBinding } : {})
+  };
+}
+
+export function sessionEndingMeta(ownerId: string, sessionBinding: string): ReplicaMetaRecord {
+  return {
+    ownerId,
+    clientId: "",
+    clientSequence: "0",
+    cursor: null,
+    continuation: null,
+    stagedChanges: [],
+    seeded: false,
+    fullySynced: false,
+    lastSyncedAt: null,
+    lastError: null,
+    entitlement: null,
+    sessionBinding,
+    sessionEnding: true
+  };
+}
+
+export function sessionActivationMeta(
+  activationAttemptId: string,
+  activationState: "pending" | "failed" | "cancelled",
+  ownerId?: string,
+  sessionBinding?: string
+): ReplicaMetaRecord {
+  return {
+    ownerId: SESSION_ACTIVATION_META_KEY,
+    clientId: "",
+    clientSequence: "0",
+    cursor: null,
+    continuation: null,
+    stagedChanges: [],
+    seeded: false,
+    fullySynced: false,
+    lastSyncedAt: null,
+    lastError: null,
+    entitlement: null,
+    activationAttemptId,
+    activationState,
+    ...(ownerId ? { activationOwnerId: ownerId } : {}),
+    ...(sessionBinding ? { activationSessionBinding: sessionBinding } : {})
+  };
+}
+
+export function namespaceMigrationMeta(): ReplicaMetaRecord {
+  return {
+    ownerId: NAMESPACE_MIGRATION_META_KEY,
+    clientId: "",
+    clientSequence: "0",
+    cursor: null,
+    continuation: null,
+    stagedChanges: [],
+    seeded: false,
+    fullySynced: false,
+    lastSyncedAt: null,
+    lastError: null,
+    entitlement: null,
+    namespaceMigrationCompleted: true
+  };
+}
