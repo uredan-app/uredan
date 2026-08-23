@@ -1,0 +1,1117 @@
+import { expect, test, type Page } from "@playwright/test";
+
+import { WEEKLY_REVIEW_MOCK_COOKIE_NAME } from "../../src/lib/weekly-review";
+import {
+  APP_URL,
+  appNotification,
+  expectNoAxeViolations,
+  expectNoDocumentOverflow,
+  gotoPlanner,
+  isCompactLayout,
+  openPlannerTaskPlanning,
+  plannerActionStatus,
+  plannerComposer,
+  plannerTask,
+  plannerTaskDayPicker,
+  plannerTaskDayOption,
+  plannerTaskDetails,
+  plannerTaskInspector,
+  runsInteractionChecks
+} from "../helpers";
+import { emptyDesktopPlannerPoint, swipe } from "./helpers";
+
+test.use({ serviceWorkers: "block" });
+
+async function plannerGroupInset(page: Page, group: string): Promise<number> {
+  return page.evaluate((targetGroup) => {
+    const column = document.querySelector<HTMLElement>(
+      `[data-planner-alignment-group="${targetGroup}"], [data-task-group="${targetGroup}"]`
+    );
+    const rail = document.querySelector<HTMLElement>("[data-planner-left-rail]");
+    const scroller = document.querySelector<HTMLElement>("[data-planner-scroll-container]");
+    if (!column || !scroller) throw new Error(`Planner group ${targetGroup} is not rendered.`);
+
+    const visibleRailEdge =
+      rail?.getBoundingClientRect().right ?? scroller.getBoundingClientRect().left;
+    return column.getBoundingClientRect().left - visibleRailEdge;
+  }, group);
+}
+
+async function scrollPlannerToLeadingDay(page: Page, date: string): Promise<void> {
+  const delta = await page.evaluate((targetDate) => {
+    const scroller = document.querySelector<HTMLElement>("[data-planner-scroll-container]");
+    const day = scroller?.querySelector<HTMLElement>(`[data-task-group="${targetDate}"]`);
+    if (!scroller || !day) throw new Error(`Planner day ${targetDate} is not rendered.`);
+
+    const rail = scroller.querySelector<HTMLElement>("[data-planner-left-rail]");
+    const anchorLeft =
+      (rail?.getBoundingClientRect().right ?? scroller.getBoundingClientRect().left) + 12;
+    return day.getBoundingClientRect().left - anchorLeft;
+  }, date);
+
+  await page.locator("[data-planner-scroll-container]").evaluate((scroller, value) => {
+    scroller.scrollLeft += Number(value);
+  }, delta);
+}
+
+test("enters the recycled desktop rail at its leading visible day without repagination", async ({
+  page
+}, testInfo) => {
+  test.skip(
+    !testInfo.project.name.endsWith("desktop-1280"),
+    "Desktop browser references own the horizontal rail focus boundary."
+  );
+  await gotoPlanner(page);
+  await page.getByRole("button", { name: "Collapse Braindump" }).click();
+
+  const scroller = page.locator("[data-planner-scroll-container]");
+  await scroller.evaluate((element) => {
+    element.scrollLeft = element.scrollWidth - element.clientWidth - 2;
+  });
+  await expect
+    .poll(() =>
+      scroller.evaluate((element) =>
+        Array.from(element.querySelectorAll<HTMLElement>("[data-task-group]"))
+          .map((group) => group.dataset.taskGroup)
+          .find((group) => /^\d{4}-\d{2}-\d{2}$/.test(group ?? ""))
+      )
+    )
+    .not.toBe("2026-07-27");
+
+  const before = await scroller.evaluate((element) => {
+    const bounds = element.getBoundingClientRect();
+    const days = Array.from(element.querySelectorAll<HTMLElement>("[data-task-group]"));
+    const leadingDay = days.find((day) => {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(day.dataset.taskGroup ?? "")) return false;
+      const dayBounds = day.getBoundingClientRect();
+      return dayBounds.left >= bounds.left - 1 && dayBounds.left < bounds.right - 1;
+    });
+    return {
+      leadingDate: leadingDay?.dataset.taskGroup ?? null,
+      scrollLeft: element.scrollLeft
+    };
+  });
+  expect(before.leadingDate).not.toBeNull();
+
+  const noticeDismissal = page.getByRole("button", { name: "Dismiss alpha notice" });
+  await noticeDismissal.focus();
+  await page.keyboard.press("Tab");
+  await expect(
+    page.locator(
+      `[data-task-group="${before.leadingDate}"] [data-slot="task-composer"] [data-task-composer-title]`
+    )
+  ).toBeFocused();
+  await expect
+    .poll(() =>
+      scroller.evaluate(
+        (element, expected) => Math.abs(element.scrollLeft - Number(expected)),
+        before.scrollLeft
+      )
+    )
+    .toBeLessThanOrEqual(1);
+
+  await page.keyboard.press("Shift+Tab");
+  await expect(noticeDismissal).toBeFocused();
+  await expect
+    .poll(() =>
+      scroller.evaluate(
+        (element, expected) => Math.abs(element.scrollLeft - Number(expected)),
+        before.scrollLeft
+      )
+    )
+    .toBeLessThanOrEqual(1);
+});
+
+test("keeps the week Backlog first in the continuous dated rail", async ({ page }, testInfo) => {
+  test.skip(!runsInteractionChecks(testInfo), "Runs on the browser/form-factor reference matrix.");
+  await gotoPlanner(page);
+
+  await expect(page.getByRole("button", { name: "Return to Today" })).toBeVisible();
+  if (isCompactLayout(page)) {
+    await expect(page.getByRole("heading", { name: "Today" })).toBeHidden();
+    await expect(
+      page.getByRole("button", { name: "Monday, July 27, 2026", exact: true })
+    ).toContainText("1h 10m");
+    await expect(
+      page.getByRole("button", { name: "Tuesday, July 28, 2026", exact: true })
+    ).toContainText("Tomorrow");
+    await expect(
+      page.getByRole("button", { name: "Wednesday, July 29, 2026", exact: true })
+    ).toContainText("Wednesday");
+  } else {
+    await expect(page.getByRole("heading", { name: "Today" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Tomorrow" })).toBeVisible();
+    await expect(
+      page.locator('[data-task-group="2026-07-29"]').getByRole("heading", { name: "Wednesday" })
+    ).toBeVisible();
+    await expect(page.locator('[data-task-group="2026-07-27"]')).toContainText("July 27");
+    await expect(
+      page
+        .locator('[data-task-group="2026-07-27"]')
+        .getByLabel("1 hour 10 minutes remaining planned time")
+    ).toHaveText("1h 10m");
+    await expect(page.locator('[data-planner-virtual-item="2026-08-01"]')).toHaveAttribute(
+      "data-planner-virtual-state",
+      "placeholder"
+    );
+
+    const backlogInset = () => plannerGroupInset(page, "backlog:2026-07-27");
+    const expectWeekAligned = async () => {
+      await expect.poll(backlogInset).toBeGreaterThanOrEqual(10);
+      await expect.poll(backlogInset).toBeLessThanOrEqual(14);
+      await expect
+        .poll(
+          async () =>
+            (await plannerGroupInset(page, "2026-07-27")) -
+            (await plannerGroupInset(page, "backlog:2026-07-27"))
+        )
+        .toBeGreaterThan(250);
+    };
+    await expectWeekAligned();
+
+    const scroller = page.locator("[data-planner-scroll-container]");
+    await scroller.evaluate((element) => {
+      element.scrollLeft += 480;
+    });
+    await page.reload();
+    await expect(page.locator('[data-planner-ready="true"]')).toBeVisible();
+    await expectWeekAligned();
+
+    await scroller.evaluate((element) => {
+      element.scrollLeft += 480;
+    });
+    await page.getByRole("button", { name: "Return to Today" }).click();
+    await expectWeekAligned();
+
+    await scroller.evaluate((element) => {
+      element.scrollLeft = element.scrollWidth;
+    });
+    await expect(page.locator('[data-task-group="2026-08-30"]')).toBeAttached();
+    await expect(page.locator('[data-task-group="2026-07-27"]')).toHaveCount(0);
+    await page.getByRole("button", { name: "Return to Today", exact: true }).click();
+    await expect(page.locator('[data-task-group="2026-07-27"]')).toBeVisible();
+    await expectWeekAligned();
+  }
+
+  await page.getByRole("button", { name: "Go to previous week" }).click();
+  await expect(page.getByRole("button", { name: "Return to Today" })).toBeVisible();
+  await expect(page.locator('[data-task-group="2026-07-20"]')).toBeAttached();
+  await expect(page.locator('[data-task-group="2026-07-26"]')).toBeAttached();
+
+  if (isCompactLayout(page)) {
+    await expect(
+      page.getByRole("button", { name: "Monday, July 20, 2026", exact: true })
+    ).toHaveAttribute("aria-current", "date");
+    await expect(page.locator('[data-task-group="2026-07-20"]')).toBeVisible();
+  }
+
+  await page.getByRole("button", { name: "Return to Today" }).click();
+  await expect(page.getByRole("button", { name: "Return to Today" })).toBeVisible();
+  await expect(page.locator('[data-task-group="2026-07-27"]')).toBeVisible();
+
+  if (!isCompactLayout(page)) {
+    const currentInset = () => plannerGroupInset(page, "backlog:2026-07-27");
+
+    await expect.poll(currentInset).toBeGreaterThanOrEqual(10);
+    await expect.poll(currentInset).toBeLessThanOrEqual(14);
+
+    await page.getByRole("button", { name: "Hide Braindump" }).click();
+    const scroller = page.locator("[data-planner-scroll-container]");
+    await scroller.evaluate((element) => {
+      element.scrollLeft += 480;
+    });
+    await page.getByRole("button", { name: "Return to Today" }).click();
+    await expect.poll(currentInset).toBeGreaterThanOrEqual(10);
+    await expect.poll(currentInset).toBeLessThanOrEqual(14);
+
+    const collapseBacklog = page.getByRole("button", {
+      name: "Collapse Backlog for week of July 27, 2026"
+    });
+    await expect(collapseBacklog).toBeVisible();
+    await collapseBacklog.press("Enter");
+    const showBacklog = page.getByRole("button", {
+      name: "Show Backlog for week of July 27, 2026"
+    });
+    await expect(showBacklog).toBeFocused();
+    await expect(showBacklog).toHaveAttribute("aria-expanded", "false");
+    await expect
+      .poll(
+        async () =>
+          (await plannerGroupInset(page, "2026-07-27")) -
+          (await plannerGroupInset(page, "backlog:2026-07-27"))
+      )
+      .toBeLessThan(120);
+  }
+});
+
+test("mounts Planner columns only as they approach the visible rail", async ({
+  page
+}, testInfo) => {
+  test.skip(!runsInteractionChecks(testInfo), "Runs on the browser/form-factor reference matrix.");
+  await page.goto(`${APP_URL}/planner?start=2026-07-29`);
+  await expect(page.locator('[data-planner-ready="true"]')).toBeVisible();
+
+  const dayItem = (date: string) => page.locator(`[data-planner-virtual-item="${date}"]`);
+
+  if (isCompactLayout(page)) {
+    await expect(dayItem("2026-07-29")).toHaveAttribute("data-planner-virtual-state", "mounted");
+    await expect(dayItem("2026-07-28")).toHaveAttribute(
+      "data-planner-virtual-state",
+      "placeholder"
+    );
+    await expect(
+      page.locator(
+        '[data-planner-virtual-item]:not([data-planner-virtual-item^="backlog:"])[data-planner-virtual-state="mounted"]'
+      )
+    ).toHaveCount(1);
+
+    await page.getByRole("button", { name: "Thursday, July 30, 2026", exact: true }).click();
+    await expect(dayItem("2026-07-30")).toHaveAttribute("data-planner-virtual-state", "mounted");
+    await expect(dayItem("2026-07-29")).toHaveAttribute(
+      "data-planner-virtual-state",
+      "placeholder"
+    );
+    await expect(
+      page.locator(
+        '[data-planner-virtual-item]:not([data-planner-virtual-item^="backlog:"])[data-planner-virtual-state="mounted"]'
+      )
+    ).toHaveCount(1);
+    return;
+  }
+
+  await expect(dayItem("backlog:2026-07-27")).toHaveAttribute(
+    "data-planner-virtual-state",
+    "mounted"
+  );
+  await expect(dayItem("2026-07-27")).toHaveAttribute("data-planner-virtual-state", "mounted");
+  await expect(dayItem("2026-08-01")).toHaveAttribute("data-planner-virtual-state", "placeholder");
+  await expect(dayItem("2026-08-01").locator('[data-slot="day-column"]')).toHaveCount(0);
+
+  await dayItem("2026-08-01").scrollIntoViewIfNeeded();
+  await expect(dayItem("2026-08-01")).toHaveAttribute("data-planner-virtual-state", "mounted");
+  await expect(dayItem("2026-08-01").locator('[data-slot="day-column"]')).toBeVisible();
+});
+
+test("uses task presence to anchor explicit desktop week navigation", async ({
+  page,
+  context
+}, testInfo) => {
+  test.skip(!runsInteractionChecks(testInfo), "Runs on the browser/form-factor reference matrix.");
+  await context.addCookies([
+    {
+      name: WEEKLY_REVIEW_MOCK_COOKIE_NAME,
+      value: "2026-07-29",
+      url: APP_URL
+    }
+  ]);
+  await page.goto(`${APP_URL}/planner?start=2026-07-29`);
+  await expect(page.locator('[data-planner-ready="true"]')).toBeVisible();
+
+  await page.getByRole("button", { name: "Go to next week" }).click();
+  if (isCompactLayout(page)) {
+    await expect(
+      page.getByRole("button", { name: "Monday, August 3, 2026", exact: true })
+    ).toHaveAttribute("aria-current", "date");
+  } else {
+    await expect.poll(() => plannerGroupInset(page, "2026-08-03")).toBeGreaterThanOrEqual(10);
+    await expect.poll(() => plannerGroupInset(page, "2026-08-03")).toBeLessThanOrEqual(14);
+    await expect(
+      page.getByRole("group", { name: "Backlog for week of August 3, 2026" })
+    ).toHaveAttribute("aria-description", "No tasks in this Backlog");
+  }
+
+  await page.getByRole("button", { name: "Go to previous week" }).click();
+  if (isCompactLayout(page)) {
+    await expect(
+      page.getByRole("button", { name: "Monday, July 27, 2026", exact: true })
+    ).toHaveAttribute("aria-current", "date");
+  } else {
+    await expect
+      .poll(() => plannerGroupInset(page, "backlog:2026-07-27"))
+      .toBeGreaterThanOrEqual(10);
+    await expect.poll(() => plannerGroupInset(page, "backlog:2026-07-27")).toBeLessThanOrEqual(14);
+    await expect
+      .poll(
+        async () =>
+          (await plannerGroupInset(page, "2026-07-27")) -
+          (await plannerGroupInset(page, "backlog:2026-07-27"))
+      )
+      .toBeGreaterThan(70);
+    await expect
+      .poll(
+        async () =>
+          (await plannerGroupInset(page, "2026-07-27")) -
+          (await plannerGroupInset(page, "backlog:2026-07-27"))
+      )
+      .toBeLessThan(120);
+    await expect(
+      page.getByRole("button", { name: "Show Backlog for week of July 27, 2026" })
+    ).toHaveAttribute("aria-expanded", "false");
+  }
+});
+
+test("returns to Today first when the current Backlog is empty", async ({ page }) => {
+  test.skip(isCompactLayout(page), "Desktop Today recovery owns the continuous rail alignment.");
+  await gotoPlanner(page);
+
+  await openPlannerTaskPlanning(page, "demo-week", "Outline next week", "backlog:2026-07-27");
+  await plannerTaskDayOption(page, "Today").click();
+  if (await plannerTaskInspector(page).isVisible()) {
+    await plannerTaskInspector(page).getByRole("button", { name: "Close" }).click();
+  }
+  await expect(plannerTask(page, "demo-week", "backlog:2026-07-27")).toHaveCount(0);
+  await expect(plannerTask(page, "demo-week", "2026-07-27")).toBeVisible();
+
+  await page.getByRole("button", { name: "Go to next week" }).click();
+  await expect.poll(() => plannerGroupInset(page, "2026-08-03")).toBeGreaterThanOrEqual(10);
+  await page.getByRole("button", { name: "Return to Today" }).click();
+  await expect.poll(() => plannerGroupInset(page, "2026-07-27")).toBeGreaterThanOrEqual(10);
+  await expect.poll(() => plannerGroupInset(page, "2026-07-27")).toBeLessThanOrEqual(14);
+});
+
+test("keeps an empty following-week Backlog compact until it has a task", async ({ page }) => {
+  test.skip(
+    isCompactLayout(page),
+    "The continuous week-boundary disclosure belongs to tablet and desktop rails."
+  );
+  await gotoPlanner(page);
+
+  const weekStart = "2026-08-03";
+  const group = `backlog:${weekStart}`;
+  const emptyBacklog = page.getByRole("group", {
+    name: "Backlog for week of August 3, 2026"
+  });
+  await page.locator('[data-planner-virtual-item="backlog:2026-08-03"]').scrollIntoViewIfNeeded();
+  await emptyBacklog.scrollIntoViewIfNeeded();
+  await expect(emptyBacklog).toBeVisible();
+  await expect(emptyBacklog).toHaveAttribute("aria-description", "No tasks in this Backlog");
+  await expect(emptyBacklog).toContainText("Next week");
+  await expect(emptyBacklog).toContainText("Backlog");
+  await expect(emptyBacklog).toContainText("0m");
+  await expect(
+    page.getByRole("button", {
+      name: "Show Backlog for week of August 3, 2026"
+    })
+  ).toHaveCount(0);
+  await expect(
+    page.getByRole("region", {
+      name: "Weekly backlog for August 3, 2026 tasks"
+    })
+  ).toHaveCount(0);
+  await expectNoAxeViolations(page, '[data-week-backlog-boundary="2026-08-03"]');
+
+  const title = "Shape the day before it shapes you";
+  const todayVirtualItem = page.locator('[data-planner-virtual-item="2026-07-27"]');
+  await todayVirtualItem.evaluate((element) => {
+    element.scrollIntoView({ block: "nearest", inline: "center" });
+  });
+  await expect(todayVirtualItem).toHaveAttribute("data-planner-virtual-state", "mounted");
+  await plannerTaskDetails(page, "demo-focus", title, "2026-07-27").focus();
+  await page.keyboard.press("b");
+  await expect(plannerActionStatus(page)).toContainText(
+    "Moved Shape the day before it shapes you to Backlog for the week of August 3."
+  );
+
+  const followingWeekVirtualItem = page.locator('[data-planner-virtual-item="backlog:2026-08-03"]');
+  await followingWeekVirtualItem.evaluate((element) => {
+    element.scrollIntoView({ block: "nearest", inline: "center" });
+  });
+  await expect(followingWeekVirtualItem).toHaveAttribute("data-planner-virtual-state", "mounted");
+  const showBacklog = page.getByRole("button", {
+    name: "Show Backlog for week of August 3, 2026"
+  });
+  await showBacklog.scrollIntoViewIfNeeded();
+  await expect(showBacklog).toBeVisible();
+  await expect(showBacklog).toHaveAttribute("aria-expanded", "false");
+  await expect(showBacklog).toHaveAttribute(
+    "aria-description",
+    "45 minutes remaining planned time"
+  );
+  await expect(showBacklog).toContainText("Next week");
+  await expect(showBacklog).toContainText("Backlog");
+  await expect(showBacklog).toContainText("45m");
+
+  await showBacklog.press("Enter");
+  const collapseBacklog = page.getByRole("button", {
+    name: "Collapse Backlog for week of August 3, 2026"
+  });
+  const backlog = page.getByRole("region", {
+    name: "Weekly backlog for August 3, 2026 tasks"
+  });
+  await expect(backlog).toBeVisible();
+  await expect(collapseBacklog).toBeFocused();
+  await expect(collapseBacklog).toHaveAttribute("aria-expanded", "true");
+  await expectNoAxeViolations(page, '[data-week-backlog-boundary="2026-08-03"]');
+
+  await expect(
+    plannerTask(page, "demo-focus", group).getByRole("button", {
+      name: `View details for ${title}`,
+      exact: true
+    })
+  ).toBeVisible();
+
+  await openPlannerTaskPlanning(page, "demo-focus", title, group);
+  const dayPicker = plannerTaskDayPicker(page);
+  await plannerTaskDayOption(page, "Remove from plan").click();
+  await expect(dayPicker).toBeHidden();
+  await expect(plannerTask(page, "demo-focus", group)).toHaveCount(0);
+  if (await plannerTaskInspector(page).isVisible()) {
+    await plannerTaskInspector(page).getByRole("button", { name: "Close" }).click();
+  }
+  await expect(backlog).toBeVisible();
+
+  await collapseBacklog.press("Enter");
+  const restoredEmptyBacklog = page.getByRole("group", {
+    name: "Backlog for week of August 3, 2026"
+  });
+  await expect(restoredEmptyBacklog).toBeFocused();
+  await expect(backlog).toHaveCount(0);
+  await expect(
+    page.getByRole("button", {
+      name: "Show Backlog for week of August 3, 2026"
+    })
+  ).toHaveCount(0);
+  await expectNoAxeViolations(page, '[data-week-backlog-boundary="2026-08-03"]');
+});
+
+test("keeps Backlog before Monday when Today is late in the week", async ({
+  page,
+  context
+}, testInfo) => {
+  test.skip(
+    !testInfo.project.name.endsWith("desktop-1280"),
+    "Desktop browser references verify the late-week rail boundary."
+  );
+  await context.addCookies([
+    {
+      name: WEEKLY_REVIEW_MOCK_COOKIE_NAME,
+      value: "2026-07-27",
+      url: APP_URL
+    }
+  ]);
+  await page.goto(`${APP_URL}/planner?start=2026-07-31`);
+  await expect(page.locator('[data-planner-ready="true"]')).toBeVisible();
+
+  const assertWeekFirst = async () => {
+    await expect
+      .poll(() => plannerGroupInset(page, "backlog:2026-07-27"))
+      .toBeGreaterThanOrEqual(10);
+    await expect.poll(() => plannerGroupInset(page, "backlog:2026-07-27")).toBeLessThanOrEqual(14);
+    await expect
+      .poll(
+        async () =>
+          (await plannerGroupInset(page, "2026-07-27")) -
+          (await plannerGroupInset(page, "backlog:2026-07-27"))
+      )
+      .toBeGreaterThan(70);
+    await expect
+      .poll(
+        async () =>
+          (await plannerGroupInset(page, "2026-07-27")) -
+          (await plannerGroupInset(page, "backlog:2026-07-27"))
+      )
+      .toBeLessThan(120);
+    await expect(
+      page.getByRole("button", { name: "Show Backlog for week of July 27, 2026" })
+    ).toHaveAttribute("aria-expanded", "false");
+    await expect
+      .poll(
+        async () =>
+          (await plannerGroupInset(page, "2026-07-31")) -
+          (await plannerGroupInset(page, "2026-07-27"))
+      )
+      .toBeGreaterThan(1_000);
+  };
+
+  await assertWeekFirst();
+
+  const scroller = page.locator("[data-planner-scroll-container]");
+  await scroller.evaluate((element) => {
+    element.scrollLeft += 480;
+  });
+  await page.getByRole("button", { name: "Return to Today" }).click();
+  await assertWeekFirst();
+
+  await page.getByRole("button", { name: "Hide Braindump" }).click();
+  await scroller.evaluate((element) => {
+    element.scrollLeft += 480;
+  });
+  await page.getByRole("button", { name: "Return to Today" }).click();
+  await assertWeekFirst();
+});
+
+test("pans the continuous desktop rail by dragging empty board space", async ({
+  page
+}, testInfo) => {
+  test.skip(
+    !testInfo.project.name.endsWith("desktop-1280"),
+    "The desktop fine-pointer references own board drag panning."
+  );
+  await gotoPlanner(page);
+
+  const scroller = page.locator("[data-planner-scroll-container]");
+  const rangeControl = page.locator("[data-planner-range-control]");
+  await expect(scroller).toHaveAttribute("data-planner-pan-enabled", "true");
+  await rangeControl.focus();
+
+  const start = await emptyDesktopPlannerPoint(page);
+  expect(
+    await page.evaluate(({ x, y }) => {
+      const target = document.elementFromPoint(x, y);
+      return target ? getComputedStyle(target).cursor : null;
+    }, start)
+  ).toBe("auto");
+  const before = await scroller.evaluate((element) => element.scrollLeft);
+
+  await page.mouse.move(start.x, start.y);
+  await page.mouse.down();
+  await page.mouse.move(start.x - 12, start.y, { steps: 2 });
+  await expect(scroller).toHaveAttribute("data-planner-panning", "true");
+  await expect(scroller).toHaveCSS("cursor", "grabbing");
+  await page.mouse.move(start.x - 140, start.y, { steps: 8 });
+  await expect
+    .poll(() => scroller.evaluate((element) => element.scrollLeft))
+    .toBeGreaterThan(before + 100);
+  await expect(rangeControl).toBeFocused();
+  await page.mouse.up();
+  await expect(scroller).not.toHaveAttribute("data-planner-panning", "true");
+
+  const afterLeft = await scroller.evaluate((element) => element.scrollLeft);
+  const returnStart = await emptyDesktopPlannerPoint(page);
+  await page.mouse.move(returnStart.x, returnStart.y);
+  await page.mouse.down();
+  await page.mouse.move(returnStart.x + 100, returnStart.y, { steps: 8 });
+  await expect
+    .poll(() => scroller.evaluate((element) => element.scrollLeft))
+    .toBeLessThan(afterLeft - 70);
+  await page.mouse.up();
+
+  const beforeClick = await scroller.evaluate((element) => element.scrollLeft);
+  const clickPoint = await emptyDesktopPlannerPoint(page);
+  await page.mouse.click(clickPoint.x, clickPoint.y);
+  await expect.poll(() => scroller.evaluate((element) => element.scrollLeft)).toBe(beforeClick);
+});
+
+test("swipes empty mobile day space across days and week boundaries", async ({
+  page
+}, testInfo) => {
+  test.skip(
+    !runsInteractionChecks(testInfo) || !isCompactLayout(page),
+    "Runs on the mobile browser references."
+  );
+  await gotoPlanner(page);
+
+  const mondayButton = page.getByRole("button", {
+    name: "Monday, July 27, 2026",
+    exact: true
+  });
+  await expect(mondayButton).toHaveAttribute("aria-current", "date");
+  const monday = page.locator('[data-task-group="2026-07-27"] [data-slot="day-column"]');
+
+  await swipe(monday, -80);
+  const tuesdayButton = page.getByRole("button", {
+    name: "Tuesday, July 28, 2026",
+    exact: true
+  });
+  await expect(tuesdayButton).toHaveAttribute("aria-current", "date");
+
+  const tuesday = page.locator('[data-task-group="2026-07-28"] [data-slot="day-column"]');
+  await swipe(tuesday, 80);
+  await expect(mondayButton).toHaveAttribute("aria-current", "date");
+
+  await swipe(plannerTask(page, "demo-focus").getByRole("article"), -80);
+  await expect(mondayButton).toHaveAttribute("aria-current", "date");
+
+  await swipe(plannerComposer(page, "2026-07-27"), -80);
+  await expect(mondayButton).toHaveAttribute("aria-current", "date");
+
+  await swipe(monday, 10, 90);
+  await expect(mondayButton).toHaveAttribute("aria-current", "date");
+
+  await page.getByRole("button", { name: "Sunday, August 2, 2026", exact: true }).click();
+  const sunday = page.locator('[data-task-group="2026-08-02"] [data-slot="day-column"]');
+  await swipe(sunday, -80);
+  const nextMondayButton = page.getByRole("button", {
+    name: "Monday, August 3, 2026",
+    exact: true
+  });
+  await expect(nextMondayButton).toHaveAttribute("aria-current", "date");
+  await expect(page.getByRole("button", { name: "Return to Today", exact: true })).toBeVisible();
+
+  const nextMonday = page.locator('[data-task-group="2026-08-03"] [data-slot="day-column"]');
+  await swipe(nextMonday, 80);
+  await expect(
+    page.getByRole("button", { name: "Sunday, August 2, 2026", exact: true })
+  ).toHaveAttribute("aria-current", "date");
+  await expect(page.getByRole("button", { name: "Return to Today", exact: true })).toBeVisible();
+});
+
+test("keeps mobile Today visible while Backlog stays outside weekday scrolling", async ({
+  page
+}, testInfo) => {
+  test.skip(
+    !runsInteractionChecks(testInfo) || !isCompactLayout(page),
+    "Runs on the mobile browser references."
+  );
+  await gotoPlanner(page);
+  await expect(page.locator('[data-week-backlog-boundary="2026-08-03"]')).toBeHidden();
+
+  const planningNavigation = page.getByRole("navigation", { name: "Choose a planning list" });
+  const backlog = planningNavigation.getByRole("button", {
+    name: "Weekly backlog for July 27, 2026"
+  });
+  const dayStrip = planningNavigation.locator("[data-mobile-day-strip]");
+  const today = planningNavigation.getByRole("button", {
+    name: "Monday, July 27, 2026",
+    exact: true
+  });
+  const sunday = planningNavigation.getByRole("button", {
+    name: "Sunday, August 2, 2026",
+    exact: true
+  });
+
+  await expect(backlog).toBeInViewport();
+  await expect(backlog.locator("span").nth(1)).toHaveText("20m");
+  await expect(backlog).toHaveAttribute("aria-description", "20 minutes remaining planned time");
+  await expect(today).toHaveAttribute("aria-current", "date");
+  const todayDate = today.locator("[data-mobile-day-date]");
+  const todayTime = today.locator("[data-mobile-day-time]");
+  await expect(todayDate).toHaveText("Jul 27");
+  await expect(todayTime).toBeVisible();
+  const todayDateBounds = await todayDate.boundingBox();
+  const todayTimeBounds = await todayTime.boundingBox();
+  expect(todayDateBounds).not.toBeNull();
+  expect(todayTimeBounds).not.toBeNull();
+  expect(todayDateBounds!.x + todayDateBounds!.width).toBeLessThanOrEqual(todayTimeBounds!.x);
+  await expect(today).toBeInViewport();
+
+  const initialBacklogLeft = await backlog.evaluate(
+    (element) => element.getBoundingClientRect().left
+  );
+  await sunday.click();
+  await expect(sunday).toHaveAttribute("aria-current", "date");
+  await expect(sunday.locator("[data-mobile-day-date]")).toHaveText("Aug 2");
+  await expect(sunday).toBeInViewport();
+  await expect(backlog).toBeInViewport();
+  await expect
+    .poll(() => backlog.evaluate((element) => element.getBoundingClientRect().left))
+    .toBe(initialBacklogLeft);
+
+  await backlog.click();
+  await expect(backlog).toHaveAttribute("aria-current", "page");
+  await expect(sunday).not.toHaveAttribute("aria-current", "date");
+  await dayStrip.evaluate((element) => {
+    element.scrollLeft = 0;
+  });
+  await expect(backlog).toBeInViewport();
+
+  await page.getByRole("button", { name: "Return to Today" }).click();
+  await expect(today).toHaveAttribute("aria-current", "date");
+  await expect(today).toBeInViewport();
+  await expect(backlog).toBeInViewport();
+});
+
+test("reveals each day's task progress from the selected mobile date", async ({
+  page
+}, testInfo) => {
+  test.skip(
+    !["chromium-desktop-1280", "chromium-mobile-375"].includes(testInfo.project.name),
+    "Desktop hover and mobile touch references cover the shared breakdown."
+  );
+  await gotoPlanner(page);
+  const undurationedTitle = "Follow up without an estimate";
+  const mondayComposer = page.getByRole("textbox", {
+    name: "Add task to Monday, July 27, 2026"
+  });
+  await mondayComposer.fill(undurationedTitle);
+  await mondayComposer.press("Enter");
+  await expect(page.getByText(undurationedTitle, { exact: true })).toBeVisible();
+  await plannerTask(page, "demo-review", "2026-07-27")
+    .getByRole("button", { name: "Complete: Review launch notes" })
+    .click();
+  await expect(plannerActionStatus(page)).toContainText("Review launch notes marked complete.");
+
+  if (isCompactLayout(page)) {
+    const monday = page.getByRole("button", { name: "Monday, July 27, 2026", exact: true });
+    const tuesday = page.getByRole("button", { name: "Tuesday, July 28, 2026", exact: true });
+    const dayBounds = await monday.boundingBox();
+    expect(dayBounds).not.toBeNull();
+    expect(dayBounds!.width).toBeGreaterThanOrEqual(44);
+    expect(dayBounds!.height).toBeGreaterThanOrEqual(44);
+    await expect(monday).toHaveAttribute("aria-current", "date");
+    await expect(monday).toContainText("Today");
+    const mondayDate = monday.locator("[data-mobile-day-date]");
+    const mondayTime = monday.locator("[data-mobile-day-time]");
+    await expect(mondayDate).toHaveText("Jul 27");
+    await expect(mondayTime).toHaveText("45m");
+    await expect(
+      page.getByRole("button", { name: "45 minutes remaining planned time" })
+    ).toHaveCount(0);
+
+    await monday.click();
+    const mondayDialog = page.getByRole("dialog", { name: "Task progress" });
+    await expect(mondayDialog).toContainText(
+      "Monday, July 27, 2026 · 45 minutes remaining planned time"
+    );
+    await expect(mondayDialog.getByRole("region", { name: "Overall progress" })).toContainText(
+      "1 of 3 tasks completed45m remaining"
+    );
+    const mondayLists = mondayDialog.getByRole("region", { name: "Lists" });
+    await expect(mondayLists.locator('[data-segment="Planning"]')).toContainText(
+      "Planning1/2 completed45m remaining"
+    );
+    await expect(mondayLists.locator('[data-segment="No list"]')).toContainText(
+      "No list0/1 completed0m remaining"
+    );
+    await expect(
+      mondayDialog.getByRole("region", { name: "Labels" }).locator('[data-segment="No labels"]')
+    ).toContainText("No labels1/3 completed45m remaining");
+    const mondayPriority = mondayDialog.getByRole("region", { name: "Priority" });
+    await expect(mondayPriority.locator('[data-segment="high"]')).toContainText(
+      "High priority0/1 completed45m remaining"
+    );
+    await expect(mondayPriority.locator('[data-segment="medium"]')).toContainText(
+      "Medium priority1/1 completed0m remaining"
+    );
+    await page.keyboard.press("Escape");
+    await expect(monday).toBeFocused();
+
+    await tuesday.click();
+    await expect(tuesday).toHaveAttribute("aria-current", "date");
+    await expect(monday).not.toHaveAttribute("aria-current", "date");
+    await page.waitForTimeout(300);
+    await expect(page.getByRole("dialog", { name: "Task progress" })).toHaveCount(0);
+
+    await tuesday.click();
+    const dialog = page.getByRole("dialog", { name: "Task progress" });
+    await expect(dialog).toContainText(
+      "Tuesday, July 28, 2026 · 30 minutes remaining planned time"
+    );
+    await expect(dialog.getByRole("region", { name: "Overall progress" })).toContainText(
+      "0 of 1 task completed30m remaining"
+    );
+    await expect(
+      dialog.getByRole("region", { name: "Lists" }).locator('[data-segment="Planning"]')
+    ).toContainText("Planning0/1 completed30m remaining");
+    await expect(
+      dialog.getByRole("region", { name: "Priority" }).locator('[data-segment="low"]')
+    ).toContainText("Low priority0/1 completed30m remaining");
+    await expect(
+      dialog.getByRole("region", { name: "Labels" }).locator('[data-segment="No labels"]')
+    ).toContainText("No labels0/1 completed30m remaining");
+    await page.keyboard.press("Escape");
+    await expect(tuesday).toBeFocused();
+    await expectNoDocumentOverflow(page);
+    return;
+  }
+
+  const mondayTotal = page
+    .locator('[data-task-group="2026-07-27"]')
+    .getByRole("button", { name: "45 minutes remaining planned time" });
+  await mondayTotal.hover();
+  const dialog = page.getByRole("dialog", { name: "Task progress" });
+  await expect(dialog).toContainText("Monday, July 27, 2026 · 45 minutes remaining planned time");
+  await expect(dialog.getByRole("region", { name: "Overall progress" })).toContainText(
+    "1 of 3 tasks completed45m remaining"
+  );
+  await expect(
+    dialog.getByRole("region", { name: "Lists" }).locator('[data-segment="Planning"]')
+  ).toContainText("Planning1/2 completed45m remaining");
+  await expect(
+    dialog.getByRole("region", { name: "Labels" }).locator('[data-segment="No labels"]')
+  ).toContainText("No labels1/3 completed45m remaining");
+  const priority = dialog.getByRole("region", { name: "Priority" });
+  await expect(priority.locator('[data-segment="high"]')).toContainText(
+    "High priority0/1 completed45m remaining"
+  );
+  await expect(priority.locator('[data-segment="medium"]')).toContainText(
+    "Medium priority1/1 completed0m remaining"
+  );
+
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  await mondayTotal.click();
+  await expect(dialog).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(mondayTotal).toBeFocused();
+});
+
+test("connects the sticky mobile planning strip directly to the app header", async ({
+  page
+}, testInfo) => {
+  test.skip(
+    !testInfo.project.name.endsWith("mobile-375"),
+    "Each mobile browser engine verifies the connected navigation stack."
+  );
+  await gotoPlanner(page);
+
+  const notice = page.getByRole("complementary", { name: "Alpha notice" });
+  if (await notice.isVisible()) {
+    await notice.getByRole("button", { name: "Dismiss alpha notice" }).click();
+    await expect(notice).toHaveCount(0);
+  }
+
+  const header = page.locator("header").first();
+  const planningNavigation = page.getByRole("navigation", { name: "Choose a planning list" });
+  await expect(header).toHaveCSS("position", "sticky");
+  await expect(planningNavigation).toHaveCSS("position", "sticky");
+  await expect(planningNavigation).toHaveCSS("border-top-width", "0px");
+
+  const [headerBox, planningBox] = await Promise.all([
+    header.boundingBox(),
+    planningNavigation.boundingBox()
+  ]);
+  expect(headerBox).not.toBeNull();
+  expect(planningBox).not.toBeNull();
+  expect(Math.abs(planningBox!.y - (headerBox!.y + headerBox!.height))).toBeLessThanOrEqual(1);
+  await expectNoDocumentOverflow(page);
+});
+
+test("keeps the scrolled desktop Planner day in the URL through refresh and one Back step", async ({
+  page
+}, testInfo) => {
+  test.skip(
+    !testInfo.project.name.endsWith("desktop-1280"),
+    "The desktop reference owns the horizontal day rail."
+  );
+  await gotoPlanner(page);
+  const entryUrl = page.url();
+
+  await scrollPlannerToLeadingDay(page, "2026-07-30");
+  await expect(page).toHaveURL(`${APP_URL}/planner?start=2026-07-27&date=2026-07-30`);
+  const historyAfterFirstScroll = await page.evaluate(() => window.history.length);
+
+  await scrollPlannerToLeadingDay(page, "2026-07-31");
+  await expect(page).toHaveURL(`${APP_URL}/planner?start=2026-07-27&date=2026-07-31`);
+  expect(await page.evaluate(() => window.history.length)).toBe(historyAfterFirstScroll);
+
+  await page.reload();
+  await expect(page.locator('[data-planner-ready="true"]')).toBeVisible();
+  await expect(page).toHaveURL(`${APP_URL}/planner?start=2026-07-27&date=2026-07-31`);
+  await expect.poll(() => plannerGroupInset(page, "2026-07-31")).toBeGreaterThanOrEqual(10);
+  await expect.poll(() => plannerGroupInset(page, "2026-07-31")).toBeLessThanOrEqual(14);
+
+  await page.goBack();
+  await expect(page).toHaveURL(entryUrl);
+  await expect(page.locator('[data-planner-ready="true"]')).toBeVisible();
+  await expect(page.locator('[data-planner-alignment-group="backlog:2026-07-27"]')).toBeVisible();
+  await expect.poll(() => plannerGroupInset(page, "backlog:2026-07-27")).toBeGreaterThanOrEqual(10);
+  await expect.poll(() => plannerGroupInset(page, "backlog:2026-07-27")).toBeLessThanOrEqual(14);
+});
+
+test("keeps the selected mobile Planner day in the URL and returns to Today with one Back step", async ({
+  page
+}, testInfo) => {
+  test.skip(
+    !testInfo.project.name.endsWith("mobile-375"),
+    "The mobile reference owns single-day navigation."
+  );
+  await gotoPlanner(page);
+  const entryUrl = page.url();
+  const historyBeforeDayChange = await page.evaluate(() => window.history.length);
+
+  await page.getByRole("button", { name: "Tuesday, July 28, 2026", exact: true }).click();
+  await expect(page).toHaveURL(`${APP_URL}/planner?start=2026-07-27&date=2026-07-28`);
+  await page.getByRole("button", { name: "Wednesday, July 29, 2026", exact: true }).click();
+  await expect(page).toHaveURL(`${APP_URL}/planner?start=2026-07-27&date=2026-07-29`);
+  expect(await page.evaluate(() => window.history.length)).toBe(historyBeforeDayChange + 1);
+
+  await page.reload();
+  await expect(page.locator('[data-planner-ready="true"]')).toBeVisible();
+  await expect(page).toHaveURL(`${APP_URL}/planner?start=2026-07-27&date=2026-07-29`);
+  await expect(
+    page.getByRole("button", { name: "Wednesday, July 29, 2026", exact: true })
+  ).toHaveAttribute("aria-current", "date");
+
+  await page.goBack();
+  await expect(page).toHaveURL(entryUrl);
+  await expect(
+    page.getByRole("button", { name: "Monday, July 27, 2026", exact: true })
+  ).toHaveAttribute("aria-current", "date");
+});
+
+test("keeps an arbitrary date-only task across navigation and reload", async ({
+  page
+}, testInfo) => {
+  test.skip(!runsInteractionChecks(testInfo), "Runs on the browser/form-factor reference matrix.");
+  await gotoPlanner(page);
+
+  const taskCard = plannerTask(page, "demo-focus", "2026-07-27");
+  if (isCompactLayout(page)) {
+    await plannerTaskDetails(
+      page,
+      "demo-focus",
+      "Shape the day before it shapes you",
+      "2026-07-27"
+    ).click();
+    await expect(plannerTaskInspector(page)).toBeVisible();
+    await plannerTaskInspector(page)
+      .getByRole("button", { name: /^Change task date/ })
+      .click();
+  } else {
+    await openPlannerTaskPlanning(page, "demo-focus", "Shape the day before it shapes you");
+  }
+  const dayPicker = page.getByRole("dialog", { name: /^(Move task|Plan task)$/ });
+  await expect(dayPicker).toBeVisible();
+  await expect(dayPicker).not.toHaveAttribute("aria-modal", "true");
+  const calendar = dayPicker.getByRole("group", { name: "Choose a date" });
+  await calendar.getByRole("button", { name: /next month/i }).click();
+  await calendar.getByRole("button", { name: /Thursday, August 20/ }).click();
+  await expect(dayPicker).toBeHidden();
+  await expect(taskCard).toHaveCount(0);
+  await expect(appNotification(page, /Moved Shape the day before it shapes you/)).toHaveCount(0);
+  await expect(plannerActionStatus(page)).toHaveText(
+    "Moved Shape the day before it shapes you to Thursday, August 20, 2026."
+  );
+  if (await plannerTaskInspector(page).isVisible()) {
+    await plannerTaskInspector(page)
+      .getByRole("button", { name: isCompactLayout(page) ? "Back" : "Close" })
+      .click();
+  }
+  await expect(page.getByRole("button", { name: "Return to Today" })).toBeVisible();
+
+  async function openDestinationRange() {
+    for (let offset = 0; offset < 3; offset += 1) {
+      await page.getByRole("button", { name: "Go to next week" }).click();
+    }
+    if (isCompactLayout(page)) {
+      await page.getByRole("button", { name: "Thursday, August 20, 2026" }).click();
+    }
+  }
+
+  await openDestinationRange();
+  const destinationTask = plannerTask(page, "demo-focus", "2026-08-20");
+  await expect(
+    plannerTaskDetails(page, "demo-focus", "Shape the day before it shapes you", "2026-08-20")
+  ).toBeVisible();
+
+  await page.reload();
+  await openDestinationRange();
+  await expect(destinationTask).toHaveCount(1);
+  await expect(
+    plannerTaskDetails(page, "demo-focus", "Shape the day before it shapes you", "2026-08-20")
+  ).toBeVisible();
+});
+
+test("keeps each weekly backlog isolated while preserving it across navigation", async ({
+  page
+}, testInfo) => {
+  test.skip(!runsInteractionChecks(testInfo), "Runs on the browser/form-factor reference matrix.");
+  await gotoPlanner(page);
+
+  const title = "Shape the day before it shapes you";
+  await openPlannerTaskPlanning(page, "demo-focus", title, "2026-07-27");
+  await plannerTaskDayOption(page, "This week’s backlog").click();
+  if (await plannerTaskInspector(page).isVisible()) {
+    await plannerTaskInspector(page).getByRole("button", { name: "Close" }).click();
+  }
+
+  const firstWeekBacklog = "backlog:2026-07-27";
+  if (isCompactLayout(page)) {
+    const backlogButton = page
+      .getByRole("navigation", { name: "Choose a planning list" })
+      .getByRole("button", { name: /Weekly backlog for July 27, 2026/ });
+    await expect(backlogButton.locator("span").nth(1)).toHaveText("1h 5m");
+    await backlogButton.click();
+  }
+  await expect(plannerTask(page, "demo-focus", firstWeekBacklog)).toBeVisible();
+
+  await page.getByRole("button", { name: "Go to next week" }).click();
+  if (isCompactLayout(page)) {
+    const nextWeekBacklogButton = page
+      .getByRole("navigation", { name: "Choose a planning list" })
+      .getByRole("button", { name: /Weekly backlog for August 3, 2026/ });
+    await expect(nextWeekBacklogButton.locator("span").nth(1)).toHaveText("0m");
+    await expect(nextWeekBacklogButton).toHaveAttribute(
+      "aria-description",
+      "0 minutes remaining planned time"
+    );
+    await nextWeekBacklogButton.click();
+  }
+  await expect(plannerTask(page, "demo-focus", "backlog:2026-08-03")).toHaveCount(0);
+  await expect(
+    page.getByRole("region", { name: "Weekly backlog for August 3, 2026 tasks" })
+  ).toBeVisible();
+
+  await page.getByRole("button", { name: "Go to previous week" }).click();
+  if (isCompactLayout(page)) {
+    await page
+      .getByRole("navigation", { name: "Choose a planning list" })
+      .getByRole("button", { name: /Weekly backlog for July 27, 2026/ })
+      .click();
+  }
+  await expect(plannerTask(page, "demo-focus", firstWeekBacklog)).toBeVisible();
+
+  await page.reload();
+  if (isCompactLayout(page)) {
+    await page
+      .getByRole("navigation", { name: "Choose a planning list" })
+      .getByRole("button", { name: /Weekly backlog for July 27, 2026/ })
+      .click();
+  }
+  await expect(plannerTask(page, "demo-focus", firstWeekBacklog)).toBeVisible();
+});
+
+test("provides one-day mobile navigation below the desktop breakpoint", async ({
+  page
+}, testInfo) => {
+  test.skip(!isCompactLayout(page), "Compact-layout behavior is below 768 CSS pixels.");
+  await gotoPlanner(page);
+
+  const mobileTask = plannerTask(page, "demo-focus", "2026-07-27");
+  await expect(mobileTask.getByText("Complete", { exact: true })).toHaveCount(0);
+  await expect(mobileTask.getByText("Planning", { exact: true })).toBeVisible();
+  await expect(mobileTask.getByText("High priority", { exact: true })).toBeHidden();
+  await expect(
+    mobileTask.getByRole("button", {
+      name: "Priority for Shape the day before it shapes you: High priority"
+    })
+  ).toBeVisible();
+  await expect(
+    mobileTask.getByRole("combobox", {
+      name: "List for Shape the day before it shapes you: Planning"
+    })
+  ).toBeVisible();
+  await expect(
+    mobileTask.getByRole("button", {
+      name: "More actions for Shape the day before it shapes you"
+    })
+  ).toBeVisible();
+  await plannerTaskDetails(
+    page,
+    "demo-focus",
+    "Shape the day before it shapes you",
+    "2026-07-27"
+  ).dispatchEvent("contextmenu");
+  await expect(page.locator('[data-slot="context-menu-content"]')).toHaveCount(0);
+
+  const mobileNavigation = page.getByRole("navigation", { name: "Mobile navigation" });
+  const mobileNavigationItems = mobileNavigation.locator(":scope > *");
+  const plannerItem = mobileNavigation.getByRole("button", { name: "Planner" });
+  const braindumpItem = mobileNavigation.getByRole("button", { name: "Braindump" });
+
+  await expect(mobileNavigation).toBeVisible();
+  await expect(mobileNavigationItems).toHaveCount(3);
+  await expect(mobileNavigationItems.nth(0)).toContainText("Braindump");
+  await expect(mobileNavigationItems.nth(1)).toContainText("Planner");
+  await expect(mobileNavigationItems.nth(2)).toContainText("Tasks");
+  await expect(mobileNavigation.getByRole("button", { name: "Account" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /Open account menu for/ })).toBeVisible();
+  await expect(plannerItem).toHaveAttribute("aria-current", "page");
+  await expect(plannerItem).toHaveClass(/bg-accent/);
+
+  await braindumpItem.click();
+  await expect(page.getByRole("complementary", { name: "Braindump" })).toBeVisible();
+  await expect(braindumpItem).toHaveAttribute("aria-current", "page");
+  await expect(braindumpItem).toHaveClass(/bg-accent/);
+
+  await plannerItem.click();
+  await expect(page.getByRole("region", { name: "Weekly planner" })).toBeVisible();
+  await expect(plannerItem).toHaveAttribute("aria-current", "page");
+  await expect(plannerItem).toHaveClass(/bg-accent/);
+
+  testInfo.annotations.push({
+    type: "viewport",
+    description: `${page.viewportSize()?.width}x${page.viewportSize()?.height}`
+  });
+});

@@ -35,6 +35,11 @@ provider account authorizes every provider feature or two-way mutation. A user
 may also need the same integration for more than one identity, such as personal
 and work Google accounts, without switching the whole product between them.
 
+The non-normative
+[calendar integration boundary map](../calendar-integration-boundaries.md)
+records the compatibility facade, injected orchestration and provider seams,
+operational limits, and future-adapter location. It does not amend this ADR.
+
 ## Decision
 
 Accept one bounded calendar-integration expansion. Google Calendar is the first

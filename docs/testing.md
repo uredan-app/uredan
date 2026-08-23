@@ -181,6 +181,10 @@ planner navigation before uploads resume.
 `pnpm test:e2e` starts the built planner and website on ports 3000 and 3001.
 The Playwright suite runs both Chromium and WebKit at each reviewed viewport:
 
+Planner journey ownership, the complete migration matrix, and commands for one
+journey, the focused Chromium Planner lane, and the full manual Planner matrix
+are documented in [Planner end-to-end journeys](../apps/app/e2e/planner/README.md).
+
 | Profile      | Viewport   | Input model              |
 | ------------ | ---------- | ------------------------ |
 | Mobile       | 375 × 812  | mobile layout and touch  |

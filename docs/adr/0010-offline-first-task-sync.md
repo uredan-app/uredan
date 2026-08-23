@@ -217,6 +217,10 @@ and owner predicate remain authoritative throughout the cutover. Tests cover
 pending outbox work, conflicts, active owner/session metadata, interrupted
 copy, copy verification, and a blocked source-database deletion.
 
+The current browser-replica export baseline, module dependency graph, ownership
+boundaries, stable identifiers, and characterization-test map are recorded in
+[Offline Planner replica modules](../offline-planner-replica.md).
+
 Rollback uses the previous application against the additive schema. Production
 does not reverse the migration; defects ship as forward fixes.
 

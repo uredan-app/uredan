@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { readFile, readdir } from "node:fs/promises";
 import { extname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -30,6 +31,36 @@ const forbiddenServerPackages = [
   "@uredan/billing"
 ];
 const allowedClientImports = new Set(["@uredan/auth/client"]);
+// Keep these independent from the registry and TypeScript declarations so coordinated edits cannot
+// accidentally widen the original-v1 surface. See ADR 0012 and the lifecycle contract.
+const originalCapabilityRegistryHash =
+  "bde6e0fc8be646c19bcda4a36d1b4de72820985115efc7915699598019744d5b";
+const originalTaskCapabilityIds = new Set([
+  "tasks.list",
+  "tasks.get",
+  "tasks.create",
+  "tasks.update",
+  "tasks.set_completion",
+  "tasks.move",
+  "tasks.reorder",
+  "tasks.delete"
+]);
+const originalLegacyServiceMethods = new Set([
+  "listTasks",
+  "getTask",
+  "createTask",
+  "updateTask",
+  "updateTaskAtomically",
+  "setTaskCompleted",
+  "moveTask",
+  "reorderTask",
+  "deleteTask",
+  "getPreferences",
+  "updatePreferences",
+  "getWeeklyReviewStatus",
+  "completeWeeklyReview",
+  "execute"
+]);
 
 async function walk(directory) {
   let entries;
@@ -70,6 +101,71 @@ function hasRepositoryImport(source) {
   );
 }
 
+function canonicalJson(value) {
+  if (Array.isArray(value)) return value.map(canonicalJson);
+  if (value !== null && typeof value === "object") {
+    return Object.fromEntries(
+      Object.keys(value)
+        .sort()
+        .map((key) => [key, canonicalJson(value[key])])
+    );
+  }
+  return value;
+}
+
+function validateOriginalRegistry(registry, violations) {
+  const registryHash = createHash("sha256")
+    .update(JSON.stringify(canonicalJson(registry)))
+    .digest("hex");
+  if (registryHash !== originalCapabilityRegistryHash) {
+    violations.push(
+      "packages/application/src/capability-registry.json: original v1 registry contracts changed; add new or materially changed capabilities to capability-manifest.json instead."
+    );
+  }
+}
+
+async function validateOriginalService(root, violations) {
+  const servicePath = join(root, "packages", "application", "src", "service.ts");
+  let source;
+  try {
+    source = await readFile(servicePath, "utf8");
+  } catch {
+    violations.push(
+      "packages/application/src/service.ts: the original UredanApplicationService compatibility surface is required."
+    );
+    return;
+  }
+
+  const declaration = source.match(
+    /export\s+interface\s+UredanApplicationService\s*\{([\s\S]*?)^\}/m
+  );
+  if (!declaration) {
+    violations.push(
+      "packages/application/src/service.ts: UredanApplicationService must remain an explicit compatibility interface."
+    );
+    return;
+  }
+
+  const methods = new Set(
+    [...declaration[1].matchAll(/^\s{2}([A-Za-z_$][A-Za-z0-9_$]*)\s*(?:<[^>{}]*>)?\s*\(/gm)].map(
+      (match) => match[1]
+    )
+  );
+  const missing = [...originalLegacyServiceMethods].filter((method) => !methods.has(method));
+  const unexpected = [...methods].filter((method) => !originalLegacyServiceMethods.has(method));
+  if (missing.length > 0 || unexpected.length > 0) {
+    const details = [
+      missing.length > 0 ? `missing method(s): ${missing.join(", ")}` : null,
+      unexpected.length > 0 ? `unexpected method(s): ${unexpected.join(", ")}` : null
+    ]
+      .filter(Boolean)
+      .join("; ");
+    violations.push(
+      `packages/application/src/service.ts: original UredanApplicationService methods are frozen (${details}); add new task capabilities through capability-manifest.json and TaskApplication.`
+    );
+  }
+}
+
 function normalizedRegistry(registry, violations) {
   if (registry?.registryVersion !== 1) {
     violations.push(
@@ -102,6 +198,16 @@ function validateCapabilityRegistry(registry, violations) {
       violations.push(`${label}: duplicate capability ID.`);
     } else {
       capabilityIds.add(capability.id);
+    }
+
+    if (
+      typeof capability?.id === "string" &&
+      capability.id.startsWith("tasks.") &&
+      !originalTaskCapabilityIds.has(capability.id)
+    ) {
+      violations.push(
+        `${label}: new task capabilities belong in capability-manifest.json; the original v1 registry is frozen.`
+      );
     }
 
     if (typeof capability?.useCase !== "string" || capability.useCase.trim().length === 0) {
@@ -170,7 +276,9 @@ export async function runMcpChecks(root = process.cwd()) {
     );
   }
 
+  if (registry) validateOriginalRegistry(registry, violations);
   const capabilities = registry ? validateCapabilityRegistry(registry, violations) : [];
+  await validateOriginalService(root, violations);
 
   for (const capability of capabilities) {
     const adapter = capability?.browser?.adapter;
@@ -264,7 +372,7 @@ if (invokedPath === fileURLToPath(import.meta.url)) {
     process.exitCode = 1;
   } else {
     console.log(
-      "MCP checks passed: capability parity, schema versions, generated registration, and server-only boundaries are valid."
+      "MCP checks passed: frozen v1 contracts, capability parity, schema versions, generated registration, and server-only boundaries are valid."
     );
   }
 }

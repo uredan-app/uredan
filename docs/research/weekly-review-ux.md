@@ -32,13 +32,14 @@ movement. The open Planner itself is the planning surface.
 
 The relevant implementation is `apps/app/src/app/planner/page.tsx`,
 `apps/app/src/components/planner-client.tsx`, the canonical `tasks.query`
-application capability, and `apps/app/e2e/planner.spec.ts`. The existing
-rendered reference matrix covers 375 px mobile and 1280 px desktop, keyboard
-focus, the mobile destinations, task details, Planner recovery, read-only
-access, and mutation rollback. The supplied authenticated Sunsama screenshot
-was available for direct workflow inspection. Uredan's current authenticated
-product could be traced through the mock product, code, and Playwright fixture;
-production customer data was neither needed nor accessed.
+application capability, and
+`apps/app/e2e/planner/review-and-shell.spec.ts`. The existing rendered reference
+matrix covers 375 px mobile and 1280 px desktop, keyboard focus, the mobile
+destinations, task details, Planner recovery, read-only access, and mutation
+rollback. The supplied authenticated Sunsama screenshot was available for
+direct workflow inspection. Uredan's current authenticated product could be
+traced through the mock product, code, and Playwright fixture; production
+customer data was neither needed nor accessed.
 
 The adjacent regression surface is the initial Planner entry, full application
 geometry, modal focus and inertness, global Quick Add shortcut, mobile add

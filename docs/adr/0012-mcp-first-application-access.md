@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-07-29
-- Amended: 2026-07-31
+- Amended: 2026-07-31, 2026-08-23
 - Extends: [ADR 0003](./0003-neon-auth-environment-isolation.md),
   [ADR 0004](./0004-stripe-managed-payments-and-entitlements.md),
   [ADR 0006](./0006-postgres-backed-rate-limits.md),
@@ -161,6 +161,28 @@ connection management, add an authenticated navigation destination, or claim
 that Uredan supplies the external AI client. The full public-page contract is
 recorded in
 [`mcp-public-page-ux.md`](../research/mcp-public-page-ux.md).
+
+## Application-service ownership and original contract lifecycle
+
+The original `service.ts`, strict schemas, and `capability-registry.json` are a frozen
+compatibility surface for the initial task and preference contracts plus the accepted
+weekly-review presentation exemption. New task capabilities do not enter that service or
+registry. They use a versioned entry in `capability-manifest.json` and the provider-neutral
+`TaskApplication` facade; a changed v1 contract receives a new capability and tool instead
+of a widened schema or meaning.
+
+`tasks/advanced/application.ts` is an internal composition seam used by `TaskApplication`,
+not a second transport boundary. Browser and MCP adapters continue to call the same public
+application facade, even when its implementation delegates to narrower advanced modules.
+
+Shared internal use cases, facade consolidation, and public contract retirement are separate
+outcomes. This amendment approves the first and permits the second as a behavior-preserving
+refactor. It does not deprecate or remove a route, tool, schema, registry entry, or package
+export. Retirement requires a separately accepted migration decision, explicit owner
+approval, replacement parity, known-client migration, a privacy-safe zero-use interval after
+a published support window, and a staged rollback boundary. The exact inventory, decision
+table, evidence thresholds, owner, and review triggers are recorded in
+[`application-capability-lifecycle.md`](../application-capability-lifecycle.md).
 
 ## Rollout
 
