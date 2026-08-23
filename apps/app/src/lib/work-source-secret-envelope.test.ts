@@ -6,7 +6,8 @@ import {
   decryptWorkSourceSecret,
   encryptWorkSourceSecret,
   parseWorkSourceKeyring,
-  workSourceIdentityHash
+  workSourceIdentityHash,
+  workSourceIdentityHashes
 } from "./work-source-secret-envelope";
 
 const ownerId = "11111111-1111-4111-8111-111111111111";
@@ -18,6 +19,24 @@ function keyring(byte: number) {
   return parseWorkSourceKeyring({
     activeKeyVersion: version,
     encodedKeys: JSON.stringify({ [version]: key.toString("base64url") }),
+    activeName: "ACTIVE",
+    keysName: "KEYS"
+  });
+}
+
+function rotatingKeyring(activeByte: number, retainedBytes: number[]) {
+  const entries = retainedBytes.map((byte) => {
+    const key = Buffer.alloc(32, byte);
+    const version = `sha256-${createHash("sha256").update(key).digest("base64url").slice(0, 16)}`;
+    return [version, key] as const;
+  });
+  const active = entries.find(([, key]) => key.equals(Buffer.alloc(32, activeByte)));
+  if (!active) throw new Error("The active test key must be retained.");
+  return parseWorkSourceKeyring({
+    activeKeyVersion: active[0],
+    encodedKeys: JSON.stringify(
+      Object.fromEntries(entries.map(([version, key]) => [version, key.toString("base64url")]))
+    ),
     activeName: "ACTIVE",
     keysName: "KEYS"
   });
@@ -61,5 +80,17 @@ describe("work-source secret envelopes", () => {
     expect(first.hash).toBe(repeated.hash);
     expect(first.hash).not.toBe(isolated.hash);
     expect(first.hash).not.toContain("123456");
+  });
+
+  it("returns the active identity first and every retained-key candidate for rotation", () => {
+    const keys = rotatingKeyring(3, [1, 3, 2]);
+    const candidates = workSourceIdentityHashes("123456", keys);
+
+    expect(candidates).toHaveLength(3);
+    expect(candidates[0]).toEqual(workSourceIdentityHash("123456", keys));
+    expect(new Set(candidates.map(({ keyVersion }) => keyVersion))).toEqual(
+      new Set(keys.keys.keys())
+    );
+    expect(new Set(candidates.map(({ hash }) => hash)).size).toBe(3);
   });
 });

@@ -138,20 +138,51 @@ export function decryptWorkSourceSecret(
   }
 }
 
-export function workSourceIdentityHash(
+export type WorkSourceProviderIdentityHash = Readonly<{
+  hash: string;
+  keyVersion: string;
+}>;
+
+function providerIdentityHash(
   providerUserId: string,
-  keyring: WorkSourceSecretKeyring
-): { hash: string; keyVersion: string } {
-  const key = keyring.keys.get(keyring.activeKeyVersion);
-  if (!key || !providerUserId || providerUserId.length > 128) {
-    throw new Error("Work-source provider identity is invalid.");
-  }
+  keyVersion: string,
+  key: Buffer
+): WorkSourceProviderIdentityHash {
   return {
     hash: createHmac("sha256", key)
       .update("uredan-work-source-provider-subject-v1")
       .update("\0github\0")
       .update(providerUserId)
       .digest("hex"),
-    keyVersion: keyring.activeKeyVersion
+    keyVersion
   };
+}
+
+export function workSourceIdentityHashes(
+  providerUserId: string,
+  keyring: WorkSourceSecretKeyring
+): readonly WorkSourceProviderIdentityHash[] {
+  if (!providerUserId || providerUserId.length > 128) {
+    throw new Error("Work-source provider identity is invalid.");
+  }
+  const versions = [
+    keyring.activeKeyVersion,
+    ...[...keyring.keys.keys()]
+      .filter((version) => version !== keyring.activeKeyVersion)
+      .sort((left, right) => left.localeCompare(right))
+  ];
+  return versions.map((version) => {
+    const key = keyring.keys.get(version);
+    if (!key) throw new Error("The work-source identity key is unavailable.");
+    return providerIdentityHash(providerUserId, version, key);
+  });
+}
+
+export function workSourceIdentityHash(
+  providerUserId: string,
+  keyring: WorkSourceSecretKeyring
+): WorkSourceProviderIdentityHash {
+  const identity = workSourceIdentityHashes(providerUserId, keyring)[0];
+  if (!identity) throw new Error("The work-source identity key is unavailable.");
+  return identity;
 }

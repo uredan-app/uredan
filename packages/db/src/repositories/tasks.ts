@@ -1664,7 +1664,8 @@ export function createTaskRepository<TQueryResult extends PgQueryResultHKT = PgQ
           .where(
             and(
               eq(taskExternalWorkLinks.ownerId, ownerId),
-              eq(taskExternalWorkLinks.itemId, input.itemId)
+              eq(taskExternalWorkLinks.itemId, input.itemId),
+              sql`coalesce(${taskExternalWorkLinks.state}, 'active') = 'active'`
             )
           )
           .limit(1);
@@ -1705,6 +1706,10 @@ export function createTaskRepository<TQueryResult extends PgQueryResultHKT = PgQ
           .select({
             id: externalWorkItems.id,
             provider: externalWorkItems.provider,
+            providerInstance: externalWorkItems.providerInstance,
+            resourceType: externalWorkItems.resourceType,
+            providerResourceId: externalWorkItems.providerResourceId,
+            itemNodeId: externalWorkItems.itemNodeId,
             repositoryOwner: externalWorkItems.repositoryOwner,
             repositoryName: externalWorkItems.repositoryName,
             itemNumber: externalWorkItems.itemNumber,
@@ -1796,6 +1801,9 @@ export function createTaskRepository<TQueryResult extends PgQueryResultHKT = PgQ
             taskId: task.id,
             itemId: item.id,
             provider: item.provider,
+            providerInstance: item.providerInstance ?? "github.com",
+            resourceType: item.resourceType ?? item.itemKind,
+            providerResourceId: item.providerResourceId ?? item.itemNodeId,
             repositoryOwner: item.repositoryOwner,
             repositoryName: item.repositoryName,
             itemNumber: item.itemNumber,
@@ -1804,7 +1812,10 @@ export function createTaskRepository<TQueryResult extends PgQueryResultHKT = PgQ
             relationship: item.relationship,
             title: item.title,
             externalUrl: item.externalUrl,
-            stale: item.stale
+            stale: item.stale,
+            state: "active",
+            relationshipMode: "created_from",
+            directionPolicyVersion: "github-read-only-v1"
           })
           .returning({ id: taskExternalWorkLinks.id });
         if (!link) throw new TaskConflictError("The GitHub task link could not be created.");
@@ -1857,16 +1868,28 @@ export function createTaskRepository<TQueryResult extends PgQueryResultHKT = PgQ
           return { taskId: receipt.taskId, itemId: receipt.itemId, unlinked: true };
         }
 
-        const [link] = await taskDatabase
+        const links = await taskDatabase
           .select()
           .from(taskExternalWorkLinks)
           .where(
             and(
               eq(taskExternalWorkLinks.ownerId, ownerId),
-              eq(taskExternalWorkLinks.taskId, input.taskId)
+              eq(taskExternalWorkLinks.taskId, input.taskId),
+              sql`coalesce(${taskExternalWorkLinks.state}, 'active') = 'active'`
             )
           )
-          .limit(1);
+          .orderBy(
+            sql`case coalesce(${taskExternalWorkLinks.relationshipMode}, 'created_from') when 'created_from' then 0 else 1 end`,
+            asc(taskExternalWorkLinks.createdAt),
+            asc(taskExternalWorkLinks.id)
+          )
+          .limit(2);
+        if (links.length > 1) {
+          throw new TaskConflictError(
+            "The task has multiple external sources. Refresh and remove the intended source."
+          );
+        }
+        const link = links[0];
         if (!link) throw new TaskConflictError("The task is no longer linked to GitHub.");
         if (link.version !== input.expectedLinkVersion) {
           throw new TaskConflictError("The GitHub task link changed. Refresh and try again.");
@@ -1881,15 +1904,20 @@ export function createTaskRepository<TQueryResult extends PgQueryResultHKT = PgQ
           .where(and(eq(tasks.ownerId, ownerId), eq(tasks.id, input.taskId)))
           .limit(1);
         if (!taskState) throw new TaskNotFoundError(input.taskId);
-        await taskDatabase
+        const [deletedLink] = await taskDatabase
           .delete(taskExternalWorkLinks)
           .where(
             and(
               eq(taskExternalWorkLinks.ownerId, ownerId),
               eq(taskExternalWorkLinks.id, link.id),
-              eq(taskExternalWorkLinks.version, input.expectedLinkVersion)
+              eq(taskExternalWorkLinks.version, input.expectedLinkVersion),
+              sql`coalesce(${taskExternalWorkLinks.state}, 'active') = 'active'`
             )
-          );
+          )
+          .returning({ id: taskExternalWorkLinks.id });
+        if (!deletedLink) {
+          throw new TaskConflictError("The GitHub task link changed. Refresh and try again.");
+        }
         const revision = await allocateOwnerTaskRevision(taskDatabase, ownerId);
         const updatedAt = new Date();
         await taskDatabase
