@@ -16,6 +16,38 @@ window becomes authoritative again only when billing switches to `live`.
 - Vercel plans: <https://vercel.com/docs/plans>
 - Vercel Cron Jobs: <https://vercel.com/docs/cron-jobs>
 
+## Commercial scope and cost ownership
+
+The `uredan` Vercel team owns the commercial hosting boundary and must remain
+on an active Pro or Enterprise plan. The team owner is also the billing owner;
+the billing contact stays in Vercel and must not be copied into this repository.
+Both `uredan-app` and `uredan-web` belong to that team. Personal/Hobby scopes
+must not retain a public `uredan-*` or legacy `nunc` deployment.
+
+Keep Vercel Spend Management enabled for the team. The billing owner owns the
+configured spend amount and the default web/email notifications at 50%, 75%,
+and 100% of that amount. Keep on-demand usage notifications enabled as well.
+The current Analytics spend limit is USD 500; changing it or any team-wide
+spend action must leave an entry in Vercel's billing activity. See
+[Spend Management](https://vercel.com/docs/spend-management) and
+[Notifications](https://vercel.com/docs/notifications).
+
+Verify this contract before a paid launch and at least once per billing cycle:
+
+1. Run `pnpm exec vercel project ls --scope uredan` and inspect both projects;
+   their account must be the `uredan` team, their roots must remain
+   `apps/app` and `apps/web`, and their runtime must remain Node 22.
+2. Check every personal Vercel scope available to the owner and confirm that no
+   public Uredan or Nunc deployment remains there.
+3. In the team Billing settings, confirm the plan is active, the billing owner
+   is current, Spend Management is enabled, and the Analytics spend limit is
+   USD 500.
+4. In the billing owner's notification settings, confirm web and email delivery
+   remain enabled for Spend Management and on-demand usage notifications.
+
+Never record the billing contact, payment details, notification destination,
+or Vercel credentials in this repository or an issue.
+
 ## Vercel projects
 
 Create two Next.js projects from the same repository.
