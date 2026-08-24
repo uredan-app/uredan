@@ -13,6 +13,7 @@ const existingProfile: Profile = {
   workingHoursStartMinutes: null,
   workingHoursEndMinutes: null,
   planningIncrementMinutes: null,
+  dailyCapacityMinutes: null,
   automaticDurationEnabled: true,
   trialStartedAt: new Date("2026-07-27T08:00:00.000Z"),
   trialEndsAt: new Date("2026-07-30T08:00:00.000Z"),
@@ -180,6 +181,32 @@ describe("profile preferences", () => {
     expect(profileUpdate).not.toHaveProperty("planningIncrementMinutes");
     expect(profileUpdate).not.toHaveProperty("workingHoursStartMinutes");
     expect(profile.automaticDurationEnabled).toBe(false);
+  });
+
+  it("persists daily capacity without changing working-hour preferences", async () => {
+    const returning = vi.fn().mockResolvedValue([
+      {
+        ...existingProfile,
+        dailyCapacityMinutes: 420
+      }
+    ]);
+    const where = vi.fn(() => ({ returning }));
+    let profileUpdate: Record<string, unknown> | undefined;
+    const set = vi.fn((update: Record<string, unknown>) => {
+      profileUpdate = update;
+      return { where };
+    });
+    const database = { update: vi.fn(() => ({ set })) } as unknown as Database;
+
+    const profile = await createProfileRepository(database).updatePreferences(
+      existingProfile.userId,
+      { dailyCapacityMinutes: 420 }
+    );
+
+    expect(profileUpdate).toMatchObject({ dailyCapacityMinutes: 420 });
+    expect(profileUpdate).not.toHaveProperty("workingHoursStartMinutes");
+    expect(profileUpdate).not.toHaveProperty("workingHoursEndMinutes");
+    expect(profile.dailyCapacityMinutes).toBe(420);
   });
 
   it("validates and writes only a Monday weekly review completion", async () => {

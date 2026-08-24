@@ -5,7 +5,11 @@ import { type PointerEvent, type ReactNode, useRef, useState } from "react";
 
 import { cn } from "../lib/utils";
 import { Button } from "./button";
-import { DayTimeBreakdown, type DayTimeBreakdownItem } from "./day-time-breakdown";
+import {
+  DayTimeBreakdown,
+  type DayTimeBreakdownItem,
+  type DayTimeBreakdownProps
+} from "./day-time-breakdown";
 import { EmptyState } from "./empty-state";
 import {
   PlannedRepeatTaskCard,
@@ -26,6 +30,8 @@ export type DayColumnProps = {
   tasks: TaskCardTask[];
   remainingMinutes?: number | null;
   timeBreakdownItems?: readonly DayTimeBreakdownItem[];
+  dailyCapacityMinutes?: number;
+  planningAction?: DayTimeBreakdownProps["planningAction"];
   headerAction?: ReactNode;
   renderTask?: (task: TaskCardTask, index: number) => ReactNode;
   plannedRepeatPreviews?: PlannedRepeatPreview[];
@@ -87,6 +93,8 @@ function DayColumn({
   tasks,
   remainingMinutes,
   timeBreakdownItems,
+  dailyCapacityMinutes,
+  planningAction,
   headerAction,
   renderTask,
   plannedRepeatPreviews = [],
@@ -277,6 +285,8 @@ function DayColumn({
                 dateLabel={dateAccessibleLabel}
                 items={resolvedTimeBreakdownItems}
                 totalMinutes={resolvedRemainingMinutes}
+                dailyCapacityMinutes={dailyCapacityMinutes}
+                planningAction={planningAction}
                 triggerClassName="min-h-8 px-1 text-xs text-muted-foreground"
                 unavailableClassName="min-h-8 px-1 text-xs text-muted-foreground"
               />

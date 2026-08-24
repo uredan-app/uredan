@@ -254,6 +254,7 @@ describe("task application service", () => {
           workingHoursStartMinutes: null,
           workingHoursEndMinutes: null,
           planningIncrementMinutes: null,
+          dailyCapacityMinutes: null,
           automaticDurationEnabled: null
         }),
         updateWorkingHours: vi.fn().mockResolvedValue({
@@ -261,7 +262,15 @@ describe("task application service", () => {
           workingHoursEndMinutes: 960
         }),
         updatePlanningIncrement: vi.fn().mockResolvedValue({ planningIncrementMinutes: 60 }),
-        updateAutomaticDuration: vi.fn().mockResolvedValue({ automaticDurationEnabled: false })
+        updateAutomaticDuration: vi.fn().mockResolvedValue({ automaticDurationEnabled: false }),
+        updateDailyCapacity: vi.fn().mockResolvedValue({ dailyCapacityMinutes: 420 }),
+        getDailyPlanningSession: vi.fn().mockResolvedValue(null),
+        saveDailyPlanningSession: vi.fn().mockResolvedValue({
+          localDate: "2026-07-29",
+          currentStep: "review" as const,
+          completedAt: null,
+          version: 1
+        })
       }
     });
     const application = createTaskApplication(ports);
@@ -330,6 +339,37 @@ describe("task application service", () => {
     await expect(
       application.updateAutomaticDuration(principal, { automaticDurationEnabled: false })
     ).resolves.toEqual({ automaticDurationEnabled: false });
+    await expect(application.getDailyCapacity(principal, {})).resolves.toEqual({
+      dailyCapacityMinutes: 360
+    });
+    await expect(
+      application.updateDailyCapacity(principal, { dailyCapacityMinutes: 420 })
+    ).resolves.toEqual({ dailyCapacityMinutes: 420 });
+    await expect(application.getDailyPlanning(principal, {})).resolves.toEqual({
+      localDate: "2026-07-29",
+      session: null
+    });
+    await expect(
+      application.updateDailyPlanning(principal, {
+        currentStep: "review",
+        completed: false
+      })
+    ).resolves.toEqual({
+      session: {
+        localDate: "2026-07-29",
+        currentStep: "review",
+        completedAt: null,
+        version: 1
+      }
+    });
+    expect(ports.profiles.saveDailyPlanningSession).toHaveBeenCalledWith(
+      expect.objectContaining({
+        ownerId,
+        localDate: "2026-07-29",
+        currentStep: "review",
+        completed: false
+      })
+    );
   });
 
   it("derives the owner and local day from a validated principal before reads", async () => {

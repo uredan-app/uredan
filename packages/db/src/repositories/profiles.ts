@@ -6,6 +6,7 @@ import { calendarDayDistance, calendarWeekStart } from "../date";
 import { positionKeyFromLegacySortKey } from "../position";
 import {
   profiles,
+  dailyPlanningSessions,
   taskRecurrenceSeries,
   taskReminders,
   taskTrash,
@@ -38,8 +39,11 @@ export interface ProfilePreferences {
   workingHoursStartMinutes?: number;
   workingHoursEndMinutes?: number;
   planningIncrementMinutes?: number;
+  dailyCapacityMinutes?: number;
   automaticDurationEnabled?: boolean;
 }
+
+export type DailyPlanningStep = "review" | "choose" | "estimate" | "balance" | "order";
 
 export type ReminderTimezoneResolution = {
   instant: Date;
@@ -140,6 +144,99 @@ export function createProfileRepository(database: Database = getDb()) {
       return profile.completedWeekStart;
     },
 
+    async getDailyPlanningSession(userId: string, localDate: string) {
+      const [session] = await database
+        .select()
+        .from(dailyPlanningSessions)
+        .where(
+          and(
+            eq(dailyPlanningSessions.ownerId, userId),
+            eq(dailyPlanningSessions.localDate, localDate)
+          )
+        )
+        .limit(1);
+      return session ?? null;
+    },
+
+    async saveDailyPlanningSession(
+      userId: string,
+      localDate: string,
+      input: {
+        currentStep: DailyPlanningStep;
+        completed: boolean;
+        expectedVersion?: number;
+        now?: Date;
+      }
+    ) {
+      const now = input.now ?? new Date();
+      return database.transaction(
+        async (transaction) => {
+          await transaction.execute(
+            sql`select pg_advisory_xact_lock(hashtextextended(${`${userId}:${localDate}`}, 0))`
+          );
+          const [current] = await transaction
+            .select()
+            .from(dailyPlanningSessions)
+            .where(
+              and(
+                eq(dailyPlanningSessions.ownerId, userId),
+                eq(dailyPlanningSessions.localDate, localDate)
+              )
+            )
+            .for("update")
+            .limit(1);
+
+          if (!current) {
+            if (input.expectedVersion !== undefined) return null;
+            const [created] = await transaction
+              .insert(dailyPlanningSessions)
+              .values({
+                ownerId: userId,
+                localDate,
+                currentStep: input.currentStep,
+                completedAt: input.completed ? now : null,
+                createdAt: now,
+                updatedAt: now
+              })
+              .returning();
+            if (!created) throw new Error("Daily planning state was not created.");
+            return created;
+          }
+
+          if (input.expectedVersion === undefined) return current;
+          if (current.completedAt) {
+            return input.completed ? current : null;
+          }
+          if (input.expectedVersion !== undefined && input.expectedVersion !== current.version) {
+            return null;
+          }
+          if (!input.completed && current.currentStep === input.currentStep) return current;
+
+          const [updated] = await transaction
+            .update(dailyPlanningSessions)
+            .set({
+              currentStep: input.currentStep,
+              completedAt: input.completed ? now : null,
+              version: current.version + 1,
+              updatedAt: now
+            })
+            .where(
+              and(
+                eq(dailyPlanningSessions.ownerId, userId),
+                eq(dailyPlanningSessions.localDate, localDate),
+                eq(dailyPlanningSessions.version, current.version)
+              )
+            )
+            .returning();
+          return updated ?? null;
+        },
+        {
+          isolationLevel: "serializable",
+          accessMode: "read write"
+        }
+      );
+    },
+
     async updatePreferences(userId: string, preferences: ProfilePreferences): Promise<Profile> {
       const timezone =
         preferences.timezone === undefined
@@ -153,6 +250,7 @@ export function createProfileRepository(database: Database = getDb()) {
         preferences.workingHoursStartMinutes === undefined &&
         preferences.workingHoursEndMinutes === undefined &&
         preferences.planningIncrementMinutes === undefined &&
+        preferences.dailyCapacityMinutes === undefined &&
         preferences.automaticDurationEnabled === undefined
       ) {
         const [current] = await database
@@ -184,6 +282,9 @@ export function createProfileRepository(database: Database = getDb()) {
           ...(preferences.planningIncrementMinutes === undefined
             ? {}
             : { planningIncrementMinutes: preferences.planningIncrementMinutes }),
+          ...(preferences.dailyCapacityMinutes === undefined
+            ? {}
+            : { dailyCapacityMinutes: preferences.dailyCapacityMinutes }),
           ...(preferences.automaticDurationEnabled === undefined
             ? {}
             : { automaticDurationEnabled: preferences.automaticDurationEnabled }),

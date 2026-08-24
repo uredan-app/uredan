@@ -31,6 +31,13 @@ type PlannerMobileDayNavigationProps = {
   showWeeklyBacklog: boolean;
   startDate: string;
   today: string;
+  dailyCapacityMinutes: number;
+  planningAction: {
+    label: string;
+    onSelect: (returnFocus?: HTMLElement) => void;
+    disabled?: boolean;
+    disabledReason?: string;
+  };
 };
 
 export function PlannerMobileDayNavigation({
@@ -50,7 +57,9 @@ export function PlannerMobileDayNavigation({
   selectedDate,
   showWeeklyBacklog,
   startDate,
-  today
+  today,
+  dailyCapacityMinutes,
+  planningAction
 }: PlannerMobileDayNavigationProps) {
   return (
     <nav
@@ -148,6 +157,8 @@ export function PlannerMobileDayNavigation({
                   dateLabel={dateLabels[date] ?? date}
                   items={timeBreakdownItems}
                   totalMinutes={remainingMinutes}
+                  dailyCapacityMinutes={date >= today ? dailyCapacityMinutes : undefined}
+                  planningAction={date === today ? planningAction : undefined}
                   align="center"
                   triggerContent={content}
                   triggerAriaLabel={dateLabels[date] ?? date}

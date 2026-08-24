@@ -145,6 +145,7 @@ beforeEach(() => {
     workingHoursStartMinutes: null,
     workingHoursEndMinutes: null,
     planningIncrementMinutes: null,
+    dailyCapacityMinutes: null,
     automaticDurationEnabled: true,
     weeklyReviewCompletedWeekStart: null,
     trialStartedAt: null,

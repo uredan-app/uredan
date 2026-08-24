@@ -22,6 +22,28 @@ export function usePlannerPreferences({
   const [workingHours, setWorkingHours] = useState({ startMinutes: 540, endMinutes: 1020 });
   const [planningIncrementMinutes, setPlanningIncrementMinutes] = useState<PlanningIncrement>(5);
   const [workingHoursLoaded, setWorkingHoursLoaded] = useState(mode !== "live");
+  const [dailyCapacityMinutes, setDailyCapacityMinutes] = useState(360);
+
+  useEffect(() => {
+    if (mode !== "live") return;
+    let cancelled = false;
+    void fetch("/api/preferences/daily-capacity", { headers: { accept: "application/json" } })
+      .then(async (response) => {
+        const payload = (await response.json()) as { dailyCapacityMinutes?: number };
+        if (!response.ok || payload.dailyCapacityMinutes === undefined) throw new Error();
+        if (!cancelled) setDailyCapacityMinutes(payload.dailyCapacityMinutes);
+      })
+      .catch(() => {
+        if (!cancelled) {
+          onLoadError(
+            "Daily capacity could not be loaded. Planner is showing the default 6 hours."
+          );
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [mode, onLoadError]);
 
   useEffect(() => {
     if (
@@ -72,5 +94,5 @@ export function usePlannerPreferences({
     };
   }, [mode, onLoadError, plannerMode, timelinePanelOpen, workingHoursLoaded]);
 
-  return { planningIncrementMinutes, workingHours };
+  return { dailyCapacityMinutes, planningIncrementMinutes, workingHours };
 }

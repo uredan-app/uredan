@@ -2,7 +2,7 @@
 
 Status: implemented planning reference
 
-Reviewed: 2026-07-29
+Reviewed: 2026-08-24
 
 ## Why this exists
 
@@ -60,7 +60,7 @@ but are not necessary to test Uredan’s core promise.
 | Overload reduction                  | Weekly Backlog holds rough intent; no placement removes intent          |
 | Projects or channels                | One-level Lists live in Tasks and do not compete with daily planning    |
 | Global task capture                 | App-global Quick Add defaults to Braindump; inline capture stays local  |
-| Guided daily ritual                 | Deferred; the open planner itself is the planning surface               |
+| Guided daily ritual                 | Optional Today flow accepted by ADR 0041; Planner entry stays direct    |
 | Guided weekly review                | Summary-only first step accepted by ADR 0021; planning remains deferred |
 | Calendar and live tool integrations | Deferred                                                                |
 | Uredan/Todoist file import          | Previewed secondary Tasks flow under ADR 0014                           |
@@ -109,7 +109,11 @@ tool integrations remain deferred.
 The bounded start-of-week recap is governed by
 [ADR 0021](../adr/0021-start-of-week-review-step.md) and
 [Weekly review step one UX](./weekly-review-ux.md). It does not accept a guided
-daily ritual or the later weekly Backlog-planning step.
+daily ritual or the later weekly Backlog-planning step. The separately invoked
+Today ritual and owner-scoped daily capacity are accepted by
+[ADR 0041](../adr/0041-daily-capacity-and-guided-planning.md) and
+[Daily capacity and guided planning UX](./daily-capacity-planning-ritual-ux.md);
+they do not add an automatic Planner entry step.
 
 ## Primary references
 

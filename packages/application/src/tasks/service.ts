@@ -31,6 +31,10 @@ import {
   createTaskOutputSchema,
   deleteTaskInputSchema,
   deleteTaskOutputSchema,
+  getDailyCapacityInputSchema,
+  getDailyCapacityOutputSchema,
+  getDailyPlanningInputSchema,
+  getDailyPlanningOutputSchema,
   getTaskInputSchema,
   getTaskOutputSchema,
   getTimelineInputSchema,
@@ -83,6 +87,10 @@ import {
   updateWorkingHoursOutputSchema,
   updateAutomaticDurationInputSchema,
   updateAutomaticDurationOutputSchema,
+  updateDailyCapacityInputSchema,
+  updateDailyCapacityOutputSchema,
+  updateDailyPlanningInputSchema,
+  updateDailyPlanningOutputSchema,
   updatePlanningIncrementInputSchema,
   updatePlanningIncrementOutputSchema,
   trashTaskInputSchema,
@@ -155,6 +163,7 @@ export type TaskProfilePort = {
     workingHoursStartMinutes?: number | null;
     workingHoursEndMinutes?: number | null;
     planningIncrementMinutes?: number | null;
+    dailyCapacityMinutes?: number | null;
     automaticDurationEnabled?: boolean | null;
   }>;
   updateWorkingHours?(input: {
@@ -170,6 +179,29 @@ export type TaskProfilePort = {
     ownerId: string;
     automaticDurationEnabled: boolean;
   }): Promise<{ automaticDurationEnabled: boolean }>;
+  updateDailyCapacity?(input: {
+    ownerId: string;
+    dailyCapacityMinutes: number;
+  }): Promise<{ dailyCapacityMinutes: number | null }>;
+  getDailyPlanningSession?(input: { ownerId: string; localDate: string }): Promise<{
+    localDate: string;
+    currentStep: "review" | "choose" | "estimate" | "balance" | "order";
+    completedAt: string | null;
+    version: number;
+  } | null>;
+  saveDailyPlanningSession?(input: {
+    ownerId: string;
+    localDate: string;
+    currentStep: "review" | "choose" | "estimate" | "balance" | "order";
+    completed: boolean;
+    expectedVersion?: number;
+    now: Date;
+  }): Promise<{
+    localDate: string;
+    currentStep: "review" | "choose" | "estimate" | "balance" | "order";
+    completedAt: string | null;
+    version: number;
+  } | null>;
 };
 
 export type TaskEntitlementPort = {
@@ -1042,6 +1074,68 @@ export function createTaskApplication(ports: TaskApplicationPorts) {
         ...parsedInput
       });
       return parseOutput(updateAutomaticDurationOutputSchema, profile);
+    },
+
+    async getDailyCapacity(principal: ApplicationPrincipal, input: unknown) {
+      parseInput(getDailyCapacityInputSchema, input);
+      principal.requireScope("preferences:read");
+      const profile = await ports.profiles.ensure({ ownerId: principal.ownerId, now: now() });
+      return parseOutput(getDailyCapacityOutputSchema, {
+        dailyCapacityMinutes: profile.dailyCapacityMinutes ?? 360
+      });
+    },
+
+    async updateDailyCapacity(principal: ApplicationPrincipal, input: unknown) {
+      const parsedInput = parseInput(updateDailyCapacityInputSchema, input);
+      principal.requireScope("preferences:write");
+      if (!ports.profiles.updateDailyCapacity) {
+        throw new ApplicationError("UNAVAILABLE", "Daily capacity is temporarily unavailable.");
+      }
+      const profile = await ports.profiles.updateDailyCapacity({
+        ownerId: principal.ownerId,
+        ...parsedInput
+      });
+      return parseOutput(updateDailyCapacityOutputSchema, {
+        dailyCapacityMinutes: profile.dailyCapacityMinutes ?? 360
+      });
+    },
+
+    async getDailyPlanning(principal: ApplicationPrincipal, input: unknown) {
+      parseInput(getDailyPlanningInputSchema, input);
+      const context = await prepare(principal, "tasks:read");
+      const session = ports.profiles.getDailyPlanningSession
+        ? await ports.profiles.getDailyPlanningSession({
+            ownerId: principal.ownerId,
+            localDate: context.localToday
+          })
+        : null;
+      return parseOutput(getDailyPlanningOutputSchema, {
+        localDate: context.localToday,
+        session
+      });
+    },
+
+    async updateDailyPlanning(principal: ApplicationPrincipal, input: unknown) {
+      const parsedInput = parseInput(updateDailyPlanningInputSchema, input);
+      const context = await prepare(principal, "tasks:write");
+      if (!ports.profiles.saveDailyPlanningSession) {
+        throw new ApplicationError("UNAVAILABLE", "Daily planning is temporarily unavailable.");
+      }
+      const session = await ports.profiles.saveDailyPlanningSession({
+        ownerId: principal.ownerId,
+        localDate: context.localToday,
+        currentStep: parsedInput.currentStep,
+        completed: parsedInput.completed,
+        expectedVersion: parsedInput.expectedVersion,
+        now: new Date(context.now)
+      });
+      if (!session) {
+        throw new ApplicationError(
+          "CONFLICT",
+          "Daily planning changed elsewhere. Reload it before continuing."
+        );
+      }
+      return parseOutput(updateDailyPlanningOutputSchema, { session });
     },
 
     trash(principal: ApplicationPrincipal, input: unknown) {

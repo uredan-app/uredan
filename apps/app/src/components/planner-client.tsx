@@ -151,6 +151,7 @@ import {
   ContextMenuSubTrigger,
   ContextMenuTrigger,
   DayColumn,
+  DailyPlanningRitual,
   DAY_TASK_SORT_OPTIONS,
   DayTaskSortMenu,
   DayTimeBreakdown,
@@ -209,6 +210,8 @@ import {
   type BraindumpCompletedStatus,
   type DayTaskSortOption,
   type DayTimeBreakdownItem,
+  type DailyPlanningRitualTask,
+  type DailyPlanningStep,
   type DayTimelineEvent,
   type TaskLabelOption,
   type TaskCardTask,
@@ -398,6 +401,13 @@ import {
   SortableTask
 } from "./planner/planner-runtime";
 
+type DailyPlanningSessionState = {
+  localDate: string;
+  currentStep: DailyPlanningStep;
+  completedAt: string | null;
+  version: number;
+};
+
 /**
  * Planner reads label catalogs but never mutates their icons, so it only needs the URL the
  * server's stored-icon flag implies. The label version keys the URL so a replaced image is
@@ -573,7 +583,7 @@ export function PlannerClient({
   const [placementPending, setPlacementPending] = useState(false);
   const [sortingDay, setSortingDay] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const { planningIncrementMinutes, workingHours } = usePlannerPreferences({
+  const { dailyCapacityMinutes, planningIncrementMinutes, workingHours } = usePlannerPreferences({
     mode,
     onLoadError: setNotice,
     plannerMode,
@@ -1016,6 +1026,53 @@ export function PlannerClient({
     onSyncedTask: mergeSyncedOfflineTask
   });
   const quickAddOffline = (mode === "live" || offlineCaptureEnabled) && !offlineQuickAdd.online;
+  const [dailyPlanningSession, setDailyPlanningSession] =
+    useState<DailyPlanningSessionState | null>(null);
+  const [dailyPlanningLoaded, setDailyPlanningLoaded] = useState(false);
+  const [dailyPlanningOpen, setDailyPlanningOpen] = useState(false);
+  const [dailyPlanningPending, setDailyPlanningPending] = useState(false);
+  const [dailyPlanningError, setDailyPlanningError] = useState<string | null>(null);
+  const dailyPlanningReturnFocusRef = useRef<HTMLElement | null>(null);
+  const dailyPlanningTasks = useMemo<DailyPlanningRitualTask[]>(
+    () =>
+      [...(groups[today] ?? []), ...(groups[BRAINDUMP_GROUP] ?? [])].map((task) => ({
+        id: task.id,
+        title: task.title,
+        plannedMinutes: task.plannedMinutes ?? null,
+        rolloverCount: task.rolloverCount,
+        completed: task.completed,
+        source: task.plannedDate === today ? "today" : "braindump"
+      })),
+    [groups, today]
+  );
+
+  useEffect(() => {
+    if (offlineRestore) {
+      setDailyPlanningLoaded(true);
+      return;
+    }
+    let cancelled = false;
+    void fetch(`/api/daily-planning?date=${encodeURIComponent(today)}`, {
+      headers: { accept: "application/json" }
+    })
+      .then((response) =>
+        readJson<{ localDate: string; session: DailyPlanningSessionState | null }>(response)
+      )
+      .then((payload) => {
+        if (!cancelled) setDailyPlanningSession(payload.session);
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setDailyPlanningError("Daily planning progress could not be loaded. You can retry here.");
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setDailyPlanningLoaded(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [offlineRestore, today]);
   const quickAddReadOnly = readOnly || (quickAddOffline && !offlineCaptureEnabled);
   /**
    * A new card may promise an automatic duration only when the same server
@@ -4440,6 +4497,119 @@ export function PlannerClient({
     }
   }
 
+  async function saveDailyPlanningProgress(
+    nextStep: DailyPlanningStep,
+    completed: boolean
+  ): Promise<DailyPlanningSessionState | null> {
+    if (dailyPlanningPending || quickAddOffline || readOnly) return null;
+    setDailyPlanningPending(true);
+    setDailyPlanningError(null);
+    try {
+      const response = await fetch(`/api/daily-planning?date=${encodeURIComponent(today)}`, {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          currentStep: nextStep,
+          completed,
+          ...(dailyPlanningSession ? { expectedVersion: dailyPlanningSession.version } : {})
+        })
+      });
+      const payload = await readJson<{ session: DailyPlanningSessionState }>(response);
+      setDailyPlanningSession(payload.session);
+      setActionAnnouncement(
+        completed ? "Finished planning today." : "Saved daily planning progress."
+      );
+      return payload.session;
+    } catch (error) {
+      setDailyPlanningError(
+        error instanceof Error
+          ? error.message
+          : "Daily planning progress could not be saved. Try again."
+      );
+      return null;
+    } finally {
+      setDailyPlanningPending(false);
+    }
+  }
+
+  function openDailyPlanning(returnFocus?: HTMLElement) {
+    if (readOnly || quickAddOffline || !dailyPlanningLoaded) return;
+    dailyPlanningReturnFocusRef.current =
+      returnFocus ??
+      (document.activeElement instanceof HTMLElement ? document.activeElement : null);
+    setDailyPlanningOpen(true);
+    setDailyPlanningError(null);
+    if (!dailyPlanningSession) void saveDailyPlanningProgress("review", false);
+  }
+
+  function closeDailyPlanning() {
+    setDailyPlanningOpen(false);
+    requestAnimationFrame(() => dailyPlanningReturnFocusRef.current?.focus());
+  }
+
+  async function changeDailyPlanningTask(change: () => Promise<void>) {
+    if (dailyPlanningPending) return;
+    setDailyPlanningPending(true);
+    setDailyPlanningError(null);
+    try {
+      await change();
+    } catch (error) {
+      setDailyPlanningError(
+        error instanceof Error ? error.message : "That task change could not be saved. Try again."
+      );
+    } finally {
+      setDailyPlanningPending(false);
+    }
+  }
+
+  function dailyPlanningTask(taskId: string): PlannerTask | null {
+    return (
+      [...(groupsRef.current[today] ?? []), ...(groupsRef.current[BRAINDUMP_GROUP] ?? [])].find(
+        (task) => task.id === taskId
+      ) ?? null
+    );
+  }
+
+  async function moveDailyPlanningTask(taskId: string, destination: string) {
+    await changeDailyPlanningTask(async () => {
+      const task = dailyPlanningTask(taskId);
+      if (!task) throw new Error("That task is no longer available. Reload Planner and try again.");
+      await moveTaskToGroup(task, destination);
+    });
+  }
+
+  async function setDailyPlanningTaskDuration(taskId: string, minutes: number | null) {
+    await changeDailyPlanningTask(async () => {
+      const task = dailyPlanningTask(taskId);
+      if (!task) throw new Error("That task is no longer available. Reload Planner and try again.");
+      await updateTask(task, { plannedMinutes: minutes });
+    });
+  }
+
+  async function reorderDailyPlanningTask(taskId: string, direction: "up" | "down") {
+    await changeDailyPlanningTask(async () => {
+      const tasks = groupsRef.current[today] ?? [];
+      const activeTasks = tasks.filter((task) => !task.completed);
+      const activeIndex = activeTasks.findIndex((task) => task.id === taskId);
+      const targetTask = activeTasks[activeIndex + (direction === "up" ? -1 : 1)];
+      if (!targetTask) return;
+      const nextTasks = [...tasks];
+      const sourceIndex = nextTasks.findIndex((task) => task.id === taskId);
+      const targetIndex = nextTasks.findIndex((task) => task.id === targetTask.id);
+      [nextTasks[sourceIndex], nextTasks[targetIndex]] = [
+        nextTasks[targetIndex]!,
+        nextTasks[sourceIndex]!
+      ];
+      const moved = await persistReorder(
+        toReorderLists({ ...groupsRef.current, [today]: nextTasks }, [today]),
+        `Moved ${activeTasks[activeIndex]?.title ?? "task"} ${direction}.`,
+        "The task order could not be saved.",
+        { taskId, taskIds: [taskId], announceSuccess: true }
+      );
+      if (!moved) throw new Error("The task order could not be saved.");
+    });
+  }
+
   function setDesktopBacklogExpanded(weekStart: string, expanded: boolean) {
     setExpandedDesktopBacklogWeeks((current) => {
       const mountedWeeks = new Set(dates.filter((date) => date === getPlannerWeekStart(date)));
@@ -5671,6 +5841,23 @@ export function PlannerClient({
 
   const desktopBraindumpCollapsed = braindumpCollapsed && !isNarrowViewport;
   const retainVirtualizedContent = keyboardDragActive || dragGroupsRef.current !== null;
+  const dailyPlanningDisabledReason = readOnly
+    ? "Daily planning is unavailable while Planner is read-only."
+    : quickAddOffline
+      ? "Reconnect to start or resume daily planning."
+      : !dailyPlanningLoaded
+        ? "Daily planning progress is loading."
+        : undefined;
+  const dailyPlanningAction = {
+    label: dailyPlanningSession?.completedAt
+      ? "Review today’s plan"
+      : dailyPlanningSession
+        ? "Resume planning"
+        : "Plan today",
+    onSelect: openDailyPlanning,
+    disabled: dailyPlanningDisabledReason !== undefined,
+    disabledReason: dailyPlanningDisabledReason
+  };
 
   if (!replicaStartupReady) return <PlannerLoadingSkeleton />;
 
@@ -5868,6 +6055,8 @@ export function PlannerClient({
             showWeeklyBacklog={showWeeklyBacklog}
             startDate={startDate}
             today={today}
+            dailyCapacityMinutes={dailyCapacityMinutes}
+            planningAction={dailyPlanningAction}
           />
 
           {plannerMode === "timeline" && mobileView === "planner" && !activeInspectedTask ? (
@@ -6281,6 +6470,10 @@ export function PlannerClient({
                                 timeBreakdownItems={
                                   dateLoaded ? (dayTimeBreakdownItemsByDate[date] ?? []) : []
                                 }
+                                dailyCapacityMinutes={
+                                  date >= today ? dailyCapacityMinutes : undefined
+                                }
+                                planningAction={date === today ? dailyPlanningAction : undefined}
                                 remainingMinutes={
                                   dateLoaded
                                     ? calculateRemainingMinutes(dayTasks) +
@@ -6462,6 +6655,31 @@ export function PlannerClient({
             ) : null}
           </div>
         </main>
+
+        <DailyPlanningRitual
+          open={dailyPlanningOpen}
+          step={dailyPlanningSession?.currentStep ?? "review"}
+          completed={dailyPlanningSession?.completedAt !== null && dailyPlanningSession !== null}
+          capacityMinutes={dailyCapacityMinutes}
+          tasks={dailyPlanningTasks}
+          busy={dailyPlanningPending}
+          readOnly={readOnly || quickAddOffline}
+          braindumpPartial={plannerRangePlacementBlocked}
+          error={dailyPlanningError}
+          onOpenChange={(open) => {
+            if (!open) closeDailyPlanning();
+          }}
+          onChangeStep={async (step) => {
+            await saveDailyPlanningProgress(step, false);
+          }}
+          onFinish={async () => {
+            await saveDailyPlanningProgress(dailyPlanningSession?.currentStep ?? "order", true);
+          }}
+          onAddToToday={(taskId) => moveDailyPlanningTask(taskId, today)}
+          onMoveToBraindump={(taskId) => moveDailyPlanningTask(taskId, BRAINDUMP_GROUP)}
+          onSetDuration={setDailyPlanningTaskDuration}
+          onMoveTask={reorderDailyPlanningTask}
+        />
 
         <Dialog
           open={weeklyReviewOpen}

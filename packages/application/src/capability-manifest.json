@@ -502,6 +502,86 @@
       "exemption": null
     },
     {
+      "id": "planning.daily_capacity_read",
+      "description": "Read the owner's neutral daily planned-time capacity.",
+      "application": "planning.daily_capacity_read",
+      "authentication": "required",
+      "data": "user",
+      "mode": "read",
+      "inputSchema": "planning.daily_capacity_read.input.v1",
+      "outputSchema": "planning.daily_capacity_read.output.v1",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/preferences/daily-capacity/route.ts",
+        "operation": "GET"
+      },
+      "mcp": {
+        "tool": "planning_daily_capacity_read",
+        "scope": "preferences:read"
+      },
+      "exemption": null
+    },
+    {
+      "id": "planning.daily_capacity_update",
+      "description": "Update the owner's neutral daily planned-time capacity.",
+      "application": "planning.daily_capacity_update",
+      "authentication": "required",
+      "data": "user",
+      "mode": "write",
+      "inputSchema": "planning.daily_capacity_update.input.v1",
+      "outputSchema": "planning.daily_capacity_update.output.v1",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/preferences/daily-capacity/route.ts",
+        "operation": "PATCH"
+      },
+      "mcp": {
+        "tool": "planning_daily_capacity_update",
+        "scope": "preferences:write"
+      },
+      "exemption": null
+    },
+    {
+      "id": "planning.daily_ritual_read",
+      "description": "Read today's resumable guided-planning state in the owner's saved timezone.",
+      "application": "planning.daily_ritual_read",
+      "authentication": "required",
+      "data": "user",
+      "mode": "read",
+      "inputSchema": "planning.daily_ritual_read.input.v1",
+      "outputSchema": "planning.daily_ritual_read.output.v1",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/daily-planning/route.ts",
+        "operation": "GET"
+      },
+      "mcp": {
+        "tool": "planning_daily_ritual_read",
+        "scope": "tasks:read"
+      },
+      "exemption": null
+    },
+    {
+      "id": "planning.daily_ritual_update",
+      "description": "Start, advance, resume, or idempotently finish today's guided planning ritual.",
+      "application": "planning.daily_ritual_update",
+      "authentication": "required",
+      "data": "user",
+      "mode": "write",
+      "inputSchema": "planning.daily_ritual_update.input.v1",
+      "outputSchema": "planning.daily_ritual_update.output.v1",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/daily-planning/route.ts",
+        "operation": "PATCH"
+      },
+      "mcp": {
+        "tool": "planning_daily_ritual_update",
+        "scope": "tasks:write"
+      },
+      "exemption": null
+    },
+    {
       "id": "tasks.clear_due",
       "description": "Clear a task due date without changing planner placement.",
       "application": "tasks.clear_due",
