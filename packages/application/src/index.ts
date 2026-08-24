@@ -152,6 +152,32 @@ export {
   type IntegrationProviderPolicyTarget,
   type TrustedIntegrationProviderPolicyConfirmationReceipt
 } from "./integrations/provider-policy";
+export {
+  integrationSourceLinkDetachReasons,
+  integrationSourceLinkDetachedReasons,
+  integrationSourceLinkLifecycleErrorCodes,
+  integrationSourceLinkLifecycleReasonCodes,
+  integrationSourceResourceTombstoneReasons,
+  integrationSourceRelationshipModes,
+  IntegrationSourceLinkLifecycleError,
+  listActiveIntegrationSourceLinksForTask,
+  parseIntegrationSourceLinkLifecycleSnapshot,
+  planIntegrationSourceLinkLifecycleChange,
+  type IntegrationSourceIdentity,
+  type IntegrationSourceLink,
+  type IntegrationSourceLinkDetachReason,
+  type IntegrationSourceLinkDetachedReason,
+  type IntegrationSourceLinkLifecycleChange,
+  type IntegrationSourceLinkLifecycleErrorCode,
+  type IntegrationSourceLinkLifecycleMutation,
+  type IntegrationSourceLinkLifecyclePlan,
+  type IntegrationSourceLinkLifecycleReasonCode,
+  type IntegrationSourceLinkLifecycleSnapshot,
+  type IntegrationSourceRelationshipMode,
+  type IntegrationSourceResourceLifecycle,
+  type IntegrationSourceResourceLifecycleMutation,
+  type IntegrationSourceResourceTombstoneReason
+} from "./integrations/source-link-lifecycle";
 export { githubProviderManifestV1 } from "./integrations/provider-manifests/github-v1";
 export { googleCalendarProviderManifestV1 } from "./integrations/provider-manifests/google-calendar-v1";
 export {
