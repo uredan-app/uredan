@@ -1,0 +1,992 @@
+# Azure DevOps work sources UX impact
+
+Status: accepted product and interaction contract for issue
+[#372](https://github.com/uredan-app/uredan/issues/372). No provider is
+registered or enabled by this document.
+
+Reviewed: 2026-08-24
+
+Related decisions:
+
+- [ADR 0012: MCP-first application access](../adr/0012-mcp-first-application-access.md)
+- [ADR 0038: Read-only GitHub work sources](../adr/0038-read-only-github-work-sources.md)
+- [ADR 0040: Bounded provider-neutral integration platform](../adr/0040-bounded-provider-integration-platform.md)
+- [GitHub work sources UX](./github-work-sources-ux.md)
+- [Provider-neutral integrations UX](./integrations-ux.md)
+
+## Decision summary
+
+Azure DevOps extends the accepted provider-neutral **Available work** journey;
+it does not add a destination, inbox, automatic import, issue-tracker view, or
+recurring Planner step. A Uredan owner may connect one or more supported
+Microsoft Entra organizational identities in **Settings -> Integrations**,
+select Azure DevOps organizations and projects for Boards plus repositories for
+Repos, inspect active unlinked work items and active pull requests including
+drafts,
+and explicitly create one linked Uredan task through **Add**, **Add to...**, or
+a completed valid desktop drop.
+
+Azure DevOps remains authoritative for the work item or pull request. Uredan
+remains authoritative for the resulting task and every Uredan lifecycle and
+planning field. Provider state is informational and never completes, reopens,
+moves, prioritizes, or deletes a Uredan task.
+
+Version one is limited to Azure DevOps Services and delegated Microsoft Entra
+OAuth for organization-backed accounts. It has no personal access token (PAT)
+fallback, deprecated Azure DevOps OAuth app, Azure DevOps Server support, or
+MSA-only fallback. Microsoft currently documents that Entra apps do not
+natively support Microsoft account users for the Azure DevOps resource, so the
+product must disclose that limitation before consent and fail without asking a
+user to paste a PAT.
+
+The provider reads only a bounded metadata projection. Azure DevOps requires
+the broad `vso.code` read permission for repository and pull-request metadata;
+there is no narrower pull-request-metadata permission. That grant does not
+authorize Uredan product code to read source. A method-and-path endpoint
+allowlist, explicit response projection, raw-payload rejection, privacy-safe
+telemetry, and conformance tests are therefore release gates rather than
+implementation advice.
+
+The existing neutral brand tokens, type, radii, icons, focus treatment, and
+Available work hierarchy remain sufficient. This contract adds no provider
+color family, Uredan logo variant, design token, animation, or one-off product
+primitive. A later UI slice must generalize the public `AvailableWorkPanel`
+through `@uredan/ui`, use a provider-approved mark only as subordinate
+recognition metadata, and extend its Storybook interaction/accessibility states
+before composing Azure in Planner or Tasks.
+
+## Evidence method and access limitations
+
+This review used current repository code, shared component stories, accepted
+Uredan research, official Microsoft platform and REST documentation, and
+first-party competitor help material. The running product was not launched:
+there is no Azure DevOps adapter, Entra application, callback, test tenant, or
+synthetic Azure provider fixture on this branch, so a live Azure path does not
+exist to exercise. The existing Uredan journey was traced in code and stories.
+
+No live Sunsama, Akiflow, Morgen, Linear, Microsoft Entra, or Azure DevOps
+account was used. Competitor evidence therefore records documented interaction
+patterns rather than unverified screen geometry, mobile behavior, or keyboard
+support. Microsoft documentation was reviewed as the platform authority, but
+tenant consent policy, Conditional Access, organization membership, and
+project permissions can still vary. Provider implementation must revalidate
+the exact Entra consent and Azure DevOps REST behavior in isolated nonproduction
+before rollout.
+
+## User outcome and frequency
+
+A signed-in Uredan owner who works in Azure Boards or Azure Repos can review
+active external work already inside an explicitly selected scope, then turn one
+exact item into a linked Uredan task without copying its title or losing its
+source identity.
+
+Connection, permission, organization, project, and repository administration
+is occasional. Reviewing Available work may happen during daily capture or
+planning. Opening a source backlink or reading the last-confirmed source state
+may happen on any Planner or Tasks visit after a task is linked.
+
+Success means the owner can:
+
+- connect independently authorized, organization-backed Entra identities;
+- select only the Azure DevOps organizations and projects whose Boards work may
+  be observed, and only the repositories whose pull requests may be observed;
+- see active, unlinked work items from selected projects and active, unlinked
+  pull requests, including drafts, from selected repositories;
+- filter by provider, organization, project, repository, item kind, lifecycle
+  category, and the owner's relationship without making one relationship a
+  hidden inclusion rule;
+- use **Add** for Braindump, **Add to...** for a deterministic destination, or
+  desktop drag for the same atomic create-and-place capability;
+- use a validated **Open in Azure DevOps** action and see the bounded source
+  identity, provider lifecycle, relationship, last confirmation, and stale
+  state;
+- keep planning, editing, completing, moving, duplicating, recurring, and
+  deleting the Uredan task without changing Azure DevOps; and
+- disconnect one account or disable one source direction without deleting
+  Uredan tasks or affecting another connection.
+
+The feature is not an Azure Boards client, pull-request review client,
+notification inbox, repository browser, automatic importer, two-way sync, or
+automation builder.
+
+## Existing journey and regression surface
+
+### Current Uredan journey
+
+Authenticated Settings already owns canonical `/settings/integrations`.
+Google Calendar and GitHub establish one neutral provider heading, repeated
+independently authorized account sections, provider-owned authorization,
+scoped recovery, and account-scoped disconnect. Integrations is not top-level
+navigation and does not appear in onboarding or ordinary planning.
+
+The current `AvailableWorkPanel` in
+`packages/ui/src/components/available-work-panel.tsx` owns search, type and
+relationship filters, a bounded item row, **Add**, **Add to...**, Load more,
+stale/read-only disabling, error recovery, Manage connections, and optional
+desktop drag. Its story covers default, empty, loading, error, stale, close,
+and narrow read-only states. The current component and schemas are deliberately
+GitHub-specific: `AvailableWorkItem.provider` and
+`workSourceProviderSchema` accept only `github`, the row renders a GitHub mark,
+and repository metadata assumes GitHub owner/name/number. Azure must not be
+forced into those fields or silently widen the shipped v1 contract.
+
+Planner and Tasks already swap Available work into the existing optional
+Braindump/work-rail footprint. Opening the panel stores the exact trigger and
+focuses its search input; closing restores Braindump and focus to that trigger.
+On desktop, source and valid drop destinations stay visible together. At
+375 px, the accepted contract uses one full-width secondary in-shell surface
+with a labelled Back/Close action and exact focus return. Ordinary Braindump,
+Quick Add, Planner, and Tasks remain mounted and gain no required step.
+
+Planner currently offers Braindump, visible days, and the visible week's
+Backlog as explicit work-source destinations. Tasks exposes only views whose
+canonical composer configuration supplies one unambiguous property set. Today,
+All, Important, a List, and compatible exact filters may be destinations;
+Upcoming, Overdue, Completed, Files, Archived items, Trash, read-only views,
+and ambiguous filters are not. The labelled **Add to...** path and desktop drop
+call the same server-authoritative creation operation.
+
+The existing application capability and MCP schema are GitHub-shaped and
+versioned. Adding Azure requires a new versioned provider-neutral projection
+and matching browser/MCP adapters; it must not mutate the meaning or output
+shape of `work_sources.available.list` v1 or the existing MCP tool in place.
+Connection, Entra OAuth, consent return, resource selection, reconnect, and
+disconnect remain account-administration exemptions under ADR 0012.
+
+### Before and after steps
+
+| Journey                       | Before                                                                    | Azure-enabled after                                                                                         | Standard-flow delta                                |
+| ----------------------------- | ------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- | -------------------------------------------------- |
+| Ordinary capture              | Focus a contextual composer or Quick Add, type, submit                    | Unchanged                                                                                                   | 0                                                  |
+| Ordinary planning             | Review and move Uredan tasks                                              | Unchanged                                                                                                   | 0                                                  |
+| Browse Azure work             | Open Azure DevOps, navigate organization/project/repository, find an item | Open contextual Available work and select Azure filters if needed                                           | One optional in-product overview                   |
+| Create from a work item or PR | Copy title/URL, open Uredan capture, paste/edit, submit                   | Activate **Add**                                                                                            | One direct action replaces copying                 |
+| Create and place              | Create a task, then move or set its destination                           | **Add to...** then choose, or desktop drag and drop                                                         | One atomic explicit path replaces create-then-move |
+| Keyboard/touch placement      | Create, then use existing fields or Plan menu                             | **Add to...**, choose one valid destination                                                                 | One labelled non-drag path                         |
+| Connect                       | Not available                                                             | Settings, Integrations, Connect Azure DevOps, Entra consent, return, choose ambiguous scope if needed, Done | New occasional setup path                          |
+| Read source                   | Keep an unvalidated URL in title or notes                                 | Read bounded provenance and activate validated **Open in Azure DevOps**                                     | 0 task-mutation steps                              |
+| Complete task                 | Complete manually in Uredan                                               | Unchanged; Azure lifecycle remains informational                                                            | 0                                                  |
+| Prepare new Azure work        | Manually open Azure and create an item                                    | Unchanged in this version; a later reviewed prefilled handoff may reduce typing                             | 0 in this version                                  |
+
+The ordinary Uredan standard flow remains the baseline: opening Planner,
+capturing, planning, completing, navigating, and working offline gain zero
+controls, prompts, modals, focus transitions, or mandatory steps.
+
+### Adjacent regression surface
+
+Implementation must preserve:
+
+- GitHub discovery, exact GitHub schemas and MCP tools, URL validation,
+  repository selection, signed-webhook handling, and linked-task lifecycle;
+- Google Calendar connection, projections, event-to-task creation, account
+  cleanup, and its independent feature gates;
+- Available work search, filters, pagination, Add/Add to..., drop semantics,
+  disappearing-row focus, error recovery, and Braindump restoration;
+- Planner and Tasks drag collision, destination eligibility, atomic ordering,
+  touch scrolling, keyboard alternatives, cancellation, and rollback;
+- ordinary contextual capture, Quick Add, offline drafts, attachments, task
+  details, selection, duplicate, recurrence, checklist conversion, Trash,
+  restore, and permanent deletion;
+- Settings section order, shared shell, repeated account headings, callback
+  return, read-only entitlement, sign-out, account deletion, and feature-off
+  redirects;
+- owner/session fences in the browser replica and all owner predicates in the
+  application and database boundaries;
+- stable v1 browser and MCP contracts plus explicit grants that do not gain an
+  Azure or `work-sources:read` scope implicitly;
+- 375 px, 200% zoom, keyboard-only use, coarse-pointer touch targets, screen
+  reader names, high contrast, reduced motion, long organization/project/repo
+  names, and safe-area behavior; and
+- logs, analytics, notifications, and audit records remaining free of titles,
+  notes, email addresses, source content, OAuth material, raw Azure responses,
+  URLs containing organization names, and webhook bodies.
+
+## Current pattern evidence
+
+### Uredan and comparable products
+
+The accepted GitHub work-source research remains the exact workflow pattern:
+Settings owns connection administration; Available work is contextual;
+observation does not create tasks; Add, Add to..., and valid drop are explicit;
+and linked provenance never transfers provider lifecycle authority to Uredan.
+Azure adds provider-specific identity, permissions, item types, and sync
+semantics, not another user journey.
+
+First-party product documentation was revalidated on 2026-08-24:
+
+- [Sunsama's GitHub integration](https://help.sunsama.com/docs/integrations/github/)
+  uses Settings, a GitHub App, organization/repository access, an integration
+  panel, and URL-based task creation. Uredan keeps scoped setup and contextual
+  source discovery, but retains explicit task creation and rejects activity
+  review as a required ritual.
+- [Akiflow's GitHub integration](https://product.akiflow.com/help/articles/5162538-github)
+  connects from Settings, lets users select repositories, and configures
+  assignee, Issue/Pull Request, and label import rules. Uredan adopts explicit
+  resource and relationship filters but rejects automatic import because
+  external assignment is not planning intent.
+- [Morgen's task integration guide](https://www.morgen.so/guides/import-tasks-from-your-external-tools)
+  shows one source-aware task list, per-integration views, filters, and calendar
+  drag. Uredan reuses a provider-neutral source overview and direct placement
+  but keeps observed items distinct from canonical tasks.
+- [Linear's GitHub integration](https://linear.app/docs/github-integration)
+  demonstrates durable linking, status automation, bidirectional issue sync,
+  diffs, code review, and notifications. Durable identity is relevant; the
+  write-back, code, review, and automation surfaces are explicitly outside
+  Uredan's personal-planning boundary.
+
+These products are interaction evidence, not visual or feature requirements.
+No competitor pattern overrides Uredan's neutral brand, explicit capture,
+owner authority, browser/MCP parity, or local-first task lifecycle.
+
+### Azure DevOps platform evidence
+
+Microsoft documentation reviewed on 2026-08-24 establishes these constraints:
+
+- [Microsoft Entra OAuth for Azure DevOps](https://learn.microsoft.com/en-us/azure/devops/integrate/get-started/authentication/entra-oauth?view=azure-devops)
+  is delegated on-behalf-of-user access to Azure DevOps resource ID
+  `499b84ac-1321-427f-aa17-267ca6975798`. The same guidance states that Entra
+  apps do not yet natively support MSA users for this resource and instructs
+  callers to request `/.default` for every Azure DevOps permission configured
+  on the app registration. Microsoft identity-platform
+  [`.default` semantics](https://learn.microsoft.com/en-us/entra/identity-platform/scopes-oidc#the-default-scope)
+  confirm that this is static consent rather than an incremental scope picker.
+- [Azure DevOps OAuth guidance](https://learn.microsoft.com/en-us/azure/devops/integrate/get-started/authentication/oauth?view=azure-devops)
+  says new applications should use Entra, legacy Azure DevOps OAuth stopped new
+  registrations in April 2025 and is scheduled for full deprecation in 2026,
+  and that OAuth applies to Services rather than Server.
+- The same scope reference defines `vso.profile`, `vso.work`, and `vso.code`.
+  `vso.code` includes source-code and version-control-artifact read access even
+  though Uredan needs only repository and pull-request metadata. No write,
+  full, manage, status, thread, build, project-management, identity-graph, or
+  `user_impersonation` scope is justified.
+- [Accounts list](https://learn.microsoft.com/en-us/rest/api/azure/devops/account/accounts/list?view=azure-devops-rest-7.1)
+  supplies stable `accountId` values for organizations available to a profile;
+  [Profiles get](https://learn.microsoft.com/en-us/rest/api/azure/devops/profile/profiles/get?view=azure-devops-rest-7.1)
+  supplies the authenticated Azure DevOps profile UUID; and
+  [Projects list](https://learn.microsoft.com/en-us/rest/api/azure/devops/core/projects/list?view=azure-devops-rest-7.1)
+  and [Repositories list](https://learn.microsoft.com/en-us/rest/api/azure/devops/git/repositories/list?view=azure-devops-rest-7.1)
+  expose project and repository GUIDs.
+- [WIQL](https://learn.microsoft.com/en-us/rest/api/azure/devops/wit/wiql/query-by-wiql?view=azure-devops-rest-7.1)
+  can query bounded work-item IDs; [batch work-item reads](https://learn.microsoft.com/en-us/rest/api/azure/devops/wit/work-items/get-work-items-batch?view=azure-devops-rest-7.1)
+  accept at most 200 IDs and an explicit fields list; and
+  [work-item reads](https://learn.microsoft.com/en-us/rest/api/azure/devops/wit/work-items/get-work-item?view=azure-devops-rest-7.1)
+  support explicit fields with no relation/link expansion.
+- [Reporting work-item revisions](https://learn.microsoft.com/en-us/rest/api/azure/devops/wit/reporting-work-item-revisions/read-reporting-revisions-get?view=azure-devops-rest-7.1)
+  exposes a continuation token expressly intended as a synchronization
+  watermark plus bounded field and type filters.
+- [Work-item types](https://learn.microsoft.com/en-us/rest/api/azure/devops/wit/work-item-types/list?view=azure-devops-rest-7.1)
+  enumerate custom and system types, while
+  [work-item type states](https://learn.microsoft.com/en-us/rest/api/azure/devops/wit/work-item-type-states/list?view=azure-devops-rest-7.1)
+  map each type's process-specific state names to stable Proposed, InProgress,
+  Resolved, and Completed categories. A literal `Closed` comparison would be
+  wrong for customized processes.
+- Microsoft documents that a
+  [work-item ID is unique across projects in one organization or project collection](https://learn.microsoft.com/en-us/azure/devops/report/analytics/entity-reference-boards?view=azure-devops)
+  and that work-item revisions expose a system-managed watermark. Canonical
+  Uredan identity still includes the organization ID so two organizations
+  cannot collide.
+- [Pull-request list](https://learn.microsoft.com/en-us/rest/api/azure/devops/git/pull-requests/get-pull-requests?view=azure-devops-rest-7.1)
+  supports repository, status, creator, reviewer, skip, and top filters. It
+  requires `vso.code`; its much larger response must be projected immediately
+  rather than stored raw. [Pull-request get](https://learn.microsoft.com/en-us/rest/api/azure/devops/git/pull-requests/get-pull-request?view=azure-devops-rest-7.1)
+  exposes the artifact ID that canonically binds project, repository, and
+  numeric pull-request identity.
+- [Organization URL guidance](https://learn.microsoft.com/en-us/azure/devops/extend/develop/work-with-urls?view=azure-devops)
+  says URL forms and service domains can change, warns against parsing/storing
+  URLs to construct other URLs, and provides Resource Areas lookup by stable
+  organization GUID. URLs are therefore validated presentation, never
+  identity.
+- [Azure DevOps rate limits](https://learn.microsoft.com/en-us/azure/devops/integrate/concepts/rate-limits?view=azure-devops)
+  use a global 200-TSTU sliding five-minute limit. Clients must honor
+  `Retry-After` even when the response is HTTP 200 and should monitor the
+  `X-RateLimit-*` headers. Microsoft also recommends bounded queries and
+  batching in its
+  [integration best practices](https://learn.microsoft.com/en-us/azure/devops/integrate/concepts/integration-bestpractices?view=azure-devops).
+- Azure [webhook setup](https://learn.microsoft.com/en-us/azure/devops/service-hooks/services/webhooks?view=azure-devops)
+  requires project/collection administration, HTTPS, and supports Basic
+  authentication plus Minimal or None resource details. Azure does not
+  document a provider signature comparable to GitHub's HMAC signature.
+- [Service-hook consumer settings](https://learn.microsoft.com/en-us/azure/devops/service-hooks/consumers?view=azure-devops)
+  say custom HTTP header values are visible to anyone with subscription access.
+  A Uredan bearer token must never be placed there.
+- [Service-hook failure behavior](https://learn.microsoft.com/en-us/azure/devops/service-hooks/troubleshoot?view=azure-devops)
+  can put subscriptions on probation, lose new events, and eventually disable
+  them. Hooks can only be optional authenticated change hints; polling and
+  bounded reconciliation remain correctness authority.
+
+## Options and rejected alternatives
+
+1. **Add Azure DevOps as top-level navigation, an integration inbox, or a
+   permanent Planner lane.** Rejected because it competes with Planner, Tasks,
+   and Braindump and turns source review into a recurring step.
+2. **Build a separate Azure-specific work panel and task-creation form.**
+   Rejected because the existing Available work surface and canonical task
+   destination semantics already own discovery and explicit capture. Separate
+   UI would drift in keyboard, touch, focus, and MCP behavior.
+3. **Automatically create tasks for assigned work items or requested PR
+   reviews.** Rejected because assignment/review is not a personal planning
+   decision, and background task creation would produce clutter and duplicate
+   lifecycle authority.
+4. **Mirror every project or repository object into Uredan.** Rejected because
+   it over-retains private data, increases rate-limit cost, and is unnecessary
+   for bounded Available work and linked provenance.
+5. **Use PATs for simpler setup, MSA fallback, or Azure DevOps Server.**
+   Rejected because a pasted long-lived credential has a weaker consent and
+   revocation boundary, expands secret handling, and hides the product's
+   unsupported identity/platform boundary.
+6. **Register a deprecated Azure DevOps OAuth application.** Rejected because
+   Microsoft no longer accepts new registrations and directs new applications
+   to Entra.
+7. **Request one full or write-capable Azure scope.** Rejected because observe
+   and capture/link require no provider mutation. Write, manage, full,
+   `user_impersonation`, PR threads, and status permissions exceed the outcome.
+8. **Treat `vso.code` as permission to ingest branches, commits, diffs, files,
+   comments, or source.** Rejected. The provider grant is broader than the
+   product contract; an exact allowlist and response projector must narrow
+   actual access.
+9. **Turn draft pull requests into a code-review surface.** Rejected for v1.
+   An active draft remains observable as a bounded lifecycle state because it
+   can represent work the owner must plan. Reviewer votes, threads, files,
+   diffs, policies, checks, and merge actions would turn Uredan into a review
+   client and remain excluded.
+10. **Create Azure work items directly from the read-only connection.**
+    Rejected. A later `prepare_externally` capability may open a prefilled,
+    unsaved Azure form after review without write permission. Direct API
+    creation is a distinct outbound mutation requiring `vso.work_write`, exact
+    destination/content review, idempotent acknowledgement, and a separate ADR.
+11. **Depend on service hooks for correctness or call them signed.** Rejected
+    because generic Azure webhooks are HTTPS/Basic-authenticated rather than
+    provider-signed, require elevated setup, and can lose events during
+    probation.
+12. **Reuse the provider-neutral Available work journey with Azure-specific
+    identity, scope, projection, and reconciliation contracts.** Selected. It
+    adds zero steps to ordinary work, keeps source and destination visible,
+    provides labelled keyboard/touch placement, and preserves one browser/MCP
+    capability boundary.
+
+## Recommended integration and before/after behavior
+
+### Product and authority boundary
+
+An Azure work item or pull request and a Uredan task are separate canonical
+records. Observation never creates a task. One exact external item can have at
+most one active linked Uredan task. A successful explicit capture supplies a
+bounded default title, durable identity, safe relationship/lifecycle metadata,
+and validated backlink; it does not assign an estimate, due date, recurrence,
+reminder, Status, completion state, or fixed Timeline start.
+
+The explicit Uredan destination may deterministically apply its existing List,
+Label, priority, planned date, Backlog week, or order contract. Provider state
+never overwrites those fields. Completing or deleting either side does not
+mutate the other. A link survives Uredan completion, movement, and recoverable
+Trash. Explicit unlink or permanent task deletion releases the item. Duplicate
+and recurrence do not copy the source link.
+
+Available work includes:
+
+- work items whose process state category is Proposed, InProgress, or Resolved
+  in an explicitly selected project; and
+- pull requests with Azure status Active in an explicitly selected repository,
+  retaining `isDraft` as a lifecycle flag rather than an eligibility filter.
+
+Completed/Removed work-item categories and completed/abandoned PRs do not
+appear as available. A linked task keeps the last-confirmed lifecycle change
+as read-only provenance. Process-specific names such as New, Active, Resolved,
+Done, Closed, Removed, or custom values are displayed as bounded text but
+eligibility uses the provider's state category. Draft status remains visible
+and filterable but grants no code-review or provider-write behavior.
+
+The default result is all active unlinked items in selected scope, paged and
+queried on demand. Assigned, created/authored, reviewer, and no direct
+relationship are visible filters and row metadata, not hidden inclusion rules.
+Azure groups and teams do not become Uredan owners or assignees.
+
+### Supported account and setup boundary
+
+Version one supports:
+
+- Azure DevOps Services only;
+- environment-isolated, multi-tenant Microsoft Entra applications;
+- delegated authorization-code access with PKCE, exact redirect URIs,
+  owner/session-bound state, nonce, issuer/audience/tenant/subject validation,
+  encrypted rotating credentials, and server-only token exchange;
+- organization-backed Entra identities accepted by the Azure DevOps resource;
+  and
+- zero, one, or many independent connections for one Uredan owner.
+
+It explicitly does not support Azure DevOps Server, PATs, service principals,
+managed identities, device code, deprecated Azure DevOps OAuth, or an MSA-only
+account. A failed unsupported-account return preserves Settings, explains
+**Azure DevOps currently requires a work or school account for this
+connection**, and returns focus to **Connect Azure DevOps**. It never offers a
+secret text field.
+
+The setup journey is:
+
+1. Open **Settings -> Integrations** and activate **Connect Azure DevOps**.
+2. Read concise text naming Boards/Repos, the selected read-only outcomes, the
+   MSA/Services boundary, and the broad `vso.code` disclosure that applies to
+   every connection even when only Boards resources are selected.
+3. Complete provider-owned Entra account choice, Conditional Access, and
+   consent.
+4. Return to the same Azure provider group. Resolve the immutable Azure DevOps
+   profile and list organizations available to it.
+5. If exactly one usable organization/project scope exists, show it as the
+   proposed safe default and let the owner confirm. Otherwise choose one or
+   more organizations, then projects for Boards and repositories for Repos in
+   one bounded inline configuration. Nothing is selected merely because it is
+   visible.
+6. Finish with the confirmed account section focused. Advanced resource
+   changes remain inline; there is no nickname, wizard destination, global
+   active-account switcher, or Planner prompt.
+
+The owner can select Boards without Repos at the product-policy layer, but the
+initial Entra application has one fixed `vso.profile`, `vso.work`, and
+`vso.code` delegated bundle requested through the Azure DevOps resource's
+`/.default` scope. Every connection therefore carries the disclosed
+`vso.code` source-read authority. Boards/Repos resource selection and runtime
+kill switches narrow which allowlisted calls Uredan makes and which projected
+fields it retains; they do not narrow the provider token. A future security
+spike may evaluate separate fixed app registrations, but this version never
+claims dynamic or incremental Azure DevOps consent.
+
+### Settings presentation and focus
+
+Use one provider-approved Azure DevOps mark beside the visible **Azure DevOps**
+group name. Do not repeat it as an avatar, color account cards blue, or derive
+health from provider color. Lead with **Turn Boards work items and active pull
+requests into tasks. Uredan cannot change Azure DevOps.**
+
+Each connection section shows a bounded verified display label, selected
+organization/project/repository counts, the fixed read-permission disclosure,
+separately named Boards and Repos runtime selections, last-confirmed status
+when actionable, Reconnect, resource configuration, and **Disconnect
+account**. Email is optional mutable display metadata and never required for
+identity. A tenant or organization name may disambiguate equal labels without
+exposing immutable IDs.
+
+Connect cancellation returns focus to its trigger. Success focuses the new
+account heading; an already-connected identity focuses the existing heading
+and creates no duplicate. Resource-policy changes return to the exact Boards or
+Repos control. A failed or canceled change restores its last-confirmed state
+and focus without a new provider consent claim. Reconnect requests the same
+fixed bundle, affects only that connection, and returns to its heading. One
+account failure never changes another account's controls.
+
+### Available work and task capture
+
+The provider-neutral panel adds an Azure provider filter and Azure row variants
+without moving its open/close control. A work-item row shows **Azure DevOps**,
+**Work item**, organization/project, `Type #ID`, bounded state name/category,
+owner relationship, title, stale state, and validated source action. A PR row
+shows **Azure DevOps**, **Pull request**, organization/project/repository,
+`PR #ID`, Active plus Draft where applicable, author/reviewer relationship,
+title, stale state, and source action. Provider, kind, source container, state,
+and relationship remain visible text rather than icon or color alone.
+
+**Add** creates a linked Braindump task. **Add to...** lists only destinations
+the existing canonical destination contract can satisfy without guessing.
+Desktop drag starts only from non-interactive row space after the existing
+movement threshold; no task/link exists until a valid drop. Keyboard and touch
+never depend on drag. An invalid destination remains visibly inactive and
+never falls back to Braindump.
+
+Pending state disables only the source row. Success removes it, announces the
+destination, and focuses the next row, previous row, then panel heading/empty
+state in that order. A View task action may focus the created projection.
+Failure keeps the row, source state, and focus, with inline Retry.
+A concurrent capture returns the already-linked task instead of creating a
+duplicate. Closing or Back restores Braindump and the exact Available work
+trigger; Escape cancels drag first, then closes nested menus, then the panel.
+
+The existing Quick Add exact-URL suggestion remains GitHub-only in this
+version. Azure supports multiple valid organization URL forms and Microsoft
+warns against URL-derived identity; Azure URL recognition needs a separate
+reviewed resolver rather than broadening title parsing here.
+
+### Prefilled handoff versus direct external creation
+
+Preparing new Azure work is not part of read-only observation. A later
+`prepare_externally` slice may let the owner review an exact account,
+organization, project, work-item type, title, and Uredan backlink, then open a
+validated Azure DevOps new-work-item URL with an unsaved prefilled form. Azure
+remains the place where the user reviews and submits. Uredan must not claim
+creation or retain a provider item identity until the exact saved item is later
+observed authoritatively and explicitly linked.
+
+Direct REST creation is a different `publish_after_review` capability. It is
+off by default, requires a later product/permission ADR, just-in-time
+`vso.work_write`, exact field authority, server-side idempotency and provider
+acknowledgement, deletion/conflict behavior, browser/MCP parity, and staged
+rollout. Neither path creates PRs or accesses code review.
+
+## Permission, identity, and data contract
+
+### Delegated permission model
+
+| Outcome                           | Minimum Azure permission | Product behavior                                                                                      | Explicitly absent                                                                                                                                |
+| --------------------------------- | ------------------------ | ----------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Resolve profile and organizations | `vso.profile`            | Connect identity, enumerate available organizations and top-level projects                            | Graph membership, identity search, email/profile attributes beyond one bounded display label                                                     |
+| Observe Azure Boards              | `vso.work`               | Query selected-project work-item IDs, read exact minimal fields, classify provider state              | `vso.work_write`, `vso.work_full`, comments, history, relations, attachments, queries stored or changed by Uredan                                |
+| Observe Azure Repos PR metadata   | `vso.code`               | Enumerate selected repos and active PR metadata, including draft state, through allowlisted endpoints | `vso.code_write`, `vso.code_manage`, `vso.code_full`, `vso.code_status`, `vso.threads_full`, source/files/diffs/commits/branches/policies/builds |
+
+These three permissions form one fixed Entra application bundle requested
+through Azure DevOps `/.default`; the table describes why each permission is
+present, not dynamic consent. Boards and Repos remain independent confirmed
+runtime selections. If an unexpectedly incomplete or downgraded grant still
+permits one direction, that direction may remain readable while the connection
+is Degraded and Reconnect requests the exact fixed bundle. A broader or
+undeclared grant never activates another endpoint or direction. Existing
+Uredan MCP grants never gain Azure or work-source scopes implicitly.
+
+### Stable identity model
+
+| Object                    | Canonical identity                                                                                                       | Presentation only                                           |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------- |
+| Uredan connection         | Uredan owner + environment + Entra issuer + tenant `tid` + object `oid`, validated against one Azure DevOps profile UUID | Display name, email, tenant name                            |
+| Azure DevOps organization | Azure `accountId` UUID                                                                                                   | Organization/account name and current primary URL           |
+| Project                   | Organization `accountId` + project GUID                                                                                  | Project name, description, visibility                       |
+| Repository                | Organization `accountId` + repository GUID                                                                               | Repository and project names, remote URLs                   |
+| Work item                 | Organization `accountId` + positive work-item ID                                                                         | Project name, item URL, title, type, state                  |
+| Pull request              | Organization `accountId` + pull-request artifact ID                                                                      | Project/repository IDs and names, numeric PR ID, title, URL |
+| Observation               | Connection ID + canonical external identity                                                                              | Account/resource labels and confirmation time               |
+| Linked source             | Uredan owner + canonical external identity + active link version                                                         | Last-confirmed bounded provenance and validated backlink    |
+
+One canonical item may be observed through two independently authorized
+connections and renders once while retaining separate observations. A
+connection never borrows missing fields or permissions from another
+observation. Titles, URLs, names, timestamps, branch names, and fuzzy
+similarity never deduplicate. A changed organization, project, repository, or
+profile display name does not change identity.
+
+The Entra issuer, tenant, object, token audience, nonce/state, and Azure profile
+mapping are validated server-side before constructing a connection. Raw token
+claims are never accepted from browser input. Email is not fetched merely to
+name an account and is never used as authority.
+
+Backlinks are resolved from stable IDs and Microsoft Resource Areas, then
+validated against the exact allowed HTTPS Azure DevOps hosts and selected
+resource identity. Uredan stores the validated bounded display URL only as a
+projection and re-resolves it when necessary. It does not parse a pasted URL
+to invent identity or concatenate an organization name into an API host.
+
+### Minimal retained projection
+
+The adapter maps provider responses immediately into these bounded fields and
+discards the raw response. Strings use strict length, Unicode-control,
+bidirectional-control, HTML, and log-redaction validation before persistence or
+rendering.
+
+| Source                          | Retained fields                                                                                                                                                                                                                                                                                             | Transient comparison only                                            | Never retained                                                                                                                                                                             |
+| ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Connection                      | opaque local ID; encrypted token envelope/version; issuer, tenant, object and Azure profile identity hashes; confirmed scopes; health; selected resource IDs; cursor/retry metadata                                                                                                                         | raw token claims during validation                                   | access/refresh token outside encrypted envelope, authorization code, ID token, email as identity, raw consent/provider response                                                            |
+| Organization/project/repository | immutable IDs; bounded current names; selected flag; last confirmation; stale/health                                                                                                                                                                                                                        | provider URLs used to resolve validated service locations            | descriptions, avatars, remote URLs, permissions dump, teams, members, repository contents                                                                                                  |
+| Work item                       | provider `azure_devops`; kind `work_item`; organization ID/label; project GUID/name; positive item ID; bounded title/type/state name; normalized state category; owner relationship; revision or watermark; provider-updated and last-confirmed times; validated backlink; stale flag                       | assigned/created identity IDs solely to calculate owner relationship | description, repro steps, acceptance criteria, comments, history, relations, links, attachments, tags, iterations, areas, custom fields, identity names/emails/avatars, raw fields/payload |
+| Pull request                    | provider `azure_devops`; kind `pull_request`; organization ID/label; artifact ID; project and repository GUID/name; positive PR ID; bounded title; Active lifecycle; draft flag; owner author/reviewer relationship; creation and optional closed time; last-confirmed time; validated backlink; stale flag | creator/reviewer IDs solely to calculate owner relationship          | description, branches, commits, diffs, files, reviewers/votes, comments/threads, policies, statuses, builds, merge options, identities/emails/avatars, raw payload                         |
+| Linked task provenance          | canonical external identity; bounded source label/title snapshot; relationship mode; last-confirmed lifecycle/category; validated backlink; health; link version                                                                                                                                            | none                                                                 | OAuth material, source body, task notes in provider telemetry, raw provider data                                                                                                           |
+
+Unlinked projections expire after seven days without confirmation. A linked
+task retains its bounded provenance snapshot through completion, movement,
+recoverable Trash, and connection loss; unlink or permanent deletion follows
+the canonical link lifecycle. Disconnect purges credentials, selections,
+cursors, hook configuration, and otherwise-unreferenced observations while
+preserving bounded provenance needed by existing tasks. Account deletion
+purges all remaining owner data after remote-access cleanup has been attempted.
+
+### Exact data endpoint allowlist
+
+`vso.code` makes this list a security boundary. Only a provider adapter behind
+the server-only application boundary may call these method/path templates. It
+must reject redirects to a host outside the resolved Azure resource area,
+unexpected content types, response fields outside the strict mapper, and every
+unlisted method or path. Every data operation uses exactly stable
+`api-version=7.1`; the global Resource Areas lookup is the sole reviewed
+preview-version exception.
+
+| Method and route                                                                                                                                                                                                                                                              | Purpose and constraints                                                                                                                                           |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET https://app.vssps.visualstudio.com/_apis/profile/profiles/me?details=false&withAttributes=false&api-version=7.1`                                                                                                                                                         | Resolve one minimal current Azure DevOps profile; no attributes, avatar, or email request                                                                         |
+| `GET https://app.vssps.visualstudio.com/_apis/accounts?memberId={profile-uuid}&api-version=7.1`                                                                                                                                                                               | Enumerate organizations for the verified profile                                                                                                                  |
+| `GET https://dev.azure.com/_apis/resourceAreas/{fixed-id}?hostId={organization-guid}&api-version=5.0-preview.1`, where `{fixed-id}` is Core `79134c72-4a58-4b42-976c-04e7115f32bf`, Git `4e080c62-fa21-4fbc-8fef-2a10a2b38049`, or WIT `5264459e-e5e0-4bd8-b118-0985e68a4ec5` | Resolve each exact service base from stable organization GUID. The returned `locationUrl` already includes the organization and is used directly after validation |
+| `GET {resolved-core-base}/_apis/projects?api-version=7.1`                                                                                                                                                                                                                     | Enumerate accessible projects with bounded complete pagination                                                                                                    |
+| `GET {resolved-git-base}/{project-guid}/_apis/git/repositories?includeLinks=false&includeAllUrls=false&includeHidden=false&api-version=7.1`                                                                                                                                   | Enumerate selected-project repositories without source/alternate-link expansion                                                                                   |
+| `GET {resolved-wit-base}/{project-guid}/_apis/wit/workitemtypes?api-version=7.1`                                                                                                                                                                                              | Enumerate every custom/system work-item type, retaining only bounded name/reference name and discarding form/field payloads                                       |
+| `GET {resolved-wit-base}/{project-guid}/_apis/wit/workitemtypes/{encoded-reference-name}/states?api-version=7.1`                                                                                                                                                              | Map each type's process-specific state names to provider categories; discard provider color                                                                       |
+| `POST {resolved-wit-base}/{project-guid}/_apis/wit/wiql?$top={bounded-limit}&api-version=7.1`                                                                                                                                                                                 | Query only selected projects with one generated, parameter-safe flat WIQL template; no user-authored WIQL                                                         |
+| `POST {resolved-wit-base}/{project-guid}/_apis/wit/workitemsbatch?api-version=7.1`                                                                                                                                                                                            | Read at most 200 queried IDs with the exact approved field list and `$expand=none`                                                                                |
+| `GET {resolved-wit-base}/{project-guid}/_apis/wit/workitems/{id}?api-version=7.1`                                                                                                                                                                                             | Authoritative refetch for one observed/linked item with the same fields and no relation/link expansion                                                            |
+| `GET {resolved-wit-base}/_apis/wit/reporting/workitemrevisions?api-version=7.1`                                                                                                                                                                                               | Reconcile exact fields/types in bounded batches using the provider continuation watermark; never retain raw revisions                                             |
+| `GET {resolved-git-base}/{project-guid}/_apis/git/repositories/{repository-guid}/pullrequests?api-version=7.1`                                                                                                                                                                | List Active PRs for one selected repository with bounded `$skip`/`$top`, links excluded, and immediate projection; retain the draft flag                          |
+| `GET {resolved-git-base}/{project-guid}/_apis/git/repositories/{repository-guid}/pullrequests/{pull-request-id}?api-version=7.1`                                                                                                                                              | Authoritative refetch for one observed/linked PR with immediate projection                                                                                        |
+
+The exact work-item field list is `System.Id`, `System.Rev`, `System.Title`,
+`System.WorkItemType`, `System.State`, `System.ChangedDate`,
+`System.AssignedTo`, and `System.CreatedBy`. The reporting endpoint's own
+continuation token is the reconciliation watermark. Identity-valued fields are
+compared to the verified profile and discarded.
+
+The response projector may inspect only these exact keys:
+
+- profile `id` and bounded `displayName`;
+- account `accountId`, bounded `accountName`, and transient `accountStatus`;
+- project `id`, bounded `name`, and transient `state`;
+- repository `id`, bounded `name`, `project.id`, bounded `project.name`, and
+  transient `isDisabled`, `isInMaintenance`, and validated `webUrl` input;
+- work-item type `name` and `referenceName`, and state `name` and `category`;
+- work-item top-level `id`, `rev`, and the exact `fields` above;
+- reporting `values`, `continuationToken`, `isLastBatch`, and `nextLink`, with
+  each value run through the same work-item projector; and
+- pull-request `artifactId`, `pullRequestId`, `title`, `status`, `isDraft`,
+  `creationDate`, `closedDate`, `createdBy.id`, `reviewers[].id`,
+  `repository.id`, `repository.project.id`, and validated link input.
+
+Every other response key is discarded before cache, persistence, retry state,
+logging, analytics, or MCP output. Missing required keys, wrong types,
+oversized allowed values, malformed nested objects, unsafe URLs, and unexpected
+content types fail closed with static errors. Provider additions do not become
+implicitly allowed merely because the token can read them.
+
+Source/items, blobs, commits, pushes, refs, diffs, changes,
+branches, PR threads/comments/reviewers/votes, policies, statuses, builds,
+pipelines, releases, artifacts, work-item comments/history/update bodies/raw
+revisions, relations, attachments, search-code, graph identities/groups, audit,
+and every provider write/delete route are denied even though the token might
+technically authorize some of them. The generic adapter accepts no arbitrary
+Azure URL, API version, query, WIQL string, field list, project ID, repo ID, or
+organization ID from browser/MCP input as authority.
+
+Optional service-hook subscription methods are not in the initial allowlist.
+They may be added only through a separate security-reviewed adapter version
+after proof of authorization, subscription ownership, per-subscription secret
+handling, cleanup, replay/deduplication, and polling-independent correctness.
+
+## Discovery, reconciliation, health, and recovery
+
+### Initial and scheduled reads
+
+Connection completion resolves profile and organization identity, then lists
+only selectable resources. Selection does not mirror content. Opening or
+refreshing Available work runs bounded, paginated provider queries for the
+chosen source containers and retains only projected pages needed for display,
+link conflict detection, and reconciliation.
+
+Boards discovery first enumerates every work-item type in the selected project,
+projects only its bounded name/reference name, and fetches that type's
+state-name/category map. It then generates WIQL scoped to the selected project
+and the names mapped to Proposed, InProgress, or Resolved before fetching exact
+fields in batches of at most 200. It never guesses from a literal state string,
+and the large work-item-type form/field definition is discarded immediately. A
+reporting-revision watermark and changed-time overlap may reduce reads, but a
+bounded scheduled full reconciliation remains correctness authority until an
+adapter conformance test proves cursor recovery across equal timestamps,
+custom processes, deleted/inaccessible items, and expired checkpoints.
+
+Repos discovery pages Active PRs independently for each selected repository,
+retains draft state, and compares immutable artifact identity and the bounded
+projection digest. Azure exposes no accepted PR last-updated cursor, so
+scheduled reconciliation re-enumerates all active PRs, scans bounded
+overlapping recently closed/abandoned pages, and refetches linked exact items.
+Completion, abandonment, permission loss, repo rename/transfer, and deletion
+become last-confirmed lifecycle or health states.
+
+Every provider call honors `Retry-After`, including HTTP 200 responses, and
+uses `X-RateLimit-Remaining`, `X-RateLimit-Reset`, `X-RateLimit-Delay`, and
+`X-RateLimit-Cost` only as bounded scheduling signals. Backoff is connection
+and resource scoped with jitter. A throttled source becomes stale/degraded;
+Uredan does not retry in a tight loop, block local work, or claim an empty
+result. Queries remain modest, batched, cached where safe, and owner-initiated
+refresh is coalesced with background reconciliation.
+
+### Service hooks
+
+The initial release is polling and reconciliation only. That keeps setup to
+Entra consent plus resource selection and avoids requiring project
+administrator access merely to use Available work.
+
+If hooks are later accepted, `workitem.updated` and
+`git.pullrequest.updated` may provide change hints. They must:
+
+- use a public HTTPS endpoint and one high-entropy, per-subscription,
+  independently revocable Basic-auth credential;
+- never put a shared Uredan bearer token or secret in custom headers, because
+  Azure documents that subscription users can view header values;
+- request Minimal or None resource details and refetch the exact item through
+  the normal allowlisted permission boundary;
+- validate the expected organization, subscription, event type, project/repo,
+  resource identity, and bounded content type before enqueueing a hint;
+- deduplicate a derived content-free delivery identity and tolerate replay,
+  duplication, reordering, delay, missing events, probation, and disablement;
+- never log request bodies, Basic credentials, organization names, titles, or
+  provider errors; and
+- remove the subscription best-effort on disconnect while local credential and
+  configuration cleanup remains authoritative.
+
+Azure generic webhooks are **authenticated hints**, not signed events and not
+provider-state authority. Missing or malicious hints cannot create a task,
+change a Uredan field, or expand selected scope.
+
+### Health and kill switches
+
+Health is scoped to connection, permission group, organization, project,
+repository, item, and link. Required connection states are Healthy, Degraded,
+Reauthorization required, and Revoked; applicable granular states include
+Connecting, Syncing, Stale, Paused, Permission required, Needs attention, and
+Disconnected. A Boards permission failure does not make Repos fail, and a
+single inaccessible project/repo does not mark every account stale.
+
+Use independent default-off platform and provider gates such as
+`UREDAN_WORK_SOURCES_ENABLED`, `UREDAN_AZURE_DEVOPS_ENABLED`, and the smallest
+owner rollout cohort. Provider disablement stops new Connect, discovery,
+refresh, Add, Add to..., and drag. It keeps Settings cleanup, Disconnect, and
+last-confirmed linked provenance available. A route that owns credentials must
+not disappear before cleanup is possible.
+
+Rollback promotes a compatible previous application, keeps additive records
+for a forward fix, stops new provider work, and never widens scopes, reverses a
+production migration, deletes a task, or attempts an external mutation.
+
+## State, responsive, accessibility, and destructive behavior
+
+### Responsive and input contract
+
+- At desktop widths, Available work occupies the existing optional work-rail
+  footprint while the Planner day rail or Tasks result remains usable. It does
+  not add a second rail. Resource configuration uses repeated account sections
+  and bounded inline lists.
+- At 375 px, Available work is a full-width secondary in-shell surface with a
+  visible Back/Close action. Organization, project, repository, title, source,
+  state, and actions wrap without document overflow. Account/resource sections
+  stack; primary setup actions become full width where needed.
+- At 200% zoom, no two-dimensional document scroll is introduced. Long names
+  truncate only after their complete accessible name remains available;
+  critical state and source identity wrap instead of disappearing.
+- Pointer drag is optional, desktop-only direct manipulation. Touch uses
+  **Add** and **Add to...** with at least 44 x 44 px effective targets. Touch
+  scrolling wins before any drag threshold, and no long-press context menu is
+  added.
+- Keyboard order follows heading, Close/Back, search, filters, rows and their
+  source/Add/Add to... actions, Load more, and Manage connections. Every
+  pointer outcome has the labelled Add/Add to... path. Escape unwinds drag,
+  nested menu/select, and panel in that order.
+- Opening Available work focuses search. Closing returns to the exact trigger.
+  Settings handoff, account/resource success, cancellation, permission retry,
+  and disconnect use the focus targets specified below; provider callback
+  never leaves focus at the document start.
+- Provider name, item kind, source container, relationship, lifecycle, stale
+  state, and action are visible text and accessible names. Icons and Azure
+  color are recognition metadata only. Repeated account/resource groups have
+  semantic headings.
+- High contrast retains borders, text, and the shared focus ring. Reduced
+  motion removes panel movement and row-removal animation; it does not delay
+  state changes. Healthy synchronization has no animation, persistent badge,
+  sound, or notification.
+
+### State matrix
+
+| State                                                 | Settings behavior                                                                                                            | Available work / linked-task behavior                                                                              | Focus and recovery                                                                              |
+| ----------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------- |
+| Feature off before any connection                     | Azure group absent; direct integration URL redirects to Profile                                                              | No provider filter or trigger                                                                                      | Redirect focuses Profile heading                                                                |
+| Provider kill switch with retained data               | Group remains; Connect and affected refresh disabled; Disconnect enabled; plain unavailable copy                             | Last-confirmed provenance remains; new discovery/capture disabled and stale                                        | Focus remains on initiating control; cleanup stays reachable                                    |
+| Connecting/callback                                   | Stable account-section placeholder, no page replacement spinner                                                              | Existing tasks unaffected                                                                                          | Cancel/error returns to Connect; success focuses new/existing account heading                   |
+| Unsupported MSA/Server/PAT expectation                | Explain Services + work/school account boundary; never show secret input                                                     | No source projection                                                                                               | Focus Connect Azure DevOps; retain Settings context                                             |
+| Loading resources                                     | Preserve provider/account geometry; disable only dependent selector                                                          | Existing rows remain if confirmed; first load uses stable panel status                                             | No automatic focus move; status announced once                                                  |
+| No organizations/projects/repos                       | Explain what the verified identity can access and link to provider access guidance; Disconnect remains                       | Empty state distinguishes no configured source from no matching work                                               | Next action is Manage connection; no false `Nothing available`                                  |
+| Empty available result                                | Confirm selected scope and active-unlinked meaning                                                                           | `Nothing available` with Manage connections; linked items stay with tasks                                          | Panel remains focused and closable                                                              |
+| Search/filter empty                                   | Preserve query/filter controls                                                                                               | `No available work matches these filters`                                                                          | Focus stays in the changed control                                                              |
+| Refreshing                                            | Quiet account/resource syncing text only if visible                                                                          | Keep last-confirmed rows interactive until they become stale; never replace list with spinner                      | No focus move                                                                                   |
+| Rate limited/provider outage                          | Mark smallest scope Degraded/Stale; show last confirmation and Retry when useful                                             | Keep bounded last-confirmed rows readable; stale rows cannot create tasks; local tasks fully usable                | Retry returns to same scope; unrelated accounts remain usable                                   |
+| Offline                                               | Connection changes disabled; selected resource/cleanup consequences remain readable from cache                               | Cached linked provenance and local task work remain; discovery/Add/Add to... disabled with reconnect reason        | Close/Back and local task focus remain available                                                |
+| Read-only entitlement                                 | Keep connection and Disconnect; pause refresh and new selection mutation                                                     | Last-confirmed provenance readable; task/source creation and unlink disabled consistently                          | Subscription action does not replace cleanup; ordinary reads preserve focus                     |
+| Missing Boards permission                             | Connection is Degraded; Boards says Permission required while Repos may stay usable; Reconnect requests the fixed bundle     | Boards rows stale/unavailable; Repos rows follow their own runtime state                                           | Reconnect returns to Boards control; denial keeps last-confirmed state                          |
+| Missing Repos permission                              | Connection is Degraded; Repos says Permission required while Boards may stay usable; Reconnect repeats broad-code disclosure | Repos rows stale/unavailable; Boards follows its own runtime state                                                 | Reconnect returns to Repos control; cancellation does not disable Boards                        |
+| Selected resource removed/inaccessible                | Keep row with Removed/Permission required state and edit selection/retry                                                     | Unlinked rows expire; linked provenance says Source unavailable without changing task                              | Focus stays in affected resource; removing a disappearing row uses next/previous/group fallback |
+| Item deleted/completed/abandoned                      | Last-confirmed source state or unavailable state at link scope                                                               | Item leaves Available work; linked task remains unchanged and source action is hidden if URL cannot be revalidated | No task focus move; details keeps its Close path                                                |
+| Add pending                                           | Disable only exact source row and prevent duplicate gesture                                                                  | No task/link claim until authoritative transaction returns                                                         | Focus stays on row action                                                                       |
+| Add failure                                           | Keep item and inline retry; no partial task or link                                                                          | Existing task list/order unchanged or exact optimistic change rolled back                                          | Focus Retry/exact action; do not publish duplicate notification                                 |
+| Add conflict/already linked                           | Return existing owned link/task without duplicate                                                                            | Item leaves Available work and existing task becomes viewable                                                      | Focus next row, then previous/empty; offer View task                                            |
+| Disconnect confirmation                               | Name exact account and selected scope; explain credentials/config removed and tasks preserved                                | Linked tasks keep bounded provenance; other connections unaffected                                                 | Cancel returns to Disconnect trigger                                                            |
+| Disconnect local failure                              | Preserve confirmed connection; dialog remains open with inline error                                                         | No projection falsely purged                                                                                       | Focus Retry                                                                                     |
+| Disconnect local success, remote revocation uncertain | Purge local credential/config and disclose unconfirmed remote revocation with validated Microsoft access-management path     | Unreferenced observations purge; linked provenance stays                                                           | Focus next account, previous, Add another, Connect, then provider heading                       |
+| Rollback                                              | Provider disabled but cleanup route retained                                                                                 | Additive records/provenance remain readable; no external or task mutation                                          | Existing route and focus order remain stable                                                    |
+
+### Destructive boundaries
+
+The following are separate operations and must never imply one another:
+
+- turn off Boards observation;
+- turn off Repos observation;
+- deselect one organization, project, or repository;
+- unlink one Uredan task source, with Undo;
+- move a Uredan task to recoverable Trash;
+- permanently delete a Uredan task;
+- complete, close, abandon, delete, or move an Azure item outside Uredan;
+- disconnect one Entra/Azure DevOps connection;
+- revoke provider consent in Microsoft account/tenant administration; and
+- delete the Uredan account.
+
+Only Disconnect uses a confirmation in this feature because it interrupts an
+external connection and purges credentials/configuration. Resource deselection
+and capability off are direct, explain retained linked provenance, and offer a
+bounded Undo only when the server can restore the exact confirmed selection
+without new consent. Uredan never deletes, closes, reopens, assigns, comments
+on, changes, or creates an Azure item in this read-only slice.
+
+## Application and browser/MCP contract
+
+Azure discovery and capture must use new versioned provider-neutral
+application capabilities because the existing v1 work-source projection is
+GitHub-specific. The new schema names provider, source kind, source container,
+provider lifecycle category, relationship, bounded labels, validated backlink,
+last confirmation, and stale state without a GitHub repository-shaped union.
+Provider-specific fields remain inside a versioned discriminated projection;
+transport code never reads provider repositories or recreates identity,
+authority, entitlement, destination, idempotency, or unlink logic.
+
+Browser routes and MCP tools call the same owner-scoped use cases. Discovery
+requires explicit `work-sources:read`; capture also requires `tasks:write`;
+unlink requires `tasks:write`. Existing OAuth clients receive no new scope.
+The provider and source item IDs in public input are opaque Uredan handles;
+owner, organization, project, repository, token, URL, WIQL, raw provider ID,
+or provider payload is never accepted as authority.
+
+The server transaction creates the canonical task, exact source association,
+deterministic destination properties, ordering, and idempotency record
+atomically. A retry or concurrent adapter returns `already_linked` with the
+same task rather than duplicating work. Browser/MCP results expose only the
+strict projection and static safe error codes; they never expose Azure error
+text, token claims, internal IDs, query strings, or raw responses.
+
+Provider registration remains prohibited until the Azure manifest declares
+capabilities, scopes, endpoint allowlist, identity, URL validation, retention,
+polling/cursor semantics, unsupported directions, health, disconnect, gates,
+and deterministic mocks, and the platform conformance suite proves partial
+permission loss, duplicate observations, rate limits, cursor recovery, stale
+state, provider deletion, disconnect cleanup, and kill switches.
+
+## Whole-journey verification plan
+
+### Research and provider proof
+
+- Revalidate Entra delegated permissions, `.default` behavior, MSA limitation,
+  token issuer/audience/tenant/object claims, Conditional Access return, and
+  remote revocation in isolated nonproduction.
+- Prove every connection receives exactly the configured `vso.profile`,
+  `vso.work`, and `vso.code` bundle; Boards/Repos selection changes only
+  allowlisted runtime behavior and never claims to narrow the token. Prove the
+  broad code-read grant is disclosed even for a Boards-only selection.
+- Capture an automated inventory of every Azure HTTP method/host/path and fail
+  the adapter test if it leaves the accepted allowlist or follows an unsafe
+  redirect.
+- Use synthetic responses containing bodies, code paths, branches, commits,
+  comments, identities, emails, avatars, custom fields, malicious Unicode,
+  HTML, oversized strings, and unexpected fields; prove the mapper retains
+  only the documented projection and logs none of the content.
+- Validate Resource Areas resolution and backlink allowlisting across current
+  `dev.azure.com` and legacy organization URL forms without using a URL as
+  identity.
+
+### Identity, sync, and data tests
+
+- Cover zero, one, and many Entra connections; one identity in multiple
+  tenants; duplicate callback; same organization/resource through two
+  connections; renamed organization/project/repo; and exact IDs with equal
+  titles.
+- Cover custom process states in every category, work-item IDs from multiple
+  projects in one organization, same numeric ID in two organizations, Active
+  and draft PRs, completed/abandoned PRs, repo transfer/rename, deletion, and
+  permission removal.
+- Cover bounded WIQL, 200-item batches, stable pagination, equal changed times,
+  overlap replay, expired/malformed cursor, provider revision/watermark change,
+  full reconciliation, stale expiry, and linked-provenance retention.
+- Cover `Retry-After` on HTTP 200 and error responses, every rate header,
+  timeout, partial organization/project/repo failure, jittered retry,
+  coalescing, and one account remaining healthy while another is throttled.
+- If hooks are later implemented, separately cover wrong/missing Basic auth,
+  wrong subscription/org/project/repo/event, duplicate/reordered/missing
+  events, probation, disabled subscription, Minimal/None payload, authoritative
+  refetch, secret rotation, and disconnect cleanup. Do not mark initial release
+  completion on hook coverage because hooks are initially absent.
+- Verify unlinked seven-day expiry, link/Trash retention, unlink/Undo,
+  permanent deletion, disconnect with failed remote revocation, local purge
+  failure, account deletion, and feature/provider kill switches.
+
+### Application, browser, and MCP tests
+
+- Add a new versioned capability-manifest entry and matching browser/MCP schema
+  fixtures without changing existing GitHub v1 snapshots. Run `pnpm mcp:check`
+  and contract tests proving identical provider-neutral list/create/unlink
+  semantics.
+- Prove all queries and mutations derive owner from the validated principal,
+  use explicit owner predicates, enforce entitlement/scopes, reject foreign
+  opaque handles indistinguishably, and keep provider errors content-free.
+- Prove Add/Add to.../drop creates task, link, deterministic properties and
+  order atomically; retries and concurrent calls return one task; failed
+  transactions expose no partial task/link/order.
+- Re-run GitHub list/create/unlink, exact URL suggestion, signed webhook,
+  Settings, Planner, Tasks, browser/MCP, and disconnect coverage unchanged.
+- Re-run Google Calendar integration and external-source task provenance
+  coverage so provider-neutral schema work does not affect event behavior.
+
+### Shared UI, responsive, and accessibility tests
+
+- Generalize `AvailableWorkPanel` through a provider-neutral item contract and
+  add Azure work-item/PR stories while preserving every existing GitHub story.
+  Cover long organization/project/repository/title text, source-kind and
+  relationship filters, provider filtering, loading, empty, filter-empty,
+  error, stale, permission-required, read-only, offline, pending, conflict,
+  and disappearing-row focus.
+- At 1280 x 800 and 1440 x 900, open Available work from Planner and Tasks,
+  verify exact search focus, source/destination visibility, valid/invalid drop,
+  Add/Add to... parity, Load more, close focus return, and restored Braindump
+  rail state.
+- At 375 x 812 and 200% zoom, verify the full-width secondary surface, visible
+  Back/Close, no horizontal overflow, wrapped identity/state, software
+  keyboard, 44 px targets, Add/Add to... without drag, nested-menu Escape, and
+  exact trigger focus return.
+- At 768 x 1024, verify the breakpoint does not expose an unusable second rail
+  or remove the labelled non-drag path.
+- Use keyboard only to connect in mock state, select resources, open/close the
+  panel, search/filter, activate source, Add, Add to..., Load more, Retry,
+  reconnect, and disconnect. Verify logical DOM order, shared focus ring,
+  announcements, next/previous fallback, and no focus reset after refresh.
+- Use coarse-pointer emulation to prove scroll wins before drag, every action
+  is reachable without hover, and no long-press behavior appears. Verify high
+  contrast, screen-reader names and headings, light/dark themes, safe areas,
+  and reduced motion.
+
+### Whole-journey regression and release
+
+- Exercise ordinary title-only capture, Quick Add, plan/move/reorder, complete,
+  task details, selection, duplicate, recurrence, checklist, Trash/restore,
+  offline capture, read-only access, and navigation with Azure off, connected,
+  stale, permission-lost, and provider-disabled. Their step count remains
+  unchanged.
+- Exercise Connect -> consent -> resource confirmation -> Available work ->
+  Add to Today -> linked task -> edit/complete/move/Trash/restore -> source
+  backlink -> unlink/Undo -> disconnect. Verify source and task authority at
+  every step.
+- Verify one Boards-only runtime selection, one Repos-enabled selection, the
+  same item visible through two fixed-bundle connections, partial permission
+  loss, and account-scoped cleanup without cross-account focus or health
+  changes.
+- Run format, architecture, MCP, lint, typecheck, database checks, focused and
+  root tests, Storybook build/test/accessibility, app build, and single-worker
+  desktop/mobile end-to-end gates. Inspect rendered desktop, 375 px, 200% zoom,
+  dark, stale, permission, and disconnect states.
+- Release behind default-off platform/provider/cohort gates through an
+  immutable staged build. Verify nonproduction Entra consent, exact scopes,
+  private project/repo discovery, rate-limit handling, privacy-safe telemetry,
+  cleanup, and kill switches before production. Report exact-head CI,
+  protected release, migration, promotion, deployment routing, and live smoke
+  as separate evidence.
+
+## Implementation gate
+
+This brief authorizes no feature code or Azure provider registration by itself.
+An accepted Azure-specific ADR must record the Services/Entra-only boundary,
+authority, delegated permissions, broad-code-read mitigation, stable identity,
+minimal projection, exact endpoint allowlist, reconciliation, hook exclusion or
+later authentication, retention, browser/MCP versioning, rollout, rollback,
+and destructive cleanup. After acceptance, the next slice is an inert,
+default-off adapter/manifest contract with deterministic mocks—not production
+OAuth, provider registration, data persistence, or UI enablement.

@@ -23,6 +23,15 @@ accepted, implemented providers:
 - Google Calendar under ADR 0027; and
 - GitHub read-only work sources under ADR 0038.
 
+[ADR 0043](./adr/0043-read-only-azure-devops-work-sources.md) accepts the
+Azure DevOps Services work-source contract, but it does not register or enable
+Azure DevOps. The provider must remain absent from the production registry
+until its exact manifest, deterministic adapter, endpoint and field allowlists,
+browser/MCP application capabilities, provider setup, and default-off rollout
+have passed provider-specific conformance. Documentation acceptance alone must
+not widen a provider enum, database check, feature flag, Settings response, or
+Available work schema.
+
 Manifest history is append-only per provider. A registered provider begins at
 manifest version 1, and every later version is registered together with every
 contiguous earlier version. Registry construction fails closed for a duplicate
@@ -63,6 +72,17 @@ A roadmap entry does not belong in the production registry. Register a new
 provider only after its provider-specific ADR accepts current permissions,
 identity, retention, provider review, UX, rollout, and rollback evidence and an
 adapter has passed conformance.
+
+For Azure DevOps, the adapter is limited to Entra-backed Azure DevOps Services
+and the exact `vso.profile`, `vso.work`, and `vso.code` consent bundle accepted
+by ADR 0043. Because `vso.code` grants repository-source access in addition to
+the pull-request metadata Uredan needs, the adapter must enforce the accepted
+endpoint and field allowlists on every request and response. That application
+boundary reduces retained and processed data; it does not reduce the token's
+provider-side authority and must never be presented as doing so. Personal
+access tokens, legacy Azure DevOps OAuth, Azure DevOps Server, MSA-only
+fallback, source/diff/commit access, write scopes, and provider mutation remain
+unsupported.
 
 Each manifest declares:
 
