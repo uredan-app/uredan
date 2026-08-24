@@ -153,8 +153,170 @@ try {
       `${productionReleaseWorkflowPath}: provenance, policy, online index preparation, migration, and release must all skip a verified replay.`
     );
   }
+  if (workflow.includes("db:prepare-source-link-transition")) {
+    violations.push(
+      `${productionReleaseWorkflowPath}: ADR 0042 source-link preparation requires a separately gated manual production operation after a clean live inventory.`
+    );
+  }
 } catch {
   violations.push(`${productionReleaseWorkflowPath}: automatic production release is required.`);
+}
+
+const sourceLinkAuditWorkflowPath = ".github/workflows/audit-source-link-transition.yml";
+const sourceLinkDatabasePackagePath = "packages/db/package.json";
+try {
+  const databasePackage = JSON.parse(
+    await readFile(join(root, sourceLinkDatabasePackagePath), "utf8")
+  );
+  if (
+    databasePackage.scripts?.["db:audit-source-link-transition"] !==
+      "node scripts/audit-source-link-transition.mjs" ||
+    databasePackage.scripts?.["db:prepare-source-link-transition"] !==
+      "node scripts/prepare-source-link-transition.mjs"
+  ) {
+    violations.push(
+      `${sourceLinkDatabasePackagePath}: source-link audit and preparation aliases must resolve to their separately reviewed entrypoints.`
+    );
+  }
+} catch {
+  violations.push(`${sourceLinkDatabasePackagePath}: source-link operator commands are required.`);
+}
+
+try {
+  const workflow = await readFile(join(root, sourceLinkAuditWorkflowPath), "utf8");
+  const expectedManualTrigger = [
+    "name: Audit source-link transition",
+    "",
+    "on:",
+    "  workflow_dispatch:",
+    "",
+    "permissions:"
+  ].join("\n");
+  const expectedSteps = [
+    [
+      "      - name: Check out the requested commit",
+      "        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4",
+      "        with:",
+      "          fetch-depth: 0"
+    ].join("\n"),
+    [
+      "      - name: Require the exact current main commit",
+      "        run: |",
+      "          git fetch origin main",
+      '          current_main_sha="$(git rev-parse origin/main)"',
+      '          if [ "$GITHUB_SHA" != "$current_main_sha" ]; then',
+      '            echo "::error::Dispatch this audit from the current main commit."',
+      "            exit 1",
+      "          fi",
+      '          echo "Auditing current main commit $current_main_sha."'
+    ].join("\n"),
+    [
+      "      - name: Install pnpm",
+      "        uses: pnpm/action-setup@f40ffcd9367d9f12939873eb1018b921a783ffaa # v4"
+    ].join("\n"),
+    [
+      "      - name: Set up Node.js",
+      "        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4",
+      "        with:",
+      "          node-version: 22",
+      "          cache: pnpm"
+    ].join("\n"),
+    [
+      "      - name: Install dependencies",
+      "        run: pnpm install --frozen-lockfile --prefer-offline"
+    ].join("\n"),
+    [
+      "      - name: Reconfirm the exact current main commit",
+      "        run: |",
+      "          git fetch origin main",
+      '          current_main_sha="$(git rev-parse origin/main)"',
+      '          if [ "$GITHUB_SHA" != "$current_main_sha" ]; then',
+      '            echo "::error::Main advanced before the production inventory started; dispatch it again."',
+      "            exit 1",
+      "          fi",
+      '          echo "Running the production inventory for current main commit $current_main_sha."'
+    ].join("\n"),
+    [
+      "      - name: Run aggregate read-only inventory",
+      "        env:",
+      "          DATABASE_URL_UNPOOLED: ${{ secrets.PRODUCTION_DATABASE_URL_UNPOOLED }}",
+      "          UREDAN_MIGRATION_IDLE_TRANSACTION_TIMEOUT: 1min",
+      "          UREDAN_MIGRATION_STATEMENT_TIMEOUT: 5min",
+      "        run: >-",
+      "          timeout --signal=TERM --kill-after=30s 10m",
+      "          pnpm --filter @uredan/db db:audit-source-link-transition"
+    ].join("\n"),
+    [
+      "      - name: Confirm main stayed current through the inventory",
+      "        run: |",
+      "          git fetch origin main",
+      '          current_main_sha="$(git rev-parse origin/main)"',
+      '          if [ "$GITHUB_SHA" != "$current_main_sha" ]; then',
+      '            echo "::error::Main advanced during the production inventory; dispatch it again."',
+      "            exit 1",
+      "          fi",
+      '          echo "Completed the production inventory for current main commit $current_main_sha."'
+    ].join("\n")
+  ];
+  const stepStarts = [...workflow.matchAll(/^ {6}- /gm)].map(({ index }) => index);
+  const actualSteps = stepStarts.map((start, index) =>
+    workflow.slice(start, stepStarts[index + 1] ?? workflow.length).trimEnd()
+  );
+  const requiredFragments = [
+    "workflow_dispatch:",
+    "group: uredan-production",
+    "cancel-in-progress: false",
+    "if: github.ref == 'refs/heads/main'",
+    "environment: production-database",
+    "node-version: 22",
+    "git rev-parse origin/main",
+    "DATABASE_URL_UNPOOLED: ${{ secrets.PRODUCTION_DATABASE_URL_UNPOOLED }}",
+    "db:audit-source-link-transition"
+  ];
+  for (const fragment of requiredFragments) {
+    if (!workflow.includes(fragment)) {
+      violations.push(
+        `${sourceLinkAuditWorkflowPath}: missing read-only production audit invariant ${fragment}.`
+      );
+    }
+  }
+  if (!workflow.startsWith(expectedManualTrigger)) {
+    violations.push(
+      `${sourceLinkAuditWorkflowPath}: source-link production inventory must remain workflow_dispatch-only.`
+    );
+  }
+  for (const forbidden of [
+    /^\s*schedule:\s*$/m,
+    /^\s*push:\s*$/m,
+    /db:prepare-source-link-transition/,
+    /db:migrate/,
+    /release-production\.mjs/,
+    /\bvercel\b/i
+  ]) {
+    if (forbidden.test(workflow)) {
+      violations.push(
+        `${sourceLinkAuditWorkflowPath}: the manual inventory workflow must remain read-only and production-current.`
+      );
+    }
+  }
+  if (workflow.match(/git rev-parse origin\/main/g)?.length !== 3) {
+    violations.push(
+      `${sourceLinkAuditWorkflowPath}: current main must be checked before dependency installation, immediately before the database audit, and after it completes.`
+    );
+  }
+  if (
+    workflow.match(/secrets\.PRODUCTION_DATABASE_URL_UNPOOLED/g)?.length !== 1 ||
+    workflow.match(/db:audit-source-link-transition/g)?.length !== 1 ||
+    JSON.stringify(actualSteps) !== JSON.stringify(expectedSteps)
+  ) {
+    violations.push(
+      `${sourceLinkAuditWorkflowPath}: only the reviewed steps may run, and the production database secret must be scoped to the one exact aggregate audit command.`
+    );
+  }
+} catch {
+  violations.push(
+    `${sourceLinkAuditWorkflowPath}: manual source-link inventory workflow is required.`
+  );
 }
 
 const pullRequestWorkflowPath = ".github/workflows/ci.yml";

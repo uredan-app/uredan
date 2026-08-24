@@ -1,0 +1,80 @@
+name: Audit source-link transition
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: uredan-production
+  cancel-in-progress: false
+
+jobs:
+  audit:
+    name: Read-only production digest inventory
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: production-database
+    env:
+      CI: "true"
+      NEXT_TELEMETRY_DISABLED: "1"
+      TURBO_TELEMETRY_DISABLED: "1"
+
+    steps:
+      - name: Check out the requested commit
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+
+      - name: Require the exact current main commit
+        run: |
+          git fetch origin main
+          current_main_sha="$(git rev-parse origin/main)"
+          if [ "$GITHUB_SHA" != "$current_main_sha" ]; then
+            echo "::error::Dispatch this audit from the current main commit."
+            exit 1
+          fi
+          echo "Auditing current main commit $current_main_sha."
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@f40ffcd9367d9f12939873eb1018b921a783ffaa # v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile --prefer-offline
+
+      - name: Reconfirm the exact current main commit
+        run: |
+          git fetch origin main
+          current_main_sha="$(git rev-parse origin/main)"
+          if [ "$GITHUB_SHA" != "$current_main_sha" ]; then
+            echo "::error::Main advanced before the production inventory started; dispatch it again."
+            exit 1
+          fi
+          echo "Running the production inventory for current main commit $current_main_sha."
+
+      - name: Run aggregate read-only inventory
+        env:
+          DATABASE_URL_UNPOOLED: ${{ secrets.PRODUCTION_DATABASE_URL_UNPOOLED }}
+          UREDAN_MIGRATION_IDLE_TRANSACTION_TIMEOUT: 1min
+          UREDAN_MIGRATION_STATEMENT_TIMEOUT: 5min
+        run: >-
+          timeout --signal=TERM --kill-after=30s 10m
+          pnpm --filter @uredan/db db:audit-source-link-transition
+
+      - name: Confirm main stayed current through the inventory
+        run: |
+          git fetch origin main
+          current_main_sha="$(git rev-parse origin/main)"
+          if [ "$GITHUB_SHA" != "$current_main_sha" ]; then
+            echo "::error::Main advanced during the production inventory; dispatch it again."
+            exit 1
+          fi
+          echo "Completed the production inventory for current main commit $current_main_sha."

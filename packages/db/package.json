@@ -17,6 +17,7 @@
     "db:migrate": "node scripts/migrations.mjs",
     "db:audit-source-link-transition": "node scripts/audit-source-link-transition.mjs",
     "db:prepare-reminder-index": "node scripts/prepare-reminder-delivery-index.mjs",
+    "db:prepare-source-link-transition": "node scripts/prepare-source-link-transition.mjs",
     "db:verify-auth": "node scripts/verify-neon-auth.mjs",
     "lint": "biome lint src tests scripts drizzle.config.ts",
     "test": "vitest run",

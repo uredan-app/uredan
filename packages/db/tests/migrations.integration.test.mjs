@@ -1,4 +1,5 @@
 import { appendFile, cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 
@@ -16,6 +17,12 @@ import {
   SourceLinkTransitionAuditError,
   auditSourceLinkTransition
 } from "../scripts/audit-source-link-transition.mjs";
+import {
+  SourceLinkTransitionPreparationError,
+  prepareSourceLinkTransition,
+  sourceLinkTransitionChecks,
+  sourceLinkTransitionIndexes
+} from "../scripts/prepare-source-link-transition.mjs";
 
 const enabled = process.env.UREDAN_RUN_MIGRATION_INTEGRATION === "1";
 const temporaryDirectories = [];
@@ -116,6 +123,22 @@ async function waitForMigrationSessions(client, expectedCount, timeoutMs = 5_000
   }
 
   throw new Error(`${expectedCount} migration sessions did not reach the held advisory lock.`);
+}
+
+function sourceIdentityDigest(ownerId, providerResourceId) {
+  return createHash("sha256")
+    .update(
+      JSON.stringify([
+        "uredan-source-identity-v1",
+        ownerId,
+        "github",
+        "github.com",
+        "issue",
+        providerResourceId
+      ]),
+      "utf8"
+    )
+    .digest("hex");
 }
 
 describe("migration integration database safety", () => {
@@ -326,8 +349,11 @@ describe.skipIf(!enabled).sequential("locked migration runner", () => {
       phase: "digest_inventory",
       inventoryClean: false,
       blockers: {
+        canonicalExternalItemLegacyMismatchRows: 1,
+        incompleteSourceLinkIdentityRows: 1,
         invalidSourceLinkIdentityRows: 1,
         invalidDirectionPolicyVersionRows: 1,
+        invalidStateRows: 1,
         invalidCanonicalExternalItemIdentityRows: 1,
         missingSourceIdentityDigestRows: 1
       }
@@ -488,10 +514,13 @@ describe.skipIf(!enabled).sequential("locked migration runner", () => {
       activeSourceIdentityDigestCollisionGroups: 1,
       activeTaskCollisionGroups: 0,
       canonicalLinkItemMismatchRows: 0,
+      canonicalExternalItemLegacyMismatchRows: 6,
       detachedRows: 0,
       duplicateCanonicalExternalItemGroups: 0,
       invalidCanonicalExternalItemIdentityRows: 0,
       invalidDirectionPolicyVersionRows: 0,
+      incompleteSourceLinkIdentityRows: 6,
+      invalidLinkChronologyRows: 0,
       invalidLinkVersionRows: 0,
       invalidSourceIdentityDigestRows: 1,
       invalidSourceLinkIdentityRows: 0,
@@ -510,6 +539,704 @@ describe.skipIf(!enabled).sequential("locked migration runner", () => {
     expect(serializedSummary).not.toContain(exactProviderResourceId);
     expect(serializedSummary).not.toContain("digest-private-collision-a");
     expect(serializedSummary).not.toContain(ownerId);
+  }, 20_000);
+
+  it("prepares the exact source-link indexes and checks idempotently without changing legacy constraints or the migration ledger", async () => {
+    await migrateDatabase({ databaseUrl });
+    const ledgerBeforePreparation = await ledgerRows();
+    const logger = { log: vi.fn(), warn: vi.fn() };
+
+    const first = await prepareSourceLinkTransition({ databaseUrl, logger });
+    const second = await prepareSourceLinkTransition({ databaseUrl, logger });
+
+    expect(first).toEqual({
+      checks: sourceLinkTransitionChecks.map(({ name }) => name),
+      indexes: sourceLinkTransitionIndexes.map(({ name }) => name),
+      phase: "online_preparation",
+      prepared: true
+    });
+    expect(second).toEqual(first);
+    expect(await ledgerRows()).toEqual(ledgerBeforePreparation);
+    expect(logger.warn).not.toHaveBeenCalled();
+
+    await withClient(async (client) => {
+      const indexes = await client.query(
+        `select
+           index_relation.relname as "name",
+           index_state.indisunique as "isUnique",
+           index_state.indisvalid as "isValid",
+           index_state.indisready as "isReady",
+           index_state.indislive as "isLive",
+           index_state.indnkeyatts::integer as "keyCount",
+           index_state.indnatts::integer as "attributeCount",
+           pg_catalog.pg_get_expr(index_state.indpred, index_state.indrelid) as "predicate",
+           array(
+             select pg_catalog.pg_get_indexdef(index_relation.oid, position, true)
+               from pg_catalog.generate_series(1, index_state.indnkeyatts)
+                 as key_position(position)
+              order by position
+           ) as "columns"
+         from pg_catalog.pg_class index_relation
+         join pg_catalog.pg_namespace index_namespace
+           on index_namespace.oid = index_relation.relnamespace
+         join pg_catalog.pg_index index_state
+           on index_state.indexrelid = index_relation.oid
+        where index_namespace.nspname = 'public'
+          and index_relation.relname = any($1::text[])
+        order by index_relation.relname`,
+        [sourceLinkTransitionIndexes.map(({ name }) => name)]
+      );
+      expect(indexes.rows).toEqual(
+        sourceLinkTransitionIndexes
+          .map(({ columns, name, predicate, unique }) => ({
+            attributeCount: columns.length,
+            columns: [...columns],
+            isLive: true,
+            isReady: true,
+            isUnique: unique,
+            isValid: true,
+            keyCount: columns.length,
+            name,
+            predicate
+          }))
+          .sort((left, right) => left.name.localeCompare(right.name))
+      );
+
+      const checks = await client.query(
+        `select constraint_record.conname as "name",
+                constraint_record.contype as "type",
+                constraint_record.convalidated as "isValidated"
+           from pg_catalog.pg_constraint constraint_record
+           join pg_catalog.pg_class source_table
+             on source_table.oid = constraint_record.conrelid
+           join pg_catalog.pg_namespace table_namespace
+             on table_namespace.oid = source_table.relnamespace
+          where table_namespace.nspname = 'public'
+            and source_table.relname = 'task_external_work_links'
+            and constraint_record.conname = any($1::text[])
+          order by constraint_record.conname`,
+        [sourceLinkTransitionChecks.map(({ name }) => name)]
+      );
+      expect(checks.rows).toEqual(
+        sourceLinkTransitionChecks
+          .map(({ name }) => ({ isValidated: true, name, type: "c" }))
+          .sort((left, right) => left.name.localeCompare(right.name))
+      );
+
+      const legacyUniques = await client.query(
+        `select constraint_record.conname as "name",
+                constraint_record.contype as "type",
+                constraint_record.convalidated as "isValidated",
+                constraint_record.conindid <> 0 as "hasIndex"
+           from pg_catalog.pg_constraint constraint_record
+           join pg_catalog.pg_class source_table
+             on source_table.oid = constraint_record.conrelid
+           join pg_catalog.pg_namespace table_namespace
+             on table_namespace.oid = source_table.relnamespace
+          where table_namespace.nspname = 'public'
+            and source_table.relname = 'task_external_work_links'
+            and constraint_record.conname = any($1::text[])
+          order by constraint_record.conname`,
+        [
+          [
+            "task_external_work_links_owner_item_unique",
+            "task_external_work_links_owner_task_unique"
+          ]
+        ]
+      );
+      expect(legacyUniques.rows).toEqual([
+        {
+          hasIndex: true,
+          isValidated: true,
+          name: "task_external_work_links_owner_item_unique",
+          type: "u"
+        },
+        {
+          hasIndex: true,
+          isValidated: true,
+          name: "task_external_work_links_owner_task_unique",
+          type: "u"
+        }
+      ]);
+
+      const itemColumn = await client.query(
+        `select is_nullable as "isNullable"
+           from information_schema.columns
+          where table_schema = 'public'
+            and table_name = 'task_external_work_links'
+            and column_name = 'item_id'`
+      );
+      expect(itemColumn.rows).toEqual([{ isNullable: "NO" }]);
+    });
+  }, 20_000);
+
+  it("refuses dirty source-link inventory before creating any preparation object", async () => {
+    await migrateDatabase({ databaseUrl });
+    const ownerId = "10000000-0000-4000-8000-000000000043";
+    const taskId = "20000000-0000-4000-8000-000000000043";
+    const itemId = "30000000-0000-4000-8000-000000000043";
+
+    await withClient(async (client) => {
+      await client.query('insert into neon_auth."user" (id) values ($1)', [ownerId]);
+      await client.query("insert into profiles (user_id) values ($1)", [ownerId]);
+      await client.query(
+        "insert into tasks (id, owner_id, title) values ($1, $2, 'Dirty preparation fixture')",
+        [taskId, ownerId]
+      );
+      await client.query(
+        `insert into external_work_items (
+           id, owner_id, provider, provider_instance, resource_type, provider_resource_id,
+           repository_node_id, item_node_id, repository_owner, repository_name, item_number,
+           item_kind, title, lifecycle_state, external_url, provider_updated_at, last_confirmed_at
+         ) values (
+           $1, $2, 'github', 'github.com', 'issue', 'I_dirty_preparation',
+           'R_dirty_preparation', 'I_dirty_preparation', 'uredan-app', 'uredan', 43,
+           'issue', 'Dirty preparation fixture', 'open',
+           'https://github.com/uredan-app/uredan/issues/43', now(), now()
+         )`,
+        [itemId, ownerId]
+      );
+      await client.query(
+        `insert into task_external_work_links (
+           owner_id, task_id, item_id, provider, provider_instance, resource_type,
+           provider_resource_id, repository_owner, repository_name, item_number, item_kind,
+           lifecycle_state, relationship, title, external_url, state, relationship_mode,
+           direction_policy_version
+         ) values (
+           $1, $2, $3, 'github', 'github.com', 'issue', 'I_dirty_preparation',
+           'uredan-app', 'uredan', 43, 'issue', 'open', 'none', 'Dirty preparation fixture',
+           'https://github.com/uredan-app/uredan/issues/43', 'active', 'created_from',
+           'github-read-only-v1'
+         )`,
+        [ownerId, taskId, itemId]
+      );
+    });
+
+    const logged = [];
+    await expect(
+      prepareSourceLinkTransition({
+        databaseUrl,
+        logger: { log: (value) => logged.push(value), warn: vi.fn() }
+      })
+    ).rejects.toEqual(new SourceLinkTransitionPreparationError());
+    expect(logged.map((value) => JSON.parse(value).phase)).not.toContain("online_preparation");
+
+    await withClient(async (client) => {
+      const indexes = await client.query(
+        `select index_relation.relname as name
+           from pg_catalog.pg_class index_relation
+           join pg_catalog.pg_namespace index_namespace
+             on index_namespace.oid = index_relation.relnamespace
+          where index_namespace.nspname = 'public'
+            and index_relation.relname = any($1::text[])`,
+        [sourceLinkTransitionIndexes.map(({ name }) => name)]
+      );
+      expect(indexes.rows).toEqual([]);
+
+      const checks = await client.query(
+        `select conname as name
+           from pg_catalog.pg_constraint
+          where conname = any($1::text[])`,
+        [sourceLinkTransitionChecks.map(({ name }) => name)]
+      );
+      expect(checks.rows).toEqual([]);
+    });
+  }, 20_000);
+
+  it("preserves an unexpected same-named source-link index and creates no other preparation object", async () => {
+    await migrateDatabase({ databaseUrl });
+    const unexpectedName = sourceLinkTransitionIndexes[0].name;
+
+    await withClient(async (client) => {
+      await client.query(
+        `create index "${unexpectedName}" on "public"."task_external_work_links" ("id")`
+      );
+    });
+    const before = await withClient(async (client) => {
+      const result = await client.query(
+        `select index_relation.oid::text as oid,
+                pg_catalog.pg_get_indexdef(index_relation.oid) as definition
+           from pg_catalog.pg_class index_relation
+           join pg_catalog.pg_namespace index_namespace
+             on index_namespace.oid = index_relation.relnamespace
+          where index_namespace.nspname = 'public'
+            and index_relation.relname = $1`,
+        [unexpectedName]
+      );
+      return result.rows;
+    });
+
+    await expect(
+      prepareSourceLinkTransition({
+        databaseUrl,
+        logger: { log: vi.fn(), warn: vi.fn() }
+      })
+    ).rejects.toEqual(new SourceLinkTransitionPreparationError());
+
+    await withClient(async (client) => {
+      const after = await client.query(
+        `select index_relation.oid::text as oid,
+                pg_catalog.pg_get_indexdef(index_relation.oid) as definition
+           from pg_catalog.pg_class index_relation
+           join pg_catalog.pg_namespace index_namespace
+             on index_namespace.oid = index_relation.relnamespace
+          where index_namespace.nspname = 'public'
+            and index_relation.relname = $1`,
+        [unexpectedName]
+      );
+      expect(after.rows).toEqual(before);
+
+      const preparedRelations = await client.query(
+        `select index_relation.relname as name
+           from pg_catalog.pg_class index_relation
+           join pg_catalog.pg_namespace index_namespace
+             on index_namespace.oid = index_relation.relnamespace
+          where index_namespace.nspname = 'public'
+            and index_relation.relname = any($1::text[])
+          order by index_relation.relname`,
+        [sourceLinkTransitionIndexes.map(({ name }) => name)]
+      );
+      expect(preparedRelations.rows).toEqual([{ name: unexpectedName }]);
+
+      const checks = await client.query(
+        `select conname as name
+           from pg_catalog.pg_constraint
+          where conname = any($1::text[])`,
+        [sourceLinkTransitionChecks.map(({ name }) => name)]
+      );
+      expect(checks.rows).toEqual([]);
+    });
+  }, 20_000);
+
+  it("recovers only an exact invalid concurrent source-link index after its blocker is repaired", async () => {
+    await migrateDatabase({ databaseUrl });
+    const ownerId = "10000000-0000-4000-8000-000000000046";
+    const firstTaskId = "20000000-0000-4000-8000-000000000046";
+    const secondTaskId = "20000000-0000-4000-8000-000000000047";
+    const firstItemId = "30000000-0000-4000-8000-000000000046";
+    const secondItemId = "30000000-0000-4000-8000-000000000047";
+    const firstResourceId = "I_recover_a";
+    const secondResourceId = "I_recover_b";
+    const collidingDigest = sourceIdentityDigest(ownerId, firstResourceId);
+
+    await withClient(async (client) => {
+      await client.query('insert into neon_auth."user" (id) values ($1)', [ownerId]);
+      await client.query("insert into profiles (user_id) values ($1)", [ownerId]);
+      await client.query(
+        `insert into tasks (id, owner_id, title) values
+           ($1, $3, 'Recover index fixture A'),
+           ($2, $3, 'Recover index fixture B')`,
+        [firstTaskId, secondTaskId, ownerId]
+      );
+      await client.query(
+        `insert into external_work_items (
+           id, owner_id, provider, provider_instance, resource_type, provider_resource_id,
+           repository_node_id, item_node_id, repository_owner, repository_name, item_number,
+           item_kind, title, lifecycle_state, external_url, provider_updated_at, last_confirmed_at
+         ) values
+           (
+             $1, $3, 'github', 'github.com', 'issue', $4, 'R_recover_a', $4,
+             'uredan-app', 'uredan', 46, 'issue', 'Recover index fixture A', 'open',
+             'https://github.com/uredan-app/uredan/issues/46', now(), now()
+           ),
+           (
+             $2, $3, 'github', 'github.com', 'issue', $5, 'R_recover_b', $5,
+             'uredan-app', 'uredan', 47, 'issue', 'Recover index fixture B', 'open',
+             'https://github.com/uredan-app/uredan/issues/47', now(), now()
+           )`,
+        [firstItemId, secondItemId, ownerId, firstResourceId, secondResourceId]
+      );
+      await client.query(
+        `insert into task_external_work_links (
+           owner_id, task_id, item_id, provider, provider_instance, resource_type,
+           provider_resource_id, source_identity_digest, repository_owner, repository_name,
+           item_number, item_kind, lifecycle_state, relationship, title, external_url, state,
+           relationship_mode, direction_policy_version
+         ) values
+           (
+             $1, $2, $4, 'github', 'github.com', 'issue', $6, $8, 'uredan-app', 'uredan',
+             46, 'issue', 'open', 'none', 'Recover index fixture A',
+             'https://github.com/uredan-app/uredan/issues/46', 'active', 'created_from',
+             'github-read-only-v1'
+           ),
+           (
+             $1, $3, $5, 'github', 'github.com', 'issue', $7, $8, 'uredan-app', 'uredan',
+             47, 'issue', 'open', 'none', 'Recover index fixture B',
+             'https://github.com/uredan-app/uredan/issues/47', 'active', 'created_from',
+             'github-read-only-v1'
+           )`,
+        [
+          ownerId,
+          firstTaskId,
+          secondTaskId,
+          firstItemId,
+          secondItemId,
+          firstResourceId,
+          secondResourceId,
+          collidingDigest
+        ]
+      );
+
+      let buildFailure;
+      try {
+        await client.query(sourceLinkTransitionIndexes[0].createSql);
+      } catch (error) {
+        buildFailure = error;
+      }
+      expect(postgresErrorCode(buildFailure)).toBe("23505");
+
+      const interrupted = await client.query(
+        `select index_state.indisvalid as "isValid",
+                index_state.indisready as "isReady",
+                index_state.indislive as "isLive"
+           from pg_catalog.pg_class index_relation
+           join pg_catalog.pg_namespace index_namespace
+             on index_namespace.oid = index_relation.relnamespace
+           join pg_catalog.pg_index index_state
+             on index_state.indexrelid = index_relation.oid
+          where index_namespace.nspname = 'public'
+            and index_relation.relname = $1`,
+        [sourceLinkTransitionIndexes[0].name]
+      );
+      expect(interrupted.rows).toEqual([{ isLive: true, isReady: false, isValid: false }]);
+
+      await client.query("delete from tasks where owner_id = $1 and id = $2", [
+        ownerId,
+        secondTaskId
+      ]);
+    });
+
+    const logger = { log: vi.fn(), warn: vi.fn() };
+    await expect(prepareSourceLinkTransition({ databaseUrl, logger })).resolves.toMatchObject({
+      prepared: true
+    });
+    expect(logger.log).toHaveBeenCalledWith(
+      JSON.stringify({
+        phase: "online_preparation",
+        object: sourceLinkTransitionIndexes[0].name,
+        outcome: "recovered"
+      })
+    );
+
+    await withClient(async (client) => {
+      const recovered = await client.query(
+        `select index_state.indisvalid as "isValid",
+                index_state.indisready as "isReady",
+                index_state.indislive as "isLive"
+           from pg_catalog.pg_class index_relation
+           join pg_catalog.pg_namespace index_namespace
+             on index_namespace.oid = index_relation.relnamespace
+           join pg_catalog.pg_index index_state
+             on index_state.indexrelid = index_relation.oid
+          where index_namespace.nspname = 'public'
+            and index_relation.relname = $1`,
+        [sourceLinkTransitionIndexes[0].name]
+      );
+      expect(recovered.rows).toEqual([{ isLive: true, isReady: true, isValid: true }]);
+    });
+  }, 20_000);
+
+  it("keeps invalid active source links out through validated checks after item_id becomes nullable", async () => {
+    await migrateDatabase({ databaseUrl });
+    await prepareSourceLinkTransition({
+      databaseUrl,
+      logger: { log() {}, warn: vi.fn() }
+    });
+
+    const ownerId = "10000000-0000-4000-8000-000000000044";
+    const identityTaskId = "20000000-0000-4000-8000-000000000044";
+    const stateTaskId = "20000000-0000-4000-8000-000000000045";
+    const itemId = "30000000-0000-4000-8000-000000000044";
+    const identityResourceId = "I_missing_active_item";
+    const stateResourceId = "I_missing_active_state";
+
+    await withClient(async (client) => {
+      await client.query(
+        `alter table "public"."task_external_work_links" alter column "item_id" drop not null`
+      );
+      await client.query('insert into neon_auth."user" (id) values ($1)', [ownerId]);
+      await client.query("insert into profiles (user_id) values ($1)", [ownerId]);
+      await client.query(
+        `insert into tasks (id, owner_id, title) values
+           ($1, $3, 'Invalid identity fixture'),
+           ($2, $3, 'Invalid state fixture')`,
+        [identityTaskId, stateTaskId, ownerId]
+      );
+      await client.query(
+        `insert into external_work_items (
+           id, owner_id, provider, provider_instance, resource_type, provider_resource_id,
+           repository_node_id, item_node_id, repository_owner, repository_name, item_number,
+           item_kind, title, lifecycle_state, external_url, provider_updated_at, last_confirmed_at
+         ) values (
+           $1, $2, 'github', 'github.com', 'issue', $3, 'R_missing_active_state', $3,
+           'uredan-app', 'uredan', 45, 'issue', 'Invalid state fixture', 'open',
+           'https://github.com/uredan-app/uredan/issues/45', now(), now()
+         )`,
+        [itemId, ownerId, stateResourceId]
+      );
+
+      let identityFailure;
+      try {
+        await client.query(
+          `insert into task_external_work_links (
+             owner_id, task_id, item_id, provider, provider_instance, resource_type,
+             provider_resource_id, source_identity_digest, repository_owner, repository_name,
+             item_number, item_kind, lifecycle_state, relationship, title, external_url, state,
+             relationship_mode, direction_policy_version
+           ) values (
+             $1, $2, null, 'github', 'github.com', 'issue', $3, $4, 'uredan-app', 'uredan',
+             44, 'issue', 'open', 'none', 'Invalid identity fixture',
+             'https://github.com/uredan-app/uredan/issues/44', 'active', 'attached',
+             'github-read-only-v1'
+           )`,
+          [
+            ownerId,
+            identityTaskId,
+            identityResourceId,
+            sourceIdentityDigest(ownerId, identityResourceId)
+          ]
+        );
+      } catch (error) {
+        identityFailure = error;
+      }
+      expect(postgresErrorCode(identityFailure)).toBe("23514");
+      expect(identityFailure?.constraint).toBe("task_external_work_links_identity_complete");
+
+      let stateFailure;
+      try {
+        await client.query(
+          `insert into task_external_work_links (
+             owner_id, task_id, item_id, provider, provider_instance, resource_type,
+             provider_resource_id, source_identity_digest, repository_owner, repository_name,
+             item_number, item_kind, lifecycle_state, relationship, title, external_url, state,
+             relationship_mode, direction_policy_version
+           ) values (
+             $1, $2, $3, 'github', 'github.com', 'issue', $4, $5, 'uredan-app', 'uredan',
+             45, 'issue', 'open', 'none', 'Invalid state fixture',
+             'https://github.com/uredan-app/uredan/issues/45', 'active', null, null
+           )`,
+          [
+            ownerId,
+            stateTaskId,
+            itemId,
+            stateResourceId,
+            sourceIdentityDigest(ownerId, stateResourceId)
+          ]
+        );
+      } catch (error) {
+        stateFailure = error;
+      }
+      expect(postgresErrorCode(stateFailure)).toBe("23514");
+      expect(stateFailure?.constraint).toBe("task_external_work_links_state_valid");
+
+      const links = await client.query(
+        `select count(*)::integer as count
+           from task_external_work_links
+          where owner_id = $1`,
+        [ownerId]
+      );
+      expect(links.rows).toEqual([{ count: 0 }]);
+    });
+  }, 20_000);
+
+  it("enforces legacy, active, and detached source-link branches plus active digest uniqueness", async () => {
+    await migrateDatabase({ databaseUrl });
+    await prepareSourceLinkTransition({
+      databaseUrl,
+      logger: { log() {}, warn: vi.fn() }
+    });
+
+    const ownerId = "10000000-0000-4000-8000-000000000048";
+    const legacyTaskId = "20000000-0000-4000-8000-000000000048";
+    const activeTaskId = "20000000-0000-4000-8000-000000000049";
+    const detachedTaskId = "20000000-0000-4000-8000-000000000050";
+    const duplicateTaskId = "20000000-0000-4000-8000-000000000051";
+    const invalidRawTaskId = "20000000-0000-4000-8000-000000000052";
+    const legacyItemId = "30000000-0000-4000-8000-000000000048";
+    const activeItemId = "30000000-0000-4000-8000-000000000049";
+    const duplicateItemId = "30000000-0000-4000-8000-000000000051";
+    const sharedResourceId = "I_branch_shared";
+    const sharedDigest = sourceIdentityDigest(ownerId, sharedResourceId);
+
+    await withClient(async (client) => {
+      await client.query(
+        `alter table "public"."task_external_work_links" alter column "item_id" drop not null`
+      );
+      await client.query('insert into neon_auth."user" (id) values ($1)', [ownerId]);
+      await client.query("insert into profiles (user_id) values ($1)", [ownerId]);
+      await client.query(
+        `insert into tasks (id, owner_id, title) values
+           ($1, $6, 'Legacy branch fixture'),
+           ($2, $6, 'Active branch fixture'),
+           ($3, $6, 'Detached branch fixture'),
+           ($4, $6, 'Duplicate active fixture'),
+           ($5, $6, 'Invalid raw identity fixture')`,
+        [legacyTaskId, activeTaskId, detachedTaskId, duplicateTaskId, invalidRawTaskId, ownerId]
+      );
+      await client.query(
+        `insert into external_work_items (
+           id, owner_id, provider, provider_instance, resource_type, provider_resource_id,
+           repository_node_id, item_node_id, repository_owner, repository_name, item_number,
+           item_kind, title, lifecycle_state, external_url, provider_updated_at, last_confirmed_at
+         ) values
+           (
+             $1, $4, 'github', null, null, null, 'R_branch_legacy', 'I_branch_legacy',
+             'uredan-app', 'uredan', 48, 'issue', 'Legacy branch fixture', 'open',
+             'https://github.com/uredan-app/uredan/issues/48', now(), now()
+           ),
+           (
+             $2, $4, 'github', 'github.com', 'issue', $5, 'R_branch_active', $5,
+             'uredan-app', 'uredan', 49, 'issue', 'Active branch fixture', 'open',
+             'https://github.com/uredan-app/uredan/issues/49', now(), now()
+           ),
+           (
+             $3, $4, 'github', 'github.com', 'issue', $5, 'R_branch_duplicate', $5,
+             'uredan-app', 'uredan', 51, 'issue', 'Duplicate active fixture', 'open',
+             'https://github.com/uredan-app/uredan/issues/51', now(), now()
+           )`,
+        [legacyItemId, activeItemId, duplicateItemId, ownerId, sharedResourceId]
+      );
+
+      const insertLink = async ({
+        taskId,
+        itemId,
+        providerInstance,
+        providerResourceId,
+        digest,
+        state,
+        relationshipMode,
+        directionPolicyVersion,
+        detachedReason,
+        itemNumber,
+        title
+      }) =>
+        client.query(
+          `insert into task_external_work_links (
+             owner_id, task_id, item_id, provider, provider_instance, resource_type,
+             provider_resource_id, source_identity_digest, repository_owner, repository_name,
+             item_number, item_kind, lifecycle_state, relationship, title, external_url, state,
+             relationship_mode, direction_policy_version, detached_at, detached_reason
+           ) values (
+             $1, $2, $3, 'github', $4, case when $4::text is null then null else 'issue' end,
+             $5, $6, 'uredan-app', 'uredan', $7::integer, 'issue', 'open', 'none', $8,
+             'https://github.com/uredan-app/uredan/issues/' || $7::text, $9, $10, $11,
+             case when $9 = 'detached' then now() else null end, $12
+           )`,
+          [
+            ownerId,
+            taskId,
+            itemId,
+            providerInstance,
+            providerResourceId,
+            digest,
+            itemNumber,
+            title,
+            state,
+            relationshipMode,
+            directionPolicyVersion,
+            detachedReason
+          ]
+        );
+
+      await insertLink({
+        detachedReason: null,
+        digest: null,
+        directionPolicyVersion: null,
+        itemId: legacyItemId,
+        itemNumber: 48,
+        providerInstance: null,
+        providerResourceId: null,
+        relationshipMode: null,
+        state: null,
+        taskId: legacyTaskId,
+        title: "Legacy branch fixture"
+      });
+      await insertLink({
+        detachedReason: null,
+        digest: sharedDigest,
+        directionPolicyVersion: "github-read-only-v1",
+        itemId: activeItemId,
+        itemNumber: 49,
+        providerInstance: "github.com",
+        providerResourceId: sharedResourceId,
+        relationshipMode: "created_from",
+        state: "active",
+        taskId: activeTaskId,
+        title: "Active branch fixture"
+      });
+      await insertLink({
+        detachedReason: "relinked",
+        digest: sharedDigest,
+        directionPolicyVersion: "github-read-only-v1",
+        itemId: null,
+        itemNumber: 50,
+        providerInstance: "github.com",
+        providerResourceId: sharedResourceId,
+        relationshipMode: "attached",
+        state: "detached",
+        taskId: detachedTaskId,
+        title: "Detached branch fixture"
+      });
+
+      let duplicateFailure;
+      try {
+        await insertLink({
+          detachedReason: null,
+          digest: sharedDigest,
+          directionPolicyVersion: "github-read-only-v1",
+          itemId: duplicateItemId,
+          itemNumber: 51,
+          providerInstance: "github.com",
+          providerResourceId: sharedResourceId,
+          relationshipMode: "attached",
+          state: "active",
+          taskId: duplicateTaskId,
+          title: "Duplicate active fixture"
+        });
+      } catch (error) {
+        duplicateFailure = error;
+      }
+      expect(postgresErrorCode(duplicateFailure)).toBe("23505");
+      expect(duplicateFailure?.constraint).toBe(
+        "task_external_work_links_owner_active_digest_unique"
+      );
+
+      const invalidRawResourceId = " raw-provider-id ";
+      let invalidRawFailure;
+      try {
+        await insertLink({
+          detachedReason: "owner_unlinked",
+          digest: sourceIdentityDigest(ownerId, invalidRawResourceId),
+          directionPolicyVersion: "github-read-only-v1",
+          itemId: null,
+          itemNumber: 52,
+          providerInstance: "github.com",
+          providerResourceId: invalidRawResourceId,
+          relationshipMode: "attached",
+          state: "detached",
+          taskId: invalidRawTaskId,
+          title: "Invalid raw identity fixture"
+        });
+      } catch (error) {
+        invalidRawFailure = error;
+      }
+      expect(postgresErrorCode(invalidRawFailure)).toBe("23514");
+      expect(invalidRawFailure?.constraint).toBe("task_external_work_links_identity_complete");
+
+      const links = await client.query(
+        `select state, count(*)::integer as count
+           from task_external_work_links
+          where owner_id = $1
+          group by state
+          order by state nulls first`,
+        [ownerId]
+      );
+      expect(links.rows).toEqual([
+        { count: 1, state: null },
+        { count: 1, state: "active" },
+        { count: 1, state: "detached" }
+      ]);
+    });
   }, 20_000);
 
   it("rejects edited applied migrations before running any SQL", async () => {
