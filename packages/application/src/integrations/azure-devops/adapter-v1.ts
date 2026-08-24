@@ -52,6 +52,21 @@ function parseContext<T>(schema: z.ZodType<T>, context: unknown): T {
   return parsed.data;
 }
 
+function containsUnsafeControlCodePoint(value: string): boolean {
+  for (const character of value) {
+    const codePoint = character.codePointAt(0)!;
+    if (
+      codePoint <= 0x1f ||
+      codePoint === 0x7f ||
+      (codePoint >= 0x202a && codePoint <= 0x202e) ||
+      (codePoint >= 0x2066 && codePoint <= 0x2069)
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
 function deepFreeze<T>(value: T): Readonly<T> {
   if (value !== null && typeof value === "object" && !Object.isFrozen(value)) {
     for (const key of Reflect.ownKeys(value)) {
@@ -278,12 +293,13 @@ export function projectAzureDevOpsResourceAreaV1(
 const wiqlResponseSchema = z
   .object({
     queryType: z.literal("flat"),
-    workItems: z.array(z.object({ id: positiveProviderIdSchema }).strip()).max(7_500)
+    workItems: z.array(z.object({ id: positiveProviderIdSchema }).strip()).max(7_501)
   })
   .strip();
 
 export function projectAzureDevOpsWiqlIdsV1(response: unknown): readonly number[] {
   const parsed = parseResponse(wiqlResponseSchema, response);
+  if (parsed.workItems.length > 7_500) return fail("limit_exceeded");
   const ids = parsed.workItems.map(({ id }) => id);
   assertUnique(ids.map(String));
   return Object.freeze(ids);
@@ -300,6 +316,7 @@ const workItemResponseSchema = z
         "System.Title": titleSchema,
         "System.WorkItemType": workItemTypeNameSchema,
         "System.State": workItemStateNameSchema,
+        "System.TeamProject": resourceDisplayNameSchema,
         "System.ChangedDate": providerTimestampSchema,
         "System.AssignedTo": azureIdentityRefSchema.nullable().optional(),
         "System.CreatedBy": azureIdentityRefSchema
@@ -359,6 +376,12 @@ export type AzureDevOpsReportingProjectionContextV1 = Readonly<
   z.input<typeof reportingContextSchema>
 >;
 
+export function normalizeAzureDevOpsReportingProjectionContextV1(
+  context: unknown
+): AzureDevOpsReportingProjectionContextV1 {
+  return deepFreeze(parseContext(reportingContextSchema, context));
+}
+
 function activeWorkItemCategory(category: AzureDevOpsWorkItemStateCategory): boolean {
   return category === "Proposed" || category === "InProgress" || category === "Resolved";
 }
@@ -382,6 +405,9 @@ export function projectAzureDevOpsWorkItemV1(
   const trusted = parseContext(workItemContextSchema, context);
   if (!trusted.expectedWorkItemIds.includes(parsed.id)) return fail("identity_mismatch");
   if (parsed.id !== parsed.fields["System.Id"] || parsed.rev !== parsed.fields["System.Rev"]) {
+    return fail("identity_mismatch");
+  }
+  if (parsed.fields["System.TeamProject"] !== trusted.projectLabel) {
     return fail("identity_mismatch");
   }
   const state = trusted.stateCatalog.find(
@@ -475,7 +501,13 @@ export function projectAzureDevOpsWorkItemsV1(
 const reportingResponseSchema = z
   .object({
     values: z.array(workItemResponseSchema).max(AZURE_WORK_ITEM_BATCH_LIMIT),
-    continuationToken: z.string().trim().min(1).max(1_024).optional(),
+    continuationToken: z
+      .string()
+      .min(1)
+      .max(1_024)
+      .refine((value) => value.trim() === value)
+      .refine((value) => !containsUnsafeControlCodePoint(value))
+      .optional(),
     isLastBatch: z.boolean(),
     nextLink: z.string().url().max(2_048).optional()
   })
@@ -495,18 +527,11 @@ export function projectAzureDevOpsReportingPageV1(
   const trusted = parseContext(reportingContextSchema, context);
   if (!parsed.isLastBatch && !parsed.continuationToken) return fail("invalid_response");
 
-  // Cursor-safe reporting requests intentionally ask for revisions rather than
-  // only the latest row. Every row has already passed structural validation.
-  // Reject duplicate revisions, then semantically project only the highest
-  // revision per work item: historical custom states may no longer exist in
-  // the current process catalog.
-  assertUnique(parsed.values.map(({ id, rev }) => `${id}\u0000${rev}`));
-  const latestByWorkItemId = new Map<number, (typeof parsed.values)[number]>();
-  for (const revision of parsed.values) {
-    const latest = latestByWorkItemId.get(revision.id);
-    if (!latest || revision.rev > latest.rev) latestByWorkItemId.set(revision.id, revision);
-  }
-  const items = [...latestByWorkItemId.values()]
+  // The fixed request uses includeLatestOnly=true. More than one row for an
+  // item would make page-local current-state authority ambiguous, so fail
+  // closed instead of selecting a page-local maximum revision.
+  assertUnique(parsed.values.map(({ id }) => String(id)));
+  const items = [...parsed.values]
     .sort((left, right) => left.id - right.id)
     .map((item) =>
       projectAzureDevOpsWorkItemV1(item, {
@@ -565,6 +590,12 @@ export type AzureDevOpsPullRequestProjectionContextV1 = Readonly<
 export type AzureDevOpsPullRequestListProjectionContextV1 = Readonly<
   z.input<typeof pullRequestContextBaseSchema>
 >;
+
+export function normalizeAzureDevOpsPullRequestListProjectionContextV1(
+  context: unknown
+): AzureDevOpsPullRequestListProjectionContextV1 {
+  return deepFreeze(parseContext(pullRequestContextBaseSchema, context));
+}
 
 export function createAzureDevOpsPullRequestArtifactIdV1(
   projectId: string,

@@ -227,24 +227,33 @@ server-owned parameters and bounded pagination. Every data call uses the exact
 stable `api-version=7.1` query. The only preview-version exception is the fixed
 global Resource Areas lookup described below.
 
-| Purpose                      | Allowed operation                                                                                                                                                                                                                                                                  |
-| ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Current Azure DevOps profile | `GET https://app.vssps.visualstudio.com/_apis/profile/profiles/me?details=false&withAttributes=false&api-version=7.1`                                                                                                                                                              |
-| Accessible organizations     | `GET https://app.vssps.visualstudio.com/_apis/accounts?memberId={profile-uuid}&api-version=7.1`                                                                                                                                                                                    |
-| Exact service bases          | `GET https://dev.azure.com/_apis/resourceAreas/{fixed-id}?hostId={organization-guid}&api-version=5.0-preview.1`, where `{fixed-id}` is only Core `79134c72-4a58-4b42-976c-04e7115f32bf`, Git `4e080c62-fa21-4fbc-8fef-2a10a2b38049`, or WIT `5264459e-e5e0-4bd8-b118-0985e68a4ec5` |
-| Accessible projects          | `GET {resolved-core-base}/_apis/projects?api-version=7.1`                                                                                                                                                                                                                          |
-| Selected repository metadata | `GET {resolved-git-base}/{project-guid}/_apis/git/repositories?includeLinks=false&includeAllUrls=false&includeHidden=false&api-version=7.1`                                                                                                                                        |
-| Boards work-item types       | `GET {resolved-wit-base}/{project-guid}/_apis/wit/workitemtypes?api-version=7.1`, retaining only bounded type name/reference name and discarding field/form payloads                                                                                                               |
-| Boards lifecycle mapping     | `GET {resolved-wit-base}/{project-guid}/_apis/wit/workitemtypes/{encoded-reference-name}/states?api-version=7.1`                                                                                                                                                                   |
-| Boards discovery             | `POST {resolved-wit-base}/{project-guid}/_apis/wit/wiql?$top={bounded-limit}&api-version=7.1` with one generated flat query                                                                                                                                                        |
-| Boards projection/refetch    | `POST {resolved-wit-base}/{project-guid}/_apis/wit/workitemsbatch?api-version=7.1` or `GET {resolved-wit-base}/{project-guid}/_apis/wit/workitems/{id}?api-version=7.1` with the exact field list and no relation/link expansion                                                   |
-| Boards reconciliation        | `GET {resolved-wit-base}/{project-guid}/_apis/wit/reporting/workitemrevisions?api-version=7.1` with exact field/type filters, `includeIdentityRef=true`, `$expand=none`, a maximum 200-row page, and its continuation watermark                                                    |
-| Repos discovery/refetch      | `GET {resolved-git-base}/{project-guid}/_apis/git/repositories/{repository-guid}/pullrequests?api-version=7.1` and the exact pull-request get operation, with bounded `$top`/`$skip`, links excluded, and fixed status/relationship criteria                                       |
+| Purpose                      | Allowed operation                                                                                                                                                                                                                                                                             |
+| ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Current Azure DevOps profile | `GET https://app.vssps.visualstudio.com/_apis/profile/profiles/me?details=false&withAttributes=false&api-version=7.1`                                                                                                                                                                         |
+| Accessible organizations     | `GET https://app.vssps.visualstudio.com/_apis/accounts?memberId={profile-uuid}&api-version=7.1`                                                                                                                                                                                               |
+| Exact service bases          | `GET https://dev.azure.com/_apis/resourceAreas/{fixed-id}?hostId={organization-guid}&api-version=5.0-preview.1`, where `{fixed-id}` is only Core `79134c72-4a58-4b42-976c-04e7115f32bf`, Git `4e080c62-fa21-4fbc-8fef-2a10a2b38049`, or WIT `5264459e-e5e0-4bd8-b118-0985e68a4ec5`            |
+| Accessible projects          | `GET {resolved-core-base}/_apis/projects?api-version=7.1`                                                                                                                                                                                                                                     |
+| Selected repository metadata | `GET {resolved-git-base}/{project-guid}/_apis/git/repositories?includeLinks=false&includeAllUrls=false&includeHidden=false&api-version=7.1`                                                                                                                                                   |
+| Boards work-item types       | `GET {resolved-wit-base}/{project-guid}/_apis/wit/workitemtypes?api-version=7.1`, retaining only bounded type name/reference name and discarding field/form payloads                                                                                                                          |
+| Boards lifecycle mapping     | `GET {resolved-wit-base}/{project-guid}/_apis/wit/workitemtypes/{encoded-reference-name}/states?api-version=7.1`                                                                                                                                                                              |
+| Boards discovery             | `POST {resolved-wit-base}/{project-guid}/_apis/wit/wiql?$top=7501&api-version=7.1` with one generated flat query; the 7,501st row is a completeness sentinel and produces static `limit_exceeded` rather than a partial snapshot                                                              |
+| Boards projection/refetch    | `POST {resolved-wit-base}/{project-guid}/_apis/wit/workitemsbatch?api-version=7.1` or `GET {resolved-wit-base}/{project-guid}/_apis/wit/workitems/{id}?api-version=7.1` with the exact field list; the batch body fixes the lowercase wire values `$expand: "none"` and `errorPolicy: "fail"` |
+| Boards reconciliation        | `GET {resolved-wit-base}/{project-guid}/_apis/wit/reporting/workitemrevisions?api-version=7.1` with exact field/type filters, `includeIdentityRef=true`, `includeLatestOnly=true`, `$expand=none`, a maximum 200-row page, and its continuation watermark                                     |
+| Repos discovery/refetch      | `GET {resolved-git-base}/{project-guid}/_apis/git/repositories/{repository-guid}/pullrequests?api-version=7.1` and the exact pull-request get operation, with bounded `$top`/`$skip`, links excluded, and fixed status/relationship criteria                                                  |
 
 The Resource Areas `locationUrl` is the complete organization/service base.
 The adapter validates its HTTPS host against the fixed Azure DevOps host policy
-and uses it directly; it never appends an organization name or parses it into
-identity.
+and seals it with the organization and resource-area identity as a
+`provider-instance-attested` handle. Later data operations accept only a handle
+created by that same provider instance; they never accept a caller-recreated
+base, append an organization name, or parse the URL into identity.
+
+The inert provider snapshots its token at construction, validates it before
+first use, and snapshots each operation input before request compilation or
+asynchronous work. Caller mutation therefore cannot change a compiled request,
+resolved-service authority, or credential. Until a runtime activation slice is
+reviewed, an architecture rule rejects every non-test importer of the provider
+module; no runtime caller exists.
 
 The response projector may inspect only these keys and exact nested fields:
 
@@ -254,19 +263,29 @@ The response projector may inspect only these keys and exact nested fields:
 - repository `id`, bounded `name`, `project.id`, bounded `project.name`, and
   transient `isDisabled`, `isInMaintenance`, and validated `webUrl` input;
 - work-item type `name` and `referenceName`, and state `name` and `category`;
-- work-item top-level `id`, `rev`, and only the exact `fields` named below;
+- work-item top-level `id`, `rev`, and only the exact `fields` named below,
+  including transient `System.TeamProject` solely to require the current
+  selected-project label before discarding it;
 - reporting `values`, `continuationToken`, `isLastBatch`, and `nextLink`, with
   each value projected through that same work-item field allowlist; and
 - pull-request `artifactId`, `pullRequestId`, `title`, `status`, `isDraft`,
   `creationDate`, `closedDate`, `createdBy.id`, `reviewers[].id`,
   `repository.id`, `repository.project.id`, and validated link input.
 
+The exact work-item fields are `System.Id`, `System.Rev`, `System.Title`,
+`System.WorkItemType`, `System.State`, `System.TeamProject`,
+`System.ChangedDate`, `System.AssignedTo`, and `System.CreatedBy`.
+`System.TeamProject` must equal the current selected-project label and is then
+discarded, so a moved or mismatched item cannot be projected under the wrong
+project identity.
+
 Every other response key is discarded before cache, persistence, retry state,
 logging, analytics, or MCP projection; a wrong type, missing required key,
 oversized allowed value, or malformed nested object fails closed with a static
 error. The provider adapter rejects every other Azure DevOps path, method,
 host, resource area, redirect, preview version, query field, and expansion. It
-never calls source, blob, tree, item, commit, change, diff, branch, thread,
+explicitly cancels a rejected response stream rather than leaving it readable.
+It never calls source, blob, tree, item, commit, change, diff, branch, thread,
 vote, policy, build, pipeline, search, work-item comment, attachment, history,
 update, create, or delete operations. A provider API version change, response
 field addition, or endpoint addition requires an allowlist review and adapter
@@ -281,9 +300,10 @@ then generates a fixed category-aware WIQL query and hydrates exact fields.
 Project-scoped reporting-revision continuation watermarks and periodic bounded
 full reconciliation remain authoritative. Uredan rebuilds every page request
 at stable API version 7.1 from the opaque continuation token and never follows
-the provider's `nextLink`. A page may contain several revisions of one work
-item: every row is structurally validated, and only the highest revision per
-immutable work item ID is semantically projected and retained. Repos exposes
+the provider's `nextLink`. Reporting fixes `includeLatestOnly=true`, structurally
+validates every returned row, and rejects duplicate immutable work-item IDs. It
+does not infer current state by choosing the highest revision visible in one
+page, because that page-local maximum could still be historical. Repos exposes
 no accepted last-updated cursor: discovery re-enumerates every active pull
 request in each selected repository, scans bounded overlapping pages of
 recently closed or abandoned items, hashes the allowlisted projection, and
@@ -291,6 +311,10 @@ periodically refetches linked exact identities.
 Cursors are connection/resource scoped, idempotent, and recoverable; cursor
 loss restarts a bounded reconciliation rather than skipping data or creating
 duplicates.
+
+Core project-list continuation headers are a separate canonical nonnegative
+int32 cursor. Each next value must be greater than the prior value; malformed,
+noncanonical, equal, or regressing project cursors fail closed.
 
 Honor Azure DevOps `Retry-After` even when a delayed request returns HTTP 200,
 observe `X-RateLimit-*` headers, serialize expensive work per connection,

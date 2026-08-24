@@ -18,6 +18,7 @@ export const azureDevOpsWorkItemFields = [
   "System.Title",
   "System.WorkItemType",
   "System.State",
+  "System.TeamProject",
   "System.ChangedDate",
   "System.AssignedTo",
   "System.CreatedBy"
@@ -93,7 +94,7 @@ export const azureDevOpsReadOperationAllowlist = [
     pathTemplate: "/_apis/projects",
     apiVersion: azureDevOpsDataApiVersion,
     query: [
-      opaqueCursorQuery("continuationToken"),
+      boundedIntegerQuery("continuationToken", 0, 2_147_483_647, false),
       boundedIntegerQuery("$top", 1, 1_000, false),
       fixedQuery("api-version", azureDevOpsDataApiVersion)
     ],
@@ -141,10 +142,7 @@ export const azureDevOpsReadOperationAllowlist = [
     service: "resolved_wit",
     pathTemplate: "/{project-guid}/_apis/wit/wiql",
     apiVersion: azureDevOpsDataApiVersion,
-    query: [
-      boundedIntegerQuery("$top", 1, 7_500, true),
-      fixedQuery("api-version", azureDevOpsDataApiVersion)
-    ],
+    query: [fixedQuery("$top", "7501"), fixedQuery("api-version", azureDevOpsDataApiVersion)],
     body: {
       kind: "generated_flat_active_category_wiql",
       callerSuppliedQuery: false,
@@ -197,7 +195,7 @@ export const azureDevOpsReadOperationAllowlist = [
       fixedQuery("includeIdentityRef", "true"),
       fixedQuery("includeDeleted", "false"),
       fixedQuery("includeTagRef", "false"),
-      fixedQuery("includeLatestOnly", "false"),
+      fixedQuery("includeLatestOnly", "true"),
       fixedQuery("$expand", "none"),
       fixedQuery("$maxPageSize", "200"),
       fixedQuery("api-version", azureDevOpsDataApiVersion)

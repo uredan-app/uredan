@@ -60,11 +60,12 @@ before composing Azure in Planner or Tasks.
 This review used current repository code, shared component stories, accepted
 Uredan research, official Microsoft platform and REST documentation, and
 first-party competitor help material. The running Azure journey was not
-launched: the source tree now has an inert manifest, strict data adapter, and
-pure Entra transport boundary, but no registered provider, callback route,
-persisted Azure connection, Entra application, test tenant, or synthetic
-Settings fixture. A live Azure path therefore still does not exist to
-exercise. The existing Uredan journey was traced in code, stories, and tests.
+launched: the source tree now has an inert manifest, strict data adapter, pure
+Entra boundary, persistence repositories, and an inert strict read transport,
+but no registered provider, runtime construction path, callback route, Entra
+application, test tenant, or synthetic Settings fixture. A live Azure path
+therefore still does not exist to exercise. The existing Uredan journey was
+traced in code, stories, and tests.
 
 No live Sunsama, Akiflow, Morgen, Linear, Microsoft Entra, or Azure DevOps
 account was used. Competitor evidence therefore records documented interaction
@@ -215,6 +216,55 @@ Before a polling worker is enabled, persistence must use bounded bulk writes
 owner/connection quota. The current per-item transaction is suitable for this
 inert contract and focused correctness tests, not approval to process the
 7,500-item adapter ceiling in one runtime invocation.
+
+### AZDO-02/AZDO-04/AZDO-05 read-transport revalidation
+
+This inert slice adds the application-owned `AzureDevOpsReadPortV1` and a
+server-only implementation without registering or constructing it in any
+runtime path. Its public surface is closed over exactly thirteen operations:
+profile and account discovery, resource-area resolution, project and repository
+discovery, work-item type and state catalogs, category-aware active-item WIQL,
+work-item batch/detail/revision reads, and pull-request page/detail reads. The
+request compiler, rather than a caller, fixes every host, resource-area-relative
+path, HTTP method, API version, query key, and request body. A Resource Areas
+projection seals the validated organization, area, and service base into a
+`provider-instance-attested` handle; later data reads reject a caller-recreated
+base or a handle from another provider instance. The access token is snapshotted
+once at provider construction and validated before first use, each operation
+input is snapshotted before asynchronous work, and neither can be changed
+through later caller mutation. The token cannot enter an operation argument or
+result. An
+architecture rule rejects every non-test importer of the provider module while
+this slice remains inert.
+
+The HTTP boundary rejects redirects, cross-resource-area requests, unexpected
+content types, malformed JSON or UTF-8, over-limit streamed bodies, invalid or
+non-progress cursors, and unprojected status failures. Every rejected response
+stream is explicitly cancelled. It discards raw provider bodies and exposes
+only the already reviewed bounded adapter projections. Work-item batch bodies
+use only the lowercase provider wire values `$expand: "none"` and
+`errorPolicy: "fail"`. Reporting fixes `includeLatestOnly=true`, so the page
+projector rejects duplicate item identities and never treats a historical
+page-local maximum revision as current. Its optional observer is sealed to
+operation, static outcome, duration bucket, HTTP class, and bounded rate state,
+so telemetry cannot receive source URLs, headers, tokens, cursor values,
+identifiers, titles, raw bodies, or error causes. HTTP and provider rate-limit
+signals are retained only as bounded backoff metadata.
+
+WIQL asks Azure for 7,501 rows while the accepted complete-set ceiling remains
+7,500. Receiving the sentinel fails with the static `limit_exceeded` error;
+this prevents a truncated response from being persisted as a complete snapshot.
+Project continuation headers are canonical nonnegative int32 values and must
+strictly advance; reporting watermarks must not repeat. A caller must invoke
+each bounded page explicitly. Pull-request reads likewise expose one bounded page
+and a validated next skip, not a claim that the full provider collection was
+fetched.
+
+This changes no journey state. There is still no registered provider, runtime
+credential loading or token refresh, polling or full-snapshot coordinator,
+database caller, Settings or Available work UI, browser/MCP capability, task
+link, capture mutation, rollout reader, or live Azure request. Those remain
+separate gates with the responsive and whole-journey plan below.
 
 ## User outcome and frequency
 
@@ -756,27 +806,32 @@ unlisted method or path. Every data operation uses exactly stable
 `api-version=7.1`; the global Resource Areas lookup is the sole reviewed
 preview-version exception.
 
-| Method and route                                                                                                                                                                                                                                                              | Purpose and constraints                                                                                                                                                                                                                                                                                        |
-| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET https://app.vssps.visualstudio.com/_apis/profile/profiles/me?details=false&withAttributes=false&api-version=7.1`                                                                                                                                                         | Resolve one minimal current Azure DevOps profile; no attributes, avatar, or email request                                                                                                                                                                                                                      |
-| `GET https://app.vssps.visualstudio.com/_apis/accounts?memberId={profile-uuid}&api-version=7.1`                                                                                                                                                                               | Enumerate organizations for the verified profile                                                                                                                                                                                                                                                               |
-| `GET https://dev.azure.com/_apis/resourceAreas/{fixed-id}?hostId={organization-guid}&api-version=5.0-preview.1`, where `{fixed-id}` is Core `79134c72-4a58-4b42-976c-04e7115f32bf`, Git `4e080c62-fa21-4fbc-8fef-2a10a2b38049`, or WIT `5264459e-e5e0-4bd8-b118-0985e68a4ec5` | Resolve each exact service base from stable organization GUID. The returned `locationUrl` already includes the organization and is used directly after validation                                                                                                                                              |
-| `GET {resolved-core-base}/_apis/projects?api-version=7.1`                                                                                                                                                                                                                     | Enumerate accessible projects with bounded complete pagination                                                                                                                                                                                                                                                 |
-| `GET {resolved-git-base}/{project-guid}/_apis/git/repositories?includeLinks=false&includeAllUrls=false&includeHidden=false&api-version=7.1`                                                                                                                                   | Enumerate selected-project repositories without source/alternate-link expansion                                                                                                                                                                                                                                |
-| `GET {resolved-wit-base}/{project-guid}/_apis/wit/workitemtypes?api-version=7.1`                                                                                                                                                                                              | Enumerate every custom/system work-item type, retaining only bounded name/reference name and discarding form/field payloads                                                                                                                                                                                    |
-| `GET {resolved-wit-base}/{project-guid}/_apis/wit/workitemtypes/{encoded-reference-name}/states?api-version=7.1`                                                                                                                                                              | Map each type's process-specific state names to provider categories; discard provider color                                                                                                                                                                                                                    |
-| `POST {resolved-wit-base}/{project-guid}/_apis/wit/wiql?$top={bounded-limit}&api-version=7.1`                                                                                                                                                                                 | Query only selected projects with one generated, parameter-safe flat WIQL template; no user-authored WIQL                                                                                                                                                                                                      |
-| `POST {resolved-wit-base}/{project-guid}/_apis/wit/workitemsbatch?api-version=7.1`                                                                                                                                                                                            | Read at most 200 queried IDs with the exact approved field list and `$expand=none`                                                                                                                                                                                                                             |
-| `GET {resolved-wit-base}/{project-guid}/_apis/wit/workitems/{id}?api-version=7.1`                                                                                                                                                                                             | Authoritative refetch for one observed/linked item with the same fields and no relation/link expansion                                                                                                                                                                                                         |
-| `GET {resolved-wit-base}/{project-guid}/_apis/wit/reporting/workitemrevisions?api-version=7.1`                                                                                                                                                                                | Reconcile one selected project with exact fields/types, `includeIdentityRef=true`, `$expand=none`, a maximum 200-row page, and the provider continuation watermark; structurally validate every row, semantically project only the highest revision per work item in each page, and never retain raw revisions |
-| `GET {resolved-git-base}/{project-guid}/_apis/git/repositories/{repository-guid}/pullrequests?api-version=7.1`                                                                                                                                                                | List Active PRs for one selected repository with bounded `$skip`/`$top`, links excluded, and immediate projection; retain the draft flag                                                                                                                                                                       |
-| `GET {resolved-git-base}/{project-guid}/_apis/git/repositories/{repository-guid}/pullrequests/{pull-request-id}?api-version=7.1`                                                                                                                                              | Authoritative refetch for one observed/linked PR with immediate projection                                                                                                                                                                                                                                     |
+| Method and route                                                                                                                                                                                                                                                              | Purpose and constraints                                                                                                                                                                                                                                                                                                              |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `GET https://app.vssps.visualstudio.com/_apis/profile/profiles/me?details=false&withAttributes=false&api-version=7.1`                                                                                                                                                         | Resolve one minimal current Azure DevOps profile; no attributes, avatar, or email request                                                                                                                                                                                                                                            |
+| `GET https://app.vssps.visualstudio.com/_apis/accounts?memberId={profile-uuid}&api-version=7.1`                                                                                                                                                                               | Enumerate organizations for the verified profile                                                                                                                                                                                                                                                                                     |
+| `GET https://dev.azure.com/_apis/resourceAreas/{fixed-id}?hostId={organization-guid}&api-version=5.0-preview.1`, where `{fixed-id}` is Core `79134c72-4a58-4b42-976c-04e7115f32bf`, Git `4e080c62-fa21-4fbc-8fef-2a10a2b38049`, or WIT `5264459e-e5e0-4bd8-b118-0985e68a4ec5` | Resolve each exact service base from stable organization GUID. The returned `locationUrl` already includes the organization; validation seals it with that organization and area as a `provider-instance-attested` handle used by later data reads                                                                                   |
+| `GET {resolved-core-base}/_apis/projects?api-version=7.1`                                                                                                                                                                                                                     | Enumerate accessible projects with bounded complete pagination                                                                                                                                                                                                                                                                       |
+| `GET {resolved-git-base}/{project-guid}/_apis/git/repositories?includeLinks=false&includeAllUrls=false&includeHidden=false&api-version=7.1`                                                                                                                                   | Enumerate selected-project repositories without source/alternate-link expansion                                                                                                                                                                                                                                                      |
+| `GET {resolved-wit-base}/{project-guid}/_apis/wit/workitemtypes?api-version=7.1`                                                                                                                                                                                              | Enumerate every custom/system work-item type, retaining only bounded name/reference name and discarding form/field payloads                                                                                                                                                                                                          |
+| `GET {resolved-wit-base}/{project-guid}/_apis/wit/workitemtypes/{encoded-reference-name}/states?api-version=7.1`                                                                                                                                                              | Map each type's process-specific state names to provider categories; discard provider color                                                                                                                                                                                                                                          |
+| `POST {resolved-wit-base}/{project-guid}/_apis/wit/wiql?$top=7501&api-version=7.1`                                                                                                                                                                                            | Query only selected projects with one generated, parameter-safe flat WIQL template; the 7,501st row returns static `limit_exceeded`, never a partial complete snapshot                                                                                                                                                               |
+| `POST {resolved-wit-base}/{project-guid}/_apis/wit/workitemsbatch?api-version=7.1`                                                                                                                                                                                            | Read at most 200 queried IDs with the exact approved field list and lowercase wire values `$expand: "none"` and `errorPolicy: "fail"`                                                                                                                                                                                                |
+| `GET {resolved-wit-base}/{project-guid}/_apis/wit/workitems/{id}?api-version=7.1`                                                                                                                                                                                             | Authoritative refetch for one observed/linked item with the same fields and no relation/link expansion                                                                                                                                                                                                                               |
+| `GET {resolved-wit-base}/{project-guid}/_apis/wit/reporting/workitemrevisions?api-version=7.1`                                                                                                                                                                                | Reconcile one selected project with exact fields/types, `includeIdentityRef=true`, `includeLatestOnly=true`, `$expand=none`, a maximum 200-row page, and the provider continuation watermark; structurally validate each row and reject duplicate work-item identities; never infer current state from a page-local revision maximum |
+| `GET {resolved-git-base}/{project-guid}/_apis/git/repositories/{repository-guid}/pullrequests?api-version=7.1`                                                                                                                                                                | List Active PRs for one selected repository with bounded `$skip`/`$top`, links excluded, and immediate projection; retain the draft flag                                                                                                                                                                                             |
+| `GET {resolved-git-base}/{project-guid}/_apis/git/repositories/{repository-guid}/pullrequests/{pull-request-id}?api-version=7.1`                                                                                                                                              | Authoritative refetch for one observed/linked PR with immediate projection                                                                                                                                                                                                                                                           |
 
 The exact work-item field list is `System.Id`, `System.Rev`, `System.Title`,
-`System.WorkItemType`, `System.State`, `System.ChangedDate`,
-`System.AssignedTo`, and `System.CreatedBy`. The reporting endpoint's own
-continuation token is the reconciliation watermark. Identity-valued fields are
-compared to the verified profile and discarded.
+`System.WorkItemType`, `System.State`, `System.TeamProject`,
+`System.ChangedDate`, `System.AssignedTo`, and `System.CreatedBy`.
+`System.TeamProject` must equal the current selected-project label and is then
+discarded, so a moved or mismatched item cannot be projected under the wrong
+project identity. The reporting endpoint's own continuation token is the
+reconciliation watermark. `includeLatestOnly=true`
+is part of the fixed request: without it, the highest revision visible inside
+one page could still be historical and cannot be projected as current.
+Identity-valued fields are compared to the verified profile and discarded.
 
 The response projector may inspect only these exact keys:
 

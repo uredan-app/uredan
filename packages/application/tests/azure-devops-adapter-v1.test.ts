@@ -82,6 +82,7 @@ const workItemResponse = {
     "System.Title": "Ship the Azure adapter contract",
     "System.WorkItemType": "Custom Work",
     "System.State": "Doing",
+    "System.TeamProject": "Platform Core",
     "System.ChangedDate": "2026-08-24T08:00:00Z",
     "System.AssignedTo": {
       id: profileId,
@@ -248,6 +249,7 @@ describe("inert Azure DevOps provider manifest", () => {
       "System.Title",
       "System.WorkItemType",
       "System.State",
+      "System.TeamProject",
       "System.ChangedDate",
       "System.AssignedTo",
       "System.CreatedBy"
@@ -294,7 +296,7 @@ describe("inert Azure DevOps provider manifest", () => {
       pathTemplate: "/{project-guid}/_apis/wit/reporting/workitemrevisions",
       query: expect.arrayContaining([
         { name: "includeIdentityRef", rule: "fixed", value: "true", required: true },
-        { name: "includeLatestOnly", rule: "fixed", value: "false", required: true },
+        { name: "includeLatestOnly", rule: "fixed", value: "true", required: true },
         { name: "$expand", rule: "fixed", value: "none", required: true },
         { name: "$maxPageSize", rule: "fixed", value: "200", required: true }
       ]),
@@ -547,11 +549,17 @@ describe("Azure DevOps response projection", () => {
 
   it("keeps identity stable across observations and closes non-active categories", () => {
     const first = projectAzureDevOpsWorkItemV1(workItemResponse, workItemContext);
-    const renamed = projectAzureDevOpsWorkItemV1(workItemResponse, {
-      ...workItemContext,
-      organizationLabel: "Contoso Renamed",
-      projectLabel: "Platform Renamed"
-    });
+    const renamed = projectAzureDevOpsWorkItemV1(
+      {
+        ...workItemResponse,
+        fields: { ...workItemResponse.fields, "System.TeamProject": "Platform Renamed" }
+      },
+      {
+        ...workItemContext,
+        organizationLabel: "Contoso Renamed",
+        projectLabel: "Platform Renamed"
+      }
+    );
     expect(renamed.identity).toEqual(first.identity);
 
     const completed = projectAzureDevOpsWorkItemV1(
@@ -646,6 +654,17 @@ describe("Azure DevOps response projection", () => {
           workItemContext
         ),
       "unsupported_state"
+    );
+    expectAdapterError(
+      () =>
+        projectAzureDevOpsWorkItemV1(
+          {
+            ...workItemResponse,
+            fields: { ...workItemResponse.fields, "System.TeamProject": "Moved Project" }
+          },
+          workItemContext
+        ),
+      "identity_mismatch"
     );
     const privateValue = `Private${"x".repeat(500)}`;
     const error = expectAdapterError(
@@ -810,7 +829,7 @@ describe("Azure DevOps response projection", () => {
     );
   });
 
-  it("retains the highest reporting revision and never follows provider nextLink", () => {
+  it("projects latest-only reporting rows and never follows provider nextLink", () => {
     const latestRevision = {
       ...workItemResponse,
       rev: 8,
@@ -821,16 +840,9 @@ describe("Azure DevOps response projection", () => {
         "System.ChangedDate": "2026-08-24T08:05:00Z"
       }
     };
-    const historicalRevision = {
-      ...workItemResponse,
-      fields: {
-        ...workItemResponse.fields,
-        "System.State": "Retired historical custom state"
-      }
-    };
     const page = projectAzureDevOpsReportingPageV1(
       {
-        values: [latestRevision, historicalRevision],
+        values: [latestRevision],
         continuationToken: "opaque-watermark",
         isLastBatch: false,
         nextLink:
@@ -855,7 +867,7 @@ describe("Azure DevOps response projection", () => {
       () =>
         projectAzureDevOpsReportingPageV1(
           {
-            values: [workItemResponse, workItemResponse],
+            values: [workItemResponse, latestRevision],
             continuationToken: "opaque-watermark",
             isLastBatch: false
           },
@@ -871,6 +883,16 @@ describe("Azure DevOps response projection", () => {
         ),
       "invalid_response"
     );
+    for (const continuationToken of [" private-watermark ", "private\u202ewatermark"]) {
+      expectAdapterError(
+        () =>
+          projectAzureDevOpsReportingPageV1(
+            { values: [], continuationToken, isLastBatch: false },
+            reportingContext
+          ),
+        "invalid_response"
+      );
+    }
     expectAdapterError(
       () =>
         projectAzureDevOpsReportingPageV1(
@@ -897,6 +919,14 @@ describe("Azure DevOps response projection", () => {
           workItems: [{ id: 42 }, { id: 42 }]
         }),
       "identity_mismatch"
+    );
+    expectAdapterError(
+      () =>
+        projectAzureDevOpsWiqlIdsV1({
+          queryType: "flat",
+          workItems: Array.from({ length: 7_501 }, (_, index) => ({ id: index + 1 }))
+        }),
+      "limit_exceeded"
     );
   });
 });
