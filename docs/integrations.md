@@ -84,9 +84,26 @@ instead of silently discarded. An empty target set is fully off. The
 constructor never selects
 `prepare_externally`, `publish_after_review`, or
 `keep_selected_fields_in_sync`, so it cannot imply an external mutation or
-request an outbound permission. Human-readable presets remain deferred until
-their exact mappings are accepted; a future preset must compile to the same
-explicit intent instead of adding another policy model.
+request an outbound permission.
+
+Named policy presets are deterministic shorthand for the same explicit intent:
+
+| Preset                         | Exact required selections                                                                 |
+| ------------------------------ | ----------------------------------------------------------------------------------------- |
+| `off`                          | None                                                                                      |
+| `link_only`                    | `capture_link`                                                                            |
+| `bring_into_uredan`            | `observe` and `capture_link`                                                              |
+| `keep_selected_fields_in_sync` | `observe`, `capture_link`, and `keep_selected_fields_in_sync` with named, nonempty fields |
+
+Each active-preset target names one resource type and the exact capability ID
+for every required direction, allowing a provider to split observation,
+capture, and synchronization across capabilities. Compilation always emits the
+complete mapping in deterministic manifest-first order. It never selects
+`prepare_externally` or `publish_after_review`, filters unsupported selections,
+or persists a second preset model. The strict planner must accept the complete
+intent; otherwise it returns content-free blocked issues and no weaker subset
+can become active. `off` is a prospective empty policy, not an unlink,
+disconnect, permission revocation, data deletion, or compensating action.
 
 The transition planner and authorization settlement are deterministic and do
 not mutate state:
@@ -124,11 +141,11 @@ revoked. Unsupported, permission-blocked, and unconfirmed directions cannot be
 committed. Every returned plan is deeply frozen. Malformed programmer input
 throws a typed error with a static, content-free message and allowlisted code.
 
-Persistence per owner/connection/resource, named preset mappings, policy
-preview and reconciliation UI, versioned browser/MCP application capabilities,
-offline behavior, and provider-specific permission handoff remain later
-implementation slices. Those user-visible slices must complete the UX-safe
-feature gate and browser/MCP parity before release.
+Persistence per owner/connection/resource, Settings exposure for named presets,
+policy preview and reconciliation UI, versioned browser/MCP application
+capabilities, offline behavior, and provider-specific permission handoff remain
+later implementation slices. Those user-visible slices must complete the
+UX-safe feature gate and browser/MCP parity before release.
 
 ## Provider implementation sequence
 

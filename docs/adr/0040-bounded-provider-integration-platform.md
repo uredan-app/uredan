@@ -96,6 +96,42 @@ mutations require a separate accepted capability or provider ADR. Arbitrary
 user-authored triggers, scripts, conditions, hidden background mutations, and
 a generic hosted automation builder remain excluded.
 
+#### Accepted amendment: deterministic policy presets (2026-08-24)
+
+The following human-readable presets are accepted as deterministic shorthand
+for explicit provider-policy intent:
+
+| Preset                         | Exact required selections                                                                 |
+| ------------------------------ | ----------------------------------------------------------------------------------------- |
+| `off`                          | No selections                                                                             |
+| `link_only`                    | `capture_link`                                                                            |
+| `bring_into_uredan`            | `observe` and `capture_link`                                                              |
+| `keep_selected_fields_in_sync` | `observe`, `capture_link`, and `keep_selected_fields_in_sync` with named, nonempty fields |
+
+An active preset receives one or more explicit target bundles. A bundle names
+the resource type and the exact registered capability ID for each required
+direction; those IDs may differ when a provider separates observation,
+capture, and synchronization capabilities. The compiler expands every bundle
+into the table's complete selection set and canonicalizes it in deterministic
+manifest-first order. `off` accepts no targets and means prospective policy
+only: it does not unlink sources, disconnect an account, revoke provider
+grants, delete retained data, or reverse already acknowledged work.
+
+Preset compilation never chooses `prepare_externally` or
+`publish_after_review`; those remain separately reviewed advanced mutations.
+It also never filters an unknown or unsupported capability, resource,
+direction, or selected field. The strict policy planner evaluates the complete
+compiled intent and blocks it with content-free reason codes if any requirement
+is unavailable. A partially supported preset therefore never becomes a weaker
+active policy.
+
+The compiled explicit intent is the only policy model. Preset IDs are not
+persisted and do not change runtime state, permissions, confirmation,
+authorization, or commit behavior. This amendment accepts the pure compiler;
+Settings exposure, owner-scoped persistence, preview/apply capabilities, and
+provider execution remain later user-visible slices subject to the UX-safe
+feature gate and browser/MCP parity.
+
 Every outbound capability is off by default. Additional provider permission is
 requested just in time when the owner enables the named outcome. The reviewed
 surface identifies the exact account, target, content, and mutation before

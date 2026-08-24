@@ -2,10 +2,12 @@ import { describe, expect, it } from "vitest";
 
 import {
   assertIntegrationProviderPolicy,
+  compileIntegrationProviderPolicyPresetIntent,
   createIntegrationProviderSafeDefaultIntent,
   describeIntegrationProviderCapabilityMatrix,
   githubProviderManifestV1,
   googleCalendarProviderManifestV1,
+  integrationProviderPolicyPresetIds,
   IntegrationProviderPolicyPlanningError,
   parseIntegrationProviderManifest,
   planIntegrationProviderPolicyChange,
@@ -99,6 +101,11 @@ const policyFixtureManifest = parseIntegrationProviderManifest({
       fields: [
         {
           field: "task.lifecycle",
+          authority: "uredan",
+          directions: ["keep_selected_fields_in_sync"]
+        },
+        {
+          field: "task.planning",
           authority: "uredan",
           directions: ["keep_selected_fields_in_sync"]
         }
@@ -822,6 +829,420 @@ describe("integration provider policy planning", () => {
       expect(caught).toBeInstanceOf(IntegrationProviderPolicyPlanningError);
       expect(caught).toMatchObject({ code: "invalid_request" });
       expect(String(caught)).not.toContain("private_message_body");
+    }
+  });
+});
+
+describe("integration provider policy preset compilation", () => {
+  function expectDeepFrozenIntent(compiled: IntegrationProviderPolicyIntent) {
+    expect(Object.isFrozen(compiled)).toBe(true);
+    expect(Object.isFrozen(compiled.enabledCapabilities)).toBe(true);
+    for (const selection of compiled.enabledCapabilities) {
+      expect(Object.isFrozen(selection)).toBe(true);
+      expect(Object.isFrozen(selection.selectedFields)).toBe(true);
+    }
+  }
+
+  it("publishes the four stable preset identifiers and compiles off to an empty policy", () => {
+    expect(integrationProviderPolicyPresetIds).toEqual([
+      "off",
+      "link_only",
+      "bring_into_uredan",
+      "keep_selected_fields_in_sync"
+    ]);
+
+    const compiled = compileIntegrationProviderPolicyPresetIntent({
+      manifest: githubProviderManifestV1,
+      presetId: "off"
+    });
+    expect(compiled).toEqual({
+      provider: "github",
+      manifestVersion: 1,
+      enabledCapabilities: []
+    });
+    expectDeepFrozenIntent(compiled);
+  });
+
+  it("compiles link-only targets to capture_link and canonicalizes reversed target order", () => {
+    const reversed = compileIntegrationProviderPolicyPresetIntent({
+      manifest: githubProviderManifestV1,
+      presetId: "link_only",
+      targets: [
+        { capabilityId: "available_work", resourceType: "pull_request" },
+        { capabilityId: "available_work", resourceType: "issue" }
+      ]
+    });
+    const forward = compileIntegrationProviderPolicyPresetIntent({
+      manifest: githubProviderManifestV1,
+      presetId: "link_only",
+      targets: [
+        { capabilityId: "available_work", resourceType: "issue" },
+        { capabilityId: "available_work", resourceType: "pull_request" }
+      ]
+    });
+
+    expect(reversed).toEqual(forward);
+    expect(reversed.enabledCapabilities).toEqual([
+      {
+        capabilityId: "available_work",
+        resourceType: "issue",
+        direction: "capture_link",
+        selectedFields: []
+      },
+      {
+        capabilityId: "available_work",
+        resourceType: "pull_request",
+        direction: "capture_link",
+        selectedFields: []
+      }
+    ]);
+    expectDeepFrozenIntent(reversed);
+  });
+
+  it("canonicalizes unavailable targets before strict planning blocks them", () => {
+    const unavailableTargets = [
+      { capabilityId: "z_unknown", resourceType: "z_item" },
+      { capabilityId: "a_unknown", resourceType: "z_item" },
+      { capabilityId: "a_unknown", resourceType: "a_item" }
+    ] as const;
+    const reversed = compileIntegrationProviderPolicyPresetIntent({
+      manifest: githubProviderManifestV1,
+      presetId: "link_only",
+      targets: [...unavailableTargets].reverse()
+    });
+    const forward = compileIntegrationProviderPolicyPresetIntent({
+      manifest: githubProviderManifestV1,
+      presetId: "link_only",
+      targets: unavailableTargets
+    });
+
+    expect(reversed).toEqual(forward);
+    expect(reversed.enabledCapabilities).toEqual([
+      {
+        capabilityId: "a_unknown",
+        resourceType: "a_item",
+        direction: "capture_link",
+        selectedFields: []
+      },
+      {
+        capabilityId: "a_unknown",
+        resourceType: "z_item",
+        direction: "capture_link",
+        selectedFields: []
+      },
+      {
+        capabilityId: "z_unknown",
+        resourceType: "z_item",
+        direction: "capture_link",
+        selectedFields: []
+      }
+    ]);
+
+    expect(
+      planIntegrationProviderPolicyChange({
+        manifest: githubProviderManifestV1,
+        confirmed: {
+          policyScopeId: "unavailable_targets",
+          version: 0,
+          intent: {
+            provider: "github",
+            manifestVersion: 1,
+            enabledCapabilities: []
+          }
+        },
+        grantedScopes: declaredScopes(githubProviderManifestV1),
+        requestedIntent: reversed,
+        transitionId: "unavailable_targets_transition",
+        trustedConfirmationReceipts: []
+      })
+    ).toMatchObject({
+      outcome: "blocked",
+      candidateIntent: null,
+      issues: [
+        { reasonCode: "capability_unknown", selectionIndex: 0 },
+        { reasonCode: "capability_unknown", selectionIndex: 1 },
+        { reasonCode: "capability_unknown", selectionIndex: 2 }
+      ]
+    });
+  });
+
+  it("keeps bring-into-Uredan exactly equivalent to the current safe default", () => {
+    for (const manifest of [githubProviderManifestV1, googleCalendarProviderManifestV1]) {
+      const targets = manifest.capabilities
+        .flatMap(({ id, resourceTypes }) =>
+          resourceTypes.map((resourceType) => ({
+            capabilityId: id,
+            resourceType
+          }))
+        )
+        .reverse();
+      const compiled = compileIntegrationProviderPolicyPresetIntent({
+        manifest,
+        presetId: "bring_into_uredan",
+        targets: targets.map(({ capabilityId, resourceType }) => ({
+          observeCapabilityId: capabilityId,
+          captureLinkCapabilityId: capabilityId,
+          resourceType
+        }))
+      });
+      const safeDefault = createIntegrationProviderSafeDefaultIntent({ manifest, targets });
+
+      expect(compiled).toEqual(safeDefault);
+      expect(compiled.enabledCapabilities.map(({ direction }) => direction)).not.toContain(
+        "prepare_externally"
+      );
+      expect(compiled.enabledCapabilities.map(({ direction }) => direction)).not.toContain(
+        "publish_after_review"
+      );
+      expect(compiled.enabledCapabilities.map(({ direction }) => direction)).not.toContain(
+        "keep_selected_fields_in_sync"
+      );
+
+      const planned = planIntegrationProviderPolicyChange({
+        manifest,
+        confirmed: {
+          policyScopeId: `preset_${manifest.provider}`,
+          version: 0,
+          intent: {
+            provider: manifest.provider,
+            manifestVersion: manifest.manifestVersion,
+            enabledCapabilities: []
+          }
+        },
+        grantedScopes: declaredScopes(manifest),
+        requestedIntent: compiled,
+        transitionId: `preset_transition_${manifest.provider}`,
+        trustedConfirmationReceipts: []
+      });
+      expect(planned).toMatchObject({
+        outcome: "ready",
+        missingScopes: [],
+        requiredConfirmations: []
+      });
+      expectDeepFrozenIntent(compiled);
+    }
+  });
+
+  it("emits exact synchronization intent for current providers and lets planning fail closed", () => {
+    for (const [manifest, capabilityId, resourceType] of [
+      [githubProviderManifestV1, "available_work", "issue"],
+      [googleCalendarProviderManifestV1, "calendar_events", "event"]
+    ] as const) {
+      const compiled = compileIntegrationProviderPolicyPresetIntent({
+        manifest,
+        presetId: "keep_selected_fields_in_sync",
+        targets: [
+          {
+            observeCapabilityId: capabilityId,
+            captureLinkCapabilityId: capabilityId,
+            synchronizationCapabilityId: capabilityId,
+            resourceType,
+            selectedFields: ["task.lifecycle"]
+          }
+        ]
+      });
+
+      expect(compiled.enabledCapabilities).toEqual([
+        { capabilityId, resourceType, direction: "observe", selectedFields: [] },
+        { capabilityId, resourceType, direction: "capture_link", selectedFields: [] },
+        {
+          capabilityId,
+          resourceType,
+          direction: "keep_selected_fields_in_sync",
+          selectedFields: ["task.lifecycle"]
+        }
+      ]);
+
+      const planned = planIntegrationProviderPolicyChange({
+        manifest,
+        confirmed: {
+          policyScopeId: `sync_${manifest.provider}`,
+          version: 0,
+          intent: {
+            provider: manifest.provider,
+            manifestVersion: manifest.manifestVersion,
+            enabledCapabilities: []
+          }
+        },
+        grantedScopes: declaredScopes(manifest),
+        requestedIntent: compiled,
+        transitionId: `sync_transition_${manifest.provider}`,
+        trustedConfirmationReceipts: []
+      });
+      expect(planned).toMatchObject({
+        outcome: "blocked",
+        candidateIntent: null,
+        issues: [{ reasonCode: "direction_unsupported", selectionIndex: 2 }]
+      });
+      expectDeepFrozenIntent(compiled);
+    }
+  });
+
+  it("does not silently omit one unsupported direction from a partially supported preset", () => {
+    const compiled = compileIntegrationProviderPolicyPresetIntent({
+      manifest: policyFixtureManifest,
+      presetId: "bring_into_uredan",
+      targets: [
+        {
+          observeCapabilityId: "work_items",
+          captureLinkCapabilityId: "selected_work_item_sync",
+          resourceType: "work_item"
+        }
+      ]
+    });
+
+    expect(compiled.enabledCapabilities).toEqual([
+      {
+        capabilityId: "work_items",
+        resourceType: "work_item",
+        direction: "observe",
+        selectedFields: []
+      },
+      {
+        capabilityId: "selected_work_item_sync",
+        resourceType: "work_item",
+        direction: "capture_link",
+        selectedFields: []
+      }
+    ]);
+    expect(
+      plan({
+        confirmed: confirmedPolicy([]),
+        requestedIntent: compiled,
+        grantedScopes: [readScope, writeScope]
+      })
+    ).toMatchObject({
+      outcome: "blocked",
+      candidateIntent: null,
+      issues: [{ reasonCode: "direction_unsupported", selectionIndex: 1 }]
+    });
+  });
+
+  it("canonicalizes synchronization fields and preserves permission plus confirmation gates", () => {
+    const compiled = compileIntegrationProviderPolicyPresetIntent({
+      manifest: policyFixtureManifest,
+      presetId: "keep_selected_fields_in_sync",
+      targets: [
+        {
+          observeCapabilityId: "work_items",
+          captureLinkCapabilityId: "work_items",
+          synchronizationCapabilityId: "selected_work_item_sync",
+          resourceType: "work_item",
+          selectedFields: ["task.planning", "task.lifecycle"]
+        }
+      ]
+    });
+    const synchronizationSelection: IntegrationProviderCapabilitySelection = {
+      capabilityId: "selected_work_item_sync",
+      resourceType: "work_item",
+      direction: "keep_selected_fields_in_sync",
+      selectedFields: ["task.lifecycle", "task.planning"]
+    };
+
+    expect(compiled.enabledCapabilities).toEqual([
+      {
+        capabilityId: "work_items",
+        resourceType: "work_item",
+        direction: "observe",
+        selectedFields: []
+      },
+      {
+        capabilityId: "work_items",
+        resourceType: "work_item",
+        direction: "capture_link",
+        selectedFields: []
+      },
+      synchronizationSelection
+    ]);
+    expect(
+      plan({
+        confirmed: confirmedPolicy([]),
+        requestedIntent: compiled,
+        grantedScopes: [readScope]
+      })
+    ).toMatchObject({
+      outcome: "permission_required",
+      missingScopes: [writeScope],
+      requiredConfirmations: [synchronizationSelection]
+    });
+    expect(
+      plan({
+        confirmed: confirmedPolicy([]),
+        requestedIntent: compiled,
+        grantedScopes: [writeScope, readScope]
+      })
+    ).toMatchObject({
+      outcome: "confirmation_required",
+      missingScopes: [],
+      requiredConfirmations: [synchronizationSelection]
+    });
+    expect(
+      plan({
+        confirmed: confirmedPolicy([]),
+        requestedIntent: compiled,
+        grantedScopes: [writeScope, readScope],
+        trustedConfirmationReceipts: [confirmationReceipt(synchronizationSelection)]
+      })
+    ).toMatchObject({ outcome: "ready", candidateIntent: compiled });
+    expectDeepFrozenIntent(compiled);
+  });
+
+  it("rejects malformed and duplicate preset requests with static content-free errors", () => {
+    const privateValue = "private_message_body";
+    const duplicateLinkTarget = {
+      capabilityId: "available_work",
+      resourceType: "issue"
+    } as const;
+    const cases: unknown[] = [
+      privateValue,
+      null,
+      { manifest: githubProviderManifestV1, presetId: "off", targets: [] },
+      {
+        manifest: githubProviderManifestV1,
+        presetId: "link_only",
+        targets: [duplicateLinkTarget, duplicateLinkTarget]
+      },
+      {
+        manifest: policyFixtureManifest,
+        presetId: "keep_selected_fields_in_sync",
+        targets: [
+          {
+            observeCapabilityId: "work_items",
+            captureLinkCapabilityId: "work_items",
+            synchronizationCapabilityId: "selected_work_item_sync",
+            resourceType: "work_item",
+            selectedFields: []
+          }
+        ]
+      },
+      {
+        manifest: policyFixtureManifest,
+        presetId: "keep_selected_fields_in_sync",
+        targets: [
+          {
+            observeCapabilityId: "work_items",
+            captureLinkCapabilityId: "work_items",
+            synchronizationCapabilityId: "selected_work_item_sync",
+            resourceType: "work_item",
+            selectedFields: [privateValue, privateValue]
+          }
+        ]
+      }
+    ];
+
+    for (const testCase of cases) {
+      let caught: unknown;
+      try {
+        compileIntegrationProviderPolicyPresetIntent(testCase as never);
+      } catch (error) {
+        caught = error;
+      }
+      expect(caught).toBeInstanceOf(IntegrationProviderPolicyPlanningError);
+      expect(caught).toMatchObject({ code: "invalid_request" });
+      expect(String(caught)).toBe(
+        "IntegrationProviderPolicyPlanningError: Integration provider policy planning failed."
+      );
+      expect(String(caught)).not.toContain(privateValue);
     }
   });
 });
