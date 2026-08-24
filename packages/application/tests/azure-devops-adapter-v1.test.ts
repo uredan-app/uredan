@@ -196,7 +196,12 @@ describe("inert Azure DevOps provider manifest", () => {
         tokenLogging: false,
         taskContentLogging: false,
         providerContentLogging: false
-      }
+      },
+      selectableResources: [
+        { type: "organization", cardinality: "many", lifecycleScope: "connection" },
+        { type: "project", cardinality: "many", lifecycleScope: "connection" },
+        { type: "repository", cardinality: "many", lifecycleScope: "connection" }
+      ]
     });
     expect(
       azureDevOpsProviderManifestV1.capabilities.map(({ id, resourceTypes }) => ({

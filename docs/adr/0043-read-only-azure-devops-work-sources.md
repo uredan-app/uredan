@@ -43,6 +43,7 @@ from GitHub by analogy:
 The decision below is based on Microsoft's current
 [Entra OAuth guidance](https://learn.microsoft.com/en-us/azure/devops/integrate/get-started/authentication/entra-oauth?view=azure-devops),
 [authentication and scope reference](https://learn.microsoft.com/en-us/azure/devops/integrate/get-started/authentication/oauth?view=azure-devops),
+[multitenant issuer validation](https://learn.microsoft.com/en-us/entra/identity-platform/access-tokens#validate-the-issuer),
 [REST API references](https://learn.microsoft.com/en-us/rest/api/azure/devops/?view=azure-devops-rest-7.1),
 [organization URL guidance](https://learn.microsoft.com/en-us/azure/devops/extend/develop/work-with-urls?view=azure-devops),
 [rate-limit contract](https://learn.microsoft.com/en-us/azure/devops/integrate/concepts/rate-limits?view=azure-devops),
@@ -71,11 +72,12 @@ route, MCP capability, UI, feature flag, or production access.
 - One independently authorized connection represents one Entra identity in one
   tenant. An owner may connect zero, one, or many such accounts. Repeated
   accounts remain independently recoverable and removable.
-- Setup is **Connect -> Microsoft consent -> choose an organization and the
-  bounded projects or repositories that Uredan may observe -> done**. When
-  exactly one safe resource is accessible it may be selected by default; an
-  ambiguous organization, project, or repository is never guessed. Later
-  resource changes remain inline in Settings.
+- Setup is **Connect -> Microsoft consent -> choose one or more organizations
+  and the bounded projects or repositories that Uredan may observe -> done**.
+  One connection may observe multiple organizations available to that exact
+  Entra identity. When exactly one safe resource is accessible it may be
+  selected by default; an ambiguous organization, project, or repository is
+  never guessed. Later resource changes remain inline in Settings.
 - Boards observation is limited to explicitly selected projects. Repos
   observation is limited further to explicitly selected repositories. Selecting
   a project for Boards does not silently select all of its repositories.
@@ -125,6 +127,25 @@ they do not narrow the issued token. The consent surface must make that residual
 access explicit. A future security spike may evaluate separate fixed Entra app
 registrations for narrower outcome bundles, but this ADR neither assumes nor
 implements dynamic Azure DevOps consent.
+
+The callback must require the token response's scope metadata to confirm that
+exact Azure DevOps bundle before retaining a grant. A missing permission starts
+a fresh owner-bound authorization transaction with `prompt=consent`; it never
+creates a partially authorized connection. An unexpected Azure permission,
+including a write or manage permission, fails closed as an app-configuration
+error. The Azure resource token response cannot reveal permissions registered
+for another API, so the Entra registration itself still requires an independent
+environment audit proving that it contains no Microsoft Graph or other API
+permission. Refresh may carry forward only the exact bundle already confirmed
+at connection time, and must revalidate it whenever Entra returns updated scope
+metadata.
+
+For multitenant ID-token validation, an unverified GUID `tid` may select only
+the corresponding fixed-host tenant-specific Microsoft signing-key endpoint.
+It grants no authority. Signature, algorithm, audience, exact tenant issuer,
+verified `tid`, nonce, lifetime, and stable identity claims must all validate
+before the identity is used. This avoids trusting a tenant-independent signing
+key outside the issuer scope Microsoft assigns to it.
 
 Never request a PAT, legacy Azure DevOps OAuth grant, client credential,
 service principal, managed identity, `user_impersonation`, Microsoft Graph,

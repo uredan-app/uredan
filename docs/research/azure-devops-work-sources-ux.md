@@ -59,10 +59,12 @@ before composing Azure in Planner or Tasks.
 
 This review used current repository code, shared component stories, accepted
 Uredan research, official Microsoft platform and REST documentation, and
-first-party competitor help material. The running product was not launched:
-there is no Azure DevOps adapter, Entra application, callback, test tenant, or
-synthetic Azure provider fixture on this branch, so a live Azure path does not
-exist to exercise. The existing Uredan journey was traced in code and stories.
+first-party competitor help material. The running Azure journey was not
+launched: the source tree now has an inert manifest, strict data adapter, and
+pure Entra transport boundary, but no registered provider, callback route,
+persisted Azure connection, Entra application, test tenant, or synthetic
+Settings fixture. A live Azure path therefore still does not exist to
+exercise. The existing Uredan journey was traced in code, stories, and tests.
 
 No live Sunsama, Akiflow, Morgen, Linear, Microsoft Entra, or Azure DevOps
 account was used. Competitor evidence therefore records documented interaction
@@ -72,6 +74,41 @@ tenant consent policy, Conditional Access, organization membership, and
 project permissions can still vary. Provider implementation must revalidate
 the exact Entra consent and Azure DevOps REST behavior in isolated nonproduction
 before rollout.
+
+### AZDO-03 implementation revalidation
+
+The first connection slice was revalidated on 2026-08-24 against Microsoft's
+current Entra authorization-code, ID-token, and Azure DevOps resource guidance
+plus the existing Google Calendar and GitHub connection code. It establishes
+only the server-side trust seam: the organization-only Entra v2 authority,
+exact callback-path and HTTPS contract, code-only response, PKCE S256, opaque
+state and nonce inputs, the fixed Azure DevOps resource `/.default` request,
+server-side code and refresh exchange, and verified tenant-bound issuer,
+audience, object, subject, and nonce claims. An unverified GUID tenant claim is
+used only to choose that tenant's fixed-host signing-key endpoint; the resulting
+signature, exact issuer, and verified tenant must agree before any identity is
+accepted. It rejects the consumer tenant and never requests `email`, Microsoft
+Graph, PAT, legacy OAuth, client credentials, or a dynamic Azure DevOps scope.
+
+The token response must confirm exactly `vso.profile`, `vso.work`, and
+`vso.code` before a grant is accepted. Partial prior `.default` consent fails
+closed and can start a new transaction with Entra's forced-consent prompt;
+unexpected read, write, manage, or other-resource scopes fail as configuration
+errors. This response proves only the permissions on that Azure DevOps token.
+The Entra registration still needs separate provider-console and nonproduction
+evidence that it contains no Graph, write, or unrelated API permissions; the
+access token stays opaque in application code. Refresh keeps the last exact
+confirmed bundle when Entra omits unchanged scope metadata and revalidates any
+scope metadata that Entra does return. Rate limits, server failures, and
+`temporarily_unavailable` remain retryable instead of changing connection
+health to reconnect-required.
+
+This slice changes no rendered surface and adds zero steps or focus
+transitions. The accepted Settings sequence, 375 px behavior, keyboard/touch
+contract, loading and recovery states, and broad-code disclosure remain the
+gate for the later persistence and UI slices. The provider remains absent from
+the runtime registry, so the new transport cannot be reached by a browser,
+worker, or MCP client.
 
 ## User outcome and frequency
 
@@ -249,7 +286,14 @@ Microsoft documentation reviewed on 2026-08-24 establishes these constraints:
   callers to request `/.default` for every Azure DevOps permission configured
   on the app registration. Microsoft identity-platform
   [`.default` semantics](https://learn.microsoft.com/en-us/entra/identity-platform/scopes-oidc#the-default-scope)
-  confirm that this is static consent rather than an incremental scope picker.
+  confirm that this is static consent rather than an incremental scope picker,
+  and describe detecting a partial prior grant from returned scope metadata
+  before restarting authorization with `prompt=consent`.
+- Microsoft identity-platform
+  [multitenant issuer validation](https://learn.microsoft.com/en-us/entra/identity-platform/access-tokens#validate-the-issuer)
+  requires the token issuer, GUID tenant claim, and signing-key issuer scope to
+  agree. A tenant-specific metadata/key endpoint makes exact issuer validation
+  sufficient and prevents a cross-tenant key from authenticating the token.
 - [Azure DevOps OAuth guidance](https://learn.microsoft.com/en-us/azure/devops/integrate/get-started/authentication/oauth?view=azure-devops)
   says new applications should use Entra, legacy Azure DevOps OAuth stopped new
   registrations in April 2025 and is scheduled for full deprecation in 2026,
@@ -434,7 +478,8 @@ The setup journey is:
 5. If exactly one usable organization/project scope exists, show it as the
    proposed safe default and let the owner confirm. Otherwise choose one or
    more organizations, then projects for Boards and repositories for Repos in
-   one bounded inline configuration. Nothing is selected merely because it is
+   one bounded inline configuration. One connection may retain multiple
+   explicitly selected organizations; nothing is selected merely because it is
    visible.
 6. Finish with the confirmed account section focused. Advanced resource
    changes remain inline; there is no nickname, wizard destination, global
