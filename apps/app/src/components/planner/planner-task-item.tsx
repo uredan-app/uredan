@@ -659,6 +659,7 @@ export type SortableTaskProps = {
   onToggle: (task: PlannerTask, origin: TaskCompletionOrigin) => void;
   onEdit: (task: PlannerTask, event?: ReactMouseEvent<HTMLElement>) => void;
   onContextMenuOpen: (task: PlannerTask) => void;
+  onCopyForAssistant: (task: PlannerTask) => void | Promise<void>;
   onOpenInCodex: (task: PlannerTask) => void | Promise<void>;
   onCopyTask: (task: PlannerTask, format: "markdown" | "plain") => void | Promise<void>;
   onCopySelection: (format: "markdown" | "plain") => void | Promise<void>;
@@ -725,6 +726,7 @@ export function SortableTask({
   onToggle,
   onEdit,
   onContextMenuOpen,
+  onCopyForAssistant,
   onOpenInCodex,
   onCopyTask,
   onCopySelection,
@@ -1031,6 +1033,7 @@ export function SortableTask({
                   disabled: duplicateDisabled,
                   onSelect: () => onDuplicate(task)
                 }}
+                onCopyForAssistant={() => onCopyForAssistant(task)}
                 onOpenInCodex={() => onOpenInCodex(task)}
                 onOpenDetails={() => onEdit(task)}
                 onToggleCompletion={() => onToggleFromMenu(task)}
@@ -1159,6 +1162,7 @@ export function SortableTask({
               groupingDisabled || contextTasks.some(({ parentTaskId }) => Boolean(parentTaskId)),
             onSelect: onGroupSelection
           }}
+          onCopyForAssistant={() => onCopyForAssistant(task)}
           onOpenInCodex={() => onOpenInCodex(task)}
           onOpenDetails={() => onEdit(task)}
           onToggleCompletion={onToggleSelectionCompletion}

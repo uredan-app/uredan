@@ -39,6 +39,7 @@ import {
 import { createDueDateOptions } from "@/lib/task-date-options";
 import { attachDraftsToTask, type ClientTaskAttachment } from "@/lib/task-attachments-client";
 import { openCodexTaskHandoff } from "@/lib/codex-task-deep-link";
+import { copyTaskAssistantHandoff } from "@/lib/task-assistant-handoff";
 import { copyTasksToClipboard } from "@/lib/task-copy";
 import { sharedTaskListId, taskLabelSelectionState } from "@/lib/task-label-context";
 import { visibleTaskIds } from "@/lib/task-selection";
@@ -3439,6 +3440,15 @@ export function TasksClient({
     }
   }
 
+  async function copyTaskForAssistant(task: PlannerTask) {
+    try {
+      await copyTaskAssistantHandoff(task);
+      setStatusMessage("Assistant handoff copied.");
+    } catch {
+      setStatusMessage("The assistant handoff could not be copied. Try again.");
+    }
+  }
+
   function openGroupingDialog() {
     const selectedTasks = selectedTasksInVisibleOrder();
     if (selectedTasks.length < 2) return;
@@ -6473,6 +6483,7 @@ export function TasksClient({
             !offlineQuickAdd.online,
           onSelect: openGroupingDialog
         }}
+        onCopyForAssistant={() => copyTaskForAssistant(task)}
         onOpenInCodex={() => openTaskInCodex(task)}
         onOpenDetails={() => handleTaskActivation(task)}
         onToggleCompletion={toggleSelectedTasksCompletion}
@@ -6607,6 +6618,7 @@ export function TasksClient({
           disabled: contextMutationDisabled || (mode === "live" && !offlineQuickAdd.online),
           onSelect: () => duplicateTask(task)
         }}
+        onCopyForAssistant={() => copyTaskForAssistant(task)}
         onOpenInCodex={() => openTaskInCodex(task)}
         onOpenDetails={() => handleTaskActivation(task)}
         onToggleCompletion={async () => {

@@ -5,6 +5,7 @@ import {
   CalendarDaysIcon,
   CalendarMinusIcon,
   CheckIcon,
+  ClipboardCopyIcon,
   CopyIcon,
   CopyPlusIcon,
   ExternalLinkIcon,
@@ -111,6 +112,7 @@ export type TaskActionsContextMenuContentProps = {
   mutationDisabled: boolean;
   duplicate: TaskMenuAction;
   group: TaskMenuAction;
+  onCopyForAssistant: () => void | Promise<void>;
   onOpenInCodex: () => void | Promise<void>;
   onOpenDetails: () => void;
   onToggleCompletion: () => void | Promise<void>;
@@ -125,6 +127,7 @@ export function TaskActionsContextMenuContent({
   mutationDisabled,
   duplicate,
   group,
+  onCopyForAssistant,
   onOpenInCodex,
   onOpenDetails,
   onToggleCompletion,
@@ -151,6 +154,9 @@ export function TaskActionsContextMenuContent({
             >
               Duplicate task
               <ContextMenuShortcut keys={["shift", "D"]} />
+            </ContextMenuItem>
+            <ContextMenuItem icon={<ClipboardCopyIcon />} onClick={() => void onCopyForAssistant()}>
+              Copy for assistant
             </ContextMenuItem>
             <ContextMenuItem icon={<ExternalLinkIcon />} onClick={() => void onOpenInCodex()}>
               Open in Codex
@@ -193,6 +199,7 @@ export type TaskActionsDropdownMenuProps = {
   completed: boolean;
   mutationDisabled: boolean;
   duplicate: TaskMenuAction;
+  onCopyForAssistant: () => void | Promise<void>;
   onOpenInCodex: () => void | Promise<void>;
   onOpenDetails: () => void;
   onToggleCompletion: () => void | Promise<void>;
@@ -207,6 +214,7 @@ export function TaskActionsDropdownMenu({
   completed,
   mutationDisabled,
   duplicate,
+  onCopyForAssistant,
   onOpenInCodex,
   onOpenDetails,
   onToggleCompletion,
@@ -240,6 +248,12 @@ export function TaskActionsDropdownMenu({
             onClick={() => runTaskMenuAction(duplicate.onSelect)}
           >
             Duplicate task
+          </DropdownMenuItem>
+          <DropdownMenuItem
+            icon={<ClipboardCopyIcon />}
+            onClick={() => runTaskMenuAction(onCopyForAssistant)}
+          >
+            Copy for assistant
           </DropdownMenuItem>
           <DropdownMenuItem
             icon={<ExternalLinkIcon />}

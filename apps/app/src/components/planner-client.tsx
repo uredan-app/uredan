@@ -99,6 +99,7 @@ import {
 import { createDueDateOptions } from "@/lib/task-date-options";
 import { attachDraftsToTask } from "@/lib/task-attachments-client";
 import { openCodexTaskHandoff } from "@/lib/codex-task-deep-link";
+import { copyTaskAssistantHandoff } from "@/lib/task-assistant-handoff";
 import { copyTasksToClipboard } from "@/lib/task-copy";
 import { isTextEditingTarget, visibleTaskIds } from "@/lib/task-selection";
 import {
@@ -1928,6 +1929,15 @@ export function PlannerClient({
       await openCodexTaskHandoff(task);
     } catch {
       setActionAnnouncement("The task could not be opened in Codex. Try again.");
+    }
+  }
+
+  async function copyTaskForAssistant(task: PlannerTask) {
+    try {
+      await copyTaskAssistantHandoff(task);
+      setActionAnnouncement("Assistant handoff copied.");
+    } catch {
+      setActionAnnouncement("The assistant handoff could not be copied. Try again.");
     }
   }
 
@@ -5179,6 +5189,7 @@ export function PlannerClient({
         void toggleTask(selectedTask, { celebrationOrigin: origin }),
       onEdit: (selectedTask, event) => handleTaskActivation(selectedTask, group, event),
       onContextMenuOpen: handleTaskContextMenuOpen,
+      onCopyForAssistant: copyTaskForAssistant,
       onOpenInCodex: openTaskInCodex,
       onCopyTask: copyTask,
       onCopySelection: copySelectedTasks,
