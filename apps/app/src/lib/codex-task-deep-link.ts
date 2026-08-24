@@ -1,18 +1,15 @@
-import { loadTaskChecklists, tasksAsMarkdown, type CopyableTask } from "./task-copy";
+import {
+  prepareTaskAssistantHandoff,
+  taskAssistantHandoffPrompt,
+  type TaskAssistantHandoff
+} from "./task-assistant-handoff";
 
 const UREDAN_REPOSITORY_ORIGIN_URL = "https://github.com/uredan-app/uredan.git";
 
-export type CodexTaskHandoff = CopyableTask;
+export type CodexTaskHandoff = TaskAssistantHandoff;
 
 export function codexTaskPrompt(task: CodexTaskHandoff): string {
-  const taskId = task.id.replaceAll(/[\r\n]/g, " ").trim();
-  return [
-    "Work on this Uredan task. Use the task ID to reference it through Uredan if needed.",
-    "",
-    `Uredan task ID: ${taskId}`,
-    "",
-    tasksAsMarkdown([task])
-  ].join("\n");
+  return taskAssistantHandoffPrompt(task);
 }
 
 export function codexTaskDeepLink(task: CodexTaskHandoff): string {
@@ -25,7 +22,6 @@ export async function openCodexTaskHandoff(
   task: CodexTaskHandoff,
   navigate: (href: string) => void = (href) => window.location.assign(href)
 ): Promise<void> {
-  const [taskWithChecklist] = await loadTaskChecklists([task]);
-  if (!taskWithChecklist) throw new Error("The task could not be prepared for Codex.");
+  const taskWithChecklist = await prepareTaskAssistantHandoff(task);
   navigate(codexTaskDeepLink(taskWithChecklist));
 }

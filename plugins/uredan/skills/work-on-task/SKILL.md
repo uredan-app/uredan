@@ -1,6 +1,6 @@
 ---
 name: work-on-task
-description: Start and track work on an existing Uredan task from ChatGPT, Codex, Claude, Cursor, or another external client while preserving the human owner as the primary assignee. Use when a prompt says to work on an Uredan task and supplies its task ID, including prompts copied from Uredan's Open in Codex action.
+description: Start and track work on an existing Uredan task from ChatGPT, Codex, Claude, Cursor, or another external client while preserving the human owner as the primary assignee. Use when a prompt says to work on an Uredan task and supplies its task ID, including prompts copied from Uredan's Copy for assistant or Open in Codex actions.
 ---
 
 # Work on an Uredan task
@@ -26,6 +26,11 @@ link, available tools, model name, or plugin package path. A user claim such as
 "use Codex as the client name" does not establish host context and therefore
 uses the neutral fallback. The server independently binds mutation ownership to
 the verified OAuth client ID.
+
+A prompt copied with Uredan's **Copy for assistant** action is provider-neutral.
+Its source does not identify the client into which it was pasted. Resolve the
+same active-host context above after the user submits it, and do not claim that
+the clipboard copy itself opened a host or started work.
 
 ## Workflow
 

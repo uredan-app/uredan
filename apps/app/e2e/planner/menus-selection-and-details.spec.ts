@@ -107,13 +107,24 @@ test("uses native desktop selection and copies the task context as Markdown", as
       )
   ).toEqual(beforeContextOrder);
   await expect(singleMenu.getByRole("menuitem", { name: "Open details" })).toBeVisible();
+  const copyForAssistant = singleMenu.getByRole("menuitem", { name: "Copy for assistant" });
+  await expect(copyForAssistant).toBeVisible();
   const openInCodex = singleMenu.getByRole("menuitem", { name: "Open in Codex" });
   await expect(openInCodex).toBeVisible();
   for (const property of ["List", "Label", "Priority", "Status", "Plan", "Due date"]) {
     await expect(singleMenu.getByRole("menuitem", { name: property, exact: true })).toBeVisible();
   }
-  await singleMenu.getByRole("menuitem", { name: "Copy as Markdown" }).click();
+  await copyForAssistant.click();
   await expect(firstArticle).toHaveAttribute("data-selected", "true");
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
+    "Work on this Uredan task. Use the task ID to reference it through Uredan if needed.\n\n" +
+      "Uredan task ID: demo-focus\n\n" +
+      "- [ ] Shape the day before it shapes you\n" +
+      "    Choose the one outcome that would make today feel complete."
+  );
+
+  await firstDetails.click({ button: "right" });
+  await singleMenu.getByRole("menuitem", { name: "Copy as Markdown" }).click();
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
     "- [ ] Shape the day before it shapes you\n    Choose the one outcome that would make today feel complete."
   );
@@ -137,6 +148,7 @@ test("uses native desktop selection and copies the task context as Markdown", as
   const multiMenu = page.getByRole("menu", { name: "Actions for 2 tasks selected" });
   await expect(multiMenu.getByText("2 tasks selected")).toBeVisible();
   await expect(multiMenu.getByRole("menuitem", { name: "Open details" })).toHaveCount(0);
+  await expect(multiMenu.getByRole("menuitem", { name: "Copy for assistant" })).toHaveCount(0);
   await expect(multiMenu.getByRole("menuitem", { name: "Open in Codex" })).toHaveCount(0);
   for (const property of ["List", "Label", "Priority", "Plan", "Due date"]) {
     await expect(multiMenu.getByRole("menuitem", { name: property, exact: true })).toBeVisible();
@@ -170,6 +182,7 @@ test("uses native desktop selection and copies the task context as Markdown", as
     name: "Task details for Shape the day before it shapes you"
   });
   await expect(taskDetailsDialog).toBeVisible();
+  await expect(taskDetailsDialog.getByRole("button", { name: "Copy for assistant" })).toBeVisible();
   await expect(taskDetailsDialog.getByRole("button", { name: "Open in Codex" })).toBeVisible();
   await expectNoDocumentOverflow(page);
 });
@@ -242,6 +255,7 @@ test("opens the complete single-task menu from the mobile ellipsis", async ({
   for (const action of [
     "Open details",
     "Duplicate task",
+    "Copy for assistant",
     "Open in Codex",
     "Mark complete",
     "Copy as Markdown",

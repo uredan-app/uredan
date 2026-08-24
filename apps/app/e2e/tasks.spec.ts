@@ -712,6 +712,7 @@ test("opens Task Library details, saves changes, and restores row focus", async 
   await page.goForward();
   await expect(page).toHaveURL(taskUrl.href);
   await expect(inspector.getByRole("heading", { name: "Task details" })).toBeVisible();
+  await expect(inspector.getByRole("button", { name: "Copy for assistant" })).toBeVisible();
   await expect(inspector.getByRole("button", { name: "Open in Codex" })).toBeVisible();
   await expect(
     page.getByRole("dialog", { name: "Task details for Review launch notes" })
@@ -1004,6 +1005,7 @@ test("uses the complete task-actions menu from the mobile ellipsis", async ({
   for (const action of [
     "Open details",
     "Duplicate task",
+    "Copy for assistant",
     "Open in Codex",
     "Mark complete",
     "Copy as Markdown",
@@ -1021,6 +1023,14 @@ test("uses the complete task-actions menu from the mobile ellipsis", async ({
   }
   await expect(page.getByRole("checkbox", { name: `Select ${title}` })).toHaveCount(0);
 
+  await menu.getByRole("menuitem", { name: "Copy for assistant" }).click();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
+    "Work on this Uredan task. Use the task ID to reference it through Uredan if needed.\n\n" +
+      "Uredan task ID: demo-review\n\n" +
+      `- [ ] ${title}`
+  );
+
+  await trigger.click();
   await menu.getByRole("menuitem", { name: "Copy as Markdown" }).click();
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(`- [ ] ${title}`);
 
@@ -1094,6 +1104,7 @@ test("activates Tasks batch selection from native modifiers and right-click", as
   const singleMenu = page.getByRole("menu", {
     name: "Actions for Book the dentist appointment"
   });
+  await expect(singleMenu.getByRole("menuitem", { name: "Copy for assistant" })).toBeVisible();
   const openInCodex = singleMenu.getByRole("menuitem", { name: "Open in Codex" });
   await expect(openInCodex).toBeVisible();
   for (const property of ["List", "Label", "Priority", "Status", "Plan", "Due date"]) {

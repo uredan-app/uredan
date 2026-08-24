@@ -1060,6 +1060,7 @@ export const MobileActionsMenu: Story = {
         completed={false}
         mutationDisabled={false}
         duplicate={{ onSelect: fn() }}
+        onCopyForAssistant={fn()}
         onOpenInCodex={fn()}
         onOpenDetails={fn()}
         onToggleCompletion={fn()}

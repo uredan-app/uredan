@@ -2,6 +2,7 @@
 
 import { errorMessage } from "@/lib/error-message";
 import { openCodexTaskHandoff } from "@/lib/codex-task-deep-link";
+import { copyTaskAssistantHandoff } from "@/lib/task-assistant-handoff";
 import {
   BRAINDUMP_GROUP,
   effectivePlannerTaskStatus,
@@ -61,6 +62,7 @@ import {
 import {
   ArrowLeftIcon,
   CheckIcon,
+  ClipboardCopyIcon,
   DownloadIcon,
   ExternalLinkIcon,
   FileIcon,
@@ -265,6 +267,11 @@ function TaskInspector({
   const [unlinkPending, setUnlinkPending] = useState(false);
   const [unlinkError, setUnlinkError] = useState<string | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [assistantCopyPending, setAssistantCopyPending] = useState(false);
+  const [assistantCopyFeedback, setAssistantCopyFeedback] = useState<{
+    kind: "success" | "error";
+    message: string;
+  } | null>(null);
   const [codexPending, setCodexPending] = useState(false);
   const [codexError, setCodexError] = useState<string | null>(null);
   const [workSessionCancelPendingId, setWorkSessionCancelPendingId] = useState<string | null>(null);
@@ -953,12 +960,31 @@ function TaskInspector({
     if (codexPending) return;
     setCodexPending(true);
     setCodexError(null);
+    setAssistantCopyFeedback(null);
     try {
       await openCodexTaskHandoff(task);
     } catch {
       setCodexError("The task could not be opened in Codex. Try again.");
     } finally {
       setCodexPending(false);
+    }
+  }
+
+  async function copyForAssistant() {
+    if (assistantCopyPending) return;
+    setAssistantCopyPending(true);
+    setAssistantCopyFeedback(null);
+    setCodexError(null);
+    try {
+      await copyTaskAssistantHandoff(task);
+      setAssistantCopyFeedback({ kind: "success", message: "Assistant handoff copied." });
+    } catch {
+      setAssistantCopyFeedback({
+        kind: "error",
+        message: "The assistant handoff could not be copied. Try again."
+      });
+    } finally {
+      setAssistantCopyPending(false);
     }
   }
 
@@ -992,6 +1018,28 @@ function TaskInspector({
             Task details
           </h2>
           <div className="flex items-center gap-1">
+            <Button
+              data-task-inspector-copy-assistant
+              type="button"
+              size="sm"
+              variant="ghost"
+              aria-label="Copy for assistant"
+              aria-busy={assistantCopyPending || undefined}
+              disabled={assistantCopyPending}
+              onClick={() => void copyForAssistant()}
+            >
+              {assistantCopyPending ? (
+                <LoaderCircleIcon
+                  className="animate-spin motion-reduce:animate-none"
+                  aria-hidden="true"
+                />
+              ) : (
+                <ClipboardCopyIcon aria-hidden="true" />
+              )}
+              <span className="hidden sm:inline">
+                {assistantCopyPending ? "Preparing…" : "Copy for assistant"}
+              </span>
+            </Button>
             <Button
               data-task-inspector-open-codex
               type="button"
@@ -1028,6 +1076,16 @@ function TaskInspector({
             </Button>
           </div>
         </header>
+        {assistantCopyFeedback?.kind === "success" ? (
+          <p className="px-4 pb-3 text-xs text-muted-foreground" role="status">
+            {assistantCopyFeedback.message}
+          </p>
+        ) : null}
+        {assistantCopyFeedback?.kind === "error" ? (
+          <div className="px-4 pb-3">
+            <InlineError className="text-xs">{assistantCopyFeedback.message}</InlineError>
+          </div>
+        ) : null}
         {codexError ? (
           <div className="px-4 pb-3">
             <InlineError className="text-xs">{codexError}</InlineError>

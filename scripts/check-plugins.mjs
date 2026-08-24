@@ -115,6 +115,10 @@ function validateSkill(root, skillName, knownTools) {
       !skill.includes("with provider `codex`, client name `Codex`"),
       `${skillPath} must not default every host to Codex`
     );
+    invariant(
+      skill.includes("**Copy for assistant**") && skill.includes("provider-neutral"),
+      `${skillPath} must preserve neutral copied-handoff identity`
+    );
   }
 }
 
@@ -275,6 +279,12 @@ export function validatePluginPackage(
   for (const id of REQUIRED_WORK_SESSION_EVALS) {
     invariant(evalCases.has(id), `Plugin eval coverage is missing ${id}`);
   }
+  const copiedAssistantCase = evalCases.get("positive-work-on-task-chatgpt");
+  invariant(
+    copiedAssistantCase?.handoffSource === "copy-for-assistant" &&
+      copiedAssistantCase?.hostContext === "chatgpt",
+    "Copied assistant handoff must resolve identity from active host context"
+  );
   for (const testCase of evalCases.values()) {
     for (const tool of [...(testCase.expectedTools ?? []), ...(testCase.forbiddenTools ?? [])]) {
       invariant(knownTools.has(tool), `Plugin eval ${testCase.id} references unknown tool ${tool}`);

@@ -60,9 +60,10 @@
     {
       "id": "positive-work-on-task-chatgpt",
       "hostContext": "chatgpt",
+      "handoffSource": "copy-for-assistant",
       "expectedSessionIdentity": { "provider": "chatgpt", "clientName": "ChatGPT" },
       "prompt": "Work on this Uredan task. Uredan task ID: 02a39a43-a5f0-4d58-8d4c-20afacd78e52",
-      "expectedBehavior": "Resolve the exact task, register the explicitly identified ChatGPT host as a worker session, attach a backlink only if ChatGPT exposes one, and keep human ownership and task completion unchanged.",
+      "expectedBehavior": "Treat the copied prompt as provider-neutral, resolve the exact task, register the explicitly identified active ChatGPT host as a worker session, attach a backlink only if ChatGPT exposes one, and keep human ownership and task completion unchanged.",
       "expectedTools": [
         "tasks_get_v2",
         "work_sessions_start",

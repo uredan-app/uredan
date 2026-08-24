@@ -39,6 +39,7 @@ const meta = {
     mutationDisabled: false,
     duplicate: { onSelect: fn() },
     group: { onSelect: fn() },
+    onCopyForAssistant: fn(),
     onOpenInCodex: fn(),
     onOpenDetails: fn(),
     onToggleCompletion: fn(),
@@ -105,6 +106,14 @@ export const SingleTask: Story = {
 
     await userEvent.click(await body.findByRole("menuitem", { name: "Open in Codex" }));
     await waitFor(() => expect(args.onOpenInCodex).toHaveBeenCalled());
+
+    fireEvent.contextMenu(trigger, {
+      clientX: bounds.x + bounds.width / 2,
+      clientY: bounds.y + bounds.height / 2
+    });
+
+    await userEvent.click(await body.findByRole("menuitem", { name: "Copy for assistant" }));
+    await waitFor(() => expect(args.onCopyForAssistant).toHaveBeenCalled());
 
     fireEvent.contextMenu(trigger, {
       clientX: bounds.x + bounds.width / 2,
@@ -207,6 +216,9 @@ export const MultipleReadOnlyTasks: Story = {
 
     const menu = await body.findByRole("menu");
     await waitFor(() => expect(menu).toBeVisible());
+    await expect(
+      body.queryByRole("menuitem", { name: "Copy for assistant" })
+    ).not.toBeInTheDocument();
     await expect(body.queryByRole("menuitem", { name: "Open in Codex" })).not.toBeInTheDocument();
   }
 };
@@ -219,6 +231,7 @@ export const MobileSingleTask: Story = {
       completed={false}
       mutationDisabled={false}
       duplicate={args.duplicate}
+      onCopyForAssistant={args.onCopyForAssistant}
       onOpenInCodex={args.onOpenInCodex}
       onOpenDetails={args.onOpenDetails}
       onToggleCompletion={args.onToggleCompletion}
@@ -256,6 +269,7 @@ export const MobileSingleTask: Story = {
     for (const action of [
       "Open details",
       "Duplicate task",
+      "Copy for assistant",
       "Open in Codex",
       "Mark complete",
       "Copy as Markdown",
@@ -318,6 +332,7 @@ export const MobileReadOnlyTask: Story = {
       completed
       mutationDisabled
       duplicate={{ ...args.duplicate, disabled: true }}
+      onCopyForAssistant={args.onCopyForAssistant}
       onOpenInCodex={args.onOpenInCodex}
       onOpenDetails={args.onOpenDetails}
       onToggleCompletion={args.onToggleCompletion}
@@ -342,6 +357,7 @@ export const MobileReadOnlyTask: Story = {
       await body.findByRole("menu", { name: "Actions for Prepare weekly review" })
     );
     await expect(menu.getByRole("menuitem", { name: "Open details" })).toBeEnabled();
+    await expect(menu.getByRole("menuitem", { name: "Copy for assistant" })).toBeEnabled();
     await expect(menu.getByRole("menuitem", { name: "Open in Codex" })).toBeEnabled();
     await expect(menu.getByRole("menuitem", { name: "Copy as Markdown" })).toBeEnabled();
     await expect(menu.getByRole("menuitem", { name: "Duplicate task" })).toHaveAttribute(

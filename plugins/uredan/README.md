@@ -19,6 +19,12 @@ That visible label is display metadata only; the Uredan server continues to bind
 session mutations to the verified OAuth client ID. A backlink is absent unless
 the host explicitly exposes a stable safe reference.
 
+Uredan's **Copy for assistant** action supplies the bounded task instruction,
+exact task ID, and user-visible Markdown without choosing a host. Pasting that
+prompt into a client does not establish identity or start work. The active host
+still supplies its own execution context, and only a server-confirmed session
+registration proves that work began.
+
 The package registers the production MCP resource at
 `https://app.uredan.com/mcp`. The endpoint is OAuth-protected: installing the
 plugin adds its skills and server declaration, while each client must complete
