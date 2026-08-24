@@ -194,6 +194,15 @@ export interface IntegrationProviderPolicyAuthorizationContext {
   readonly missingScopes: readonly string[];
 }
 
+const trustedPolicyCommitSourceBrand: unique symbol = Symbol(
+  "uredan.integration-provider-policy-commit-source"
+);
+const trustedPolicyCommitSources = new WeakMap<object, string>();
+
+interface TrustedIntegrationProviderPolicyCommitSource {
+  readonly [trustedPolicyCommitSourceBrand]: true;
+}
+
 interface IntegrationProviderPolicyPlanBase {
   readonly transitionId: string;
   readonly basedOnConfirmedVersion: number;
@@ -208,12 +217,13 @@ interface IntegrationProviderPolicyPlanBase {
 }
 
 export type IntegrationProviderPolicyChangePlan =
-  | (IntegrationProviderPolicyPlanBase & {
-      readonly outcome: "ready";
-      readonly candidateIntent: IntegrationProviderPolicyIntent;
-      readonly missingScopes: readonly [];
-      readonly requiredConfirmations: readonly [];
-    })
+  | (IntegrationProviderPolicyPlanBase &
+      TrustedIntegrationProviderPolicyCommitSource & {
+        readonly outcome: "ready";
+        readonly candidateIntent: IntegrationProviderPolicyIntent;
+        readonly missingScopes: readonly [];
+        readonly requiredConfirmations: readonly [];
+      })
   | (IntegrationProviderPolicyPlanBase & {
       readonly outcome: "permission_required";
       readonly reasonCode: "additional_permission_required";
@@ -264,11 +274,12 @@ interface IntegrationProviderPolicySettlementBase {
 }
 
 export type IntegrationProviderPolicySettlement =
-  | (IntegrationProviderPolicySettlementBase & {
-      readonly outcome: "ready_to_commit";
-      readonly expectedConfirmedVersion: number;
-      readonly candidateIntent: IntegrationProviderPolicyIntent;
-    })
+  | (IntegrationProviderPolicySettlementBase &
+      TrustedIntegrationProviderPolicyCommitSource & {
+        readonly outcome: "ready_to_commit";
+        readonly expectedConfirmedVersion: number;
+        readonly candidateIntent: IntegrationProviderPolicyIntent;
+      })
   | (IntegrationProviderPolicySettlementBase & {
       readonly outcome: "confirmation_required";
       readonly reasonCode: "preview_confirmation_required";
@@ -296,6 +307,36 @@ function deepFreeze<Value>(value: Value): Value {
     Object.freeze(value);
   }
   return value;
+}
+
+function manifestDigest(manifest: ReadonlyIntegrationProviderManifest): string {
+  return createHash("sha256").update(JSON.stringify(manifest)).digest("hex");
+}
+
+function markTrustedPolicyCommitSource<Value extends object>(
+  value: Value,
+  manifest: ReadonlyIntegrationProviderManifest
+): Value & TrustedIntegrationProviderPolicyCommitSource {
+  Object.defineProperty(value, trustedPolicyCommitSourceBrand, {
+    value: true,
+    configurable: false,
+    enumerable: false,
+    writable: false
+  });
+  trustedPolicyCommitSources.set(value, manifestDigest(manifest));
+  return deepFreeze(value) as Value & TrustedIntegrationProviderPolicyCommitSource;
+}
+
+/** @internal Commit adapters require the exact planner-issued object and immutable manifest. */
+export function isTrustedIntegrationProviderPolicyCommitSource(
+  input: unknown,
+  manifest: ReadonlyIntegrationProviderManifest
+): boolean {
+  return (
+    typeof input === "object" &&
+    input !== null &&
+    trustedPolicyCommitSources.get(input) === manifestDigest(manifest)
+  );
 }
 
 const opaquePolicyIdSchema = z.string().regex(/^[A-Za-z0-9_-]{1,200}$/);
@@ -593,6 +634,14 @@ function canonicalizeIntent(
     manifestVersion: intent.manifestVersion,
     enabledCapabilities: canonicalizeSelections(manifest, intent.enabledCapabilities)
   };
+}
+
+/** @internal Shared with the deterministic confirmed-policy state reducer. */
+export function canonicalizeIntegrationProviderPolicyIntent(
+  manifest: ReadonlyIntegrationProviderManifest,
+  intent: IntegrationProviderPolicyIntent
+): IntegrationProviderPolicyIntent {
+  return canonicalizeIntent(manifest, intent);
 }
 
 function intentDigest(
@@ -1161,13 +1210,16 @@ export function planIntegrationProviderPolicyChange(
   } catch {
     throw new IntegrationProviderPolicyPlanningError("candidate_policy_invalid");
   }
-  return deepFreeze({
-    ...base,
-    outcome: "ready",
-    missingScopes: [],
-    requiredConfirmations: [],
-    candidateIntent: canonicalIntent
-  });
+  return markTrustedPolicyCommitSource(
+    {
+      ...base,
+      outcome: "ready",
+      missingScopes: [],
+      requiredConfirmations: [],
+      candidateIntent: canonicalIntent
+    },
+    manifest
+  );
 }
 
 function confirmedIntentChanged(
@@ -1297,13 +1349,16 @@ export function settleIntegrationProviderPolicyAuthorization(
     trustedConfirmationReceipts: context.trustedConfirmationReceipts
   });
   if (replanned.outcome === "ready") {
-    return deepFreeze({
-      outcome: "ready_to_commit",
-      expectedConfirmedVersion: currentConfirmed.version,
-      confirmed: currentConfirmed,
-      currentPermissionSatisfiedIntent: replanned.currentPermissionSatisfiedIntent,
-      candidateIntent: replanned.candidateIntent
-    });
+    return markTrustedPolicyCommitSource(
+      {
+        outcome: "ready_to_commit",
+        expectedConfirmedVersion: currentConfirmed.version,
+        confirmed: currentConfirmed,
+        currentPermissionSatisfiedIntent: replanned.currentPermissionSatisfiedIntent,
+        candidateIntent: replanned.candidateIntent
+      },
+      manifest
+    );
   }
   if (replanned.outcome === "confirmation_required") {
     return deepFreeze({
