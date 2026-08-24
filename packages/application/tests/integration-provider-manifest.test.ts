@@ -266,6 +266,7 @@ describe("integration provider manifests", () => {
                 support: "supported",
                 minimumScopes: githubReadPermissions,
                 escalatedScopes: [],
+                providerAccess: "read_only",
                 activation: "explicit",
                 confirmation: "not_required",
                 disableBehavior: "stop_future_work"

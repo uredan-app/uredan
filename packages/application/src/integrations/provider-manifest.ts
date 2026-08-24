@@ -56,6 +56,7 @@ const supportedDirectionSchema = z
     support: z.literal("supported"),
     minimumScopes: scopeListSchema,
     escalatedScopes: scopeListSchema,
+    providerAccess: z.enum(["read_only", "provider_write"]),
     activation: z.literal("explicit"),
     confirmation: z.enum(["not_required", "explicit_action", "preview_and_confirm"]),
     disableBehavior: z.literal("stop_future_work")
@@ -87,6 +88,23 @@ const capabilityDirectionsSchema = z
   })
   .strict()
   .superRefine((directions, context) => {
+    for (const direction of ["observe", "capture_link"] as const) {
+      const support = directions[direction];
+      if (support.support === "supported" && support.escalatedScopes.length > 0) {
+        context.addIssue({
+          code: "custom",
+          message: "Observe and capture directions cannot request escalated permissions.",
+          path: [direction, "escalatedScopes"]
+        });
+      }
+      if (support.support === "supported" && support.providerAccess !== "read_only") {
+        context.addIssue({
+          code: "custom",
+          message: "Observe and capture directions require read-only provider access.",
+          path: [direction, "providerAccess"]
+        });
+      }
+    }
     if (
       directions.capture_link.support === "supported" &&
       directions.capture_link.confirmation === "not_required"
@@ -108,6 +126,17 @@ const capabilityDirectionsSchema = z
           code: "custom",
           message: "Outbound integration directions require preview and confirmation.",
           path: [direction, "confirmation"]
+        });
+      }
+      if (
+        direction !== "prepare_externally" &&
+        support.support === "supported" &&
+        support.providerAccess !== "provider_write"
+      ) {
+        context.addIssue({
+          code: "custom",
+          message: "Publishing and synchronization require provider-write access.",
+          path: [direction, "providerAccess"]
         });
       }
     }
@@ -595,7 +624,7 @@ export const integrationProviderManifestSchema = z
     }
   );
 
-const enabledProviderCapabilitySchema = z
+export const integrationProviderCapabilitySelectionSchema = z
   .object({
     capabilityId: integrationIdentifierSchema,
     resourceType: integrationIdentifierSchema,
@@ -626,7 +655,7 @@ export const integrationProviderPolicySchema = z
     provider: integrationIdentifierSchema,
     manifestVersion: z.number().int().positive(),
     grantedScopes: scopeListSchema,
-    enabledCapabilities: z.array(enabledProviderCapabilitySchema).max(100)
+    enabledCapabilities: z.array(integrationProviderCapabilitySelectionSchema).max(100)
   })
   .strict()
   .superRefine(({ enabledCapabilities }, context) =>
@@ -649,6 +678,9 @@ const integrationProviderUrlInputSchema = z
 
 export type IntegrationDirection = z.output<typeof integrationDirectionSchema>;
 export type IntegrationProviderManifest = z.output<typeof integrationProviderManifestSchema>;
+export type IntegrationProviderCapabilitySelection = z.output<
+  typeof integrationProviderCapabilitySelectionSchema
+>;
 export type IntegrationProviderPolicy = z.output<typeof integrationProviderPolicySchema>;
 export type ReadonlyIntegrationProviderManifest = DeepReadonly<IntegrationProviderManifest>;
 

@@ -37,8 +37,8 @@ Each manifest declares:
   identity;
 - selectable resources, canonical URL policy, item types, field authority, and
   each explicitly supported or unsupported direction;
-- minimum and just-in-time escalated scopes, explicit activation, confirmation,
-  and stop-future-work behavior;
+- minimum and just-in-time escalated scopes, read-only or provider-write access,
+  explicit activation, confirmation, and stop-future-work behavior;
 - webhook verification, delivery identity, polling, cursor, refetch, retry,
   replay, ordering, rate-limit, and outbound idempotency behavior;
 - source lifecycle and disconnect semantics; and
@@ -50,6 +50,85 @@ enabled capability must name a declared item type and supported direction and
 must possess every declared permission. Selected-field synchronization must
 name one or more fields explicitly authorized for that direction. Unsupported
 directions therefore cannot become active Settings policy.
+
+## Provider policy planning
+
+`packages/application/src/integrations/provider-policy.ts` is the pure,
+server-only planning contract that a later owner-scoped Settings capability
+will call. It does not persist a policy, start OAuth, enable a provider, or
+change browser or MCP behavior. It keeps three facts separate:
+
+- policy intent is the explicit set of capability, resource type, direction,
+  and selected-field choices the owner is asking for;
+- confirmed intent is the last committed capability selection, bound to one
+  application-owned owner/connection/resource policy scope and a
+  persistence-owned optimistic concurrency version; and
+- granted scopes are the current authoritative permission snapshot for one
+  independently authorized account.
+
+The capability matrix expands every registered capability and resource type
+across all five directions. Each entry is permission `satisfied`,
+`permission_required`, or `unsupported`, with exact minimum, escalated,
+required, and missing scopes, confirmation behavior, disable behavior, and
+field authority. This is permission evaluation, not a claim that runtime
+gates, connection health, or provider acknowledgement are satisfied. Unknown
+capabilities, resource types, or selected fields are reported as content-free
+unavailable-policy reason codes; they are never echoed into errors or
+represented as active policy.
+
+Safe defaults require explicit capability/resource targets. They compile only
+supported `observe` and `capture_link` directions for those targets. Manifests
+must classify both safe directions as read-only provider access and cannot
+assign escalated permission to either one. An outbound-only target is rejected
+instead of silently discarded. An empty target set is fully off. The
+constructor never selects
+`prepare_externally`, `publish_after_review`, or
+`keep_selected_fields_in_sync`, so it cannot imply an external mutation or
+request an outbound permission. Human-readable presets remain deferred until
+their exact mappings are accepted; a future preset must compile to the same
+explicit intent instead of adding another policy model.
+
+The transition planner and authorization settlement are deterministic and do
+not mutate state:
+
+| Outcome                                               | Candidate                                | Required behavior                                                                                                                                                                                                                                                                                                  |
+| ----------------------------------------------------- | ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `ready`                                               | Exact canonical intent                   | Permissions and every newly enabled `preview_and_confirm` direction have exact transition-bound evidence. The caller may attempt an optimistic commit against the reported confirmed version. Turning a direction off is prospective and does not revoke provider grants or mutate either side.                    |
+| `permission_required`                                 | None                                     | Request only the reported missing scopes. Preserve confirmed intent. The permission-satisfied subset contains only directions whose grants still exist, so a missing outbound grant does not stop independently permitted inbound work.                                                                            |
+| `confirmation_required`                               | None                                     | Preview and confirm every reported newly enabled direction before a candidate can exist. A pre-granted provider scope never bypasses this state.                                                                                                                                                                   |
+| `blocked`                                             | None                                     | Return stable reason codes and selection indexes for manifest mismatch, unknown capability, unsupported resource or direction, invalid selected fields, duplicate direction, undeclared grant, or mismatched confirmation. Also return the safe permission-satisfied confirmed subset; do not start authorization. |
+| authorization granted                                 | Ready-to-commit or confirmation-required | Re-read confirmed intent, verify the exact scope and transition binding, reject a changed optimistic version or intent digest, verify the complete grant, and re-plan. Provider acknowledgement does not itself persist policy or satisfy an outstanding preview.                                                  |
+| authorization cancelled, failed, incomplete, or raced | None                                     | Return the exact re-read confirmed intent unchanged plus its current permission-satisfied subset. No partial intent becomes active.                                                                                                                                                                                |
+
+The permission plan's frozen authorization context is server-held state. It
+binds one opaque policy scope, transition, provider/manifest version, confirmed
+version and digest, canonical requested-intent digest, confirmation receipts,
+pre-authorization grant snapshot, and missing-scope delta. It must never be
+accepted from browser or MCP input. Authorization results repeat the exact
+transition and policy-scope binding, preventing a grant for one account from
+settling another account's plan.
+
+`trustedConfirmationReceipts` is likewise application-only input. A receipt is
+issued and persisted by the future server-side preview/reconciliation
+capability, then verified before this planner receives its opaque receipt ID,
+preview revision and digest, exact selection, policy scope, transition, and
+confirmed version. Browser, MCP, OAuth state, and provider callback input must
+never construct or submit a trusted receipt. The pure planner checks the exact
+binding; the application capability remains responsible for issuance and
+verification authority.
+
+Scope and capability ordering follows the immutable manifest rather than input
+order. Confirmed intent never stores a connection's provider grants. Existing
+extra declared grants are not treated as enabled capabilities or silently
+revoked. Unsupported, permission-blocked, and unconfirmed directions cannot be
+committed. Every returned plan is deeply frozen. Malformed programmer input
+throws a typed error with a static, content-free message and allowlisted code.
+
+Persistence per owner/connection/resource, named preset mappings, policy
+preview and reconciliation UI, versioned browser/MCP application capabilities,
+offline behavior, and provider-specific permission handoff remain later
+implementation slices. Those user-visible slices must complete the UX-safe
+feature gate and browser/MCP parity before release.
 
 ## Provider implementation sequence
 
