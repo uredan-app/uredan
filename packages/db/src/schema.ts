@@ -2042,6 +2042,10 @@ export const externalWorkItems = pgTable(
       mode: "date"
     }).notNull(),
     lastConfirmedAt: timestamp("last_confirmed_at", { withTimezone: true, mode: "date" }).notNull(),
+    identityRepairAttemptedAt: timestamp("identity_repair_attempted_at", {
+      withTimezone: true,
+      mode: "date"
+    }),
     stale: boolean("stale").notNull().default(false),
     createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" }).notNull().defaultNow()

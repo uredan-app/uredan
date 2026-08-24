@@ -1,5 +1,6 @@
 import { createHmac, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 
+import { createIntegrationSourceIdentityDigestV1 } from "@uredan/application";
 import {
   createWorkSourceRepository,
   WorkSourceConflictError,
@@ -12,6 +13,7 @@ import {
   buildGithubAuthorizationUrl,
   createGithubInstallationToken,
   exchangeGithubCode,
+  getGithubRepositoryWorkItem,
   getGithubIdentity,
   GithubProviderError,
   listGithubInstallations,
@@ -21,7 +23,8 @@ import {
   refreshGithubGrant,
   revokeGithubGrant,
   type GithubIdentity,
-  type GithubUserGrant
+  type GithubUserGrant,
+  type GithubWorkItem
 } from "./github-work-source-provider";
 import {
   resolveWorkSourceConfig,
@@ -43,6 +46,7 @@ const OAUTH_TTL_MS = 10 * 60_000;
 const TRANSIENT_RETRY_BASE_MS = 30_000;
 const TRANSIENT_RETRY_MAX_MS = 15 * 60_000;
 const CIRCUIT_FAILURE_THRESHOLD = 3;
+const LINK_REPAIR_CANDIDATE_LIMIT = 100;
 type GithubOauthCompletionStage = "token_exchange" | "identity" | "persistence" | "discovery";
 type GithubRefreshStage =
   | "grant"
@@ -52,6 +56,8 @@ type GithubRefreshStage =
   | "repository_discovery"
   | "installation_persistence"
   | "work_discovery"
+  | "work_repair_discovery"
+  | "work_repair_fetch"
   | "work_persistence"
   | "connection_persistence";
 const tokenGrantSchema = z
@@ -233,7 +239,9 @@ function transientRetry(
 
 function oauthCompletionFailureReason(error: unknown): string {
   if (error instanceof GithubProviderError) return error.failureReason ?? error.code;
-  if (error instanceof WorkSourceConflictError) return "conflict";
+  if (error instanceof WorkSourceConflictError) {
+    return error.reason === "conflict" ? "conflict" : "source_identity_conflict";
+  }
   if (error instanceof GithubWorkSourceServiceError) return error.code;
   if (error instanceof z.ZodError) return "invalid_response";
   return "internal_error";
@@ -260,6 +268,51 @@ function logGithubRefreshFailure(stage: GithubRefreshStage, error: unknown): voi
     stage,
     reason: oauthCompletionFailureReason(error)
   });
+}
+
+function withGithubSourceIdentityDigest(
+  ownerId: string,
+  item: GithubWorkItem
+): GithubWorkItem & { sourceIdentityDigest: string } {
+  try {
+    return {
+      ...item,
+      sourceIdentityDigest: createIntegrationSourceIdentityDigestV1({
+        ownerId,
+        identity: {
+          provider: "github",
+          providerInstanceId: "github.com",
+          resourceType: item.itemKind,
+          immutableResourceId: item.itemNodeId
+        }
+      })
+    };
+  } catch (error) {
+    throw new GithubProviderError(
+      "provider_response",
+      "GitHub returned an invalid work item identity.",
+      { cause: error, failureReason: "invalid_response" }
+    );
+  }
+}
+
+function githubWorkItemIdentityKey(item: Pick<GithubWorkItem, "itemKind" | "itemNodeId">): string {
+  return `${item.itemKind}\0${item.itemNodeId}`;
+}
+
+function mergeGithubWorkItems(
+  discoveredItems: readonly GithubWorkItem[],
+  repairItems: readonly GithubWorkItem[]
+): GithubWorkItem[] {
+  const itemsByIdentity = new Map<string, GithubWorkItem>();
+  for (const item of [...discoveredItems, ...repairItems]) {
+    const key = githubWorkItemIdentityKey(item);
+    const retained = itemsByIdentity.get(key);
+    if (!retained || item.providerUpdatedAt >= retained.providerUpdatedAt) {
+      itemsByIdentity.set(key, item);
+    }
+  }
+  return [...itemsByIdentity.values()];
 }
 
 function cookieValue(
@@ -601,7 +654,7 @@ export function createGithubWorkSourceService(
             }
           ]);
           stage = "work_persistence";
-          await repository.replaceInstallationItems(ownerId, connectionId, installationHash, [
+          const items: GithubWorkItem[] = [
             {
               repositoryNodeId: "R_local",
               itemNodeId: "I_local_1",
@@ -615,7 +668,13 @@ export function createGithubWorkSourceService(
               providerUpdatedAt: new Date(),
               relationship: "assigned"
             }
-          ]);
+          ];
+          await repository.replaceInstallationItems(
+            ownerId,
+            connectionId,
+            installationHash,
+            items.map((item) => withGithubSourceIdentityDigest(ownerId, item))
+          );
         } else {
           const grant = await usableGrant(ownerId, connection, config);
           if (
@@ -670,7 +729,7 @@ export function createGithubWorkSourceService(
           await repository.replaceInstallations(ownerId, connectionId, installationRows);
           for (const cohort of cohorts) {
             stage = "work_discovery";
-            const items = (
+            const discoveredItems = (
               await mapWithConcurrency(cohort.repositories, 4, (repository) =>
                 listGithubRepositoryWork(
                   fetchProvider,
@@ -680,13 +739,82 @@ export function createGithubWorkSourceService(
                 )
               )
             ).flat();
-            stage = "work_persistence";
-            await repository.replaceInstallationItems(
+            stage = "work_repair_discovery";
+            const repairCandidates = await repository.listInstallationLinkRepairCandidates(
               ownerId,
               connectionId,
               cohort.installationHash,
-              items
+              {
+                limit: LINK_REPAIR_CANDIDATE_LIMIT,
+                repositoryNodeIds: cohort.repositories.map(({ nodeId }) => nodeId)
+              }
             );
+            const discoveredIdentities = new Set(
+              discoveredItems.map((item) => githubWorkItemIdentityKey(item))
+            );
+            const repositoriesByNodeId = new Map(
+              cohort.repositories.map((repository) => [repository.nodeId, repository] as const)
+            );
+            const repairTargets = repairCandidates.flatMap((candidate) => {
+              if (discoveredIdentities.has(githubWorkItemIdentityKey(candidate))) return [];
+              const repository = repositoriesByNodeId.get(candidate.repositoryNodeId);
+              return repository ? [{ candidate, repository }] : [];
+            });
+            stage = "work_repair_fetch";
+            const repairResults = await mapWithConcurrency(repairTargets, 4, async (target) => {
+              try {
+                return await getGithubRepositoryWorkItem(
+                  fetchProvider,
+                  cohort.token,
+                  target.repository,
+                  connection.displayLogin,
+                  {
+                    itemNodeId: target.candidate.itemNodeId,
+                    itemNumber: target.candidate.itemNumber,
+                    itemKind: target.candidate.itemKind
+                  }
+                );
+              } catch (error) {
+                if (error instanceof GithubProviderError && error.code === "resource_unavailable") {
+                  return null;
+                }
+                throw error;
+              }
+            });
+            const repairItems = repairResults.filter(
+              (item): item is GithubWorkItem => item !== null
+            );
+            const skippedRepairItemIds = repairResults.flatMap((item, index) =>
+              item === null ? [repairTargets[index]!.candidate.itemId] : []
+            );
+            const skippedRepairItems = repairResults.length - repairItems.length;
+            if (skippedRepairItems > 0) {
+              console.info("github_work_source_link_repair_skipped", {
+                event: "github_work_source_link_repair_skipped",
+                reason: "resource_unavailable",
+                count: skippedRepairItems
+              });
+            }
+            const items = mergeGithubWorkItems(discoveredItems, repairItems);
+            stage = "work_persistence";
+            const observations = items.map((item) => withGithubSourceIdentityDigest(ownerId, item));
+            if (skippedRepairItemIds.length > 0) {
+              await repository.replaceInstallationItems(
+                ownerId,
+                connectionId,
+                cohort.installationHash,
+                observations,
+                undefined,
+                skippedRepairItemIds
+              );
+            } else {
+              await repository.replaceInstallationItems(
+                ownerId,
+                connectionId,
+                cohort.installationHash,
+                observations
+              );
+            }
           }
         }
         stage = "connection_persistence";
@@ -695,12 +823,18 @@ export function createGithubWorkSourceService(
         logGithubRefreshFailure(stage, error);
         const reconnect =
           error instanceof GithubProviderError && error.code === "reconnect_required";
-        const retry = reconnect ? null : transientRetry(connection, error);
+        const identityConflict =
+          error instanceof WorkSourceConflictError && error.reason !== "conflict";
+        const retry = reconnect || identityConflict ? null : transientRetry(connection, error);
         await repository.markConnectionStatus(
           ownerId,
           connectionId,
-          reconnect ? "needs_reconnect" : "stale",
-          reconnect ? "token_expired" : retry!.reason,
+          reconnect ? "needs_reconnect" : identityConflict ? "unavailable" : "stale",
+          reconnect
+            ? "token_expired"
+            : identityConflict
+              ? "source_identity_conflict"
+              : retry!.reason,
           new Date(),
           retry
         );
@@ -727,17 +861,14 @@ export function createGithubWorkSourceService(
 
     async accountDeletion(ownerId: string): Promise<{ remoteUnconfirmed: number }> {
       const connections = await repository.listConnections(ownerId);
-      const outcomes = await Promise.allSettled(
-        connections.map((connection) => this.disconnect(ownerId, connection.id))
-      );
-      const localFailure = outcomes.find((outcome) => outcome.status === "rejected");
-      if (localFailure?.status === "rejected") throw localFailure.reason;
-      return {
-        remoteUnconfirmed: outcomes.filter(
-          (outcome) =>
-            outcome.status === "fulfilled" && outcome.value.remoteRevocation === "unconfirmed"
-        ).length
-      };
+      let remoteUnconfirmed = 0;
+      // Owner projection updates intentionally serialize. Disconnect accounts
+      // in order so account deletion cannot race its own cleanup transactions.
+      for (const connection of connections) {
+        const outcome = await this.disconnect(ownerId, connection.id);
+        if (outcome.remoteRevocation === "unconfirmed") remoteUnconfirmed += 1;
+      }
+      return { remoteUnconfirmed };
     },
 
     async disconnect(
@@ -746,6 +877,12 @@ export function createGithubWorkSourceService(
     ): Promise<{ remoteRevocation: "confirmed" | "unconfirmed" }> {
       const connection = await repository.getConnection(ownerId, connectionId);
       if (!connection) {
+        throw new GithubWorkSourceServiceError("not_found", "GitHub account not found.");
+      }
+      // Local cleanup is authoritative and may fail fast behind the owner
+      // projection gate. Never revoke the provider grant unless that cleanup
+      // committed, otherwise a retry would retain an unusable connection.
+      if (!(await repository.disconnect(ownerId, connectionId))) {
         throw new GithubWorkSourceServiceError("not_found", "GitHub account not found.");
       }
       let remoteRevocation: "confirmed" | "unconfirmed" = "unconfirmed";
@@ -767,9 +904,6 @@ export function createGithubWorkSourceService(
         }
       } catch {
         remoteRevocation = "unconfirmed";
-      }
-      if (!(await repository.disconnect(ownerId, connectionId))) {
-        throw new GithubWorkSourceServiceError("not_found", "GitHub account not found.");
       }
       return { remoteRevocation };
     }

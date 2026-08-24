@@ -11,6 +11,91 @@ Related decisions: [ADR 0010](../adr/0010-offline-first-task-sync.md),
 [ADR 0012](../adr/0012-mcp-first-application-access.md), and
 [ADR 0027](../adr/0027-read-only-calendar-integrations.md).
 
+## Exact source-identity compatibility impact
+
+Reviewed: 2026-08-24
+
+Related decisions: [ADR 0038](../adr/0038-read-only-github-work-sources.md),
+[ADR 0040](../adr/0040-bounded-provider-integration-platform.md), and
+[ADR 0042](../adr/0042-online-plural-source-link-transition.md).
+
+### Outcome, frequency, and insertion point
+
+An owner who can see the same immutable GitHub issue or pull request through
+more than one retained observation must see it once in **Available work**. Once
+that exact source is linked, every duplicate observation must disappear, and a
+concurrent Add must resolve to the authoritative existing task instead of
+creating another one. Provider refresh may repair legacy source identity only
+for items whose exact identity GitHub confirmed in that refresh.
+
+The insertion points remain the existing contextual Available work panel,
+direct Add/Add to.../drag capability, linked-task provenance, Settings refresh,
+disconnect, and cleanup paths. This compatibility release adds zero controls,
+routes, prompts, modals, focus transitions, or standard-flow steps. Ordinary
+task capture and every non-GitHub journey remain unchanged.
+
+### Current journey evidence and selected option
+
+The current panel, its shared Storybook states, the Planner and Tasks hosts,
+the client pagination/capture hook, and the browser/MCP application projection
+were revalidated in code. They expose only one representative item ID and the
+existing bounded source summary; raw canonical identity and its digest are not
+browser data. A separate authenticated local account containing deliberately
+duplicated provider observations was not available, so a running-product pass
+would not exercise this server-only condition. The existing Default, Empty,
+Loading, Error, Stale, and ReadOnlyNarrow stories remain the visual baseline.
+
+The accepted Sunsama, Akiflow, Morgen, and Linear evidence in this document was
+revalidated for the exact pattern: sources remain distinct until explicit
+capture, already-imported work is hidden, and one durable provider identity is
+the deduplication boundary. The selected option performs exact raw-identity
+deduplication and exclusion on the server before cursor pagination, retains the
+legacy item path during transition, and treats the digest only as a bounded
+index surrogate whose equality is checked against the raw tuple. Client-only
+deduplication, title/URL matching, automatic import, and digest-only identity
+authority remain rejected.
+
+### Responsive, input, and state behavior
+
+Desktop, narrow viewport, 200% zoom, touch, keyboard, focus, loading, empty,
+error, stale, offline, read-only, disabled, reduced-motion, rollback, and
+destructive presentation remain unchanged because the rendered component and
+public schemas do not change. Deduplication happens before the first page and
+each subsequent cursor page, so a page cannot appear empty merely because its
+physical rows were duplicates. A failed identity check creates no task, link,
+receipt, projection update, or repair; the existing source row and initiating
+focus remain available with the existing content-free error. Disconnect and
+account deletion remain usable and retain stale task provenance without
+repairing identity from stored data.
+
+### Whole-journey regression plan
+
+- Prove exact duplicate observations render once before page limiting and do
+  not repeat or skip across stable cursor pages, including equal timestamps,
+  filters, owner isolation, legacy-null canonical rows, state-null active links,
+  detached history, and disagreeing raw-versus-legacy identities.
+- Prove direct Add, Add to..., drag, Quick Add exact-URL capture, browser, and
+  MCP all keep their v1 inputs and projections while the transactional writer
+  dual-writes complete raw identity and digest, replays receipts, and returns
+  the existing task for an exact concurrent association.
+- Prove provider refresh repairs only identities present in that exact
+  confirmed response, increments the linked task revision once, and rolls back
+  every item, observation, link, and revision change on mismatch or collision.
+- Prove refresh, disconnect, account deletion, retention, and maintenance never
+  infer identity from title or URL, never mutate detached history, and never
+  delete an external item with any retained non-null link reference.
+- Prove webhook refreshes remain sequential per owner but independent across
+  owners, a failed connection does not starve that owner's later connections,
+  account deletion disconnects sequentially, and local disconnect commits
+  before best-effort provider revocation.
+- Prove a deployed-version observation writer and compatibility refresh retain
+  provider/observation-before-item lock ordering, with bounded fail-closed
+  contention and a clean retry instead of a mixed-version deadlock.
+- Re-run the existing Available work shared stories, Planner and Tasks hosts,
+  linked-source details/unlink, ordinary Quick Add, Calendar provenance,
+  offline projection, read-only entitlement, architecture, MCP parity,
+  PostgreSQL migration, and desktop/mobile regression suites.
+
 ## GitHub Connect CSP correction impact
 
 Reviewed: 2026-08-21

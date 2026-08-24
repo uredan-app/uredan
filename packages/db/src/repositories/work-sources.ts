@@ -5,6 +5,7 @@ import {
   eq,
   getTableColumns,
   inArray,
+  isNotNull,
   isNull,
   lt,
   lte,
@@ -13,6 +14,7 @@ import {
   type AnyColumn,
   type SQL
 } from "drizzle-orm";
+import { alias, union } from "drizzle-orm/pg-core";
 import { z } from "zod";
 
 import { getDb, type Database } from "../client";
@@ -31,7 +33,7 @@ import {
   type GithubInstallationObservation,
   type WorkSourceConnection
 } from "../schema";
-import { allocateOwnerTaskRevision, lockTaskSyncOwner, recordOwnerTaskChanges } from "../task-sync";
+import { allocateOwnerTaskRevision, recordOwnerTaskChanges } from "../task-sync";
 
 export type WorkSourceSecretEnvelope = Readonly<{
   authTag: string;
@@ -61,6 +63,7 @@ export type ExternalWorkObservationInput = Readonly<{
   externalUrl: string;
   providerUpdatedAt: Date;
   relationship: "none" | "assigned" | "review_requested" | "author";
+  sourceIdentityDigest: string;
 }>;
 
 export type AvailableWorkItemRow = ExternalWorkItem & {
@@ -68,10 +71,28 @@ export type AvailableWorkItemRow = ExternalWorkItem & {
   accountLabels: string[];
 };
 
+export type GithubLinkedItemRepairCandidate = Readonly<{
+  itemId: string;
+  repositoryNodeId: string;
+  itemNodeId: string;
+  itemKind: "issue" | "pull_request";
+  itemNumber: number;
+}>;
+
+export type WorkSourceConflictReason =
+  | "conflict"
+  | "source_identity_invalid"
+  | "source_identity_mismatch"
+  | "source_identity_digest_collision"
+  | "duplicate_active_source_identity";
+
 export class WorkSourceConflictError extends Error {
-  constructor(message: string) {
+  readonly reason: WorkSourceConflictReason;
+
+  constructor(message: string, reason: WorkSourceConflictReason = "conflict") {
     super(message);
     this.name = "WorkSourceConflictError";
+    this.reason = reason;
   }
 }
 
@@ -86,6 +107,217 @@ const providerIdentityHashSchema = z
     keyVersion: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$/)
   })
   .strict();
+
+const sourceIdentityDigestSchema = z.string().regex(/^[a-f0-9]{64}$/);
+
+const sourceIdentityMismatchMessage =
+  "Provider-confirmed source identity conflicts with retained data.";
+const sourceIdentityDigestCollisionMessage = "A source identity digest collision requires repair.";
+const duplicateActiveSourceIdentityMessage =
+  "The source identity is linked by multiple active tasks and requires repair.";
+
+type ExactSourceIdentity = Readonly<{
+  provider: "github";
+  providerInstance: string;
+  resourceType: string;
+  providerResourceId: string;
+}>;
+
+type ConfirmedSourceIdentity = ExactSourceIdentity &
+  Readonly<{
+    itemId: string;
+    sourceIdentityDigest: string;
+  }>;
+
+type RetainedExternalWorkItemIdentity = Readonly<{
+  id: string;
+  providerInstance: string | null;
+  resourceType: string | null;
+  providerResourceId: string | null;
+  itemNodeId: string;
+  itemKind: "issue" | "pull_request";
+  providerUpdatedAt: Date;
+}>;
+
+function exactSourceIdentityKey(identity: ExactSourceIdentity): string {
+  return JSON.stringify([
+    identity.provider,
+    identity.providerInstance,
+    identity.resourceType,
+    identity.providerResourceId
+  ]);
+}
+
+function sameExactSourceIdentity(left: ExactSourceIdentity, right: ExactSourceIdentity): boolean {
+  return exactSourceIdentityKey(left) === exactSourceIdentityKey(right);
+}
+
+function normalizeConfirmedObservations(
+  observations: readonly ExternalWorkObservationInput[]
+): readonly ExternalWorkObservationInput[] {
+  const identityByDigest = new Map<string, string>();
+  const observationByIdentity = new Map<string, ExternalWorkObservationInput>();
+  for (const observation of observations) {
+    const parsedDigest = sourceIdentityDigestSchema.safeParse(observation.sourceIdentityDigest);
+    if (!parsedDigest.success) {
+      throw new WorkSourceConflictError(sourceIdentityMismatchMessage, "source_identity_invalid");
+    }
+    const identityKey = exactSourceIdentityKey({
+      provider: "github",
+      providerInstance: "github.com",
+      resourceType: observation.itemKind,
+      providerResourceId: observation.itemNodeId
+    });
+    const retainedIdentityKey = identityByDigest.get(parsedDigest.data);
+    if (retainedIdentityKey !== undefined && retainedIdentityKey !== identityKey) {
+      throw new WorkSourceConflictError(
+        sourceIdentityDigestCollisionMessage,
+        "source_identity_digest_collision"
+      );
+    }
+    const retainedObservation = observationByIdentity.get(identityKey);
+    if (
+      retainedObservation !== undefined &&
+      retainedObservation.sourceIdentityDigest !== parsedDigest.data
+    ) {
+      throw new WorkSourceConflictError(sourceIdentityMismatchMessage, "source_identity_mismatch");
+    }
+    identityByDigest.set(parsedDigest.data, identityKey);
+    if (
+      retainedObservation === undefined ||
+      observation.providerUpdatedAt >= retainedObservation.providerUpdatedAt
+    ) {
+      observationByIdentity.set(identityKey, observation);
+    }
+  }
+  return [...observationByIdentity.entries()]
+    .sort(([left], [right]) => left.localeCompare(right))
+    .map(([, observation]) => observation);
+}
+
+function expectedSourceIdentityDigest(ownerId: string, identity: ExactSourceIdentity): SQL<string> {
+  return sql<string>`pg_catalog.encode(
+    pg_catalog.sha256(
+      pg_catalog.convert_to(
+        '[' ||
+        pg_catalog.to_json('uredan-source-identity-v1'::text)::text || ',' ||
+        pg_catalog.to_json(${ownerId}::uuid::text)::text || ',' ||
+        pg_catalog.to_json(${identity.provider}::text)::text || ',' ||
+        pg_catalog.to_json(${identity.providerInstance}::text)::text || ',' ||
+        pg_catalog.to_json(${identity.resourceType}::text)::text || ',' ||
+        pg_catalog.to_json(${identity.providerResourceId}::text)::text ||
+        ']',
+        'UTF8'
+      )
+    ),
+    'hex'
+  )`;
+}
+
+function queryResultRows<T>(result: unknown): T[] {
+  if (Array.isArray(result)) return result as T[];
+  if (
+    typeof result === "object" &&
+    result !== null &&
+    "rows" in result &&
+    Array.isArray((result as { rows: unknown }).rows)
+  ) {
+    return (result as { rows: T[] }).rows;
+  }
+  return [];
+}
+
+async function validateConfirmedObservationDigests(
+  database: Database,
+  ownerId: string,
+  observations: readonly ExternalWorkObservationInput[]
+): Promise<void> {
+  const batchSize = 250;
+  for (let offset = 0; offset < observations.length; offset += batchSize) {
+    const checks = observations.slice(offset, offset + batchSize).map((observation) => {
+      const identity: ExactSourceIdentity = {
+        provider: "github",
+        providerInstance: "github.com",
+        resourceType: observation.itemKind,
+        providerResourceId: observation.itemNodeId
+      };
+      return sql`select ${expectedSourceIdentityDigest(ownerId, identity)} as expected_digest,
+                        ${observation.sourceIdentityDigest}::text as supplied_digest`;
+    });
+    if (checks.length === 0) continue;
+    const result = await database.execute(sql`
+      select 1 as invalid
+        from (${sql.join(checks, sql` union all `)}) source_identity_checks
+       where expected_digest is distinct from supplied_digest
+       limit 1
+    `);
+    if (queryResultRows<{ invalid: number }>(result).length > 0) {
+      throw new WorkSourceConflictError(sourceIdentityMismatchMessage, "source_identity_invalid");
+    }
+  }
+}
+
+function postgresErrorCode(error: unknown): string | null {
+  if (typeof error !== "object" || error === null) return null;
+  const code = "code" in error ? (error as { code?: unknown }).code : undefined;
+  if (typeof code === "string") return code;
+  return "cause" in error ? postgresErrorCode((error as { cause?: unknown }).cause) : null;
+}
+
+const projectionContentionMessage = "Another work-source update is already in progress.";
+
+async function beginOwnerProjectionUpdate(database: Database, ownerId: string): Promise<void> {
+  const gateResult = await database.execute(
+    sql`select pg_try_advisory_xact_lock(hashtextextended(${ownerId}::text, 31)) as locked`
+  );
+  const [gate] = queryResultRows<{ locked: boolean }>(gateResult);
+  if (!gate?.locked) throw new WorkSourceConflictError(projectionContentionMessage);
+}
+
+async function acquireOwnerItemProjectionLocks(database: Database, ownerId: string): Promise<void> {
+  try {
+    await database.execute(sql`
+      select count(*)::integer
+        from (
+          select item.id
+            from ${externalWorkItems} item
+           where item.owner_id = ${ownerId}
+           order by item.id
+           for no key update nowait
+        ) locked_items
+    `);
+  } catch (error) {
+    if (postgresErrorCode(error) === "55P03") {
+      throw new WorkSourceConflictError(projectionContentionMessage);
+    }
+    throw error;
+  }
+}
+
+async function acquireOwnerTaskProjectionLock(database: Database, ownerId: string): Promise<void> {
+  try {
+    await database.execute(sql`
+      select count(*)::integer
+        from (
+          select link.id
+            from ${taskExternalWorkLinks} link
+           where link.owner_id = ${ownerId}
+           order by link.id
+           for update nowait
+        ) locked_links
+    `);
+  } catch (error) {
+    if (postgresErrorCode(error) === "55P03") {
+      throw new WorkSourceConflictError(projectionContentionMessage);
+    }
+    throw error;
+  }
+  const result = await database.execute(
+    sql`select pg_try_advisory_xact_lock(hashtextextended(${ownerId}::text, 0)) as locked`
+  );
+  const [lock] = queryResultRows<{ locked: boolean }>(result);
+  if (!lock?.locked) throw new WorkSourceConflictError(projectionContentionMessage);
+}
 
 function normalizeProviderIdentityHashes(
   values: readonly WorkSourceProviderIdentityHash[]
@@ -148,9 +380,13 @@ function encodeCursor(row: Pick<ExternalWorkItem, "id" | "providerUpdatedAt">): 
 async function refreshOwnerProjectionState(
   database: Database,
   ownerId: string,
-  now: Date
+  now: Date,
+  confirmedIdentities: readonly ConfirmedSourceIdentity[] = []
 ): Promise<void> {
-  await lockTaskSyncOwner(database as never, ownerId);
+  // Existing projection rows were locked without waiting before provider
+  // persistence. Only try the task-owner lock: an older task or refresh writer
+  // wins by making this transaction roll back for a later retry.
+  await acquireOwnerTaskProjectionLock(database, ownerId);
   await database.execute(sql`
     update ${externalWorkItems} item
        set stale = not exists (
@@ -184,19 +420,10 @@ async function refreshOwnerProjectionState(
     sql<
       TColumn["_"]["data"]
     >`(select ${column} from ${item} where ${item.ownerId} = ${ownerId} and ${item.id} = ${taskExternalWorkLinks.itemId})`;
-  const providerInstance = sql<string>`coalesce(${itemValue(item.providerInstance)}, 'github.com')`;
-  const resourceType = sql<string>`coalesce(${itemValue(item.resourceType)}, ${itemValue(item.itemKind)})`;
-  const providerResourceId = sql<string>`coalesce(${itemValue(item.providerResourceId)}, ${itemValue(item.itemNodeId)})`;
-  const state = sql<"active">`coalesce(${taskExternalWorkLinks.state}, 'active')`;
-  const relationshipMode = sql<"created_from">`coalesce(${taskExternalWorkLinks.relationshipMode}, 'created_from')`;
-  const directionPolicyVersion = sql<string>`coalesce(${taskExternalWorkLinks.directionPolicyVersion}, 'github-read-only-v1')`;
   const changedLinks = await database
     .update(taskExternalWorkLinks)
     .set({
       repositoryOwner: itemValue(item.repositoryOwner),
-      providerInstance,
-      resourceType,
-      providerResourceId,
       repositoryName: itemValue(item.repositoryName),
       itemNumber: itemValue(item.itemNumber),
       itemKind: itemValue(item.itemKind),
@@ -205,9 +432,6 @@ async function refreshOwnerProjectionState(
       title: itemValue(item.title),
       externalUrl: itemValue(item.externalUrl),
       stale: itemValue(item.stale),
-      state,
-      relationshipMode,
-      directionPolicyVersion,
       version: sql`${taskExternalWorkLinks.version} + 1`,
       updatedAt: now
     })
@@ -223,22 +447,24 @@ async function refreshOwnerProjectionState(
                   ${taskExternalWorkLinks.itemNumber}, ${taskExternalWorkLinks.itemKind},
                   ${taskExternalWorkLinks.lifecycleState}, ${taskExternalWorkLinks.relationship},
                   ${taskExternalWorkLinks.title}, ${taskExternalWorkLinks.externalUrl},
-                  ${taskExternalWorkLinks.stale}, ${taskExternalWorkLinks.providerInstance},
-                  ${taskExternalWorkLinks.resourceType}, ${taskExternalWorkLinks.providerResourceId},
-                  ${taskExternalWorkLinks.state}, ${taskExternalWorkLinks.relationshipMode},
-                  ${taskExternalWorkLinks.directionPolicyVersion})
+                  ${taskExternalWorkLinks.stale})
                  is distinct from
                  (${item.repositoryOwner}, ${item.repositoryName}, ${item.itemNumber},
                   ${item.itemKind}, ${item.lifecycleState}, ${relationship}, ${item.title},
-                  ${item.externalUrl}, ${item.stale}, ${providerInstance}, ${resourceType},
-                  ${providerResourceId}, ${state}, ${relationshipMode},
-                  ${directionPolicyVersion})
+                  ${item.externalUrl}, ${item.stale})
         )`
       )
     )
-    .returning({ taskId: taskExternalWorkLinks.taskId });
+    .returning({ id: taskExternalWorkLinks.id, taskId: taskExternalWorkLinks.taskId });
 
-  const taskIds = [...new Set(changedLinks.map(({ taskId }) => taskId))];
+  const repairedTaskIds = await repairProviderConfirmedLinkIdentities(
+    database,
+    ownerId,
+    confirmedIdentities,
+    new Set(changedLinks.map(({ id }) => id)),
+    now
+  );
+  const taskIds = [...new Set([...repairedTaskIds, ...changedLinks.map(({ taskId }) => taskId)])];
   if (taskIds.length === 0) return;
   const taskStates = await database
     .select({ id: tasks.id, updatedAt: tasks.updatedAt, trashedAt: taskTrash.deletedAt })
@@ -270,6 +496,225 @@ async function refreshOwnerProjectionState(
     })),
     now
   );
+}
+
+function rawLinkIdentity(link: {
+  provider: "github";
+  providerInstance: string | null;
+  resourceType: string | null;
+  providerResourceId: string | null;
+}): ExactSourceIdentity | null {
+  if (
+    link.providerInstance === null ||
+    link.resourceType === null ||
+    link.providerResourceId === null
+  ) {
+    return null;
+  }
+  return {
+    provider: link.provider,
+    providerInstance: link.providerInstance,
+    resourceType: link.resourceType,
+    providerResourceId: link.providerResourceId
+  };
+}
+
+async function repairProviderConfirmedLinkIdentities(
+  database: Database,
+  ownerId: string,
+  confirmedIdentities: readonly ConfirmedSourceIdentity[],
+  alreadyChangedLinkIds: ReadonlySet<string>,
+  now: Date
+): Promise<string[]> {
+  if (confirmedIdentities.length === 0) return [];
+
+  const confirmedByItemId = new Map(
+    confirmedIdentities.map((identity) => [identity.itemId, identity] as const)
+  );
+  const confirmedByIdentity = new Map(
+    confirmedIdentities.map((identity) => [exactSourceIdentityKey(identity), identity] as const)
+  );
+  const confirmedByDigest = new Map(
+    confirmedIdentities.map((identity) => [identity.sourceIdentityDigest, identity] as const)
+  );
+  const item = externalWorkItems;
+  const links = await database
+    .select({
+      id: taskExternalWorkLinks.id,
+      taskId: taskExternalWorkLinks.taskId,
+      itemId: taskExternalWorkLinks.itemId,
+      provider: taskExternalWorkLinks.provider,
+      providerInstance: taskExternalWorkLinks.providerInstance,
+      resourceType: taskExternalWorkLinks.resourceType,
+      providerResourceId: taskExternalWorkLinks.providerResourceId,
+      sourceIdentityDigest: taskExternalWorkLinks.sourceIdentityDigest,
+      state: taskExternalWorkLinks.state,
+      relationshipMode: taskExternalWorkLinks.relationshipMode,
+      directionPolicyVersion: taskExternalWorkLinks.directionPolicyVersion,
+      itemProvider: item.provider,
+      itemProviderInstance: sql<
+        string | null
+      >`case when ${item.id} is null then null else coalesce(${item.providerInstance}, 'github.com') end`,
+      itemResourceType: sql<
+        string | null
+      >`case when ${item.id} is null then null else coalesce(${item.resourceType}, ${item.itemKind}) end`,
+      itemProviderResourceId: sql<
+        string | null
+      >`case when ${item.id} is null then null else coalesce(${item.providerResourceId}, ${item.itemNodeId}) end`
+    })
+    .from(taskExternalWorkLinks)
+    .leftJoin(
+      item,
+      and(
+        eq(item.ownerId, taskExternalWorkLinks.ownerId),
+        eq(item.id, taskExternalWorkLinks.itemId)
+      )
+    )
+    .where(eq(taskExternalWorkLinks.ownerId, ownerId));
+
+  const repairTargets = new Map<
+    string,
+    { taskId: string; identity: ConfirmedSourceIdentity; needsUpdate: boolean }
+  >();
+  const activeLinkIdsByIdentity = new Map<string, Set<string>>();
+
+  for (const link of links) {
+    const linkIsActive = link.state === null || link.state === "active";
+    const rawIdentity = rawLinkIdentity(link);
+    const referencedIdentity: ExactSourceIdentity | null =
+      link.itemProvider !== null &&
+      link.itemProviderInstance !== null &&
+      link.itemResourceType !== null &&
+      link.itemProviderResourceId !== null
+        ? {
+            provider: link.itemProvider,
+            providerInstance: link.itemProviderInstance,
+            resourceType: link.itemResourceType,
+            providerResourceId: link.itemProviderResourceId
+          }
+        : null;
+    const confirmedFromItem = confirmedByItemId.get(link.itemId);
+    const confirmedFromRaw = rawIdentity
+      ? confirmedByIdentity.get(exactSourceIdentityKey(rawIdentity))
+      : undefined;
+    const confirmedFromReferencedItem = referencedIdentity
+      ? confirmedByIdentity.get(exactSourceIdentityKey(referencedIdentity))
+      : undefined;
+    const confirmedFromDigest = link.sourceIdentityDigest
+      ? confirmedByDigest.get(link.sourceIdentityDigest)
+      : undefined;
+
+    if (
+      rawIdentity &&
+      referencedIdentity &&
+      !sameExactSourceIdentity(rawIdentity, referencedIdentity) &&
+      (confirmedFromItem || confirmedFromRaw || confirmedFromReferencedItem || confirmedFromDigest)
+    ) {
+      throw new WorkSourceConflictError(sourceIdentityMismatchMessage, "source_identity_mismatch");
+    }
+    if (
+      confirmedFromDigest &&
+      !confirmedFromItem &&
+      !confirmedFromRaw &&
+      !confirmedFromReferencedItem
+    ) {
+      throw new WorkSourceConflictError(
+        sourceIdentityDigestCollisionMessage,
+        "source_identity_digest_collision"
+      );
+    }
+
+    const matches = [confirmedFromItem, confirmedFromRaw, confirmedFromReferencedItem].filter(
+      (identity): identity is ConfirmedSourceIdentity => identity !== undefined
+    );
+    if (matches.length === 0) continue;
+    const identity = matches[0]!;
+    if (matches.some((match) => !sameExactSourceIdentity(match, identity))) {
+      throw new WorkSourceConflictError(sourceIdentityMismatchMessage, "source_identity_mismatch");
+    }
+    if (
+      (link.providerInstance !== null && link.providerInstance !== identity.providerInstance) ||
+      (link.resourceType !== null && link.resourceType !== identity.resourceType) ||
+      (link.providerResourceId !== null &&
+        link.providerResourceId !== identity.providerResourceId) ||
+      (referencedIdentity !== null && !sameExactSourceIdentity(referencedIdentity, identity))
+    ) {
+      throw new WorkSourceConflictError(sourceIdentityMismatchMessage, "source_identity_mismatch");
+    }
+    if (
+      link.sourceIdentityDigest !== null &&
+      link.sourceIdentityDigest !== identity.sourceIdentityDigest
+    ) {
+      const conflictingIdentity = confirmedByDigest.get(link.sourceIdentityDigest);
+      throw new WorkSourceConflictError(
+        conflictingIdentity && !sameExactSourceIdentity(conflictingIdentity, identity)
+          ? sourceIdentityDigestCollisionMessage
+          : sourceIdentityMismatchMessage,
+        conflictingIdentity && !sameExactSourceIdentity(conflictingIdentity, identity)
+          ? "source_identity_digest_collision"
+          : "source_identity_mismatch"
+      );
+    }
+
+    if (!linkIsActive) continue;
+
+    const identityKey = exactSourceIdentityKey(identity);
+    const activeLinkIds = activeLinkIdsByIdentity.get(identityKey) ?? new Set<string>();
+    activeLinkIds.add(link.id);
+    activeLinkIdsByIdentity.set(identityKey, activeLinkIds);
+    repairTargets.set(link.id, {
+      taskId: link.taskId,
+      identity,
+      needsUpdate:
+        link.providerInstance !== identity.providerInstance ||
+        link.resourceType !== identity.resourceType ||
+        link.providerResourceId !== identity.providerResourceId ||
+        link.sourceIdentityDigest !== identity.sourceIdentityDigest ||
+        link.state === null ||
+        link.relationshipMode === null ||
+        link.directionPolicyVersion === null
+    });
+  }
+
+  if ([...activeLinkIdsByIdentity.values()].some((linkIds) => linkIds.size > 1)) {
+    throw new WorkSourceConflictError(
+      duplicateActiveSourceIdentityMessage,
+      "duplicate_active_source_identity"
+    );
+  }
+
+  const changedTaskIds: string[] = [];
+  for (const [linkId, target] of repairTargets) {
+    if (!target.needsUpdate) continue;
+    const [updated] = await database
+      .update(taskExternalWorkLinks)
+      .set({
+        providerInstance: target.identity.providerInstance,
+        resourceType: target.identity.resourceType,
+        providerResourceId: target.identity.providerResourceId,
+        sourceIdentityDigest: target.identity.sourceIdentityDigest,
+        state: sql`coalesce(${taskExternalWorkLinks.state}, 'active')`,
+        relationshipMode: sql`coalesce(${taskExternalWorkLinks.relationshipMode}, 'created_from')`,
+        directionPolicyVersion: sql`coalesce(${taskExternalWorkLinks.directionPolicyVersion}, 'github-read-only-v1')`,
+        version: alreadyChangedLinkIds.has(linkId)
+          ? taskExternalWorkLinks.version
+          : sql`${taskExternalWorkLinks.version} + 1`,
+        updatedAt: now
+      })
+      .where(
+        and(
+          eq(taskExternalWorkLinks.ownerId, ownerId),
+          eq(taskExternalWorkLinks.id, linkId),
+          sql`coalesce(${taskExternalWorkLinks.state}, 'active') = 'active'`
+        )
+      )
+      .returning({ taskId: taskExternalWorkLinks.taskId });
+    if (!updated) {
+      throw new WorkSourceConflictError(sourceIdentityMismatchMessage, "source_identity_mismatch");
+    }
+    changedTaskIds.push(updated.taskId);
+  }
+  return changedTaskIds;
 }
 
 export function createWorkSourceRepository(database: Database = getDb()) {
@@ -344,6 +789,7 @@ export function createWorkSourceRepository(database: Database = getDb()) {
         const candidates = await transaction
           .select()
           .from(rankedConnections)
+          .where(eq(rankedConnections.ownerRank, 1))
           .orderBy(
             asc(rankedConnections.ownerRank),
             sql`${rankedConnections.lastConfirmedAt} asc nulls first`,
@@ -796,6 +1242,7 @@ export function createWorkSourceRepository(database: Database = getDb()) {
 
     async disconnect(ownerId: string, connectionId: string): Promise<boolean> {
       return database.transaction(async (transaction) => {
+        await beginOwnerProjectionUpdate(transaction as unknown as Database, ownerId);
         const [deleted] = await transaction
           .delete(workSourceConnections)
           .where(
@@ -809,6 +1256,7 @@ export function createWorkSourceRepository(database: Database = getDb()) {
             providerSubjectId: workSourceConnections.providerSubjectId
           });
         if (!deleted) return false;
+        await acquireOwnerItemProjectionLocks(transaction as unknown as Database, ownerId);
         await refreshOwnerProjectionState(transaction as unknown as Database, ownerId, new Date());
         await transaction.delete(externalWorkItems).where(
           and(
@@ -817,7 +1265,6 @@ export function createWorkSourceRepository(database: Database = getDb()) {
             sql`not exists (
                 select 1 from ${taskExternalWorkLinks} link
                  where link.owner_id = ${ownerId} and link.item_id = ${externalWorkItems.id}
-                   and coalesce(link.state, 'active') = 'active'
               )`
           )
         );
@@ -1001,6 +1448,7 @@ export function createWorkSourceRepository(database: Database = getDb()) {
       now = new Date()
     ): Promise<void> {
       await database.transaction(async (transaction) => {
+        await beginOwnerProjectionUpdate(transaction as unknown as Database, ownerId);
         await transaction
           .update(githubInstallationObservations)
           .set({ status: "stale", updatedAt: now })
@@ -1055,8 +1503,87 @@ export function createWorkSourceRepository(database: Database = getDb()) {
               )`
             )
           );
+        await acquireOwnerItemProjectionLocks(transaction as unknown as Database, ownerId);
         await refreshOwnerProjectionState(transaction as unknown as Database, ownerId, now);
       });
+    },
+
+    async listInstallationLinkRepairCandidates(
+      ownerId: string,
+      connectionId: string,
+      installationHash: string,
+      input: Readonly<{ limit: number; repositoryNodeIds: readonly string[] }>
+    ): Promise<readonly GithubLinkedItemRepairCandidate[]> {
+      const limit = z.number().int().min(1).max(100).parse(input.limit);
+      const repositoryNodeIds = [
+        ...new Set(z.array(z.string().min(1).max(256)).max(10_000).parse(input.repositoryNodeIds))
+      ];
+      if (repositoryNodeIds.length === 0) return [];
+      const rows = await database
+        .selectDistinct({
+          itemId: externalWorkItems.id,
+          identityRepairAttemptedAt: externalWorkItems.identityRepairAttemptedAt,
+          repositoryNodeId: externalWorkItems.repositoryNodeId,
+          itemNodeId: externalWorkItems.itemNodeId,
+          itemKind: externalWorkItems.itemKind,
+          itemNumber: externalWorkItems.itemNumber
+        })
+        .from(externalWorkItems)
+        .innerJoin(
+          taskExternalWorkLinks,
+          and(
+            eq(taskExternalWorkLinks.ownerId, externalWorkItems.ownerId),
+            eq(taskExternalWorkLinks.itemId, externalWorkItems.id),
+            sql`coalesce(${taskExternalWorkLinks.state}, 'active') = 'active'`
+          )
+        )
+        .innerJoin(
+          externalWorkItemObservations,
+          and(
+            eq(externalWorkItemObservations.ownerId, externalWorkItems.ownerId),
+            eq(externalWorkItemObservations.itemId, externalWorkItems.id),
+            eq(externalWorkItemObservations.connectionId, connectionId),
+            eq(externalWorkItemObservations.installationHash, installationHash)
+          )
+        )
+        .where(
+          and(
+            eq(externalWorkItems.ownerId, ownerId),
+            eq(externalWorkItems.provider, "github"),
+            inArray(externalWorkItems.repositoryNodeId, repositoryNodeIds),
+            sql`not exists (
+              select 1
+                from external_work_items duplicate_item
+               where duplicate_item.owner_id = ${externalWorkItems.ownerId}
+                 and duplicate_item.id <> ${externalWorkItems.id}
+                 and duplicate_item.provider = ${externalWorkItems.provider}
+                 and coalesce(duplicate_item.provider_instance, 'github.com') =
+                     coalesce(${externalWorkItems.providerInstance}, 'github.com')
+                 and coalesce(duplicate_item.resource_type, duplicate_item.item_kind) =
+                     coalesce(${externalWorkItems.resourceType}, ${externalWorkItems.itemKind})
+                 and coalesce(duplicate_item.provider_resource_id, duplicate_item.item_node_id) =
+                     coalesce(${externalWorkItems.providerResourceId}, ${externalWorkItems.itemNodeId})
+            )`,
+            or(
+              isNull(externalWorkItems.providerInstance),
+              isNull(externalWorkItems.resourceType),
+              isNull(externalWorkItems.providerResourceId),
+              isNull(taskExternalWorkLinks.providerInstance),
+              isNull(taskExternalWorkLinks.resourceType),
+              isNull(taskExternalWorkLinks.providerResourceId),
+              isNull(taskExternalWorkLinks.sourceIdentityDigest),
+              isNull(taskExternalWorkLinks.state),
+              isNull(taskExternalWorkLinks.relationshipMode),
+              isNull(taskExternalWorkLinks.directionPolicyVersion)
+            )
+          )
+        )
+        .orderBy(
+          sql`${externalWorkItems.identityRepairAttemptedAt} asc nulls first`,
+          asc(externalWorkItems.id)
+        )
+        .limit(limit);
+      return rows.map(({ identityRepairAttemptedAt: _attemptedAt, ...candidate }) => candidate);
     },
 
     async replaceInstallationItems(
@@ -1064,9 +1591,20 @@ export function createWorkSourceRepository(database: Database = getDb()) {
       connectionId: string,
       installationHash: string,
       observations: readonly ExternalWorkObservationInput[],
-      now = new Date()
+      now = new Date(),
+      repairAttemptedItemIds: readonly string[] = []
     ): Promise<void> {
+      const confirmedObservations = normalizeConfirmedObservations(observations);
+      const parsedRepairAttemptedItemIds = [
+        ...new Set(z.array(z.uuid()).max(100).parse(repairAttemptedItemIds))
+      ];
       await database.transaction(async (transaction) => {
+        await beginOwnerProjectionUpdate(transaction as unknown as Database, ownerId);
+        await validateConfirmedObservationDigests(
+          transaction as unknown as Database,
+          ownerId,
+          confirmedObservations
+        );
         await transaction
           .update(externalWorkItemObservations)
           .set({ stale: true, updatedAt: now })
@@ -1077,69 +1615,172 @@ export function createWorkSourceRepository(database: Database = getDb()) {
               eq(externalWorkItemObservations.installationHash, installationHash)
             )
           );
-        for (const observation of observations) {
-          const [item] = await transaction
-            .insert(externalWorkItems)
-            .values({
-              ownerId,
-              provider: "github",
-              providerInstance: "github.com",
-              resourceType: observation.itemKind,
-              providerResourceId: observation.itemNodeId,
-              repositoryNodeId: observation.repositoryNodeId,
-              itemNodeId: observation.itemNodeId,
-              repositoryOwner: observation.repositoryOwner,
-              repositoryName: observation.repositoryName,
-              itemNumber: observation.itemNumber,
-              itemKind: observation.itemKind,
-              title: observation.title,
-              lifecycleState: observation.lifecycleState,
-              externalUrl: observation.externalUrl,
-              providerUpdatedAt: observation.providerUpdatedAt,
-              lastConfirmedAt: now,
-              stale: false,
-              createdAt: now,
-              updatedAt: now
+        await acquireOwnerItemProjectionLocks(transaction as unknown as Database, ownerId);
+        const retainedItemsByResourceId = new Map<string, RetainedExternalWorkItemIdentity[]>();
+        const resourceIds = confirmedObservations.map(({ itemNodeId }) => itemNodeId);
+        const retainedLookupBatchSize = 250;
+        for (let offset = 0; offset < resourceIds.length; offset += retainedLookupBatchSize) {
+          const resourceIdBatch = resourceIds.slice(offset, offset + retainedLookupBatchSize);
+          const retainedItems = await transaction
+            .select({
+              id: externalWorkItems.id,
+              providerInstance: externalWorkItems.providerInstance,
+              resourceType: externalWorkItems.resourceType,
+              providerResourceId: externalWorkItems.providerResourceId,
+              itemNodeId: externalWorkItems.itemNodeId,
+              itemKind: externalWorkItems.itemKind,
+              providerUpdatedAt: externalWorkItems.providerUpdatedAt
             })
-            .onConflictDoUpdate({
-              target: [
-                externalWorkItems.ownerId,
-                externalWorkItems.provider,
-                externalWorkItems.repositoryNodeId,
-                externalWorkItems.itemNodeId
-              ],
-              set: {
-                providerInstance: "github.com",
-                resourceType: observation.itemKind,
-                providerResourceId: observation.itemNodeId,
-                repositoryOwner: observation.repositoryOwner,
-                repositoryName: observation.repositoryName,
-                itemNumber: observation.itemNumber,
-                itemKind: observation.itemKind,
-                title: observation.title,
-                lifecycleState: observation.lifecycleState,
-                externalUrl: observation.externalUrl,
-                providerUpdatedAt: observation.providerUpdatedAt,
-                lastConfirmedAt: now,
-                stale: false,
-                updatedAt: now
-              }
-            })
-            .returning({ id: externalWorkItems.id });
+            .from(externalWorkItems)
+            .where(
+              and(
+                eq(externalWorkItems.ownerId, ownerId),
+                eq(externalWorkItems.provider, "github"),
+                sql`coalesce(${externalWorkItems.providerInstance}, 'github.com') = 'github.com'`,
+                or(
+                  inArray(externalWorkItems.itemNodeId, resourceIdBatch),
+                  inArray(
+                    sql<string>`coalesce(${externalWorkItems.providerResourceId}, ${externalWorkItems.itemNodeId})`,
+                    resourceIdBatch
+                  )
+                )
+              )
+            )
+            .orderBy(asc(externalWorkItems.id));
+          const requestedResourceIds = new Set(resourceIdBatch);
+          for (const retainedItem of retainedItems) {
+            const matchingResourceIds = new Set([
+              retainedItem.itemNodeId,
+              retainedItem.providerResourceId ?? retainedItem.itemNodeId
+            ]);
+            for (const resourceId of matchingResourceIds) {
+              if (!requestedResourceIds.has(resourceId)) continue;
+              const matches = retainedItemsByResourceId.get(resourceId) ?? [];
+              matches.push(retainedItem);
+              retainedItemsByResourceId.set(resourceId, matches);
+            }
+          }
+        }
+        if (parsedRepairAttemptedItemIds.length > 0) {
+          await transaction
+            .update(externalWorkItems)
+            .set({ identityRepairAttemptedAt: now })
+            .where(
+              and(
+                eq(externalWorkItems.ownerId, ownerId),
+                inArray(externalWorkItems.id, parsedRepairAttemptedItemIds)
+              )
+            );
+        }
+        const confirmedIdentities: ConfirmedSourceIdentity[] = [];
+        const confirmedObservationRows: Array<typeof externalWorkItemObservations.$inferInsert> =
+          [];
+        for (const observation of confirmedObservations) {
+          const retainedItems = retainedItemsByResourceId.get(observation.itemNodeId) ?? [];
+          if (retainedItems.length > 1) {
+            throw new WorkSourceConflictError(
+              sourceIdentityMismatchMessage,
+              "source_identity_mismatch"
+            );
+          }
+          const [retainedItem] = retainedItems;
+          if (
+            retainedItem &&
+            ((retainedItem.providerInstance !== null &&
+              retainedItem.providerInstance !== "github.com") ||
+              (retainedItem.resourceType ?? retainedItem.itemKind) !== observation.itemKind ||
+              (retainedItem.providerResourceId ?? retainedItem.itemNodeId) !==
+                observation.itemNodeId)
+          ) {
+            throw new WorkSourceConflictError(
+              sourceIdentityMismatchMessage,
+              "source_identity_mismatch"
+            );
+          }
+          const confirmedItemValues = {
+            providerInstance: "github.com" as const,
+            resourceType: observation.itemKind,
+            providerResourceId: observation.itemNodeId,
+            lastConfirmedAt: now,
+            stale: false,
+            updatedAt: now
+          };
+          // The legacy repository node participates in the deployed unique key.
+          // Keep it stable for retained rows during the online transition; the
+          // exact canonical identity remains valid across a repository move.
+          const providerSnapshotValues =
+            !retainedItem || observation.providerUpdatedAt >= retainedItem.providerUpdatedAt
+              ? {
+                  repositoryOwner: observation.repositoryOwner,
+                  repositoryName: observation.repositoryName,
+                  itemNumber: observation.itemNumber,
+                  title: observation.title,
+                  lifecycleState: observation.lifecycleState,
+                  externalUrl: observation.externalUrl,
+                  providerUpdatedAt: observation.providerUpdatedAt
+                }
+              : {};
+          const [item] = retainedItem
+            ? await transaction
+                .update(externalWorkItems)
+                .set({ ...confirmedItemValues, ...providerSnapshotValues })
+                .where(
+                  and(
+                    eq(externalWorkItems.ownerId, ownerId),
+                    eq(externalWorkItems.id, retainedItem.id)
+                  )
+                )
+                .returning({ id: externalWorkItems.id })
+            : await transaction
+                .insert(externalWorkItems)
+                .values({
+                  ...confirmedItemValues,
+                  ...providerSnapshotValues,
+                  ownerId,
+                  provider: "github",
+                  repositoryNodeId: observation.repositoryNodeId,
+                  itemNodeId: observation.itemNodeId,
+                  itemKind: observation.itemKind,
+                  repositoryOwner: observation.repositoryOwner,
+                  repositoryName: observation.repositoryName,
+                  itemNumber: observation.itemNumber,
+                  title: observation.title,
+                  lifecycleState: observation.lifecycleState,
+                  externalUrl: observation.externalUrl,
+                  providerUpdatedAt: observation.providerUpdatedAt,
+                  createdAt: now
+                })
+                .returning({ id: externalWorkItems.id });
           if (!item) throw new WorkSourceConflictError("A GitHub work item was not saved.");
+          confirmedIdentities.push({
+            itemId: item.id,
+            provider: "github",
+            providerInstance: "github.com",
+            resourceType: observation.itemKind,
+            providerResourceId: observation.itemNodeId,
+            sourceIdentityDigest: observation.sourceIdentityDigest
+          });
+          confirmedObservationRows.push({
+            ownerId,
+            itemId: item.id,
+            connectionId,
+            installationHash,
+            relationship: observation.relationship,
+            lastConfirmedAt: now,
+            stale: false,
+            createdAt: now,
+            updatedAt: now
+          });
+        }
+        const observationWriteBatchSize = 250;
+        for (
+          let offset = 0;
+          offset < confirmedObservationRows.length;
+          offset += observationWriteBatchSize
+        ) {
           await transaction
             .insert(externalWorkItemObservations)
-            .values({
-              ownerId,
-              itemId: item.id,
-              connectionId,
-              installationHash,
-              relationship: observation.relationship,
-              lastConfirmedAt: now,
-              stale: false,
-              createdAt: now,
-              updatedAt: now
-            })
+            .values(confirmedObservationRows.slice(offset, offset + observationWriteBatchSize))
             .onConflictDoUpdate({
               target: [
                 externalWorkItemObservations.ownerId,
@@ -1148,14 +1789,19 @@ export function createWorkSourceRepository(database: Database = getDb()) {
                 externalWorkItemObservations.installationHash
               ],
               set: {
-                relationship: observation.relationship,
+                relationship: sql`excluded.relationship`,
                 lastConfirmedAt: now,
                 stale: false,
                 updatedAt: now
               }
             });
         }
-        await refreshOwnerProjectionState(transaction as unknown as Database, ownerId, now);
+        await refreshOwnerProjectionState(
+          transaction as unknown as Database,
+          ownerId,
+          now,
+          confirmedIdentities
+        );
       });
     },
 
@@ -1173,81 +1819,243 @@ export function createWorkSourceRepository(database: Database = getDb()) {
       }>
     ): Promise<{ items: AvailableWorkItemRow[]; nextCursor: string | null }> {
       const cursor = decodeCursor(input.cursor);
-      const relationship = sql<AvailableWorkItemRow["relationship"]>`coalesce((
-        select observation.relationship
-          from ${externalWorkItemObservations} observation
-         where observation.owner_id = ${ownerId}
-           and observation.item_id = ${externalWorkItems.id}
-           and observation.stale = false
-         order by case observation.relationship
-           when 'review_requested' then 0 when 'assigned' then 1 when 'author' then 2 else 3 end,
-           observation.last_confirmed_at desc
-         limit 1
-      ), 'none')`;
-      const accountLabels = sql<string[]>`coalesce((
-        select jsonb_agg(distinct installation.account_label order by installation.account_label)
-          from ${externalWorkItemObservations} observation
-          join ${githubInstallationObservations} installation
-            on installation.owner_id = observation.owner_id
-           and installation.connection_id = observation.connection_id
-           and installation.installation_hash = observation.installation_hash
-         where observation.owner_id = ${ownerId}
-           and observation.item_id = ${externalWorkItems.id}
-           and observation.stale = false
-           and installation.status = 'healthy'
-      ), '[]'::jsonb)`;
+      const availableItem = alias(externalWorkItems, "available_item");
+      const availableItemId = sql<string>`${sql.identifier("available_item")}.${sql.identifier("id")}`;
+      const availableItemProvider = sql<string>`${sql.identifier("available_item")}.${sql.identifier("provider")}`;
+      const availableItemProviderUpdatedAt = sql<Date>`${sql.identifier("available_item")}.${sql.identifier("provider_updated_at")}`;
+      const effectiveProviderInstance = sql<string>`coalesce(${availableItem.providerInstance}, 'github.com')`;
+      const effectiveResourceType = sql<string>`coalesce(${availableItem.resourceType}, ${availableItem.itemKind})`;
+      const effectiveProviderResourceId = sql<string>`coalesce(${availableItem.providerResourceId}, ${availableItem.itemNodeId})`;
+      const observedItem = alias(externalWorkItems, "available_observed_item");
+      const observedProviderInstance = sql<string>`coalesce(${observedItem.providerInstance}, 'github.com')`;
+      const observedResourceType = sql<string>`coalesce(${observedItem.resourceType}, ${observedItem.itemKind})`;
+      const observedProviderResourceId = sql<string>`coalesce(${observedItem.providerResourceId}, ${observedItem.itemNodeId})`;
+      const observationSummary = database
+        .select({
+          provider: observedItem.provider,
+          providerInstance: observedProviderInstance.as("provider_instance"),
+          resourceType: observedResourceType.as("resource_type"),
+          providerResourceId: observedProviderResourceId.as("provider_resource_id"),
+          relationship: sql<AvailableWorkItemRow["relationship"]>`(
+            array_agg(
+              ${externalWorkItemObservations.relationship}
+              order by case ${externalWorkItemObservations.relationship}
+                when 'review_requested' then 0 when 'assigned' then 1
+                when 'author' then 2 else 3 end,
+                ${externalWorkItemObservations.lastConfirmedAt} desc
+            )
+          )[1]`.as("relationship"),
+          accountLabels: sql<string[]>`coalesce(
+            jsonb_agg(
+              distinct ${githubInstallationObservations.accountLabel}
+              order by ${githubInstallationObservations.accountLabel}
+            ) filter (where ${githubInstallationObservations.status} = 'healthy'),
+            '[]'::jsonb
+          )`.as("account_labels"),
+          connectionMatches: input.connectionId
+            ? sql<boolean>`bool_or(${externalWorkItemObservations.connectionId} = ${input.connectionId})`.as(
+                "connection_matches"
+              )
+            : sql<boolean>`true`.as("connection_matches")
+        })
+        .from(externalWorkItemObservations)
+        .innerJoin(
+          observedItem,
+          and(
+            eq(observedItem.ownerId, externalWorkItemObservations.ownerId),
+            eq(observedItem.id, externalWorkItemObservations.itemId)
+          )
+        )
+        .leftJoin(
+          githubInstallationObservations,
+          and(
+            eq(githubInstallationObservations.ownerId, externalWorkItemObservations.ownerId),
+            eq(
+              githubInstallationObservations.connectionId,
+              externalWorkItemObservations.connectionId
+            ),
+            eq(
+              githubInstallationObservations.installationHash,
+              externalWorkItemObservations.installationHash
+            )
+          )
+        )
+        .where(
+          and(
+            eq(externalWorkItemObservations.ownerId, ownerId),
+            eq(externalWorkItemObservations.stale, false)
+          )
+        )
+        .groupBy(
+          observedItem.provider,
+          observedProviderInstance,
+          observedResourceType,
+          observedProviderResourceId
+        )
+        .as("available_observation_summary");
+      const summaryProviderInstance = sql<string>`${sql.identifier("available_observation_summary")}.${sql.identifier("provider_instance")}`;
+      const summaryResourceType = sql<string>`${sql.identifier("available_observation_summary")}.${sql.identifier("resource_type")}`;
+      const summaryProviderResourceId = sql<string>`${sql.identifier("available_observation_summary")}.${sql.identifier("provider_resource_id")}`;
+      const summaryRelationship = sql<
+        AvailableWorkItemRow["relationship"]
+      >`${sql.identifier("available_observation_summary")}.${sql.identifier("relationship")}`;
+      const summaryAccountLabels = sql<
+        string[]
+      >`${sql.identifier("available_observation_summary")}.${sql.identifier("account_labels")}`;
+      const summaryConnectionMatches = sql<boolean>`${sql.identifier("available_observation_summary")}.${sql.identifier("connection_matches")}`;
+
+      const linkedItem = alias(externalWorkItems, "available_linked_item");
+      const linkedFromItem = database
+        .selectDistinct({
+          provider: linkedItem.provider,
+          providerInstance: sql<string>`coalesce(${linkedItem.providerInstance}, 'github.com')`.as(
+            "provider_instance"
+          ),
+          resourceType:
+            sql<string>`coalesce(${linkedItem.resourceType}, ${linkedItem.itemKind})`.as(
+              "resource_type"
+            ),
+          providerResourceId:
+            sql<string>`coalesce(${linkedItem.providerResourceId}, ${linkedItem.itemNodeId})`.as(
+              "provider_resource_id"
+            )
+        })
+        .from(taskExternalWorkLinks)
+        .innerJoin(
+          linkedItem,
+          and(
+            eq(linkedItem.ownerId, taskExternalWorkLinks.ownerId),
+            eq(linkedItem.id, taskExternalWorkLinks.itemId)
+          )
+        )
+        .where(
+          and(
+            eq(taskExternalWorkLinks.ownerId, ownerId),
+            sql`coalesce(${taskExternalWorkLinks.state}, 'active') = 'active'`
+          )
+        );
+      const linkedFromRawIdentity = database
+        .selectDistinct({
+          provider: taskExternalWorkLinks.provider,
+          providerInstance: sql<string>`${taskExternalWorkLinks.providerInstance}`.as(
+            "provider_instance"
+          ),
+          resourceType: sql<string>`${taskExternalWorkLinks.resourceType}`.as("resource_type"),
+          providerResourceId: sql<string>`${taskExternalWorkLinks.providerResourceId}`.as(
+            "provider_resource_id"
+          )
+        })
+        .from(taskExternalWorkLinks)
+        .where(
+          and(
+            eq(taskExternalWorkLinks.ownerId, ownerId),
+            sql`coalesce(${taskExternalWorkLinks.state}, 'active') = 'active'`,
+            isNotNull(taskExternalWorkLinks.providerInstance),
+            isNotNull(taskExternalWorkLinks.resourceType),
+            isNotNull(taskExternalWorkLinks.providerResourceId)
+          )
+        );
+      const linkedIdentities = union(linkedFromItem, linkedFromRawIdentity).as(
+        "available_linked_identities"
+      );
+      const linkedProviderInstance = sql<string>`${sql.identifier("available_linked_identities")}.${sql.identifier("provider_instance")}`;
+      const linkedResourceType = sql<string>`${sql.identifier("available_linked_identities")}.${sql.identifier("resource_type")}`;
+      const linkedProviderResourceId = sql<string>`${sql.identifier("available_linked_identities")}.${sql.identifier("provider_resource_id")}`;
+      const relationship = sql<
+        AvailableWorkItemRow["relationship"]
+      >`coalesce(${summaryRelationship}, 'none')`;
+      const accountLabels = sql<string[]>`coalesce(${summaryAccountLabels}, '[]'::jsonb)`;
+      const connectionMatches = input.connectionId
+        ? sql<boolean>`coalesce(${summaryConnectionMatches}, false)`
+        : sql<boolean>`true`;
+      const linked = sql<boolean>`${linkedIdentities.provider} is not null`;
+      const candidates = database
+        .select({
+          ...getTableColumns(availableItem),
+          effectiveProviderInstance: effectiveProviderInstance.as("effective_provider_instance"),
+          effectiveResourceType: effectiveResourceType.as("effective_resource_type"),
+          effectiveProviderResourceId: effectiveProviderResourceId.as(
+            "effective_provider_resource_id"
+          ),
+          relationship: relationship.as("relationship"),
+          accountLabels: accountLabels.as("account_labels"),
+          connectionMatches: connectionMatches.as("connection_matches"),
+          linked: linked.as("linked"),
+          identityRank: sql<number>`row_number() over (
+              partition by ${availableItemProvider}, ${effectiveProviderInstance},
+                           ${effectiveProviderResourceId}, ${effectiveResourceType}
+              order by ${availableItemProviderUpdatedAt} desc, ${availableItemId} desc
+            )`.as("identity_rank")
+        })
+        .from(availableItem)
+        .leftJoin(
+          observationSummary,
+          and(
+            eq(observationSummary.provider, availableItem.provider),
+            eq(summaryProviderInstance, effectiveProviderInstance),
+            eq(summaryResourceType, effectiveResourceType),
+            eq(summaryProviderResourceId, effectiveProviderResourceId)
+          )
+        )
+        .leftJoin(
+          linkedIdentities,
+          and(
+            eq(linkedIdentities.provider, availableItem.provider),
+            eq(linkedProviderInstance, effectiveProviderInstance),
+            eq(linkedResourceType, effectiveResourceType),
+            eq(linkedProviderResourceId, effectiveProviderResourceId)
+          )
+        )
+        .where(and(eq(availableItem.ownerId, ownerId), eq(availableItem.stale, false)))
+        .as("available_work_candidates");
       const filters: Array<SQL | undefined> = [
-        eq(externalWorkItems.ownerId, ownerId),
-        eq(externalWorkItems.stale, false),
+        eq(candidates.identityRank, 1),
         input.lifecycleState
-          ? eq(externalWorkItems.lifecycleState, input.lifecycleState)
-          : inArray(externalWorkItems.lifecycleState, ["open", "draft"]),
-        input.itemKind ? eq(externalWorkItems.itemKind, input.itemKind) : undefined,
+          ? eq(candidates.lifecycleState, input.lifecycleState)
+          : inArray(candidates.lifecycleState, ["open", "draft"]),
+        input.itemKind ? eq(candidates.effectiveResourceType, input.itemKind) : undefined,
         input.sourceContainer
           ? eq(
-              sql<string>`${externalWorkItems.repositoryOwner} || '/' || ${externalWorkItems.repositoryName}`,
+              sql<string>`${candidates.repositoryOwner} || '/' || ${candidates.repositoryName}`,
               input.sourceContainer
             )
           : undefined,
         input.query
           ? or(
-              sql<boolean>`position(lower(${input.query}) in lower(${externalWorkItems.title})) > 0`,
-              sql<boolean>`position(lower(${input.query}) in lower(${externalWorkItems.repositoryOwner} || '/' || ${externalWorkItems.repositoryName})) > 0`,
-              sql<boolean>`${externalWorkItems.itemNumber}::text = ${input.query}`
+              sql<boolean>`position(lower(${input.query}) in lower(${candidates.title})) > 0`,
+              sql<boolean>`position(lower(${input.query}) in lower(${candidates.repositoryOwner} || '/' || ${candidates.repositoryName})) > 0`,
+              sql<boolean>`${candidates.itemNumber}::text = ${input.query}`
             )
           : undefined,
-        input.connectionId
-          ? sql<boolean>`exists (
-              select 1 from ${externalWorkItemObservations} observation
-               where observation.owner_id = ${ownerId}
-                 and observation.item_id = ${externalWorkItems.id}
-                 and observation.connection_id = ${input.connectionId}
-                 and observation.stale = false
-            )`
-          : undefined,
-        input.relationship ? eq(relationship, input.relationship) : undefined,
-        sql<boolean>`not exists (
-          select 1 from ${taskExternalWorkLinks} link
-           where link.owner_id = ${ownerId} and link.item_id = ${externalWorkItems.id}
-             and coalesce(link.state, 'active') = 'active'
-        )`,
+        input.connectionId ? eq(candidates.connectionMatches, true) : undefined,
+        input.relationship ? eq(candidates.relationship, input.relationship) : undefined,
+        eq(candidates.linked, false),
         cursor
           ? or(
-              lt(externalWorkItems.providerUpdatedAt, cursor.at),
-              and(
-                eq(externalWorkItems.providerUpdatedAt, cursor.at),
-                lt(externalWorkItems.id, cursor.id)
-              )
+              lt(candidates.providerUpdatedAt, cursor.at),
+              and(eq(candidates.providerUpdatedAt, cursor.at), lt(candidates.id, cursor.id))
             )
           : undefined
       ];
       const rows = await database
-        .select({ ...getTableColumns(externalWorkItems), relationship, accountLabels })
-        .from(externalWorkItems)
+        .select()
+        .from(candidates)
         .where(and(...filters))
-        .orderBy(desc(externalWorkItems.providerUpdatedAt), desc(externalWorkItems.id))
+        .orderBy(desc(candidates.providerUpdatedAt), desc(candidates.id))
         .limit(input.pageSize + 1);
-      const page = rows.slice(0, input.pageSize);
+      const page = rows
+        .slice(0, input.pageSize)
+        .map(
+          ({
+            identityRank: _identityRank,
+            effectiveProviderInstance: _effectiveProviderInstance,
+            effectiveResourceType: _effectiveResourceType,
+            effectiveProviderResourceId: _effectiveProviderResourceId,
+            connectionMatches: _connectionMatches,
+            linked: _linked,
+            ...row
+          }) => row
+        );
       return {
         items: page,
         nextCursor:
@@ -1293,20 +2101,34 @@ export function createWorkSourceRepository(database: Database = getDb()) {
             lte(workSourceMutationReceipts.createdAt, new Date(now.getTime() - 30 * 86_400_000))
           )
           .returning({ id: workSourceMutationReceipts.idempotencyKey });
-        const items = await transaction
-          .delete(externalWorkItems)
-          .where(
-            and(
-              lte(externalWorkItems.lastConfirmedAt, new Date(now.getTime() - 7 * 86_400_000)),
-              sql`not exists (
-                  select 1 from ${taskExternalWorkLinks} link
-                   where link.owner_id = ${externalWorkItems.ownerId}
-                     and link.item_id = ${externalWorkItems.id}
-                     and coalesce(link.state, 'active') = 'active'
-                )`
-            )
+        const itemCutoff = new Date(now.getTime() - 7 * 86_400_000);
+        const itemResult = await transaction.execute(sql`
+          with cleanup_candidates as materialized (
+            select item.owner_id, item.id
+              from ${externalWorkItems} item
+             where item.last_confirmed_at <= ${itemCutoff}
+               and not exists (
+                 select 1 from ${taskExternalWorkLinks} link
+                  where link.owner_id = item.owner_id
+                    and link.item_id = item.id
+               )
+             order by item.last_confirmed_at, item.id
+             for update skip locked
+             limit 500
           )
-          .returning({ id: externalWorkItems.id });
+          delete from ${externalWorkItems} item
+                using cleanup_candidates candidate
+           where item.owner_id = candidate.owner_id
+             and item.id = candidate.id
+             and item.last_confirmed_at <= ${itemCutoff}
+             and not exists (
+               select 1 from ${taskExternalWorkLinks} link
+                where link.owner_id = item.owner_id
+                  and link.item_id = item.id
+             )
+          returning item.id
+        `);
+        const items = queryResultRows<{ id: string }>(itemResult);
         await transaction.delete(integrationProviderSubjects).where(
           sql`not exists (
             select 1 from ${workSourceConnections} connection

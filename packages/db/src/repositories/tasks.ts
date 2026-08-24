@@ -124,6 +124,24 @@ export interface CreateExternalWorkItemTaskInput extends CreateTaskSystemMetadat
   afterTaskId?: string;
 }
 
+export type ExternalWorkSourceIdentityDigestInput = Readonly<{
+  ownerId: string;
+  identity: Readonly<{
+    provider: string;
+    providerInstanceId: string;
+    resourceType: string;
+    immutableResourceId: string;
+  }>;
+}>;
+
+export type ExternalWorkSourceIdentityDigester = (
+  input: ExternalWorkSourceIdentityDigestInput
+) => string;
+
+export type TaskRepositoryDependencies = Readonly<{
+  createSourceIdentityDigest?: ExternalWorkSourceIdentityDigester;
+}>;
+
 export type CreateExternalWorkItemTaskResult = Readonly<{
   taskId: string;
   itemId: string;
@@ -876,8 +894,15 @@ const unlinkExternalWorkItemInputSchema = z
   })
   .strict();
 
+const sourceIdentityDigestSchema = z.string().regex(/^[a-f0-9]{64}$/);
+
+const EXTERNAL_WORK_IDENTITY_UNAVAILABLE = "The external work item identity could not be verified.";
+const EXTERNAL_WORK_IDENTITY_CONFLICT =
+  "The external work item identity conflicts with an existing task link.";
+
 export function createTaskRepository<TQueryResult extends PgQueryResultHKT = PgQueryResultHKT>(
-  database: TaskRepositoryDatabase<TQueryResult> = getDb() as unknown as TaskRepositoryDatabase<TQueryResult>
+  database: TaskRepositoryDatabase<TQueryResult> = getDb() as unknown as TaskRepositoryDatabase<TQueryResult>,
+  dependencies: TaskRepositoryDependencies = {}
 ) {
   async function nextPlanSortKey(
     taskDatabase: TaskRepositoryDatabase<TQueryResult>,
@@ -1654,40 +1679,6 @@ export function createTaskRepository<TQueryResult extends PgQueryResultHKT = PgQ
           };
         }
 
-        const [existingLink] = await taskDatabase
-          .select({
-            id: taskExternalWorkLinks.id,
-            itemId: taskExternalWorkLinks.itemId,
-            taskId: taskExternalWorkLinks.taskId
-          })
-          .from(taskExternalWorkLinks)
-          .where(
-            and(
-              eq(taskExternalWorkLinks.ownerId, ownerId),
-              eq(taskExternalWorkLinks.itemId, input.itemId),
-              sql`coalesce(${taskExternalWorkLinks.state}, 'active') = 'active'`
-            )
-          )
-          .limit(1);
-        if (existingLink) {
-          await taskDatabase.insert(workSourceMutationReceipts).values({
-            ownerId,
-            idempotencyKey: input.idempotencyKey,
-            operation: "create_task",
-            requestHash,
-            taskId: existingLink.taskId,
-            itemId: existingLink.itemId,
-            linkId: existingLink.id,
-            created: false
-          });
-          return {
-            taskId: existingLink.taskId,
-            itemId: existingLink.itemId,
-            linkId: existingLink.id,
-            result: "already_linked"
-          };
-        }
-
         const relationship = sql<"none" | "assigned" | "review_requested" | "author">`coalesce((
           select ${externalWorkItemObservations.relationship}
           from ${externalWorkItemObservations}
@@ -1728,8 +1719,170 @@ export function createTaskRepository<TQueryResult extends PgQueryResultHKT = PgQ
               eq(externalWorkItems.stale, false)
             )
           )
-          .limit(1);
+          .limit(1)
+          .for("key share");
         if (!item) throw new TaskConflictError("The GitHub item is no longer available.");
+
+        if (
+          item.providerInstance === null ||
+          item.resourceType === null ||
+          item.providerResourceId === null ||
+          item.providerInstance !== "github.com" ||
+          item.resourceType !== item.itemKind ||
+          item.providerResourceId !== item.itemNodeId ||
+          !dependencies.createSourceIdentityDigest
+        ) {
+          throw new TaskConflictError(EXTERNAL_WORK_IDENTITY_UNAVAILABLE);
+        }
+
+        const sourceIdentity = {
+          provider: item.provider,
+          providerInstanceId: item.providerInstance,
+          resourceType: item.resourceType,
+          immutableResourceId: item.providerResourceId
+        };
+        let sourceIdentityDigest: string;
+        try {
+          sourceIdentityDigest = dependencies.createSourceIdentityDigest({
+            ownerId,
+            identity: sourceIdentity
+          });
+        } catch {
+          throw new TaskConflictError(EXTERNAL_WORK_IDENTITY_UNAVAILABLE);
+        }
+        if (!sourceIdentityDigestSchema.safeParse(sourceIdentityDigest).success) {
+          throw new TaskConflictError(EXTERNAL_WORK_IDENTITY_UNAVAILABLE);
+        }
+
+        const rawIdentityCondition = and(
+          eq(taskExternalWorkLinks.provider, sourceIdentity.provider),
+          eq(taskExternalWorkLinks.providerInstance, sourceIdentity.providerInstanceId),
+          eq(taskExternalWorkLinks.resourceType, sourceIdentity.resourceType),
+          eq(taskExternalWorkLinks.providerResourceId, sourceIdentity.immutableResourceId)
+        );
+        const rawIdentityDiffersCondition = or(
+          sql`${taskExternalWorkLinks.provider} is distinct from ${sourceIdentity.provider}`,
+          sql`${taskExternalWorkLinks.providerInstance} is distinct from ${sourceIdentity.providerInstanceId}`,
+          sql`${taskExternalWorkLinks.resourceType} is distinct from ${sourceIdentity.resourceType}`,
+          sql`${taskExternalWorkLinks.providerResourceId} is distinct from ${sourceIdentity.immutableResourceId}`
+        );
+        const referencedItemIdentityMatches = sql<boolean>`exists (
+          select 1
+            from ${externalWorkItems} linked_item
+           where linked_item.owner_id = ${ownerId}
+             and linked_item.id = ${taskExternalWorkLinks.itemId}
+             and (linked_item.provider,
+                  coalesce(linked_item.provider_instance, 'github.com'),
+                  coalesce(linked_item.resource_type, linked_item.item_kind),
+                  coalesce(linked_item.provider_resource_id, linked_item.item_node_id))
+                 = (${sourceIdentity.provider}, ${sourceIdentity.providerInstanceId},
+                    ${sourceIdentity.resourceType}, ${sourceIdentity.immutableResourceId})
+        )`;
+        const [identityIntegrityConflict] = await taskDatabase
+          .select({ id: taskExternalWorkLinks.id })
+          .from(taskExternalWorkLinks)
+          .where(
+            and(
+              eq(taskExternalWorkLinks.ownerId, ownerId),
+              or(
+                and(
+                  eq(taskExternalWorkLinks.sourceIdentityDigest, sourceIdentityDigest),
+                  rawIdentityDiffersCondition
+                ),
+                and(
+                  or(rawIdentityCondition, referencedItemIdentityMatches),
+                  isNotNull(taskExternalWorkLinks.sourceIdentityDigest),
+                  sql`${taskExternalWorkLinks.sourceIdentityDigest} is distinct from ${sourceIdentityDigest}`
+                )
+              )
+            )
+          )
+          .limit(1)
+          .for("update");
+        if (identityIntegrityConflict) {
+          throw new TaskConflictError(EXTERNAL_WORK_IDENTITY_CONFLICT);
+        }
+
+        const activeCandidateLinks = await taskDatabase
+          .select({
+            id: taskExternalWorkLinks.id,
+            itemId: taskExternalWorkLinks.itemId,
+            taskId: taskExternalWorkLinks.taskId,
+            provider: taskExternalWorkLinks.provider,
+            providerInstance: taskExternalWorkLinks.providerInstance,
+            resourceType: taskExternalWorkLinks.resourceType,
+            providerResourceId: taskExternalWorkLinks.providerResourceId,
+            sourceIdentityDigest: taskExternalWorkLinks.sourceIdentityDigest,
+            referencedItemIdentityMatches: referencedItemIdentityMatches.as(
+              "referenced_item_identity_matches"
+            )
+          })
+          .from(taskExternalWorkLinks)
+          .where(
+            and(
+              eq(taskExternalWorkLinks.ownerId, ownerId),
+              sql`coalesce(${taskExternalWorkLinks.state}, 'active') = 'active'`,
+              or(
+                eq(taskExternalWorkLinks.itemId, item.id),
+                rawIdentityCondition,
+                eq(taskExternalWorkLinks.sourceIdentityDigest, sourceIdentityDigest),
+                referencedItemIdentityMatches
+              )
+            )
+          )
+          .orderBy(asc(taskExternalWorkLinks.createdAt), asc(taskExternalWorkLinks.id))
+          .limit(3)
+          .for("update");
+
+        for (const candidate of activeCandidateLinks) {
+          if (typeof candidate.itemId !== "string") {
+            throw new TaskConflictError(EXTERNAL_WORK_IDENTITY_CONFLICT);
+          }
+          const rawIdentityIsEmpty =
+            candidate.providerInstance === null &&
+            candidate.resourceType === null &&
+            candidate.providerResourceId === null;
+          const rawIdentityMatches =
+            candidate.provider === sourceIdentity.provider &&
+            candidate.providerInstance === sourceIdentity.providerInstanceId &&
+            candidate.resourceType === sourceIdentity.resourceType &&
+            candidate.providerResourceId === sourceIdentity.immutableResourceId;
+          const legacyItemMatches =
+            candidate.itemId === item.id || candidate.referencedItemIdentityMatches;
+
+          if (
+            (candidate.sourceIdentityDigest !== null &&
+              candidate.sourceIdentityDigest !== sourceIdentityDigest) ||
+            !legacyItemMatches ||
+            (!rawIdentityMatches && !(legacyItemMatches && rawIdentityIsEmpty))
+          ) {
+            throw new TaskConflictError(EXTERNAL_WORK_IDENTITY_CONFLICT);
+          }
+        }
+
+        if (activeCandidateLinks.length > 1) {
+          throw new TaskConflictError(EXTERNAL_WORK_IDENTITY_CONFLICT);
+        }
+
+        const [existingLink] = activeCandidateLinks;
+        if (existingLink) {
+          await taskDatabase.insert(workSourceMutationReceipts).values({
+            ownerId,
+            idempotencyKey: input.idempotencyKey,
+            operation: "create_task",
+            requestHash,
+            taskId: existingLink.taskId,
+            itemId: existingLink.itemId,
+            linkId: existingLink.id,
+            created: false
+          });
+          return {
+            taskId: existingLink.taskId,
+            itemId: existingLink.itemId,
+            linkId: existingLink.id,
+            result: "already_linked"
+          };
+        }
 
         if (input.labelIds.length > 0) {
           const labels = await taskDatabase
@@ -1801,9 +1954,10 @@ export function createTaskRepository<TQueryResult extends PgQueryResultHKT = PgQ
             taskId: task.id,
             itemId: item.id,
             provider: item.provider,
-            providerInstance: item.providerInstance ?? "github.com",
-            resourceType: item.resourceType ?? item.itemKind,
-            providerResourceId: item.providerResourceId ?? item.itemNodeId,
+            providerInstance: sourceIdentity.providerInstanceId,
+            resourceType: sourceIdentity.resourceType,
+            providerResourceId: sourceIdentity.immutableResourceId,
+            sourceIdentityDigest,
             repositoryOwner: item.repositoryOwner,
             repositoryName: item.repositoryName,
             itemNumber: item.itemNumber,
@@ -1883,7 +2037,8 @@ export function createTaskRepository<TQueryResult extends PgQueryResultHKT = PgQ
             asc(taskExternalWorkLinks.createdAt),
             asc(taskExternalWorkLinks.id)
           )
-          .limit(2);
+          .limit(2)
+          .for("update");
         if (links.length > 1) {
           throw new TaskConflictError(
             "The task has multiple external sources. Refresh and remove the intended source."
@@ -1891,6 +2046,11 @@ export function createTaskRepository<TQueryResult extends PgQueryResultHKT = PgQ
         }
         const link = links[0];
         if (!link) throw new TaskConflictError("The task is no longer linked to GitHub.");
+        if (typeof link.itemId !== "string" || link.provider !== "github") {
+          throw new TaskConflictError(
+            "The task link is not compatible with this GitHub action. Refresh and try again."
+          );
+        }
         if (link.version !== input.expectedLinkVersion) {
           throw new TaskConflictError("The GitHub task link changed. Refresh and try again.");
         }

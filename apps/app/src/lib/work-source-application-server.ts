@@ -1,5 +1,6 @@
 import {
   ApplicationError,
+  createIntegrationSourceIdentityDigestV1,
   createTrustedBrowserPrincipal,
   createWorkSourceApplication,
   type ApplicationPrincipal,
@@ -158,7 +159,9 @@ export function createWorkSourceProjectionPort(
 }
 
 function createWorkSourceMutationPort(repository: WorkSourceRepository): WorkSourceMutationPort {
-  const tasks = createTaskRepository();
+  const tasks = createTaskRepository(undefined, {
+    createSourceIdentityDigest: createIntegrationSourceIdentityDigestV1
+  });
   const profiles = createProfileRepository();
   return {
     async createTask(ownerId, input) {

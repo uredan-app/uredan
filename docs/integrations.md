@@ -202,20 +202,53 @@ be written. That release is deliberately not a user-visible launch:
 
 The phased cutover is accepted in
 [ADR 0042](./adr/0042-online-plural-source-link-transition.md). The current
-subordinate phase-two expand release adds the nullable, no-default digest
-column and advances the manually invoked, read-only audit to
-`digest_inventory`. The audit verifies the exact transition-critical shape and
-reports only aggregate blocker counts, including missing, invalid, mismatched,
-and colliding digests. It does not mutate production data, run automatically
-during release, dual-write or repair a digest, or enable a plural writer. Run it explicitly with
+phase-two expand release added the nullable, no-default digest column and
+advanced the manually invoked, read-only audit to `digest_inventory`. The
+compatibility runtime then keeps the public v1 browser, MCP, and offline
+contracts unchanged while:
+
+- every retained GitHub task-link writer persists the provider-confirmed raw
+  identity and owner-scoped v1 digest in the same transaction;
+- GitHub refresh repairs nullable legacy identity and digest fields only for an
+  item present in that exact confirmed provider response, with raw identity
+  remaining authoritative on every digest comparison. Open discovery is
+  supplemented by at most 100 exact retained-link fetches per healthy
+  installation so unambiguous closed and merged links can converge too. A
+  nullable internal attempt timestamp rotates provider-deleted or inaccessible
+  candidates behind unattempted and older candidates on later refreshes, so
+  one unavailable batch cannot permanently starve the repair inventory;
+- Available work excludes and deduplicates exact identities before cursor
+  pagination while retaining the legacy item-reference path; and
+- disconnect, account deletion, retention, and maintenance preserve any item
+  with a non-null link reference and never infer or repair identity during
+  cleanup. Maintenance drains at most 500 eligible items per transaction; and
+- refresh and disconnect transactions use an owner-scoped compatibility gate
+  while retaining the deployed provider/observation-before-item row-lock order.
+  Item, link, and task-owner contention fails closed and rolls back instead of
+  waiting into a mixed-version deadlock.
+
+The deployed legacy repository-node unique key remains stable for a retained
+row even when GitHub reports a container move; current repository display
+metadata changes while the canonical immutable item identity remains the
+authority. Multiple physical rows for one exact identity are never
+auto-consolidated by this runtime and remain explicit inventory blockers.
+Retained identity lookups and observation writes use bounded 250-row batches;
+the migration adds no existing-table index or other unreviewed online DDL.
+The nullable `identity_repair_attempted_at` marker is rolling-deploy safe:
+preceding binaries ignore it, rollback leaves it in place, and a forward fix
+may clear or advance it without changing source or task authority.
+
+The audit verifies the exact transition-critical shape and reports only
+aggregate blocker counts, including missing, invalid, mismatched, and colliding
+digests. It does not mutate production data or run automatically during
+release. Run it explicitly with
 `pnpm --filter @uredan/db db:audit-source-link-transition` against the direct
-unpooled database URL. Missing digests are expected until provider-confirmed
-compatibility repair exists; even a clean inventory proves only the reviewed
-schema and rows, not phase-two or capability readiness. Later releases must
-dual-write and repair the bounded identity digest, harden exact-identity
-deduplication and cleanup, prepare replacement indexes and checks online,
-perform the exact metadata cutover, and only then expose versioned browser/MCP
-mutations.
+unpooled database URL. Missing digests remain expected until each retained item
+is provider-confirmed and a live inventory proves the repair complete; runtime
+compatibility alone therefore does not complete phase two or make the plural
+capability available. Later releases must prepare replacement indexes and
+checks online, perform the exact metadata cutover, and only then expose
+versioned browser/MCP mutations.
 
 Once multiple or detached links exist, rollback means disabling future plural
 writes and promoting a compatibility-aware reader. It never means reverting to

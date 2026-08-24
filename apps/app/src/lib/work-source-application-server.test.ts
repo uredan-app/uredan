@@ -44,4 +44,66 @@ describe("work-source application rollout", () => {
     ).rejects.toMatchObject({ code: "UNAVAILABLE" });
     expect(listAvailable).not.toHaveBeenCalled();
   });
+
+  it("keeps exact storage identity out of the available-work projection", async () => {
+    enableOwnerRollout();
+    const providerUpdatedAt = new Date("2026-08-24T08:00:00.000Z");
+    const lastConfirmedAt = new Date("2026-08-24T08:01:00.000Z");
+    const repository = {
+      listAvailable: vi.fn().mockResolvedValue({
+        nextCursor: null,
+        items: [
+          {
+            id: "8ba1c3bf-4ef5-4398-9d7f-5176cbce3fb6",
+            ownerId: allowedOwnerId,
+            provider: "github",
+            providerInstance: "github.com",
+            resourceType: "issue",
+            providerResourceId: "I_storage_only",
+            repositoryNodeId: "R_storage_only",
+            itemNodeId: "I_storage_only",
+            repositoryOwner: "uredan-app",
+            repositoryName: "uredan",
+            itemNumber: 193,
+            itemKind: "issue",
+            title: "Integration roadmap",
+            lifecycleState: "open",
+            relationship: "assigned",
+            accountLabels: ["uredan-app"],
+            externalUrl: "https://github.com/uredan-app/uredan/issues/193",
+            providerUpdatedAt,
+            lastConfirmedAt,
+            stale: false,
+            createdAt: providerUpdatedAt,
+            updatedAt: lastConfirmedAt,
+            sourceIdentityDigest: "f".repeat(64)
+          }
+        ]
+      }),
+      hasUsableConnection: vi.fn().mockResolvedValue(true)
+    } as unknown as WorkSourceRepository;
+
+    await expect(
+      createWorkSourceProjectionPort(repository).listAvailable(allowedOwnerId, { pageSize: 25 })
+    ).resolves.toEqual({
+      nextCursor: null,
+      sourcesConfigured: true,
+      items: [
+        {
+          id: "8ba1c3bf-4ef5-4398-9d7f-5176cbce3fb6",
+          provider: "github",
+          title: "Integration roadmap",
+          itemKind: "issue",
+          lifecycleState: "open",
+          relationship: "assigned",
+          repository: { owner: "uredan-app", name: "uredan", number: 193 },
+          accountLabels: ["uredan-app"],
+          externalUrl: "https://github.com/uredan-app/uredan/issues/193",
+          providerUpdatedAt: "2026-08-24T08:00:00.000Z",
+          lastConfirmedAt: "2026-08-24T08:01:00.000Z",
+          stale: false
+        }
+      ]
+    });
+  });
 });
