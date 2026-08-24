@@ -1063,7 +1063,9 @@ export function PlannerClient({
       })
       .catch(() => {
         if (!cancelled) {
-          setDailyPlanningError("Daily planning progress could not be loaded. You can retry here.");
+          setDailyPlanningError(
+            "Daily planning progress could not be loaded. Open Plan today to retry."
+          );
         }
       })
       .finally(() => {

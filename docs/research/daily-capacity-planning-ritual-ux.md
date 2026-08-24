@@ -141,7 +141,8 @@ final read-only review instead of erasing completion.
   celebration, sound, score, or capacity color is introduced.
 - Initial Planner loading remains route-shaped. Starting or advancing writes
   only the ritual state; pending disables that transition, not task controls.
-  A state failure stays inline with Retry and Exit. Empty rolled work,
+  A state failure stays inline with Exit and keeps its original action available
+  to retry. An initial start failure is retried through **Plan today**. Empty rolled work,
   Braindump, estimate, and day lists each use one factual sentence and retain
   Skip/Next. Partial Braindump loading is disclosed rather than presented as a
   complete queue.
