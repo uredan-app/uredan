@@ -33,10 +33,17 @@ not widen a provider enum, database check, feature flag, Settings response, or
 Available work schema.
 
 The source tree contains an inert Azure DevOps v1 manifest plus pure request,
-response-projection, identity, URL, pagination, and rate-limit contracts. They
-are exported for deterministic conformance work but intentionally omitted from
-the production registry and immutable manifest-history ledger. They do not read
-an environment gate, call Azure, persist a credential or observation, widen the
+response-projection, identity, URL, pagination, rate-limit, and Microsoft Entra
+OAuth transport contracts. The transport fixes the organization-only v2
+authority, code-only PKCE request, Azure DevOps resource `/.default` scope,
+server-side token exchange, exact granted-permission verification, forced
+consent repair for a partial prior grant, tenant-specific signing keys, and
+tenant-bound ID-token verification, but has no route or runtime caller.
+Retryable provider failures stay distinct from reconnect-required grants. These
+contracts are exported or directly testable for deterministic conformance work
+but intentionally omitted from the production registry and immutable
+manifest-history ledger. They do not read an environment gate, call Azure
+during application execution, persist a credential or observation, widen the
 GitHub v1 browser/MCP DTO, or activate a provider. Those boundaries remain
 separate accepted implementation gates.
 

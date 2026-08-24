@@ -131,7 +131,7 @@ export const azureDevOpsProviderManifestV1 = parseIntegrationProviderManifest({
       "Backlinks require a connection-scoped Resource Areas base and exact stable-ID validation."
   },
   selectableResources: [
-    { type: "organization", cardinality: "one", lifecycleScope: "connection" },
+    { type: "organization", cardinality: "many", lifecycleScope: "connection" },
     { type: "project", cardinality: "many", lifecycleScope: "connection" },
     { type: "repository", cardinality: "many", lifecycleScope: "connection" }
   ],
