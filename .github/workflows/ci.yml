@@ -231,6 +231,8 @@ jobs:
           tests/task-foundation.integration.test.ts
           tests/advanced-task-foundation.integration.test.ts
           tests/calendar-integrations.integration.test.ts
+          tests/work-sources.integration.test.ts
+          tests/external-work-source-link-writer.integration.test.ts
           --no-file-parallelism
 
       - name: Run migration-runner integration tests

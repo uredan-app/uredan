@@ -115,10 +115,28 @@ export async function POST(request: Request): Promise<Response> {
       if (targets.length > 0) {
         after(async () => {
           const service = createGithubWorkSourceService(repository);
+          const targetsByOwner = new Map<
+            string,
+            Array<{ ownerId: string; connectionId: string }>
+          >();
+          for (const target of targets) {
+            const ownerTargets = targetsByOwner.get(target.ownerId) ?? [];
+            ownerTargets.push(target);
+            targetsByOwner.set(target.ownerId, ownerTargets);
+          }
           await Promise.allSettled(
-            targets.map((target) =>
-              service.refresh(target.ownerId, target.connectionId, { background: true })
-            )
+            [...targetsByOwner.values()].map(async (ownerTargets) => {
+              for (const target of ownerTargets) {
+                try {
+                  await service.refresh(target.ownerId, target.connectionId, {
+                    background: true
+                  });
+                } catch {
+                  // Refresh persists its own privacy-safe status and retry state;
+                  // one connection must not starve the owner's later targets.
+                }
+              }
+            })
           );
         });
       }

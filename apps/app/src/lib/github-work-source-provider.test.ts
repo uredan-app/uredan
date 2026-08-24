@@ -6,6 +6,7 @@ import {
   buildGithubAuthorizationUrl,
   createGithubInstallationToken,
   exchangeGithubCode,
+  getGithubRepositoryWorkItem,
   githubRateLimitRetryAt,
   listGithubRepositories,
   listGithubRepositoryWork,
@@ -221,6 +222,113 @@ describe("GitHub work-source provider", () => {
       })
     ]);
     expect(items[0]).not.toHaveProperty("body");
+  });
+
+  it("fetches retained closed issues and merged pull requests by their exact identity", async () => {
+    const fetchProvider = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        json({
+          node_id: "I_closed",
+          number: 41,
+          title: "Closed but still linked",
+          state: "closed",
+          html_url: "https://github.com/uredan-app/renamed-repository/issues/41",
+          updated_at: "2026-08-23T10:00:00.000Z",
+          user: { login: "aleks" },
+          assignees: [{ login: "aleks" }]
+        })
+      )
+      .mockResolvedValueOnce(
+        json({
+          node_id: "PR_merged",
+          number: 52,
+          title: "Merged but still linked",
+          state: "closed",
+          draft: false,
+          merged_at: "2026-08-23T11:00:00.000Z",
+          html_url: "https://github.com/uredan-app/renamed-repository/pull/52",
+          updated_at: "2026-08-23T11:00:00.000Z",
+          user: { login: "contributor" },
+          assignees: [],
+          requested_reviewers: []
+        })
+      );
+    const repository = {
+      nodeId: "R_current",
+      owner: "uredan-app",
+      name: "renamed-repository"
+    };
+
+    await expect(
+      getGithubRepositoryWorkItem(fetchProvider, "installation-token", repository, "aleks", {
+        itemNodeId: "I_closed",
+        itemNumber: 41,
+        itemKind: "issue"
+      })
+    ).resolves.toEqual(
+      expect.objectContaining({
+        repositoryNodeId: "R_current",
+        repositoryName: "renamed-repository",
+        itemNodeId: "I_closed",
+        lifecycleState: "closed",
+        relationship: "assigned"
+      })
+    );
+    await expect(
+      getGithubRepositoryWorkItem(fetchProvider, "installation-token", repository, "aleks", {
+        itemNodeId: "PR_merged",
+        itemNumber: 52,
+        itemKind: "pull_request"
+      })
+    ).resolves.toEqual(
+      expect.objectContaining({
+        repositoryNodeId: "R_current",
+        repositoryName: "renamed-repository",
+        itemNodeId: "PR_merged",
+        lifecycleState: "merged",
+        relationship: "none"
+      })
+    );
+    expect(fetchProvider).toHaveBeenNthCalledWith(
+      1,
+      "https://api.github.com/repos/uredan-app/renamed-repository/issues/41",
+      expect.objectContaining({
+        redirect: "error",
+        headers: expect.objectContaining({ Authorization: "Bearer installation-token" })
+      })
+    );
+    expect(fetchProvider).toHaveBeenNthCalledWith(
+      2,
+      "https://api.github.com/repos/uredan-app/renamed-repository/pulls/52",
+      expect.any(Object)
+    );
+  });
+
+  it("rejects an exact-fetch identity mismatch without retaining provider content", async () => {
+    const unexpectedProviderIdentity = "I_provider-content-must-not-escape";
+    const fetchProvider = vi.fn<typeof fetch>().mockResolvedValue(
+      json({
+        node_id: unexpectedProviderIdentity,
+        number: 41,
+        title: "Provider content must not escape",
+        state: "closed",
+        html_url: "https://github.com/uredan-app/uredan/issues/41",
+        updated_at: "2026-08-23T10:00:00.000Z",
+        user: { login: "aleks" },
+        assignees: []
+      })
+    );
+
+    const request = getGithubRepositoryWorkItem(
+      fetchProvider,
+      "installation-token",
+      { nodeId: "R_current", owner: "uredan-app", name: "uredan" },
+      "aleks",
+      { itemNodeId: "I_expected", itemNumber: 41, itemKind: "issue" }
+    );
+    await expect(request).rejects.toMatchObject({ code: "provider_response" });
+    await expect(request).rejects.not.toThrow(unexpectedProviderIdentity);
   });
 
   it("rejects a provider item URL that does not match the authoritative repository identity", async () => {

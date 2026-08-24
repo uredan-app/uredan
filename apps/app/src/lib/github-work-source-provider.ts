@@ -156,6 +156,7 @@ export class GithubProviderError extends Error {
       | "invalid_grant"
       | "provider_response"
       | "rate_limited"
+      | "resource_unavailable"
       | "reconnect_required",
     message: string,
     options?: ErrorOptions & { failureReason?: GithubOauthFailureReason; retryAt?: Date }
@@ -205,6 +206,19 @@ export type GithubWorkItem = Readonly<{
   providerUpdatedAt: Date;
   relationship: "none" | "assigned" | "review_requested" | "author";
 }>;
+export type GithubWorkItemLocator = Readonly<{
+  itemNodeId: string;
+  itemNumber: number;
+  itemKind: "issue" | "pull_request";
+}>;
+
+const workItemLocatorSchema = z
+  .object({
+    itemNodeId: z.string().min(1).max(256),
+    itemNumber: z.number().int().positive().max(2_147_483_647),
+    itemKind: z.enum(["issue", "pull_request"])
+  })
+  .strict();
 
 function challenge(verifier: string): string {
   if (!/^[A-Za-z0-9_-]{43,128}$/.test(verifier)) {
@@ -289,6 +303,12 @@ async function requestJson(
     throw new GithubProviderError("rate_limited", "GitHub temporarily limited this integration.", {
       retryAt: githubRateLimitRetryAt(response.headers)
     });
+  }
+  if (response.status === 404 || response.status === 410) {
+    throw new GithubProviderError(
+      "resource_unavailable",
+      "The requested GitHub resource is no longer available."
+    );
   }
   if (!response.ok) {
     throw new GithubProviderError("provider_response", `GitHub returned HTTP ${response.status}.`);
@@ -562,6 +582,114 @@ function canonicalGithubItemUrl(input: {
   return `https://github.com/${input.repository.owner}/${input.repository.name}/${expectedKind}/${input.itemNumber}`;
 }
 
+function githubIssueWorkItem(
+  repository: GithubRepository,
+  connectedLogin: string,
+  issue: z.output<typeof issueSchema>
+): GithubWorkItem {
+  return {
+    repositoryNodeId: repository.nodeId,
+    itemNodeId: issue.node_id,
+    repositoryOwner: repository.owner,
+    repositoryName: repository.name,
+    itemNumber: issue.number,
+    itemKind: "issue",
+    title: issue.title,
+    lifecycleState: issue.state,
+    externalUrl: canonicalGithubItemUrl({
+      value: issue.html_url,
+      repository,
+      itemKind: "issue",
+      itemNumber: issue.number
+    }),
+    providerUpdatedAt: new Date(issue.updated_at),
+    relationship: relationship(
+      connectedLogin,
+      issue.user.login,
+      issue.assignees.map(({ login }) => login)
+    )
+  };
+}
+
+function githubPullWorkItem(
+  repository: GithubRepository,
+  connectedLogin: string,
+  pull: z.output<typeof pullSchema>
+): GithubWorkItem {
+  return {
+    repositoryNodeId: repository.nodeId,
+    itemNodeId: pull.node_id,
+    repositoryOwner: repository.owner,
+    repositoryName: repository.name,
+    itemNumber: pull.number,
+    itemKind: "pull_request",
+    title: pull.title,
+    lifecycleState: pull.merged_at ? "merged" : pull.draft ? "draft" : pull.state,
+    externalUrl: canonicalGithubItemUrl({
+      value: pull.html_url,
+      repository,
+      itemKind: "pull_request",
+      itemNumber: pull.number
+    }),
+    providerUpdatedAt: new Date(pull.updated_at),
+    relationship: relationship(
+      connectedLogin,
+      pull.user.login,
+      pull.assignees.map(({ login }) => login),
+      pull.requested_reviewers.map(({ login }) => login)
+    )
+  };
+}
+
+export async function getGithubRepositoryWorkItem(
+  fetchProvider: ProviderFetch,
+  installationToken: string,
+  repository: GithubRepository,
+  connectedLogin: string,
+  locatorInput: GithubWorkItemLocator
+): Promise<GithubWorkItem> {
+  const locator = workItemLocatorSchema.safeParse(locatorInput);
+  if (!locator.success) {
+    throw new GithubProviderError(
+      "provider_response",
+      "A retained GitHub work item has an invalid identity."
+    );
+  }
+  const itemPath = locator.data.itemKind === "issue" ? "issues" : "pulls";
+  const value = await requestJson(
+    fetchProvider,
+    `${API_ORIGIN}/repos/${encodeURIComponent(repository.owner)}/${encodeURIComponent(repository.name)}/${itemPath}/${locator.data.itemNumber}`,
+    installationToken
+  );
+  if (locator.data.itemKind === "issue") {
+    const issue = issueSchema.safeParse(value);
+    if (
+      !issue.success ||
+      issue.data.pull_request !== undefined ||
+      issue.data.node_id !== locator.data.itemNodeId ||
+      issue.data.number !== locator.data.itemNumber
+    ) {
+      throw new GithubProviderError(
+        "provider_response",
+        "GitHub returned a different work item than requested."
+      );
+    }
+    return githubIssueWorkItem(repository, connectedLogin, issue.data);
+  }
+  const pull = pullSchema.safeParse(value);
+  if (
+    !pull.success ||
+    pull.data.node_id !== locator.data.itemNodeId ||
+    pull.data.number !== locator.data.itemNumber
+  ) {
+    throw new GithubProviderError(
+      "provider_response",
+      "GitHub returned a different work item than requested."
+    );
+  }
+  return githubPullWorkItem(repository, connectedLogin, pull.data);
+}
+
 export async function listGithubRepositoryWork(
   fetchProvider: ProviderFetch,
   installationToken: string,
@@ -612,51 +740,8 @@ export async function listGithubRepositoryWork(
     }
   }
   return [
-    ...issues.map<GithubWorkItem>((issue) => ({
-      repositoryNodeId: repository.nodeId,
-      itemNodeId: issue.node_id,
-      repositoryOwner: repository.owner,
-      repositoryName: repository.name,
-      itemNumber: issue.number,
-      itemKind: "issue",
-      title: issue.title,
-      lifecycleState: issue.state,
-      externalUrl: canonicalGithubItemUrl({
-        value: issue.html_url,
-        repository,
-        itemKind: "issue",
-        itemNumber: issue.number
-      }),
-      providerUpdatedAt: new Date(issue.updated_at),
-      relationship: relationship(
-        connectedLogin,
-        issue.user.login,
-        issue.assignees.map(({ login }) => login)
-      )
-    })),
-    ...pulls.map<GithubWorkItem>((pull) => ({
-      repositoryNodeId: repository.nodeId,
-      itemNodeId: pull.node_id,
-      repositoryOwner: repository.owner,
-      repositoryName: repository.name,
-      itemNumber: pull.number,
-      itemKind: "pull_request",
-      title: pull.title,
-      lifecycleState: pull.merged_at ? "merged" : pull.draft ? "draft" : pull.state,
-      externalUrl: canonicalGithubItemUrl({
-        value: pull.html_url,
-        repository,
-        itemKind: "pull_request",
-        itemNumber: pull.number
-      }),
-      providerUpdatedAt: new Date(pull.updated_at),
-      relationship: relationship(
-        connectedLogin,
-        pull.user.login,
-        pull.assignees.map(({ login }) => login),
-        pull.requested_reviewers.map(({ login }) => login)
-      )
-    }))
+    ...issues.map((issue) => githubIssueWorkItem(repository, connectedLogin, issue)),
+    ...pulls.map((pull) => githubPullWorkItem(repository, connectedLogin, pull))
   ];
 }
 
