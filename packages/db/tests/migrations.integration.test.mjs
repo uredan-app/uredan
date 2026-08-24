@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 
 import pg from "pg";
-import { afterAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   defaultMigrationsDirectory,
@@ -12,6 +12,10 @@ import {
   postgresErrorCode,
   readUnpooledDatabaseUrl
 } from "../scripts/migrations.mjs";
+import {
+  SourceLinkTransitionAuditError,
+  auditSourceLinkTransition
+} from "../scripts/audit-source-link-transition.mjs";
 
 const enabled = process.env.UREDAN_RUN_MIGRATION_INTEGRATION === "1";
 const temporaryDirectories = [];
@@ -232,6 +236,94 @@ describe.skipIf(!enabled).sequential("locked migration runner", () => {
 
     await migrateDatabase({ databaseUrl, environment });
     expect(await ledgerRows()).toEqual(afterConcurrentRun);
+  }, 20_000);
+
+  it("audits the complete source-link legacy shape and rejects malformed canonical values", async () => {
+    await migrateDatabase({ databaseUrl });
+
+    const first = await auditSourceLinkTransition({ databaseUrl, logger: { log() {} } });
+    const second = await auditSourceLinkTransition({ databaseUrl, logger: { log() {} } });
+    const quotedIdentifiersUrl = new URL(databaseUrl);
+    quotedIdentifiersUrl.searchParams.set("options", "-c quote_all_identifiers=on");
+    const quotedIdentifiers = await auditSourceLinkTransition({
+      databaseUrl: quotedIdentifiersUrl.toString(),
+      logger: { log() {} }
+    });
+    expect(first).toEqual(second);
+    expect(first).toEqual(quotedIdentifiers);
+    expect(first).toMatchObject({
+      phase: "legacy_inventory",
+      inventoryClean: true,
+      shape: { sourceIdentityDigestColumnCount: 0 }
+    });
+
+    await withClient(async (client) => {
+      const ownerId = "10000000-0000-4000-8000-000000000042";
+      const taskId = "20000000-0000-4000-8000-000000000042";
+      const itemId = "30000000-0000-4000-8000-000000000042";
+      await client.query('insert into neon_auth."user" (id) values ($1)', [ownerId]);
+      await client.query("insert into profiles (user_id) values ($1)", [ownerId]);
+      await client.query(
+        "insert into tasks (id, owner_id, title) values ($1, $2, 'Audit fixture')",
+        [taskId, ownerId]
+      );
+      await client.query(
+        `insert into external_work_items (
+           id, owner_id, provider, provider_instance, resource_type, provider_resource_id,
+           repository_node_id, item_node_id, repository_owner, repository_name, item_number,
+           item_kind, title, lifecycle_state, external_url, provider_updated_at, last_confirmed_at
+         ) values (
+           $1, $2, 'github', ' github.com ', '???', 'provider-' || chr(31) || '-id',
+           'R_audit', 'I_audit', 'uredan-app', 'uredan', 42, 'issue', 'Audit fixture', 'open',
+           'https://github.com/uredan-app/uredan/issues/42', now(), now()
+         )`,
+        [itemId, ownerId]
+      );
+      await client.query(
+        `insert into task_external_work_links (
+           owner_id, task_id, item_id, provider, provider_instance, resource_type,
+           provider_resource_id, repository_owner, repository_name, item_number, item_kind,
+           lifecycle_state, relationship, title, external_url, state, relationship_mode,
+           direction_policy_version
+         ) values (
+           $1, $2, $3, 'github', ' github.com ', '???', 'provider-' || chr(31) || '-id',
+           'uredan-app', 'uredan', 42, 'issue', 'open', 'none', 'Audit fixture',
+           'https://github.com/uredan-app/uredan/issues/42', 'active', 'created_from', '*bad*'
+         )`,
+        [ownerId, taskId, itemId]
+      );
+    });
+
+    const logged = [];
+    await expect(
+      auditSourceLinkTransition({
+        databaseUrl,
+        logger: { log: (value) => logged.push(value) }
+      })
+    ).rejects.toEqual(new SourceLinkTransitionAuditError());
+    expect(logged).toHaveLength(1);
+    expect(JSON.parse(logged[0])).toMatchObject({
+      phase: "legacy_inventory",
+      inventoryClean: false,
+      blockers: {
+        invalidSourceLinkIdentityRows: 1,
+        invalidDirectionPolicyVersionRows: 1,
+        invalidCanonicalExternalItemIdentityRows: 1
+      }
+    });
+
+    await withClient(async (client) => {
+      await client.query(
+        `alter table task_external_work_links
+           drop constraint task_external_work_links_provider_valid,
+           add constraint task_external_work_links_provider_valid check (true)`
+      );
+    });
+    const driftLogger = { log: vi.fn() };
+    await expect(auditSourceLinkTransition({ databaseUrl, logger: driftLogger })).rejects.toEqual(
+      new SourceLinkTransitionAuditError()
+    );
+    expect(driftLogger.log).not.toHaveBeenCalled();
   }, 20_000);
 
   it("rejects edited applied migrations before running any SQL", async () => {
