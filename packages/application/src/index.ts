@@ -212,8 +212,11 @@ export { githubProviderManifestV1 } from "./integrations/provider-manifests/gith
 export { googleCalendarProviderManifestV1 } from "./integrations/provider-manifests/google-calendar-v1";
 export {
   createIntegrationProviderRegistry,
+  integrationProviderRegistryErrorCodes,
   integrationProviderRegistry,
-  type IntegrationProviderRegistry
+  IntegrationProviderRegistryError,
+  type IntegrationProviderRegistry,
+  type IntegrationProviderRegistryErrorCode
 } from "./integrations/provider-registry";
 export {
   ApplicationPrincipal,

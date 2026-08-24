@@ -1,6 +1,12 @@
+import { spawnSync } from "node:child_process";
 import { readFile, readdir } from "node:fs/promises";
 import { extname, join, relative } from "node:path";
 import process from "node:process";
+
+import {
+  assertAppendOnlyProviderManifestHistory,
+  ProviderManifestHistoryError
+} from "./provider-manifest-history.mjs";
 
 const root = process.cwd();
 const codeExtensions = new Set([".js", ".jsx", ".mjs", ".ts", ".tsx"]);
@@ -14,6 +20,99 @@ const ignoredDirectories = new Set([
   "storybook-static"
 ]);
 const violations = [];
+const providerManifestHistoryPath =
+  "packages/application/src/integrations/provider-manifest-history.json";
+const providerManifestHistoryBootstrapBaseSha = "7d10db5eeeac804bf3118c0973fc141f9d9b427d";
+
+function gitOutput(args, { allowFailure = false, trim = true } = {}) {
+  const result = spawnSync("git", args, {
+    cwd: root,
+    encoding: "utf8",
+    env: process.env,
+    maxBuffer: 4 * 1024 * 1024
+  });
+  if (result.error) throw result.error;
+  if (result.status !== 0) {
+    if (allowFailure) return null;
+    throw new Error(`git ${args[0]} failed while checking provider manifest history.`);
+  }
+  return trim ? result.stdout.trim() : result.stdout;
+}
+
+function providerManifestHistoryBaseSha() {
+  const configured = process.env.TURBO_SCM_BASE?.trim();
+  if (configured) {
+    if (!/^[a-f0-9]{40}$/.test(configured)) {
+      violations.push("TURBO_SCM_BASE must be a full lowercase Git commit SHA.");
+      return null;
+    }
+    const resolved = gitOutput(["rev-parse", "--verify", `${configured}^{commit}`], {
+      allowFailure: true
+    });
+    if (!resolved) {
+      violations.push(
+        "The provider manifest history base SHA must resolve in the complete Git history."
+      );
+      return null;
+    }
+    const resolvedMergeBase = gitOutput(["merge-base", resolved, "HEAD"], {
+      allowFailure: true
+    });
+    if (resolvedMergeBase !== resolved) {
+      violations.push("TURBO_SCM_BASE must be an ancestor of the checked-out commit.");
+      return null;
+    }
+    return resolved;
+  }
+
+  const mainBase = gitOutput(["merge-base", "HEAD", "origin/main"], { allowFailure: true });
+  if (mainBase) return mainBase;
+  violations.push(
+    "Complete origin/main history or an explicit provider manifest history base SHA is required."
+  );
+  return null;
+}
+
+async function checkProviderManifestHistory() {
+  let current;
+  try {
+    current = JSON.parse(await readFile(join(root, providerManifestHistoryPath), "utf8"));
+  } catch {
+    violations.push(`${providerManifestHistoryPath}: checked-in provider history is required.`);
+    return;
+  }
+
+  const baseSha = providerManifestHistoryBaseSha();
+  if (!baseSha) return;
+  const baseSource = gitOutput(["show", `${baseSha}:${providerManifestHistoryPath}`], {
+    allowFailure: true,
+    trim: false
+  });
+
+  let base = null;
+  if (baseSource !== null) {
+    try {
+      base = JSON.parse(baseSource);
+    } catch {
+      violations.push(`${providerManifestHistoryPath}: base provider history must be valid JSON.`);
+      return;
+    }
+  }
+
+  try {
+    assertAppendOnlyProviderManifestHistory({
+      base,
+      current,
+      allowBootstrap: baseSource === null && baseSha === providerManifestHistoryBootstrapBaseSha
+    });
+  } catch (error) {
+    if (error instanceof ProviderManifestHistoryError) {
+      violations.push(`${providerManifestHistoryPath}: ${error.message} (${error.code})`);
+      return;
+    }
+    throw error;
+  }
+}
 
 async function walk(directory) {
   const entries = await readdir(directory, { withFileTypes: true });
@@ -31,6 +130,8 @@ async function walk(directory) {
 
 const files = await walk(root);
 const reviewedVercelRegions = ["iad1"];
+
+await checkProviderManifestHistory();
 
 for (const path of files) {
   const name = relative(root, path);

@@ -23,6 +23,42 @@ accepted, implemented providers:
 - Google Calendar under ADR 0027; and
 - GitHub read-only work sources under ADR 0038.
 
+Manifest history is append-only per provider. A registered provider begins at
+manifest version 1, and every later version is registered together with every
+contiguous earlier version. Registry construction fails closed for a duplicate
+exact version, a provider whose first registered version is not v1, or a gap in
+its history. These failures use static, content-free error messages and stable
+reason codes.
+
+`schemaVersion` versions the shared manifest document shape and is currently
+fixed at 1. `manifestVersion` versions one provider's immutable contract. A
+change to either meaning requires the corresponding new version. Adopting a
+new `schemaVersion` also requires registering a new `manifestVersion`; an
+existing registered document is never edited in place.
+
+The registry freezes every parsed historical manifest and exposes them in
+canonical provider-then-version order regardless of registration input order.
+Consumers must use `getExact(provider, manifestVersion)`: there is no latest,
+fallback, or implicit-upgrade lookup. Registering v2 therefore does not remove
+v1, rewrite a v1 policy or persisted reference, or claim that an adapter can
+execute v2. Moving owner-scoped state to a later manifest is a separate,
+explicit application operation with its own compatibility, permission,
+confirmation, persistence, rollout, and rollback evidence.
+
+`packages/application/src/integrations/provider-manifest-history.json` pins
+every production manifest version with `sha256-canonical-json-v1`. That
+fingerprint recursively sorts object keys, preserves array order, serializes
+the result as JSON, hashes its UTF-8 bytes with SHA-256, and records the raw
+lowercase 64-character hexadecimal digest. The application test requires the
+live registry to match that ledger exactly. The architecture gate compares the
+ledger at the trusted pull-request base SHA with the current ledger per
+provider: an existing provider's entries must remain an unchanged prefix, so
+only a new contiguous version or a new provider can be appended. A removed
+provider, shortened history, edited historical digest, malformed or missing
+base ledger, or coordinated edit of an old manifest and its digest fails
+closed. The only missing-ledger exception is pinned to the exact `main` commit
+that precedes the ledger's initial introduction.
+
 A roadmap entry does not belong in the production registry. Register a new
 provider only after its provider-specific ADR accepts current permissions,
 identity, retention, provider review, UX, rollout, and rollback evidence and an

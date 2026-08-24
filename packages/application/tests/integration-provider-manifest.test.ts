@@ -1,5 +1,7 @@
+import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 
+import providerManifestHistory from "../src/integrations/provider-manifest-history.json";
 import {
   assertIntegrationProviderPolicy,
   assertIntegrationProviderUrl,
@@ -8,16 +10,89 @@ import {
   googleCalendarProviderManifestV1,
   integrationDirections,
   integrationProviderRegistry,
+  IntegrationProviderRegistryError,
   integrationProviderManifestSchema,
   IntegrationProviderPolicyError,
   IntegrationProviderUrlError
 } from "../src";
+import type { IntegrationProviderRegistry, ReadonlyIntegrationProviderManifest } from "../src";
+
+type ProviderManifestHistoryLedger = {
+  fingerprintAlgorithm: string;
+  historyVersion: number;
+  providers: Record<string, { manifestVersion: number; sha256: string }[]>;
+};
+
+const pinnedProviderManifestHistory = providerManifestHistory as ProviderManifestHistoryLedger;
 
 const githubReadPermissions = [
   "github-app:repository-metadata:read",
   "github-app:issues:read",
   "github-app:pull-requests:read"
 ];
+
+function expectRegistryConstructionError(
+  manifests: readonly unknown[],
+  code: IntegrationProviderRegistryError["code"]
+): void {
+  try {
+    createIntegrationProviderRegistry(manifests);
+  } catch (error) {
+    expect(error).toBeInstanceOf(IntegrationProviderRegistryError);
+    expect(error).toMatchObject({
+      name: "IntegrationProviderRegistryError",
+      message: "Integration provider registry construction failed.",
+      code
+    });
+    return;
+  }
+  throw new Error(`Expected provider registry construction to fail with ${code}.`);
+}
+
+function canonicalJson(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(canonicalJson);
+  if (value !== null && typeof value === "object") {
+    const record = value as Record<string, unknown>;
+    return Object.fromEntries(
+      Object.keys(record)
+        .sort()
+        .map((key) => [key, canonicalJson(record[key])])
+    );
+  }
+  return value;
+}
+
+function manifestFingerprint(manifest: ReadonlyIntegrationProviderManifest): string {
+  return createHash("sha256")
+    .update(JSON.stringify(canonicalJson(manifest)), "utf8")
+    .digest("hex");
+}
+
+function describeManifestHistory(
+  manifests: IntegrationProviderRegistry["manifests"]
+): ProviderManifestHistoryLedger {
+  const providers: Record<string, { manifestVersion: number; sha256: string }[]> = {};
+  for (const manifest of manifests) {
+    (providers[manifest.provider] ??= []).push({
+      manifestVersion: manifest.manifestVersion,
+      sha256: manifestFingerprint(manifest)
+    });
+  }
+  return {
+    fingerprintAlgorithm: "sha256-canonical-json-v1",
+    historyVersion: 1,
+    providers
+  };
+}
+
+function assertPinnedManifestHistory(
+  registry: IntegrationProviderRegistry,
+  history: ProviderManifestHistoryLedger = pinnedProviderManifestHistory
+): void {
+  if (JSON.stringify(describeManifestHistory(registry.manifests)) !== JSON.stringify(history)) {
+    throw new Error("Provider manifest history does not match its immutable baseline.");
+  }
+}
 
 describe("integration provider manifests", () => {
   it("registers only exact, unique provider manifest versions", () => {
@@ -29,13 +104,108 @@ describe("integration provider manifests", () => {
       githubProviderManifestV1
     );
     expect(integrationProviderRegistry.getExact("github", 2)).toBeNull();
-    expect(() =>
-      createIntegrationProviderRegistry([githubProviderManifestV1, githubProviderManifestV1])
-    ).toThrow("duplicated");
+    expectRegistryConstructionError(
+      [githubProviderManifestV1, githubProviderManifestV1],
+      "duplicate_manifest_version"
+    );
     expect(Object.isFrozen(githubProviderManifestV1)).toBe(true);
     expect(Object.isFrozen(githubProviderManifestV1.capabilities[0])).toBe(true);
     expect(Reflect.set(githubProviderManifestV1, "displayName", "Mutated provider")).toBe(false);
     expect(githubProviderManifestV1.displayName).toBe("GitHub");
+  });
+
+  it("retains contiguous manifest history in canonical provider and version order", () => {
+    const githubV2 = { ...githubProviderManifestV1, manifestVersion: 2 };
+    const googleCalendarV2 = { ...googleCalendarProviderManifestV1, manifestVersion: 2 };
+    const registry = createIntegrationProviderRegistry([
+      googleCalendarV2,
+      githubV2,
+      googleCalendarProviderManifestV1,
+      githubProviderManifestV1
+    ]);
+
+    expect(
+      registry.manifests.map(({ provider, manifestVersion }) => [provider, manifestVersion])
+    ).toEqual([
+      ["github", 1],
+      ["github", 2],
+      ["google_calendar", 1],
+      ["google_calendar", 2]
+    ]);
+    expect(registry.getExact("github", 1)).toStrictEqual(githubProviderManifestV1);
+    expect(registry.getExact("github", 2)).toMatchObject({
+      provider: "github",
+      manifestVersion: 2
+    });
+    expect(registry.getExact("github", 3)).toBeNull();
+    expect(registry.getExact("github", "1" as unknown as number)).toBeNull();
+    expect(registry.getExact("github", Number.NaN)).toBeNull();
+    expect(registry.getExact("unknown", 1)).toBeNull();
+    expect(Object.isFrozen(registry)).toBe(true);
+    expect(Object.isFrozen(registry.manifests)).toBe(true);
+    expect(Object.isFrozen(registry.getExact("github", 2))).toBe(true);
+  });
+
+  it("rejects provider histories that do not begin at v1 or skip a version", () => {
+    expectRegistryConstructionError(
+      [{ ...githubProviderManifestV1, manifestVersion: 2 }],
+      "initial_manifest_version_missing"
+    );
+    expectRegistryConstructionError(
+      [githubProviderManifestV1, { ...githubProviderManifestV1, manifestVersion: 3 }],
+      "manifest_version_gap"
+    );
+  });
+
+  it("reports duplicate history before other history defects regardless of input order", () => {
+    const githubV2 = { ...githubProviderManifestV1, manifestVersion: 2 };
+    const githubV3 = { ...githubProviderManifestV1, manifestVersion: 3 };
+    for (const manifests of [
+      [githubV2, githubV2],
+      [githubV2, githubV2].reverse(),
+      [githubProviderManifestV1, githubV3, githubV3],
+      [githubProviderManifestV1, githubV3, githubV3].reverse()
+    ]) {
+      expectRegistryConstructionError(manifests, "duplicate_manifest_version");
+    }
+  });
+
+  it("matches every production manifest to the checked-in immutable history", () => {
+    expect(describeManifestHistory(integrationProviderRegistry.manifests)).toStrictEqual(
+      pinnedProviderManifestHistory
+    );
+    expect(() => assertPinnedManifestHistory(integrationProviderRegistry)).not.toThrow();
+  });
+
+  it("detects historical mutation, provider or tail removal, and an unpinned addition", () => {
+    const mutated = createIntegrationProviderRegistry([
+      { ...githubProviderManifestV1, displayName: "Changed historical provider" },
+      googleCalendarProviderManifestV1
+    ]);
+    const providerRemoved = createIntegrationProviderRegistry([githubProviderManifestV1]);
+    const githubV2 = { ...githubProviderManifestV1, manifestVersion: 2 };
+    const unpinnedAddition = createIntegrationProviderRegistry([
+      githubProviderManifestV1,
+      githubV2,
+      googleCalendarProviderManifestV1
+    ]);
+    const futureHistory = {
+      ...pinnedProviderManifestHistory,
+      providers: {
+        ...pinnedProviderManifestHistory.providers,
+        github: [
+          ...pinnedProviderManifestHistory.providers.github,
+          { manifestVersion: 2, sha256: manifestFingerprint(githubV2) }
+        ]
+      }
+    };
+
+    expect(() => assertPinnedManifestHistory(mutated)).toThrow("immutable baseline");
+    expect(() => assertPinnedManifestHistory(providerRemoved)).toThrow("immutable baseline");
+    expect(() => assertPinnedManifestHistory(unpinnedAddition)).toThrow("immutable baseline");
+    expect(() => assertPinnedManifestHistory(integrationProviderRegistry, futureHistory)).toThrow(
+      "immutable baseline"
+    );
   });
 
   it("records the shipped GitHub boundary without implying write-back", () => {
