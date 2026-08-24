@@ -102,6 +102,8 @@ export async function createPostgresTestHarness(): Promise<PostgresTestHarness> 
         calendarProviderSubjectQuarantines: string | null;
         calendarProjectionStates: string | null;
         calendarWatchChannels: string | null;
+        integrationConnections: string | null;
+        integrationOAuthTransactions: string | null;
         integrationProviderSubjects: string | null;
         mcpAuditEvents: string | null;
         mcpOAuthGrants: string | null;
@@ -136,6 +138,8 @@ export async function createPostgresTestHarness(): Promise<PostgresTestHarness> 
            to_regclass('public.calendar_oauth_transactions')::text as "calendarOAuthTransactions",
            to_regclass('public.calendar_provider_subject_quarantines')::text as "calendarProviderSubjectQuarantines",
            to_regclass('public.calendar_projection_states')::text as "calendarProjectionStates",
+           to_regclass('public.integration_connections')::text as "integrationConnections",
+           to_regclass('public.integration_oauth_transactions')::text as "integrationOAuthTransactions",
            to_regclass('public.integration_provider_subjects')::text as "integrationProviderSubjects",
            to_regclass('public.mcp_oauth_grants')::text as "mcpOAuthGrants",
            to_regclass('public.mcp_audit_events')::text as "mcpAuditEvents",
@@ -171,6 +175,8 @@ export async function createPostgresTestHarness(): Promise<PostgresTestHarness> 
         !tables.calendarOAuthTransactions ||
         !tables.calendarProviderSubjectQuarantines ||
         !tables.calendarProjectionStates ||
+        !tables.integrationConnections ||
+        !tables.integrationOAuthTransactions ||
         !tables.integrationProviderSubjects ||
         !tables.mcpOAuthGrants ||
         !tables.mcpAuditEvents ||
@@ -232,6 +238,8 @@ export async function createPostgresTestHarness(): Promise<PostgresTestHarness> 
            advanced_mutation_receipts,
            calendar_account_deletion_fences,
            calendar_provider_subject_quarantines,
+           integration_oauth_transactions,
+           integration_connections,
            integration_provider_subjects,
            calendar_oauth_transactions,
            calendar_projection_states,

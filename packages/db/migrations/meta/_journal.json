@@ -267,6 +267,13 @@
       "when": 1787550534418,
       "tag": "0037_sticky_george_stacy",
       "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "7",
+      "when": 1787576541884,
+      "tag": "0038_lowly_blindfold",
+      "breakpoints": true
     }
   ]
 }

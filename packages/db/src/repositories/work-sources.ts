@@ -23,6 +23,7 @@ import {
   externalWorkItems,
   githubInstallationObservations,
   githubWebhookDeliveries,
+  integrationConnections,
   integrationProviderSubjects,
   taskExternalWorkLinks,
   taskTrash,
@@ -2132,6 +2133,10 @@ export function createWorkSourceRepository(database: Database = getDb()) {
         await transaction.delete(integrationProviderSubjects).where(
           sql`not exists (
             select 1 from ${workSourceConnections} connection
+             where connection.owner_id = ${integrationProviderSubjects.ownerId}
+               and connection.provider_subject_id = ${integrationProviderSubjects.id}
+          ) and not exists (
+            select 1 from ${integrationConnections} connection
              where connection.owner_id = ${integrationProviderSubjects.ownerId}
                and connection.provider_subject_id = ${integrationProviderSubjects.id}
           )`

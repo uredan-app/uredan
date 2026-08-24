@@ -1874,6 +1874,236 @@ export const integrationProviderSubjects = pgTable(
   ]
 );
 
+export const integrationConnections = pgTable(
+  "integration_connections",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ownerId: uuid("owner_id")
+      .notNull()
+      .references(() => profiles.userId, { onDelete: "cascade" }),
+    providerSubjectId: uuid("provider_subject_id").notNull(),
+    providerAccountHash: text("provider_account_hash").notNull(),
+    providerAccountKeyVersion: text("provider_account_key_version").notNull(),
+    grantRevision: integer("grant_revision").notNull().default(1),
+    accountLabel: text("account_label").notNull(),
+    grantedScopes: text("granted_scopes").array().notNull(),
+    secretCiphertext: text("secret_ciphertext").notNull(),
+    secretNonce: text("secret_nonce").notNull(),
+    secretAuthTag: text("secret_auth_tag").notNull(),
+    secretKeyVersion: text("secret_key_version").notNull(),
+    accessTokenExpiresAt: timestamp("access_token_expires_at", {
+      withTimezone: true,
+      mode: "date"
+    }),
+    refreshTokenExpiresAt: timestamp("refresh_token_expires_at", {
+      withTimezone: true,
+      mode: "date"
+    }),
+    health: text("health")
+      .$type<"healthy" | "degraded" | "reauthorization_required" | "revoked">()
+      .notNull()
+      .default("healthy"),
+    state: text("state").$type<
+      | "connecting"
+      | "syncing"
+      | "stale"
+      | "paused"
+      | "needs_attention"
+      | "permission_required"
+      | "disconnected"
+    >(),
+    statusReason: text("status_reason"),
+    consecutiveFailures: integer("consecutive_failures").notNull().default(0),
+    retryNotBefore: timestamp("retry_not_before", { withTimezone: true, mode: "date" }),
+    connectedAt: timestamp("connected_at", { withTimezone: true, mode: "date" })
+      .notNull()
+      .defaultNow(),
+    lastConfirmedAt: timestamp("last_confirmed_at", { withTimezone: true, mode: "date" }),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" }).notNull().defaultNow()
+  },
+  (table) => [
+    unique("integration_connections_owner_id_unique").on(table.ownerId, table.id),
+    unique("integration_connections_owner_id_subject_unique").on(
+      table.ownerId,
+      table.id,
+      table.providerSubjectId
+    ),
+    unique("integration_connections_provider_subject_unique").on(table.providerSubjectId),
+    foreignKey({
+      columns: [table.ownerId, table.providerSubjectId],
+      foreignColumns: [integrationProviderSubjects.ownerId, integrationProviderSubjects.id],
+      name: "integration_connections_owner_subject_fk"
+    }),
+    index("integration_connections_owner_health_idx").on(
+      table.ownerId,
+      table.health,
+      table.connectedAt,
+      table.id
+    ),
+    index("integration_connections_secret_key_rotation_idx").on(
+      table.secretKeyVersion,
+      table.ownerId,
+      table.id
+    ),
+    index("integration_connections_retry_idx").on(
+      table.retryNotBefore,
+      table.health,
+      table.ownerId,
+      table.id
+    ),
+    check(
+      "integration_connections_account_hash_valid",
+      sql`${table.providerAccountHash} ~ '^[a-f0-9]{64}$'`
+    ),
+    check(
+      "integration_connections_key_versions_valid",
+      sql`${table.providerAccountKeyVersion} ~ '^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$' and ${table.secretKeyVersion} ~ '^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$'`
+    ),
+    check("integration_connections_grant_revision_valid", sql`${table.grantRevision} >= 1`),
+    check(
+      "integration_connections_account_label_valid",
+      sql`char_length(btrim(${table.accountLabel})) between 1 and 100`
+    ),
+    check(
+      "integration_connections_scopes_valid",
+      sql`cardinality(${table.grantedScopes}) between 1 and 50 and array_position(${table.grantedScopes}, null) is null`
+    ),
+    check(
+      "integration_connections_secret_valid",
+      sql`char_length(${table.secretCiphertext}) between 16 and 32768 and ${table.secretCiphertext} ~ '^[A-Za-z0-9_-]+$' and ${table.secretNonce} ~ '^[A-Za-z0-9_-]{16,128}$' and ${table.secretAuthTag} ~ '^[A-Za-z0-9_-]{16,128}$'`
+    ),
+    check(
+      "integration_connections_health_valid",
+      sql`${table.health} in ('healthy', 'degraded', 'reauthorization_required', 'revoked')`
+    ),
+    check(
+      "integration_connections_state_valid",
+      sql`${table.state} is null or ${table.state} in ('connecting', 'syncing', 'stale', 'paused', 'needs_attention', 'permission_required', 'disconnected')`
+    ),
+    check(
+      "integration_connections_status_reason_valid",
+      sql`${table.statusReason} is null or ${table.statusReason} ~ '^[a-z0-9][a-z0-9._-]{0,79}$'`
+    ),
+    check(
+      "integration_connections_failure_count_valid",
+      sql`${table.consecutiveFailures} between 0 and 1000`
+    )
+  ]
+);
+
+export const integrationOAuthTransactions = pgTable(
+  "integration_oauth_transactions",
+  {
+    id: uuid("id").primaryKey(),
+    ownerId: uuid("owner_id")
+      .notNull()
+      .references(() => profiles.userId, { onDelete: "cascade" }),
+    provider: text("provider").notNull(),
+    stateHash: text("state_hash").notNull(),
+    sessionIdHash: text("session_id_hash").notNull(),
+    sessionIdKeyVersion: text("session_id_key_version").notNull(),
+    mode: text("mode").$type<"connect" | "reconnect">().notNull(),
+    authorizationIntent: text("authorization_intent")
+      .$type<"connect" | "repair_permissions">()
+      .notNull(),
+    expectedConnectionId: uuid("expected_connection_id"),
+    expectedProviderSubjectId: uuid("expected_provider_subject_id"),
+    expectedGrantRevision: integer("expected_grant_revision"),
+    payloadCiphertext: text("payload_ciphertext").notNull(),
+    payloadNonce: text("payload_nonce").notNull(),
+    payloadAuthTag: text("payload_auth_tag").notNull(),
+    payloadKeyVersion: text("payload_key_version").notNull(),
+    expiresAt: timestamp("expires_at", { withTimezone: true, mode: "date" }).notNull(),
+    consumedAt: timestamp("consumed_at", { withTimezone: true, mode: "date" }),
+    outcome: text("outcome").$type<
+      | "connected"
+      | "already_connected"
+      | "wrong_account"
+      | "cancelled"
+      | "permission_required"
+      | "unsupported_account"
+      | "error"
+    >(),
+    resultingConnectionId: uuid("resulting_connection_id"),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" }).notNull().defaultNow()
+  },
+  (table) => [
+    unique("integration_oauth_transactions_state_hash_unique").on(table.stateHash),
+    foreignKey({
+      columns: [table.ownerId, table.expectedConnectionId, table.expectedProviderSubjectId],
+      foreignColumns: [
+        integrationConnections.ownerId,
+        integrationConnections.id,
+        integrationConnections.providerSubjectId
+      ],
+      name: "integration_oauth_transactions_expected_connection_subject_fk"
+    }).onDelete("cascade"),
+    foreignKey({
+      columns: [table.ownerId, table.resultingConnectionId],
+      foreignColumns: [integrationConnections.ownerId, integrationConnections.id],
+      name: "integration_oauth_transactions_resulting_connection_fk"
+    }).onDelete("cascade"),
+    index("integration_oauth_transactions_owner_expires_idx").on(
+      table.ownerId,
+      table.expiresAt,
+      table.id
+    ),
+    index("integration_oauth_transactions_expiry_idx").on(table.expiresAt, table.id),
+    index("integration_oauth_transactions_payload_key_rotation_idx").on(
+      table.payloadKeyVersion,
+      table.expiresAt,
+      table.ownerId,
+      table.id
+    ),
+    check(
+      "integration_oauth_transactions_provider_valid",
+      sql`${table.provider} ~ '^[a-z][a-z0-9_]{0,63}$'`
+    ),
+    check(
+      "integration_oauth_transactions_state_hash_valid",
+      sql`${table.stateHash} ~ '^[a-f0-9]{64}$'`
+    ),
+    check(
+      "integration_oauth_transactions_session_hash_valid",
+      sql`${table.sessionIdHash} ~ '^[a-f0-9]{64}$'`
+    ),
+    check(
+      "integration_oauth_transactions_session_key_version_valid",
+      sql`${table.sessionIdKeyVersion} ~ '^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$'`
+    ),
+    check(
+      "integration_oauth_transactions_mode_valid",
+      sql`${table.mode} in ('connect', 'reconnect')`
+    ),
+    check(
+      "integration_oauth_transactions_intent_valid",
+      sql`${table.authorizationIntent} in ('connect', 'repair_permissions')`
+    ),
+    check(
+      "integration_oauth_transactions_reconnect_valid",
+      sql`(${table.mode} = 'connect' and ${table.expectedConnectionId} is null and ${table.expectedProviderSubjectId} is null and ${table.expectedGrantRevision} is null) or (${table.mode} = 'reconnect' and ${table.expectedConnectionId} is not null and ${table.expectedProviderSubjectId} is not null and ${table.expectedGrantRevision} >= 1)`
+    ),
+    check(
+      "integration_oauth_transactions_payload_valid",
+      sql`char_length(${table.payloadCiphertext}) between 16 and 8192 and ${table.payloadCiphertext} ~ '^[A-Za-z0-9_-]+$' and ${table.payloadNonce} ~ '^[A-Za-z0-9_-]{16,128}$' and ${table.payloadAuthTag} ~ '^[A-Za-z0-9_-]{16,128}$' and ${table.payloadKeyVersion} ~ '^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$'`
+    ),
+    check(
+      "integration_oauth_transactions_consumed_valid",
+      sql`${table.consumedAt} is null or ${table.consumedAt} >= ${table.createdAt}`
+    ),
+    check(
+      "integration_oauth_transactions_result_valid",
+      sql`(${table.outcome} is null and ${table.resultingConnectionId} is null) or (${table.consumedAt} is not null and ${table.outcome} in ('connected', 'already_connected', 'wrong_account', 'cancelled', 'permission_required', 'unsupported_account', 'error') and ((${table.outcome} in ('connected', 'already_connected')) = (${table.resultingConnectionId} is not null)))`
+    ),
+    check(
+      "integration_oauth_transactions_expiry_valid",
+      sql`${table.expiresAt} > ${table.createdAt} and ${table.expiresAt} <= ${table.createdAt} + interval '15 minutes'`
+    )
+  ]
+);
+
 export const workSourceConnections = pgTable(
   "work_source_connections",
   {
@@ -2977,6 +3207,8 @@ export type NewMcpOAuthGrant = typeof mcpOAuthGrants.$inferInsert;
 export type McpAuditEvent = typeof mcpAuditEvents.$inferSelect;
 export type NewMcpAuditEvent = typeof mcpAuditEvents.$inferInsert;
 export type WorkSourceConnection = typeof workSourceConnections.$inferSelect;
+export type IntegrationConnection = typeof integrationConnections.$inferSelect;
+export type IntegrationOAuthTransaction = typeof integrationOAuthTransactions.$inferSelect;
 export type GithubInstallationObservation = typeof githubInstallationObservations.$inferSelect;
 export type ExternalWorkItem = typeof externalWorkItems.$inferSelect;
 export type ExternalWorkItemObservation = typeof externalWorkItemObservations.$inferSelect;

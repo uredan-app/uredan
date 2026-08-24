@@ -499,5 +499,5 @@ fix and Settings cleanup stays reachable.
 - The unsaved Boards handoff leaves Save and cancellation in Azure and does not
   convert read access into hidden write-back.
 - This decision does not complete provider registration, OAuth setup, adapter
-  conformance, storage, browser/MCP capabilities, UI, marketplace/admin review,
-  staging, production rollout, or live verification.
+  conformance, resource/observation storage, browser/MCP capabilities, UI,
+  marketplace/admin review, staging, production rollout, or live verification.

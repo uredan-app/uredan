@@ -42,10 +42,44 @@ tenant-bound ID-token verification, but has no route or runtime caller.
 Retryable provider failures stay distinct from reconnect-required grants. These
 contracts are exported or directly testable for deterministic conformance work
 but intentionally omitted from the production registry and immutable
-manifest-history ledger. They do not read an environment gate, call Azure
-during application execution, persist a credential or observation, widen the
-GitHub v1 browser/MCP DTO, or activate a provider. Those boundaries remain
-separate accepted implementation gates.
+manifest-history ledger.
+
+The database package also contains an inert, additive connection anchor and
+durable OAuth transaction boundary. `integration_connections` resolves its
+provider through the owner-scoped `integration_provider_subjects` row rather
+than widening the deployed GitHub connection table. It retains only versioned
+identity hashes, a bounded display label, the exact confirmed permission names,
+an encrypted credential envelope, expiry, and manifest-aligned health state.
+`integration_oauth_transactions` stores only hashed state/session bindings and
+an encrypted PKCE/nonce payload that is valid for at most 15 minutes and then
+eligible for bounded cleanup. No cleanup scheduler is wired in this inert
+slice. Consumption is one-time, and successful connection confirmation plus
+the terminal callback result commit in one database transaction. Duplicate
+callbacks return the retained terminal result; wrong-account or stale
+reconnects cannot mutate the connection.
+
+The isolated repository currently accepts only the exact Azure DevOps issuer
+shape and `vso.profile`, `vso.work`, and `vso.code` bundle. It has no app route,
+configuration reader, background claimant, Settings caller, or provider HTTP
+caller. It does not register Azure, persist organization/project/repository or
+item observations, alter GitHub or Calendar storage, widen the GitHub v1
+browser/MCP DTO, or activate any product behavior. Resource selections,
+cleanup fencing/quarantine, provider-bound hashing/encryption wiring,
+provider-neutral application capabilities, browser/MCP adapters, and runtime
+gates remain separate accepted implementation slices. Reconnect confirmation
+uses a monotonic grant revision and compare-and-swap; stale overlapping
+reconnects fail closed. Token refresh and provider-derived health updates are
+deferred until that runtime slice can require the same ordering contract, so an
+in-flight observation cannot overwrite a newer grant or health result. Its
+local purge method is deliberately not a complete Disconnect operation; a
+later owner-scoped service must first fence new work and attempt the accepted
+best-effort remote cleanup before invoking it.
+
+Migration 0038 creates only the two new tables, their owner-scoped foreign keys,
+checks, and indexes. It alters or backfills no deployed row. Rollback stops any
+future caller and promotes a compatible application while leaving the additive
+tables for a forward fix; it never down-migrates or routes Azure credentials
+through the GitHub or Calendar repositories.
 
 Manifest history is append-only per provider. A registered provider begins at
 manifest version 1, and every later version is registered together with every
