@@ -64,7 +64,8 @@ change browser or MCP behavior. It keeps three facts separate:
   application-owned owner/connection/resource policy scope and a
   persistence-owned optimistic concurrency version; and
 - granted scopes are the current authoritative permission snapshot for one
-  independently authorized account.
+  independently authorized account. They are trusted, owner/connection-scoped
+  application input and never browser or MCP input.
 
 The capability matrix expands every registered capability and resource type
 across all five directions. Each entry is permission `satisfied`,
@@ -117,6 +118,48 @@ not mutate state:
 | authorization granted                                 | Ready-to-commit or confirmation-required | Re-read confirmed intent, verify the exact scope and transition binding, reject a changed optimistic version or intent digest, verify the complete grant, and re-plan. Provider acknowledgement does not itself persist policy or satisfy an outstanding preview.                                                  |
 | authorization cancelled, failed, incomplete, or raced | None                                     | Return the exact re-read confirmed intent unchanged plus its current permission-satisfied subset. No partial intent becomes active.                                                                                                                                                                                |
 
+`packages/application/src/integrations/provider-policy-state.ts` defines the
+server-only confirmed-state compare-and-swap reducer contract. A new trusted
+policy scope starts at version zero with an explicit empty (`off`) intent. Only
+a planner `ready` result or authorization `ready_to_commit` settlement can
+enter the commit path. It must be the exact, opaque in-process object issued by
+those planners for the same immutable manifest; clones, serialized objects,
+same-version altered manifests, and structurally similar input are not trusted
+commit evidence. Issuance records only that ephemeral provenance in a
+process-local weak registry; it performs no product-state or provider write.
+The reducer canonicalizes intent in manifest-first order and then behaves as
+follows:
+
+- a semantically identical candidate is `already_confirmed`, including an
+  exact retry after another caller committed that same candidate, and does not
+  advance the version;
+- a different candidate commits only when the opaque scope, expected version,
+  and canonical expected intent still match, then advances the version exactly
+  once;
+- a different candidate evaluated after an authoritative state advance, a
+  stale ABA attempt, cross-scope request, or confirmed-state manifest mismatch
+  returns a content-free reason code, the last confirmed policy, and no partial
+  candidate; and
+- rollback is a newly planned forward change containing the earlier explicit
+  intent. It never decrements or reuses a confirmed version.
+
+The confirmed shape contains only the opaque policy scope, monotonic version,
+provider and manifest version, and explicit capability selections. It never
+contains a preset ID, provider grants, authorization context, confirmation
+receipts, tokens, provider payloads, task content, or account display data.
+Current permission-satisfied intent remains a projection of the last confirmed
+intent and current grants; permission loss cannot rewrite confirmed state.
+Every state result is deeply frozen and malformed input fails with a static,
+content-free code.
+
+This reducer does not resolve a scope for an owner and does not perform an
+atomic database write. Two calls evaluated over the same stale snapshot may
+each plan a commit; the durable repository CAS must select the sole winner.
+Durable owner/connection/resource scope binding and repository CAS must land
+together once the provider-neutral connection/resource anchor is accepted;
+provider-specific nullable or unenforced polymorphic foreign keys are not an
+acceptable shortcut.
+
 The permission plan's frozen authorization context is server-held state. It
 binds one opaque policy scope, transition, provider/manifest version, confirmed
 version and digest, canonical requested-intent digest, confirmation receipts,
@@ -141,11 +184,11 @@ revoked. Unsupported, permission-blocked, and unconfirmed directions cannot be
 committed. Every returned plan is deeply frozen. Malformed programmer input
 throws a typed error with a static, content-free message and allowlisted code.
 
-Persistence per owner/connection/resource, Settings exposure for named presets,
-policy preview and reconciliation UI, versioned browser/MCP application
-capabilities, offline behavior, and provider-specific permission handoff remain
-later implementation slices. Those user-visible slices must complete the
-UX-safe feature gate and browser/MCP parity before release.
+Durable persistence per owner/connection/resource, Settings exposure for named
+presets, policy preview and reconciliation UI, versioned browser/MCP
+application capabilities, offline behavior, and provider-specific permission
+handoff remain later implementation slices. Those user-visible slices must
+complete the UX-safe feature gate and browser/MCP parity before release.
 
 ## Provider implementation sequence
 

@@ -160,6 +160,17 @@ export {
   type TrustedIntegrationProviderPolicyConfirmationReceipt
 } from "./integrations/provider-policy";
 export {
+  compareAndSwapIntegrationProviderPolicyState,
+  createInitialConfirmedIntegrationProviderPolicy,
+  integrationProviderPolicyStateConflictReasonCodes,
+  integrationProviderPolicyStateErrorCodes,
+  IntegrationProviderPolicyStateError,
+  type IntegrationProviderPolicyCommitSource,
+  type IntegrationProviderPolicyCompareAndSwapResult,
+  type IntegrationProviderPolicyStateConflictReasonCode,
+  type IntegrationProviderPolicyStateErrorCode
+} from "./integrations/provider-policy-state";
+export {
   createIntegrationSourceIdentityDigestV1,
   integrationSourceExactIdentityValueSchema,
   integrationSourceIdentityDigestErrorCodes,
