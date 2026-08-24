@@ -131,8 +131,10 @@ export {
   type ReadonlyIntegrationProviderManifest
 } from "./integrations/provider-manifest";
 export {
+  compileIntegrationProviderPolicyPresetIntent,
   createIntegrationProviderSafeDefaultIntent,
   describeIntegrationProviderCapabilityMatrix,
+  integrationProviderPolicyPresetIds,
   integrationProviderPolicyPlanningErrorCodes,
   integrationProviderPolicyReasonCodes,
   IntegrationProviderPolicyPlanningError,
@@ -142,12 +144,17 @@ export {
   type IntegrationProviderAuthorizationOutcome,
   type IntegrationProviderCapabilityMatrixEntry,
   type IntegrationProviderCapabilityState,
+  type IntegrationProviderBringIntoUredanPresetTarget,
+  type IntegrationProviderLinkOnlyPresetTarget,
   type IntegrationProviderPolicyAuthorizationContext,
   type IntegrationProviderPolicyChangePlan,
   type IntegrationProviderPolicyIntent,
   type IntegrationProviderPolicyIssue,
   type IntegrationProviderPolicyPlanningErrorCode,
+  type IntegrationProviderPolicyPresetId,
+  type IntegrationProviderPolicyPresetInput,
   type IntegrationProviderPolicyReasonCode,
+  type IntegrationProviderSelectedFieldsSyncPresetTarget,
   type IntegrationProviderPolicySettlement,
   type IntegrationProviderPolicyTarget,
   type TrustedIntegrationProviderPolicyConfirmationReceipt

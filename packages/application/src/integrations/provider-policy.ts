@@ -65,6 +65,52 @@ export interface IntegrationProviderPolicyTarget {
   readonly resourceType: string;
 }
 
+export const integrationProviderPolicyPresetIds = [
+  "off",
+  "link_only",
+  "bring_into_uredan",
+  "keep_selected_fields_in_sync"
+] as const;
+
+export type IntegrationProviderPolicyPresetId = (typeof integrationProviderPolicyPresetIds)[number];
+
+export interface IntegrationProviderLinkOnlyPresetTarget {
+  readonly capabilityId: string;
+  readonly resourceType: string;
+}
+
+export interface IntegrationProviderBringIntoUredanPresetTarget {
+  readonly observeCapabilityId: string;
+  readonly captureLinkCapabilityId: string;
+  readonly resourceType: string;
+}
+
+export interface IntegrationProviderSelectedFieldsSyncPresetTarget extends IntegrationProviderBringIntoUredanPresetTarget {
+  readonly synchronizationCapabilityId: string;
+  readonly selectedFields: readonly string[];
+}
+
+export type IntegrationProviderPolicyPresetInput =
+  | {
+      readonly manifest: ReadonlyIntegrationProviderManifest;
+      readonly presetId: "off";
+    }
+  | {
+      readonly manifest: ReadonlyIntegrationProviderManifest;
+      readonly presetId: "link_only";
+      readonly targets: readonly IntegrationProviderLinkOnlyPresetTarget[];
+    }
+  | {
+      readonly manifest: ReadonlyIntegrationProviderManifest;
+      readonly presetId: "bring_into_uredan";
+      readonly targets: readonly IntegrationProviderBringIntoUredanPresetTarget[];
+    }
+  | {
+      readonly manifest: ReadonlyIntegrationProviderManifest;
+      readonly presetId: "keep_selected_fields_in_sync";
+      readonly targets: readonly IntegrationProviderSelectedFieldsSyncPresetTarget[];
+    };
+
 export interface IntegrationProviderPolicyIntent {
   readonly provider: string;
   readonly manifestVersion: number;
@@ -349,6 +395,65 @@ const safeDefaultInputSchema = z
     targets: z.array(targetSchema).max(100)
   })
   .strict();
+const presetCapabilityIdSchema = z.string().min(1).max(100);
+const presetResourceTypeSchema = z.string().min(1).max(100);
+const presetSelectedFieldsSchema = z
+  .array(z.string().min(1).max(120))
+  .min(1)
+  .max(100)
+  .superRefine((fields, context) => {
+    if (new Set(fields).size !== fields.length) {
+      context.addIssue({ code: "custom", message: "Selected fields must be unique." });
+    }
+  });
+const linkOnlyPresetTargetSchema = z
+  .object({
+    capabilityId: presetCapabilityIdSchema,
+    resourceType: presetResourceTypeSchema
+  })
+  .strict();
+const bringIntoUredanPresetTargetSchema = z
+  .object({
+    observeCapabilityId: presetCapabilityIdSchema,
+    captureLinkCapabilityId: presetCapabilityIdSchema,
+    resourceType: presetResourceTypeSchema
+  })
+  .strict();
+const selectedFieldsSyncPresetTargetSchema = bringIntoUredanPresetTargetSchema
+  .extend({
+    synchronizationCapabilityId: presetCapabilityIdSchema,
+    selectedFields: presetSelectedFieldsSchema
+  })
+  .strict();
+const policyPresetInputSchema = z.discriminatedUnion("presetId", [
+  z
+    .object({
+      manifest: integrationProviderManifestSchema,
+      presetId: z.literal("off")
+    })
+    .strict(),
+  z
+    .object({
+      manifest: integrationProviderManifestSchema,
+      presetId: z.literal("link_only"),
+      targets: z.array(linkOnlyPresetTargetSchema).min(1).max(100)
+    })
+    .strict(),
+  z
+    .object({
+      manifest: integrationProviderManifestSchema,
+      presetId: z.literal("bring_into_uredan"),
+      targets: z.array(bringIntoUredanPresetTargetSchema).min(1).max(50)
+    })
+    .strict(),
+  z
+    .object({
+      manifest: integrationProviderManifestSchema,
+      presetId: z.literal("keep_selected_fields_in_sync"),
+      targets: z.array(selectedFieldsSyncPresetTargetSchema).min(1).max(33)
+    })
+    .strict()
+]);
 const planInputSchema = z
   .object({
     manifest: integrationProviderManifestSchema,
@@ -464,10 +569,14 @@ function canonicalizeSelections(
         (capabilityOrder.get(left.capabilityId) ?? 1_000) -
         (capabilityOrder.get(right.capabilityId) ?? 1_000);
       if (capabilityDelta !== 0) return capabilityDelta;
+      const capabilityIdDelta = left.capabilityId.localeCompare(right.capabilityId);
+      if (capabilityIdDelta !== 0) return capabilityIdDelta;
       const resourceDelta =
         (resourceOrder.get(`${left.capabilityId}\u0000${left.resourceType}`) ?? 1_000) -
         (resourceOrder.get(`${right.capabilityId}\u0000${right.resourceType}`) ?? 1_000);
       if (resourceDelta !== 0) return resourceDelta;
+      const resourceTypeDelta = left.resourceType.localeCompare(right.resourceType);
+      if (resourceTypeDelta !== 0) return resourceTypeDelta;
       return (
         (directionOrder.get(left.direction) ?? 1_000) -
         (directionOrder.get(right.direction) ?? 1_000)
@@ -769,6 +878,93 @@ export function createIntegrationProviderSafeDefaultIntent(
     provider: manifest.provider,
     manifestVersion: manifest.manifestVersion,
     enabledCapabilities
+  });
+}
+
+/**
+ * Compiles a human-readable preset into the one canonical, explicit policy-intent model.
+ * Capability support, permissions, and confirmations remain the strict planner's concern;
+ * this compiler never removes an unsupported selection or silently weakens a preset.
+ */
+export function compileIntegrationProviderPolicyPresetIntent(
+  input: IntegrationProviderPolicyPresetInput
+): IntegrationProviderPolicyIntent;
+export function compileIntegrationProviderPolicyPresetIntent(
+  input: unknown
+): IntegrationProviderPolicyIntent;
+export function compileIntegrationProviderPolicyPresetIntent(
+  input: unknown
+): IntegrationProviderPolicyIntent {
+  const parsed = policyPresetInputSchema.safeParse(input);
+  if (!parsed.success) return invalidRequest();
+  const manifest = parsed.data.manifest;
+  const enabledCapabilities: IntegrationProviderCapabilitySelection[] = [];
+
+  switch (parsed.data.presetId) {
+    case "off":
+      break;
+    case "link_only":
+      for (const target of parsed.data.targets) {
+        enabledCapabilities.push({
+          capabilityId: target.capabilityId,
+          resourceType: target.resourceType,
+          direction: "capture_link",
+          selectedFields: []
+        });
+      }
+      break;
+    case "bring_into_uredan":
+      for (const target of parsed.data.targets) {
+        enabledCapabilities.push(
+          {
+            capabilityId: target.observeCapabilityId,
+            resourceType: target.resourceType,
+            direction: "observe",
+            selectedFields: []
+          },
+          {
+            capabilityId: target.captureLinkCapabilityId,
+            resourceType: target.resourceType,
+            direction: "capture_link",
+            selectedFields: []
+          }
+        );
+      }
+      break;
+    case "keep_selected_fields_in_sync":
+      for (const target of parsed.data.targets) {
+        enabledCapabilities.push(
+          {
+            capabilityId: target.observeCapabilityId,
+            resourceType: target.resourceType,
+            direction: "observe",
+            selectedFields: []
+          },
+          {
+            capabilityId: target.captureLinkCapabilityId,
+            resourceType: target.resourceType,
+            direction: "capture_link",
+            selectedFields: []
+          },
+          {
+            capabilityId: target.synchronizationCapabilityId,
+            resourceType: target.resourceType,
+            direction: "keep_selected_fields_in_sync",
+            selectedFields: [...target.selectedFields]
+          }
+        );
+      }
+      break;
+  }
+
+  const canonicalSelections = canonicalizeSelections(manifest, enabledCapabilities);
+  const selectionKeys = canonicalSelections.map(selectionKey);
+  if (new Set(selectionKeys).size !== selectionKeys.length) return invalidRequest();
+
+  return deepFreeze({
+    provider: manifest.provider,
+    manifestVersion: manifest.manifestVersion,
+    enabledCapabilities: canonicalSelections
   });
 }
 
