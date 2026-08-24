@@ -1,6 +1,7 @@
 import { expect, test, type Locator } from "@playwright/test";
 
 import { WEEKLY_REVIEW_MOCK_COOKIE_NAME } from "../../src/lib/weekly-review";
+import { DAILY_PLANNING_MOCK_COOKIE_NAME } from "../../src/lib/daily-planning";
 import {
   APP_URL,
   PLANNER_PATH,
@@ -16,6 +17,84 @@ import {
 } from "../helpers";
 
 test.use({ serviceWorkers: "block" });
+
+test("resumes and completes optional daily planning from today's existing time summary", async ({
+  page,
+  context
+}, testInfo) => {
+  test.skip(
+    testInfo.project.name !== "chromium-desktop-1280",
+    "The desktop reference covers the shared ritual; its narrow state is covered in Storybook."
+  );
+  await context.clearCookies({ name: DAILY_PLANNING_MOCK_COOKIE_NAME });
+  await gotoPlanner(page);
+
+  const today = page.locator('[data-task-group="2026-07-27"]');
+  const timeSummary = today.getByRole("button", {
+    name: "1 hour 10 minutes remaining planned time"
+  });
+  await timeSummary.click();
+  const breakdown = page.getByRole("dialog", { name: "Task progress" });
+  await expect(breakdown).toContainText("4 hours 50 minutes remains within your 6 hours capacity.");
+  await breakdown.getByRole("button", { name: "Plan today" }).click();
+
+  const ritual = page.locator('[data-slot="daily-planning-ritual"]');
+  const reviewHeading = ritual.getByRole("heading", { name: "Start with what carried forward" });
+  await expect(reviewHeading).toBeVisible();
+  await expect(reviewHeading).toBeFocused();
+  await expect(ritual).toContainText("Review launch notes");
+  await expect(ritual).toContainText("Rolled 1×");
+  await ritual.getByRole("button", { name: "Continue" }).click();
+  const chooseHeading = ritual.getByRole("heading", { name: "Pull in what belongs today" });
+  await expect(chooseHeading).toBeVisible();
+  await expect(chooseHeading).toBeFocused();
+
+  await ritual.getByRole("button", { name: "Exit" }).click();
+  await expect(ritual).toBeHidden();
+  await expect(timeSummary).toBeFocused();
+  await timeSummary.click();
+  await breakdown.getByRole("button", { name: "Resume planning" }).click();
+  await expect(ritual.getByRole("heading", { name: "Pull in what belongs today" })).toBeVisible();
+
+  await ritual
+    .getByRole("heading", { name: "Braindump" })
+    .locator("xpath=following-sibling::*")
+    .getByRole("button", { name: "Add" })
+    .first()
+    .click();
+  await expect(ritual.getByRole("region", { name: "Today" })).toContainText(
+    "Book the dentist appointment"
+  );
+  await ritual.getByRole("button", { name: "Skip step" }).click();
+  await expect(
+    ritual.getByRole("heading", { name: "Add the time you expect to need" })
+  ).toBeVisible();
+  await ritual.getByRole("button", { name: "Skip step" }).click();
+  await expect(
+    ritual.getByRole("heading", { name: "Compare the plan with your capacity" })
+  ).toBeVisible();
+  await expect(ritual).toContainText("4 hours 50 minutes remains within capacity.");
+  await ritual.getByRole("button", { name: "Skip step" }).click();
+  await expect(
+    ritual.getByRole("heading", { name: "Put the work in a useful sequence" })
+  ).toBeVisible();
+  await ritual.getByRole("button", { name: "Finish planning" }).click();
+  await expect(ritual.getByRole("heading", { name: "Planning is complete" })).toBeVisible();
+  await ritual.getByRole("button", { name: "Return to Planner" }).click();
+  await expect(timeSummary).toBeFocused();
+
+  await page.reload();
+  const reloadedSummary = page
+    .locator('[data-task-group="2026-07-27"]')
+    .getByRole("button", { name: "1 hour 10 minutes remaining planned time" });
+  await reloadedSummary.click();
+  await page
+    .getByRole("dialog", { name: "Task progress" })
+    .getByRole("button", { name: "Review today’s plan" })
+    .click();
+  await expect(page.getByRole("heading", { name: "Planning is complete" })).toBeVisible();
+  await expectNoAxeViolations(page, '[data-slot="daily-planning-ritual"]');
+});
 
 test("reviews the previous week once before opening Monday Planner", async ({
   page,

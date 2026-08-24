@@ -26,6 +26,8 @@ Uredan is a single-user, English-first daily planner. The MVP consists of:
 
 - a responsive planner with rolling day columns on desktop and one selected
   day on mobile;
+- an owner-scoped daily-capacity preference and the optional, resumable guided
+  planning ritual accepted by ADR 0041, without an automatic Planner-entry step;
 - an unscheduled Braindump list;
 - accessible task creation, editing, completion, reordering, moving, and
   rollover;

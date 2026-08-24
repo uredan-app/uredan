@@ -4,6 +4,8 @@
 - Date: 2026-08-03
 - Amended: 2026-08-03
 - Extends: [ADR 0007](./0007-ux-safe-feature-integration.md)
+- Partially superseded by:
+  [ADR 0041](./0041-daily-capacity-and-guided-planning.md)
 
 ## Context
 
@@ -55,9 +57,9 @@ preference scopes internally, and are registered as presentation exemptions
 under ADR 0012. They store only one date-only Monday on the owned profile and
 do not expose task content, a new external planning command, or a new MCP tool.
 
-No placeholder for step two ships. A future backlog-planning step requires its
-own UX impact update and must preserve the weekly Backlog's accepted placement,
-ownership, ordering, read-only, rollback, offline, and MCP semantics.
+No placeholder for step two ships. ADR 0041 later accepts a separately invoked
+daily planning ritual; it does not append a step to this automatic weekly recap
+or change this acknowledgement contract.
 
 ## Consequences
 

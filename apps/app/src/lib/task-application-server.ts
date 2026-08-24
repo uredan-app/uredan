@@ -150,6 +150,7 @@ function createDatabaseProfileAuthority(
         workingHoursStartMinutes: profile?.workingHoursStartMinutes ?? 540,
         workingHoursEndMinutes: profile?.workingHoursEndMinutes ?? 1020,
         planningIncrementMinutes: profile?.planningIncrementMinutes ?? 5,
+        dailyCapacityMinutes: profile?.dailyCapacityMinutes ?? 360,
         automaticDurationEnabled: profile?.automaticDurationEnabled ?? true
       };
     },
@@ -168,6 +169,37 @@ function createDatabaseProfileAuthority(
       assertProfileOwner(ownerId);
       const profile = await repository.updatePreferences(ownerId, { automaticDurationEnabled });
       return { automaticDurationEnabled: profile.automaticDurationEnabled ?? true };
+    },
+    async updateDailyCapacity({ ownerId, dailyCapacityMinutes }) {
+      assertProfileOwner(ownerId);
+      return repository.updatePreferences(ownerId, { dailyCapacityMinutes });
+    },
+    async getDailyPlanningSession({ ownerId, localDate }) {
+      assertProfileOwner(ownerId);
+      const session = await repository.getDailyPlanningSession(ownerId, localDate);
+      return session
+        ? {
+            localDate: session.localDate,
+            currentStep: session.currentStep,
+            completedAt: session.completedAt?.toISOString() ?? null,
+            version: session.version
+          }
+        : null;
+    },
+    async saveDailyPlanningSession({ ownerId, localDate, now, ...input }) {
+      assertProfileOwner(ownerId);
+      const session = await repository.saveDailyPlanningSession(ownerId, localDate, {
+        ...input,
+        now
+      });
+      return session
+        ? {
+            localDate: session.localDate,
+            currentStep: session.currentStep,
+            completedAt: session.completedAt?.toISOString() ?? null,
+            version: session.version
+          }
+        : null;
     }
   };
 }
@@ -692,6 +724,7 @@ export function createBrowserTaskApplication(
           workingHoursStartMinutes: 540,
           workingHoursEndMinutes: 1020,
           planningIncrementMinutes: 5,
+          dailyCapacityMinutes: 360,
           automaticDurationEnabled: true
         };
       }

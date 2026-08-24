@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, userEvent, waitFor, within } from "storybook/test";
+import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 
 import { DayTimeBreakdown, type DayTimeBreakdownItem } from "./day-time-breakdown";
 
@@ -103,6 +103,21 @@ export const Default: Story = {
     await userEvent.keyboard("{Escape}");
     await waitFor(() => expect(trigger).toHaveFocus());
   }
+};
+
+export const BelowCapacity: Story = {
+  args: {
+    dailyCapacityMinutes: 180,
+    planningAction: { label: "Plan today", onSelect: fn() }
+  }
+};
+
+export const EqualCapacity: Story = {
+  args: { dailyCapacityMinutes: 135 }
+};
+
+export const BeyondCapacity: Story = {
+  args: { dailyCapacityMinutes: 90 }
 };
 
 export const WithoutDurations: Story = {

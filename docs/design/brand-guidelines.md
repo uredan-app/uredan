@@ -2,7 +2,7 @@
 
 Status: MVP design gate
 
-Last updated: 2026-08-10
+Last updated: 2026-08-24
 
 ## Brand idea
 
@@ -287,6 +287,13 @@ Keep task-library hierarchy quiet:
 
 No new brand token, logo variant, accent family, illustration, or elevated
 ordinary task-card treatment is approved for this feature set.
+
+Daily capacity and the optional guided planning flow accepted by
+[ADR 0041](../adr/0041-daily-capacity-and-guided-planning.md) use the same
+Figtree, Stone hierarchy, semantic surfaces, focus treatment, and motion
+timings. Capacity is always neutral descriptive text. It does not authorize a
+score color, meter gradient, warning treatment for an ordinary overage,
+celebration, streak, badge, sound, or alternate ritual identity.
 
 ## External integration identity
 

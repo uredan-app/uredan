@@ -11,7 +11,7 @@ import {
 import { BraindumpPanel } from "./braindump-panel";
 import { Button } from "./button";
 import { calculatePlannedRepeatMinutes, calculateRemainingMinutes, DayColumn } from "./day-column";
-import { calculateDayTimeBreakdown } from "./day-time-breakdown";
+import { calculateDayTimeBreakdown, describeDailyCapacity } from "./day-time-breakdown";
 import { EmptyState } from "./empty-state";
 import { getPlanBillingSummary } from "./pricing-card";
 import { formatTaskStartTime, getTaskMetadata, TaskCard, type TaskCardTask } from "./task-card";
@@ -30,6 +30,14 @@ const task: TaskCardTask = {
 };
 
 describe("shared product components", () => {
+  it("describes capacity without a score or blocking language", () => {
+    expect(describeDailyCapacity(300, 360)).toBe("1 hour remains within your 6 hours capacity.");
+    expect(describeDailyCapacity(420, 360)).toBe("1 hour is planned beyond your 6 hours capacity.");
+    expect(describeDailyCapacity(360, 360)).toBe(
+      "Remaining planned time matches your 6 hours capacity."
+    );
+  });
+
   it("aggregates completed and remaining task counts with their planned time", () => {
     const breakdown = calculateDayTimeBreakdown([
       {

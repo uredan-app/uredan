@@ -330,7 +330,9 @@ async function createMcpTaskApplication(
           timezone: access.timezone,
           workingHoursStartMinutes: profile?.workingHoursStartMinutes ?? 540,
           workingHoursEndMinutes: profile?.workingHoursEndMinutes ?? 1020,
-          planningIncrementMinutes: profile?.planningIncrementMinutes ?? 5
+          planningIncrementMinutes: profile?.planningIncrementMinutes ?? 5,
+          dailyCapacityMinutes: profile?.dailyCapacityMinutes ?? 360,
+          automaticDurationEnabled: profile?.automaticDurationEnabled ?? true
         };
       },
       async updateWorkingHours({ ownerId, startMinutes, endMinutes }) {
@@ -343,6 +345,44 @@ async function createMcpTaskApplication(
       async updatePlanningIncrement({ ownerId, planningIncrementMinutes }) {
         assertOwner(ownerId);
         return profileRepository.updatePreferences(ownerId, { planningIncrementMinutes });
+      },
+      async updateAutomaticDuration({ ownerId, automaticDurationEnabled }) {
+        assertOwner(ownerId);
+        const profile = await profileRepository.updatePreferences(ownerId, {
+          automaticDurationEnabled
+        });
+        return { automaticDurationEnabled: profile.automaticDurationEnabled ?? true };
+      },
+      async updateDailyCapacity({ ownerId, dailyCapacityMinutes }) {
+        assertOwner(ownerId);
+        return profileRepository.updatePreferences(ownerId, { dailyCapacityMinutes });
+      },
+      async getDailyPlanningSession({ ownerId, localDate }) {
+        assertOwner(ownerId);
+        const session = await profileRepository.getDailyPlanningSession(ownerId, localDate);
+        return session
+          ? {
+              localDate: session.localDate,
+              currentStep: session.currentStep,
+              completedAt: session.completedAt?.toISOString() ?? null,
+              version: session.version
+            }
+          : null;
+      },
+      async saveDailyPlanningSession({ ownerId, localDate, now: sessionNow, ...input }) {
+        assertOwner(ownerId);
+        const session = await profileRepository.saveDailyPlanningSession(ownerId, localDate, {
+          ...input,
+          now: sessionNow
+        });
+        return session
+          ? {
+              localDate: session.localDate,
+              currentStep: session.currentStep,
+              completedAt: session.completedAt?.toISOString() ?? null,
+              version: session.version
+            }
+          : null;
       }
     },
     entitlements: {

@@ -42,6 +42,8 @@ import {
   DialogTrigger,
   InlineError,
   Input,
+  formatPlannedDuration,
+  parsePlannedDurationInput,
   PricingCard,
   Select,
   SelectContent,
@@ -149,6 +151,7 @@ export type SettingsClientProps = {
   timezone: string;
   workingHours: { startMinutes: number; endMinutes: number };
   planningIncrementMinutes: 5 | 10 | 15 | 30 | 60;
+  dailyCapacityMinutes: number;
   automaticDurationEnabled: boolean;
   statusSettings: {
     catalog: StatusCatalogView;
@@ -262,6 +265,7 @@ export function SettingsClient({
   timezone,
   workingHours,
   planningIncrementMinutes,
+  dailyCapacityMinutes,
   automaticDurationEnabled,
   statusSettings,
   calendarAccess,
@@ -313,6 +317,13 @@ export function SettingsClient({
   const [planningIncrementPending, setPlanningIncrementPending] = useState(false);
   const [planningIncrementError, setPlanningIncrementError] = useState<string | null>(null);
   const [planningIncrementMessage, setPlanningIncrementMessage] = useState<string | null>(null);
+  const [dailyCapacity, setDailyCapacity] = useState(() =>
+    formatPlannedDuration(dailyCapacityMinutes)
+  );
+  const [savedDailyCapacity, setSavedDailyCapacity] = useState(dailyCapacityMinutes);
+  const [dailyCapacityPending, setDailyCapacityPending] = useState(false);
+  const [dailyCapacityError, setDailyCapacityError] = useState<string | null>(null);
+  const [dailyCapacityMessage, setDailyCapacityMessage] = useState<string | null>(null);
   const [automaticDuration, setAutomaticDuration] = useState(automaticDurationEnabled);
   const [savedAutomaticDuration, setSavedAutomaticDuration] = useState(automaticDurationEnabled);
   const [automaticDurationPending, setAutomaticDurationPending] = useState(false);
@@ -341,7 +352,11 @@ export function SettingsClient({
     browserTimezone !== canonicalBrowserTimezone(savedTimezone) &&
     !mismatchDismissed;
   const preferencePending =
-    appearancePending || timezonePending || workingHoursPending || planningIncrementPending;
+    appearancePending ||
+    timezonePending ||
+    workingHoursPending ||
+    planningIncrementPending ||
+    dailyCapacityPending;
   const signOutWarning = offlineCaptureSignOutWarning(offlineQueueState);
   const handleOfflineQueueStateChange = useCallback((state: RouteQuickAddOfflineQueueState) => {
     setOfflineQueueState(state);
@@ -657,6 +672,39 @@ export function SettingsClient({
     }
   }
 
+  async function saveDailyCapacity(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const parsed = parsePlannedDurationInput(dailyCapacity);
+    if (parsed.error || parsed.minutes === null || parsed.minutes < 15 || parsed.minutes > 1440) {
+      setDailyCapacityError("Enter a daily capacity from 15 minutes to 24 hours.");
+      return;
+    }
+    setDailyCapacityPending(true);
+    setDailyCapacityError(null);
+    setDailyCapacityMessage(null);
+    try {
+      const response = await fetch("/api/preferences/daily-capacity", {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ dailyCapacityMinutes: parsed.minutes })
+      });
+      const payload = (await response.json()) as {
+        dailyCapacityMinutes?: number;
+        error?: string;
+      };
+      if (!response.ok || payload.dailyCapacityMinutes === undefined) {
+        throw new Error(payload.error ?? "Daily capacity could not be updated.");
+      }
+      setSavedDailyCapacity(payload.dailyCapacityMinutes);
+      setDailyCapacity(formatPlannedDuration(payload.dailyCapacityMinutes));
+      setDailyCapacityMessage("Daily capacity saved.");
+    } catch (error) {
+      setDailyCapacityError(errorMessage(error, "Daily capacity could not be updated."));
+    } finally {
+      setDailyCapacityPending(false);
+    }
+  }
+
   async function saveAutomaticDuration(enabled: boolean) {
     if (automaticDurationPending || enabled === savedAutomaticDuration) return;
     const previous = savedAutomaticDuration;
@@ -940,6 +988,55 @@ export function SettingsClient({
               {workingHoursMessage ? (
                 <p className="mt-2 text-sm text-muted-foreground" role="status" aria-live="polite">
                   {workingHoursMessage}
+                </p>
+              ) : null}
+            </form>
+
+            <form onSubmit={saveDailyCapacity} className="mt-5 max-w-xl border-t pt-5">
+              <div className="flex items-center gap-2">
+                <Clock3Icon className="size-4 text-muted-foreground" aria-hidden="true" />
+                <span className="text-sm font-medium">Daily capacity</span>
+              </div>
+              <p
+                id="profile-daily-capacity-description"
+                className="mt-1 text-sm text-muted-foreground"
+              >
+                A neutral reference for remaining planned time. It never limits the day or scores
+                your productivity.
+              </p>
+              <div className="mt-3 flex flex-wrap items-end gap-3">
+                <label className="min-w-48 text-sm">
+                  <span className="mb-1 block text-muted-foreground">Planned time</span>
+                  <Input
+                    value={dailyCapacity}
+                    disabled={preferencePending}
+                    inputMode="text"
+                    placeholder="6h"
+                    aria-describedby="profile-daily-capacity-description"
+                    onChange={(event) => {
+                      setDailyCapacity(event.currentTarget.value);
+                      setDailyCapacityError(null);
+                      setDailyCapacityMessage(null);
+                    }}
+                  />
+                </label>
+                <Button
+                  type="submit"
+                  disabled={
+                    preferencePending || dailyCapacity === formatPlannedDuration(savedDailyCapacity)
+                  }
+                >
+                  {dailyCapacityPending ? "Saving…" : "Save capacity"}
+                </Button>
+              </div>
+              {dailyCapacityError ? (
+                <p className="mt-2 text-sm text-error-foreground" role="alert">
+                  {dailyCapacityError}
+                </p>
+              ) : null}
+              {dailyCapacityMessage ? (
+                <p className="mt-2 text-sm text-muted-foreground" role="status" aria-live="polite">
+                  {dailyCapacityMessage}
                 </p>
               ) : null}
             </form>

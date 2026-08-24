@@ -2,7 +2,7 @@
 
 Status: product design gate
 
-Last updated: 2026-08-20
+Last updated: 2026-08-24
 
 ## Product principle
 
@@ -11,6 +11,26 @@ quiet infrastructure for decisions, not a dashboard competing for attention.
 Use whitespace and alignment before color or decoration. The flat day surface
 may use restrained elevation to distinguish individual task actions without
 turning the planner into a stack of ornamental cards.
+
+## Daily capacity and optional guided planning
+
+Daily capacity is a saved owner preference in Settings -> Planning and a calm
+boundary for task estimates, not working hours, actual time, a productivity
+score, or a target to maximize. Keep every existing planned-time total. Inside
+the current/future day breakdown, describe the planned estimate, saved
+capacity, and time remaining, matching, or beyond capacity in factual neutral
+text. Do not add a percentage, gauge, warning color, streak, celebration, or
+comparative language.
+
+Only saved-local Today's existing breakdown may expose **Plan today**,
+**Resume planning**, or **Review today's plan**. The user-invoked full-screen
+flow reviews rolled work, chooses from Braindump, adds estimates, makes room,
+orders the day, and finishes. It never opens automatically, replaces **Plan**
+or Timeline, adds navigation or header chrome, or blocks continuation while
+the day is beyond capacity. Skip, Back, Exit, Escape, resume, focus return,
+online/read-only behavior, owner/date state, and browser/MCP authority follow
+[ADR 0041](../adr/0041-daily-capacity-and-guided-planning.md) and the complete
+[UX impact brief](../research/daily-capacity-planning-ritual-ux.md).
 
 ## Task capture, detail actions, and Today recovery UX impact
 

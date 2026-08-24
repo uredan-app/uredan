@@ -195,6 +195,14 @@ const taskApplicationDispatch: Record<
     application.getAutomaticDuration(principal, input),
   "planning.auto_duration_update": (application, principal, input) =>
     application.updateAutomaticDuration(principal, input),
+  "planning.daily_capacity_read": (application, principal, input) =>
+    application.getDailyCapacity(principal, input),
+  "planning.daily_capacity_update": (application, principal, input) =>
+    application.updateDailyCapacity(principal, input),
+  "planning.daily_ritual_read": (application, principal, input) =>
+    application.getDailyPlanning(principal, input),
+  "planning.daily_ritual_update": (application, principal, input) =>
+    application.updateDailyPlanning(principal, input),
   "tasks.clear_due": (application, principal, input) => application.clearDue(principal, input),
   "tasks.trash": (application, principal, input) => application.trash(principal, input),
   "tasks.restore": (application, principal, input) => application.restore(principal, input),
@@ -354,6 +362,10 @@ const taskTitles: Record<TaskCapabilityId, string> = {
   "planning.increment_update": "Update planning increment",
   "planning.auto_duration_read": "Read automatic duration setting",
   "planning.auto_duration_update": "Update automatic duration setting",
+  "planning.daily_capacity_read": "Read daily capacity",
+  "planning.daily_capacity_update": "Update daily capacity",
+  "planning.daily_ritual_read": "Read daily planning progress",
+  "planning.daily_ritual_update": "Update daily planning progress",
   "tasks.clear_due": "Clear task due date",
   "tasks.trash": "Move task to Trash",
   "tasks.restore": "Restore task",

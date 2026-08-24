@@ -45,6 +45,7 @@ export const profiles = pgTable(
     workingHoursStartMinutes: integer("working_hours_start_minutes"),
     workingHoursEndMinutes: integer("working_hours_end_minutes"),
     planningIncrementMinutes: integer("planning_increment_minutes"),
+    dailyCapacityMinutes: integer("daily_capacity_minutes"),
     automaticDurationEnabled: boolean("automatic_duration_enabled"),
     weeklyReviewCompletedWeekStart: date("weekly_review_completed_week_start", {
       mode: "string"
@@ -75,6 +76,52 @@ export const profiles = pgTable(
     check(
       "profiles_trial_window_valid",
       sql`${table.trialEndsAt} is null or (${table.trialStartedAt} is not null and ${table.trialEndsAt} > ${table.trialStartedAt})`
+    )
+  ]
+);
+
+export const dailyPlanningSessions = pgTable(
+  "daily_planning_sessions",
+  {
+    ownerId: uuid("owner_id")
+      .notNull()
+      .references(() => profiles.userId, { onDelete: "cascade" }),
+    localDate: date("local_date", { mode: "string" }).notNull(),
+    currentStep: text("current_step")
+      .$type<"review" | "choose" | "estimate" | "balance" | "order">()
+      .notNull()
+      .default("review"),
+    completedAt: timestamp("completed_at", {
+      withTimezone: true,
+      mode: "date"
+    }),
+    version: integer("version").notNull().default(1),
+    createdAt: timestamp("created_at", {
+      withTimezone: true,
+      mode: "date"
+    })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp("updated_at", {
+      withTimezone: true,
+      mode: "date"
+    })
+      .notNull()
+      .defaultNow()
+  },
+  (table) => [
+    primaryKey({
+      columns: [table.ownerId, table.localDate],
+      name: "daily_planning_sessions_owner_date_pk"
+    }),
+    check(
+      "daily_planning_sessions_step_valid",
+      sql`${table.currentStep} in ('review', 'choose', 'estimate', 'balance', 'order')`
+    ),
+    check("daily_planning_sessions_version_valid", sql`${table.version} >= 1`),
+    check(
+      "daily_planning_sessions_completion_valid",
+      sql`${table.completedAt} is null or ${table.completedAt} >= ${table.createdAt}`
     )
   ]
 );
@@ -2875,6 +2922,7 @@ export const calendarOAuthTransactions = pgTable(
 
 export type Profile = typeof profiles.$inferSelect;
 export type NewProfile = typeof profiles.$inferInsert;
+export type DailyPlanningSession = typeof dailyPlanningSessions.$inferSelect;
 type TaskRow = typeof tasks.$inferSelect;
 export type Task = Omit<TaskRow, "version"> & {
   version?: TaskRow["version"];

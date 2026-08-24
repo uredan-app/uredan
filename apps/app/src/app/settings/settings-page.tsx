@@ -233,6 +233,7 @@ async function SettingsPageContent({ activeSection, searchParams }: SettingsRout
         timezone={timezone}
         workingHours={{ startMinutes: 540, endMinutes: 1020 }}
         planningIncrementMinutes={5}
+        dailyCapacityMinutes={360}
         automaticDurationEnabled
         statusSettings={activeSection === "statuses" ? mockStatusSettings : null}
         user={{
@@ -268,6 +269,7 @@ async function SettingsPageContent({ activeSection, searchParams }: SettingsRout
     preferencesResult,
     workingHoursResult,
     planningIncrementResult,
+    dailyCapacityResult,
     automaticDurationResult,
     mcpAccess,
     calendarAccess,
@@ -277,6 +279,7 @@ async function SettingsPageContent({ activeSection, searchParams }: SettingsRout
     applicationRuntime.application.getPreferences(createTrustedBrowserPrincipal(session.user.id)),
     taskApplication.application.getWorkingHours(taskApplication.principal, {}),
     taskApplication.application.getPlanningIncrement(taskApplication.principal, {}),
+    taskApplication.application.getDailyCapacity(taskApplication.principal, {}),
     taskApplication.application.getAutomaticDuration(taskApplication.principal, {}),
     settingsMcpAccess({
       loadConnections: activeSection === "ai-access",
@@ -331,6 +334,7 @@ async function SettingsPageContent({ activeSection, searchParams }: SettingsRout
       timezone={preferences.timezone}
       workingHours={workingHoursResult.workingHours}
       planningIncrementMinutes={planningIncrementResult.planningIncrementMinutes}
+      dailyCapacityMinutes={dailyCapacityResult.dailyCapacityMinutes}
       automaticDurationEnabled={automaticDurationResult.automaticDurationEnabled}
       statusSettings={
         statusSettingsResult

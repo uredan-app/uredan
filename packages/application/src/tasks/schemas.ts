@@ -691,6 +691,50 @@ export const updateAutomaticDurationInputSchema = z
   .object({ automaticDurationEnabled: z.boolean() })
   .strict();
 export const updateAutomaticDurationOutputSchema = getAutomaticDurationOutputSchema;
+export const dailyCapacitySchema = z.number().int().min(15).max(1440);
+export const getDailyCapacityInputSchema = z.object({}).strict();
+export const getDailyCapacityOutputSchema = z
+  .object({ dailyCapacityMinutes: dailyCapacitySchema })
+  .strict();
+export const updateDailyCapacityInputSchema = z
+  .object({ dailyCapacityMinutes: dailyCapacitySchema })
+  .strict();
+export const updateDailyCapacityOutputSchema = getDailyCapacityOutputSchema;
+export const dailyPlanningStepSchema = z.enum(["review", "choose", "estimate", "balance", "order"]);
+export const dailyPlanningSessionSchema = z
+  .object({
+    localDate: dateOnlySchema,
+    currentStep: dailyPlanningStepSchema,
+    completedAt: z.iso.datetime().nullable(),
+    version: z.number().int().positive()
+  })
+  .strict();
+export const getDailyPlanningInputSchema = z.object({}).strict();
+export const getDailyPlanningOutputSchema = z
+  .object({
+    localDate: dateOnlySchema,
+    session: dailyPlanningSessionSchema.nullable()
+  })
+  .strict();
+export const updateDailyPlanningInputSchema = z
+  .object({
+    currentStep: dailyPlanningStepSchema,
+    completed: z.boolean(),
+    expectedVersion: z.number().int().positive().optional()
+  })
+  .strict()
+  .superRefine(({ completed, currentStep, expectedVersion }, context) => {
+    if (expectedVersion === undefined && (completed || currentStep !== "review")) {
+      context.addIssue({
+        code: "custom",
+        message: "Continuing daily planning requires its current version.",
+        path: ["expectedVersion"]
+      });
+    }
+  });
+export const updateDailyPlanningOutputSchema = z
+  .object({ session: dailyPlanningSessionSchema })
+  .strict();
 
 const versionedTaskMutationSchema = z
   .object({
@@ -1106,6 +1150,22 @@ export const capabilitySchemasById = {
     input: updateAutomaticDurationInputSchema,
     output: updateAutomaticDurationOutputSchema
   },
+  "planning.daily_capacity_read": {
+    input: getDailyCapacityInputSchema,
+    output: getDailyCapacityOutputSchema
+  },
+  "planning.daily_capacity_update": {
+    input: updateDailyCapacityInputSchema,
+    output: updateDailyCapacityOutputSchema
+  },
+  "planning.daily_ritual_read": {
+    input: getDailyPlanningInputSchema,
+    output: getDailyPlanningOutputSchema
+  },
+  "planning.daily_ritual_update": {
+    input: updateDailyPlanningInputSchema,
+    output: updateDailyPlanningOutputSchema
+  },
   "tasks.clear_due": {
     input: clearTaskDueInputSchema,
     output: clearTaskDueOutputSchema
@@ -1211,6 +1271,8 @@ export type CoreTaskReadCapabilityId =
   | "planning.working_hours_read"
   | "planning.increment_read"
   | "planning.auto_duration_read"
+  | "planning.daily_capacity_read"
+  | "planning.daily_ritual_read"
   | "lists.list"
   | "lists.list_v2"
   | "lists.list_v3";
@@ -1262,6 +1324,7 @@ export type TaskListColorToken = z.output<typeof taskListColorTokenSchema>;
 export type TaskOrganization = z.output<typeof taskOrganizationSchema>;
 export type TaskPlacement = z.output<typeof taskPlacementSchema>;
 export type TaskAttachment = z.output<typeof taskAttachmentSchema>;
+export type DailyPlanningStep = z.output<typeof dailyPlanningStepSchema>;
 export type ListTaskAttachmentsInput = z.output<typeof listTaskAttachmentsInputSchema>;
 export type ListTaskAttachmentsOutput = z.output<typeof listTaskAttachmentsOutputSchema>;
 export type AddTaskAttachmentInput = z.output<typeof addTaskAttachmentInputSchema>;

@@ -1,8 +1,9 @@
 "use client";
 
-import { type ReactNode, useId } from "react";
+import { type ReactNode, useId, useRef, useState } from "react";
 
 import { cn } from "../lib/utils";
+import { Button } from "./button";
 import {
   Popover,
   PopoverContent,
@@ -66,6 +67,13 @@ export type DayTimeBreakdownProps = {
   contentClassName?: string;
   align?: PopoverContentProps["align"];
   side?: PopoverContentProps["side"];
+  dailyCapacityMinutes?: number;
+  planningAction?: {
+    label: string;
+    onSelect: (returnFocus?: HTMLElement) => void;
+    disabled?: boolean;
+    disabledReason?: string;
+  };
 };
 
 type SegmentAggregate = {
@@ -187,6 +195,18 @@ function calculateDayTimeBreakdown(items: readonly DayTimeBreakdownItem[]): DayT
         : [];
     })
   };
+}
+
+function describeDailyCapacity(remainingMinutes: number, capacityMinutes: number): string {
+  const capacity = formatPlannedDuration(capacityMinutes, "long");
+  if (remainingMinutes === 0) return `Nothing remains planned against your ${capacity} capacity.`;
+  if (remainingMinutes < capacityMinutes) {
+    return `${formatPlannedDuration(capacityMinutes - remainingMinutes, "long")} remains within your ${capacity} capacity.`;
+  }
+  if (remainingMinutes === capacityMinutes) {
+    return `Remaining planned time matches your ${capacity} capacity.`;
+  }
+  return `${formatPlannedDuration(remainingMinutes - capacityMinutes, "long")} is planned beyond your ${capacity} capacity.`;
 }
 
 function ProgressBar({
@@ -313,9 +333,13 @@ function DayTimeBreakdown({
   unavailableClassName,
   contentClassName,
   align = "end",
-  side = "bottom"
+  side = "bottom",
+  dailyCapacityMinutes,
+  planningAction
 }: DayTimeBreakdownProps) {
   const headingIdPrefix = useId();
+  const [open, setOpen] = useState(false);
+  const triggerRef = useRef<HTMLButtonElement>(null);
   const breakdown = calculateDayTimeBreakdown(items);
   const resolvedTotalMinutes =
     totalMinutes === undefined ? breakdown.remainingMinutes : totalMinutes;
@@ -335,8 +359,9 @@ function DayTimeBreakdown({
   const accessibleTotal = `${formatPlannedDuration(resolvedTotalMinutes, "long")} remaining planned time`;
 
   return (
-    <Popover>
+    <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger
+        ref={triggerRef}
         data-slot="day-time-breakdown-trigger"
         type="button"
         openOnHover={openOnHover}
@@ -367,6 +392,15 @@ function DayTimeBreakdown({
             {dateLabel} · {accessibleTotal}
           </PopoverDescription>
         </PopoverHeader>
+
+        {dailyCapacityMinutes !== undefined ? (
+          <p
+            data-slot="day-time-breakdown-capacity"
+            className="mb-4 rounded-md bg-muted/60 px-3 py-2 text-xs leading-5 text-muted-foreground"
+          >
+            {describeDailyCapacity(resolvedTotalMinutes, dailyCapacityMinutes)}
+          </p>
+        ) : null}
 
         {breakdown.totalCount === 0 ? (
           <p className="rounded-md bg-muted/60 px-3 py-2 text-xs leading-5 text-muted-foreground">
@@ -410,9 +444,31 @@ function DayTimeBreakdown({
             />
           </div>
         )}
+        {planningAction ? (
+          <div className="mt-4 border-t border-border pt-3">
+            <Button
+              type="button"
+              size="sm"
+              className="w-full"
+              disabled={planningAction.disabled}
+              title={planningAction.disabledReason}
+              onClick={() => {
+                setOpen(false);
+                planningAction.onSelect(triggerRef.current ?? undefined);
+              }}
+            >
+              {planningAction.label}
+            </Button>
+            {planningAction.disabled && planningAction.disabledReason ? (
+              <p className="mt-2 text-xs leading-5 text-muted-foreground">
+                {planningAction.disabledReason}
+              </p>
+            ) : null}
+          </div>
+        ) : null}
       </PopoverContent>
     </Popover>
   );
 }
 
-export { calculateDayTimeBreakdown, DayTimeBreakdown };
+export { calculateDayTimeBreakdown, DayTimeBreakdown, describeDailyCapacity };
