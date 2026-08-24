@@ -132,6 +132,10 @@ thin host distribution adapters. Its `work-on-task` workflow can display
 ChatGPT, Codex, Claude, or Cursor only when the host execution context explicitly
 identifies that active host; otherwise it records **External client**. Display
 identity never replaces the signed OAuth client ID used for mutation ownership.
+From an existing task, **Copy for assistant** prepares the exact task ID and
+bounded user-visible Markdown for manual review and submission in any of these
+clients. A successful copy does not mean the host opened or work began; only a
+server-confirmed work-session start establishes that state.
 The package is prepared for local host testing but does not enable the endpoint
 or prove a public release. Follow
 [`plugin-marketplaces.md`](./plugin-marketplaces.md) for package validation,

@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-08-14
-- Amended: 2026-08-15, 2026-08-23
+- Amended: 2026-08-15, 2026-08-23, 2026-08-25
 - Extends:
   [ADR 0012](./0012-mcp-first-application-access.md),
   [ADR 0013](./0013-personal-task-system-and-navigation.md), and
@@ -32,6 +32,14 @@ ellipsis menu, and task-details header. The details-header action is available
 at every viewport; narrow layouts may use the labelled external-link icon
 without visible button text.
 
+Uredan also accepts one provider-neutral, presentation-only action named **Copy
+for assistant** at those same single-task insertion points. It preserves **Open
+in Codex** as the direct Codex path instead of replacing it with a provider
+submenu. The neutral action prepares the same bounded instruction, explicit task
+ID, and user-visible Markdown, then copies that text for review and submission
+in ChatGPT, Codex, Claude, Cursor, or another compatible client. It does not
+choose or open a host. Multi-selection does not gain the action.
+
 Activating it prepares the selected task through the same Markdown formatter as
 **Copy as Markdown**, including completion state, notes, and nested checklist
 items. The encoded prompt contains that Markdown, a bounded handoff instruction,
@@ -47,6 +55,12 @@ submits it there. Uredan does not automatically send content, create or track a
 Codex thread, infer completion, or mutate the task. Multi-selection does not
 gain the action. Mobile reaches it through either the visible task-card
 ellipsis or the explicit task-details header, never through a long-press menu.
+
+The neutral copy path makes the same claims: **Assistant handoff copied** means
+only that the local clipboard write succeeded. It never means a provider was
+opened, a prompt was submitted, a host identity was verified, or work began.
+Only the client-side provider-neutral session capability accepted by ADR 0037
+can make work visible after server confirmation.
 
 The action is an allowed presentation integration rather than an authenticated
 user-data or workflow capability. It therefore adds no application schema,
@@ -65,6 +79,9 @@ that submission or work began.
 
 - A user can explicitly continue one code-oriented task in Codex without a new
   Uredan destination, modal, setting, or persistent card control.
+- A user can copy one equivalent reviewed task handoff for another compatible
+  client without adding provider-specific commands or implying a portable deep
+  link exists.
 - The task ID and task Markdown, including notes and checklist items, cross into
   the local Codex composer only after the user chooses the action, and they are
   not submitted automatically.
