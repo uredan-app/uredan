@@ -245,6 +245,8 @@ export {
   azureDevOpsWorkItemProjectionAdapterV1,
   azureDevOpsWorkItemStateCategories,
   createAzureDevOpsPullRequestArtifactIdV1,
+  normalizeAzureDevOpsPullRequestListProjectionContextV1,
+  normalizeAzureDevOpsReportingProjectionContextV1,
   projectAzureDevOpsAccountsV1,
   projectAzureDevOpsProfileV1,
   projectAzureDevOpsProjectsV1,
@@ -290,6 +292,19 @@ export {
   type AzureDevOpsRateLimitSignals,
   type AzureDevOpsReadOperationId
 } from "./integrations/azure-devops/request-policy-v1";
+export {
+  buildAzureDevOpsReadRequestV1,
+  type AzureDevOpsCompiledReadRequestV1,
+  type AzureDevOpsReadRequestInputV1,
+  type AzureDevOpsResolvedServiceV1,
+  type AzureDevOpsWiqlStateV1
+} from "./integrations/azure-devops/read-request-v1";
+export {
+  type AzureDevOpsProjectsPageV1,
+  type AzureDevOpsPullRequestsPageV1,
+  type AzureDevOpsReadPortV1,
+  type AzureDevOpsReadResultV1
+} from "./integrations/azure-devops/read-port-v1";
 export {
   createIntegrationProviderRegistry,
   integrationProviderRegistryErrorCodes,

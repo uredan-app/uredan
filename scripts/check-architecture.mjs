@@ -158,6 +158,33 @@ for (const path of files) {
         `${name}: task route handlers must use @/lib/task-server so transport and application boundaries remain explicit.`
       );
     }
+    if (name === "apps/app/src/lib/azure-devops-read-provider.ts") {
+      if (
+        /from\s+["'](?:@uredan\/db|@uredan\/ui|next(?:\/|["'])|react(?:\/|["']))/.test(source) ||
+        /from\s+["'][^"']*(?:repositories|route|task-server|work-source-service)[^"']*["']/.test(
+          source
+        )
+      ) {
+        violations.push(
+          `${name}: the inert Azure read adapter may depend only on the application-owned port and server platform APIs, not repositories, transport, Next.js, React, or UI.`
+        );
+      }
+      if (!source.includes("satisfies AzureDevOpsReadPortV1")) {
+        violations.push(
+          `${name}: the inert Azure read adapter must implement the application-owned AzureDevOpsReadPortV1.`
+        );
+      }
+    }
+    if (
+      name !== "apps/app/src/lib/azure-devops-read-provider.ts" &&
+      name !== "scripts/check-architecture.mjs" &&
+      !/\.(?:test|spec)\.[cm]?[jt]sx?$/.test(name) &&
+      /["'][^"']*azure-devops-read-provider[^"']*["']/.test(source)
+    ) {
+      violations.push(
+        `${name}: the inert Azure read provider must not have a production importer before its separately gated runtime-coordinator slice.`
+      );
+    }
   }
 }
 

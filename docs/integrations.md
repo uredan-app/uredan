@@ -138,13 +138,53 @@ rejected. Every confirmed observation records a retention marker exactly seven
 days after its last confirmation, and expired rows read as stale and
 capture-disabled. This slice does not schedule or perform retention cleanup.
 
-Azure remains unregistered. None of these repositories has a runtime caller,
-provider request, route, Settings UI, browser capability, MCP tool, task link,
-task-capture mutation, cleanup scheduler, cursor, or provider payload retention.
-They do not alter GitHub or Calendar storage, widen the GitHub v1 browser/MCP
-DTO, or activate product behavior. Durable policy scopes, source-link cutover,
-provider-neutral application capabilities, browser/MCP adapters, runtime gates,
-and rollout remain separate accepted implementation slices.
+An inert `AzureDevOpsReadPortV1` and app-server implementation now constrain
+Azure reads to thirteen typed operations: profile and account discovery,
+resource-area resolution, project and repository discovery, work-item type and
+state catalogs, category-aware WIQL, work-item batch/detail/revisions, and
+pull-request page/detail reads. The request compiler owns the exact hosts,
+resource-area-relative paths, HTTP methods, API versions, query keys, and WIQL
+body. Callers cannot provide an arbitrary URL, method, body, query, or WIQL
+fragment. A validated Resource Areas response becomes a
+`provider-instance-attested` resolved-service handle bound to its organization
+and Core, Git, or WIT area; a data operation cannot accept a service base
+recreated by a caller or attested by another provider instance. The provider
+snapshots its access token at construction, validates it before first use, and
+snapshots each operation input before any asynchronous work, so later caller
+mutation cannot change request authority. The token is never an operation
+argument or result.
+While Azure remains inert, the architecture check rejects every non-test
+importer of the app-server provider module.
+
+Responses are read through a bounded streaming JSON decoder and immediately
+reduced to the strict adapter projections; redirects, unexpected content types,
+invalid JSON or UTF-8, over-limit bodies, invalid or non-advancing numeric
+project cursors, non-progress reporting watermarks, and service-area crossing
+fail closed, and every rejected response stream is
+explicitly cancelled. Work-item batches emit only the lowercase provider wire
+values `$expand: "none"` and `errorPolicy: "fail"`. Reporting requests fix
+`includeLatestOnly=true`; the page projector rejects duplicate item identities
+instead of treating a highest historical revision within one page as current.
+HTTP and provider rate signals become bounded scheduling metadata. The optional
+observer receives only the operation, static outcome, duration bucket, HTTP
+status class, and rate state—never request URLs, headers, tokens, cursors,
+identifiers, titles, response bodies, or thrown causes. WIQL deliberately asks
+for 7,501 rows; receiving that sentinel produces the static `limit_exceeded`
+error, so the retained 7,500-item maximum cannot silently truncate a supposedly
+complete snapshot.
+
+Work-item responses must also return `System.TeamProject` equal to the current
+selected-project label. That field is used only to reject moved or mismatched
+work items and is discarded from the retained projection.
+
+Azure remains unregistered. No production code constructs this provider or
+makes an Azure request, and there is still no polling coordinator, route,
+Settings UI, browser capability, MCP tool, task link, task-capture mutation,
+cleanup scheduler, or provider payload retention. This work does not alter
+GitHub or Calendar storage, widen the GitHub v1 browser/MCP DTO, or activate
+product behavior. Durable policy scopes, source-link cutover, provider-neutral
+application capabilities, browser/MCP adapters, runtime gates, and rollout
+remain separate accepted implementation slices.
 
 Runtime activation must also replace the deliberately simple per-item writes
 with bounded bulk persistence (or prove a smaller end-to-end limit) and enforce
