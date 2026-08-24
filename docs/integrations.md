@@ -154,6 +154,39 @@ not mutate state:
 | authorization granted                                 | Ready-to-commit or confirmation-required | Re-read confirmed intent, verify the exact scope and transition binding, reject a changed optimistic version or intent digest, verify the complete grant, and re-plan. Provider acknowledgement does not itself persist policy or satisfy an outstanding preview.                                                  |
 | authorization cancelled, failed, incomplete, or raced | None                                     | Return the exact re-read confirmed intent unchanged plus its current permission-satisfied subset. No partial intent becomes active.                                                                                                                                                                                |
 
+### Adapter active-policy boundary
+
+`materializeIntegrationProviderActivePolicy` is the sole bridge from stored
+confirmed intent and the current authoritative permission snapshot to policy a
+provider adapter may execute. The materializer validates the exact immutable
+manifest version, rejects malformed or unsupported confirmed selections and
+undeclared grants with typed, content-free errors, and canonicalizes selections
+in manifest-first order. It then returns exactly one of four outcomes:
+
+| Outcome       | Adapter policy | Meaning                                                                                                                                |
+| ------------- | -------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `off`         | None           | The confirmed intent is explicitly empty.                                                                                              |
+| `unavailable` | None           | Confirmed selections exist, but none currently has every declared minimum and escalated permission.                                    |
+| `active`      | Opaque object  | Every confirmed selection is supported and currently permitted.                                                                        |
+| `degraded`    | Opaque object  | At least one confirmed selection remains permitted; only that canonical subset is exposed, and blocked canonical indexes are reported. |
+
+The active object is deeply frozen, bound to the exact manifest content, and
+registered in a process-local weak registry. Provider adapters must require the
+exact issued object through `isTrustedIntegrationProviderActivePolicy`; a
+clone, serialized reconstruction, forged structural match, or object checked
+against altered manifest content is not trusted. The object intentionally does
+not carry provider credentials or granted scopes.
+
+Permission loss never rewrites confirmed intent. For example, loss of an
+outbound grant can produce `degraded` with an independently permitted inbound
+selection still active, while loss of every required grant produces
+`unavailable`. Restoring the authoritative grants can materialize the original
+confirmed selections again without a policy mutation. The blocked indexes are
+diagnostic positions in canonical manifest-first order and do not echo provider
+or user content. Runtime flags, connection health, provider acknowledgement,
+and idempotent command delivery remain separate gates; materialization alone
+does not enable or call any provider.
+
 `packages/application/src/integrations/provider-policy-state.ts` defines the
 server-only confirmed-state compare-and-swap reducer contract. A new trusted
 policy scope starts at version zero with an explicit empty (`off`) intent. Only

@@ -7,8 +7,11 @@ import {
   describeIntegrationProviderCapabilityMatrix,
   githubProviderManifestV1,
   googleCalendarProviderManifestV1,
+  IntegrationProviderActivePolicyError,
   integrationProviderPolicyPresetIds,
   IntegrationProviderPolicyPlanningError,
+  isTrustedIntegrationProviderActivePolicy,
+  materializeIntegrationProviderActivePolicy,
   parseIntegrationProviderManifest,
   planIntegrationProviderPolicyChange,
   settleIntegrationProviderPolicyAuthorization,
@@ -192,6 +195,12 @@ const publishSelection: IntegrationProviderCapabilitySelection = {
   direction: "publish_after_review",
   selectedFields: []
 };
+const synchronizeSelection: IntegrationProviderCapabilitySelection = {
+  capabilityId: "selected_work_item_sync",
+  resourceType: "work_item",
+  direction: "keep_selected_fields_in_sync",
+  selectedFields: ["task.lifecycle"]
+};
 
 function intent(
   enabledCapabilities: IntegrationProviderCapabilitySelection[] = [
@@ -268,6 +277,220 @@ function declaredScopes(manifest: ReadonlyIntegrationProviderManifest): string[]
     )
   ];
 }
+
+describe("integration provider active policy materialization", () => {
+  it("issues one canonical, deeply frozen active policy for fully granted intent", () => {
+    const result = materializeIntegrationProviderActivePolicy({
+      manifest: policyFixtureManifest,
+      confirmed: confirmedPolicy(),
+      grantedScopes: [writeScope, readScope]
+    });
+
+    expect(result).toMatchObject({ outcome: "active", blockedSelections: [] });
+    if (result.outcome !== "active") throw new Error("Expected an active policy.");
+    expect(result.activePolicy).toMatchObject({
+      policyScopeId,
+      confirmedVersion: 7,
+      provider: policyFixtureManifest.provider,
+      manifestVersion: policyFixtureManifest.manifestVersion,
+      enabledCapabilities: [observeSelection, publishSelection]
+    });
+    expect(
+      isTrustedIntegrationProviderActivePolicy(result.activePolicy, policyFixtureManifest)
+    ).toBe(true);
+    expect(
+      isTrustedIntegrationProviderActivePolicy(
+        JSON.parse(JSON.stringify(result.activePolicy)),
+        policyFixtureManifest
+      )
+    ).toBe(false);
+
+    const alteredManifest = parseIntegrationProviderManifest({
+      ...policyFixtureManifest,
+      displayName: "Altered policy fixture"
+    });
+    expect(isTrustedIntegrationProviderActivePolicy(result.activePolicy, alteredManifest)).toBe(
+      false
+    );
+    expect(Object.isFrozen(result)).toBe(true);
+    expect(Object.isFrozen(result.activePolicy)).toBe(true);
+    expect(Object.isFrozen(result.activePolicy.enabledCapabilities)).toBe(true);
+    expect(Object.isFrozen(result.activePolicy.enabledCapabilities[0])).toBe(true);
+  });
+
+  it("keeps explicit off intent out of the adapter boundary", () => {
+    const result = materializeIntegrationProviderActivePolicy({
+      manifest: policyFixtureManifest,
+      confirmed: confirmedPolicy([]),
+      grantedScopes: []
+    });
+
+    expect(result).toEqual({ outcome: "off", activePolicy: null, blockedSelections: [] });
+    expect(Object.isFrozen(result)).toBe(true);
+  });
+
+  it("degrades to the permitted inbound subset without rewriting confirmed intent", () => {
+    const confirmed = confirmedPolicy();
+    const originalIntent = structuredClone(confirmed.intent);
+    const result = materializeIntegrationProviderActivePolicy({
+      manifest: policyFixtureManifest,
+      confirmed,
+      grantedScopes: [readScope]
+    });
+
+    expect(result).toMatchObject({
+      outcome: "degraded",
+      blockedSelections: [{ reasonCode: "additional_permission_required", selectionIndex: 1 }]
+    });
+    if (result.outcome !== "degraded") throw new Error("Expected a degraded policy.");
+    expect(result.activePolicy.enabledCapabilities).toEqual([observeSelection]);
+    expect(
+      isTrustedIntegrationProviderActivePolicy(result.activePolicy, policyFixtureManifest)
+    ).toBe(true);
+    expect(confirmed.intent).toEqual(originalIntent);
+  });
+
+  it("withholds an active object when every confirmed selection lacks permission", () => {
+    const result = materializeIntegrationProviderActivePolicy({
+      manifest: policyFixtureManifest,
+      confirmed: confirmedPolicy(),
+      grantedScopes: []
+    });
+
+    expect(result).toEqual({
+      outcome: "unavailable",
+      activePolicy: null,
+      blockedSelections: [
+        { reasonCode: "additional_permission_required", selectionIndex: 0 },
+        { reasonCode: "additional_permission_required", selectionIndex: 1 }
+      ]
+    });
+    expect(Object.isFrozen(result.blockedSelections)).toBe(true);
+  });
+
+  it("requires both minimum and escalated permissions for an outbound direction", () => {
+    const confirmed = confirmedPolicy([synchronizeSelection]);
+
+    for (const grantedScopes of [[readScope], [writeScope], []]) {
+      expect(
+        materializeIntegrationProviderActivePolicy({
+          manifest: policyFixtureManifest,
+          confirmed,
+          grantedScopes
+        })
+      ).toEqual({
+        outcome: "unavailable",
+        activePolicy: null,
+        blockedSelections: [{ reasonCode: "additional_permission_required", selectionIndex: 0 }]
+      });
+    }
+
+    const active = materializeIntegrationProviderActivePolicy({
+      manifest: policyFixtureManifest,
+      confirmed,
+      grantedScopes: [writeScope, readScope]
+    });
+    expect(active).toMatchObject({
+      outcome: "active",
+      activePolicy: { enabledCapabilities: [synchronizeSelection] }
+    });
+  });
+
+  it("fails closed with typed, content-free errors for untrusted state", () => {
+    const invalidConfirmedCases: ConfirmedIntegrationProviderPolicy[] = [
+      confirmedPolicy([
+        { ...observeSelection, direction: "prepare_externally", selectedFields: [] }
+      ]),
+      confirmedPolicy([{ ...observeSelection, capabilityId: "secret_unknown_capability" }]),
+      confirmedPolicy([observeSelection, { ...observeSelection }]),
+      confirmedPolicy([
+        {
+          ...synchronizeSelection,
+          selectedFields: ["secret_unsupported_field"]
+        }
+      ])
+    ];
+    const cases: Array<{
+      input: unknown;
+      code:
+        | "invalid_manifest"
+        | "invalid_request"
+        | "invalid_confirmed_policy"
+        | "confirmed_manifest_mismatch"
+        | "granted_scope_undeclared";
+    }> = [
+      {
+        input: {
+          manifest: { provider: "secret_invalid_manifest" },
+          confirmed: {},
+          grantedScopes: []
+        },
+        code: "invalid_manifest"
+      },
+      {
+        input: {
+          manifest: policyFixtureManifest,
+          confirmed: confirmedPolicy(),
+          grantedScopes: "secret_invalid_grants"
+        },
+        code: "invalid_request"
+      },
+      {
+        input: {
+          manifest: policyFixtureManifest,
+          confirmed: {
+            ...confirmedPolicy(),
+            policyScopeId: "secret invalid scope"
+          },
+          grantedScopes: []
+        },
+        code: "invalid_confirmed_policy"
+      },
+      ...invalidConfirmedCases.map((confirmed) => ({
+        input: {
+          manifest: policyFixtureManifest,
+          confirmed,
+          grantedScopes: [readScope, writeScope]
+        },
+        code: "invalid_confirmed_policy" as const
+      })),
+      {
+        input: {
+          manifest: policyFixtureManifest,
+          confirmed: {
+            ...confirmedPolicy(),
+            intent: { ...confirmedPolicy().intent, provider: "secret_wrong_provider" }
+          },
+          grantedScopes: []
+        },
+        code: "confirmed_manifest_mismatch"
+      },
+      {
+        input: {
+          manifest: policyFixtureManifest,
+          confirmed: confirmedPolicy(),
+          grantedScopes: [readScope, "secret:undeclared"]
+        },
+        code: "granted_scope_undeclared"
+      }
+    ];
+
+    for (const testCase of cases) {
+      let thrown: unknown;
+      try {
+        materializeIntegrationProviderActivePolicy(testCase.input);
+      } catch (error) {
+        thrown = error;
+      }
+      expect(thrown).toBeInstanceOf(IntegrationProviderActivePolicyError);
+      expect(thrown).toMatchObject({
+        code: testCase.code,
+        message: "Integration provider active policy materialization failed."
+      });
+      expect(String(thrown)).not.toContain("secret");
+    }
+  });
+});
 
 describe("integration provider policy planning", () => {
   it("builds a permission and field-authority matrix without claiming runtime availability", () => {
