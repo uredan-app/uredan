@@ -699,6 +699,42 @@ migrations transactionally. Short DDL lock timeouts protect live requests.
 Retries are safe because a failed migration transaction does not advance the
 ledger.
 
+### Manual source-link online preparation
+
+ADR 0042 phase three is intentionally outside both the Drizzle ledger and the
+automatic production release. The inert operator command is:
+
+```sh
+DATABASE_URL_UNPOOLED='<direct unpooled URL>' \
+  pnpm --filter @uredan/db db:prepare-source-link-transition
+```
+
+Do not run it against Production until a separately recorded live
+`db:audit-source-link-transition` result reports a clean `digest_inventory`,
+the exact executing `main` SHA is recorded, and the production-database gate is
+approved. The command does not trust that earlier evidence: after acquiring the
+ordinary migration advisory lock it repeats the read-only inventory and
+preflights every expected object before its first DDL statement.
+
+Use the manual **Audit source-link transition** GitHub Actions workflow for the
+Production preflight. It accepts only the exact current `main`, shares the
+`uredan-production` concurrency group, uses the protected
+`production-database` environment, and runs only the aggregate read-only audit.
+It reconfirms that `main` did not advance during the inventory and never invokes
+the preparer, migration runner, or Vercel promotion.
+
+The command may create three concurrent indexes and two `NOT VALID` checks,
+then validate the checks in separate autocommit steps. A failed run can leave
+only an exact invalid index or exact unvalidated check; rerun the same command
+to recover forward. The preparer pins the session to PostgreSQL's default
+tablespace so the objects it creates match the reviewed catalog shape regardless
+of role or database defaults. Never manually drop a same-named unexpected
+object, either legacy unique constraint, or a successfully prepared additive
+object. Preserve the aggregate inventory output, each static object outcome,
+and the final `prepared: true` summary as separate evidence. This phase does not
+make `item_id` nullable, alter the migration ledger, enable plural writes, or
+authorize the later metadata cutover.
+
 ## Automatic production release
 
 Production builds never run migrations. Vercel Git builds both projects for a

@@ -4,6 +4,7 @@ import {
   SourceLinkTransitionAuditError,
   assertSourceLinkTransitionInventoryClean,
   auditSourceLinkTransition,
+  auditSourceLinkTransitionOnClient,
   isExpectedSourceLinkTransitionStartingShape,
   sourceLinkTransitionAuditCountKeys,
   sourceLinkTransitionInventorySummary
@@ -28,6 +29,7 @@ const exactShape = {
   externalItemOwnerIdUniqueConstraintCount: 1,
   externalItemLegacyIdentityUniqueConstraintCount: 1,
   externalItemValidatedIdentityCheckConstraintCount: 3,
+  externalItemNullableRepairAttemptColumnCount: 1,
   linkNullableSourceIdentityDigestColumnCount: 1,
   sourceIdentityDigestColumnCount: 1
 };
@@ -146,10 +148,35 @@ describe("source-link transition audit", () => {
     expect(blockerSql).toContain("pg_catalog.sha256");
     expect(blockerSql).toContain("pg_catalog.convert_to");
     expect(blockerSql).toContain("pg_catalog.to_json");
+    expect(auditSql).toContain("identity_repair_attempted_at");
+    expect(blockerSql).toContain('as "invalidLinkChronologyRows"');
+    expect(blockerSql).toContain('as "incompleteSourceLinkIdentityRows"');
+    expect(blockerSql).toContain('as "canonicalExternalItemLegacyMismatchRows"');
+    expect(blockerSql).toContain("provider_instance <> 'github.com'");
+    expect(blockerSql).toContain("provider_resource_id <> item_node_id");
     expect(blockerSql).not.toContain("json_build_array");
     expect(blockerSql).not.toMatch(/\b(?:title|external_url|repository_owner|repository_name)\b/i);
     expect(logger.log).toHaveBeenCalledWith(JSON.stringify(summary));
     expect(client.end).toHaveBeenCalledOnce();
+  });
+
+  it("can audit on a caller-owned locked session without closing it", async () => {
+    const client = fakeClient();
+    const summary = await auditSourceLinkTransitionOnClient(client, {
+      environment: {
+        UREDAN_MIGRATION_STATEMENT_TIMEOUT: "2min",
+        UREDAN_MIGRATION_IDLE_TRANSACTION_TIMEOUT: "30s"
+      },
+      logger: { log: vi.fn() }
+    });
+
+    expect(summary).toMatchObject({ phase: "digest_inventory", inventoryClean: true });
+    expect(client.connect).not.toHaveBeenCalled();
+    expect(client.end).not.toHaveBeenCalled();
+    expect(client.queries[0]?.text).toBe(
+      "begin transaction isolation level repeatable read read only"
+    );
+    expect(client.queries.at(-1)?.text).toBe("commit");
   });
 
   it("rolls back and emits no identifier or content when aggregate blockers remain", async () => {

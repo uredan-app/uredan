@@ -164,8 +164,32 @@ exact valid/ready index, removes only an invalid same-named interrupted build,
 and rejects every unexpected same-named object. It never drops a live legacy
 constraint. A failure leaves plural writes unavailable and may be retried.
 
-This phase also adds the exact state and identity-completeness checks as `NOT
-VALID`, then validates them in separately observable online preparation steps.
+This phase also adds the following exact checks as `NOT VALID`, then validates
+them in separately observable online preparation steps:
+
+- `task_external_work_links_state_valid` accepts exactly three compatibility
+  states. A genuine legacy row has null state, relationship mode, direction
+  policy, and detach metadata. An active row has a valid relationship mode and
+  direction-policy version with null detach metadata. A detached row has the
+  same complete provenance plus an allowlisted reason and a detach timestamp
+  between creation and update. Every row also has `updated_at >= created_at`.
+- `task_external_work_links_identity_complete` accepts a genuine legacy row
+  only when its legacy item is present and all four new identity/digest fields
+  are null. An active row must retain its legacy item and carry a complete
+  `github.com` identity whose resource type matches the legacy item kind and
+  whose lowercase hexadecimal digest equals the exact v1 projection. A
+  detached row must clear the legacy item while retaining the same complete
+  identity, digest, relationship mode, and direction-policy version.
+
+Both expressions are wrapped in `IS TRUE`; SQL's unknown result may not let a
+partial row pass. The digest equality uses the exact owner/provider/raw-tuple
+PostgreSQL projection already used by `digest_inventory`, not a normalized or
+display identity. The preparer owns the reviewed SQL definitions and verifies
+their PostgreSQL 17 catalog-expression fingerprints in addition to the table,
+name, type, inheritance, deferrability, and validation flags. This preserves a
+true predecessor row for rollback without allowing a partially upgraded row to
+evade either replacement unique index.
+
 Validation may scan the table, so it is completed before the transactional
 metadata cutover. The later ledger migration reconciles only the exact reviewed
 constraint definitions for disposable CI, isolated Preview, and already

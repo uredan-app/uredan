@@ -25,6 +25,7 @@ const expectedShape = Object.freeze({
   externalItemOwnerIdUniqueConstraintCount: 1,
   externalItemLegacyIdentityUniqueConstraintCount: 1,
   externalItemValidatedIdentityCheckConstraintCount: 3,
+  externalItemNullableRepairAttemptColumnCount: 1,
   linkNullableSourceIdentityDigestColumnCount: 1,
   sourceIdentityDigestColumnCount: 1
 });
@@ -35,7 +36,9 @@ export const sourceLinkTransitionAuditCountKeys = Object.freeze([
   "invalidSourceLinkIdentityRows",
   "invalidDirectionPolicyVersionRows",
   "invalidLinkVersionRows",
+  "invalidLinkChronologyRows",
   "invalidStateRows",
+  "incompleteSourceLinkIdentityRows",
   "detachedRows",
   "activeTaskCollisionGroups",
   "activeItemCollisionGroups",
@@ -44,6 +47,7 @@ export const sourceLinkTransitionAuditCountKeys = Object.freeze([
   "orphanedItemReferenceRows",
   "missingCanonicalExternalItemRows",
   "invalidCanonicalExternalItemIdentityRows",
+  "canonicalExternalItemLegacyMismatchRows",
   "duplicateCanonicalExternalItemGroups",
   "missingSourceIdentityDigestRows",
   "invalidSourceIdentityDigestRows",
@@ -393,6 +397,15 @@ select
   (
     select count(*)::integer
     from column_rows
+    where table_name = 'external_work_items'
+      and column_name = 'identity_repair_attempted_at'
+      and column_type = 'timestamp with time zone'::pg_catalog.regtype
+      and not is_not_null
+      and not has_default
+  ) as "externalItemNullableRepairAttemptColumnCount",
+  (
+    select count(*)::integer
+    from column_rows
     where table_name = 'task_external_work_links'
       and column_name = 'source_identity_digest'
       and column_type = 'text'::pg_catalog.regtype
@@ -423,7 +436,10 @@ with link_rows as materialized (
     direction_policy_version,
     detached_at,
     detached_reason,
-    version
+    version,
+    item_kind,
+    created_at,
+    updated_at
   from public.task_external_work_links
 ), item_rows as materialized (
   select
@@ -550,6 +566,14 @@ with link_rows as materialized (
     provider_resource_id,
     source_identity_digest,
     state,
+    item_id,
+    item_kind,
+    relationship_mode,
+    direction_policy_version,
+    detached_at,
+    detached_reason,
+    created_at,
+    updated_at,
     case
       when provider is not null
         and provider_instance is not null
@@ -619,22 +643,89 @@ select
   ) as "invalidLinkVersionRows",
   (
     select count(*)::integer
-      from link_rows
-     where (state is not null and state not in ('active', 'detached'))
-        or (relationship_mode is not null and relationship_mode not in ('created_from', 'attached'))
-        or (
-          coalesce(state, 'active') = 'active'
-          and (detached_at is not null or detached_reason is not null)
-        )
-        or (
-          state = 'detached'
-          and (
-            detached_at is null
-            or detached_reason is null
-            or detached_reason not in ('owner_unlinked', 'relinked')
-          )
-        )
+    from link_rows
+    where updated_at < created_at
+       or (detached_at is not null and (detached_at < created_at or detached_at > updated_at))
+  ) as "invalidLinkChronologyRows",
+  (
+    select count(*)::integer
+     from link_rows
+     where (
+       updated_at >= created_at
+       and (
+         (
+           state is null
+           and relationship_mode is null
+           and direction_policy_version is null
+           and detached_at is null
+           and detached_reason is null
+         ) or (
+           state is not null
+           and state = 'active'
+           and relationship_mode is not null
+           and relationship_mode in ('created_from', 'attached')
+           and direction_policy_version is not null
+           and direction_policy_version ~ '^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$'
+           and detached_at is null
+           and detached_reason is null
+         ) or (
+           state is not null
+           and state = 'detached'
+           and relationship_mode is not null
+           and relationship_mode in ('created_from', 'attached')
+           and direction_policy_version is not null
+           and direction_policy_version ~ '^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$'
+           and detached_at is not null
+           and detached_reason is not null
+           and detached_reason in ('owner_unlinked', 'relinked')
+           and detached_at >= created_at
+           and detached_at <= updated_at
+         )
+       )
+     ) is not true
   ) as "invalidStateRows",
+  (
+    select count(*)::integer
+    from link_digest_projection
+    where (
+      (
+        item_id is not null
+        and state is null
+        and provider_instance is null
+        and resource_type is null
+        and provider_resource_id is null
+        and source_identity_digest is null
+      ) or (
+        item_id is not null
+        and state is not null
+        and state = 'active'
+        and provider_instance is not null
+        and provider_instance = 'github.com'
+        and resource_type is not null
+        and resource_type ~ '^[a-z][a-z0-9_]{0,63}$'
+        and resource_type = item_kind
+        and provider_resource_id is not null
+        and source_identity_digest is not null
+        and source_identity_digest ~ '^[a-f0-9]{64}$'
+        and source_identity_digest = expected_source_identity_digest
+      ) or (
+        item_id is null
+        and state is not null
+        and state = 'detached'
+        and provider_instance is not null
+        and provider_instance = 'github.com'
+        and resource_type is not null
+        and resource_type ~ '^[a-z][a-z0-9_]{0,63}$'
+        and resource_type = item_kind
+        and provider_resource_id is not null
+        and source_identity_digest is not null
+        and source_identity_digest ~ '^[a-f0-9]{64}$'
+        and source_identity_digest = expected_source_identity_digest
+        and relationship_mode is not null
+        and direction_policy_version is not null
+      )
+    ) is not true
+  ) as "incompleteSourceLinkIdentityRows",
   (
     select count(*)::integer
       from link_rows
@@ -715,6 +806,18 @@ select
         or provider_resource_id_valid is not true
       )
   ) as "invalidCanonicalExternalItemIdentityRows",
+  (
+    select count(*)::integer
+    from item_rows
+    where provider_instance is not null
+      and resource_type is not null
+      and provider_resource_id is not null
+      and (
+        provider_instance <> 'github.com'
+        or resource_type <> item_kind
+        or provider_resource_id <> item_node_id
+      )
+  ) as "canonicalExternalItemLegacyMismatchRows",
   (
     select count(*)::integer
       from (
@@ -824,27 +927,14 @@ export function assertSourceLinkTransitionInventoryClean(summary) {
   }
 }
 
-export async function auditSourceLinkTransition(options = {}) {
+export async function auditSourceLinkTransitionOnClient(client, options = {}) {
   const environment = options.environment ?? process.env;
   const logger = options.logger ?? console;
-  let client = null;
-  let connected = false;
   let transactionOpen = false;
   let summary = null;
   let failure = null;
 
   try {
-    const databaseUrl = options.databaseUrl ?? readUnpooledDatabaseUrl(environment);
-    const validatedDatabaseUrl = readUnpooledDatabaseUrl({
-      DATABASE_URL_UNPOOLED: databaseUrl
-    });
-    const createClient = options.createClient ?? ((config) => new pg.Client(config));
-    client = createClient({
-      application_name: "uredan-source-link-transition-audit",
-      connectionString: validatedDatabaseUrl
-    });
-    await client.connect();
-    connected = true;
     await client.query("begin transaction isolation level repeatable read read only");
     transactionOpen = true;
     await client.query("select pg_catalog.set_config('search_path', 'pg_catalog, public', true)");
@@ -875,7 +965,7 @@ export async function auditSourceLinkTransition(options = {}) {
       error instanceof SourceLinkTransitionAuditError
         ? error
         : new SourceLinkTransitionAuditError();
-    if (connected && client && transactionOpen) {
+    if (transactionOpen) {
       try {
         await client.query("rollback");
         transactionOpen = false;
@@ -883,6 +973,39 @@ export async function auditSourceLinkTransition(options = {}) {
         // The static audit failure remains authoritative; closing ends the read-only transaction.
       }
     }
+  }
+
+  if (failure) throw failure;
+  if (!summary) throw new SourceLinkTransitionAuditError();
+  return summary;
+}
+
+export async function auditSourceLinkTransition(options = {}) {
+  const environment = options.environment ?? process.env;
+  let client = null;
+  let failure = null;
+  let summary = null;
+
+  try {
+    const databaseUrl = options.databaseUrl ?? readUnpooledDatabaseUrl(environment);
+    const validatedDatabaseUrl = readUnpooledDatabaseUrl({
+      DATABASE_URL_UNPOOLED: databaseUrl
+    });
+    const createClient = options.createClient ?? ((config) => new pg.Client(config));
+    client = createClient({
+      application_name: "uredan-source-link-transition-audit",
+      connectionString: validatedDatabaseUrl
+    });
+    await client.connect();
+    summary = await auditSourceLinkTransitionOnClient(client, {
+      environment,
+      logger: options.logger
+    });
+  } catch (error) {
+    failure =
+      error instanceof SourceLinkTransitionAuditError
+        ? error
+        : new SourceLinkTransitionAuditError();
   } finally {
     if (client) {
       try {

@@ -240,15 +240,29 @@ may clear or advance it without changing source or task authority.
 
 The audit verifies the exact transition-critical shape and reports only
 aggregate blocker counts, including missing, invalid, mismatched, and colliding
-digests. It does not mutate production data or run automatically during
-release. Run it explicitly with
+digests, link chronology, partial state/identity branches, the repair-attempt
+column shape, and canonical GitHub values that disagree with their retained
+legacy identity. It does not mutate production data or run automatically
+during release. Run it explicitly with
 `pnpm --filter @uredan/db db:audit-source-link-transition` against the direct
 unpooled database URL. Missing digests remain expected until each retained item
 is provider-confirmed and a live inventory proves the repair complete; runtime
 compatibility alone therefore does not complete phase two or make the plural
-capability available. Later releases must prepare replacement indexes and
-checks online, perform the exact metadata cutover, and only then expose
-versioned browser/MCP mutations.
+capability available.
+
+The phase-three preparer is separately available as
+`pnpm --filter @uredan/db db:prepare-source-link-transition`. It takes the same
+migration advisory lock, reruns `digest_inventory` on that session, preflights
+all five reviewed names before mutation, creates or recovers only the three
+exact concurrent indexes, adds both exact checks as `NOT VALID`, validates each
+check in its own observable step, and verifies the complete prepared shape. It
+adopts only exact valid objects, removes only an exact invalid interrupted
+index, retains both legacy unique constraints and `item_id NOT NULL`, and emits
+only aggregate/static output. The command is intentionally absent from the
+automatic production release. Shipping it does not authorize a production run:
+a separately recorded live clean inventory and a gated manual operation are
+required first. The metadata cutover and every plural browser/MCP mutation
+remain unavailable.
 
 Once multiple or detached links exist, rollback means disabling future plural
 writes and promoting a compatibility-aware reader. It never means reverting to
