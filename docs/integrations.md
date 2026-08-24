@@ -58,19 +58,47 @@ the terminal callback result commit in one database transaction. Duplicate
 callbacks return the retained terminal result; wrong-account or stale
 reconnects cannot mutate the connection.
 
-The isolated repository currently accepts only the exact Azure DevOps issuer
-shape and `vso.profile`, `vso.work`, and `vso.code` bundle. It has no app route,
-configuration reader, background claimant, Settings caller, or provider HTTP
-caller. It does not register Azure, persist organization/project/repository or
-item observations, alter GitHub or Calendar storage, widen the GitHub v1
-browser/MCP DTO, or activate any product behavior. Resource selections,
-cleanup fencing/quarantine, provider-bound hashing/encryption wiring,
-provider-neutral application capabilities, browser/MCP adapters, and runtime
-gates remain separate accepted implementation slices. Reconnect confirmation
-uses a monotonic grant revision and compare-and-swap; stale overlapping
-reconnects fail closed. Token refresh and provider-derived health updates are
-deferred until that runtime slice can require the same ordering contract, so an
-in-flight observation cannot overwrite a newer grant or health result. Its
+The isolated connection repository currently accepts only the exact Azure
+DevOps issuer shape and `vso.profile`, `vso.work`, and `vso.code` bundle. A
+second inert Azure-only repository persists selectable organization, project,
+and repository graphs without registering or calling the provider.
+`integration_source_resources` is a content-free canonical exact-identity and
+lifecycle anchor. Its owner-scoped v1 digest is both the bounded unique key and
+an exact database CHECK over the retained raw tuple; the long raw identity
+values are deliberately not B-tree keys. `integration_resource_observations`
+keeps each connection's bounded label, selection, availability, health, and
+monotonic version separate. Its composite owner/connection/subject FK cascades
+on local connection purge. This first observation shape is explicitly fixed to
+`azure_devops`. A provider-bound resource FK prevents it from grafting a
+canonical identity from another provider, while the Azure-only writer verifies
+the exact connection subject/provider and every read repeats both provider
+predicates. The parent uniqueness/FK path also carries provider and requires
+the complete hierarchy to be observed through that same connection. Two
+accounts can therefore observe one canonical resource without merging their
+presentation or health.
+
+Resource confirmation locks and verifies the exact Azure connection,
+provider-subject anchor, and current grant revision before writing. Exact
+replay creates no row and advances no version; older or same-time conflicting
+confirmation, a stale reconnect revision, digest collision, cross-owner
+reference, cross-provider graft, wrong hierarchy, unavailable or tombstoned
+selection, and stale selection CAS fail closed with static errors. Deselecting
+a parent also deselects its retained descendants atomically. A later healthy
+confirmation may advance freshness without churning the selection CAS version
+when no semantic observation field changed. The 500-resource connection limit
+is enforced before a write can partially commit.
+
+Neither repository has an app route, configuration reader, background
+claimant, Settings caller, or provider HTTP caller. Azure remains unregistered,
+and the new tables do not persist work-item or pull-request snapshots, cursors,
+task links, or provider payloads. They do not alter GitHub or Calendar storage,
+widen the GitHub v1 browser/MCP DTO, or activate product behavior. Durable
+policy scopes, item-observation replacement generations, cleanup scheduling,
+provider-bound hashing/encryption wiring, provider-neutral application
+capabilities, browser/MCP adapters, and runtime gates remain separate accepted
+implementation slices. Reconnect confirmation uses a monotonic grant revision
+and compare-and-swap; stale overlapping reconnects and resource writes fail
+closed. Token refresh and provider-derived health updates remain deferred. The
 local purge method is deliberately not a complete Disconnect operation; a
 later owner-scoped service must first fence new work and attempt the accepted
 best-effort remote cleanup before invoking it.
@@ -80,6 +108,21 @@ checks, and indexes. It alters or backfills no deployed row. Rollback stops any
 future caller and promotes a compatible application while leaving the additive
 tables for a forward fix; it never down-migrates or routes Azure credentials
 through the GitHub or Calendar repositories.
+
+Migration 0039 adds only `integration_source_resources` and
+`integration_resource_observations` plus their owner-scoped constraints and
+indexes. It does not alter, backfill, reference, or widen the live GitHub
+`external_work_items` or `task_external_work_links` authorities. Rollback keeps
+the inert additive tables in place and disables any future caller; item
+observation and Azure task capture remain blocked on the separately gated ADR
+0042 source-link transition.
+
+Before a second provider receives a resource writer, the connection foundation
+needs its separately reviewed online preparer for a provider-bearing subject
+key and the observation table needs the matching full subject-provider FK.
+That cutover must expand the Azure-only observation CHECK explicitly; a generic
+writer must not rely only on caller input for this last connection-to-provider
+edge.
 
 Manifest history is append-only per provider. A registered provider begins at
 manifest version 1, and every later version is registered together with every

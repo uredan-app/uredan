@@ -7,6 +7,7 @@ export * from "./advanced-task-helpers";
 export * from "./checklists";
 export * from "./imports";
 export * from "./integration-connections";
+export * from "./integration-resources";
 export * from "./labels";
 export * from "./mcp-audit-events";
 export * from "./mcp-oauth-grants";
