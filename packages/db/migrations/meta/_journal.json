@@ -274,6 +274,13 @@
       "when": 1787576541884,
       "tag": "0038_lowly_blindfold",
       "breakpoints": true
+    },
+    {
+      "idx": 39,
+      "version": "7",
+      "when": 1787578522449,
+      "tag": "0039_nervous_gamma_corps",
+      "breakpoints": true
     }
   ]
 }

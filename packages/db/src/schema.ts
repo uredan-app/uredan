@@ -2104,6 +2104,200 @@ export const integrationOAuthTransactions = pgTable(
   ]
 );
 
+export const integrationSourceResources = pgTable(
+  "integration_source_resources",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ownerId: uuid("owner_id")
+      .notNull()
+      .references(() => profiles.userId, { onDelete: "cascade" }),
+    provider: text("provider").notNull(),
+    providerInstance: text("provider_instance").notNull(),
+    resourceType: text("resource_type").notNull(),
+    immutableResourceId: text("immutable_resource_id").notNull(),
+    sourceIdentityDigest: text("source_identity_digest").notNull(),
+    lifecycleState: text("lifecycle_state")
+      .$type<"available" | "tombstoned">()
+      .notNull()
+      .default("available"),
+    lifecycleVersion: integer("lifecycle_version").notNull().default(1),
+    tombstonedAt: timestamp("tombstoned_at", { withTimezone: true, mode: "date" }),
+    tombstoneReason: text("tombstone_reason").$type<
+      "provider_deleted" | "provider_transferred" | "permission_lost"
+    >(),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" }).notNull().defaultNow()
+  },
+  (table) => [
+    unique("integration_source_resources_owner_id_unique").on(table.ownerId, table.id),
+    unique("integration_source_resources_owner_id_provider_uq").on(
+      table.ownerId,
+      table.id,
+      table.provider
+    ),
+    unique("integration_source_resources_digest_unique").on(
+      table.ownerId,
+      table.sourceIdentityDigest
+    ),
+    index("integration_source_resources_owner_type_idx").on(
+      table.ownerId,
+      table.provider,
+      table.resourceType,
+      table.id
+    ),
+    index("integration_source_resources_tombstone_idx").on(
+      table.lifecycleState,
+      table.tombstonedAt,
+      table.ownerId,
+      table.id
+    ),
+    check(
+      "integration_source_resources_provider_valid",
+      sql`${table.provider} ~ '^[a-z][a-z0-9_]{0,63}$'`
+    ),
+    check(
+      "integration_source_resources_instance_valid",
+      sql`char_length(${table.providerInstance}) between 1 and 512 and btrim(${table.providerInstance}) = ${table.providerInstance}`
+    ),
+    check(
+      "integration_source_resources_type_valid",
+      sql`${table.resourceType} ~ '^[a-z][a-z0-9_]{0,63}$'`
+    ),
+    check(
+      "integration_source_resources_immutable_id_valid",
+      sql`char_length(${table.immutableResourceId}) between 1 and 512 and btrim(${table.immutableResourceId}) = ${table.immutableResourceId}`
+    ),
+    check(
+      "integration_source_resources_digest_valid",
+      sql`${table.sourceIdentityDigest} ~ '^[a-f0-9]{64}$' and ${table.sourceIdentityDigest} = pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to('[' || pg_catalog.to_json('uredan-source-identity-v1'::text)::text || ',' || pg_catalog.to_json(${table.ownerId}::uuid::text)::text || ',' || pg_catalog.to_json(${table.provider}::text)::text || ',' || pg_catalog.to_json(${table.providerInstance}::text)::text || ',' || pg_catalog.to_json(${table.resourceType}::text)::text || ',' || pg_catalog.to_json(${table.immutableResourceId}::text)::text || ']', 'UTF8')), 'hex')`
+    ),
+    check(
+      "integration_source_resources_lifecycle_valid",
+      sql`${table.lifecycleState} in ('available', 'tombstoned') and ${table.lifecycleVersion} >= 1 and ((${table.lifecycleState} = 'available' and ${table.tombstonedAt} is null and ${table.tombstoneReason} is null) or (${table.lifecycleState} = 'tombstoned' and ${table.tombstonedAt} is not null and ${table.tombstoneReason} in ('provider_deleted', 'provider_transferred', 'permission_lost')))`
+    )
+  ]
+);
+
+export const integrationResourceObservations = pgTable(
+  "integration_resource_observations",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ownerId: uuid("owner_id")
+      .notNull()
+      .references(() => profiles.userId, { onDelete: "cascade" }),
+    connectionId: uuid("connection_id").notNull(),
+    providerSubjectId: uuid("provider_subject_id").notNull(),
+    provider: text("provider").notNull(),
+    resourceId: uuid("resource_id").notNull(),
+    parentResourceId: uuid("parent_resource_id"),
+    label: text("label").notNull(),
+    selected: boolean("selected").notNull().default(false),
+    providerAvailable: boolean("provider_available").notNull().default(true),
+    confirmedGrantRevision: integer("confirmed_grant_revision").notNull(),
+    health: text("health")
+      .$type<"healthy" | "degraded" | "reauthorization_required" | "revoked">()
+      .notNull()
+      .default("healthy"),
+    state: text("state").$type<
+      | "connecting"
+      | "syncing"
+      | "stale"
+      | "paused"
+      | "needs_attention"
+      | "permission_required"
+      | "disconnected"
+    >(),
+    statusReason: text("status_reason"),
+    consecutiveFailures: integer("consecutive_failures").notNull().default(0),
+    retryNotBefore: timestamp("retry_not_before", { withTimezone: true, mode: "date" }),
+    version: integer("version").notNull().default(1),
+    lastConfirmedAt: timestamp("last_confirmed_at", { withTimezone: true, mode: "date" }).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" }).notNull().defaultNow()
+  },
+  (table) => [
+    unique("integration_resource_observations_owner_id_unique").on(table.ownerId, table.id),
+    unique("integration_resource_observations_owner_conn_resource_uq").on(
+      table.ownerId,
+      table.connectionId,
+      table.provider,
+      table.resourceId
+    ),
+    foreignKey({
+      columns: [table.ownerId, table.connectionId, table.providerSubjectId],
+      foreignColumns: [
+        integrationConnections.ownerId,
+        integrationConnections.id,
+        integrationConnections.providerSubjectId
+      ],
+      name: "integration_resource_observations_connection_subject_fk"
+    }).onDelete("cascade"),
+    foreignKey({
+      columns: [table.ownerId, table.resourceId, table.provider],
+      foreignColumns: [
+        integrationSourceResources.ownerId,
+        integrationSourceResources.id,
+        integrationSourceResources.provider
+      ],
+      name: "integration_resource_observations_resource_provider_fk"
+    }),
+    foreignKey({
+      columns: [table.ownerId, table.connectionId, table.provider, table.parentResourceId],
+      foreignColumns: [table.ownerId, table.connectionId, table.provider, table.resourceId],
+      name: "integration_resource_observations_connection_parent_fk"
+    }),
+    index("integration_resource_observations_owner_selection_idx").on(
+      table.ownerId,
+      table.selected,
+      table.providerAvailable,
+      table.connectionId,
+      table.resourceId
+    ),
+    index("integration_resource_observations_connection_parent_idx").on(
+      table.ownerId,
+      table.connectionId,
+      table.parentResourceId,
+      table.resourceId
+    ),
+    index("integration_resource_observations_retry_idx").on(
+      table.retryNotBefore,
+      table.health,
+      table.ownerId,
+      table.connectionId,
+      table.resourceId
+    ),
+    check(
+      "integration_resource_observations_provider_valid",
+      sql`${table.provider} = 'azure_devops'`
+    ),
+    check(
+      "integration_resource_observations_label_valid",
+      sql`char_length(btrim(${table.label})) between 1 and 220`
+    ),
+    check(
+      "integration_resource_observations_grant_revision_valid",
+      sql`${table.confirmedGrantRevision} >= 1`
+    ),
+    check(
+      "integration_resource_observations_health_valid",
+      sql`${table.health} in ('healthy', 'degraded', 'reauthorization_required', 'revoked')`
+    ),
+    check(
+      "integration_resource_observations_state_valid",
+      sql`${table.state} is null or ${table.state} in ('connecting', 'syncing', 'stale', 'paused', 'needs_attention', 'permission_required', 'disconnected')`
+    ),
+    check(
+      "integration_resource_observations_status_reason_valid",
+      sql`${table.statusReason} is null or ${table.statusReason} ~ '^[a-z0-9][a-z0-9._-]{0,79}$'`
+    ),
+    check(
+      "integration_resource_observations_failure_count_valid",
+      sql`${table.consecutiveFailures} between 0 and 1000`
+    ),
+    check("integration_resource_observations_version_valid", sql`${table.version} >= 1`)
+  ]
+);
+
 export const workSourceConnections = pgTable(
   "work_source_connections",
   {
@@ -3209,6 +3403,8 @@ export type NewMcpAuditEvent = typeof mcpAuditEvents.$inferInsert;
 export type WorkSourceConnection = typeof workSourceConnections.$inferSelect;
 export type IntegrationConnection = typeof integrationConnections.$inferSelect;
 export type IntegrationOAuthTransaction = typeof integrationOAuthTransactions.$inferSelect;
+export type IntegrationSourceResource = typeof integrationSourceResources.$inferSelect;
+export type IntegrationResourceObservation = typeof integrationResourceObservations.$inferSelect;
 export type GithubInstallationObservation = typeof githubInstallationObservations.$inferSelect;
 export type ExternalWorkItem = typeof externalWorkItems.$inferSelect;
 export type ExternalWorkItemObservation = typeof externalWorkItemObservations.$inferSelect;

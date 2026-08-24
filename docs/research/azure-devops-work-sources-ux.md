@@ -110,6 +110,58 @@ gate for the later persistence and UI slices. The provider remains absent from
 the runtime registry, so the new transport cannot be reached by a browser,
 worker, or MCP client.
 
+### AZDO-03 resource-persistence revalidation
+
+The first selectable-resource persistence slice revalidated the accepted
+connection-independent identity and per-account observation model against the
+current connection repository, the Azure account/project/repository projector,
+ADR 0042's live GitHub source-link transition, and the provider-neutral policy
+planner. It remains infrastructure-only: there is no rendered state, route,
+worker, provider call, Settings response, browser capability, MCP tool, or
+offline protocol. The standard journey still gains zero steps, focus moves,
+touch targets, loading states, dialogs, destinations, or destructive actions.
+
+Canonical `integration_source_resources` rows retain only owner-scoped exact
+identity, digest, and inert lifecycle/version state. A database CHECK recomputes
+the established v1 digest from the full raw tuple, while the unique key stays
+bounded; organization, project, and repository names never enter identity.
+Each `integration_resource_observations` row belongs to one exact connection
+and provider subject and owns its full label, selection, availability, health,
+and confirmation state. The first observation shape is CHECK-constrained to
+`azure_devops`. A provider-bound resource foreign key prevents cross-provider
+canonical grafts, the Azure-only repository and reads verify the exact
+connection subject/provider, and the provider-bearing parent FK keeps parents
+within that connection and provider. The same exact resource through two
+accounts is therefore one canonical identity with two independently
+renameable, selectable, recoverable, and purgeable observations rather than
+one merged projection. A second provider writer remains gated on a separately
+reviewed online subject-provider key/FK expansion rather than weakening this
+boundary.
+
+The repository fences provider confirmation with the connection's exact
+subject and grant revision, keeps replay version-stable, rejects out-of-order
+or same-time conflicting snapshots, and uses an expected observation version
+for selection. A later identical provider confirmation advances freshness but
+not that semantic selection version. Selecting a child requires its retained
+parent; deselecting a parent atomically deselects its descendants.
+Provider-unavailable resources cannot be newly selected, while existing local
+selection is retained for a later truthful recovery state. Tombstoned
+canonical resources cannot be reselected. These semantics are server-side
+preparation for the already accepted inline Settings flow, not a reachable
+substitute for its responsive, keyboard, touch, focus, loading, empty, error,
+disabled, recovery, and confirmation behavior.
+
+Work-item and pull-request observations remain deliberately absent. The
+current item projection still needs the complete provider-state/category and
+replacement-generation contract, and ADR 0042 still protects the one live
+GitHub task-link authority during its online plural-link cutover. This slice
+does not create a shadow link table, widen GitHub constraints, or make Azure
+capture reachable. Whole-journey verification is therefore the additive
+migration chain, owner/FK/CAS/concurrency PostgreSQL coverage, unchanged GitHub
+schema and repository tests, architecture/MCP gates, and the ordinary app,
+web, Storybook, and build regression matrix; live Azure, Settings, and
+browser/MCP testing remain later gates.
+
 ## User outcome and frequency
 
 A signed-in Uredan owner who works in Azure Boards or Azure Repos can review
