@@ -209,6 +209,57 @@ plural writes can be enabled. A later hardening migration may make canonical
 fields non-null only after every retained writer dual-writes and a repair
 inventory proves there are no null or colliding identities.
 
+## Exact source-link lifecycle planning
+
+`packages/application/src/integrations/source-link-lifecycle.ts` is the pure,
+server-only transition contract for the later plural-link application
+capabilities. It accepts a trusted owner-scoped snapshot without an owner ID,
+principal, credential, provider payload, task content, or transport state. An
+exact identity consists only of provider, provider instance or tenant,
+resource type, and immutable provider resource ID. Titles, URLs, dates,
+display labels, and fuzzy similarity never participate in identity.
+
+The planner models attach, exact detach, atomic relink, source tombstone, and
+source restore without persisting or publishing anything. Distinct exact
+identities may target one task, while one exact identity may have at most one
+active task link. With current expected versions, a same-task attach or relink
+converges without a write only when its relationship mode and direction-policy
+version also match the active link. A provenance mismatch, competing task,
+reused link ID, missing resource, tombstoned source, or stale exact version
+returns a content-free blocked outcome with no candidate transition. Relink is
+one indivisible detach-and-attach plan, never an intermediate state that a
+caller may commit separately.
+
+Link detach and external-resource tombstone remain independent. Detach keeps
+the resource and provenance history; source deletion keeps the task link and
+never completes, trashes, edits, or unlinks the Uredan task. Restoring a source
+does not restore a relationship the owner explicitly detached. Successful
+changes advance monotonically so detach-and-restore cannot accept a command
+prepared against an earlier active version. Ordinary detach accepts only the
+owner-unlinked reason; the relinked reason is reserved for the atomic relink
+transition. Repeating a tombstone converges only when its bounded reason code
+also matches; a different current reason produces an exact-versioned resource
+update while retaining the original tombstone time.
+
+Canonical ordering keeps the existing compatibility projection deterministic:
+`created_from` before `attached`, then creation time and link ID. Input order
+does not change the planned result. Malformed input throws only a typed static
+error, domain conflicts use allowlisted reason codes without task or provider
+content, and every returned object is a deep-frozen copy rather than a mutable
+caller reference. Link detach and resource tombstone reasons are closed code
+sets rather than caller-provided text. Task and link IDs are UUIDs, and every
+version is bounded to the current PostgreSQL integer storage contract.
+
+This contract does not add a database writer, route, MCP tool, Settings or task
+UI, offline projection, provider permission, feature flag, or live plural-link
+behavior. The existing singular create and unlink capabilities remain
+unchanged. Enabling persistence still requires a separately accepted online
+constraint transition described above. Reachable list, attach, detach, and
+relink use cases then require one owner-scoped application capability with
+versioned browser and MCP parity before release. This state planner deliberately
+does not claim durable request replay: mutation receipts and idempotency-key
+binding remain part of that future persistence capability.
+
 ## Required conformance scenarios
 
 Every provider fixture covers applicable exact counts and stable outcomes for:
