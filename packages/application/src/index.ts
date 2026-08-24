@@ -111,6 +111,17 @@ export type {
   WorkSourceMutationPort,
   WorkSourceProjectionPort
 } from "./work-sources/ports";
+export {
+  boundedWorkSourceDisplayText,
+  normalizedWorkSourceContainerSchema,
+  normalizedWorkSourceItemSchema,
+  workSourceAdapterErrorCodes,
+  WorkSourceAdapterError,
+  type NormalizedWorkSourceContainer,
+  type NormalizedWorkSourceItem,
+  type WorkSourceAdapterErrorCode,
+  type WorkSourceProviderProjectionAdapter
+} from "./work-sources/provider-adapter";
 export { createWorkSourceApplication, type WorkSourceApplication } from "./work-sources/service";
 export {
   assertIntegrationProviderUrl,
@@ -218,6 +229,63 @@ export {
 } from "./integrations/source-link-lifecycle";
 export { githubProviderManifestV1 } from "./integrations/provider-manifests/github-v1";
 export { googleCalendarProviderManifestV1 } from "./integrations/provider-manifests/google-calendar-v1";
+export {
+  azureDevOpsEntraConfiguredPermissions,
+  azureDevOpsGateNames,
+  azureDevOpsProviderManifestV1
+} from "./integrations/provider-manifests/azure-devops-v1";
+export {
+  azureDevOpsAccountStatuses,
+  azureDevOpsProjectStates,
+  azureDevOpsPullRequestProjectionAdapterV1,
+  azureDevOpsWorkItemProjectionAdapterV1,
+  azureDevOpsWorkItemStateCategories,
+  createAzureDevOpsPullRequestArtifactIdV1,
+  projectAzureDevOpsAccountsV1,
+  projectAzureDevOpsProfileV1,
+  projectAzureDevOpsProjectsV1,
+  projectAzureDevOpsPullRequestV1,
+  projectAzureDevOpsPullRequestsV1,
+  projectAzureDevOpsReportingPageV1,
+  projectAzureDevOpsRepositoriesV1,
+  projectAzureDevOpsResourceAreaV1,
+  projectAzureDevOpsWiqlIdsV1,
+  projectAzureDevOpsWorkItemStatesV1,
+  projectAzureDevOpsWorkItemTypesV1,
+  projectAzureDevOpsWorkItemV1,
+  projectAzureDevOpsWorkItemsV1,
+  type AzureDevOpsAccountProjectionV1,
+  type AzureDevOpsProfileProjectionV1,
+  type AzureDevOpsProjectProjectionV1,
+  type AzureDevOpsPullRequestListProjectionContextV1,
+  type AzureDevOpsPullRequestProjectionContextV1,
+  type AzureDevOpsReportingProjectionContextV1,
+  type AzureDevOpsReportingPageProjectionV1,
+  type AzureDevOpsRepositoryProjectionV1,
+  type AzureDevOpsResourceAreaProjectionV1,
+  type AzureDevOpsWorkItemProjectionContextV1,
+  type AzureDevOpsWorkItemStateCategory,
+  type AzureDevOpsWorkItemStateProjectionV1,
+  type AzureDevOpsWorkItemTypeProjectionV1
+} from "./integrations/azure-devops/adapter-v1";
+export {
+  azureDevOpsDataApiVersion,
+  azureDevOpsEntraResourceId,
+  azureDevOpsReadOperationAllowlist,
+  azureDevOpsResourceAreaApiVersion,
+  azureDevOpsResourceAreaIds,
+  azureDevOpsWorkItemFields,
+  createAzureDevOpsBacklink,
+  parseAzureDevOpsBacklink,
+  parseAzureDevOpsResolvedServiceBase,
+  parseAzureDevOpsResourceAreaId,
+  projectAzureDevOpsRateLimitHeaders,
+  type AzureDevOpsBacklinkBuildInput,
+  type AzureDevOpsBacklinkInput,
+  type AzureDevOpsBacklinkKind,
+  type AzureDevOpsRateLimitSignals,
+  type AzureDevOpsReadOperationId
+} from "./integrations/azure-devops/request-policy-v1";
 export {
   createIntegrationProviderRegistry,
   integrationProviderRegistryErrorCodes,

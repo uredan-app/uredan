@@ -217,7 +217,7 @@ global Resource Areas lookup described below.
 | Boards lifecycle mapping     | `GET {resolved-wit-base}/{project-guid}/_apis/wit/workitemtypes/{encoded-reference-name}/states?api-version=7.1`                                                                                                                                                                   |
 | Boards discovery             | `POST {resolved-wit-base}/{project-guid}/_apis/wit/wiql?$top={bounded-limit}&api-version=7.1` with one generated flat query                                                                                                                                                        |
 | Boards projection/refetch    | `POST {resolved-wit-base}/{project-guid}/_apis/wit/workitemsbatch?api-version=7.1` or `GET {resolved-wit-base}/{project-guid}/_apis/wit/workitems/{id}?api-version=7.1` with the exact field list and no relation/link expansion                                                   |
-| Boards reconciliation        | `GET {resolved-wit-base}/_apis/wit/reporting/workitemrevisions?api-version=7.1` with exact field/type filters, bounded batches, and its continuation watermark                                                                                                                     |
+| Boards reconciliation        | `GET {resolved-wit-base}/{project-guid}/_apis/wit/reporting/workitemrevisions?api-version=7.1` with exact field/type filters, `includeIdentityRef=true`, `$expand=none`, a maximum 200-row page, and its continuation watermark                                                    |
 | Repos discovery/refetch      | `GET {resolved-git-base}/{project-guid}/_apis/git/repositories/{repository-guid}/pullrequests?api-version=7.1` and the exact pull-request get operation, with bounded `$top`/`$skip`, links excluded, and fixed status/relationship criteria                                       |
 
 The Resource Areas `locationUrl` is the complete organization/service base.
@@ -257,12 +257,16 @@ Bounded polling and authoritative refetch are correctness authority. Boards
 discovery enumerates each selected project's work-item types, projects only
 their names/reference names, retrieves the state-category map for each type,
 then generates a fixed category-aware WIQL query and hydrates exact fields.
-Reporting-revision continuation watermarks and periodic bounded full
-reconciliation remain authoritative. Repos exposes no accepted last-updated
-cursor: discovery re-enumerates every active pull request in each selected
-repository, scans bounded overlapping pages of recently closed or abandoned
-items, hashes the allowlisted projection, and periodically refetches linked
-exact identities.
+Project-scoped reporting-revision continuation watermarks and periodic bounded
+full reconciliation remain authoritative. Uredan rebuilds every page request
+at stable API version 7.1 from the opaque continuation token and never follows
+the provider's `nextLink`. A page may contain several revisions of one work
+item: every row is structurally validated, and only the highest revision per
+immutable work item ID is semantically projected and retained. Repos exposes
+no accepted last-updated cursor: discovery re-enumerates every active pull
+request in each selected repository, scans bounded overlapping pages of
+recently closed or abandoned items, hashes the allowlisted projection, and
+periodically refetches linked exact identities.
 Cursors are connection/resource scoped, idempotent, and recoverable; cursor
 loss restarts a bounded reconciliation rather than skipping data or creating
 duplicates.
