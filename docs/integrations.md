@@ -200,10 +200,21 @@ be written. That release is deliberately not a user-visible launch:
    planner protocol v2, and every new provider behind later versioned
    browser/MCP capabilities and a default-off platform flag.
 
+The phased cutover is accepted in
+[ADR 0042](./adr/0042-online-plural-source-link-transition.md). Its first phase
+is a manually invoked, read-only transition audit that verifies the exact
+transition-critical legacy shape and reports only aggregate blocker counts. It does not mutate
+production data, change a constraint, run automatically during release, or
+enable a plural writer. Run it explicitly with
+`pnpm --filter @uredan/db db:audit-source-link-transition` against the direct
+unpooled database URL. Later releases must add and repair the bounded identity
+digest, prepare replacement indexes and checks online, perform the exact
+metadata cutover, and only then expose versioned browser/MCP mutations.
+
 Once multiple or detached links exist, rollback means disabling future plural
 writes and promoting a compatibility-aware reader. It never means reverting to
 a binary that ignores link state, dropping additive columns, or deleting audit
-rows. A later online migration must make `item_id` nullable and replace the
+rows. The later online cutover must make `item_id` nullable and replace the
 legacy one-link-per-task and one-task-per-item constraints before tombstones or
 plural writes can be enabled. A later hardening migration may make canonical
 fields non-null only after every retained writer dual-writes and a repair
