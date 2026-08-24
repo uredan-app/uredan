@@ -290,6 +290,23 @@ describe("integration source-link lifecycle planning", () => {
       );
     }
 
+    for (const invalidIdentity of [
+      { ...issueIdentity, providerInstanceId: "provider\u0000private" },
+      { ...issueIdentity, immutableResourceId: "resource\u007fprivate" },
+      { ...issueIdentity, immutableResourceId: "\ud800" },
+      { ...issueIdentity, immutableResourceId: "\udc00" }
+    ]) {
+      expectPlanningError(
+        () =>
+          parseIntegrationSourceLinkLifecycleSnapshot(snapshot([resource(invalidIdentity)], [])),
+        "invalid_snapshot"
+      );
+      expectPlanningError(
+        () => planIntegrationSourceLinkLifecycleChange(snapshot(), attachChange(invalidIdentity)),
+        "invalid_change"
+      );
+    }
+
     const privateValue = "private-provider-payload";
     const invalidChange = {
       ...attachChange(issueIdentity),

@@ -153,6 +153,19 @@ export {
   type TrustedIntegrationProviderPolicyConfirmationReceipt
 } from "./integrations/provider-policy";
 export {
+  createIntegrationSourceIdentityDigestV1,
+  integrationSourceExactIdentityValueSchema,
+  integrationSourceIdentityDigestErrorCodes,
+  integrationSourceIdentityDigestVersion,
+  integrationSourceIdentitySchema,
+  IntegrationSourceIdentityDigestError,
+  sameIntegrationSourceIdentity,
+  serializeIntegrationSourceIdentityDigestV1,
+  type IntegrationSourceIdentity,
+  type IntegrationSourceIdentityDigestErrorCode,
+  type IntegrationSourceIdentityDigestInput
+} from "./integrations/source-identity";
+export {
   integrationSourceLinkDetachReasons,
   integrationSourceLinkDetachedReasons,
   integrationSourceLinkLifecycleErrorCodes,
@@ -163,7 +176,6 @@ export {
   listActiveIntegrationSourceLinksForTask,
   parseIntegrationSourceLinkLifecycleSnapshot,
   planIntegrationSourceLinkLifecycleChange,
-  type IntegrationSourceIdentity,
   type IntegrationSourceLink,
   type IntegrationSourceLinkDetachReason,
   type IntegrationSourceLinkDetachedReason,

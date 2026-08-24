@@ -2153,6 +2153,7 @@ export const taskExternalWorkLinks = pgTable(
     providerInstance: text("provider_instance"),
     resourceType: text("resource_type"),
     providerResourceId: text("provider_resource_id"),
+    sourceIdentityDigest: text("source_identity_digest"),
     repositoryOwner: text("repository_owner").notNull(),
     repositoryName: text("repository_name").notNull(),
     itemNumber: integer("item_number").notNull(),

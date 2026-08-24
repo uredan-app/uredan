@@ -1,0 +1,1 @@
+ALTER TABLE "task_external_work_links" ADD COLUMN "source_identity_digest" text;
