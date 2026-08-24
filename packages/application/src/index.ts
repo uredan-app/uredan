@@ -115,10 +115,14 @@ export {
   boundedWorkSourceDisplayText,
   normalizedWorkSourceContainerSchema,
   normalizedWorkSourceItemSchema,
+  normalizedWorkSourceProviderStateCategorySchema,
+  normalizedWorkSourceProviderStateSchema,
   workSourceAdapterErrorCodes,
   WorkSourceAdapterError,
   type NormalizedWorkSourceContainer,
   type NormalizedWorkSourceItem,
+  type NormalizedWorkSourceProviderState,
+  type NormalizedWorkSourceProviderStateCategory,
   type WorkSourceAdapterErrorCode,
   type WorkSourceProviderProjectionAdapter
 } from "./work-sources/provider-adapter";

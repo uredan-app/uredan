@@ -2298,6 +2298,245 @@ export const integrationResourceObservations = pgTable(
   ]
 );
 
+export const integrationItemCollections = pgTable(
+  "integration_item_collections",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ownerId: uuid("owner_id")
+      .notNull()
+      .references(() => profiles.userId, { onDelete: "cascade" }),
+    connectionId: uuid("connection_id").notNull(),
+    providerSubjectId: uuid("provider_subject_id").notNull(),
+    provider: text("provider").notNull(),
+    providerInstance: text("provider_instance").notNull(),
+    scopeResourceId: uuid("scope_resource_id").notNull(),
+    scopeResourceType: text("scope_resource_type").$type<"project" | "repository">().notNull(),
+    itemKind: text("item_kind").$type<"work_item" | "pull_request">().notNull(),
+    confirmedGrantRevision: integer("confirmed_grant_revision").notNull(),
+    scopeObservationVersion: integer("scope_observation_version").notNull(),
+    parentObservationVersion: integer("parent_observation_version").notNull(),
+    rootObservationVersion: integer("root_observation_version"),
+    setDigest: text("set_digest").notNull(),
+    generation: integer("generation").notNull().default(1),
+    lastConfirmedAt: timestamp("last_confirmed_at", { withTimezone: true, mode: "date" }).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" }).notNull().defaultNow()
+  },
+  (table) => [
+    unique("integration_item_collections_owner_id_unique").on(table.ownerId, table.id),
+    unique("integration_item_collections_observation_fk_unique").on(
+      table.ownerId,
+      table.id,
+      table.connectionId,
+      table.provider,
+      table.providerInstance,
+      table.itemKind
+    ),
+    unique("integration_item_collections_scope_unique").on(
+      table.ownerId,
+      table.connectionId,
+      table.provider,
+      table.scopeResourceId,
+      table.itemKind
+    ),
+    foreignKey({
+      columns: [table.ownerId, table.connectionId, table.providerSubjectId],
+      foreignColumns: [
+        integrationConnections.ownerId,
+        integrationConnections.id,
+        integrationConnections.providerSubjectId
+      ],
+      name: "integration_item_collections_connection_subject_fk"
+    }).onDelete("cascade"),
+    foreignKey({
+      columns: [table.ownerId, table.scopeResourceId, table.provider],
+      foreignColumns: [
+        integrationSourceResources.ownerId,
+        integrationSourceResources.id,
+        integrationSourceResources.provider
+      ],
+      name: "integration_item_collections_scope_identity_fk"
+    }),
+    foreignKey({
+      columns: [table.ownerId, table.connectionId, table.provider, table.scopeResourceId],
+      foreignColumns: [
+        integrationResourceObservations.ownerId,
+        integrationResourceObservations.connectionId,
+        integrationResourceObservations.provider,
+        integrationResourceObservations.resourceId
+      ],
+      name: "integration_item_collections_scope_observation_fk"
+    }).onDelete("cascade"),
+    index("integration_item_collections_owner_fresh_idx").on(
+      table.ownerId,
+      table.lastConfirmedAt,
+      table.connectionId,
+      table.id
+    ),
+    check("integration_item_collections_provider_valid", sql`${table.provider} = 'azure_devops'`),
+    check(
+      "integration_item_collections_instance_valid",
+      sql`${table.providerInstance} ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'`
+    ),
+    check(
+      "integration_item_collections_scope_valid",
+      sql`(${table.itemKind} = 'work_item' and ${table.scopeResourceType} = 'project') or (${table.itemKind} = 'pull_request' and ${table.scopeResourceType} = 'repository')`
+    ),
+    check("integration_item_collections_grant_valid", sql`${table.confirmedGrantRevision} >= 1`),
+    check(
+      "integration_item_collections_scope_versions_valid",
+      sql`${table.scopeObservationVersion} >= 1 and ${table.parentObservationVersion} >= 1 and ((${table.itemKind} = 'work_item' and ${table.rootObservationVersion} is null) or (${table.itemKind} = 'pull_request' and ${table.rootObservationVersion} >= 1))`
+    ),
+    check(
+      "integration_item_collections_set_digest_valid",
+      sql`${table.setDigest} ~ '^[a-f0-9]{64}$'`
+    ),
+    check(
+      "integration_item_collections_version_valid",
+      sql`${table.generation} >= 1 and ${table.updatedAt} >= ${table.createdAt}`
+    )
+  ]
+);
+
+export const integrationItemObservations = pgTable(
+  "integration_item_observations",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ownerId: uuid("owner_id")
+      .notNull()
+      .references(() => profiles.userId, { onDelete: "cascade" }),
+    collectionId: uuid("collection_id").notNull(),
+    connectionId: uuid("connection_id").notNull(),
+    provider: text("provider").notNull(),
+    providerInstance: text("provider_instance").notNull(),
+    itemResourceId: uuid("item_resource_id").notNull(),
+    itemKind: text("item_kind").$type<"work_item" | "pull_request">().notNull(),
+    sourceNumber: integer("source_number").notNull(),
+    title: text("title").notNull(),
+    providerTypeLabel: text("provider_type_label").notNull(),
+    providerStateLabel: text("provider_state_label").notNull(),
+    providerStateCategory: text("provider_state_category")
+      .$type<
+        "proposed" | "in_progress" | "resolved" | "completed" | "removed" | "active" | "abandoned"
+      >()
+      .notNull(),
+    lifecycleState: text("lifecycle_state")
+      .$type<"open" | "draft" | "closed" | "merged">()
+      .notNull(),
+    relationship: text("relationship")
+      .$type<"none" | "assigned" | "review_requested" | "author">()
+      .notNull(),
+    externalUrl: text("external_url").notNull(),
+    revision: text("revision").notNull(),
+    projectionDigest: text("projection_digest").notNull(),
+    providerCreatedAt: timestamp("provider_created_at", { withTimezone: true, mode: "date" }),
+    providerUpdatedAt: timestamp("provider_updated_at", { withTimezone: true, mode: "date" }),
+    providerClosedAt: timestamp("provider_closed_at", { withTimezone: true, mode: "date" }),
+    lastConfirmedAt: timestamp("last_confirmed_at", { withTimezone: true, mode: "date" }).notNull(),
+    retentionExpiresAt: timestamp("retention_expires_at", {
+      withTimezone: true,
+      mode: "date"
+    }).notNull(),
+    stale: boolean("stale").notNull().default(false),
+    availableForCapture: boolean("available_for_capture").notNull().default(false),
+    collectionGeneration: integer("collection_generation").notNull(),
+    version: integer("version").notNull().default(1),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" }).notNull().defaultNow()
+  },
+  (table) => [
+    unique("integration_item_observations_owner_id_unique").on(table.ownerId, table.id),
+    unique("integration_item_observations_owner_item_unique").on(
+      table.ownerId,
+      table.connectionId,
+      table.provider,
+      table.itemResourceId
+    ),
+    foreignKey({
+      columns: [
+        table.ownerId,
+        table.collectionId,
+        table.connectionId,
+        table.provider,
+        table.providerInstance,
+        table.itemKind
+      ],
+      foreignColumns: [
+        integrationItemCollections.ownerId,
+        integrationItemCollections.id,
+        integrationItemCollections.connectionId,
+        integrationItemCollections.provider,
+        integrationItemCollections.providerInstance,
+        integrationItemCollections.itemKind
+      ],
+      name: "integration_item_observations_collection_fk"
+    }).onDelete("cascade"),
+    foreignKey({
+      columns: [table.ownerId, table.itemResourceId, table.provider],
+      foreignColumns: [
+        integrationSourceResources.ownerId,
+        integrationSourceResources.id,
+        integrationSourceResources.provider
+      ],
+      name: "integration_item_observations_item_identity_fk"
+    }),
+    index("integration_item_observations_available_idx").on(
+      table.ownerId,
+      table.availableForCapture,
+      table.stale,
+      table.lastConfirmedAt,
+      table.id
+    ),
+    index("integration_item_observations_retention_idx").on(
+      table.retentionExpiresAt,
+      table.stale,
+      table.ownerId,
+      table.id
+    ),
+    check("integration_item_observations_provider_valid", sql`${table.provider} = 'azure_devops'`),
+    check(
+      "integration_item_observations_instance_valid",
+      sql`${table.providerInstance} ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'`
+    ),
+    check(
+      "integration_item_observations_display_valid",
+      sql`char_length(btrim(${table.title})) between 1 and 500 and char_length(btrim(${table.providerTypeLabel})) between 1 and 128 and char_length(btrim(${table.providerStateLabel})) between 1 and 128`
+    ),
+    check(
+      "integration_item_observations_relationship_valid",
+      sql`(${table.itemKind} = 'work_item' and ${table.relationship} in ('none', 'assigned', 'author')) or (${table.itemKind} = 'pull_request' and ${table.relationship} in ('none', 'review_requested', 'author'))`
+    ),
+    check(
+      "integration_item_observations_state_valid",
+      sql`(${table.itemKind} = 'work_item' and ((${table.providerStateCategory} in ('proposed', 'in_progress', 'resolved') and ${table.lifecycleState} = 'open') or (${table.providerStateCategory} in ('completed', 'removed') and ${table.lifecycleState} = 'closed'))) or (${table.itemKind} = 'pull_request' and ((${table.providerStateCategory} = 'active' and ${table.lifecycleState} in ('open', 'draft')) or (${table.providerStateCategory} = 'completed' and ${table.lifecycleState} = 'merged') or (${table.providerStateCategory} = 'abandoned' and ${table.lifecycleState} = 'closed')))`
+    ),
+    check(
+      "integration_item_observations_capture_valid",
+      sql`not ${table.availableForCapture} or (not ${table.stale} and ${table.lifecycleState} in ('open', 'draft'))`
+    ),
+    check(
+      "integration_item_observations_revision_valid",
+      sql`(${table.itemKind} = 'work_item' and case when ${table.revision} ~ '^rev:[1-9][0-9]{0,9}$' then substring(${table.revision} from 5)::bigint between 1 and 2147483647 else false end) or (${table.itemKind} = 'pull_request' and ${table.revision} = ${table.projectionDigest})`
+    ),
+    check(
+      "integration_item_observations_digest_valid",
+      sql`${table.projectionDigest} ~ '^sha256:[a-f0-9]{64}$'`
+    ),
+    check(
+      "integration_item_observations_url_valid",
+      sql`char_length(${table.externalUrl}) between 1 and 2048 and ${table.externalUrl} ~ '^https://'`
+    ),
+    check(
+      "integration_item_observations_retention_valid",
+      sql`${table.retentionExpiresAt} = ${table.lastConfirmedAt} + interval '7 days'`
+    ),
+    check(
+      "integration_item_observations_version_valid",
+      sql`${table.collectionGeneration} >= 1 and ${table.version} >= 1 and ${table.updatedAt} >= ${table.createdAt}`
+    )
+  ]
+);
+
 export const workSourceConnections = pgTable(
   "work_source_connections",
   {
@@ -3405,6 +3644,8 @@ export type IntegrationConnection = typeof integrationConnections.$inferSelect;
 export type IntegrationOAuthTransaction = typeof integrationOAuthTransactions.$inferSelect;
 export type IntegrationSourceResource = typeof integrationSourceResources.$inferSelect;
 export type IntegrationResourceObservation = typeof integrationResourceObservations.$inferSelect;
+export type IntegrationItemCollection = typeof integrationItemCollections.$inferSelect;
+export type IntegrationItemObservation = typeof integrationItemObservations.$inferSelect;
 export type GithubInstallationObservation = typeof githubInstallationObservations.$inferSelect;
 export type ExternalWorkItem = typeof externalWorkItems.$inferSelect;
 export type ExternalWorkItemObservation = typeof externalWorkItemObservations.$inferSelect;

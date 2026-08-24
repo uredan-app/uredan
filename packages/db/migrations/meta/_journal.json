@@ -281,6 +281,13 @@
       "when": 1787578522449,
       "tag": "0039_nervous_gamma_corps",
       "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "7",
+      "when": 1787588334696,
+      "tag": "0040_white_imperial_guard",
+      "breakpoints": true
     }
   ]
 }

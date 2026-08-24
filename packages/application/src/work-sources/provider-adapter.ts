@@ -75,6 +75,23 @@ export const normalizedWorkSourceContainerSchema = z
   })
   .strict();
 
+export const normalizedWorkSourceProviderStateCategorySchema = z.enum([
+  "proposed",
+  "in_progress",
+  "resolved",
+  "active",
+  "completed",
+  "removed",
+  "abandoned"
+]);
+
+export const normalizedWorkSourceProviderStateSchema = z
+  .object({
+    label: boundedWorkSourceDisplayText(128),
+    category: normalizedWorkSourceProviderStateCategorySchema
+  })
+  .strict();
+
 export const normalizedWorkSourceItemSchema = z
   .object({
     identity: integrationSourceIdentitySchema,
@@ -82,6 +99,7 @@ export const normalizedWorkSourceItemSchema = z
     sourceNumber: z.number().int().positive(),
     title: boundedWorkSourceDisplayText(TASK_TITLE_MAX_LENGTH),
     providerTypeLabel: boundedWorkSourceDisplayText(128),
+    providerState: normalizedWorkSourceProviderStateSchema,
     lifecycleState: z.enum(["open", "draft", "closed", "merged"]),
     relationship: z.enum(["none", "assigned", "review_requested", "author"]),
     containers: z.array(normalizedWorkSourceContainerSchema).min(1).max(3),
@@ -111,6 +129,12 @@ export const normalizedWorkSourceItemSchema = z
 
 export type NormalizedWorkSourceContainer = Readonly<
   z.output<typeof normalizedWorkSourceContainerSchema>
+>;
+export type NormalizedWorkSourceProviderState = Readonly<
+  z.output<typeof normalizedWorkSourceProviderStateSchema>
+>;
+export type NormalizedWorkSourceProviderStateCategory = z.output<
+  typeof normalizedWorkSourceProviderStateCategorySchema
 >;
 export type NormalizedWorkSourceItem = Readonly<z.output<typeof normalizedWorkSourceItemSchema>>;
 

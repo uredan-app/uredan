@@ -151,16 +151,70 @@ preparation for the already accepted inline Settings flow, not a reachable
 substitute for its responsive, keyboard, touch, focus, loading, empty, error,
 disabled, recovery, and confirmation behavior.
 
-Work-item and pull-request observations remain deliberately absent. The
-current item projection still needs the complete provider-state/category and
-replacement-generation contract, and ADR 0042 still protects the one live
-GitHub task-link authority during its online plural-link cutover. This slice
-does not create a shadow link table, widen GitHub constraints, or make Azure
-capture reachable. Whole-journey verification is therefore the additive
-migration chain, owner/FK/CAS/concurrency PostgreSQL coverage, unchanged GitHub
-schema and repository tests, architecture/MCP gates, and the ordinary app,
-web, Storybook, and build regression matrix; live Azure, Settings, and
-browser/MCP testing remain later gates.
+### AZDO-04/AZDO-05 item-persistence revalidation
+
+The next inert slice adds complete item-observation persistence without making
+Azure discovery reachable. One collection is the complete zero-or-more set for
+one connection, selected terminal scope, and item kind: a project owns its
+Boards work-item set and a repository owns its Repos pull-request set. The
+canonical sorted set receives an exact digest and monotonic generation. Exact
+replay does not churn that generation, an older complete set is ignored, and a
+different set at the same confirmation instant fails closed. A confirmed empty
+set is not “no data”; it stales every previously retained observation in that
+exact collection.
+
+Each work item or pull request reuses the owner-scoped canonical identity in
+`integration_source_resources`. Separate connections observing the same exact
+item retain separate complete observations instead of merging account state.
+An observation contains the entire bounded provider-neutral projection from
+the adapter, including its provider-state label and normalized category:
+`proposed`, `in_progress`, `resolved`, `completed`, or `removed` for Boards;
+and `active`, `completed`, or `abandoned` for Repos. It also retains the bounded
+type/title, lifecycle, owner relationship, validated backlink,
+revision/projection digest, provider timestamps, last confirmation, and capture
+availability. No raw response or partial field from another account is used to
+invent state.
+
+Replacement is fenced by the exact Azure connection subject and current grant
+revision. The complete organization/project or
+organization/project/repository chain must be observed by that connection,
+selected, available, untombstoned, and confirmed at the same grant revision.
+The caller also supplies the terminal, parent, and optional root observation
+versions captured before its provider fetch. Any selection, availability, or
+resource refresh during that fetch changes a version and makes the stale write
+conflict. Read projections recheck those persisted versions plus the live
+connection, full selected scope chain, canonical item lifecycle, and retention
+deadline, so toggling a scope off and on cannot resurrect unrefreshed content.
+An omitted item is marked stale and immediately becomes unavailable for
+capture; omission does not tombstone its canonical identity, unlink anything,
+or mutate a Uredan task. Boards revisions and provider `ChangedDate` cannot move
+backward. A later same-revision presentation refresh may reflect a renamed
+scope, resolved backlink, or reviewed state-catalog context under a fresh scope
+fence; same-confirmation equivocation still conflicts.
+
+Every confirmed observation records `retention_expires_at` exactly seven days
+after `last_confirmed_at`; expired rows project stale and capture-disabled.
+Confirmation instants more than five minutes ahead of the trusted server clock
+are rejected. The deadline is still only a cleanup marker in this slice: no
+scheduler or purge operation consumes it. Migration 0040 adds the collection
+and observation tables additively and does not alter the deployed GitHub item
+or task-link authorities protected by ADR 0042.
+
+This remains infrastructure-only. It adds no provider call, polling worker,
+cursor, route, Settings or Available work UI, browser capability, MCP tool,
+task link, task-capture mutation, provider-registry entry, feature-flag reader,
+cleanup scheduler, or Azure rollout. Whole-journey verification is therefore
+the normalized adapter contract, additive migration chain,
+owner/FK/CAS/concurrency PostgreSQL coverage, unchanged GitHub schema and
+repository tests, architecture/MCP gates, and ordinary product regression
+matrix; live Azure, Settings, browser/MCP, source-link, and capture testing
+remain later gates.
+
+Before a polling worker is enabled, persistence must use bounded bulk writes
+(or adopt and prove a smaller complete-set limit) and enforce an aggregate
+owner/connection quota. The current per-item transaction is suitable for this
+inert contract and focused correctness tests, not approval to process the
+7,500-item adapter ceiling in one runtime invocation.
 
 ## User outcome and frequency
 
@@ -682,13 +736,15 @@ rendering.
 | Pull request                    | provider `azure_devops`; kind `pull_request`; organization ID/label; artifact ID; project and repository GUID/name; positive PR ID; bounded title; Active lifecycle; draft flag; owner author/reviewer relationship; creation and optional closed time; last-confirmed time; validated backlink; stale flag | creator/reviewer IDs solely to calculate owner relationship          | description, branches, commits, diffs, files, reviewers/votes, comments/threads, policies, statuses, builds, merge options, identities/emails/avatars, raw payload                         |
 | Linked task provenance          | canonical external identity; bounded source label/title snapshot; relationship mode; last-confirmed lifecycle/category; validated backlink; health; link version                                                                                                                                            | none                                                                 | OAuth material, source body, task notes in provider telemetry, raw provider data                                                                                                           |
 
-Unlinked projections expire after seven days without confirmation. A linked
-task retains its bounded provenance snapshot through completion, movement,
-recoverable Trash, and connection loss; unlink or permanent deletion follows
-the canonical link lifecycle. Disconnect purges credentials, selections,
-cursors, hook configuration, and otherwise-unreferenced observations while
-preserving bounded provenance needed by existing tasks. Account deletion
-purges all remaining owner data after remote-access cleanup has been attempted.
+Each confirmed unlinked projection records a retention marker exactly seven
+days after confirmation. The inert persistence slice does not yet schedule or
+perform expiry cleanup. A later linked task retains its bounded provenance
+snapshot through completion, movement, recoverable Trash, and connection loss;
+unlink or permanent deletion follows the canonical link lifecycle. A later
+disconnect flow purges credentials, selections, cursors, hook configuration,
+and otherwise-unreferenced observations while preserving bounded provenance
+needed by existing tasks. Account deletion purges all remaining owner data
+after remote-access cleanup has been attempted.
 
 ### Exact data endpoint allowlist
 
