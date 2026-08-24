@@ -103,8 +103,12 @@ export async function createPostgresTestHarness(): Promise<PostgresTestHarness> 
         calendarProjectionStates: string | null;
         calendarWatchChannels: string | null;
         integrationConnections: string | null;
+        integrationItemCollections: string | null;
+        integrationItemObservations: string | null;
         integrationOAuthTransactions: string | null;
         integrationProviderSubjects: string | null;
+        integrationResourceObservations: string | null;
+        integrationSourceResources: string | null;
         mcpAuditEvents: string | null;
         mcpOAuthGrants: string | null;
         mutationReceipts: string | null;
@@ -139,8 +143,12 @@ export async function createPostgresTestHarness(): Promise<PostgresTestHarness> 
            to_regclass('public.calendar_provider_subject_quarantines')::text as "calendarProviderSubjectQuarantines",
            to_regclass('public.calendar_projection_states')::text as "calendarProjectionStates",
            to_regclass('public.integration_connections')::text as "integrationConnections",
+           to_regclass('public.integration_item_collections')::text as "integrationItemCollections",
+           to_regclass('public.integration_item_observations')::text as "integrationItemObservations",
            to_regclass('public.integration_oauth_transactions')::text as "integrationOAuthTransactions",
            to_regclass('public.integration_provider_subjects')::text as "integrationProviderSubjects",
+           to_regclass('public.integration_resource_observations')::text as "integrationResourceObservations",
+           to_regclass('public.integration_source_resources')::text as "integrationSourceResources",
            to_regclass('public.mcp_oauth_grants')::text as "mcpOAuthGrants",
            to_regclass('public.mcp_audit_events')::text as "mcpAuditEvents",
            to_regclass('public.push_subscriptions')::text as "pushSubscriptions",
@@ -176,8 +184,12 @@ export async function createPostgresTestHarness(): Promise<PostgresTestHarness> 
         !tables.calendarProviderSubjectQuarantines ||
         !tables.calendarProjectionStates ||
         !tables.integrationConnections ||
+        !tables.integrationItemCollections ||
+        !tables.integrationItemObservations ||
         !tables.integrationOAuthTransactions ||
         !tables.integrationProviderSubjects ||
+        !tables.integrationResourceObservations ||
+        !tables.integrationSourceResources ||
         !tables.mcpOAuthGrants ||
         !tables.mcpAuditEvents ||
         !tables.pushSubscriptions ||
@@ -239,6 +251,10 @@ export async function createPostgresTestHarness(): Promise<PostgresTestHarness> 
            calendar_account_deletion_fences,
            calendar_provider_subject_quarantines,
            integration_oauth_transactions,
+           integration_item_observations,
+           integration_item_collections,
+           integration_resource_observations,
+           integration_source_resources,
            integration_connections,
            integration_provider_subjects,
            calendar_oauth_transactions,

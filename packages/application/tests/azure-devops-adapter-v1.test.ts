@@ -523,6 +523,7 @@ describe("Azure DevOps response projection", () => {
       sourceNumber: 42,
       title: "Ship the Azure adapter contract",
       providerTypeLabel: "Custom Work",
+      providerState: { label: "Doing", category: "in_progress" },
       lifecycleState: "open",
       relationship: "assigned",
       revision: "rev:7",
@@ -560,7 +561,32 @@ describe("Azure DevOps response projection", () => {
       },
       workItemContext
     );
-    expect(completed).toMatchObject({ lifecycleState: "closed", availableForCapture: false });
+    expect(completed).toMatchObject({
+      providerState: { label: "Done", category: "completed" },
+      lifecycleState: "closed",
+      availableForCapture: false
+    });
+  });
+
+  it("normalizes every accepted Azure Boards state category", () => {
+    const expectedCategories = {
+      Ready: "proposed",
+      Doing: "in_progress",
+      Verified: "resolved",
+      Done: "completed",
+      Removed: "removed"
+    } as const;
+
+    for (const [label, category] of Object.entries(expectedCategories)) {
+      const item = projectAzureDevOpsWorkItemV1(
+        {
+          ...workItemResponse,
+          fields: { ...workItemResponse.fields, "System.State": label }
+        },
+        workItemContext
+      );
+      expect(item.providerState).toEqual({ label, category });
+    }
   });
 
   it("projects bounded work-item batches and rejects duplicate identities", () => {
@@ -660,6 +686,7 @@ describe("Azure DevOps response projection", () => {
       },
       itemKind: "pull_request",
       sourceNumber: 73,
+      providerState: { label: "active", category: "active" },
       lifecycleState: "draft",
       relationship: "review_requested",
       providerCreatedAt: "2026-08-23T10:00:00.000Z",
@@ -674,6 +701,27 @@ describe("Azure DevOps response projection", () => {
     expect(
       azureDevOpsPullRequestProjectionAdapterV1.project(pullRequestResponse, pullRequestContext)
     ).toEqual(item);
+  });
+
+  it("normalizes every accepted Azure Repos pull-request state", () => {
+    const expectedCategories = {
+      active: "active",
+      completed: "completed",
+      abandoned: "abandoned"
+    } as const;
+
+    for (const [status, category] of Object.entries(expectedCategories)) {
+      const item = projectAzureDevOpsPullRequestV1(
+        {
+          ...pullRequestResponse,
+          status,
+          isDraft: false,
+          closedDate: status === "active" ? null : "2026-08-24T08:05:00Z"
+        },
+        pullRequestContext
+      );
+      expect(item.providerState).toEqual({ label: status, category });
+    }
   });
 
   it("keeps the PR digest stable when disallowed fields or key order change", () => {

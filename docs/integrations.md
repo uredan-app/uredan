@@ -88,20 +88,69 @@ confirmation may advance freshness without churning the selection CAS version
 when no semantic observation field changed. The 500-resource connection limit
 is enforced before a write can partially commit.
 
-Neither repository has an app route, configuration reader, background
-claimant, Settings caller, or provider HTTP caller. Azure remains unregistered,
-and the new tables do not persist work-item or pull-request snapshots, cursors,
-task links, or provider payloads. They do not alter GitHub or Calendar storage,
-widen the GitHub v1 browser/MCP DTO, or activate product behavior. Durable
-policy scopes, item-observation replacement generations, cleanup scheduling,
-provider-bound hashing/encryption wiring, provider-neutral application
-capabilities, browser/MCP adapters, and runtime gates remain separate accepted
-implementation slices. Reconnect confirmation uses a monotonic grant revision
-and compare-and-swap; stale overlapping reconnects and resource writes fail
-closed. Token refresh and provider-derived health updates remain deferred. The
-local purge method is deliberately not a complete Disconnect operation; a
-later owner-scoped service must first fence new work and attempt the accepted
+The connection and selectable-resource repositories have no app route,
+configuration reader, background claimant, Settings caller, or provider HTTP
+caller. Reconnect confirmation uses a monotonic grant revision and
+compare-and-swap; stale overlapping reconnects and resource writes fail closed.
+Token refresh and provider-derived health updates remain deferred. The local
+purge method is deliberately not a complete Disconnect operation; a later
+owner-scoped service must first fence new work and attempt the accepted
 best-effort remote cleanup before invoking it.
+
+An additional inert Azure-only item repository now accepts one complete
+zero-or-more replacement set for one selected project and Boards work-item kind,
+or one selected repository and Repos pull-request kind. The canonical sorted
+set has an owner/connection/scope-bound digest and a monotonic generation. An
+exact later replay may advance confirmation without generation churn; an older
+complete set is ignored, while a different set at the same confirmation instant
+fails closed. An empty confirmed set is meaningful and marks every prior
+observation in that exact collection stale rather than silently leaving it
+available.
+
+Items reuse `integration_source_resources` as their connection-independent
+canonical exact identity. The same exact item observed through two connections
+therefore has one canonical owner-scoped identity and two complete,
+connection-scoped observations. Each observation retains only the normalized
+work-source projection: item kind and number, bounded title and type, bounded
+provider-state label plus one of the reviewed normalized categories, lifecycle,
+owner relationship, validated backlink, revision/projection digest, provider
+timestamps, last confirmation, and capture availability. An item omitted from
+a newer complete set is retained as stale and made unavailable for capture; it
+does not tombstone the canonical identity or mutate any task.
+
+Replacement locks and verifies the exact Azure connection subject and current
+grant revision, then requires the complete organization-to-project or
+organization-to-project-to-repository chain to belong to that connection,
+remain selected and available, carry the same confirmed grant revision, and
+still match the observation versions captured before the provider fetch. A
+deselect/reselect or resource refresh therefore invalidates an in-flight or
+retained set until a new complete replacement confirms against the new scope
+versions. Read projections independently derive effective staleness and capture
+eligibility from the live connection, full scope chain, canonical item
+lifecycle, and retention deadline; stored capture flags are not authorization.
+
+Boards revision and provider `ChangedDate` cannot regress. A later
+same-revision presentation refresh may update renamed scope labels, a resolved
+backlink, or reviewed state-catalog context under a fresh scope fence; different
+semantics at the same confirmation instant still fail closed. Confirmation
+timestamps more than five minutes ahead of the trusted server clock are
+rejected. Every confirmed observation records a retention marker exactly seven
+days after its last confirmation, and expired rows read as stale and
+capture-disabled. This slice does not schedule or perform retention cleanup.
+
+Azure remains unregistered. None of these repositories has a runtime caller,
+provider request, route, Settings UI, browser capability, MCP tool, task link,
+task-capture mutation, cleanup scheduler, cursor, or provider payload retention.
+They do not alter GitHub or Calendar storage, widen the GitHub v1 browser/MCP
+DTO, or activate product behavior. Durable policy scopes, source-link cutover,
+provider-neutral application capabilities, browser/MCP adapters, runtime gates,
+and rollout remain separate accepted implementation slices.
+
+Runtime activation must also replace the deliberately simple per-item writes
+with bounded bulk persistence (or prove a smaller end-to-end limit) and enforce
+an aggregate owner/connection quota. The inert repository validates at most
+7,500 items in one complete set, but it is not yet approved as a polling-worker
+execution plan at that maximum.
 
 Migration 0038 creates only the two new tables, their owner-scoped foreign keys,
 checks, and indexes. It alters or backfills no deployed row. Rollback stops any
@@ -116,6 +165,14 @@ indexes. It does not alter, backfill, reference, or widen the live GitHub
 the inert additive tables in place and disables any future caller; item
 observation and Azure task capture remain blocked on the separately gated ADR
 0042 source-link transition.
+
+Migration 0040 adds only `integration_item_collections` and
+`integration_item_observations` plus their owner-, connection-, provider-,
+scope-, and canonical-identity constraints and indexes. It neither changes the
+legacy GitHub item/link tables nor makes Azure discovery or capture reachable.
+Rollback disables any future item writer and keeps the additive tables for a
+forward fix; it does not delete retained observations or down-migrate shared
+data.
 
 Before a second provider receives a resource writer, the connection foundation
 needs its separately reviewed online preparer for a provider-bearing subject

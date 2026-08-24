@@ -7,6 +7,7 @@ import {
   normalizedWorkSourceItemSchema,
   WorkSourceAdapterError,
   type NormalizedWorkSourceItem,
+  type NormalizedWorkSourceProviderStateCategory,
   type WorkSourceProviderProjectionAdapter
 } from "../../work-sources/provider-adapter";
 import {
@@ -362,6 +363,17 @@ function activeWorkItemCategory(category: AzureDevOpsWorkItemStateCategory): boo
   return category === "Proposed" || category === "InProgress" || category === "Resolved";
 }
 
+const normalizedWorkItemStateCategory = {
+  Proposed: "proposed",
+  InProgress: "in_progress",
+  Resolved: "resolved",
+  Completed: "completed",
+  Removed: "removed"
+} as const satisfies Record<
+  AzureDevOpsWorkItemStateCategory,
+  NormalizedWorkSourceProviderStateCategory
+>;
+
 export function projectAzureDevOpsWorkItemV1(
   response: unknown,
   context: AzureDevOpsWorkItemProjectionContextV1
@@ -414,6 +426,10 @@ export function projectAzureDevOpsWorkItemV1(
     sourceNumber: parsed.id,
     title: parsed.fields["System.Title"],
     providerTypeLabel: parsed.fields["System.WorkItemType"],
+    providerState: {
+      label: parsed.fields["System.State"],
+      category: normalizedWorkItemStateCategory[state.category]
+    },
     lifecycleState: availableForCapture ? "open" : "closed",
     relationship,
     containers: [
@@ -611,6 +627,12 @@ export function projectAzureDevOpsPullRequestV1(
       : parsed.status === "completed"
         ? "merged"
         : "closed";
+  const providerStateCategory =
+    parsed.status === "active"
+      ? "active"
+      : parsed.status === "completed"
+        ? "completed"
+        : "abandoned";
   const externalUrl = createAzureDevOpsBacklink({
     resolvedServiceBase: trusted.resolvedServiceBase,
     kind: "pull_request",
@@ -645,6 +667,10 @@ export function projectAzureDevOpsPullRequestV1(
     sourceNumber: parsed.pullRequestId,
     title: parsed.title,
     providerTypeLabel: "Pull request",
+    providerState: {
+      label: parsed.status,
+      category: providerStateCategory
+    },
     lifecycleState,
     relationship,
     containers: [

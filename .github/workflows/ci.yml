@@ -234,6 +234,7 @@ jobs:
           tests/work-sources.integration.test.ts
           tests/integration-connections.integration.test.ts
           tests/integration-resources.integration.test.ts
+          tests/integration-items.integration.test.ts
           tests/external-work-source-link-writer.integration.test.ts
           --no-file-parallelism
 
