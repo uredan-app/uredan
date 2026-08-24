@@ -118,16 +118,40 @@ export {
   integrationDirections,
   integrationDirectionSchema,
   integrationDirectionSupportSchema,
+  integrationProviderCapabilitySelectionSchema,
   integrationProviderManifestSchema,
   integrationProviderPolicySchema,
   IntegrationProviderPolicyError,
   IntegrationProviderUrlError,
   parseIntegrationProviderManifest,
   type IntegrationDirection,
+  type IntegrationProviderCapabilitySelection,
   type IntegrationProviderManifest,
   type IntegrationProviderPolicy,
   type ReadonlyIntegrationProviderManifest
 } from "./integrations/provider-manifest";
+export {
+  createIntegrationProviderSafeDefaultIntent,
+  describeIntegrationProviderCapabilityMatrix,
+  integrationProviderPolicyPlanningErrorCodes,
+  integrationProviderPolicyReasonCodes,
+  IntegrationProviderPolicyPlanningError,
+  planIntegrationProviderPolicyChange,
+  settleIntegrationProviderPolicyAuthorization,
+  type ConfirmedIntegrationProviderPolicy,
+  type IntegrationProviderAuthorizationOutcome,
+  type IntegrationProviderCapabilityMatrixEntry,
+  type IntegrationProviderCapabilityState,
+  type IntegrationProviderPolicyAuthorizationContext,
+  type IntegrationProviderPolicyChangePlan,
+  type IntegrationProviderPolicyIntent,
+  type IntegrationProviderPolicyIssue,
+  type IntegrationProviderPolicyPlanningErrorCode,
+  type IntegrationProviderPolicyReasonCode,
+  type IntegrationProviderPolicySettlement,
+  type IntegrationProviderPolicyTarget,
+  type TrustedIntegrationProviderPolicyConfirmationReceipt
+} from "./integrations/provider-policy";
 export { githubProviderManifestV1 } from "./integrations/provider-manifests/github-v1";
 export { googleCalendarProviderManifestV1 } from "./integrations/provider-manifests/google-calendar-v1";
 export {

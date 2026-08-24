@@ -80,6 +80,7 @@ export const googleCalendarProviderManifestV1 = parseIntegrationProviderManifest
           support: "supported",
           minimumScopes: googleCalendarReadScopes,
           escalatedScopes: [],
+          providerAccess: "read_only",
           activation: "explicit",
           confirmation: "not_required",
           disableBehavior: "stop_future_work"
@@ -88,6 +89,7 @@ export const googleCalendarProviderManifestV1 = parseIntegrationProviderManifest
           support: "supported",
           minimumScopes: googleCalendarReadScopes,
           escalatedScopes: [],
+          providerAccess: "read_only",
           activation: "explicit",
           confirmation: "explicit_action",
           disableBehavior: "stop_future_work"

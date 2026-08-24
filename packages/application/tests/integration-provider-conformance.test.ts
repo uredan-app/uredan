@@ -168,6 +168,7 @@ const outboundOnlyFixtureManifest = parseIntegrationProviderManifest({
           support: "supported",
           minimumScopes: [],
           escalatedScopes: outboundOnlyPermissions,
+          providerAccess: "provider_write",
           activation: "explicit",
           confirmation: "preview_and_confirm",
           disableBehavior: "stop_future_work"
@@ -277,6 +278,7 @@ const selectedTwoWayFixtureManifest = parseIntegrationProviderManifest({
           support: "supported",
           minimumScopes: [selectedTwoWayPermissions[0]],
           escalatedScopes: [],
+          providerAccess: "read_only",
           activation: "explicit",
           confirmation: "not_required",
           disableBehavior: "stop_future_work"
@@ -306,6 +308,7 @@ const selectedTwoWayFixtureManifest = parseIntegrationProviderManifest({
           support: "supported",
           minimumScopes: [selectedTwoWayPermissions[0]],
           escalatedScopes: [selectedTwoWayPermissions[1]],
+          providerAccess: "provider_write",
           activation: "explicit",
           confirmation: "preview_and_confirm",
           disableBehavior: "stop_future_work"
