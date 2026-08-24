@@ -1,0 +1,18 @@
+{
+  "fingerprintAlgorithm": "sha256-canonical-json-v1",
+  "historyVersion": 1,
+  "providers": {
+    "github": [
+      {
+        "manifestVersion": 1,
+        "sha256": "2bd0c6e1331583b5520b804e0a91338f0e673f05ef2a1bdc3bd03bf4c8a91049"
+      }
+    ],
+    "google_calendar": [
+      {
+        "manifestVersion": 1,
+        "sha256": "c41513bbb8984f251213a752c71ddb7edd966d07574cf5da36fbfcfbeedfd510"
+      }
+    ]
+  }
+}
