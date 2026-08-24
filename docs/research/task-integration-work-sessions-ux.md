@@ -2,7 +2,7 @@
 
 Status: accepted product direction and implementation brief
 
-Last reviewed: 2026-08-23
+Last reviewed: 2026-08-25
 
 ## User outcome and frequency
 
@@ -105,6 +105,70 @@ release gates rather than claimed runtime proof.
    neutral fallback. Selected because it distinguishes the named clients when
    the runtime explicitly supplies that context and remains truthful when it
    does not, without changing server authorization.
+
+## Multi-client handoff interaction amendment
+
+The 2026-08-25 AIC-00 review traced the existing desktop context menu, mobile
+ellipsis menu, task-details header, Codex deep-link composer, Settings AI access,
+work-session projections, read-only/offline states, and connection revocation.
+The current **Open in Codex** path is one activation in Uredan followed by review
+and submission in Codex. Ordinary capture, planning, editing, and completion do
+not enter that path.
+
+Current official client guidance was revalidated on 2026-08-25. ChatGPT tests a
+public Streamable HTTP endpoint in developer mode, then enables the connection
+per conversation and evaluates direct, indirect, follow-up, write-confirmation,
+and unsupported cases. Claude adds a public remote connector, requires each
+organization member to connect their own account, and enables it per
+conversation. Cursor supports OAuth-backed Streamable HTTP servers through
+Marketplace or user-level MCP configuration. None documents one portable deep
+link that can safely prefill the same reviewed task handoff in all four hosts.
+Authenticated Claude and Cursor product profiles were not available during this
+contract review, so exact live labels, host identity injection, and current-run
+references remain release evidence rather than accepted assumptions.
+
+Three integration options were compared:
+
+1. Keep **Open in Codex** and add one neutral **Copy for assistant** action at
+   the same single-task insertion points. Selected. It preserves the current
+   Codex path, gives every other client a reviewable credential-free prompt,
+   and adds no provider picker, destination, or modal.
+2. Replace **Open in Codex** with a **Work with assistant...** submenu containing
+   ChatGPT, Codex, Claude, and Cursor actions. Rejected because only Codex has an
+   accepted prefill link, the other rows would be copy aliases, and the submenu
+   would add a step to the existing Codex journey while implying unsupported
+   provider-specific launch behavior.
+3. Initiate entirely inside the connected client. Rejected as the only path
+   because the user has no direct, reviewable way to transfer the exact task ID
+   and bounded user-visible Markdown from the task surface. It remains a valid
+   alternate path when the user already has the canonical task ID.
+
+**Copy for assistant** prepares the same canonical task Markdown as **Open in
+Codex**, preceded by the bounded **Work on this Uredan task** instruction and
+the explicit task ID. It includes title, completion state, user-visible notes,
+and nested checklist titles and completion state. It excludes credentials,
+owner IDs, hidden history, attachment bodies, calendar source URLs, unrelated
+tasks, OAuth metadata, and work-session history. The action writes only to the
+local clipboard. It never opens a provider, submits a prompt, starts a session,
+changes Status, or records telemetry containing the prompt.
+
+On success, feedback says only **Assistant handoff copied**. On clipboard
+failure, the task surface stays open, focus returns to the action, and a
+retryable inline error does not expose the prepared text in logs. The user
+pastes, reviews, and submits in the chosen connected client. Only a successful
+`work_sessions.start` response may establish that work began. Missing or
+ambiguous active-host context displays **External client**; a named ChatGPT,
+Codex, Claude, or Cursor label is client-reported presentation metadata and
+never replaces the verified OAuth client/grant used for mutation ownership.
+
+This action is presentation-only and available in read-only mode. It is
+disabled while its bounded Markdown is being prepared, unavailable for
+multi-selection, and does not depend on MCP being connected or online after the
+task context is already loaded. Desktop, 375 px mobile, keyboard, touch, focus
+return, reduced motion, overflow, loading, copy failure, read-only, and offline
+coverage reuse the existing **Open in Codex** and **Copy as Markdown** contracts.
+The standard Codex handoff remains one Uredan activation; the neutral path adds
+one explicit paste in the selected host but no recurring Uredan step.
 
 ## Recommended integration and before/after steps
 

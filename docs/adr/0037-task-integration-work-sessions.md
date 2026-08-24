@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-08-20
-- Amended: 2026-08-23
+- Amended: 2026-08-23, 2026-08-25
 - Extends:
   [ADR 0012](./0012-mcp-first-application-access.md),
   [ADR 0032](./0032-task-status-workflows.md), and
@@ -70,6 +70,13 @@ definition, it assigns that definition using the current task version. It never
 enables Status, guesses among several candidates, reopens completed work, or
 turns session completion into task completion. Partial session/Status outcomes
 are reported separately.
+
+The browser handoff accepted by ADR 0033 remains presentation-only. **Open in
+Codex** opens one reviewable local composer, while **Copy for assistant** copies
+the same bounded instruction, exact task ID, and user-visible Markdown for
+manual review and submission in another client. Neither action creates a work
+session. A client may claim that work began only after its own provider-neutral
+start call returns the authoritative session.
 
 One invocation keeps one generated session ID and idempotency key across
 retries. A follow-up with the current server-returned session ID and version

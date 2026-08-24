@@ -2016,16 +2016,18 @@ the dialog instead of leaving Uredan. A stale or deleted task removes both the
 query parameter and its history marker.
 
 The task-details header keeps **Task details** at the leading edge and groups
-**Open in Codex** immediately before Close or Back. The Codex action uses the
-same Markdown task export as **Copy as Markdown**, adds the explicit Uredan task
-ID, and opens a reviewable unsent local composer through the accepted deep-link
-handoff in ADR 0033. At narrow widths it may show only the labelled external-link
-icon with the shared hover explanation while retaining a 44 px touch target.
-The same action is available from the visible mobile task ellipsis as part of
+**Copy for assistant** and **Open in Codex** immediately before Close or Back.
+Both actions use the same Markdown task export as **Copy as Markdown** and add
+the explicit Uredan task ID. The neutral action copies a reviewable prompt for
+manual submission in a connected client; the Codex action opens the existing
+reviewable unsent local composer through the accepted deep-link handoff in ADR 0033. At narrow widths they may show only labelled copy and external-link icons
+with the shared hover explanation while retaining 44 px touch targets. The same
+actions are available from the visible mobile task ellipsis as part of
 single-task desktop/mobile action parity.
-Preparing checklist content may make only that action pending; failure keeps the
-dialog open, returns focus to the action, and reports one inline retryable error.
-The action remains presentation-only and never changes task state, logs the
+Preparing checklist content may make only the invoked action pending; failure
+keeps the dialog open, returns focus to that action, and reports one inline
+retryable error. **Assistant handoff copied** confirms only the local clipboard
+write. Neither action claims submission or work, changes task state, logs the
 prompt, or adds a task capability.
 
 At 768 px and wider, keep the dialog centered with a bounded width and height.
