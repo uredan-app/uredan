@@ -60,6 +60,27 @@ export class IntegrationProviderPolicyPlanningError extends Error {
   }
 }
 
+export const integrationProviderActivePolicyErrorCodes = [
+  "invalid_manifest",
+  "invalid_request",
+  "invalid_confirmed_policy",
+  "confirmed_manifest_mismatch",
+  "granted_scope_undeclared"
+] as const;
+
+export type IntegrationProviderActivePolicyErrorCode =
+  (typeof integrationProviderActivePolicyErrorCodes)[number];
+
+export class IntegrationProviderActivePolicyError extends Error {
+  readonly code: IntegrationProviderActivePolicyErrorCode;
+
+  constructor(code: IntegrationProviderActivePolicyErrorCode) {
+    super("Integration provider active policy materialization failed.");
+    this.name = "IntegrationProviderActivePolicyError";
+    this.code = code;
+  }
+}
+
 export interface IntegrationProviderPolicyTarget {
   readonly capabilityId: string;
   readonly resourceType: string;
@@ -124,6 +145,58 @@ export interface ConfirmedIntegrationProviderPolicy {
   readonly version: number;
   readonly intent: IntegrationProviderPolicyIntent;
 }
+
+const trustedActivePolicyBrand: unique symbol = Symbol("uredan.integration-provider-active-policy");
+
+interface TrustedIntegrationProviderActivePolicy {
+  readonly [trustedActivePolicyBrand]: true;
+}
+
+/**
+ * The only provider-adapter-facing policy representation. It is issued in process after
+ * manifest, confirmed-state, and current-permission validation and cannot be reconstructed
+ * from serialized data.
+ */
+export interface ActiveIntegrationProviderPolicy extends TrustedIntegrationProviderActivePolicy {
+  readonly policyScopeId: string;
+  readonly confirmedVersion: number;
+  readonly provider: string;
+  readonly manifestVersion: number;
+  readonly enabledCapabilities: readonly IntegrationProviderCapabilitySelection[];
+}
+
+export interface IntegrationProviderActivePolicyBlockedSelection {
+  readonly reasonCode: "additional_permission_required";
+  /** Index in the canonical, manifest-first confirmed selection order. */
+  readonly selectionIndex: number;
+}
+
+type NonEmptyIntegrationProviderActivePolicyBlockedSelections = readonly [
+  IntegrationProviderActivePolicyBlockedSelection,
+  ...IntegrationProviderActivePolicyBlockedSelection[]
+];
+
+export type IntegrationProviderActivePolicyMaterialization =
+  | {
+      readonly outcome: "off";
+      readonly activePolicy: null;
+      readonly blockedSelections: readonly [];
+    }
+  | {
+      readonly outcome: "unavailable";
+      readonly activePolicy: null;
+      readonly blockedSelections: NonEmptyIntegrationProviderActivePolicyBlockedSelections;
+    }
+  | {
+      readonly outcome: "active";
+      readonly activePolicy: ActiveIntegrationProviderPolicy;
+      readonly blockedSelections: readonly [];
+    }
+  | {
+      readonly outcome: "degraded";
+      readonly activePolicy: ActiveIntegrationProviderPolicy;
+      readonly blockedSelections: NonEmptyIntegrationProviderActivePolicyBlockedSelections;
+    };
 
 export interface TrustedIntegrationProviderPolicyConfirmationReceipt {
   /** Opaque ID issued by the trusted server-side preview capability. */
@@ -198,6 +271,7 @@ const trustedPolicyCommitSourceBrand: unique symbol = Symbol(
   "uredan.integration-provider-policy-commit-source"
 );
 const trustedPolicyCommitSources = new WeakMap<object, string>();
+const trustedActivePolicies = new WeakMap<object, string>();
 
 interface TrustedIntegrationProviderPolicyCommitSource {
   readonly [trustedPolicyCommitSourceBrand]: true;
@@ -327,6 +401,20 @@ function markTrustedPolicyCommitSource<Value extends object>(
   return deepFreeze(value) as Value & TrustedIntegrationProviderPolicyCommitSource;
 }
 
+function markTrustedActivePolicy<Value extends object>(
+  value: Value,
+  manifest: ReadonlyIntegrationProviderManifest
+): Value & TrustedIntegrationProviderActivePolicy {
+  Object.defineProperty(value, trustedActivePolicyBrand, {
+    value: true,
+    configurable: false,
+    enumerable: false,
+    writable: false
+  });
+  trustedActivePolicies.set(value, manifestDigest(manifest));
+  return deepFreeze(value) as Value & TrustedIntegrationProviderActivePolicy;
+}
+
 /** @internal Commit adapters require the exact planner-issued object and immutable manifest. */
 export function isTrustedIntegrationProviderPolicyCommitSource(
   input: unknown,
@@ -336,6 +424,18 @@ export function isTrustedIntegrationProviderPolicyCommitSource(
     typeof input === "object" &&
     input !== null &&
     trustedPolicyCommitSources.get(input) === manifestDigest(manifest)
+  );
+}
+
+/** @internal Provider adapters require the exact materializer-issued object and manifest. */
+export function isTrustedIntegrationProviderActivePolicy(
+  input: unknown,
+  manifest: ReadonlyIntegrationProviderManifest
+): input is ActiveIntegrationProviderPolicy {
+  return (
+    typeof input === "object" &&
+    input !== null &&
+    trustedActivePolicies.get(input) === manifestDigest(manifest)
   );
 }
 
@@ -367,6 +467,13 @@ const confirmedPolicySchema = z
     policyScopeId: opaquePolicyIdSchema,
     version: z.number().int().nonnegative(),
     intent: policyIntentSchema
+  })
+  .strict();
+const activePolicyInputSchema = z
+  .object({
+    manifest: z.unknown(),
+    confirmed: z.unknown(),
+    grantedScopes: z.unknown()
   })
   .strict();
 const confirmationReceiptSchema = z
@@ -803,6 +910,122 @@ function permissionSatisfiedIntent(
     manifestVersion: manifest.manifestVersion,
     enabledCapabilities
   };
+}
+
+function activePolicyError(code: IntegrationProviderActivePolicyErrorCode): never {
+  throw new IntegrationProviderActivePolicyError(code);
+}
+
+function requireBlockedSelections(
+  blockedSelections: readonly IntegrationProviderActivePolicyBlockedSelection[]
+): NonEmptyIntegrationProviderActivePolicyBlockedSelections {
+  const [first, ...remaining] = blockedSelections;
+  if (!first) return activePolicyError("invalid_confirmed_policy");
+  return [first, ...remaining];
+}
+
+/**
+ * Materializes the exact permission-satisfied subset that provider adapters may execute.
+ * Confirmed intent remains unchanged when a current permission is unavailable.
+ */
+export function materializeIntegrationProviderActivePolicy(input: {
+  readonly manifest: ReadonlyIntegrationProviderManifest;
+  readonly confirmed: ConfirmedIntegrationProviderPolicy;
+  readonly grantedScopes: readonly string[];
+}): IntegrationProviderActivePolicyMaterialization;
+export function materializeIntegrationProviderActivePolicy(
+  input: unknown
+): IntegrationProviderActivePolicyMaterialization;
+export function materializeIntegrationProviderActivePolicy(
+  input: unknown
+): IntegrationProviderActivePolicyMaterialization {
+  const envelope = activePolicyInputSchema.safeParse(input);
+  if (!envelope.success) return activePolicyError("invalid_request");
+
+  const parsedManifest = integrationProviderManifestSchema.safeParse(envelope.data.manifest);
+  if (!parsedManifest.success) return activePolicyError("invalid_manifest");
+  const manifest = parsedManifest.data;
+
+  const parsedConfirmed = confirmedPolicySchema.safeParse(envelope.data.confirmed);
+  if (!parsedConfirmed.success) return activePolicyError("invalid_confirmed_policy");
+
+  let confirmed: ConfirmedIntegrationProviderPolicy;
+  try {
+    confirmed = validateConfirmed(manifest, parsedConfirmed.data);
+  } catch (error) {
+    if (
+      error instanceof IntegrationProviderPolicyPlanningError &&
+      error.code === "confirmed_manifest_mismatch"
+    ) {
+      return activePolicyError("confirmed_manifest_mismatch");
+    }
+    return activePolicyError("invalid_confirmed_policy");
+  }
+
+  let grants: ReturnType<typeof parseGrantedScopes>;
+  try {
+    grants = parseGrantedScopes(manifest, envelope.data.grantedScopes);
+  } catch {
+    return activePolicyError("invalid_request");
+  }
+  if (grants.undeclared) return activePolicyError("granted_scope_undeclared");
+
+  const canonicalIntent = canonicalizeIntent(manifest, confirmed.intent);
+  if (canonicalIntent.enabledCapabilities.length === 0) {
+    return deepFreeze({ outcome: "off", activePolicy: null, blockedSelections: [] });
+  }
+
+  const grantedScopeSet = new Set(grants.declaredGrantedScopes);
+  const permittedSelections: IntegrationProviderCapabilitySelection[] = [];
+  const blockedSelections: IntegrationProviderActivePolicyBlockedSelection[] = [];
+  for (const [selectionIndex, selection] of canonicalIntent.enabledCapabilities.entries()) {
+    const result = selectionState(manifest, grantedScopeSet, selection, selectionIndex);
+    if (!result.state || result.issue) return activePolicyError("invalid_confirmed_policy");
+    if (result.state.permissionStatus === "permission_required") {
+      blockedSelections.push({ reasonCode: "additional_permission_required", selectionIndex });
+    } else {
+      permittedSelections.push(selection);
+    }
+  }
+
+  if (permittedSelections.length === 0) {
+    return deepFreeze({
+      outcome: "unavailable",
+      activePolicy: null,
+      blockedSelections: requireBlockedSelections(blockedSelections)
+    });
+  }
+
+  try {
+    assertIntegrationProviderPolicy(manifest, {
+      provider: manifest.provider,
+      manifestVersion: manifest.manifestVersion,
+      grantedScopes: grants.declaredGrantedScopes,
+      enabledCapabilities: permittedSelections
+    });
+  } catch {
+    return activePolicyError("invalid_confirmed_policy");
+  }
+
+  const activePolicy = markTrustedActivePolicy(
+    {
+      policyScopeId: confirmed.policyScopeId,
+      confirmedVersion: confirmed.version,
+      provider: manifest.provider,
+      manifestVersion: manifest.manifestVersion,
+      enabledCapabilities: permittedSelections
+    },
+    manifest
+  );
+  return deepFreeze(
+    blockedSelections.length === 0
+      ? { outcome: "active", activePolicy, blockedSelections: [] }
+      : {
+          outcome: "degraded",
+          activePolicy,
+          blockedSelections: requireBlockedSelections(blockedSelections)
+        }
+  );
 }
 
 export function describeIntegrationProviderCapabilityMatrix(input: {
