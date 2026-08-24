@@ -101,6 +101,20 @@ External systems remain authoritative for their resources while Uredan owns the
 task lifecycle. Outbound mutation, many-source task consolidation, signed
 events, and arbitrary automation remain separately gated.
 
+[ADR 0043](./docs/adr/0043-read-only-azure-devops-work-sources.md) accepts one
+bounded Azure DevOps expansion: Entra-backed Azure DevOps Services accounts may
+observe selected Boards work items and Repos pull requests in the existing
+Available work journey and explicitly create linked Uredan tasks. Azure DevOps
+Server, personal access tokens, legacy Azure DevOps OAuth, MSA-only accounts,
+automatic import, lifecycle coupling, source-code ingestion, and provider
+write-back remain excluded. The documented `vso.code` permission is broader
+than Uredan's pull-request projection, so the adapter must retain an exact
+endpoint and field allowlist and must not claim least provider-side authority.
+Polling and bounded refetch are authoritative; optional service hooks are only
+authenticated channel-token hints. Browser/MCP parity, independent connection
+recovery, default-off rollout, and provider-specific conformance remain gates
+before Azure can enter the runtime registry.
+
 ## Repository shape
 
 Use pnpm workspaces and Turborepo. The intended dependency direction is:

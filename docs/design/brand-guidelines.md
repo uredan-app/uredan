@@ -329,6 +329,18 @@ surfaces. This adds no provider color family, repository avatar, organization
 logo, or GitHub-specific token. The accepted boundary is defined by
 [ADR 0038](../adr/0038-read-only-github-work-sources.md).
 
+Azure DevOps uses that same neutral hierarchy. Keep **Azure DevOps**, **Boards
+work item** or **Pull request**, organization, project or repository, item
+number, lifecycle, relationship, and source action available as text. A
+provider-approved Microsoft or Azure DevOps mark is subordinate recognition
+metadata and never replaces those labels. Do not import Azure blue as an
+accent, reuse organization or project avatars, recolor work-item types, or turn
+Boards and Repos into separate visual systems. Broad permission, stale,
+throttled, permission-required, deleted-source, and disconnect states use the
+existing Uredan semantic tokens and explicit copy. The accepted boundary is
+defined by
+[ADR 0043](../adr/0043-read-only-azure-devops-work-sources.md).
+
 Every later registered provider follows the same provider-neutral identity
 rule accepted by
 [ADR 0040](../adr/0040-bounded-provider-integration-platform.md). A

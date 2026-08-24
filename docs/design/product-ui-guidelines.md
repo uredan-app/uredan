@@ -2457,6 +2457,65 @@ exemptions. The full UX, privacy, data, rollout, and verification contract is
 recorded in [PR 344](https://github.com/uredan-app/uredan/pull/344) and
 [ADR 0038](../adr/0038-read-only-github-work-sources.md).
 
+## Azure DevOps work sources in Settings, Planner, and Tasks
+
+Azure DevOps adds a provider to the accepted work-source journey, not another
+workflow. Keep connection, organization, project, repository, permission,
+health, reconnect, and disconnect controls on canonical
+`/settings/integrations`. Do not add Azure DevOps navigation, onboarding, a
+Boards or Repos destination, a permanent rail, automatic import, state mapping,
+or a recurring planning step. The initial boundary is Entra-backed Azure DevOps
+Services only; personal access tokens, legacy Azure DevOps OAuth, MSA-only
+accounts, and Azure DevOps Server are unavailable with a specific explanation.
+
+Setup uses **Connect Azure DevOps -> Microsoft consent -> choose accessible
+organizations and the projects or repositories that may contribute work ->
+done**. Keep resource selection inline in the provider group, preserve the
+initiating action across consent or cancellation, and return focus to the
+connected account heading, the unsupported-account explanation, or the exact
+retry action. Multiple independently authorized accounts remain separate; an
+organization, project, or repository name is presentation, not identity.
+
+Selected Boards work items and Repos pull requests appear in the existing
+provider-neutral **Available work** surface. Each row keeps visible Azure DevOps,
+organization, project, item type and number, lifecycle state, and relationship
+text. **Add**, **Add to...**, and a valid desktop drag use the same explicit,
+atomic Uredan task-capture behavior as GitHub. Observation never creates a task,
+and Azure state never completes, reopens, moves, reprioritizes, or deletes one.
+Active pull requests remain observable when Draft, with Draft shown as state
+rather than a code-review affordance. Stale or removed sources preserve bounded
+provenance while capture is disabled.
+
+The combined read-only connection discloses `vso.profile`, `vso.work`, and
+`vso.code` before consent. `vso.code` can authorize repository source even
+though Uredan needs only pull-request metadata; an endpoint and field allowlist
+constrains Uredan's behavior but does not narrow that provider-side grant. The
+UI must not describe it as source-code-free access. No source, diff, commit,
+comment, rich description, attachment, arbitrary custom field, or raw provider
+payload is retained. Polling and authenticated refetch remain authoritative;
+optional channel-token-authenticated service hooks can only request a refetch
+and cannot become setup requirements or completeness evidence.
+
+A later accepted **Prepare in Azure Boards** capability may open one editable,
+unsaved Azure form after showing the exact account, organization, project,
+work-item type, title, and Uredan backlink. The owner reviews and saves in
+Azure; Uredan must not claim creation until it observes and explicitly links
+the resulting item. Direct work-item creation, pull-request creation, code
+review, provider lifecycle write-back, and hidden synchronization remain
+excluded.
+
+At 375 px and 200% zoom, provider, account, organization, project, repository,
+scope disclosure, selection, state, and actions wrap without document overflow;
+sections stack and controls retain 44 px targets. Keyboard and touch retain the
+labelled non-drag path. Loading, no accessible organization, no selected
+resource, consent denial, unsupported account, throttling, permission loss,
+stale data, resource deletion, offline, read-only, reconnect, disconnect, and
+rollback keep local task context and expose one scoped recovery action. The
+complete journey, privacy, identity, field/endpoint allowlist, and regression
+contract is recorded in
+[`azure-devops-work-sources-ux.md`](../research/azure-devops-work-sources-ux.md)
+and [ADR 0043](../adr/0043-read-only-azure-devops-work-sources.md).
+
 ## Provider-neutral integrations platform
 
 General integrations reuse the accepted Calendar, GitHub, MCP, and work-session
