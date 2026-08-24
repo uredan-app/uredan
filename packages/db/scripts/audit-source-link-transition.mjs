@@ -25,7 +25,8 @@ const expectedShape = Object.freeze({
   externalItemOwnerIdUniqueConstraintCount: 1,
   externalItemLegacyIdentityUniqueConstraintCount: 1,
   externalItemValidatedIdentityCheckConstraintCount: 3,
-  sourceIdentityDigestColumnCount: 0
+  linkNullableSourceIdentityDigestColumnCount: 1,
+  sourceIdentityDigestColumnCount: 1
 });
 
 export const sourceLinkTransitionAuditCountKeys = Object.freeze([
@@ -43,7 +44,12 @@ export const sourceLinkTransitionAuditCountKeys = Object.freeze([
   "orphanedItemReferenceRows",
   "missingCanonicalExternalItemRows",
   "invalidCanonicalExternalItemIdentityRows",
-  "duplicateCanonicalExternalItemGroups"
+  "duplicateCanonicalExternalItemGroups",
+  "missingSourceIdentityDigestRows",
+  "invalidSourceIdentityDigestRows",
+  "mismatchedSourceIdentityDigestRows",
+  "activeSourceIdentityDigestCollisionGroups",
+  "sourceIdentityDigestRawIdentityCollisionGroups"
 ]);
 
 const sourceLinkTransitionShapeCountKeys = Object.freeze(Object.keys(expectedShape));
@@ -387,6 +393,15 @@ select
   (
     select count(*)::integer
     from column_rows
+    where table_name = 'task_external_work_links'
+      and column_name = 'source_identity_digest'
+      and column_type = 'text'::pg_catalog.regtype
+      and not is_not_null
+      and not has_default
+  ) as "linkNullableSourceIdentityDigestColumnCount",
+  (
+    select count(*)::integer
+    from column_rows
     where column_name = 'source_identity_digest'
   ) as "sourceIdentityDigestColumnCount"
 `;
@@ -402,6 +417,7 @@ with link_rows as materialized (
     provider_instance,
     resource_type,
     provider_resource_id,
+    source_identity_digest,
     state,
     relationship_mode,
     direction_policy_version,
@@ -525,6 +541,39 @@ with link_rows as materialized (
       select ascii(substr(provider_resource_id, character_position.position, 1)) as code_point
     ) character_record
   ) provider_resource_id_characters
+), link_digest_projection as materialized (
+  select
+    owner_id,
+    provider,
+    provider_instance,
+    resource_type,
+    provider_resource_id,
+    source_identity_digest,
+    state,
+    case
+      when provider is not null
+        and provider_instance is not null
+        and resource_type is not null
+        and provider_resource_id is not null
+      then pg_catalog.encode(
+        pg_catalog.sha256(
+          pg_catalog.convert_to(
+            '[' ||
+            pg_catalog.to_json('uredan-source-identity-v1'::text)::text || ',' ||
+            pg_catalog.to_json(owner_id::text)::text || ',' ||
+            pg_catalog.to_json(provider)::text || ',' ||
+            pg_catalog.to_json(provider_instance)::text || ',' ||
+            pg_catalog.to_json(resource_type)::text || ',' ||
+            pg_catalog.to_json(provider_resource_id)::text ||
+            ']',
+            'UTF8'
+          )
+        ),
+        'hex'
+      )
+      else null
+    end as expected_source_identity_digest
+  from link_rows
 )
 select
   (
@@ -679,7 +728,50 @@ select
            coalesce(provider_resource_id, item_node_id)
         having count(*) > 1
       ) duplicate_groups
-  ) as "duplicateCanonicalExternalItemGroups"
+  ) as "duplicateCanonicalExternalItemGroups",
+  (
+    select count(*)::integer
+    from link_digest_projection
+    where source_identity_digest is null
+  ) as "missingSourceIdentityDigestRows",
+  (
+    select count(*)::integer
+    from link_digest_projection
+    where source_identity_digest is not null
+      and source_identity_digest !~ '^[a-f0-9]{64}$'
+  ) as "invalidSourceIdentityDigestRows",
+  (
+    select count(*)::integer
+    from link_digest_projection
+    where source_identity_digest ~ '^[a-f0-9]{64}$'
+      and expected_source_identity_digest is not null
+      and source_identity_digest is distinct from expected_source_identity_digest
+  ) as "mismatchedSourceIdentityDigestRows",
+  (
+    select count(*)::integer
+    from (
+      select 1
+      from link_digest_projection
+      where coalesce(state, 'active') = 'active'
+        and source_identity_digest ~ '^[a-f0-9]{64}$'
+      group by owner_id, source_identity_digest
+      having count(*) > 1
+    ) collision_groups
+  ) as "activeSourceIdentityDigestCollisionGroups",
+  (
+    select count(*)::integer
+    from (
+      select 1
+      from link_digest_projection
+      where source_identity_digest ~ '^[a-f0-9]{64}$'
+        and provider is not null
+        and provider_instance is not null
+        and resource_type is not null
+        and provider_resource_id is not null
+      group by owner_id, source_identity_digest
+      having count(distinct (provider, provider_instance, resource_type, provider_resource_id)) > 1
+    ) collision_groups
+  ) as "sourceIdentityDigestRawIdentityCollisionGroups"
 `;
 
 export class SourceLinkTransitionAuditError extends Error {
@@ -719,7 +811,7 @@ export function sourceLinkTransitionInventorySummary(shapeValue, blockerValue) {
   const expectedStartingShape = isExpectedSourceLinkTransitionStartingShape(shape);
   const blockerFree = sourceLinkTransitionAuditCountKeys.every((key) => blockers[key] === 0);
   return Object.freeze({
-    phase: "legacy_inventory",
+    phase: "digest_inventory",
     inventoryClean: expectedStartingShape && blockerFree,
     shape,
     blockers
@@ -727,7 +819,7 @@ export function sourceLinkTransitionInventorySummary(shapeValue, blockerValue) {
 }
 
 export function assertSourceLinkTransitionInventoryClean(summary) {
-  if (summary?.phase !== "legacy_inventory" || summary.inventoryClean !== true) {
+  if (summary?.phase !== "digest_inventory" || summary.inventoryClean !== true) {
     throw new SourceLinkTransitionAuditError();
   }
 }

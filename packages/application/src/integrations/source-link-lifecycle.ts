@@ -1,5 +1,13 @@
 import { z } from "zod";
 
+import {
+  integrationSourceIdentitySchema,
+  sameIntegrationSourceIdentity,
+  type IntegrationSourceIdentity
+} from "./source-identity";
+
+export type { IntegrationSourceIdentity } from "./source-identity";
+
 export const integrationSourceRelationshipModes = ["created_from", "attached"] as const;
 
 export type IntegrationSourceRelationshipMode = (typeof integrationSourceRelationshipModes)[number];
@@ -21,13 +29,6 @@ export const integrationSourceResourceTombstoneReasons = [
 
 export type IntegrationSourceResourceTombstoneReason =
   (typeof integrationSourceResourceTombstoneReasons)[number];
-
-export interface IntegrationSourceIdentity {
-  readonly provider: string;
-  readonly providerInstanceId: string;
-  readonly resourceType: string;
-  readonly immutableResourceId: string;
-}
 
 export interface IntegrationSourceLink {
   readonly linkId: string;
@@ -196,39 +197,16 @@ function deepFreeze<Value>(value: Value): Value {
 const postgresIntegerMaximum = 2_147_483_647;
 const positiveVersionSchema = z.number().int().positive().max(postgresIntegerMaximum);
 const internalIdSchema = z.uuid();
-const providerSchema = z.string().regex(/^[a-z][a-z0-9_]{0,63}$/);
-const resourceTypeSchema = z.string().regex(/^[a-z][a-z0-9_]{0,63}$/);
-const boundedExactValueSchema = z
-  .string()
-  .min(1)
-  .max(512)
-  .refine(
-    (value) =>
-      value === value.trim() &&
-      Array.from(value).every((character) => {
-        const codePoint = character.codePointAt(0) ?? 0;
-        return codePoint >= 32 && codePoint !== 127;
-      })
-  );
 const policyVersionSchema = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/);
 const instantSchema = z.iso
   .datetime({ offset: true })
   .transform((value) => new Date(value).toISOString());
 
-const identitySchema = z
-  .object({
-    provider: providerSchema,
-    providerInstanceId: boundedExactValueSchema,
-    resourceType: resourceTypeSchema,
-    immutableResourceId: boundedExactValueSchema
-  })
-  .strict();
-
 const sourceLinkSchema = z
   .object({
     linkId: internalIdSchema,
     taskId: internalIdSchema,
-    identity: identitySchema,
+    identity: integrationSourceIdentitySchema,
     state: z.enum(["active", "detached"]),
     relationshipMode: z.enum(integrationSourceRelationshipModes),
     directionPolicyVersion: policyVersionSchema,
@@ -242,7 +220,7 @@ const sourceLinkSchema = z
 
 const resourceLifecycleSchema = z
   .object({
-    identity: identitySchema,
+    identity: integrationSourceIdentitySchema,
     state: z.enum(["available", "tombstoned"]),
     version: positiveVersionSchema,
     updatedAt: instantSchema,
@@ -271,7 +249,7 @@ const lifecycleChangeSchema = z.discriminatedUnion("kind", [
       kind: z.literal("attach"),
       linkId: internalIdSchema,
       taskId: internalIdSchema,
-      identity: identitySchema,
+      identity: integrationSourceIdentitySchema,
       expectedResourceVersion: positiveVersionSchema,
       relationshipMode: z.enum(integrationSourceRelationshipModes),
       directionPolicyVersion: policyVersionSchema
@@ -303,7 +281,7 @@ const lifecycleChangeSchema = z.discriminatedUnion("kind", [
     .object({
       ...changeBase,
       kind: z.literal("tombstone"),
-      identity: identitySchema,
+      identity: integrationSourceIdentitySchema,
       expectedResourceVersion: positiveVersionSchema,
       tombstoneReason: z.enum(integrationSourceResourceTombstoneReasons)
     })
@@ -312,7 +290,7 @@ const lifecycleChangeSchema = z.discriminatedUnion("kind", [
     .object({
       ...changeBase,
       kind: z.literal("restore"),
-      identity: identitySchema,
+      identity: integrationSourceIdentitySchema,
       expectedResourceVersion: positiveVersionSchema
     })
     .strict()
@@ -325,15 +303,6 @@ function identityKey(identity: IntegrationSourceIdentity): string {
     identity.resourceType,
     identity.immutableResourceId
   ]);
-}
-
-function sameIdentity(left: IntegrationSourceIdentity, right: IntegrationSourceIdentity): boolean {
-  return (
-    left.provider === right.provider &&
-    left.providerInstanceId === right.providerInstanceId &&
-    left.resourceType === right.resourceType &&
-    left.immutableResourceId === right.immutableResourceId
-  );
 }
 
 function hasRequestedProvenance(
@@ -504,7 +473,9 @@ function findResource(
   snapshot: IntegrationSourceLinkLifecycleSnapshot,
   identity: IntegrationSourceIdentity
 ): IntegrationSourceResourceLifecycle | undefined {
-  return snapshot.resources.find((resource) => sameIdentity(resource.identity, identity));
+  return snapshot.resources.find((resource) =>
+    sameIntegrationSourceIdentity(resource.identity, identity)
+  );
 }
 
 function planAttach(
@@ -521,7 +492,7 @@ function planAttach(
     if (
       reusedLink.state === "active" &&
       reusedLink.taskId === change.taskId &&
-      sameIdentity(reusedLink.identity, change.identity)
+      sameIntegrationSourceIdentity(reusedLink.identity, change.identity)
     ) {
       return hasRequestedProvenance(
         reusedLink,
@@ -535,7 +506,8 @@ function planAttach(
   }
 
   const activeLink = snapshot.links.find(
-    (link) => link.state === "active" && sameIdentity(link.identity, change.identity)
+    (link) =>
+      link.state === "active" && sameIntegrationSourceIdentity(link.identity, change.identity)
   );
   if (activeLink) {
     if (activeLink.taskId !== change.taskId) {
@@ -637,7 +609,8 @@ function planRelink(
   const reusedNewLink = snapshot.links.find((link) => link.linkId === change.newLinkId);
 
   const activeLink = snapshot.links.find(
-    (link) => link.state === "active" && sameIdentity(link.identity, sourceLink.identity)
+    (link) =>
+      link.state === "active" && sameIntegrationSourceIdentity(link.identity, sourceLink.identity)
   );
   if (reusedNewLink) {
     if (activeLink?.linkId === reusedNewLink.linkId && activeLink.taskId === change.targetTaskId) {
@@ -762,7 +735,7 @@ function planResourceLifecycle(
   const candidateValue = {
     version: nextVersion(snapshot.version),
     resources: snapshot.resources.map((item) =>
-      sameIdentity(item.identity, resource.identity) ? nextResource : item
+      sameIntegrationSourceIdentity(item.identity, resource.identity) ? nextResource : item
     ),
     links: snapshot.links
   };

@@ -130,6 +130,19 @@ of the following together:
 - keep plural, detached, relink, and nullable-item writes behind an unavailable
   platform capability.
 
+The non-behavioral prerequisites for this phase may ship in smaller additive
+releases while that capability remains unavailable. The first such expand
+release adds only the nullable, no-default digest column, the authoritative v1
+serializer and golden vectors, and a manually invoked `digest_inventory`
+audit. It does not dual-write, repair, index, expose, or consume a digest in a
+runtime path. Existing retained links are therefore expected to appear as
+`missingSourceIdentityDigestRows` until the later compatibility release repairs
+them after provider re-confirmation. A clean empty-database inventory proves
+only the reviewed schema and algorithm; it does not complete phase 2 or make a
+plural capability ready. Every compatibility behavior listed above must still
+be deployed before any nullable-item, detached-history, or plural write becomes
+available.
+
 ### 3. Online index and constraint preparation
 
 Only after the repair inventory is clean, run one exact, idempotent production

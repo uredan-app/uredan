@@ -201,15 +201,21 @@ be written. That release is deliberately not a user-visible launch:
    browser/MCP capabilities and a default-off platform flag.
 
 The phased cutover is accepted in
-[ADR 0042](./adr/0042-online-plural-source-link-transition.md). Its first phase
-is a manually invoked, read-only transition audit that verifies the exact
-transition-critical legacy shape and reports only aggregate blocker counts. It does not mutate
-production data, change a constraint, run automatically during release, or
-enable a plural writer. Run it explicitly with
+[ADR 0042](./adr/0042-online-plural-source-link-transition.md). The current
+subordinate phase-two expand release adds the nullable, no-default digest
+column and advances the manually invoked, read-only audit to
+`digest_inventory`. The audit verifies the exact transition-critical shape and
+reports only aggregate blocker counts, including missing, invalid, mismatched,
+and colliding digests. It does not mutate production data, run automatically
+during release, dual-write or repair a digest, or enable a plural writer. Run it explicitly with
 `pnpm --filter @uredan/db db:audit-source-link-transition` against the direct
-unpooled database URL. Later releases must add and repair the bounded identity
-digest, prepare replacement indexes and checks online, perform the exact
-metadata cutover, and only then expose versioned browser/MCP mutations.
+unpooled database URL. Missing digests are expected until provider-confirmed
+compatibility repair exists; even a clean inventory proves only the reviewed
+schema and rows, not phase-two or capability readiness. Later releases must
+dual-write and repair the bounded identity digest, harden exact-identity
+deduplication and cleanup, prepare replacement indexes and checks online,
+perform the exact metadata cutover, and only then expose versioned browser/MCP
+mutations.
 
 Once multiple or detached links exist, rollback means disabling future plural
 writes and promoting a compatibility-aware reader. It never means reverting to

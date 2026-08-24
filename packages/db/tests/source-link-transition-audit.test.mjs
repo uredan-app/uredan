@@ -28,7 +28,8 @@ const exactShape = {
   externalItemOwnerIdUniqueConstraintCount: 1,
   externalItemLegacyIdentityUniqueConstraintCount: 1,
   externalItemValidatedIdentityCheckConstraintCount: 3,
-  sourceIdentityDigestColumnCount: 0
+  linkNullableSourceIdentityDigestColumnCount: 1,
+  sourceIdentityDigestColumnCount: 1
 };
 
 const noBlockers = Object.fromEntries(sourceLinkTransitionAuditCountKeys.map((key) => [key, 0]));
@@ -62,11 +63,11 @@ describe("source-link transition audit", () => {
     ).toBe(false);
   });
 
-  it("returns a deeply frozen deterministic phase-one inventory summary", () => {
+  it("returns a deeply frozen deterministic digest inventory summary", () => {
     const summary = sourceLinkTransitionInventorySummary(exactShape, noBlockers);
 
     expect(summary).toEqual({
-      phase: "legacy_inventory",
+      phase: "digest_inventory",
       inventoryClean: true,
       shape: exactShape,
       blockers: noBlockers
@@ -118,7 +119,7 @@ describe("source-link transition audit", () => {
       }
     });
 
-    expect(summary).toMatchObject({ phase: "legacy_inventory", inventoryClean: true });
+    expect(summary).toMatchObject({ phase: "digest_inventory", inventoryClean: true });
     expect(createClient).toHaveBeenCalledWith({
       application_name: "uredan-source-link-transition-audit",
       connectionString: "postgresql://uredan:secret@db.example.test/uredan"
@@ -141,6 +142,11 @@ describe("source-link transition audit", () => {
       text.includes("source_link_transition_blockers")
     )?.text;
     expect(auditSql).not.toMatch(/select\s+\*/i);
+    expect(blockerSql).toContain("uredan-source-identity-v1");
+    expect(blockerSql).toContain("pg_catalog.sha256");
+    expect(blockerSql).toContain("pg_catalog.convert_to");
+    expect(blockerSql).toContain("pg_catalog.to_json");
+    expect(blockerSql).not.toContain("json_build_array");
     expect(blockerSql).not.toMatch(/\b(?:title|external_url|repository_owner|repository_name)\b/i);
     expect(logger.log).toHaveBeenCalledWith(JSON.stringify(summary));
     expect(client.end).toHaveBeenCalledOnce();

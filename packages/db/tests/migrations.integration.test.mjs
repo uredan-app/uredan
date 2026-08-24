@@ -238,7 +238,7 @@ describe.skipIf(!enabled).sequential("locked migration runner", () => {
     expect(await ledgerRows()).toEqual(afterConcurrentRun);
   }, 20_000);
 
-  it("audits the complete source-link legacy shape and rejects malformed canonical values", async () => {
+  it("audits the complete source-link digest inventory shape and rejects malformed canonical values", async () => {
     await migrateDatabase({ databaseUrl });
 
     const first = await auditSourceLinkTransition({ databaseUrl, logger: { log() {} } });
@@ -252,9 +252,29 @@ describe.skipIf(!enabled).sequential("locked migration runner", () => {
     expect(first).toEqual(second);
     expect(first).toEqual(quotedIdentifiers);
     expect(first).toMatchObject({
-      phase: "legacy_inventory",
+      phase: "digest_inventory",
       inventoryClean: true,
-      shape: { sourceIdentityDigestColumnCount: 0 }
+      shape: {
+        linkNullableSourceIdentityDigestColumnCount: 1,
+        sourceIdentityDigestColumnCount: 1
+      }
+    });
+
+    await withClient(async (client) => {
+      const digestColumn = await client.query(
+        `select data_type, is_nullable, column_default
+           from information_schema.columns
+          where table_schema = 'public'
+            and table_name = 'task_external_work_links'
+            and column_name = 'source_identity_digest'`
+      );
+      expect(digestColumn.rows).toEqual([
+        {
+          column_default: null,
+          data_type: "text",
+          is_nullable: "YES"
+        }
+      ]);
     });
 
     await withClient(async (client) => {
@@ -303,12 +323,13 @@ describe.skipIf(!enabled).sequential("locked migration runner", () => {
     ).rejects.toEqual(new SourceLinkTransitionAuditError());
     expect(logged).toHaveLength(1);
     expect(JSON.parse(logged[0])).toMatchObject({
-      phase: "legacy_inventory",
+      phase: "digest_inventory",
       inventoryClean: false,
       blockers: {
         invalidSourceLinkIdentityRows: 1,
         invalidDirectionPolicyVersionRows: 1,
-        invalidCanonicalExternalItemIdentityRows: 1
+        invalidCanonicalExternalItemIdentityRows: 1,
+        missingSourceIdentityDigestRows: 1
       }
     });
 
@@ -324,6 +345,171 @@ describe.skipIf(!enabled).sequential("locked migration runner", () => {
       new SourceLinkTransitionAuditError()
     );
     expect(driftLogger.log).not.toHaveBeenCalled();
+  }, 20_000);
+
+  it("reports only aggregate digest inventory blockers for exact, missing, malformed, mismatched, and colliding identities", async () => {
+    await migrateDatabase({ databaseUrl });
+
+    const ownerId = "10000000-0000-4000-8000-000000000042";
+    const exactProviderInstance = 'exa"mple\\host';
+    const exactProviderResourceId = "line\u0085😀\u2028/end";
+    const fixtures = [
+      {
+        digest: "558cb32cf3fd12165ebb73782f1312fd93ceff9b205549d397263b855a8fd0d4",
+        itemId: "31000000-0000-4000-8000-000000000001",
+        providerInstance: exactProviderInstance,
+        providerResourceId: exactProviderResourceId,
+        suffix: "valid",
+        taskId: "21000000-0000-4000-8000-000000000001"
+      },
+      {
+        digest: null,
+        itemId: "31000000-0000-4000-8000-000000000002",
+        providerInstance: "github.com",
+        providerResourceId: "digest-private-missing",
+        suffix: "missing",
+        taskId: "21000000-0000-4000-8000-000000000002"
+      },
+      {
+        digest: "NOT-A-DIGEST",
+        itemId: "31000000-0000-4000-8000-000000000003",
+        providerInstance: "github.com",
+        providerResourceId: "digest-private-malformed",
+        suffix: "malformed",
+        taskId: "21000000-0000-4000-8000-000000000003"
+      },
+      {
+        digest: "1".repeat(64),
+        itemId: "31000000-0000-4000-8000-000000000004",
+        providerInstance: "github.com",
+        providerResourceId: "digest-private-mismatch",
+        suffix: "mismatch",
+        taskId: "21000000-0000-4000-8000-000000000004"
+      },
+      {
+        digest: "2".repeat(64),
+        itemId: "31000000-0000-4000-8000-000000000005",
+        providerInstance: "github.com",
+        providerResourceId: "digest-private-collision-a",
+        suffix: "collision-a",
+        taskId: "21000000-0000-4000-8000-000000000005"
+      },
+      {
+        digest: "2".repeat(64),
+        itemId: "31000000-0000-4000-8000-000000000006",
+        providerInstance: "github.com",
+        providerResourceId: "digest-private-collision-b",
+        suffix: "collision-b",
+        taskId: "21000000-0000-4000-8000-000000000006"
+      }
+    ];
+
+    await withClient(async (client) => {
+      await client.query('insert into neon_auth."user" (id) values ($1)', [ownerId]);
+      await client.query("insert into profiles (user_id) values ($1)", [ownerId]);
+
+      for (const [index, fixture] of fixtures.entries()) {
+        await client.query("insert into tasks (id, owner_id, title) values ($1, $2, $3)", [
+          fixture.taskId,
+          ownerId,
+          `Digest fixture ${index + 1}`
+        ]);
+        await client.query(
+          `insert into external_work_items (
+             id, owner_id, provider, provider_instance, resource_type, provider_resource_id,
+             repository_node_id, item_node_id, repository_owner, repository_name, item_number,
+             item_kind, title, lifecycle_state, external_url, provider_updated_at,
+             last_confirmed_at
+           ) values (
+             $1, $2, 'github', $3, 'issue', $4, $5, $6, 'uredan-app', 'uredan', $7,
+             'issue', $8, 'open', $9, now(), now()
+           )`,
+          [
+            fixture.itemId,
+            ownerId,
+            fixture.providerInstance,
+            fixture.providerResourceId,
+            `R_${fixture.suffix}`,
+            `I_${fixture.suffix}`,
+            index + 1,
+            `Digest fixture ${index + 1}`,
+            `https://github.com/uredan-app/uredan/issues/${index + 1}`
+          ]
+        );
+        await client.query(
+          `insert into task_external_work_links (
+             owner_id, task_id, item_id, provider, provider_instance, resource_type,
+             provider_resource_id, source_identity_digest, repository_owner, repository_name,
+             item_number, item_kind, lifecycle_state, relationship, title, external_url, state,
+             relationship_mode, direction_policy_version
+           ) values (
+             $1, $2, $3, 'github', $4, 'issue', $5, $6, 'uredan-app', 'uredan', $7,
+             'issue', 'open', 'none', $8, $9, 'active', 'created_from', 'v1'
+           )`,
+          [
+            ownerId,
+            fixture.taskId,
+            fixture.itemId,
+            fixture.providerInstance,
+            fixture.providerResourceId,
+            fixture.digest,
+            index + 1,
+            `Digest fixture ${index + 1}`,
+            `https://github.com/uredan-app/uredan/issues/${index + 1}`
+          ]
+        );
+      }
+    });
+
+    const logged = [];
+    await expect(
+      auditSourceLinkTransition({
+        databaseUrl,
+        logger: { log: (value) => logged.push(value) }
+      })
+    ).rejects.toEqual(new SourceLinkTransitionAuditError());
+    expect(logged).toHaveLength(1);
+
+    const summary = JSON.parse(logged[0]);
+    expect(summary).toMatchObject({
+      blockers: {
+        activeSourceIdentityDigestCollisionGroups: 1,
+        invalidSourceIdentityDigestRows: 1,
+        mismatchedSourceIdentityDigestRows: 3,
+        missingSourceIdentityDigestRows: 1,
+        sourceIdentityDigestRawIdentityCollisionGroups: 1
+      },
+      inventoryClean: false,
+      phase: "digest_inventory"
+    });
+    expect(summary.blockers).toEqual({
+      activeExactIdentityCollisionGroups: 0,
+      activeItemCollisionGroups: 0,
+      activeSourceIdentityDigestCollisionGroups: 1,
+      activeTaskCollisionGroups: 0,
+      canonicalLinkItemMismatchRows: 0,
+      detachedRows: 0,
+      duplicateCanonicalExternalItemGroups: 0,
+      invalidCanonicalExternalItemIdentityRows: 0,
+      invalidDirectionPolicyVersionRows: 0,
+      invalidLinkVersionRows: 0,
+      invalidSourceIdentityDigestRows: 1,
+      invalidSourceLinkIdentityRows: 0,
+      invalidStateRows: 0,
+      mismatchedSourceIdentityDigestRows: 3,
+      missingCanonicalActiveRows: 0,
+      missingCanonicalExternalItemRows: 0,
+      missingSourceIdentityDigestRows: 1,
+      nullableItemReferenceRows: 0,
+      orphanedItemReferenceRows: 0,
+      sourceIdentityDigestRawIdentityCollisionGroups: 1
+    });
+
+    const serializedSummary = JSON.stringify(summary);
+    expect(serializedSummary).not.toContain(exactProviderInstance);
+    expect(serializedSummary).not.toContain(exactProviderResourceId);
+    expect(serializedSummary).not.toContain("digest-private-collision-a");
+    expect(serializedSummary).not.toContain(ownerId);
   }, 20_000);
 
   it("rejects edited applied migrations before running any SQL", async () => {

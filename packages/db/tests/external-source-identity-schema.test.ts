@@ -54,6 +54,7 @@ describe("external-source identity compatibility schema", () => {
       taskExternalWorkLinks.providerInstance,
       taskExternalWorkLinks.resourceType,
       taskExternalWorkLinks.providerResourceId,
+      taskExternalWorkLinks.sourceIdentityDigest,
       taskExternalWorkLinks.state,
       taskExternalWorkLinks.relationshipMode,
       taskExternalWorkLinks.directionPolicyVersion,
@@ -69,6 +70,9 @@ describe("external-source identity compatibility schema", () => {
     const config = getTableConfig(taskExternalWorkLinks);
 
     expect(taskExternalWorkLinks.itemId.notNull).toBe(true);
+    expect(taskExternalWorkLinks.sourceIdentityDigest.getSQLType()).toBe("text");
+    expect(taskExternalWorkLinks.sourceIdentityDigest.notNull).toBe(false);
+    expect(taskExternalWorkLinks.sourceIdentityDigest.hasDefault).toBe(false);
     expect(config.uniqueConstraints.map((constraint) => constraint.name)).toEqual(
       expect.arrayContaining([
         "task_external_work_links_owner_id_unique",
@@ -79,6 +83,7 @@ describe("external-source identity compatibility schema", () => {
     expect(config.indexes.map((index) => index.config.name)).not.toEqual(
       expect.arrayContaining([
         "task_external_work_links_owner_active_item_unique",
+        "task_external_work_links_owner_active_digest_unique",
         "task_external_work_links_owner_task_state_idx"
       ])
     );
