@@ -160,6 +160,25 @@ together once the provider-neutral connection/resource anchor is accepted;
 provider-specific nullable or unenforced polymorphic foreign keys are not an
 acceptable shortcut.
 
+The deterministic conformance fixtures include a test-only reference policy
+store around that reducer. One store owns one exact provider manifest, and one
+opaque policy-scope ID is permanently bound to one owner, one connection, and
+either the connection as a whole or one selected connection resource. Both the
+scope ID and the full anchor are unique; reads and commits require the exact
+anchor, while a missing scope and a wrong owner, connection, or resource return
+the same content-free result. The fixture performs one synchronous
+read/reducer/write step, stores only the resulting confirmed policy, and counts
+only reducer outcomes. It never stores provider grants, authorization state,
+confirmation receipts, task or provider content, or rejected commit input.
+
+The fixture deliberately has no removal operation. Deleting and then reusing a
+scope ID would let an old planner-issued version-zero commit become valid again.
+A future durable repository must retain a tombstone or another permanent
+non-reuse proof before disconnect or account deletion may retire a scope. This
+reference store proves deterministic adapter expectations only: it does not
+resolve a trusted production anchor, persist state, prove database concurrency,
+or authorize browser or MCP behavior.
+
 The permission plan's frozen authorization context is server-held state. It
 binds one opaque policy scope, transition, provider/manifest version, confirmed
 version and digest, canonical requested-intent digest, confirmation receipts,
