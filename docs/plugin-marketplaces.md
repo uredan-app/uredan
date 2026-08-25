@@ -54,9 +54,10 @@ pnpm mcp:check
 
 The two Python validators require PyYAML. Install that dependency in an
 isolated tooling environment; do not add it to Uredan's runtime dependencies.
-Claude's standalone plugin validator expects a native plugin manifest even
-when the runtime can discover a manifestless plugin. Validate the authoritative
-`strict: false` marketplace catalog instead; it owns the Claude component paths.
+Claude Code 2.1.231 accepts the authoritative `strict: false` marketplace
+catalog directly in strict validation mode. The catalog owns the Claude
+metadata and component paths; do not add a duplicate plugin-level manifest only
+to satisfy older validator behavior.
 
 ## Portable Agent Plugins package
 
@@ -181,8 +182,14 @@ marketplace rather than publishing this repository catalog alone.
    a change on `main` is live.
 3. From a configured development marketplace, run
    `claude plugin marketplace update uredan` and
-   `claude plugin update uredan@uredan --scope project`, restart Claude, and
+   `claude plugin update uredan@uredan --scope user`, restart Claude, and
    run the smoke fixture in a fresh conversation.
+
+For a personal development install, use user scope consistently. Project scope
+is reserved for a repository-owned team declaration because it changes shared
+project configuration. After uninstalling the plugin, remove the local catalog
+with `claude plugin marketplace remove uredan --scope user` when it is no
+longer needed.
 
 If a released version must be withdrawn, disable the Uredan MCP flag for the
 runtime rollback and separately use each vendor's delisting or rollback path.

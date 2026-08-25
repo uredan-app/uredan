@@ -603,6 +603,71 @@ as AIC-OAI-01 requires; this validation change does not duplicate its fix.
 - Do not mark AIC-OAI-01, the plugin marketplace blocker, or public OpenAI
   publication complete from the successful discovery checks alone.
 
+## 2026-08-25 Claude host interoperability follow-up
+
+Status: Package lifecycle passed; authenticated connector validation blocked by
+the MCP-05 authorization-scope contract
+
+Reviewed: 2026-08-25
+
+### Environment and exact host evidence
+
+| Surface                | Build or environment                                                                   | Result                                                                                                                                             |
+| ---------------------- | -------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Claude Code            | Claude Code 2.1.231 on macOS and Node.js 22                                            | Strict catalog validation and the complete isolated user-scoped package lifecycle passed.                                                          |
+| Isolated profile       | Fresh temporary `CLAUDE_CONFIG_DIR`; no existing Claude or Uredan state                | Added the repository marketplace, installed 0.4.1, discovered four skills and one remote MCP server, and left no project configuration.            |
+| Remote MCP declaration | `plugin:uredan:uredan` at `https://app.uredan.com/mcp`                                 | Claude reported `Needs authentication`, proving package-to-endpoint discovery without claiming an OAuth grant or authenticated tools.              |
+| Update and removal     | User-scoped disable, enable, no-op 0.4.1 update, uninstall, reinstall, catalog refresh | Every operation passed; final uninstall and marketplace removal left the temporary profile empty, after which the temporary directory was removed. |
+| Claude web connector   | Signed-out Claude web session; exact plan and administration state unavailable         | Not tested and not claimed.                                                                                                                        |
+| Isolated nonproduction | No endpoint or synthetic host identity was available in this run                       | Not tested and not claimed.                                                                                                                        |
+
+### Confirmed package contract
+
+- `claude plugin validate .claude-plugin/marketplace.json --strict` passed on
+  Claude Code 2.1.231. A duplicate Claude plugin manifest is not required for
+  this catalog shape.
+- A clean user-scoped install loaded package version 0.4.1, the shared
+  `capture-work`, `plan-day`, `review-work`, and `work-on-task` skills, and the
+  production remote MCP declaration. The exact runtime identifier is
+  `plugin:uredan:uredan`, not the shorter marketplace or server name.
+- Disable removed the plugin from active use, enable restored it, update
+  correctly reported the installed version as current, and uninstall removed
+  the MCP declaration. Reinstall plus marketplace refresh reproduced the same
+  package, and final removal left no configured marketplace or plugin.
+- The lifecycle used an isolated host configuration and did not alter the
+  repository or the operator's ordinary Claude settings. No token, grant,
+  account identifier, task data, or OAuth response was captured.
+
+### Authentication boundary
+
+Claude's package lifecycle stops at `Needs authentication`. Authenticated
+connector proof was not attempted because the production protected resource
+advertises Uredan capability scopes that the shared WorkOS authorization server
+does not accept. The already-observed `invalid_scope` boundary applies before a
+host-specific consent screen; requesting only WorkOS identity scopes would fall
+back to the same over-broad legacy policy described in the OpenAI follow-up.
+
+This run therefore does not claim fresh OAuth, authenticated `tools/list`,
+read-only tool calls, refresh, revocation, reconnect, changed-permission
+reauthorization, Claude web connector availability, Team or Enterprise
+administration, or marketplace publication. Those remain blocked by
+[MCP-05 issue 40](https://github.com/uredan-app/uredan/issues/40#issuecomment-5408333079)
+and the unavailable authenticated Claude web workspace.
+
+### Required rerun
+
+- After MCP-05 is fixed, repeat the lifecycle from a fresh Claude Code profile,
+  authorize only the requested Uredan scopes through `/mcp`, and prove
+  authenticated discovery, reads, expiry or refresh, revocation, reconnect,
+  insufficient scope, and permission-change reauthorization.
+- Run the same matrix in isolated nonproduction with a synthetic owner before
+  protected production, and inspect only content-free diagnostics.
+- In a supported signed-in Claude web plan, verify add, connect, per-chat
+  enablement, removal, re-addition, individual-account boundaries, and any
+  Team or Enterprise owner controls that are actually available.
+- Do not close AIC-ANT-01 or advance its publication and lifecycle dependents
+  from package discovery alone.
+
 ## Plugin marketplace distribution extension
 
 Status: Accepted implementation brief

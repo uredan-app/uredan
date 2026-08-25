@@ -248,9 +248,10 @@ database contract suite, protected-resource discovery, OAuth failure paths,
 content-free telemetry, provider/rate-limit/audit outage behavior, and the same
 smoke suite in MCP Inspector, ChatGPT, Codex, Claude, Cursor, and one generic
 client pass in an isolated nonproduction environment and protected production.
-The 2026-08-25 OpenAI-host snapshot and its unresolved WorkOS scope mismatch are
-recorded in
-[`research/mcp-ai-access-ux.md`](./research/mcp-ai-access-ux.md#2026-08-25-openai-host-interoperability-follow-up).
+The 2026-08-25 OpenAI and Claude host snapshots and their unresolved shared
+WorkOS scope mismatch are recorded in
+[`research/mcp-ai-access-ux.md`](./research/mcp-ai-access-ux.md#2026-08-25-openai-host-interoperability-follow-up)
+and the adjacent Claude follow-up.
 
 Production enablement follows the protected release workflow. Rollback sets
 `UREDAN_MCP_ENABLED=false`, which disables both the endpoint and Settings
