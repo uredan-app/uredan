@@ -1,6 +1,6 @@
 "use client";
 
-import type { AvailableWorkDestination, AvailableWorkItem } from "@uredan/ui";
+import type { AvailableWorkDestination, AvailableWorkItem, TaskDayValue } from "@uredan/ui";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { z } from "zod";
 
@@ -27,6 +27,22 @@ export function plannerDateAvailableWorkDestination(
   selectedDate: string
 ): AvailableWorkDestinationInput {
   return { kind: "planner_date", plannedDate: selectedDate };
+}
+
+const dateOnlyPattern = /^\d{4}-\d{2}-\d{2}$/;
+const weeklyBacklogPrefix = "backlog:";
+
+export function availableWorkPlanningDestination(
+  value: TaskDayValue
+): AvailableWorkDestinationInput | undefined {
+  if (value === null) return { kind: "braindump" };
+  if (value.startsWith(weeklyBacklogPrefix)) {
+    const backlogWeekStart = value.slice(weeklyBacklogPrefix.length);
+    return dateOnlyPattern.test(backlogWeekStart)
+      ? { kind: "weekly_backlog", backlogWeekStart }
+      : undefined;
+  }
+  return dateOnlyPattern.test(value) ? { kind: "planner_date", plannedDate: value } : undefined;
 }
 
 type AvailableWorkResponse = {
@@ -552,6 +568,10 @@ export function useAvailableWork(input: {
     add: (item: AvailableWorkItem) => createTask(item, input.defaultDestination),
     addTo: (item: AvailableWorkItem, destinationId: string) => {
       const destination = destinationById.get(destinationId);
+      if (destination) return createTask(item, destination);
+    },
+    addToPlanning: (item: AvailableWorkItem, value: TaskDayValue) => {
+      const destination = availableWorkPlanningDestination(value);
       if (destination) return createTask(item, destination);
     },
     createTask

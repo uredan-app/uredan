@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  availableWorkPlanningDestination,
   createAvailableWorkSearchParams,
   mergeSeenWorkItemIds,
   parseAvailableWorkResponse,
@@ -34,6 +35,19 @@ describe("Available work response", () => {
       kind: "planner_date",
       plannedDate: "2026-08-25"
     });
+  });
+
+  it("maps shared planning-picker values to canonical Available work destinations", () => {
+    expect(availableWorkPlanningDestination(null)).toEqual({ kind: "braindump" });
+    expect(availableWorkPlanningDestination("2026-08-26")).toEqual({
+      kind: "planner_date",
+      plannedDate: "2026-08-26"
+    });
+    expect(availableWorkPlanningDestination("backlog:2026-08-31")).toEqual({
+      kind: "weekly_backlog",
+      backlogWeekStart: "2026-08-31"
+    });
+    expect(availableWorkPlanningDestination("next week")).toBeUndefined();
   });
 
   it("accepts a privacy-minimal canonical GitHub projection", () => {

@@ -124,6 +124,7 @@ export const HeaderlessWithTopNavigation: Story = {
     const canvas = within(canvasElement);
     const navigationRow = canvasElement.querySelector('[data-slot="side-panel-top-navigation"]');
     await expect(navigationRow).toBeInTheDocument();
+    await expect(navigationRow).not.toHaveClass("border-b");
     await expect(
       canvasElement.querySelector('[data-slot="side-panel-header"]')
     ).not.toBeInTheDocument();

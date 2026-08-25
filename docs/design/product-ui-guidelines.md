@@ -437,8 +437,10 @@ insertion point or behavior.
 Keep the shared side-panel's 64 px default for panels that may have a
 description or multiple header actions. Allow a consumer-specific header
 class, and set Braindump to a 44 px minimum height with 6 px vertical padding.
-Keep its current horizontal padding, icon, heading, divider, content padding,
-composer, and task stack. Before and after, capture is one focus and one Enter
+Keep its current horizontal padding, icon, heading, and divider when the
+ordinary heading fallback is used, plus the content padding, composer, and task
+stack. The later contextual source row replaces that fallback with a flat 44 px
+row and no divider. Before and after, capture is one focus and one Enter
 submission; the step-count delta is zero.
 
 ### State, responsive, accessibility, and data contract
@@ -2416,14 +2418,23 @@ Braindump is the first and default tab and uses its dedicated Inbox glyph;
 configured providers follow with their approved neutral recognition mark. The
 selected source expands to show its small text name beside the icon; inactive
 sources stay icon-only with complete accessible names and tooltips. Use 28 px
-compact visual pills without extra vertical row padding; coarse-pointer layouts
-center those visuals inside effective 44 px targets. On desktop the selected
+compact visual pills inside a 44 px single-line row with 8 px vertical padding;
+coarse-pointer layouts center those visuals inside effective 44 px targets. Use
+a soft secondary surface for the selected pill and quiet secondary hover for
+inactive pills; do not add an inset border. On desktop the selected
 source occupies the existing optional work-rail footprint and keeps the visible
 Planner or Tasks destination interactive. At 375 px the same tablist switches
 the flat, full-width Braindump destination in place.
 Source tabs do not become authenticated top-level navigation, a permanent
 provider lane, or another task system. Ordinary Quick Add and non-GitHub task
 flows gain no required control or step.
+
+Keep the source row and selected content on one flat panel surface without a
+horizontal divider. Preserve the content inset so the 44 px source row aligns
+the Braindump composer with the first visible planning composer. In Braindump,
+use whitespace rather than a horizontal rule above the Completed disclosure;
+the disclosure label, trailing chevron, and bottom placement already establish
+that section.
 
 The default result is every active unlinked item in configured scope, not an
 assignment-only inbox. The GitHub panel uses visible **All**, **Issues**, and
@@ -2443,6 +2454,15 @@ GitHub source action, bounded search and filters, and explicit Load more.
 Connection management remains in Settings and is not duplicated in the source
 panel.
 
+**Add to...** uses the shared planned-date picker rather than enumerating the
+visible Planner dates as a long flat menu. Keep valid non-planning Tasks
+destinations first when present, then offer Braindump, Today, Tomorrow, In one
+week, this week's Backlog, next week's Backlog, and the shared calendar for any
+date. A selection atomically creates and places the linked task through the
+existing destination contract. Escape cancels and returns focus to the trigger;
+failure keeps the item available. Direct **Add** keeps the host's current
+deterministic default, and drag remains limited to rendered valid drop targets.
+
 An inactive configured source may show one small blue dot when its successfully
 loaded first page contains items not yet seen on this device. The dot is a quiet
 recognition cue, never a count, global notification, provider lifecycle state,
@@ -2460,13 +2480,15 @@ permission, bounded identity/projection, browser/MCP semantics, and rollout
 evidence.
 
 Fine-pointer drag begins only from non-interactive row space after the existing
-movement threshold. No task or link exists until drop. Valid destinations are
-Braindump, a visible Planner day, the visible Weekly Backlog, and Tasks views
+movement threshold. No task or link exists until drop. Valid drop destinations
+are Braindump, a visible Planner day, the visible Weekly Backlog, and Tasks views
 whose canonical composer configuration deterministically supplies one
 compatible property set. Upcoming, Overdue, Completed, Files, Archived, Trash,
 ambiguous filters, and read-only views never activate and never fall back.
-**Add to...** submits the same atomic capability for the same destinations.
-Escape cancels drag before menus and closes the Available work panel last.
+**Add to...** submits the same atomic capability and may additionally resolve a
+named or calendar-selected planned day and this or next week's Backlog without
+requiring that destination to be rendered as a drop target. Escape cancels drag
+before menus and closes the Available work panel last.
 
 Task creation, source association, deterministic placement properties, and
 order are one server-authoritative transaction. Pending state disables only the

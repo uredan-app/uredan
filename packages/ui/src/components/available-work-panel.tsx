@@ -5,7 +5,6 @@ import {
   BookOpenIcon,
   Building2Icon,
   CalendarDaysIcon,
-  ChevronDownIcon,
   ChevronRightIcon,
   CircleDotIcon,
   GitPullRequestIcon,
@@ -19,7 +18,6 @@ import { Button, buttonVariants } from "./button";
 import {
   DropdownMenu,
   DropdownMenuContent,
-  DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
@@ -31,6 +29,7 @@ import {
 import { InlineError } from "./inline-error";
 import { Input } from "./input";
 import { SidePanel } from "./side-panel";
+import { TaskDayPicker, type TaskDayOption, type TaskDayValue } from "./task-day-picker";
 
 export type AvailableWorkItem = Readonly<{
   id: string;
@@ -60,6 +59,7 @@ export type AvailableWorkPanelProps = {
   id?: string;
   items: readonly AvailableWorkItem[];
   destinations: readonly AvailableWorkDestination[];
+  planningOptions: readonly TaskDayOption[];
   busyItemId?: string | null;
   readOnly?: boolean;
   loading?: boolean;
@@ -78,8 +78,9 @@ export type AvailableWorkPanelProps = {
   hasMore?: boolean;
   className?: string;
   sourceNavigation?: ReactNode;
-  onAdd: (item: AvailableWorkItem) => void;
-  onAddTo: (item: AvailableWorkItem, destinationId: string) => void;
+  onAdd: (item: AvailableWorkItem) => void | Promise<void>;
+  onAddTo: (item: AvailableWorkItem, destinationId: string) => void | Promise<void>;
+  onAddToPlanning: (item: AvailableWorkItem, value: TaskDayValue) => void | Promise<void>;
   onRetry?: () => void;
   onQueryChange?: (query: string) => void;
   onItemKindChange?: (itemKind: "all" | AvailableWorkItem["itemKind"]) => void;
@@ -130,6 +131,7 @@ export function AvailableWorkPanel({
   id,
   items,
   destinations,
+  planningOptions,
   busyItemId = null,
   readOnly = false,
   loading = false,
@@ -150,6 +152,7 @@ export function AvailableWorkPanel({
   sourceNavigation,
   onAdd,
   onAddTo,
+  onAddToPlanning,
   onRetry,
   onQueryChange,
   onItemKindChange,
@@ -163,6 +166,14 @@ export function AvailableWorkPanel({
   onClose,
   footer
 }: AvailableWorkPanelProps) {
+  const destinationValuePrefix = "available-work-destination:";
+  const addToOptions: TaskDayOption[] = [
+    ...destinations.map((destination) => ({
+      label: destination.label,
+      value: `${destinationValuePrefix}${destination.id}`
+    })),
+    ...planningOptions
+  ];
   const filteredRepositories =
     organization === "all"
       ? repositories
@@ -457,32 +468,27 @@ export function AvailableWorkPanel({
                       </div>
                     </div>
                     <div className="mt-3 flex items-center justify-end gap-1">
-                      <DropdownMenu>
-                        <DropdownMenuTrigger
-                          render={
-                            <Button
-                              type="button"
-                              size="xs"
-                              variant="ghost"
-                              disabled={readOnly || busy || item.stale || destinations.length === 0}
-                              aria-label={`Add ${item.title} to another destination`}
-                            />
+                      <TaskDayPicker
+                        options={addToOptions}
+                        onSelect={(value) => {
+                          if (
+                            typeof value === "string" &&
+                            value.startsWith(destinationValuePrefix)
+                          ) {
+                            return onAddTo(item, value.slice(destinationValuePrefix.length));
                           }
-                        >
-                          Add to…
-                          <ChevronDownIcon aria-hidden="true" />
-                        </DropdownMenuTrigger>
-                        <DropdownMenuContent align="start">
-                          {destinations.map((destination) => (
-                            <DropdownMenuItem
-                              key={destination.id}
-                              onClick={() => onAddTo(item, destination.id)}
-                            >
-                              {destination.label}
-                            </DropdownMenuItem>
-                          ))}
-                        </DropdownMenuContent>
-                      </DropdownMenu>
+                          return onAddToPlanning(item, value);
+                        }}
+                        trigger="icon"
+                        triggerText="Add to…"
+                        triggerLabel={`Add ${item.title} to another destination`}
+                        title="Add to"
+                        description={item.title}
+                        customDateLabel="Choose a planned date"
+                        selectionErrorMessage="The GitHub item could not be added. Try again."
+                        disabled={readOnly || busy || item.stale || addToOptions.length === 0}
+                        className="h-8 gap-1 px-2 text-xs font-normal text-foreground"
+                      />
                       <Button
                         type="button"
                         size="sm"

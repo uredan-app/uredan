@@ -97,7 +97,7 @@ import {
   plannerRangeLoadMoreNeedsRefresh,
   plannerRangePlacementIsBlocked
 } from "@/lib/planner-range-pagination";
-import { createDueDateOptions } from "@/lib/task-date-options";
+import { createAvailableWorkPlanningOptions, createDueDateOptions } from "@/lib/task-date-options";
 import { attachDraftsToTask } from "@/lib/task-attachments-client";
 import { openCodexTaskHandoff } from "@/lib/codex-task-deep-link";
 import { copyTaskAssistantHandoff } from "@/lib/task-assistant-handoff";
@@ -901,6 +901,10 @@ export function PlannerClient({
   const selectedPlannerGroupLoaded = showWeeklyBacklog ? backlogLoaded : selectedDateLoaded;
   const instructionsId = "uredan-planner-drag-instructions";
   const taskDayOptions = useMemo(() => createTaskDayOptions(dates, today), [dates, today]);
+  const availableWorkPlanningOptions = useMemo(
+    () => createAvailableWorkPlanningOptions(today),
+    [today]
+  );
   const quickAddPlanningOptions = useMemo(
     () =>
       taskDayOptions.map((option) =>
@@ -6227,7 +6231,8 @@ export function PlannerClient({
                           className="h-full min-h-0 min-w-72"
                           sourceNavigation={workSourceNavigation}
                           items={availableWork.items}
-                          destinations={availableWorkDestinations}
+                          destinations={[]}
+                          planningOptions={availableWorkPlanningOptions}
                           busyItemId={availableWork.busyItemId}
                           loading={availableWork.loading}
                           loadingMore={availableWork.loadingMore}
@@ -6254,6 +6259,7 @@ export function PlannerClient({
                           }
                           onAdd={availableWork.add}
                           onAddTo={availableWork.addTo}
+                          onAddToPlanning={availableWork.addToPlanning}
                           onRetry={availableWork.retry}
                           onQueryChange={availableWork.setQuery}
                           onItemKindChange={availableWork.setItemKind}
