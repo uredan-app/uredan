@@ -226,6 +226,14 @@ jobs:
             inputs.provenance_base_override_sha || '' }}
         run: pnpm exec node scripts/release-production.mjs --verify-pr-ci
 
+      - name: Verify hosted environment contracts
+        if: >-
+          steps.freshness.outputs.current == 'true' &&
+          steps.preflight.outputs.already_released != 'true'
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: pnpm exec node scripts/check-environment-contract.mjs --hosted
+
       - name: Verify migration policy again
         if: >-
           steps.freshness.outputs.current == 'true' &&

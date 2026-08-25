@@ -265,6 +265,82 @@ verifier and production task-application composition are present and the
 interoperability, rate-limit, and rollout gates in `docs/mcp.md` pass. The
 transport has no runtime test principal or browser-session fallback.
 
+### Environment contract checks
+
+[ADR 0044](./adr/0044-hosted-environment-contract-checks.md) accepts an
+automated check for hosted configuration.
+`scripts/check-environment-contract.mjs` is the machine-readable form of the
+map above. It never prints, logs, or writes a configured value: every finding
+names a variable, a deployment target, and the rule it broke, and the script
+refuses to emit a message that repeats a configured secret.
+
+Two modes exist:
+
+- `pnpm env:check` runs offline with no credentials and no network. It proves
+  that the contract, `.env.example`, the environment map, and the canonical
+  production origins pinned in the release workflow still agree. CI runs it in
+  the quality lane on every pull request.
+- `pnpm env:audit:hosted` reads the Vercel environment inventory for both
+  projects through the Vercel API and validates the hosted configuration. It
+  needs `VERCEL_TOKEN`, `VERCEL_ORG_ID`, `VERCEL_APP_PROJECT_ID`, and
+  `VERCEL_WEB_PROJECT_ID`. The protected production release runs it after
+  provenance verification and before any migration or promotion, so a missing,
+  mis-scoped, or contradictory hosted variable aborts the release instead of
+  reaching production.
+
+The hosted audit enforces the following, in addition to the required names and
+URL formats in the map:
+
+- production never selects a mock or test auth or billing mode; `disabled`
+  billing is accepted with every Stripe variable absent, while `live` billing
+  requires the complete Stripe set and rejects a live key outside Production;
+- `NEON_AUTH_COOKIE_SECRET`, `RATE_LIMIT_SECRET`, and `CRON_SECRET` are proven
+  distinct between Production and each nonproduction target by comparing
+  SHA-256 digests. The audit fails closed when a value it must compare cannot
+  be read, so keep these three variables encrypted rather than sensitive;
+- no environment-specific variable shares a single Vercel entry between
+  Production and a nonproduction target, and no target carries two
+  contradictory entries for one name;
+- `UREDAN_PREVIEW_DATABASE_ISOLATED` exists only in Preview and is `true`
+  there. Preview database and Auth variables may then be injected per
+  deployment by Neon branch-per-preview; otherwise they must be configured and
+  distinct from Production;
+- a rollout flag is only accepted with the credentials, keyrings, and provider
+  mode it depends on, and no hosted value reuses a checked-in `.env.example`
+  placeholder.
+
+A variable that is neither in the contract nor in `.env.example` fails both
+modes. Add it to `.env.example`, to the map above, and to the contract in the
+same change.
+
+### Secret rotation ownership
+
+The Vercel team owner owns every hosted secret and is the single accountable
+rotation owner. Rotation happens in the system of record listed below and is
+then applied to the matching Vercel scope; never rotate by editing only one
+copy. Run `pnpm env:audit:hosted` after any rotation to prove isolation
+survived it.
+
+| Secret group                                 | System of record      | Rotation trigger                                                                                          |
+| -------------------------------------------- | --------------------- | --------------------------------------------------------------------------------------------------------- |
+| Neon connection and Auth variables           | Neon project          | Neon credential reset, project move, or suspected leak                                                    |
+| `NEON_AUTH_COOKIE_SECRET`                    | Vercel environment    | Suspected session-cookie exposure                                                                         |
+| `RATE_LIMIT_SECRET`                          | Vercel environment    | Suspected exposure, under the dual-key plan above                                                         |
+| `CRON_SECRET`                                | Vercel environment    | Suspected exposure or cron endpoint abuse                                                                 |
+| `BLOB_READ_WRITE_TOKEN`                      | Vercel Blob store     | Store replacement or suspected exposure                                                                   |
+| Stripe keys and webhook secrets              | Stripe dashboard      | Billing launch, key exposure, or endpoint change                                                          |
+| Web Push VAPID key pair                      | `pnpm push:keys`      | Suspected private-key exposure; invalidates subscriptions                                                 |
+| Google Calendar OAuth credentials            | Google Cloud console  | Client rotation or verification change                                                                    |
+| GitHub App credentials and webhook secret    | GitHub App settings   | App rotation or suspected exposure                                                                        |
+| Calendar and work-source keyrings            | Vercel environment    | Scheduled key retirement; keep historical keys until the authenticated retirement inventory reports ready |
+| WorkOS API key and introspection client      | WorkOS dashboard      | MCP rollout, client rotation, or suspected exposure                                                       |
+| `UREDAN_TASK_SUGGESTIONS_AI_GATEWAY_API_KEY` | Vercel AI Gateway     | Suggestion rollout or suspected exposure                                                                  |
+| `VERCEL_TOKEN`                               | Vercel account tokens | Release automation change or suspected exposure                                                           |
+
+Rotate immediately, outside any schedule, when a credential reaches source
+control, build output, logs, screenshots, support content, or a preview
+environment.
+
 ### Read-only Google Calendar rollout gate
 
 The calendar platform and Google provider are independently disabled by

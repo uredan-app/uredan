@@ -77,6 +77,14 @@ receives security fixes.
   `apps/app` Vercel project.
 - Rotate a credential immediately if it reaches source control, build output,
   logs, screenshots, support content, or a preview environment.
+- The Vercel team owner is the accountable rotation owner for every hosted
+  secret. Per-secret systems of record and rotation triggers are recorded in
+  [Secret rotation ownership](docs/deployment.md#secret-rotation-ownership).
+- `pnpm env:check` and `pnpm env:audit:hosted` validate the hosted environment
+  contract without printing, logging, or writing a configured value. The
+  hosted audit proves Production and nonproduction cookie, rate-limit, and cron
+  secrets are distinct by comparing digests, and fails closed when a value it
+  must compare cannot be read.
 - Treat `WEB_PUSH_VAPID_PRIVATE_KEY` as a production-only secret. Treat push
   subscription endpoints, `p256dh` keys, and authentication secrets as
   sensitive account data; never log them or include them in support output.
@@ -91,9 +99,12 @@ receives security fixes.
 ## Dependency and change safety
 
 CI uses a frozen lockfile, rejects Radix packages/imports, checks capability
-parity and server-only transport boundaries, and runs lint, typecheck, tests,
-migration validation, Storybook accessibility checks, production builds, and
-browser smoke tests.
+parity and server-only transport boundaries, verifies that the environment
+contract still matches `.env.example` and the documented environment map, and
+runs lint, typecheck, tests, migration validation, Storybook accessibility
+checks, production builds, and browser smoke tests. The protected production
+release audits the hosted Vercel environment contract before any migration or
+promotion.
 
 Schema changes are additive and backward-compatible. Production migrations and
 deployments originate from a CI-validated `main` pull-request chain anchored to
