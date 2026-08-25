@@ -240,6 +240,11 @@ components must pass the Storybook accessibility checks.
 - Keep task rollover transactional and idempotent.
 - Client optimism is a presentation detail. The server response is the
   authority, and failed optimistic changes must roll back.
+- Emit operational records through `apps/app/src/lib/telemetry.ts` and prefer
+  `withRouteTelemetry` for a new route handler. Telemetry accepts only
+  allowlisted fields holding bounded machine values, so a new field means
+  editing that allowlist and its redaction tests. See
+  [docs/observability.md](./docs/observability.md).
 
 Neon Auth is isolated by environment:
 

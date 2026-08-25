@@ -1,7 +1,7 @@
 import { getNeonAuth } from "@uredan/auth/server";
 
-import { routeError } from "@/lib/http";
 import { enforceRateLimit, rateLimitPolicies } from "@/lib/rate-limit";
+import { withRouteTelemetry } from "@/lib/route-telemetry";
 import { isMockAuthMode } from "@/lib/runtime";
 
 const liveHandlers = getNeonAuth().handler();
@@ -38,12 +38,13 @@ function isAuthMutation(method: keyof typeof liveHandlers, path: string[]): bool
   return method !== "GET" || path.some((segment) => segment === "callback");
 }
 
-async function handle(
-  method: keyof typeof liveHandlers,
-  request: Request,
-  context: RouteContext
-): Promise<Response> {
-  try {
+const handle = withRouteTelemetry(
+  { route: "/api/auth/[...path]" },
+  async (
+    request: Request,
+    context: RouteContext,
+    method: keyof typeof liveHandlers
+  ): Promise<Response> => {
     if (isMockAuthMode()) return mockHandler(request);
 
     const { path } = await context.params;
@@ -55,27 +56,25 @@ async function handle(
     }
 
     return liveHandlers[method](request, context);
-  } catch (error) {
-    return routeError(error);
   }
-}
+);
 
 export function GET(request: Request, context: RouteContext) {
-  return handle("GET", request, context);
+  return handle(request, context, "GET");
 }
 
 export function POST(request: Request, context: RouteContext) {
-  return handle("POST", request, context);
+  return handle(request, context, "POST");
 }
 
 export function PUT(request: Request, context: RouteContext) {
-  return handle("PUT", request, context);
+  return handle(request, context, "PUT");
 }
 
 export function PATCH(request: Request, context: RouteContext) {
-  return handle("PATCH", request, context);
+  return handle(request, context, "PATCH");
 }
 
 export function DELETE(request: Request, context: RouteContext) {
-  return handle("DELETE", request, context);
+  return handle(request, context, "DELETE");
 }

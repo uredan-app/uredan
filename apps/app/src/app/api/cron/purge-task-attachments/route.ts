@@ -1,7 +1,7 @@
 import { timingSafeEqual } from "node:crypto";
 
+import { withRouteTelemetry } from "@/lib/route-telemetry";
 import { drainTaskAttachmentCleanup } from "@/lib/task-attachment-storage";
-import { routeError } from "@/lib/http";
 
 export const maxDuration = 60;
 
@@ -20,17 +20,14 @@ function isAuthorized(request: Request): boolean {
   );
 }
 
-export async function GET(request: Request): Promise<Response> {
-  try {
+export const GET = withRouteTelemetry(
+  { route: "/api/cron/purge-task-attachments", job: "purge-task-attachments", noStore: true },
+  async (request: Request): Promise<Response> => {
     if (!isAuthorized(request)) {
       return Response.json({ error: "Unauthorized." }, { status: 401, headers: NO_STORE_HEADERS });
     }
     return Response.json(await drainTaskAttachmentCleanup(DAILY_PURGE_LIMIT), {
       headers: NO_STORE_HEADERS
     });
-  } catch (error) {
-    const response = routeError(error);
-    response.headers.set("Cache-Control", "no-store");
-    return response;
   }
-}
+);

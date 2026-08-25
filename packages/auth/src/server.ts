@@ -1,4 +1,4 @@
-import { readNeonAuthConfiguration } from "./config";
+import { readNeonAuthConfiguration, type NeonAuthConfiguration } from "./config";
 import { createDevelopmentAuthProvider } from "./mock";
 import {
   AuthenticationRequiredError,
@@ -409,6 +409,48 @@ export async function deleteCurrentAuthUser(
   }
 
   await getNeonAuth().deleteUser(options.requestHeaders);
+}
+
+export type AuthReadiness = "ok" | "unavailable" | "unconfigured";
+
+export interface CheckAuthReadinessOptions {
+  timeoutMs?: number;
+  fetchImplementation?: typeof fetch;
+}
+
+const AUTH_READINESS_TIMEOUT_MS = 2_000;
+
+/**
+ * A bounded, credential-free reachability probe for the managed Auth provider.
+ *
+ * It sends no cookies, carries no customer data, and returns only a coarse
+ * status so a health response cannot disclose the provider host, its
+ * configuration, or an upstream error. Any response the provider produces
+ * proves the dependency is reachable; only a transport failure, a timeout, or
+ * an upstream server error is treated as unavailable.
+ */
+export async function checkAuthReadiness(
+  options: CheckAuthReadinessOptions = {}
+): Promise<AuthReadiness> {
+  let configuration: NeonAuthConfiguration | null;
+  try {
+    configuration = readNeonAuthConfiguration();
+  } catch {
+    return "unavailable";
+  }
+  if (!configuration) return "unconfigured";
+
+  const request = options.fetchImplementation ?? fetch;
+  try {
+    const response = await request(`${configuration.baseUrl.replace(/\/$/, "")}/get-session`, {
+      method: "GET",
+      redirect: "manual",
+      signal: AbortSignal.timeout(options.timeoutMs ?? AUTH_READINESS_TIMEOUT_MS)
+    });
+    return response.status >= 500 ? "unavailable" : "ok";
+  } catch {
+    return "unavailable";
+  }
 }
 
 export function resetNeonAuthForTests(): void {

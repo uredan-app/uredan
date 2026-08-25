@@ -5,9 +5,10 @@ import {
   calendarRouteError,
   noStoreCalendarResponse
 } from "@/lib/calendar-integration-route";
+import { withRouteTelemetry } from "@/lib/route-telemetry";
 import { enforceRateLimit, rateLimitPolicies } from "@/lib/rate-limit";
 
-export async function POST(request: Request): Promise<Response> {
+async function handleRequest(request: Request): Promise<Response> {
   try {
     const config = resolveCalendarIntegrationConfig();
     if (!config.googleEnabled || config.google.mode !== "live") {
@@ -21,3 +22,8 @@ export async function POST(request: Request): Promise<Response> {
     return calendarRouteError(error);
   }
 }
+
+export const POST = withRouteTelemetry(
+  { route: "/api/integrations/calendar/google/notifications", noStore: true },
+  handleRequest
+);

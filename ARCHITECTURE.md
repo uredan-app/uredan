@@ -175,10 +175,31 @@ production-only.
 
 ## Observability
 
-Log structured request, webhook event, and reconciliation identifiers without
-customer task content or secrets. Alert on repeated webhook/reconciliation
-failures. Health endpoints must not disclose dependency credentials or
-customer information.
+`apps/app/src/lib/telemetry.ts` builds every operational record and accepts
+only bounded machine-readable values: an allowlisted field name and a boolean,
+safe integer, `null`, or short token. Customer content, raw identities, network
+addresses, credentials, connection strings, payment data, and provider payloads
+are dropped rather than logged, and each drop is counted. Adding a field means
+editing the allowlist and its redaction tests.
+
+`withRouteTelemetry` emits one `route_request` record per request with a
+propagated or generated request ID, the route template, status, outcome,
+duration, a stable error code, and the deployment's environment, release, and
+region. Owners are correlated as a keyed hash, never as an identity. Every
+instrumented response echoes `x-request-id`.
+
+Health is three surfaces: dependency-free liveness at `/api/health/live`,
+bounded database and Auth readiness at `/api/health/ready`, and the existing
+migration-ledger gate at `/api/health` that the production release smoke test
+depends on. None discloses dependency credentials, hostnames, or customer
+information. Readiness is a continuous monitor, not a release gate, so a
+provider outage cannot roll back a healthy deployment.
+
+The alert policy is checked in beside the emitter and covers sustained 5xx,
+dependency unavailability, sustained 429, authentication failures, webhook
+failures, and missed scheduled runs, each with a role owner and a runbook.
+Objectives, runbooks, and post-deployment smoke checks live in
+[docs/observability.md](./docs/observability.md); see ADR 0044.
 
 MCP telemetry is content-free: request ID, owner, hashed OAuth client identity,
 tool/category, bounded outcome/reason, timestamp, and duration only. It never

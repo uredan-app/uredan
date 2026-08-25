@@ -4,6 +4,7 @@ import { createGithubWorkSourceService } from "@/lib/github-work-source-service"
 import { noStoreGithubResponse } from "@/lib/github-integration-route";
 import { routeError } from "@/lib/http";
 import { enforceRateLimit, rateLimitPolicies } from "@/lib/rate-limit";
+import { withRouteTelemetry } from "@/lib/route-telemetry";
 import { resolveWorkSourceRolloutState } from "@/lib/work-source-config";
 
 export const maxDuration = 60;
@@ -17,7 +18,7 @@ function authorized(request: Request): boolean {
   return expected.length === actual.length && timingSafeEqual(expected, actual);
 }
 
-export async function GET(request: Request): Promise<Response> {
+async function handleRequest(request: Request): Promise<Response> {
   try {
     if (!authorized(request)) {
       return noStoreGithubResponse(Response.json({ error: "Unauthorized." }, { status: 401 }));
@@ -51,3 +52,8 @@ export async function GET(request: Request): Promise<Response> {
     return noStoreGithubResponse(routeError(error, { logUnexpected: false }));
   }
 }
+
+export const GET = withRouteTelemetry(
+  { route: "/api/cron/sync-github-work-sources", job: "sync-github-work-sources", noStore: true },
+  handleRequest
+);

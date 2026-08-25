@@ -9,12 +9,14 @@ import {
   type Subscription
 } from "@uredan/db";
 
-import { BillingUnavailableError, routeError } from "@/lib/http";
+import { BillingUnavailableError } from "@/lib/http";
 import { enforceRateLimit, rateLimitPolicies } from "@/lib/rate-limit";
+import { annotateRouteTelemetry, withRouteTelemetry } from "@/lib/route-telemetry";
 import { getBillingMode } from "@/lib/runtime";
 
-export async function POST(request: Request): Promise<Response> {
-  try {
+export const POST = withRouteTelemetry(
+  { route: "/api/billing/webhook", noStore: true },
+  async (request: Request): Promise<Response> => {
     await enforceRateLimit({
       request,
       policy: rateLimitPolicies.billingWebhook
@@ -67,11 +69,10 @@ export async function POST(request: Request): Promise<Response> {
       });
     });
 
+    annotateRouteTelemetry({ provider: "stripe", reason: outcome });
     return Response.json({ received: true, outcome });
-  } catch (error) {
-    return routeError(error);
   }
-}
+);
 
 async function findSubscription(
   repository: ReturnType<typeof createSubscriptionRepository>,
