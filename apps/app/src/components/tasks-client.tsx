@@ -110,6 +110,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
   EmptyState,
+  GitHubIcon,
   Input,
   InlineError,
   OfflineCaptureStatus,
@@ -152,6 +153,7 @@ import {
   TaskStatusDropdownMenu,
   TaskStatusPicker,
   TaskLibrary,
+  WorkSourceTabs,
   TASK_LABEL_COLOR_NAMES,
   TASK_LABEL_COLOR_TOKENS,
   TASK_LABEL_ICON_OPTIONS,
@@ -735,8 +737,7 @@ export function TasksClient({
   } | null>(null);
   const [trashUndo, setTrashUndo] = useState<PlannerTask | null>(null);
   const pendingGithubUnlinksRef = useRef(new Map<string, ScheduledGithubExternalSourceUnlink>());
-  const [workRailMode, setWorkRailMode] = useState<"braindump" | "available">("braindump");
-  const availableWorkTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const [workRailMode, setWorkRailMode] = useState<"braindump" | "github">("braindump");
   const [hiddenSmartViews, setHiddenSmartViews] = useState<Set<PredefinedSmartViewId>>(
     () => new Set()
   );
@@ -2567,23 +2568,35 @@ export function TasksClient({
       setStatusMessage("Added a task from GitHub.");
     }
   });
-
-  function openAvailableWork(event: ReactMouseEvent<HTMLButtonElement>) {
-    availableWorkTriggerRef.current = event.currentTarget;
-    setWorkRailMode("available");
-    requestAnimationFrame(() => {
-      requestAnimationFrame(() => {
-        document
-          .querySelector<HTMLInputElement>("#tasks-available-work input[type='search']")
-          ?.focus();
-      });
-    });
-  }
-
-  function closeAvailableWork() {
-    setWorkRailMode("braindump");
-    requestAnimationFrame(() => availableWorkTriggerRef.current?.focus());
-  }
+  const activeWorkRailMode = availableWork.sourcesConfigured ? workRailMode : "braindump";
+  const workSourceNavigation =
+    workSourcesEnabled && availableWork.sourcesConfigured ? (
+      <WorkSourceTabs
+        value={activeWorkRailMode}
+        tabs={[
+          {
+            id: "braindump",
+            label: "Braindump",
+            icon: <InboxIcon />,
+            panelId: "tasks-desktop-braindump-content"
+          },
+          {
+            id: "github",
+            label: "GitHub",
+            icon: <GitHubIcon />,
+            panelId: "tasks-available-work-content"
+          }
+        ]}
+        onValueChange={(value) => {
+          if (value === "braindump" || value === "github") {
+            setWorkRailMode(value);
+            requestAnimationFrame(() => {
+              document.querySelector<HTMLElement>(`[data-work-source-tab="${value}"]`)?.focus();
+            });
+          }
+        }}
+      />
+    ) : undefined;
 
   useEffect(() => {
     if (!workSourcesEnabled || taskViewReadOnly || !currentAvailableWorkDestination) return;
@@ -8400,10 +8413,11 @@ export function TasksClient({
       >
         {!braindumpCollapsed ? (
           <div className="hidden md:sticky md:top-16 md:block md:h-[calc(100dvh-4.5rem-env(safe-area-inset-top))] md:min-h-0">
-            {workRailMode === "available" ? (
+            {activeWorkRailMode === "github" ? (
               <AvailableWorkPanel
                 id="tasks-available-work"
-                className="h-full min-h-0 overflow-y-auto"
+                className="h-full min-h-0"
+                sourceNavigation={workSourceNavigation}
                 items={availableWork.items}
                 destinations={availableWorkDestinations}
                 busyItemId={availableWork.busyItemId}
@@ -8415,7 +8429,10 @@ export function TasksClient({
                 relationship={availableWork.relationship}
                 hasMore={availableWork.hasMore}
                 readOnly={quickAddReadOnly}
-                onClose={closeAvailableWork}
+                onClose={() => {
+                  setWorkRailMode("braindump");
+                  collapseDesktopBraindump();
+                }}
                 onAdd={availableWork.add}
                 onAddTo={availableWork.addTo}
                 onRetry={availableWork.retry}
@@ -8431,6 +8448,7 @@ export function TasksClient({
             ) : (
               <BraindumpPanel
                 id="tasks-desktop-braindump"
+                sourceNavigation={workSourceNavigation}
                 destinationId={BRAINDUMP_GROUP}
                 tasks={braindumpTasks}
                 completedTasks={completedBraindumpTasks}
@@ -8469,8 +8487,8 @@ export function TasksClient({
                 readOnly={quickAddReadOnly}
                 className="h-full min-h-0"
                 footer={
-                  <div className="space-y-3">
-                    {braindumpError ? (
+                  braindumpError ? (
+                    <div className="space-y-3">
                       <div className="space-y-2 px-1 py-1">
                         {braindumpTasks.length > 0 ? (
                           <InlineError>{braindumpError}</InlineError>
@@ -8485,19 +8503,8 @@ export function TasksClient({
                           Retry
                         </Button>
                       </div>
-                    ) : null}
-                    {workSourcesEnabled && availableWork.sourcesConfigured ? (
-                      <Button
-                        ref={availableWorkTriggerRef}
-                        type="button"
-                        variant="outline"
-                        className="w-full"
-                        onClick={openAvailableWork}
-                      >
-                        Available work
-                      </Button>
-                    ) : null}
-                  </div>
+                    </div>
+                  ) : undefined
                 }
               >
                 {braindumpError && braindumpTasks.length === 0 ? (

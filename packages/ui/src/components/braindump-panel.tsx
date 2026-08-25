@@ -26,6 +26,7 @@ export type BraindumpPanelProps = {
   onLoadCompleted?: () => void | Promise<void>;
   children?: ReactNode;
   footer?: ReactNode;
+  sourceNavigation?: ReactNode;
   headerAction?: ReactNode;
   onAddTask?: TaskComposerProps["onSubmit"];
   composerDueOptions?: TaskDayOption[];
@@ -56,6 +57,7 @@ function BraindumpPanel({
   onLoadCompleted,
   children,
   footer,
+  sourceNavigation,
   headerAction,
   onAddTask,
   composerDueOptions,
@@ -104,12 +106,14 @@ function BraindumpPanel({
       side="left"
       heading="Braindump"
       icon={<InboxIcon data-braindump-panel-icon />}
+      topNavigation={sourceNavigation}
       headerAction={headerAction}
       closeLabel="Collapse Braindump"
       onClose={onClose}
       surface="responsive"
       className={cn("md:min-w-72", className)}
       headerClassName="min-h-11 py-1.5"
+      contentId={id ? `${id}-content` : undefined}
       contentClassName="scroll-fade gap-2 overflow-y-auto p-2.5"
     >
       {onAddTask ? (

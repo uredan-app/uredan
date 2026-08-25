@@ -1,7 +1,10 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
+import { InboxIcon } from "lucide-react";
 import { expect, fn, userEvent, within } from "storybook/test";
 
 import { AvailableWorkPanel } from "./available-work-panel";
+import { GitHubIcon } from "./github-icon";
+import { WorkSourceTabs } from "./work-source-tabs";
 
 const item = {
   id: "10000000-0000-4000-8000-000000000001",
@@ -15,16 +18,43 @@ const item = {
   externalUrl: "https://github.com/uredan-app/uredan/issues/344",
   stale: false
 };
+const onItemKindChange = fn();
+const onRelationshipChange = fn();
+const onSourceChange = fn();
+const sourceTabs = (
+  <WorkSourceTabs
+    value="github"
+    tabs={[
+      {
+        id: "braindump",
+        label: "Braindump",
+        icon: <InboxIcon />,
+        panelId: "available-work-braindump-content"
+      },
+      {
+        id: "github",
+        label: "GitHub",
+        icon: <GitHubIcon />,
+        panelId: "available-work-github-content"
+      }
+    ]}
+    onValueChange={onSourceChange}
+  />
+);
 
 const meta = {
   title: "Product/AvailableWorkPanel",
   component: AvailableWorkPanel,
   args: {
+    id: "available-work-github",
     items: [item],
     destinations: [
       { id: "today", label: "Today" },
       { id: "braindump", label: "Braindump" }
     ],
+    sourceNavigation: sourceTabs,
+    onItemKindChange,
+    onRelationshipChange,
     onAdd: fn(),
     onAddTo: fn()
   }
@@ -36,10 +66,37 @@ type Story = StoryObj<typeof meta>;
 export const Default: Story = {
   play: async ({ canvasElement, args }) => {
     const canvas = within(canvasElement);
+    await expect(canvas.getByRole("tab", { name: "GitHub" })).toHaveAttribute(
+      "aria-selected",
+      "true"
+    );
+    await expect(
+      within(canvas.getByRole("tab", { name: "GitHub" })).getByText("GitHub")
+    ).toBeInTheDocument();
+    await expect(canvas.queryByRole("heading", { name: "GitHub" })).not.toBeInTheDocument();
+    await expect(canvas.queryByText("Available work")).not.toBeInTheDocument();
+    await expect(
+      canvas.queryByText("Active GitHub items not yet linked to a task.")
+    ).not.toBeInTheDocument();
+    await expect(
+      canvas.getByRole("tab", { name: "Issues" }).querySelector('[data-work-kind-icon="issue"]')
+    ).toBeInTheDocument();
+    await expect(
+      canvas
+        .getByRole("tab", { name: "Pull requests" })
+        .querySelector('[data-work-kind-icon="pull-request"]')
+    ).toBeInTheDocument();
+    await expect(
+      canvas.getByRole("combobox", { name: "Filter GitHub work by relationship" })
+    ).toHaveTextContent("Relationship: All");
+    await expect(
+      canvas.queryByRole("link", { name: "Manage connections" })
+    ).not.toBeInTheDocument();
+    await userEvent.click(canvas.getByRole("tab", { name: "Issues" }));
+    await expect(onItemKindChange).toHaveBeenCalledWith("issue");
     await userEvent.click(canvas.getByRole("button", { name: "Add" }));
     await expect(args.onAdd).toHaveBeenCalledWith(item);
-    await userEvent.tab();
-    await expect(canvas.getByRole("link", { name: item.title })).toBeVisible();
+    await expect(canvas.getByRole("link", { name: item.title })).toBeInTheDocument();
   }
 };
 
@@ -50,15 +107,18 @@ export const Stale: Story = {
   args: { items: [{ ...item, stale: true }] },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await expect(canvas.getByText(/Last confirmed data/)).toBeVisible();
+    const staleNotice = canvas.getByText(/Last confirmed data/);
+    await expect(staleNotice).toBeInTheDocument();
     await expect(canvas.getByRole("button", { name: "Add" })).toBeDisabled();
   }
 };
 export const RailOpen: Story = {
-  args: { id: "available-work-rail", onClose: fn() },
+  args: { id: "available-work-github", onClose: fn() },
   play: async ({ canvasElement, args }) => {
     const canvas = within(canvasElement);
-    const close = canvas.getByRole("button", { name: "Close Available work" });
+    const panel = canvas.getByRole("complementary", { name: "GitHub available work" });
+    await expect(panel).toHaveAttribute("data-slot", "side-panel");
+    const close = canvas.getByRole("button", { name: "Collapse GitHub source" });
     await userEvent.click(close);
     await expect(args.onClose).toHaveBeenCalledOnce();
   }

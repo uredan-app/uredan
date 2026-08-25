@@ -67,7 +67,7 @@ export const Right: Story = {
     ),
     closeLabel: "Collapse Timeline"
   },
-  play: async ({ canvasElement }) => {
+  play: async ({ canvasElement, args }) => {
     const canvas = within(canvasElement);
     const panel = canvas.getByRole("complementary", {
       name: "Timeline for Thursday, August 6, 2026"
@@ -93,6 +93,44 @@ export const Responsive: Story = {
     await expect(
       within(canvasElement).getByRole("complementary", { name: "Braindump" })
     ).toHaveClass("bg-transparent", "md:bg-background/80");
+  }
+};
+
+export const WithTopNavigation: Story = {
+  args: {
+    topNavigation: (
+      <div data-story-top-navigation className="border-b px-3 py-2 text-xs">
+        Work sources
+      </div>
+    )
+  },
+  play: async ({ canvasElement }) => {
+    const navigation = canvasElement.querySelector("[data-story-top-navigation]");
+    const header = canvasElement.querySelector('[data-slot="side-panel-header"]');
+    await expect(navigation?.nextElementSibling).toBe(header);
+  }
+};
+
+export const HeaderlessWithTopNavigation: Story = {
+  args: {
+    showHeader: false,
+    topNavigation: (
+      <div data-story-top-navigation className="px-3 py-2 text-xs">
+        Work sources
+      </div>
+    )
+  },
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    const navigationRow = canvasElement.querySelector('[data-slot="side-panel-top-navigation"]');
+    await expect(navigationRow).toBeInTheDocument();
+    await expect(
+      canvasElement.querySelector('[data-slot="side-panel-header"]')
+    ).not.toBeInTheDocument();
+    const collapse = canvas.getByRole("button", { name: "Collapse Braindump" });
+    await expect(collapse).toBeInTheDocument();
+    await userEvent.click(collapse);
+    await expect(args.onClose).toHaveBeenCalled();
   }
 };
 

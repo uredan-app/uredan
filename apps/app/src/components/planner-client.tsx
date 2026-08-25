@@ -172,6 +172,7 @@ import {
   DropdownMenuTrigger,
   formatPlannedDuration,
   formatTimelineTime,
+  GitHubIcon,
   OfflineCaptureStatus,
   QuickAddPanel,
   QuickAddPopup,
@@ -197,6 +198,7 @@ import {
   TaskStatusContextMenu,
   TaskStatusPicker,
   TrialBanner,
+  WorkSourceTabs,
   buttonVariants,
   cn,
   notifications,
@@ -961,25 +963,36 @@ export function PlannerClient({
     }
   });
   const pendingGithubUnlinksRef = useRef(new Map<string, ScheduledGithubExternalSourceUnlink>());
-  const [workRailMode, setWorkRailMode] = useState<"braindump" | "available">("braindump");
-  const availableWorkTriggerRef = useRef<HTMLButtonElement | null>(null);
-
-  function openAvailableWork(event: ReactMouseEvent<HTMLButtonElement>) {
-    availableWorkTriggerRef.current = event.currentTarget;
-    setWorkRailMode("available");
-    requestAnimationFrame(() => {
-      requestAnimationFrame(() => {
-        document
-          .querySelector<HTMLInputElement>("#planner-available-work input[type='search']")
-          ?.focus();
-      });
-    });
-  }
-
-  function closeAvailableWork() {
-    setWorkRailMode("braindump");
-    requestAnimationFrame(() => availableWorkTriggerRef.current?.focus());
-  }
+  const [workRailMode, setWorkRailMode] = useState<"braindump" | "github">("braindump");
+  const activeWorkRailMode = availableWork.sourcesConfigured ? workRailMode : "braindump";
+  const workSourceNavigation =
+    workSourcesEnabled && availableWork.sourcesConfigured ? (
+      <WorkSourceTabs
+        value={activeWorkRailMode}
+        tabs={[
+          {
+            id: "braindump",
+            label: "Braindump",
+            icon: <InboxIcon />,
+            panelId: "planner-desktop-braindump-content"
+          },
+          {
+            id: "github",
+            label: "GitHub",
+            icon: <GitHubIcon />,
+            panelId: "planner-available-work-content"
+          }
+        ]}
+        onValueChange={(value) => {
+          if (value === "braindump" || value === "github") {
+            setWorkRailMode(value);
+            requestAnimationFrame(() => {
+              document.querySelector<HTMLElement>(`[data-work-source-tab="${value}"]`)?.focus();
+            });
+          }
+        }}
+      />
+    ) : undefined;
 
   useEffect(() => {
     if (!workSourcesEnabled || readOnly) return;
@@ -6178,10 +6191,11 @@ export function PlannerClient({
                         mobileView === "braindump" ? "block" : "hidden"
                       )}
                     >
-                      {workRailMode === "available" ? (
+                      {activeWorkRailMode === "github" ? (
                         <AvailableWorkPanel
                           id="planner-available-work"
-                          className="h-full min-h-0 min-w-72 overflow-y-auto"
+                          className="h-full min-h-0 min-w-72"
+                          sourceNavigation={workSourceNavigation}
                           items={availableWork.items}
                           destinations={availableWorkDestinations}
                           busyItemId={availableWork.busyItemId}
@@ -6193,7 +6207,14 @@ export function PlannerClient({
                           relationship={availableWork.relationship}
                           hasMore={availableWork.hasMore}
                           readOnly={readOnly || quickAddOffline}
-                          onClose={closeAvailableWork}
+                          onClose={
+                            isNarrowViewport
+                              ? undefined
+                              : () => {
+                                  setWorkRailMode("braindump");
+                                  collapseBraindump();
+                                }
+                          }
                           onAdd={availableWork.add}
                           onAddTo={availableWork.addTo}
                           onRetry={availableWork.retry}
@@ -6209,6 +6230,7 @@ export function PlannerClient({
                       ) : (
                         <BraindumpPanel
                           id="planner-desktop-braindump"
+                          sourceNavigation={workSourceNavigation}
                           destinationId={BRAINDUMP_GROUP}
                           tasks={activeBraindumpTasks.map((task) =>
                             taskCardProjection(task, today, listsById.get(task.listId ?? ""))
@@ -6233,9 +6255,9 @@ export function PlannerClient({
                             />
                           }
                           footer={
-                            <div className="space-y-3">
-                              {showRangePagination ? (
-                                currentRangePagination.exhaustedByUser ? (
+                            showRangePagination ? (
+                              <div className="space-y-3">
+                                {currentRangePagination.exhaustedByUser ? (
                                   <p
                                     ref={loadMoreStatusRef}
                                     role="status"
@@ -6265,20 +6287,9 @@ export function PlannerClient({
                                           : "Load more tasks"}
                                     </Button>
                                   </div>
-                                )
-                              ) : null}
-                              {workSourcesEnabled && availableWork.sourcesConfigured ? (
-                                <Button
-                                  ref={availableWorkTriggerRef}
-                                  type="button"
-                                  variant="outline"
-                                  className="w-full"
-                                  onClick={openAvailableWork}
-                                >
-                                  Available work
-                                </Button>
-                              ) : null}
-                            </div>
+                                )}
+                              </div>
+                            ) : undefined
                           }
                           readOnly={readOnly}
                           onAddTask={(title, options, operationKeys) =>
