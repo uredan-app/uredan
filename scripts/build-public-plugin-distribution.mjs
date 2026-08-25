@@ -5,6 +5,7 @@ import {
   lstatSync,
   mkdirSync,
   readFileSync,
+  realpathSync,
   readdirSync,
   writeFileSync
 } from "node:fs";
@@ -365,6 +366,11 @@ export function parsePublicDistributionArguments(argv) {
   return values;
 }
 
+export function isDirectExecution(moduleUrl, executablePath) {
+  if (!executablePath) return false;
+  return realpathSync(executablePath) === realpathSync(fileURLToPath(moduleUrl));
+}
+
 function verifyCanonicalCheckout(repositoryRoot, sourceCommit, target) {
   const targetConfig = TARGETS[target];
   invariant(targetConfig, `Unsupported public plugin target: ${target}`);
@@ -388,7 +394,7 @@ function verifyCanonicalCheckout(repositoryRoot, sourceCommit, target) {
   invariant(!dirty, "Canonical public-distribution sources contain uncommitted changes");
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isDirectExecution(import.meta.url, process.argv[1])) {
   const repositoryRoot = path.resolve(fileURLToPath(new URL("..", import.meta.url)));
   const args = parsePublicDistributionArguments(process.argv.slice(2));
   invariant(args.target, "--target is required");

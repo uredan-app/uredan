@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import {
   buildPublicPluginDistribution,
+  isDirectExecution,
   parsePublicDistributionArguments,
   validatePublicPluginDistribution
 } from "./build-public-plugin-distribution.mjs";
@@ -45,6 +46,22 @@ describe("public plugin distribution", () => {
       "source-commit": sourceCommit,
       output: "/tmp/uredan-public-plugin"
     });
+  });
+
+  it("recognizes direct execution through a symlinked path", () => {
+    const scriptPath = fileURLToPath(
+      new URL("./build-public-plugin-distribution.mjs", import.meta.url)
+    );
+    const symlinkPath = path.join(temporaryDirectory(), "builder.mjs");
+    symlinkSync(scriptPath, symlinkPath);
+
+    expect(
+      isDirectExecution(
+        new URL("./build-public-plugin-distribution.mjs", import.meta.url),
+        symlinkPath
+      )
+    ).toBe(true);
+    expect(isDirectExecution(import.meta.url, symlinkPath)).toBe(false);
   });
 
   it("builds the Claude source deterministically from a closed allowlist", () => {
