@@ -66,6 +66,10 @@ function DropdownMenuGroup(props: MenuPrimitive.Group.Props) {
   return <MenuPrimitive.Group data-slot="dropdown-menu-group" {...props} />;
 }
 
+function DropdownMenuRadioGroup(props: MenuPrimitive.RadioGroup.Props) {
+  return <MenuPrimitive.RadioGroup data-slot="dropdown-menu-radio-group" {...props} />;
+}
+
 function DropdownMenuSub(props: MenuPrimitive.SubmenuRoot.Props) {
   return <MenuPrimitive.SubmenuRoot data-slot="dropdown-menu-sub" {...props} />;
 }
@@ -166,6 +170,45 @@ function DropdownMenuCheckboxItem({
   );
 }
 
+type DropdownMenuRadioItemProps = MenuPrimitive.RadioItem.Props & {
+  icon?: React.ReactNode;
+};
+
+function DropdownMenuRadioItem({
+  children,
+  className,
+  icon,
+  ...props
+}: DropdownMenuRadioItemProps) {
+  return (
+    <MenuPrimitive.RadioItem
+      data-slot="dropdown-menu-radio-item"
+      className={cn(
+        "relative flex min-h-11 cursor-default select-none items-center gap-2 rounded-md px-2 py-2 text-sm outline-none data-[highlighted]:bg-accent data-[highlighted]:text-accent-foreground data-[disabled]:pointer-events-none data-[disabled]:opacity-50 md:min-h-0 [&_[data-slot=dropdown-menu-item-icon]_svg]:size-4 [&_[data-slot=dropdown-menu-item-icon]_svg]:shrink-0",
+        className
+      )}
+      {...props}
+    >
+      {icon ? (
+        <span
+          aria-hidden="true"
+          data-slot="dropdown-menu-item-icon"
+          className="grid size-4 shrink-0 place-items-center"
+        >
+          {icon}
+        </span>
+      ) : null}
+      <span className="min-w-0 flex-1 truncate">{children}</span>
+      <MenuPrimitive.RadioItemIndicator
+        keepMounted
+        className="grid size-4 shrink-0 place-items-center opacity-0 data-[checked]:opacity-100"
+      >
+        <CheckIcon aria-hidden="true" className="size-4" />
+      </MenuPrimitive.RadioItemIndicator>
+    </MenuPrimitive.RadioItem>
+  );
+}
+
 type DropdownMenuSubTriggerProps = MenuPrimitive.SubmenuTrigger.Props & {
   icon: React.ReactNode;
 };
@@ -239,6 +282,8 @@ export {
   DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuPortal,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
   DropdownMenuSeparator,
   DropdownMenuShortcut,
   DropdownMenuSub,
@@ -250,5 +295,6 @@ export type {
   DropdownMenuCheckboxItemProps,
   DropdownMenuContentProps,
   DropdownMenuItemProps,
+  DropdownMenuRadioItemProps,
   DropdownMenuSubTriggerProps
 };

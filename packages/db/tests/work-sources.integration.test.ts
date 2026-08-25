@@ -251,6 +251,12 @@ describePostgres("GitHub work-source persistence", () => {
     const available = await repository.listAvailable(ownerId, { pageSize: 10 });
     expect(available).toMatchObject({
       nextCursor: null,
+      facets: {
+        organizations: ["uredan-app"],
+        repositories: [
+          { owner: "uredan-app", name: "uredan", sourceContainer: "uredan-app/uredan" }
+        ]
+      },
       items: [
         {
           repositoryOwner: "uredan-app",
@@ -629,8 +635,10 @@ describePostgres("GitHub work-source persistence", () => {
       repository.listAvailable(ownerId, {
         pageSize: 10,
         lifecycleState: "closed",
+        sourceOrganization: "new-owner",
         sourceContainer: "new-owner/new-repository",
-        connectionId
+        connectionId,
+        updatedAfter: "2026-08-21T09:30:00.000Z"
       })
     ).resolves.toMatchObject({
       items: [
@@ -641,6 +649,14 @@ describePostgres("GitHub work-source persistence", () => {
         })
       ]
     });
+    await expect(
+      repository.listAvailable(ownerId, {
+        pageSize: 10,
+        lifecycleState: "closed",
+        sourceOrganization: "new-owner",
+        updatedAfter: "2026-08-21T10:00:01.000Z"
+      })
+    ).resolves.toMatchObject({ items: [] });
   });
 
   it("reuses the canonical item across container metadata changes and rejects an invalid digest", async () => {

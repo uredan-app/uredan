@@ -52,6 +52,12 @@ describe("work-source application rollout", () => {
     const repository = {
       listAvailable: vi.fn().mockResolvedValue({
         nextCursor: null,
+        facets: {
+          organizations: ["uredan-app"],
+          repositories: [
+            { owner: "uredan-app", name: "uredan", sourceContainer: "uredan-app/uredan" }
+          ]
+        },
         items: [
           {
             id: "8ba1c3bf-4ef5-4398-9d7f-5176cbce3fb6",
@@ -88,6 +94,12 @@ describe("work-source application rollout", () => {
     ).resolves.toEqual({
       nextCursor: null,
       sourcesConfigured: true,
+      facets: {
+        organizations: ["uredan-app"],
+        repositories: [
+          { owner: "uredan-app", name: "uredan", sourceContainer: "uredan-app/uredan" }
+        ]
+      },
       items: [
         {
           id: "8ba1c3bf-4ef5-4398-9d7f-5176cbce3fb6",

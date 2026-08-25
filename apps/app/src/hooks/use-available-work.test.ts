@@ -1,6 +1,17 @@
 import { describe, expect, it } from "vitest";
 
-import { parseAvailableWorkResponse } from "./use-available-work";
+import {
+  createAvailableWorkSearchParams,
+  mergeSeenWorkItemIds,
+  parseAvailableWorkResponse,
+  parseSeenWorkItemIds,
+  plannerDateAvailableWorkDestination
+} from "./use-available-work";
+
+const facets = {
+  organizations: ["uredan-app"],
+  repositories: [{ owner: "uredan-app", name: "uredan", sourceContainer: "uredan-app/uredan" }]
+};
 
 const item = {
   id: "00000000-0000-4000-8000-000000000501",
@@ -18,9 +29,21 @@ const item = {
 };
 
 describe("Available work response", () => {
+  it("uses the selected Planner day as the deterministic direct Add destination", () => {
+    expect(plannerDateAvailableWorkDestination("2026-08-25")).toEqual({
+      kind: "planner_date",
+      plannedDate: "2026-08-25"
+    });
+  });
+
   it("accepts a privacy-minimal canonical GitHub projection", () => {
     expect(
-      parseAvailableWorkResponse({ items: [item], nextCursor: null, sourcesConfigured: true })
+      parseAvailableWorkResponse({
+        items: [item],
+        nextCursor: null,
+        sourcesConfigured: true,
+        facets
+      })
     ).toMatchObject({ items: [item] });
   });
 
@@ -29,15 +52,60 @@ describe("Available work response", () => {
       parseAvailableWorkResponse({
         items: [{ ...item, body: "secret provider content" }],
         nextCursor: null,
-        sourcesConfigured: true
+        sourcesConfigured: true,
+        facets
       })
     ).toThrow();
     expect(() =>
       parseAvailableWorkResponse({
         items: [{ ...item, externalUrl: "https://evil.example/uredan-app/uredan/pull/344" }],
         nextCursor: null,
-        sourcesConfigured: true
+        sourcesConfigured: true,
+        facets
       })
     ).toThrow();
+  });
+
+  it("builds one stable query for organization, repository, status, and update date", () => {
+    const search = createAvailableWorkSearchParams(
+      {
+        query: " roadmap ",
+        itemKind: "issue",
+        relationship: "author",
+        organization: "uredan-app",
+        repository: "uredan-app/uredan",
+        lifecycle: "closed",
+        updated: "week"
+      },
+      {
+        cursor: "next-page",
+        now: new Date("2026-08-25T12:00:00.000Z")
+      }
+    );
+
+    expect(Object.fromEntries(search)).toEqual({
+      pageSize: "25",
+      cursor: "next-page",
+      query: "roadmap",
+      itemKind: "issue",
+      relationship: "author",
+      sourceOrganization: "uredan-app",
+      sourceContainer: "uredan-app/uredan",
+      lifecycleState: "closed",
+      updatedAfter: "2026-08-18T12:00:00.000Z"
+    });
+  });
+
+  it("keeps the device seen ledger bounded, versioned, and content-free", () => {
+    const ids = Array.from(
+      { length: 510 },
+      (_, index) => `00000000-0000-4000-8000-${String(index).padStart(12, "0")}`
+    );
+    const merged = mergeSeenWorkItemIds(ids.slice(10), ids.slice(0, 20));
+    expect(merged).toHaveLength(500);
+    expect(merged.slice(0, 20)).toEqual(ids.slice(0, 20));
+    expect(parseSeenWorkItemIds(JSON.stringify({ version: 1, itemIds: merged }))).toEqual(merged);
+    expect(parseSeenWorkItemIds(JSON.stringify({ version: 2, itemIds: merged }))).toEqual([]);
+    expect(parseSeenWorkItemIds('{"version":1,"itemIds":[],"title":"private"}')).toEqual([]);
   });
 });

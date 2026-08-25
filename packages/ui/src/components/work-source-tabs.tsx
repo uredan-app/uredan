@@ -12,6 +12,7 @@ export type WorkSourceTab = Readonly<{
   icon: ReactNode;
   panelId: string;
   disabled?: boolean;
+  hasNewItems?: boolean;
 }>;
 
 export type WorkSourceTabsProps = Readonly<{
@@ -41,18 +42,19 @@ export function WorkSourceTabs({
       <Tabs.List
         aria-label={ariaLabel}
         activateOnFocus
-        className="flex min-w-0 items-center gap-0.5 overflow-x-auto px-1.5"
+        className="flex min-w-0 flex-wrap items-center gap-0.5 px-1.5"
       >
         {tabs.map((tab) => {
           const active = tab.id === value;
+          const accessibleLabel = tab.hasNewItems ? `${tab.label}, new items` : tab.label;
           return (
             <Tabs.Tab
               key={tab.id}
               value={tab.id}
               disabled={tab.disabled}
-              aria-label={tab.label}
+              aria-label={accessibleLabel}
               aria-controls={tab.panelId}
-              title={tab.label}
+              title={accessibleLabel}
               data-work-source-tab={tab.id}
               className={cn(
                 buttonVariants({ variant: "ghost", size: active ? "xs" : "icon-xs" }),
@@ -63,7 +65,7 @@ export function WorkSourceTabs({
                 data-work-source-visual={tab.id}
                 aria-hidden="true"
                 className={cn(
-                  "inline-flex h-7 items-center justify-center gap-1 rounded-md transition-colors group-hover:bg-accent group-hover:text-accent-foreground",
+                  "relative inline-flex h-7 items-center justify-center gap-1 rounded-md transition-colors group-hover:bg-accent group-hover:text-accent-foreground",
                   active
                     ? "bg-accent px-2 text-accent-foreground shadow-[inset_0_0_0_1px_var(--border)]"
                     : "w-7"
@@ -73,6 +75,12 @@ export function WorkSourceTabs({
                   {tab.icon}
                 </span>
                 {active ? <span className="text-xs">{tab.label}</span> : null}
+                {tab.hasNewItems ? (
+                  <span
+                    data-work-source-new-items={tab.id}
+                    className="absolute right-0.5 top-0.5 size-1.5 rounded-full bg-info ring-1 ring-background"
+                  />
+                ) : null}
               </span>
             </Tabs.Tab>
           );

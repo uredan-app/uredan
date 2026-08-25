@@ -2558,9 +2558,16 @@ export function TasksClient({
     ],
     [activeLists, currentAvailableWorkDestination, viewCopy?.title]
   );
+  const availableWorkDefaultDestination = currentAvailableWorkDestination ?? {
+    kind: "braindump" as const
+  };
+  const availableWorkDefaultDestinationLabel = currentAvailableWorkDestination
+    ? (viewCopy?.title ?? "Current view")
+    : "Braindump";
   const availableWork = useAvailableWork({
     enabled: workSourcesEnabled && mode === "live" && !offlineRestore,
-    defaultDestination: currentAvailableWorkDestination ?? { kind: "braindump" },
+    seenStateIdentity: user.id ?? null,
+    defaultDestination: availableWorkDefaultDestination,
     destinations: availableWorkDestinations,
     onTaskCreated: async (taskId) => {
       mergeTaskLocally(await loadTaskSystemTask(taskId));
@@ -2569,34 +2576,60 @@ export function TasksClient({
     }
   });
   const activeWorkRailMode = availableWork.sourcesConfigured ? workRailMode : "braindump";
-  const workSourceNavigation =
-    workSourcesEnabled && availableWork.sourcesConfigured ? (
-      <WorkSourceTabs
-        value={activeWorkRailMode}
-        tabs={[
-          {
-            id: "braindump",
-            label: "Braindump",
-            icon: <InboxIcon />,
-            panelId: "tasks-desktop-braindump-content"
-          },
-          {
-            id: "github",
-            label: "GitHub",
-            icon: <GitHubIcon />,
-            panelId: "tasks-available-work-content"
-          }
-        ]}
-        onValueChange={(value) => {
-          if (value === "braindump" || value === "github") {
-            setWorkRailMode(value);
-            requestAnimationFrame(() => {
-              document.querySelector<HTMLElement>(`[data-work-source-tab="${value}"]`)?.focus();
-            });
-          }
-        }}
-      />
-    ) : undefined;
+  const workSourceNavigation = (
+    <WorkSourceTabs
+      value={activeWorkRailMode}
+      tabs={[
+        {
+          id: "braindump",
+          label: "Braindump",
+          icon: <InboxIcon />,
+          panelId: "tasks-desktop-braindump-content"
+        },
+        ...(workSourcesEnabled && availableWork.sourcesConfigured
+          ? [
+              {
+                id: "github",
+                label: "GitHub",
+                icon: <GitHubIcon />,
+                panelId: "tasks-available-work-content",
+                hasNewItems: availableWork.hasUnseenItems
+              }
+            ]
+          : [])
+      ]}
+      onValueChange={(value) => {
+        if (
+          value === "braindump" ||
+          (value === "github" && workSourcesEnabled && availableWork.sourcesConfigured)
+        ) {
+          setWorkRailMode(value);
+          requestAnimationFrame(() => {
+            document.querySelector<HTMLElement>(`[data-work-source-tab="${value}"]`)?.focus();
+          });
+        }
+      }}
+    />
+  );
+
+  useEffect(() => {
+    if (
+      activeWorkRailMode !== "github" ||
+      !availableWork.loaded ||
+      availableWork.loading ||
+      availableWork.error
+    ) {
+      return;
+    }
+    availableWork.markRenderedItemsSeen(availableWork.items);
+  }, [
+    activeWorkRailMode,
+    availableWork.error,
+    availableWork.items,
+    availableWork.loaded,
+    availableWork.loading,
+    availableWork.markRenderedItemsSeen
+  ]);
 
   useEffect(() => {
     if (!workSourcesEnabled || taskViewReadOnly || !currentAvailableWorkDestination) return;
@@ -8427,6 +8460,13 @@ export function TasksClient({
                 query={availableWork.query}
                 itemKind={availableWork.itemKind}
                 relationship={availableWork.relationship}
+                organization={availableWork.organization}
+                repository={availableWork.repository}
+                lifecycle={availableWork.lifecycle}
+                updated={availableWork.updated}
+                organizations={availableWork.facets.organizations}
+                repositories={availableWork.facets.repositories}
+                defaultDestinationLabel={availableWorkDefaultDestinationLabel}
                 hasMore={availableWork.hasMore}
                 readOnly={quickAddReadOnly}
                 onClose={() => {
@@ -8439,6 +8479,10 @@ export function TasksClient({
                 onQueryChange={availableWork.setQuery}
                 onItemKindChange={availableWork.setItemKind}
                 onRelationshipChange={availableWork.setRelationship}
+                onOrganizationChange={availableWork.setOrganization}
+                onRepositoryChange={availableWork.setRepository}
+                onLifecycleChange={availableWork.setLifecycle}
+                onUpdatedChange={availableWork.setUpdated}
                 onLoadMore={availableWork.loadMore}
                 onItemDragStart={(item, event) => {
                   event.dataTransfer.effectAllowed = "copy";

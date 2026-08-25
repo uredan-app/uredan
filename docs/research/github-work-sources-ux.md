@@ -125,9 +125,9 @@ using the same Issue
 and Pull request glyphs as result rows. The remaining filter visibly reads
 **Relationship: All**, **Relationship: Assigned**, and so on instead of exposing
 a raw enum value. **All** preserves ADR 0038's default all-unlinked overview.
-Result rows, Add, Add to..., drag, and Load more keep their existing authority
-and order. Connection management remains exclusively in Settings and is not
-duplicated in the source panel.
+Result rows, Add, Add to..., drag, and Load more keep their existing authority.
+Connection management remains exclusively in Settings and is not duplicated in
+the source panel.
 
 GitHub Discussions are not rendered in this slice. ADR 0038 explicitly excludes
 the Discussions permission and the current provider, persistence, application,
@@ -184,6 +184,269 @@ implies this contract already exists.
 - Re-run work-source hook and application contracts, Planner/Tasks/Braindump
   regression coverage, shared UI and Storybook accessibility, formatting,
   architecture, MCP, lint, typecheck, tests, and relevant builds.
+
+## Unified source header and contextual Add impact
+
+Reviewed: 2026-08-25
+
+Related decisions: [ADR 0038](../adr/0038-read-only-github-work-sources.md)
+and [ADR 0040](../adr/0040-bounded-provider-integration-platform.md).
+
+### User outcome and frequency
+
+An owner can use the work rail without reading a second header that repeats the
+selected source. The source row itself identifies the panel, keeps collapse at
+the trailing edge, and exposes only the selected source's compact contextual
+action. On GitHub rows, direct **Add** places the linked task in the current
+deterministic destination: Planner's selected URL day, saved-local Today when
+no day is selected in the URL, or the current writable Tasks destination.
+
+Source switching and Braindump capture are frequent; sorting, relationship
+filtering, and external-item capture are contextual. Success means the rail has
+one header row, direct Add remains one action, and Add's destination is clear
+from its accessible name and directional affordance.
+
+### Existing journey and regression surface
+
+The 2026-08-25 desktop and narrow screenshots and the current shared stories
+show two stacked Braindump identity rows: source tabs, then a Braindump heading
+with Sort and collapse. GitHub already suppresses its second title row, but its
+relationship select consumes a full content row. Result actions currently put
+a wide direct Add first and an outlined Add to... picker second, while the
+client hook sends direct Planner Add to Braindump.
+
+The source switch, sort, filter, direct Add, and Add to... step counts remain
+one, one, two, one, and two activations respectively. The regression surface is
+source-tab wrapping and roving focus, collapse placement and focus return,
+Braindump Sort state, search and type filters, relationship loading/empty
+results, default destination and URL state, item busy/error rollback, touch
+targets, narrow overflow, drag placement, Tasks contextual capture, and
+browser/MCP use of the same canonical create-task capability.
+
+### Current pattern evidence
+
+The accepted contextual-source research above was revalidated against the
+current `WorkSourceTabs`, `SidePanel`, `BraindumpPanel`, `AvailableWorkPanel`,
+Planner/Tasks hosts, Storybook stories, and screenshots. It already selects one
+contextual rail, selected-source identity in the source row, inline controls,
+and a labelled no-drag placement alternative. The shared side-panel action
+region already places contextual actions before collapse, and existing dropdown
+menus already provide labelled keyboard/touch selection with focus return.
+This is an exact consolidation of accepted Uredan patterns, so additional
+external-product research would not change the insertion point or hierarchy.
+
+### Options and rejected alternatives
+
+1. Keep the Braindump heading row and reduce its height. Rejected because it
+   still repeats the selected source and separates contextual actions from the
+   source identity they affect.
+2. Put all source actions in every header state. Rejected because Braindump Sort
+   and GitHub relationship filtering do not apply to one another.
+3. Keep a full-width relationship select in content. Rejected because it gives
+   a secondary filter the same visual weight as search and item-kind selection.
+4. Use one wrapping source header, render the active source action before the
+   persistent collapse control, move relationship choices to an anchored icon
+   menu, and make direct Add use the host's deterministic current destination.
+   Selected because it removes repetition without hiding capabilities or adding
+   a new surface.
+
+### Recommended integration and before/after steps
+
+Render `WorkSourceTabs` as the side-panel header even when Braindump is the only
+available source. Source buttons wrap within their portion of the row when
+future providers exceed one line; the trailing action region remains visible at
+the top-right. Braindump shows the existing sort menu as an icon-only control,
+without a visible **Sort** label. GitHub shows an icon-only **Filter GitHub work**
+menu whose mutually exclusive relationship choices preserve All, Review
+requested, Assigned, Authored, and Available. Collapse is always the last
+header action on desktop and retains its current accessible name.
+
+Remove the duplicate Braindump heading when source navigation is present; keep
+the shared component's ordinary heading fallback when it is used without source
+navigation. Search and All/Issues/PRs remain the first GitHub content controls.
+
+For each GitHub item, place the small ghost **Add to...** menu first and the
+primary **Add** action at the right edge. Direct Add shows a right chevron and
+names its exact destination accessibly, such as **Add ... to Today**. Planner
+uses the selected day, which initializes from `date` and otherwise Today; Tasks
+uses its current deterministic capture destination and retains Braindump only
+when no contextual destination exists. Add to... continues to expose the full
+valid destination set and never guesses.
+
+### State, responsive, accessibility, and data contract
+
+- The source list wraps instead of horizontally scrolling. Compact 28 px source
+  visuals retain at least 44 px coarse-pointer targets. Contextual actions and
+  collapse remain reachable, icon-labelled, tooltip-labelled, focus-visible,
+  and last in header order; reduced motion remains immediate.
+- The relationship menu reports the active value in its accessible label and
+  checked state. Choosing a value closes the menu, returns focus to the trigger,
+  and reuses the existing debounced loading, empty, error, retry, pagination,
+  and reset-to-All behavior.
+- Read-only, stale, offline, and busy states disable both Add paths. A failed
+  direct Add leaves the source row, item, chosen destination, and focus context
+  available for retry. No destructive behavior is introduced.
+- The existing create-task destination union, ownership, entitlement,
+  idempotency, source-link authority, browser route, and MCP capability are
+  unchanged. Only the already-validated destination chosen by the host changes.
+
+### Verification plan
+
+- Extend shared source-tab stories for a single Braindump source, many-source
+  wrapping, contextual action order, persistent collapse, arrow navigation,
+  375 px touch targets, dark mode, and reduced motion.
+- Extend Braindump and Available work interaction stories to prove the duplicate
+  heading and Sort label are absent, the sort menu still works, the relationship
+  icon menu exposes checked choices and focus return, and Add to... precedes a
+  right-aligned direct Add with the exact destination name.
+- Cover Planner default destination for explicit `date` and no-date/Today state,
+  plus deterministic Tasks-view Add, read-only/stale/busy disabling, failure
+  preservation, direct Add, Add to..., drag, loading, empty, error, and pagination.
+- Inspect the complete rail at desktop and 375 px for one header, wrapping,
+  action order, no overflow, preserved Braindump draft/content, and unchanged
+  Planner or Tasks context. Run shared UI, Storybook accessibility, focused
+  browser tests, formatting, architecture, MCP, lint, typecheck, tests, and
+  relevant builds.
+
+## GitHub refinement filters and automatic new-source cue impact
+
+Reviewed: 2026-08-25
+
+Related decisions: [ADR 0038](../adr/0038-read-only-github-work-sources.md)
+and [ADR 0040](../adr/0040-bounded-provider-integration-platform.md).
+
+### User outcome and frequency
+
+An owner can narrow GitHub work by Organization, Repository, Status, Updated
+date, and the existing Relationship choice without giving each secondary filter
+a permanent row. When Uredan has fetched newly available GitHub items that this
+device has not shown, the inactive GitHub source carries one quiet blue dot. The
+cue disappears automatically after a successful GitHub item list is rendered;
+there is no mark-read command or provider mutation.
+
+Filtering is contextual during planning. Source awareness is ambient and must
+not add a recurring review step. Success means one existing header action owns
+all secondary filters, the first unfiltered page remains the overview, and the
+cue helps an owner notice new work without becoming a notification center.
+
+### Existing journey and regression surface
+
+The current shared GitHub panel already loads every active unlinked Issue and
+Pull request, exposes visible kind tabs and Search, and puts Relationship in an
+icon menu in the unified source row. The application contract already accepts
+repository container and lifecycle filters, retains organization/repository and
+provider update time in the owner-scoped projection, and uses one opaque cursor
+ordered by update time. The browser currently submits only item kind,
+relationship, query, and cursor.
+
+The filter step remains open filter -> choose value. The new-source step delta
+is zero: the owner continues to select GitHub normally and the cue clears only
+after results render. Adjacent regressions are source-tab wrapping and roving
+focus, loading/error/empty behavior, active-filter indication, organization and
+repository dependency, cursor reset and Load more consistency, exact-URL
+capture, Add/Add to.../drag, owner isolation, narrow overflow, and browser/MCP
+schema parity.
+
+### Current pattern evidence
+
+ADR 0038 and the accepted research in this document already require explicit
+organization/repository, lifecycle, relationship, and provider-update-time
+filtering in the same contextual Available work journey. The current
+`WorkSourceTabs`, `AvailableWorkPanel`, dropdown-menu primitives, owner-scoped
+projection, and local presentation-preference patterns were revalidated on
+2026-08-25. This is a narrow completion of that exact accepted pattern, so new
+external-product research would not change its insertion point or authority.
+
+### Options and rejected alternatives
+
+1. Add four full-width selects above results. Rejected because it consumes most
+   of the narrow rail before any work item and repeats the hierarchy already
+   owned by the header filter action.
+2. Use free-text organization and repository inputs. Rejected because it makes
+   owners guess exact provider metadata and produces avoidable empty states.
+3. Persist account-level unread rows and expose a mark-read action. Rejected
+   because it adds a new user-data workflow, mutation capability, cross-client
+   contract, and inbox semantics for a quiet source cue.
+4. Store provider timestamps or content in local storage. Rejected because a
+   timestamp can miss newly discovered older work and provider content is not
+   required for presentation state.
+5. Extend the existing filter menu with named Organization, Repository, Status,
+   Updated, and Relationship groups, return bounded owner-scoped source facets,
+   and retain a bounded device-local set of opaque Uredan item IDs. Selected
+   because it keeps one compact control, preserves exact filters and cursor
+   semantics, avoids provider data at rest in browser preferences, and does not
+   widen provider authority.
+
+### Recommended integration and before/after steps
+
+Keep Search and the visible All/Issues/PRs tabs as the first content controls.
+The filter icon in the selected GitHub source row opens named choices for:
+
+- **Relationship:** All relationships, Review requested, Assigned, Authored,
+  and Available;
+- **Organization:** All organizations plus owner-scoped organizations returned
+  by the available projection;
+- **Repository:** All repositories plus repositories available for the selected
+  Organization;
+- **Status:** Active, Open, Draft, Closed, and Merged; and
+- **Updated:** Any time, Past 24 hours, Past 7 days, and Past 30 days.
+
+Changing any filter resets pagination. Load more submits the exact same filter
+set and cursor. Choosing a different Organization clears a Repository that no
+longer belongs to it. The trigger reports the number of active secondary
+filters accessibly and uses the existing selected/active treatment rather than
+a provider color.
+
+When a successful unfiltered first page contains an item ID absent from the
+device ledger, mark the inactive source tab with one small blue dot and include
+**new items** in its accessible name. Selecting GitHub does not clear the cue
+during loading, error, or an empty failed response. Once a successful list of
+items renders, add those rendered opaque IDs to the per-owner, per-provider
+ledger and clear the cue for that page automatically. Bound and version the
+ledger, fail closed without breaking discovery when browser storage is
+unavailable, and never store titles, repositories, URLs, provider identities,
+or payloads. The cue describes newly seen source items on this device; it is not
+GitHub read/unread state and is intentionally not synchronized across clients.
+
+### State, responsive, accessibility, and data contract
+
+- The filter menu remains keyboard, pointer, and touch operable, returns focus
+  to its trigger, exposes checked states and group names, and fits/flips within
+  the 320 px rail and 375 px viewport without document overflow.
+- Filtered loading retains current selections. Empty text distinguishes a
+  filtered result from a globally empty source. Error and retry preserve the
+  exact filter set; stale/read-only rows remain readable under existing rules.
+- Organization and repository facets are owner-scoped, content-minimal
+  projection metadata. The application and MCP discovery schema gain the same
+  optional organization and updated-after inputs and filter-facet output; no
+  GitHub permission, source identity, task mutation, or connection contract
+  changes.
+- The blue dot uses visual position plus an accessible **new items** name, is
+  never the sole selected-state cue, carries no count, and does not announce
+  globally. Storage failure leaves the cue conservative and never blocks work.
+- No destructive behavior, new top-level destination, recurring Planner step,
+  provider write-back, or schema migration is introduced.
+
+### Verification plan
+
+- Extend application schema and browser-route tests for organization,
+  repository, lifecycle, updated-after, unknown-parameter rejection, and facet
+  output. Verify MCP generation/checks continue to expose the same versioned
+  discovery capability.
+- Extend repository integration coverage for organization, repository, each
+  lifecycle state, updated-after boundaries, owner isolation, facet
+  deduplication, exact-identity ranking, and cursor consistency.
+- Extend hook tests for validated facets, filter query construction, dependent
+  repository reset, bounded seen-state parsing/writes, storage failure, and
+  automatic cue clearing only after a successful rendered list.
+- Extend Available work and Work source stories for every filter group, active
+  trigger state, focus return, inaccessible/empty facet choices, inactive new
+  dot plus accessible name, selected-source clearing, 375 px touch/overflow,
+  dark mode, and reduced motion.
+- Inspect Planner at desktop and 375 px with no seen ledger, an existing ledger,
+  loading, error, empty, and new-item refresh. Re-run focused application,
+  database, hook, shared UI, Storybook accessibility, architecture, MCP, lint,
+  typecheck, tests, and relevant builds.
 
 ## Exact source-identity compatibility impact
 

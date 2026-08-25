@@ -91,8 +91,11 @@ export {
   workItemCreateTaskInputSchema,
   workItemCreateTaskOutputSchema,
   workItemTaskDestinationSchema,
+  workSourceAvailableFacetsSchema,
   workSourceAvailableListInputSchema,
   workSourceAvailableListOutputSchema,
+  workSourceAvailableListV2InputSchema,
+  workSourceAvailableListV2OutputSchema,
   workSourceCapabilitySchemasById,
   workSourceProviderSchema,
   type ExternalWorkItem,
@@ -103,6 +106,8 @@ export {
   type WorkItemTaskDestination,
   type WorkSourceAvailableListInput,
   type WorkSourceAvailableListOutput,
+  type WorkSourceAvailableListV2Input,
+  type WorkSourceAvailableListV2Output,
   type WorkSourceCapabilityId
 } from "./work-sources/schemas";
 export type {

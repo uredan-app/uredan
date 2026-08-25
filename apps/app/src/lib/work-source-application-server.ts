@@ -135,6 +135,7 @@ export function createWorkSourceProjectionPort(
       return {
         nextCursor: page.nextCursor,
         sourcesConfigured,
+        facets: page.facets,
         items: page.items.map((item) => ({
           id: item.id,
           provider: item.provider,

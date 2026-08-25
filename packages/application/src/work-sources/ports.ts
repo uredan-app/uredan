@@ -3,15 +3,15 @@ import type {
   TaskExternalSourceUnlinkOutput,
   WorkItemCreateTaskInput,
   WorkItemCreateTaskOutput,
-  WorkSourceAvailableListInput,
-  WorkSourceAvailableListOutput
+  WorkSourceAvailableListV2Input,
+  WorkSourceAvailableListV2Output
 } from "./schemas";
 
 export interface WorkSourceProjectionPort {
   listAvailable(
     ownerId: string,
-    input: WorkSourceAvailableListInput
-  ): Promise<WorkSourceAvailableListOutput>;
+    input: WorkSourceAvailableListV2Input
+  ): Promise<WorkSourceAvailableListV2Output>;
 }
 
 export interface WorkSourceMutationPort {

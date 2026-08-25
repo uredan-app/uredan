@@ -45,7 +45,13 @@ function ports(): WorkSourceApplicationPorts {
       listAvailable: vi.fn(async () => ({
         items: [availableItem],
         nextCursor: null,
-        sourcesConfigured: true
+        sourcesConfigured: true,
+        facets: {
+          organizations: ["uredan-app"],
+          repositories: [
+            { owner: "uredan-app", name: "uredan", sourceContainer: "uredan-app/uredan" }
+          ]
+        }
       }))
     },
     mutations: {
@@ -97,6 +103,29 @@ describe("work-source application contract", () => {
     await expect(
       application.listAvailable(principal(["tasks:write"]), { pageSize: 50 })
     ).rejects.toMatchObject({ code: "PERMISSION_DENIED" });
+  });
+
+  it("versions refined discovery without changing the original list output", async () => {
+    const applicationPorts = ports();
+    const application = createWorkSourceApplication(applicationPorts);
+    const input = {
+      pageSize: 25,
+      sourceOrganization: "uredan-app",
+      sourceContainer: "uredan-app/uredan",
+      lifecycleState: "draft" as const,
+      updatedAfter: "2026-08-19T08:00:00.000Z"
+    };
+
+    await expect(
+      application.listAvailableV2(principal(["work-sources:read"]), input)
+    ).resolves.toMatchObject({
+      items: [availableItem],
+      facets: {
+        organizations: ["uredan-app"],
+        repositories: [{ sourceContainer: "uredan-app/uredan" }]
+      }
+    });
+    expect(applicationPorts.projections.listAvailable).toHaveBeenCalledWith(ownerId, input);
   });
 
   it("requires both discovery and task-write scopes plus writable entitlement", async () => {

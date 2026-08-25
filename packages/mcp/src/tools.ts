@@ -129,6 +129,7 @@ const safeWorkSourceErrorMessages: Record<ApplicationErrorCode, string> = {
 
 const workSourceTitles: Record<WorkSourceCapabilityId, string> = {
   "work_sources.available.list": "List available work",
+  "work_sources.available.list_v2": "List and refine available work",
   "work_sources.items.create_task": "Create task from work item",
   "tasks.external_source.unlink": "Unlink external task source"
 };
@@ -141,6 +142,8 @@ async function executeWorkSourceCapability(
 ): Promise<unknown> {
   if (id === "work_sources.available.list")
     return application.listAvailable(principal, input as never);
+  if (id === "work_sources.available.list_v2")
+    return application.listAvailableV2(principal, input as never);
   if (id === "work_sources.items.create_task")
     return application.createTask(principal, input as never);
   return application.unlink(principal, input as never);

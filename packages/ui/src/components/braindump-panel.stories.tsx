@@ -4,6 +4,7 @@ import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 
 import { BraindumpPanel } from "./braindump-panel";
 import { Button } from "./button";
+import { DayTaskSortMenu } from "./day-task-sort-menu";
 import { GitHubIcon } from "./github-icon";
 import { WorkSourceTabs } from "./work-source-tabs";
 
@@ -64,7 +65,8 @@ const meta = {
     destinationId: "braindump",
     sourceNavigation,
     onAddTask: fn(),
-    onClose: fn()
+    onClose: fn(),
+    headerAction: <DayTaskSortMenu dateLabel="Braindump" iconOnly onSort={fn()} />
   }
 } satisfies Meta<typeof BraindumpPanel>;
 
@@ -82,16 +84,23 @@ export const Default: Story = {
     await expect(canvasElement.querySelector('[data-slot="side-panel-content"]')).toHaveClass(
       "scroll-fade"
     );
-    const header = canvasElement.querySelector<HTMLElement>('[data-slot="side-panel-header"]')!;
-    await expect(header).toHaveClass("min-h-11", "py-1.5");
-    await expect(getComputedStyle(header).minHeight).toBe("44px");
-    await expect(getComputedStyle(header).paddingTop).toBe("6px");
-    await expect(getComputedStyle(header).paddingBottom).toBe("6px");
-    await expect(header.getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
-    await expect(header.getBoundingClientRect().height).toBeLessThanOrEqual(45);
-    await waitFor(() =>
-      expect(canvasElement.querySelector("[data-braindump-panel-icon]")).toBeVisible()
-    );
+    await expect(
+      canvasElement.querySelector('[data-slot="side-panel-header"]')
+    ).not.toBeInTheDocument();
+    const sourceHeader = canvasElement.querySelector<HTMLElement>(
+      '[data-slot="side-panel-top-navigation"]'
+    )!;
+    await expect(sourceHeader).toBeInTheDocument();
+    await expect(canvas.getByRole("tab", { name: "Braindump" })).toBeInTheDocument();
+    await expect(canvas.queryByRole("heading", { name: "Braindump" })).not.toBeInTheDocument();
+    await expect(
+      canvas.getByRole("button", { name: "Sort tasks for Braindump" })
+    ).not.toHaveTextContent("Sort");
+    const sort = canvas.getByRole("button", { name: "Sort tasks for Braindump" });
+    const collapse = canvas.getByRole("button", { name: "Collapse Braindump" });
+    await expect(
+      sort.compareDocumentPosition(collapse) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
     await expect(canvas.queryByText("2 tasks · plan them when ready")).not.toBeInTheDocument();
     const input = canvas.getByRole("textbox", { name: "Add task to Braindump" });
     await userEvent.type(input, "Buy oat milk");

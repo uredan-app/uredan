@@ -2428,16 +2428,30 @@ flows gain no required control or step.
 The default result is every active unlinked item in configured scope, not an
 assignment-only inbox. The GitHub panel uses visible **All**, **Issues**, and
 **PRs** tabs instead of an item-kind select; Issues and PRs use their established
-row glyphs. The remaining rich select visibly prefixes its current value with
-**Relationship:** and capitalizes **All**. **All** preserves the complete
-default. The selected GitHub source tab replaces a redundant GitHub/
-**Available work** header, with the existing collapse action retained at the end
-of the source row. Do not add introductory helper text above Search; Search is
-the first panel content. Each row shows provider, Issue or Pull request,
-repository and number, lifecycle state, and relationship in text. Provide a direct **Add** to
-Braindump, labelled **Add to...** for keyboard and touch, a validated GitHub
-source action, bounded search and filters, and explicit Load more. Connection
-management remains in Settings and is not duplicated in the source panel.
+row glyphs. A compact filter action in the source row opens contextual
+Relationship, Organization, Repository, Status, and Updated choices. Every
+group names its **All** value, checked values remain explicit, Repository narrows
+to the selected Organization, and active filtering is visible on the trigger.
+**All** preserves the complete default. The selected GitHub source tab replaces
+a redundant GitHub/**Available work** header, with the existing collapse action
+retained at the end of the source row. Do not add introductory helper text above
+Search; Search is the first panel content. Each row shows provider, Issue or Pull
+request, repository and number, lifecycle state, and relationship in text.
+Provide a direct **Add** to the host's current deterministic destination, a
+small ghost **Add to...** action before it for keyboard and touch, a validated
+GitHub source action, bounded search and filters, and explicit Load more.
+Connection management remains in Settings and is not duplicated in the source
+panel.
+
+An inactive configured source may show one small blue dot when its successfully
+loaded first page contains items not yet seen on this device. The dot is a quiet
+recognition cue, never a count, global notification, provider lifecycle state,
+or sole accessible signal; the tab's accessible name also reports **new items**.
+Clear the cue automatically only after that source's successful item list is
+rendered. Retain a bounded device-local ledger of opaque Uredan item IDs per
+owner and provider; do not store titles, repository names, URLs, provider
+payloads, or account-level read state. Loading and error states do not clear the
+cue, and no explicit mark-read action is added.
 Loading preserves source tabs and panel geometry; stale rows remain readable
 but cannot create tasks; failures stay scoped; offline and read-only states
 disable creation without hiding provenance or cleanup. Do not render a

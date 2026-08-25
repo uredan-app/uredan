@@ -70,7 +70,7 @@ import {
   taskInspectorUrlTaskId
 } from "@/lib/task-inspector-history";
 import { useActivePageRevalidation } from "@/hooks/use-active-page-revalidation";
-import { useAvailableWork } from "@/hooks/use-available-work";
+import { plannerDateAvailableWorkDestination, useAvailableWork } from "@/hooks/use-available-work";
 import { useDesktopFinePointer } from "@/hooks/use-desktop-fine-pointer";
 import { useOfflineQuickAdd } from "@/hooks/use-offline-quick-add";
 import { useResourceLifetime } from "@/hooks/use-resource-lifetime";
@@ -948,9 +948,16 @@ export function PlannerClient({
     ],
     [dates, startDate, today]
   );
+  const availableWorkDefaultDestination = useMemo(
+    () => plannerDateAvailableWorkDestination(selectedDate),
+    [selectedDate]
+  );
+  const availableWorkDefaultDestinationLabel =
+    selectedDate === today ? "Today" : format(parseISO(selectedDate), "EEE, MMM d");
   const availableWork = useAvailableWork({
     enabled: workSourcesEnabled && mode === "live" && !offlineRestore,
-    defaultDestination: { kind: "braindump" },
+    seenStateIdentity: user.id ?? null,
+    defaultDestination: availableWorkDefaultDestination,
     destinations: availableWorkDestinations,
     onTaskCreated: async (taskId) => {
       const task = await loadTaskSystemTask(taskId);
@@ -965,34 +972,60 @@ export function PlannerClient({
   const pendingGithubUnlinksRef = useRef(new Map<string, ScheduledGithubExternalSourceUnlink>());
   const [workRailMode, setWorkRailMode] = useState<"braindump" | "github">("braindump");
   const activeWorkRailMode = availableWork.sourcesConfigured ? workRailMode : "braindump";
-  const workSourceNavigation =
-    workSourcesEnabled && availableWork.sourcesConfigured ? (
-      <WorkSourceTabs
-        value={activeWorkRailMode}
-        tabs={[
-          {
-            id: "braindump",
-            label: "Braindump",
-            icon: <InboxIcon />,
-            panelId: "planner-desktop-braindump-content"
-          },
-          {
-            id: "github",
-            label: "GitHub",
-            icon: <GitHubIcon />,
-            panelId: "planner-available-work-content"
-          }
-        ]}
-        onValueChange={(value) => {
-          if (value === "braindump" || value === "github") {
-            setWorkRailMode(value);
-            requestAnimationFrame(() => {
-              document.querySelector<HTMLElement>(`[data-work-source-tab="${value}"]`)?.focus();
-            });
-          }
-        }}
-      />
-    ) : undefined;
+  const workSourceNavigation = (
+    <WorkSourceTabs
+      value={activeWorkRailMode}
+      tabs={[
+        {
+          id: "braindump",
+          label: "Braindump",
+          icon: <InboxIcon />,
+          panelId: "planner-desktop-braindump-content"
+        },
+        ...(workSourcesEnabled && availableWork.sourcesConfigured
+          ? [
+              {
+                id: "github",
+                label: "GitHub",
+                icon: <GitHubIcon />,
+                panelId: "planner-available-work-content",
+                hasNewItems: availableWork.hasUnseenItems
+              }
+            ]
+          : [])
+      ]}
+      onValueChange={(value) => {
+        if (
+          value === "braindump" ||
+          (value === "github" && workSourcesEnabled && availableWork.sourcesConfigured)
+        ) {
+          setWorkRailMode(value);
+          requestAnimationFrame(() => {
+            document.querySelector<HTMLElement>(`[data-work-source-tab="${value}"]`)?.focus();
+          });
+        }
+      }}
+    />
+  );
+
+  useEffect(() => {
+    if (
+      activeWorkRailMode !== "github" ||
+      !availableWork.loaded ||
+      availableWork.loading ||
+      availableWork.error
+    ) {
+      return;
+    }
+    availableWork.markRenderedItemsSeen(availableWork.items);
+  }, [
+    activeWorkRailMode,
+    availableWork.error,
+    availableWork.items,
+    availableWork.loaded,
+    availableWork.loading,
+    availableWork.markRenderedItemsSeen
+  ]);
 
   useEffect(() => {
     if (!workSourcesEnabled || readOnly) return;
@@ -6205,6 +6238,13 @@ export function PlannerClient({
                           query={availableWork.query}
                           itemKind={availableWork.itemKind}
                           relationship={availableWork.relationship}
+                          organization={availableWork.organization}
+                          repository={availableWork.repository}
+                          lifecycle={availableWork.lifecycle}
+                          updated={availableWork.updated}
+                          organizations={availableWork.facets.organizations}
+                          repositories={availableWork.facets.repositories}
+                          defaultDestinationLabel={availableWorkDefaultDestinationLabel}
                           hasMore={availableWork.hasMore}
                           readOnly={readOnly || quickAddOffline}
                           onClose={
@@ -6221,6 +6261,10 @@ export function PlannerClient({
                           onQueryChange={availableWork.setQuery}
                           onItemKindChange={availableWork.setItemKind}
                           onRelationshipChange={availableWork.setRelationship}
+                          onOrganizationChange={availableWork.setOrganization}
+                          onRepositoryChange={availableWork.setRepository}
+                          onLifecycleChange={availableWork.setLifecycle}
+                          onUpdatedChange={availableWork.setUpdated}
                           onLoadMore={availableWork.loadMore}
                           onItemDragStart={(item, event) => {
                             event.dataTransfer.effectAllowed = "copy";
@@ -6244,6 +6288,7 @@ export function PlannerClient({
                           headerAction={
                             <DayTaskSortMenu
                               dateLabel="Braindump"
+                              iconOnly
                               busy={sortingDay === BRAINDUMP_GROUP}
                               listSortAvailable={listOrderAvailable}
                               disabled={
