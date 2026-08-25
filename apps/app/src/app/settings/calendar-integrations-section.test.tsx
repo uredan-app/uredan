@@ -129,6 +129,26 @@ describe("CalendarIntegrationsSection", () => {
     expect(html).not.toContain("cal_calendar_1");
   });
 
+  it("keeps long desktop calendar-account choices to one truncating line", () => {
+    const longEmail = "calendar-planning-and-partnerships@very-long-example-domain.com";
+    const html = renderToStaticMarkup(
+      <CalendarIntegrationsSection
+        {...baseProps}
+        accounts={[
+          account,
+          {
+            ...account,
+            id: "cal_account_2",
+            email: longEmail,
+            calendars: [{ ...account.calendars[0], id: "cal_calendar_2" }]
+          }
+        ]}
+      />
+    );
+
+    expect(html).toContain(`<span class="min-w-0 truncate">${longEmail}</span>`);
+  });
+
   it("keeps disconnect available while connection and selection actions are read-only", () => {
     const html = renderToStaticMarkup(
       <CalendarIntegrationsSection {...baseProps} accounts={[account]} readOnly />
