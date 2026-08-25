@@ -23,6 +23,7 @@
     "lint": "biome lint scripts && turbo run lint",
     "mcp:audit:public": "node scripts/audit-mcp-public-readiness.mjs",
     "mcp:check": "node scripts/mcp-check.mjs && node scripts/check-mcp.mjs",
+    "plugins:build-public": "node scripts/build-public-plugin-distribution.mjs",
     "plugins:check": "node scripts/check-plugins.mjs",
     "push:keys": "node scripts/generate-vapid-keys.mjs",
     "storybook": "turbo run dev --filter=@uredan/storybook",
