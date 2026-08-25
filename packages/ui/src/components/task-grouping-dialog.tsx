@@ -80,7 +80,7 @@ function TaskGroupingDialogForm({
         <DialogHeader>
           <DialogTitle>Group {count} tasks into a checklist</DialogTitle>
           <DialogDescription>
-            Create one parent task. The selected tasks become linked checklist tasks and keep their
+            Create one parent task. The selected tasks move inside its checklist and keep their task
             details.
           </DialogDescription>
         </DialogHeader>

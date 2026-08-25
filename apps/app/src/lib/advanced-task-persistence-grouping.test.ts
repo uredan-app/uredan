@@ -63,11 +63,15 @@ function harness() {
     }))
   }));
   const trash = vi.fn().mockImplementation(async (_ownerId, taskId) => sourceTasks.get(taskId));
-  const touchRelationshipMetadata = vi.fn(async () =>
-    [...sourceTasks.values()].map((sourceTask) => ({
-      ...sourceTask,
-      version: sourceTask.version + 1
-    }))
+  const touchRelationshipMetadata = vi.fn(
+    async (_ownerId: string, input: { clearPlacement?: boolean }) =>
+      [...sourceTasks.values()].map((sourceTask) => ({
+        ...sourceTask,
+        ...(input.clearPlacement
+          ? { plannedDate: null, backlogWeekStart: null, plannedStartMinutes: null }
+          : {}),
+        version: sourceTask.version + 1
+      }))
   );
   const assignTasks = vi.fn(async () =>
     [...sourceTasks.values()].map((sourceTask) => ({
@@ -193,6 +197,37 @@ describe("task grouping persistence", () => {
       parentTaskVersion: 2,
       parentListId: "55555555-5555-4555-8555-555555555555",
       items: [{ taskId: firstId }, { taskId: secondId }],
+      sourceTaskVersions: { [firstId]: 3, [secondId]: 5 }
+    });
+  });
+
+  it("moves shared placement to the v3 parent and clears it from every linked child", async () => {
+    const { port, createWithTaskSystemMetadata, touchRelationshipMetadata, trash } = harness();
+    const result = await port.groupTasksAsChecklistTasksV3(ownerId, {
+      idempotencyKey: "group-selected-tasks-v3-0001",
+      parentTaskId: parentId,
+      title: "Prepare launch",
+      sourceTaskIds: [firstId, secondId],
+      expectedVersions: { [firstId]: 2, [secondId]: 4 }
+    });
+
+    expect(createWithTaskSystemMetadata).toHaveBeenCalledWith(
+      ownerId,
+      expect.objectContaining({
+        plannedDate: "2026-08-10",
+        backlogWeekStart: null,
+        sortKey: 2048
+      })
+    );
+    expect(touchRelationshipMetadata).toHaveBeenCalledWith(ownerId, {
+      taskIds: [firstId, secondId],
+      expectedVersions: { [firstId]: 2, [secondId]: 4 },
+      clearPlacement: true
+    });
+    expect(trash).not.toHaveBeenCalled();
+    expect(result).toMatchObject({
+      parentTaskId: parentId,
+      parentListId: "55555555-5555-4555-8555-555555555555",
       sourceTaskVersions: { [firstId]: 3, [secondId]: 5 }
     });
   });

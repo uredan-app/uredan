@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-08-14
-- Amended: 2026-08-20 (task-backed grouping and offline relationship projection)
+- Amended: 2026-08-25 (grouped-child placement transfer)
 - Supersedes the checklist-item boundary in:
   [ADR 0014](./0014-advanced-personal-task-workflows.md)
 - Extends:
@@ -102,11 +102,13 @@ are unchanged by this decision.
 **Group as checklist** uses the canonical child boundary. It creates one parent
 and links every selected source task to it in visible order; it does not copy
 their titles into legacy rows or move the source tasks to Trash. Each source
-keeps its task fields and lifecycle. An unplaced source leaves ordinary
-Braindump/Tasks projections through the child-visibility rule, while a planned
-source remains available in its execution projection. The capability rejects a
-source that is already a child, owns a checklist, or recurs. If selected tasks
-do not share one List, they transactionally inherit the new parent's null List.
+keeps its task fields and lifecycle, but grouping clears its planned day,
+Backlog week, and scheduled start so it appears only inside the new parent. If
+all sources shared one execution placement, that placement transfers to the
+parent. A child that the owner explicitly plans after grouping remains
+available in that execution projection. The capability rejects a source that
+is already a child, owns a checklist, or recurs. If selected tasks do not share
+one List, they transactionally inherit the new parent's null List.
 
 A linked child cannot create or join a recurring series. Existing legacy
 title-only checklist templates remain readable during the transition but do not
