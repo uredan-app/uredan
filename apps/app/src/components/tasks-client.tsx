@@ -2628,17 +2628,17 @@ export function TasksClient({
   );
 
   useEffect(() => {
-    if (
-      activeWorkRailMode !== "github" ||
-      !availableWork.loaded ||
-      availableWork.loading ||
-      availableWork.error
-    ) {
+    if (activeWorkRailMode !== "github") {
+      availableWork.clearNewItemIndicators();
+      return;
+    }
+    if (!availableWork.loaded || availableWork.loading || availableWork.error) {
       return;
     }
     availableWork.markRenderedItemsSeen(availableWork.items);
   }, [
     activeWorkRailMode,
+    availableWork.clearNewItemIndicators,
     availableWork.error,
     availableWork.items,
     availableWork.loaded,
@@ -8470,6 +8470,7 @@ export function TasksClient({
                 className="h-full min-h-0"
                 sourceNavigation={workSourceNavigation}
                 items={availableWork.items}
+                newItemIds={availableWork.newItemIds}
                 destinations={availableWorkAdditionalDestinations}
                 planningOptions={availableWorkPlanningOptions}
                 busyItemId={availableWork.busyItemId}

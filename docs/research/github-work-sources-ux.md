@@ -536,9 +536,12 @@ and [ADR 0040](../adr/0040-bounded-provider-integration-platform.md).
 An owner can narrow GitHub work by Organization, Repository, Status, Updated
 date, and the existing Relationship choice without giving each secondary filter
 a permanent row. When Uredan has fetched newly available GitHub items that this
-device has not shown, the inactive GitHub source carries one quiet blue dot. The
-cue disappears automatically after a successful GitHub item list is rendered;
-there is no mark-read command or provider mutation.
+device has not shown, the inactive GitHub source carries one quiet blue dot.
+After the owner selects GitHub, each newly rendered item carries its own quiet
+blue dot for that continuous source visit, so the owner can identify exactly
+which rows caused the source cue. The source cue disappears automatically after
+a successful GitHub item list is rendered; there is no mark-read command or
+provider mutation.
 
 Filtering is contextual during planning. Source awareness is ambient and must
 not add a recurring review step. Success means one existing header action owns
@@ -555,13 +558,14 @@ provider update time in the owner-scoped projection, and uses one opaque cursor
 ordered by update time. The browser currently submits only item kind,
 relationship, query, and cursor.
 
-The filter step remains open filter -> choose value. The new-source step delta
-is zero: the owner continues to select GitHub normally and the cue clears only
-after results render. Adjacent regressions are source-tab wrapping and roving
-focus, loading/error/empty behavior, active-filter indication, organization and
-repository dependency, cursor reset and Load more consistency, exact-URL
-capture, Add/Add to.../drag, owner isolation, narrow overflow, and browser/MCP
-schema parity.
+The filter step remains open filter -> choose value. The new-source and new-row
+step delta is zero: the owner continues to select GitHub normally, the source
+cue clears only after results render, and the rendered rows identify the new
+items without another action. Adjacent regressions are source-tab wrapping and
+roving focus, loading/error/empty behavior, active-filter indication,
+organization and repository dependency, cursor reset and Load more consistency,
+exact-URL capture, Add/Add to.../drag, owner isolation, narrow overflow, and
+browser/MCP schema parity.
 
 ### Current pattern evidence
 
@@ -588,10 +592,12 @@ external-product research would not change its insertion point or authority.
    required for presentation state.
 5. Extend the existing filter menu with named Organization, Repository, Status,
    Updated, and Relationship groups, return bounded owner-scoped source facets,
-   and retain a bounded device-local set of opaque Uredan item IDs. Selected
-   because it keeps one compact control, preserves exact filters and cursor
-   semantics, avoids provider data at rest in browser preferences, and does not
-   widen provider authority.
+   retain a bounded device-local set of opaque Uredan item IDs, and snapshot
+   newly rendered IDs into ephemeral per-visit presentation state before
+   acknowledging them. Selected because it keeps one compact control, preserves
+   exact filters and cursor semantics, identifies the exact new rows without a
+   second persistent read model, avoids provider data at rest in browser
+   preferences, and does not widen provider authority.
 
 ### Recommended integration and before/after steps
 
@@ -624,6 +630,17 @@ unavailable, and never store titles, repositories, URLs, provider identities,
 or payloads. The cue describes newly seen source items on this device; it is not
 GitHub read/unread state and is intentionally not synchronized across clients.
 
+Before merging the successfully rendered IDs into that ledger, snapshot the IDs
+that were previously absent and show one blue dot on each corresponding row.
+Keep those row markers through search, filter changes, refresh, and Load more
+during the same continuous GitHub visit; newly rendered unseen items join the
+snapshot. Switching to another source ends the visit and clears only the
+ephemeral row markers. Returning to GitHub does not mark those already-seen rows
+again. Loading or error results neither acknowledge IDs nor clear an existing
+visit snapshot, while owner/device identity changes clear the snapshot. This is
+automatic recognition state, not a provider read receipt or durable Uredan
+workflow state.
+
 ### State, responsive, accessibility, and data contract
 
 - The filter menu remains keyboard, pointer, and touch operable, returns focus
@@ -639,7 +656,10 @@ GitHub read/unread state and is intentionally not synchronized across clients.
   changes.
 - The blue dot uses visual position plus an accessible **new items** name, is
   never the sole selected-state cue, carries no count, and does not announce
-  globally. Storage failure leaves the cue conservative and never blocks work.
+  globally. A marked row prefixes its source link's accessible name with **New
+  item:** while leaving the visible title unchanged, so row identity is not
+  color-only. Storage failure leaves the cue conservative and never blocks
+  work.
 - No destructive behavior, new top-level destination, recurring Planner step,
   provider write-back, or schema migration is introduced.
 
@@ -654,11 +674,13 @@ GitHub read/unread state and is intentionally not synchronized across clients.
   deduplication, exact-identity ranking, and cursor consistency.
 - Extend hook tests for validated facets, filter query construction, dependent
   repository reset, bounded seen-state parsing/writes, storage failure, and
-  automatic cue clearing only after a successful rendered list.
+  automatic cue clearing only after a successful rendered list. Cover the
+  difference between already-seen and newly rendered IDs and the ephemeral
+  visit snapshot lifecycle.
 - Extend Available work and Work source stories for every filter group, active
   trigger state, focus return, inaccessible/empty facet choices, inactive new
-  dot plus accessible name, selected-source clearing, 375 px touch/overflow,
-  dark mode, and reduced motion.
+  dot plus accessible name, exact per-row new dots, selected-source clearing,
+  375 px touch/overflow, dark mode, and reduced motion.
 - Inspect Planner at desktop and 375 px with no seen ledger, an existing ledger,
   loading, error, empty, and new-item refresh. Re-run focused application,
   database, hook, shared UI, Storybook accessibility, architecture, MCP, lint,
