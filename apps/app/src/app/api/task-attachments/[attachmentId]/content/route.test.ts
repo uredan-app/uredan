@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const routeMocks = vi.hoisted(() => ({
   getReadableTaskSystemContext: vi.fn(),
   getAttachment: vi.fn(),
+  createPrivateTaskAttachmentThumbnail: vi.fn(),
   readPrivateTaskAttachment: vi.fn()
 }));
 
@@ -11,6 +12,7 @@ vi.mock("@/lib/task-system-server", () => ({
   taskSystemRouteError: () => Response.json({ error: "Unexpected error." }, { status: 500 })
 }));
 vi.mock("@/lib/task-attachment-storage", () => ({
+  createPrivateTaskAttachmentThumbnail: routeMocks.createPrivateTaskAttachmentThumbnail,
   readPrivateTaskAttachment: routeMocks.readPrivateTaskAttachment
 }));
 
@@ -40,6 +42,7 @@ describe("private task attachment content route", () => {
     routeMocks.readPrivateTaskAttachment.mockResolvedValue({
       stream: new Blob([new Uint8Array([1, 2, 3])]).stream()
     });
+    routeMocks.createPrivateTaskAttachmentThumbnail.mockResolvedValue(new Uint8Array([9, 8]));
   });
 
   it("authorizes metadata before serving private bytes without caching", async () => {
@@ -73,6 +76,22 @@ describe("private task attachment content route", () => {
     expect(routeMocks.readPrivateTaskAttachment).not.toHaveBeenCalled();
   });
 
+  it("serves a bounded private thumbnail only after owner authorization", async () => {
+    const response = await GET(
+      new Request(
+        `https://app.uredan.example/api/task-attachments/${attachmentId}/content?thumbnail=1`
+      ),
+      { params: Promise.resolve({ attachmentId }) }
+    );
+
+    expect(response.status).toBe(200);
+    expect(routeMocks.getAttachment).toHaveBeenCalledWith(ownerId, attachmentId);
+    expect(routeMocks.createPrivateTaskAttachmentThumbnail).toHaveBeenCalledTimes(1);
+    expect(response.headers.get("cache-control")).toBe("private, no-store");
+    expect(response.headers.get("content-type")).toBe("image/webp");
+    expect(new Uint8Array(await response.arrayBuffer())).toEqual(new Uint8Array([9, 8]));
+  });
+
   it("forces non-image content to download even without a query hint", async () => {
     routeMocks.getAttachment.mockResolvedValueOnce({
       id: attachmentId,
@@ -91,5 +110,6 @@ describe("private task attachment content route", () => {
 
     expect(response.status).toBe(200);
     expect(response.headers.get("content-disposition")).toContain("attachment;");
+    expect(routeMocks.createPrivateTaskAttachmentThumbnail).not.toHaveBeenCalled();
   });
 });

@@ -13,6 +13,7 @@ import {
   transitionalSessionChannelName,
   type PlannerReplicaBootstrapOptions,
   type PlannerReplicaConflict,
+  type ReplicaAttachmentThumbnailRecord,
   type ReplicaCalendarEventRangeRecord,
   type ReplicaMetaRecord,
   type ReplicaOutboxRecord,
@@ -26,6 +27,7 @@ type ReplicaNamespaceSnapshot = {
   meta: ReplicaMetaRecord[];
   conflicts: PlannerReplicaConflict[];
   calendarEventRanges: ReplicaCalendarEventRangeRecord[];
+  attachmentThumbnails: ReplicaAttachmentThumbnailRecord[];
 };
 
 function migratedMetaRecord(record: ReplicaMetaRecord): ReplicaMetaRecord {
@@ -48,7 +50,8 @@ function hasReplicaNamespaceData(snapshot: ReplicaNamespaceSnapshot): boolean {
     snapshot.outbox.length > 0 ||
     snapshot.meta.length > 0 ||
     snapshot.conflicts.length > 0 ||
-    snapshot.calendarEventRanges.length > 0
+    snapshot.calendarEventRanges.length > 0 ||
+    snapshot.attachmentThumbnails.length > 0
   );
 }
 
@@ -57,19 +60,24 @@ async function replicaNamespaceSnapshot(
 ): Promise<ReplicaNamespaceSnapshot> {
   return database.transaction(
     "rw",
-    database.tasks,
-    database.outbox,
-    database.meta,
-    database.conflicts,
-    database.calendarEventRanges,
+    [
+      database.tasks,
+      database.outbox,
+      database.meta,
+      database.conflicts,
+      database.calendarEventRanges,
+      database.attachmentThumbnails
+    ],
     async () => {
-      const [tasks, outbox, meta, conflicts, calendarEventRanges] = await Promise.all([
-        database.tasks.toArray(),
-        database.outbox.toArray(),
-        database.meta.toArray(),
-        database.conflicts.toArray(),
-        database.calendarEventRanges.toArray()
-      ]);
+      const [tasks, outbox, meta, conflicts, calendarEventRanges, attachmentThumbnails] =
+        await Promise.all([
+          database.tasks.toArray(),
+          database.outbox.toArray(),
+          database.meta.toArray(),
+          database.conflicts.toArray(),
+          database.calendarEventRanges.toArray(),
+          database.attachmentThumbnails.toArray()
+        ]);
       await Promise.all([
         database.meta.delete(TRANSITIONAL_ACTIVE_REPLICA_META_KEY),
         database.meta.put({
@@ -77,7 +85,7 @@ async function replicaNamespaceSnapshot(
           ownerId: TRANSITIONAL_SESSION_ACTIVATION_META_KEY
         })
       ]);
-      return { tasks, outbox, meta, conflicts, calendarEventRanges };
+      return { tasks, outbox, meta, conflicts, calendarEventRanges, attachmentThumbnails };
     }
   );
 }
@@ -140,7 +148,8 @@ async function performPlannerReplicaNamespaceMigration(
       destination.outbox.count(),
       destination.meta.count(),
       destination.conflicts.count(),
-      destination.calendarEventRanges.count()
+      destination.calendarEventRanges.count(),
+      destination.attachmentThumbnails.count()
     ]);
     const destinationHasData = destinationCounts.some((count) => count > 0);
     const completedMigration = await destination.meta.get(NAMESPACE_MIGRATION_META_KEY);
@@ -152,16 +161,22 @@ async function performPlannerReplicaNamespaceMigration(
       const migratedMeta = snapshot.meta.map(migratedMetaRecord);
       await destination.transaction(
         "rw",
-        destination.tasks,
-        destination.outbox,
-        destination.meta,
-        destination.conflicts,
-        destination.calendarEventRanges,
+        [
+          destination.tasks,
+          destination.outbox,
+          destination.meta,
+          destination.conflicts,
+          destination.calendarEventRanges,
+          destination.attachmentThumbnails
+        ],
         async () => {
           if (snapshot.tasks.length) await destination.tasks.bulkPut(snapshot.tasks);
           if (snapshot.outbox.length) await destination.outbox.bulkPut(snapshot.outbox);
           if (migratedMeta.length) await destination.meta.bulkPut(migratedMeta);
           if (snapshot.conflicts.length) await destination.conflicts.bulkPut(snapshot.conflicts);
+          if (snapshot.attachmentThumbnails.length) {
+            await destination.attachmentThumbnails.bulkPut(snapshot.attachmentThumbnails);
+          }
           // Calendar projections are provider-derived and never cross a product namespace.
           // Re-fetching is safer than copying data without a verified projection epoch.
           await destination.meta.put(namespaceMigrationMeta());
@@ -174,14 +189,16 @@ async function performPlannerReplicaNamespaceMigration(
         destination.outbox.count(),
         destination.meta.count(),
         destination.conflicts.count(),
-        destination.calendarEventRanges.count()
+        destination.calendarEventRanges.count(),
+        destination.attachmentThumbnails.count()
       ]);
       const expectedCounts = [
         snapshot.tasks.length,
         snapshot.outbox.length,
         migratedMeta.length + 1,
         snapshot.conflicts.length,
-        0
+        0,
+        snapshot.attachmentThumbnails.length
       ];
       if (verifiedCounts.some((count, index) => count !== expectedCounts[index])) {
         throw new Error("The Uredan planner replica copy could not be verified.");

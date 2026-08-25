@@ -4,11 +4,13 @@ import { isIP, type LookupFunction } from "node:net";
 
 import { del, get, head, put, type GetBlobResult } from "@vercel/blob";
 import { createTaskAttachmentCleanupRepository } from "@uredan/db";
+import sharp from "sharp";
 import { Agent, fetch as pinnedFetch } from "undici";
 
 export const MAX_TASK_ATTACHMENT_BYTES = 25 * 1024 * 1024;
 export const MAX_REMOTE_IMAGE_BYTES = 10 * 1024 * 1024;
 export const MAX_TASK_ATTACHMENTS = 20;
+export const TASK_ATTACHMENT_THUMBNAIL_EDGE = 64;
 
 const REMOTE_IMAGE_TIMEOUT_MS = 10_000;
 const MAX_REMOTE_REDIRECTS = 3;
@@ -292,6 +294,24 @@ export async function verifyUploadedTaskAttachment(input: {
 
 export async function readPrivateTaskAttachment(pathname: string): Promise<GetBlobResult | null> {
   return get(pathname, { access: "private" });
+}
+
+export async function createPrivateTaskAttachmentThumbnail(
+  stream: ReadableStream<Uint8Array>
+): Promise<Uint8Array> {
+  const bytes = Buffer.from(await new Response(stream).arrayBuffer());
+  const thumbnail = await sharp(bytes, {
+    animated: false,
+    limitInputPixels: 40_000_000
+  })
+    .rotate()
+    .resize(TASK_ATTACHMENT_THUMBNAIL_EDGE, TASK_ATTACHMENT_THUMBNAIL_EDGE, {
+      fit: "cover",
+      position: "attention"
+    })
+    .webp({ quality: 55, effort: 4 })
+    .toBuffer();
+  return new Uint8Array(thumbnail);
 }
 
 export async function deletePrivateTaskAttachment(pathname: string): Promise<void> {

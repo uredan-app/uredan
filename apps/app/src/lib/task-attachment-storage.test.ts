@@ -32,6 +32,7 @@ vi.mock("undici", () => ({
 
 import {
   assertPublicTaskAttachmentUrl,
+  createPrivateTaskAttachmentThumbnail,
   ingestRemoteTaskImage,
   taskAttachmentContentTypeAllowed,
   verifyUploadedTaskAttachment
@@ -49,6 +50,19 @@ beforeEach(() => {
 });
 
 describe("task attachment storage", () => {
+  it("reduces private image bytes to a small static WebP thumbnail", async () => {
+    const png = Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+      "base64"
+    );
+    const thumbnail = await createPrivateTaskAttachmentThumbnail(new Blob([png]).stream());
+    const bytes = Buffer.from(thumbnail);
+
+    expect(bytes.subarray(0, 4).toString("ascii")).toBe("RIFF");
+    expect(bytes.subarray(8, 12).toString("ascii")).toBe("WEBP");
+    expect(bytes.byteLength).toBeLessThan(16_384);
+  });
+
   it("allows supported private file types and rejects executable image payloads", () => {
     expect(taskAttachmentContentTypeAllowed("image/jpeg")).toBe(true);
     expect(taskAttachmentContentTypeAllowed("application/pdf")).toBe(true);

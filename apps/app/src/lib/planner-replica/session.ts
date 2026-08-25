@@ -73,21 +73,32 @@ export async function clearReplicaForSessionEnd(
 ): Promise<PlannerReplicaSessionEndResult> {
   return database.transaction(
     "rw",
-    database.tasks,
-    database.outbox,
-    database.meta,
-    database.conflicts,
-    database.calendarEventRanges,
+    [
+      database.tasks,
+      database.outbox,
+      database.meta,
+      database.conflicts,
+      database.calendarEventRanges,
+      database.attachmentThumbnails
+    ],
     async () => {
-      const [meta, active, taskCount, pendingCount, conflictCount, calendarRangeCount] =
-        await Promise.all([
-          database.meta.get(ownerId),
-          database.meta.get(ACTIVE_REPLICA_META_KEY),
-          database.tasks.where("ownerId").equals(ownerId).count(),
-          database.outbox.where("ownerId").equals(ownerId).count(),
-          database.conflicts.where("ownerId").equals(ownerId).count(),
-          database.calendarEventRanges.where("ownerId").equals(ownerId).count()
-        ]);
+      const [
+        meta,
+        active,
+        taskCount,
+        pendingCount,
+        conflictCount,
+        calendarRangeCount,
+        attachmentThumbnailCount
+      ] = await Promise.all([
+        database.meta.get(ownerId),
+        database.meta.get(ACTIVE_REPLICA_META_KEY),
+        database.tasks.where("ownerId").equals(ownerId).count(),
+        database.outbox.where("ownerId").equals(ownerId).count(),
+        database.conflicts.where("ownerId").equals(ownerId).count(),
+        database.calendarEventRanges.where("ownerId").equals(ownerId).count(),
+        database.attachmentThumbnails.where("ownerId").equals(ownerId).count()
+      ]);
       if (!discardPending && (pendingCount > 0 || conflictCount > 0)) {
         return { status: "blocked", pendingCount, conflictCount };
       }
@@ -98,6 +109,7 @@ export async function clearReplicaForSessionEnd(
         database.outbox.where("ownerId").equals(ownerId).delete(),
         database.conflicts.where("ownerId").equals(ownerId).delete(),
         database.calendarEventRanges.where("ownerId").equals(ownerId).delete(),
+        database.attachmentThumbnails.where("ownerId").equals(ownerId).delete(),
         fenceBinding
           ? database.meta.put(sessionEndingMeta(ownerId, fenceBinding))
           : database.meta.delete(ownerId),
@@ -115,7 +127,8 @@ export async function clearReplicaForSessionEnd(
           taskCount > 0 ||
           pendingCount > 0 ||
           conflictCount > 0 ||
-          calendarRangeCount > 0,
+          calendarRangeCount > 0 ||
+          attachmentThumbnailCount > 0,
         fenced: fenceBinding !== undefined
       };
     }
@@ -333,11 +346,14 @@ async function activateVerifiedPlannerReplicaSession(
 
     await database.transaction(
       "rw",
-      database.tasks,
-      database.outbox,
-      database.meta,
-      database.conflicts,
-      database.calendarEventRanges,
+      [
+        database.tasks,
+        database.outbox,
+        database.meta,
+        database.conflicts,
+        database.calendarEventRanges,
+        database.attachmentThumbnails
+      ],
       async () => {
         const attempt = await database.meta.get(SESSION_ACTIVATION_META_KEY);
         if (
@@ -361,6 +377,7 @@ async function activateVerifiedPlannerReplicaSession(
             database.outbox.where("ownerId").equals(ownerId).delete(),
             database.conflicts.where("ownerId").equals(ownerId).delete(),
             database.calendarEventRanges.where("ownerId").equals(ownerId).delete(),
+            database.attachmentThumbnails.where("ownerId").equals(ownerId).delete(),
             database.meta.delete(ownerId)
           ]);
         }

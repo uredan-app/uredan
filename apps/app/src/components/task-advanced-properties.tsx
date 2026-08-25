@@ -10,7 +10,6 @@ import { isTaskSystemConflict, taskSystemConflictMessage } from "@/lib/task-syst
 import {
   Button,
   InlineError,
-  TaskCard,
   TaskChecklist,
   TaskLabelPickerPopover,
   TaskRecurrenceControl,
@@ -29,6 +28,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { readTaskPropertyJson } from "./task-client/task-client-request";
 import { ChecklistTaskCard } from "./task-client/checklist-task-card";
+import { TaskCard } from "./task-card";
 
 type RecurrenceSeries = {
   id: string;

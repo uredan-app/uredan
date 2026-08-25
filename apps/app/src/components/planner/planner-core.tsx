@@ -175,7 +175,6 @@ import {
   SelectTrigger,
   SidePanel,
   LabelColorIcon,
-  TaskCard,
   TaskChecklistPopover,
   TaskCompletionCelebration,
   TaskDayPicker,
