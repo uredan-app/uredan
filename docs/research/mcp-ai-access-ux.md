@@ -1071,3 +1071,133 @@ Anthropic delisting stay distinct controls.
 - Do not claim Anthropic submission, approval, publication, OAuth, authenticated
   tools, refresh, revocation, or protected-production success until each later
   gate is exercised and recorded separately.
+
+## 2026-08-25 Cursor public distribution source
+
+Status: Accepted implementation brief
+
+Reviewed: 2026-08-25
+
+### User outcome, frequency, and insertion point
+
+A Cursor user or reviewer can inspect and locally load the exact portable
+Uredan Agent Plugin without access to the private application monorepo.
+Publishing a source snapshot is occasional release work; Marketplace install,
+update, disable, and removal remain Cursor-owned actions. The package adds no
+step, control, destination, or focus change to Uredan.
+
+Success means the public repository contains only the portable manifest, the
+Streamable HTTP MCP declaration, four shared workflow instructions, the public
+icon, public lifecycle instructions, and machine-readable provenance. It must
+not expose the Claude or OpenAI adapters, evaluations, private application code,
+internal operations documentation, credentials, owner data, production data,
+or project-specific Cursor configuration. Public visibility, an accepted
+open-source license, Cursor submission, review, publication, OAuth, and
+authenticated tools remain separate evidence states.
+
+### Current pattern evidence
+
+Reviewed from current official documentation on 2026-08-25:
+
+- [Cursor's plugin reference](https://cursor.com/docs/reference/plugins)
+  accepts Agent Plugins with `plugin.json` at the repository root, `skills/`,
+  and `mcp.json`, requires public Git source for submission, and does not require
+  a `.cursor-plugin/plugin.json` adapter for a conforming portable package.
+- [Cursor plugin installation and management](https://cursor.com/docs/plugins)
+  keeps project and user installation scopes distinct, manages installed skills
+  and MCP servers in Customize, and states that every public Marketplace plugin
+  must be open source and every update is reviewed.
+- [Claude marketplace distribution](https://code.claude.com/docs/en/plugin-marketplaces)
+  uses a different catalog root and update mechanism. This revalidates separate
+  generated repositories while preserving one canonical versioned package.
+
+The Uredan organization has no existing public repository or accepted license
+convention, and the canonical private repository declares no license. Public
+visibility can therefore proceed under the owner's explicit repository
+authorization, but selecting and granting an open-source license is a separate
+legal product decision and cannot be inferred by the builder.
+
+### Options and decision
+
+1. Make the canonical Uredan monorepo public. Rejected because the submitted
+   plugin does not require private product or operations source.
+2. Commit `.cursor/mcp.json` to Uredan or consumer projects. Rejected because it
+   omits the skills, creates project precedence, and puts account setup in the
+   wrong repository.
+3. Add a `.cursor-plugin/plugin.json` wrapper. Rejected because the current
+   Cursor host loads the existing Agent Plugins 1.0 root directly and Uredan has
+   no Cursor-only component.
+4. Hand-copy a public portable package. Rejected because version, skills, MCP
+   URL, and safety instructions could drift from the canonical release unit.
+5. Extend the deterministic allowlisted builder with a separate
+   `uredan-cursor-plugin` target. Selected because reviewers receive the exact
+   minimal portable root while maintainers retain one editing authority and
+   per-vendor release evidence.
+
+### Recommended integration and step delta
+
+The private monorepo remains authoritative. The Cursor target takes an explicit
+clean 40-character source commit and a new output directory, copies only
+`plugin.json`, `mcp.json`, four `SKILL.md` files, the public icon, and public
+instructions, rewrites repository metadata, and emits deterministic per-file
+SHA-256 provenance. It reuses the Claude target's refusal of unexpected files,
+symlinks, private-source references outside provenance, credential-shaped
+content, identity-shaped UUIDs, version drift, and hash drift.
+
+The public README distinguishes a complete plugin from the existing MCP-only
+install link, states the current OAuth rollout limitation, and documents local
+development loading, update/removal, grant revocation, source integrity,
+support, privacy, and terms. It does not claim a Marketplace listing or an
+open-source license. A license must be added only after the owner accepts its
+exact terms; submission remains blocked until then even if the GitHub
+repository is public.
+
+Before and after, Uredan's browser step delta is zero. Cursor users choose a
+scope in Cursor, approve the effective remote server, and complete browser OAuth
+only after the protected scope gate is available. Plugin disable/removal,
+personal or team configuration removal, Uredan grant revocation, runtime
+feature-off, Marketplace delisting, and public-repository availability remain
+distinct controls.
+
+### State, responsive, accessibility, and safety contract
+
+- Loading, install progress, repository failure, narrow layout, keyboard,
+  touch, focus, reduced motion, and 200% zoom are Cursor- and GitHub-owned. The
+  source uses concise wrapping text, the existing square icon, and no Cursor
+  logo or new Uredan visual treatment.
+- A clone or local-load failure changes no Uredan data. A package or direct MCP
+  fallback that reaches approval-required or authentication-required has not
+  proved OAuth or tool access.
+- No generated file may contain an MCP header, token, secret, owner ID, client
+  ID, environment value, project path, private application code, or submission
+  evaluation. The remote server is exactly the canonical HTTPS resource.
+- Read-only entitlement, cancellation, disabled server, stale metadata,
+  provider failure, feature-off, and OAuth scope rejection retain the existing
+  server-authoritative behavior.
+- A version update requires aligned canonical metadata, an exact generated
+  commit and tag, Cursor re-index/review, and fresh-profile verification. One
+  surface's success never proves IDE, CLI, Agent Window, or Cloud Agent parity.
+- Removing the plugin or configuration stops local loading; Uredan Settings
+  revokes its grant; runtime feature-off stops the server. None deletes tasks or
+  substitutes for another control.
+
+### Whole-journey verification plan
+
+- Build the Cursor target twice from one exact source commit and require
+  byte-identical trees and provenance.
+- Assert the closed minimal allowlist, aligned version, public repository
+  metadata, canonical header-free MCP URL, absence of private/vendor adapter
+  files, absence of credentials and identity data, and valid SHA-256 hashes.
+- Run focused builder tests, `pnpm plugins:check`, portable discovery,
+  formatting, architecture, MCP parity, lint, typecheck, and relevant root
+  tests.
+- Create the public repository only from the exact merged canonical commit,
+  then verify public visibility, default branch, commit, version tag, and every
+  byte from a credential-free clean clone.
+- Load the clean public source with an isolated Cursor Agent configuration,
+  verify version `0.4.1`, the four skills, exact MCP resource, no project
+  configuration, and clean disable/removal behavior without starting OAuth.
+- Record the missing license as an explicit submission blocker. Do not submit
+  to Cursor or claim review, publication, OAuth, tools, IDE, CLI, Agent Window,
+  Cloud Agent, or protected-production success until each applicable gate has
+  separate current evidence.

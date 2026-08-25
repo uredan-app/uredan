@@ -86,6 +86,47 @@ describe("public plugin distribution", () => {
     expect(provenance.files).not.toHaveProperty("plugins/uredan/.codex-plugin/plugin.json");
   });
 
+  it("builds the minimal Cursor Agent Plugin deterministically", () => {
+    const first = path.join(temporaryDirectory(), "cursor");
+    const second = path.join(temporaryDirectory(), "cursor");
+
+    const firstResult = buildPublicPluginDistribution({
+      repositoryRoot,
+      outputDirectory: first,
+      sourceCommit,
+      target: "cursor"
+    });
+    const secondResult = buildPublicPluginDistribution({
+      repositoryRoot,
+      outputDirectory: second,
+      sourceCommit,
+      target: "cursor"
+    });
+
+    expect(firstResult).toEqual({
+      target: "cursor",
+      version: "0.4.1",
+      sourceCommit,
+      publicRepository: "https://github.com/uredan-app/uredan-cursor-plugin",
+      files: 9
+    });
+    expect(secondResult).toEqual(firstResult);
+    expect(readFileSync(path.join(first, "PROVENANCE.json"), "utf8")).toBe(
+      readFileSync(path.join(second, "PROVENANCE.json"), "utf8")
+    );
+
+    const provenance = JSON.parse(readFileSync(path.join(first, "PROVENANCE.json"), "utf8"));
+    for (const relativePath of Object.keys(provenance.files)) {
+      expect(readFileSync(path.join(first, relativePath))).toEqual(
+        readFileSync(path.join(second, relativePath))
+      );
+    }
+    expect(provenance.files).not.toHaveProperty(".claude-plugin/marketplace.json");
+    expect(provenance.files).not.toHaveProperty(".codex-plugin/plugin.json");
+    expect(provenance.files).not.toHaveProperty(".mcp.json");
+    expect(provenance.files).not.toHaveProperty("skills/capture-work/agents/openai.yaml");
+  });
+
   it("rejects an invalid commit, unknown target, and existing output", () => {
     const root = temporaryDirectory();
     expect(() =>
