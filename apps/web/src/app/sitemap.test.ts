@@ -45,5 +45,17 @@ describe("website sitemap", () => {
       lastModified: new Date("2026-07-31T00:00:00.000Z"),
       priority: 0.8
     });
+
+    expect(urls.filter((url) => url === "https://uredan.example/support")).toHaveLength(1);
+    expect(entries.find(({ url }) => url.endsWith("/support"))).toMatchObject({
+      lastModified: new Date("2026-08-25T00:00:00.000Z"),
+      priority: 0.5
+    });
+
+    for (const path of ["/terms", "/privacy", "/refunds"]) {
+      expect(entries.find(({ url }) => url.endsWith(path))).toMatchObject({
+        lastModified: new Date("2026-08-25T00:00:00.000Z")
+      });
+    }
   });
 });
