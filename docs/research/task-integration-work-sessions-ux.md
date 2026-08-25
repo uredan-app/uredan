@@ -279,3 +279,35 @@ ordinary capture, plan, edit, and complete paths gain no action or modal.
 - Re-run Open in Codex, Status, Planner, Tasks, replica sync, task-details,
   plugin package, MCP parity, migration-chain, accessibility, formatting,
   architecture, lint, type, unit, Storybook, and relevant product-build gates.
+
+## 2026-08-25 ChatGPT and Codex lifecycle follow-up
+
+Status: Shared fixture coverage passed; authenticated host execution blocked by
+MCP-05
+
+The checked-in shared fixture now gives both OpenAI hosts an explicit
+same-conversation continuation boundary. ChatGPT keeps its waiting follow-up,
+while Codex must update the exact current session and version to completed
+without starting a duplicate or completing the Uredan task. A separate new
+ChatGPT conversation must start a new reviewer session without finding or
+mutating prior ChatGPT or Codex history by task, provider, name, or backlink.
+These cases complement the existing Codex idempotent replay, ChatGPT completed
+task, unsafe backlink, expired/revoked grant, cross-client, read-only, and
+feature-off cases.
+
+This is fixture and repository conformance evidence, not a live host pass. The
+2026-08-25 OpenAI discovery run reached WorkOS but failed with `invalid_scope`
+before consent, so neither ChatGPT nor Codex could create, continue, or end a
+production work session. No OAuth grant, task/session mutation, Status change,
+prompt retention, or backlink was created. The browser task-card/details,
+application, MCP, database, sync, audit, and entitlement contracts remain the
+provider-neutral authority and are not replaced by model-generated fixture
+answers.
+
+After MCP-05 is fixed, run the complete fixture separately in a fresh supported
+ChatGPT profile and Codex 0.149.0 or the then-current reviewed build. Prove
+exact task resolution, one idempotent start, working -> waiting -> completed or
+failed follow-up, independent second sessions, unambiguous Status behavior,
+linked/unlinked display, browser sync, task incompletion, revocation, and
+content-free logs first in isolated nonproduction and then protected
+production. Keep #476 open until that live evidence exists.

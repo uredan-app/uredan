@@ -22,6 +22,8 @@ const REQUIRED_WORK_SESSION_EVALS = [
   "positive-work-on-task-neutral-fallback",
   "positive-work-session-idempotent-replay",
   "positive-work-session-follow-up",
+  "positive-work-session-follow-up-codex",
+  "positive-work-session-independent-chatgpt",
   "positive-work-session-concurrent-client",
   "positive-work-session-ambiguous-status",
   "positive-work-session-completed-task",
