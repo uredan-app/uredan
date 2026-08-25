@@ -70,6 +70,7 @@ function WorkSourceRailExample() {
         }
       ]}
       destinations={[{ id: "braindump", label: "Braindump" }]}
+      defaultDestinationLabel="Braindump"
       onAdd={() => undefined}
       onAddTo={() => undefined}
       onItemKindChange={() => undefined}
@@ -172,8 +173,8 @@ export const RailJourney: Story = {
     await expect(canvas.getByRole("tab", { name: "Issues" })).toBeVisible();
     await expect(canvas.getByRole("tab", { name: "Pull requests" })).toBeVisible();
     await expect(
-      canvas.getByRole("combobox", { name: "Filter GitHub work by relationship" })
-    ).toHaveTextContent("Relationship: All");
+      canvas.getByRole("button", { name: "Filter GitHub work, Relationship: All" })
+    ).toBeVisible();
     await expect(
       canvas.queryByRole("link", { name: "Manage connections" })
     ).not.toBeInTheDocument();
@@ -202,6 +203,34 @@ export const DisabledSource: Story = {
   play: async ({ canvasElement }) => {
     const github = within(canvasElement).getByRole("tab", { name: "GitHub" });
     await expect(github).toHaveAttribute("aria-disabled", "true");
+  }
+};
+
+export const ManySourcesWrap: Story = {
+  render: () => (
+    <div className="w-40">
+      <WorkSourceTabs
+        value="braindump"
+        tabs={[
+          ...tabs,
+          ...Array.from({ length: 6 }, (_, index) => ({
+            id: `source-${index}`,
+            label: `Source ${index + 1}`,
+            icon: <InboxIcon />,
+            panelId: `work-source-${index}-content`
+          }))
+        ]}
+        onValueChange={() => undefined}
+      />
+      <span id="work-source-braindump-content" className="sr-only">
+        Braindump source selected
+      </span>
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    const sourceTabs = within(canvasElement).getAllByRole("tab");
+    await expect(sourceTabs.at(-1)!.offsetTop).toBeGreaterThan(sourceTabs[0]!.offsetTop);
+    await expect(canvasElement.scrollWidth).toBeLessThanOrEqual(canvasElement.clientWidth);
   }
 };
 

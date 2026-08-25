@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-08-20
+- Amended: 2026-08-25
 - Extends:
   [ADR 0010](./0010-offline-first-task-sync.md),
   [ADR 0012](./0012-mcp-first-application-access.md), and
@@ -37,9 +38,14 @@ task; it never mutates GitHub.
 - One provider-neutral **Available work** panel shows all active unlinked items
   in configured scope. Assignment, review request, authorship, repository, kind,
   lifecycle, and provider are filters rather than hidden inclusion rules.
-- **Add** creates a linked Braindump task. **Add to...** and a completed desktop
-  drag atomically create the task, link, deterministic destination properties,
-  and exact order. Invalid or ambiguous destinations never guess or fall back.
+- **Add** creates a linked task in the current host's deterministic default
+  destination. In Planner that destination is the selected day represented by
+  the `date` URL state, or saved-local Today when the URL does not select a day;
+  in a writable deterministic Tasks view it is that view's existing capture
+  destination. **Add to...** and a completed desktop drag atomically create the
+  task, link, deterministic destination properties, and exact order. A host
+  without a valid contextual destination may retain Braindump as its explicit
+  safe default. Invalid or ambiguous destinations never guess or fall back.
 - Quick Add may recognize an exact canonical GitHub Issue or Pull Request URL,
   but it remains ordinary text until the owner accepts the suggestion.
 - GitHub lifecycle and relationship state are informational. GitHub closure or

@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { InboxIcon } from "lucide-react";
-import { expect, fn, userEvent, within } from "storybook/test";
+import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 
 import { AvailableWorkPanel } from "./available-work-panel";
 import { GitHubIcon } from "./github-icon";
@@ -52,6 +52,7 @@ const meta = {
       { id: "today", label: "Today" },
       { id: "braindump", label: "Braindump" }
     ],
+    defaultDestinationLabel: "Today",
     sourceNavigation: sourceTabs,
     onItemKindChange,
     onRelationshipChange,
@@ -86,15 +87,37 @@ export const Default: Story = {
         .getByRole("tab", { name: "Pull requests" })
         .querySelector('[data-work-kind-icon="pull-request"]')
     ).toBeInTheDocument();
+    const filter = canvas.getByRole("button", {
+      name: "Filter GitHub work, Relationship: All"
+    });
+    await userEvent.click(filter);
+    const documentBody = within(canvasElement.ownerDocument.body);
+    const relationshipMenu = await documentBody.findByRole("menu", {
+      name: "Filter GitHub work"
+    });
     await expect(
-      canvas.getByRole("combobox", { name: "Filter GitHub work by relationship" })
-    ).toHaveTextContent("Relationship: All");
+      within(relationshipMenu).getByRole("menuitemradio", { name: "All relationships" })
+    ).toBeChecked();
+    await userEvent.click(
+      within(relationshipMenu).getByRole("menuitemradio", { name: "Review requested" })
+    );
+    await expect(onRelationshipChange).toHaveBeenCalledWith("review_requested");
+    await waitFor(() => expect(filter).toHaveFocus());
     await expect(
       canvas.queryByRole("link", { name: "Manage connections" })
     ).not.toBeInTheDocument();
     await userEvent.click(canvas.getByRole("tab", { name: "Issues" }));
     await expect(onItemKindChange).toHaveBeenCalledWith("issue");
-    await userEvent.click(canvas.getByRole("button", { name: "Add" }));
+    const addTo = canvas.getByRole("button", {
+      name: `Add ${item.title} to another destination`
+    });
+    const add = canvas.getByRole("button", { name: `Add ${item.title} to Today` });
+    await expect(
+      addTo.compareDocumentPosition(add) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
+    await expect(addTo).not.toHaveClass("border");
+    await expect(add.querySelector("svg")).toBeVisible();
+    await userEvent.click(add);
     await expect(args.onAdd).toHaveBeenCalledWith(item);
     await expect(canvas.getByRole("link", { name: item.title })).toBeInTheDocument();
   }
@@ -109,9 +132,21 @@ export const Stale: Story = {
     const canvas = within(canvasElement);
     const staleNotice = canvas.getByText(/Last confirmed data/);
     await expect(staleNotice).toBeInTheDocument();
-    await expect(canvas.getByRole("button", { name: "Add" })).toBeDisabled();
+    await expect(canvas.getByRole("button", { name: `Add ${item.title} to Today` })).toBeDisabled();
   }
 };
+
+export const Filtered: Story = {
+  args: { relationship: "author" },
+  play: async ({ canvasElement }) => {
+    const filter = within(canvasElement).getByRole("button", {
+      name: "Filter GitHub work, Relationship: Authored"
+    });
+    await expect(filter).toHaveAttribute("aria-pressed", "true");
+    await expect(filter).toHaveClass("bg-accent", "text-accent-foreground");
+  }
+};
+
 export const RailOpen: Story = {
   args: { id: "available-work-github", onClose: fn() },
   play: async ({ canvasElement, args }) => {
@@ -128,7 +163,7 @@ export const ReadOnlyNarrow: Story = {
   parameters: { viewport: { defaultViewport: "mobile1" } },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await expect(canvas.getByRole("button", { name: "Add" })).toBeDisabled();
+    await expect(canvas.getByRole("button", { name: `Add ${item.title} to Today` })).toBeDisabled();
     await expect(canvasElement.scrollWidth).toBeLessThanOrEqual(canvasElement.clientWidth);
   }
 };

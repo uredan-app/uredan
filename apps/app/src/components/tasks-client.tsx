@@ -2558,9 +2558,15 @@ export function TasksClient({
     ],
     [activeLists, currentAvailableWorkDestination, viewCopy?.title]
   );
+  const availableWorkDefaultDestination = currentAvailableWorkDestination ?? {
+    kind: "braindump" as const
+  };
+  const availableWorkDefaultDestinationLabel = currentAvailableWorkDestination
+    ? (viewCopy?.title ?? "Current view")
+    : "Braindump";
   const availableWork = useAvailableWork({
     enabled: workSourcesEnabled && mode === "live" && !offlineRestore,
-    defaultDestination: currentAvailableWorkDestination ?? { kind: "braindump" },
+    defaultDestination: availableWorkDefaultDestination,
     destinations: availableWorkDestinations,
     onTaskCreated: async (taskId) => {
       mergeTaskLocally(await loadTaskSystemTask(taskId));
@@ -2569,34 +2575,40 @@ export function TasksClient({
     }
   });
   const activeWorkRailMode = availableWork.sourcesConfigured ? workRailMode : "braindump";
-  const workSourceNavigation =
-    workSourcesEnabled && availableWork.sourcesConfigured ? (
-      <WorkSourceTabs
-        value={activeWorkRailMode}
-        tabs={[
-          {
-            id: "braindump",
-            label: "Braindump",
-            icon: <InboxIcon />,
-            panelId: "tasks-desktop-braindump-content"
-          },
-          {
-            id: "github",
-            label: "GitHub",
-            icon: <GitHubIcon />,
-            panelId: "tasks-available-work-content"
-          }
-        ]}
-        onValueChange={(value) => {
-          if (value === "braindump" || value === "github") {
-            setWorkRailMode(value);
-            requestAnimationFrame(() => {
-              document.querySelector<HTMLElement>(`[data-work-source-tab="${value}"]`)?.focus();
-            });
-          }
-        }}
-      />
-    ) : undefined;
+  const workSourceNavigation = (
+    <WorkSourceTabs
+      value={activeWorkRailMode}
+      tabs={[
+        {
+          id: "braindump",
+          label: "Braindump",
+          icon: <InboxIcon />,
+          panelId: "tasks-desktop-braindump-content"
+        },
+        ...(workSourcesEnabled && availableWork.sourcesConfigured
+          ? [
+              {
+                id: "github",
+                label: "GitHub",
+                icon: <GitHubIcon />,
+                panelId: "tasks-available-work-content"
+              }
+            ]
+          : [])
+      ]}
+      onValueChange={(value) => {
+        if (
+          value === "braindump" ||
+          (value === "github" && workSourcesEnabled && availableWork.sourcesConfigured)
+        ) {
+          setWorkRailMode(value);
+          requestAnimationFrame(() => {
+            document.querySelector<HTMLElement>(`[data-work-source-tab="${value}"]`)?.focus();
+          });
+        }
+      }}
+    />
+  );
 
   useEffect(() => {
     if (!workSourcesEnabled || taskViewReadOnly || !currentAvailableWorkDestination) return;
@@ -8427,6 +8439,7 @@ export function TasksClient({
                 query={availableWork.query}
                 itemKind={availableWork.itemKind}
                 relationship={availableWork.relationship}
+                defaultDestinationLabel={availableWorkDefaultDestinationLabel}
                 hasMore={availableWork.hasMore}
                 readOnly={quickAddReadOnly}
                 onClose={() => {

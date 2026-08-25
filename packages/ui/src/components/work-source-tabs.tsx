@@ -41,7 +41,7 @@ export function WorkSourceTabs({
       <Tabs.List
         aria-label={ariaLabel}
         activateOnFocus
-        className="flex min-w-0 items-center gap-0.5 overflow-x-auto px-1.5"
+        className="flex min-w-0 flex-wrap items-center gap-0.5 px-1.5"
       >
         {tabs.map((tab) => {
           const active = tab.id === value;

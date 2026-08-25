@@ -23,6 +23,12 @@ export type AvailableWorkDestinationOption = AvailableWorkDestination & {
   destination: AvailableWorkDestinationInput;
 };
 
+export function plannerDateAvailableWorkDestination(
+  selectedDate: string
+): AvailableWorkDestinationInput {
+  return { kind: "planner_date", plannedDate: selectedDate };
+}
+
 type AvailableWorkResponse = {
   items: AvailableWorkItem[];
   nextCursor: string | null;

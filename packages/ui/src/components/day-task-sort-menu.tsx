@@ -40,6 +40,7 @@ export type DayTaskSortMenuProps = {
   disabled?: boolean;
   busy?: boolean;
   listSortAvailable?: boolean;
+  iconOnly?: boolean;
   className?: string;
 };
 
@@ -50,6 +51,7 @@ function DayTaskSortMenu({
   disabled = false,
   busy = false,
   listSortAvailable = true,
+  iconOnly = false,
   className
 }: DayTaskSortMenuProps) {
   const [open, setOpen] = useState(false);
@@ -73,11 +75,13 @@ function DayTaskSortMenu({
         className={cn(
           buttonVariants({
             variant: mobile ? "secondary" : "ghost",
-            size: mobile ? "icon" : "sm"
+            size: mobile ? "icon" : iconOnly ? "icon-sm" : "sm"
           }),
           mobile
             ? "size-10 rounded-full border border-border shadow-md"
-            : "h-8 gap-1.5 px-2 text-xs",
+            : iconOnly
+              ? "size-8"
+              : "h-8 gap-1.5 px-2 text-xs",
           className
         )}
       >
@@ -89,7 +93,7 @@ function DayTaskSortMenu({
         ) : (
           <ArrowUpDownIcon className="size-3.5" aria-hidden="true" />
         )}
-        {mobile ? null : <span>{busy ? "Sorting" : "Sort"}</span>}
+        {mobile || iconOnly ? null : <span>{busy ? "Sorting" : "Sort"}</span>}
       </DropdownMenuTrigger>
       <DropdownMenuContent
         align="end"

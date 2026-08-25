@@ -110,6 +110,7 @@ function BraindumpPanel({
       headerAction={headerAction}
       closeLabel="Collapse Braindump"
       onClose={onClose}
+      showHeader={!sourceNavigation}
       surface="responsive"
       className={cn("md:min-w-72", className)}
       headerClassName="min-h-11 py-1.5"

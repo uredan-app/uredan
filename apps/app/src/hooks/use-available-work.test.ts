@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 
-import { parseAvailableWorkResponse } from "./use-available-work";
+import {
+  parseAvailableWorkResponse,
+  plannerDateAvailableWorkDestination
+} from "./use-available-work";
 
 const item = {
   id: "00000000-0000-4000-8000-000000000501",
@@ -18,6 +21,13 @@ const item = {
 };
 
 describe("Available work response", () => {
+  it("uses the selected Planner day as the deterministic direct Add destination", () => {
+    expect(plannerDateAvailableWorkDestination("2026-08-25")).toEqual({
+      kind: "planner_date",
+      plannedDate: "2026-08-25"
+    });
+  });
+
   it("accepts a privacy-minimal canonical GitHub projection", () => {
     expect(
       parseAvailableWorkResponse({ items: [item], nextCursor: null, sourcesConfigured: true })

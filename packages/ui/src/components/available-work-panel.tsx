@@ -1,7 +1,13 @@
 "use client";
 
 import { Tabs } from "@base-ui/react/tabs";
-import { ChevronDownIcon, CircleDotIcon, GitPullRequestIcon } from "lucide-react";
+import {
+  ChevronDownIcon,
+  ChevronRightIcon,
+  CircleDotIcon,
+  GitPullRequestIcon,
+  ListFilterIcon
+} from "lucide-react";
 import type { DragEvent, ReactNode } from "react";
 
 import { cn } from "../lib/utils";
@@ -10,11 +16,13 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
   DropdownMenuTrigger
 } from "./dropdown-menu";
 import { InlineError } from "./inline-error";
 import { Input } from "./input";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./select";
 import { SidePanel } from "./side-panel";
 
 export type AvailableWorkItem = Readonly<{
@@ -47,6 +55,7 @@ export type AvailableWorkPanelProps = {
   query?: string;
   itemKind?: "all" | AvailableWorkItem["itemKind"];
   relationship?: "all" | AvailableWorkItem["relationship"];
+  defaultDestinationLabel?: string;
   hasMore?: boolean;
   className?: string;
   sourceNavigation?: ReactNode;
@@ -91,6 +100,7 @@ export function AvailableWorkPanel({
   query = "",
   itemKind = "all",
   relationship = "all",
+  defaultDestinationLabel = "Braindump",
   hasMore = false,
   className,
   sourceNavigation,
@@ -112,6 +122,44 @@ export function AvailableWorkPanel({
       ariaLabel="GitHub available work"
       side="left"
       topNavigation={sourceNavigation}
+      headerAction={
+        <DropdownMenu>
+          <DropdownMenuTrigger
+            render={
+              <Button
+                type="button"
+                size="icon-sm"
+                variant="ghost"
+                className={cn(relationship !== "all" && "bg-accent text-accent-foreground")}
+                disabled={!onRelationshipChange}
+                aria-label={`Filter GitHub work, Relationship: ${relationshipFilterLabels[relationship]}`}
+                aria-pressed={relationship !== "all"}
+                data-filter-active={relationship !== "all" || undefined}
+              />
+            }
+          >
+            <ListFilterIcon aria-hidden="true" />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" aria-label="Filter GitHub work">
+            <DropdownMenuLabel>Relationship</DropdownMenuLabel>
+            <DropdownMenuRadioGroup
+              value={relationship}
+              onValueChange={(value) => onRelationshipChange?.(value as typeof relationship)}
+            >
+              {Object.entries(relationshipFilterLabels).map(([value, label]) => (
+                <DropdownMenuRadioItem
+                  key={value}
+                  value={value}
+                  closeOnClick
+                  icon={<CircleDotIcon />}
+                >
+                  {value === "all" ? "All relationships" : label}
+                </DropdownMenuRadioItem>
+              ))}
+            </DropdownMenuRadioGroup>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      }
       closeLabel="Collapse GitHub source"
       onClose={onClose}
       showHeader={false}
@@ -180,21 +228,6 @@ export function AvailableWorkPanel({
             </Tabs.Tab>
           </Tabs.List>
         </Tabs.Root>
-        <Select
-          value={relationship}
-          onValueChange={(value) => onRelationshipChange?.(value as typeof relationship)}
-        >
-          <SelectTrigger aria-label="Filter GitHub work by relationship" className="w-full">
-            <SelectValue>Relationship: {relationshipFilterLabels[relationship]}</SelectValue>
-          </SelectTrigger>
-          <SelectContent align="start">
-            <SelectItem value="all">All relationships</SelectItem>
-            <SelectItem value="review_requested">Review requested</SelectItem>
-            <SelectItem value="assigned">Assigned</SelectItem>
-            <SelectItem value="author">Authored</SelectItem>
-            <SelectItem value="none">Available</SelectItem>
-          </SelectContent>
-        </Select>
       </div>
       {error ? (
         <div className="space-y-2 pb-3">
@@ -263,22 +296,14 @@ export function AvailableWorkPanel({
                         </p>
                       </div>
                     </div>
-                    <div className="mt-3 grid grid-cols-[1fr_auto] gap-2">
-                      <Button
-                        type="button"
-                        size="sm"
-                        disabled={readOnly || busy || item.stale}
-                        onClick={() => onAdd(item)}
-                      >
-                        {busy ? "Adding…" : "Add"}
-                      </Button>
+                    <div className="mt-3 flex items-center justify-end gap-1">
                       <DropdownMenu>
                         <DropdownMenuTrigger
                           render={
                             <Button
                               type="button"
-                              size="sm"
-                              variant="outline"
+                              size="xs"
+                              variant="ghost"
                               disabled={readOnly || busy || item.stale || destinations.length === 0}
                               aria-label={`Add ${item.title} to another destination`}
                             />
@@ -287,7 +312,7 @@ export function AvailableWorkPanel({
                           Add to…
                           <ChevronDownIcon aria-hidden="true" />
                         </DropdownMenuTrigger>
-                        <DropdownMenuContent align="end">
+                        <DropdownMenuContent align="start">
                           {destinations.map((destination) => (
                             <DropdownMenuItem
                               key={destination.id}
@@ -298,6 +323,16 @@ export function AvailableWorkPanel({
                           ))}
                         </DropdownMenuContent>
                       </DropdownMenu>
+                      <Button
+                        type="button"
+                        size="sm"
+                        disabled={readOnly || busy || item.stale}
+                        aria-label={`${busy ? "Adding" : "Add"} ${item.title} to ${defaultDestinationLabel}`}
+                        onClick={() => onAdd(item)}
+                      >
+                        {busy ? "Adding…" : "Add"}
+                        {busy ? null : <ChevronRightIcon aria-hidden="true" />}
+                      </Button>
                     </div>
                   </article>
                 </li>

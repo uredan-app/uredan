@@ -80,10 +80,10 @@ function SidePanel({
       ) : topNavigation || actions ? (
         <div
           data-slot="side-panel-top-navigation"
-          className="flex shrink-0 items-center border-b border-border/80 bg-background/45 [&_[data-slot=work-source-tabs]]:border-b-0 [&_[data-slot=work-source-tabs]]:bg-transparent"
+          className="flex shrink-0 items-start border-b border-border/80 bg-background/45 [&_[data-slot=work-source-tabs]]:border-b-0 [&_[data-slot=work-source-tabs]]:bg-transparent"
         >
           <div className="min-w-0 flex-1">{topNavigation}</div>
-          {actions ? <div className="shrink-0 px-2">{actions}</div> : null}
+          {actions ? <div className="shrink-0 px-1.5">{actions}</div> : null}
         </div>
       ) : null}
       {showHeader ? (

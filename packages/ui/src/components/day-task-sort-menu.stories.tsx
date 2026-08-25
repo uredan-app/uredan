@@ -50,6 +50,17 @@ export const Mobile: Story = {
   }
 };
 
+export const HeaderIconOnly: Story = {
+  args: { dateLabel: "Braindump", iconOnly: true },
+  play: async ({ canvasElement }) => {
+    const trigger = within(canvasElement).getByRole("button", {
+      name: "Sort tasks for Braindump"
+    });
+    await expect(trigger).toHaveClass("size-8");
+    await expect(trigger).not.toHaveTextContent("Sort");
+  }
+};
+
 export const Disabled: Story = {
   args: { disabled: true },
   play: async ({ canvasElement }) => {

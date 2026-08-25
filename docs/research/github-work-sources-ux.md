@@ -125,9 +125,9 @@ using the same Issue
 and Pull request glyphs as result rows. The remaining filter visibly reads
 **Relationship: All**, **Relationship: Assigned**, and so on instead of exposing
 a raw enum value. **All** preserves ADR 0038's default all-unlinked overview.
-Result rows, Add, Add to..., drag, and Load more keep their existing authority
-and order. Connection management remains exclusively in Settings and is not
-duplicated in the source panel.
+Result rows, Add, Add to..., drag, and Load more keep their existing authority.
+Connection management remains exclusively in Settings and is not duplicated in
+the source panel.
 
 GitHub Discussions are not rendered in this slice. ADR 0038 explicitly excludes
 the Discussions permission and the current provider, persistence, application,
@@ -184,6 +184,129 @@ implies this contract already exists.
 - Re-run work-source hook and application contracts, Planner/Tasks/Braindump
   regression coverage, shared UI and Storybook accessibility, formatting,
   architecture, MCP, lint, typecheck, tests, and relevant builds.
+
+## Unified source header and contextual Add impact
+
+Reviewed: 2026-08-25
+
+Related decisions: [ADR 0038](../adr/0038-read-only-github-work-sources.md)
+and [ADR 0040](../adr/0040-bounded-provider-integration-platform.md).
+
+### User outcome and frequency
+
+An owner can use the work rail without reading a second header that repeats the
+selected source. The source row itself identifies the panel, keeps collapse at
+the trailing edge, and exposes only the selected source's compact contextual
+action. On GitHub rows, direct **Add** places the linked task in the current
+deterministic destination: Planner's selected URL day, saved-local Today when
+no day is selected in the URL, or the current writable Tasks destination.
+
+Source switching and Braindump capture are frequent; sorting, relationship
+filtering, and external-item capture are contextual. Success means the rail has
+one header row, direct Add remains one action, and Add's destination is clear
+from its accessible name and directional affordance.
+
+### Existing journey and regression surface
+
+The 2026-08-25 desktop and narrow screenshots and the current shared stories
+show two stacked Braindump identity rows: source tabs, then a Braindump heading
+with Sort and collapse. GitHub already suppresses its second title row, but its
+relationship select consumes a full content row. Result actions currently put
+a wide direct Add first and an outlined Add to... picker second, while the
+client hook sends direct Planner Add to Braindump.
+
+The source switch, sort, filter, direct Add, and Add to... step counts remain
+one, one, two, one, and two activations respectively. The regression surface is
+source-tab wrapping and roving focus, collapse placement and focus return,
+Braindump Sort state, search and type filters, relationship loading/empty
+results, default destination and URL state, item busy/error rollback, touch
+targets, narrow overflow, drag placement, Tasks contextual capture, and
+browser/MCP use of the same canonical create-task capability.
+
+### Current pattern evidence
+
+The accepted contextual-source research above was revalidated against the
+current `WorkSourceTabs`, `SidePanel`, `BraindumpPanel`, `AvailableWorkPanel`,
+Planner/Tasks hosts, Storybook stories, and screenshots. It already selects one
+contextual rail, selected-source identity in the source row, inline controls,
+and a labelled no-drag placement alternative. The shared side-panel action
+region already places contextual actions before collapse, and existing dropdown
+menus already provide labelled keyboard/touch selection with focus return.
+This is an exact consolidation of accepted Uredan patterns, so additional
+external-product research would not change the insertion point or hierarchy.
+
+### Options and rejected alternatives
+
+1. Keep the Braindump heading row and reduce its height. Rejected because it
+   still repeats the selected source and separates contextual actions from the
+   source identity they affect.
+2. Put all source actions in every header state. Rejected because Braindump Sort
+   and GitHub relationship filtering do not apply to one another.
+3. Keep a full-width relationship select in content. Rejected because it gives
+   a secondary filter the same visual weight as search and item-kind selection.
+4. Use one wrapping source header, render the active source action before the
+   persistent collapse control, move relationship choices to an anchored icon
+   menu, and make direct Add use the host's deterministic current destination.
+   Selected because it removes repetition without hiding capabilities or adding
+   a new surface.
+
+### Recommended integration and before/after steps
+
+Render `WorkSourceTabs` as the side-panel header even when Braindump is the only
+available source. Source buttons wrap within their portion of the row when
+future providers exceed one line; the trailing action region remains visible at
+the top-right. Braindump shows the existing sort menu as an icon-only control,
+without a visible **Sort** label. GitHub shows an icon-only **Filter GitHub work**
+menu whose mutually exclusive relationship choices preserve All, Review
+requested, Assigned, Authored, and Available. Collapse is always the last
+header action on desktop and retains its current accessible name.
+
+Remove the duplicate Braindump heading when source navigation is present; keep
+the shared component's ordinary heading fallback when it is used without source
+navigation. Search and All/Issues/PRs remain the first GitHub content controls.
+
+For each GitHub item, place the small ghost **Add to...** menu first and the
+primary **Add** action at the right edge. Direct Add shows a right chevron and
+names its exact destination accessibly, such as **Add ... to Today**. Planner
+uses the selected day, which initializes from `date` and otherwise Today; Tasks
+uses its current deterministic capture destination and retains Braindump only
+when no contextual destination exists. Add to... continues to expose the full
+valid destination set and never guesses.
+
+### State, responsive, accessibility, and data contract
+
+- The source list wraps instead of horizontally scrolling. Compact 28 px source
+  visuals retain at least 44 px coarse-pointer targets. Contextual actions and
+  collapse remain reachable, icon-labelled, tooltip-labelled, focus-visible,
+  and last in header order; reduced motion remains immediate.
+- The relationship menu reports the active value in its accessible label and
+  checked state. Choosing a value closes the menu, returns focus to the trigger,
+  and reuses the existing debounced loading, empty, error, retry, pagination,
+  and reset-to-All behavior.
+- Read-only, stale, offline, and busy states disable both Add paths. A failed
+  direct Add leaves the source row, item, chosen destination, and focus context
+  available for retry. No destructive behavior is introduced.
+- The existing create-task destination union, ownership, entitlement,
+  idempotency, source-link authority, browser route, and MCP capability are
+  unchanged. Only the already-validated destination chosen by the host changes.
+
+### Verification plan
+
+- Extend shared source-tab stories for a single Braindump source, many-source
+  wrapping, contextual action order, persistent collapse, arrow navigation,
+  375 px touch targets, dark mode, and reduced motion.
+- Extend Braindump and Available work interaction stories to prove the duplicate
+  heading and Sort label are absent, the sort menu still works, the relationship
+  icon menu exposes checked choices and focus return, and Add to... precedes a
+  right-aligned direct Add with the exact destination name.
+- Cover Planner default destination for explicit `date` and no-date/Today state,
+  plus deterministic Tasks-view Add, read-only/stale/busy disabling, failure
+  preservation, direct Add, Add to..., drag, loading, empty, error, and pagination.
+- Inspect the complete rail at desktop and 375 px for one header, wrapping,
+  action order, no overflow, preserved Braindump draft/content, and unchanged
+  Planner or Tasks context. Run shared UI, Storybook accessibility, focused
+  browser tests, formatting, architecture, MCP, lint, typecheck, tests, and
+  relevant builds.
 
 ## Exact source-identity compatibility impact
 

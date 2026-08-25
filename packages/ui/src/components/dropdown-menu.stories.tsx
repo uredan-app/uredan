@@ -9,6 +9,8 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
   DropdownMenuSeparator,
   DropdownMenuShortcut,
   DropdownMenuSub,
@@ -72,5 +74,36 @@ export const TaskActions: Story = {
     );
     await userEvent.keyboard("{Escape}{Escape}");
     await waitFor(() => expect(menu.queryByRole("menu")).not.toBeInTheDocument());
+  }
+};
+
+export const RadioFilter: Story = {
+  render: () => (
+    <DropdownMenu defaultOpen>
+      <DropdownMenuTrigger className={buttonVariants({ variant: "ghost", size: "icon-sm" })}>
+        Filters
+      </DropdownMenuTrigger>
+      <DropdownMenuContent aria-label="Filter work">
+        <DropdownMenuLabel>Relationship</DropdownMenuLabel>
+        <DropdownMenuRadioGroup defaultValue="all">
+          <DropdownMenuRadioItem value="all" closeOnClick icon={<InboxIcon />}>
+            All relationships
+          </DropdownMenuRadioItem>
+          <DropdownMenuRadioItem value="assigned" closeOnClick icon={<TagIcon />}>
+            Assigned
+          </DropdownMenuRadioItem>
+        </DropdownMenuRadioGroup>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  ),
+  play: async ({ canvasElement }) => {
+    const documentBody = within(canvasElement.ownerDocument.body);
+    const all = await documentBody.findByRole("menuitemradio", { name: "All relationships" });
+    await expect(all).toBeChecked();
+    await userEvent.click(documentBody.getByRole("menuitemradio", { name: "Assigned" }));
+    await waitFor(() =>
+      expect(documentBody.queryByRole("menu", { name: "Filter work" })).not.toBeInTheDocument()
+    );
+    await expect(within(canvasElement).getByRole("button", { name: "Filters" })).toHaveFocus();
   }
 };
