@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 
 export const metadata: Metadata = {
   title: "Privacy notice",
@@ -14,7 +15,7 @@ export default function PrivacyPage() {
       <header>
         <p className="section-kicker">Legal</p>
         <h1>Privacy notice</h1>
-        <p className="legal-updated">Last updated August 10, 2026</p>
+        <p className="legal-updated">Last updated August 25, 2026</p>
       </header>
 
       <div className="legal-summary">
@@ -172,7 +173,8 @@ export default function PrivacyPage() {
           account from account settings. You can choose individual calendars, disconnect a Google
           Calendar account in Integrations, and also revoke Uredan in your Google Account access
           controls. You can disable browser reminders in Uredan settings and in your browser or
-          operating system. Use the support option in your account for another privacy request.
+          operating system. Use <Link href="/support">Uredan support</Link> for another privacy
+          request.
         </p>
       </section>
 
@@ -203,8 +205,8 @@ export default function PrivacyPage() {
         <h2>11. Changes and contact</h2>
         <p>
           We may update this notice as Uredan changes. Material updates will be communicated through
-          the service or another reasonable channel. Privacy questions can be submitted through the
-          support option in your Uredan account.
+          the service or another reasonable channel. Privacy questions can be submitted through{" "}
+          <Link href="/support">Uredan support</Link>.
         </p>
       </section>
     </article>

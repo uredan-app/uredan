@@ -71,6 +71,53 @@ async function getCopyrightYear(): Promise<number> {
   return new Date().getUTCFullYear();
 }
 
+export function WebsiteFooter({
+  appUrl,
+  copyrightYear
+}: {
+  appUrl: string;
+  copyrightYear: number;
+}) {
+  return (
+    <footer className="site-footer">
+      <div className="site-shell site-footer__grid">
+        <div className="site-footer__brand">
+          <Link aria-label="Uredan home" className="brand-link" href="/">
+            <WebsiteLogo title="Uredan" variant="lockup" size={28} />
+          </Link>
+          <p>Make space for what matters now.</p>
+        </div>
+
+        <nav aria-label="Product links" className="footer-links">
+          <p>Product</p>
+          <Link href="/#how-it-works">How it works</Link>
+          <Link href="/#features">Features</Link>
+          <Link href="/ai">AI access</Link>
+          <Link href="/#pricing">Pricing</Link>
+          <Link href="/compare">Compare planners</Link>
+          <a href={appUrl}>Open Uredan</a>
+        </nav>
+
+        <nav aria-label="Help and legal links" className="footer-links">
+          <p>Help &amp; legal</p>
+          <Link href="/support">Support</Link>
+          <Link href="/terms">Terms</Link>
+          <Link href="/privacy">Privacy</Link>
+          <Link href="/subscription-cancellation">Subscriptions &amp; cancellation</Link>
+          <Link href="/refunds">Refunds</Link>
+        </nav>
+
+        <WebsiteAppearanceControl />
+      </div>
+
+      <div className="site-shell site-footer__bottom">
+        <p>© {copyrightYear} Uredan. All rights reserved.</p>
+        <p>Designed for a calmer day.</p>
+      </div>
+    </footer>
+  );
+}
+
 export default async function RootLayout({ children }: { children: ReactNode }) {
   const appUrl = getAppUrl();
   const copyrightYear = await getCopyrightYear();
@@ -138,41 +185,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
 
           {children}
 
-          <footer className="site-footer">
-            <div className="site-shell site-footer__grid">
-              <div className="site-footer__brand">
-                <Link aria-label="Uredan home" className="brand-link" href="/">
-                  <WebsiteLogo title="Uredan" variant="lockup" size={28} />
-                </Link>
-                <p>Make space for what matters now.</p>
-              </div>
-
-              <nav aria-label="Product links" className="footer-links">
-                <p>Product</p>
-                <Link href="/#how-it-works">How it works</Link>
-                <Link href="/#features">Features</Link>
-                <Link href="/ai">AI access</Link>
-                <Link href="/#pricing">Pricing</Link>
-                <Link href="/compare">Compare planners</Link>
-                <a href={appUrl}>Open Uredan</a>
-              </nav>
-
-              <nav aria-label="Legal links" className="footer-links">
-                <p>Legal</p>
-                <Link href="/terms">Terms</Link>
-                <Link href="/privacy">Privacy</Link>
-                <Link href="/subscription-cancellation">Subscriptions &amp; cancellation</Link>
-                <Link href="/refunds">Refunds</Link>
-              </nav>
-
-              <WebsiteAppearanceControl />
-            </div>
-
-            <div className="site-shell site-footer__bottom">
-              <p>© {copyrightYear} Uredan. All rights reserved.</p>
-              <p>Designed for a calmer day.</p>
-            </div>
-          </footer>
+          <WebsiteFooter appUrl={appUrl} copyrightYear={copyrightYear} />
         </WebsiteThemeRuntime>
       </body>
     </html>

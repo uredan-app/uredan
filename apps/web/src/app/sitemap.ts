@@ -8,6 +8,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
   const productLastModified = new Date(`${UREDAN_PRODUCT_UPDATED_AT}T00:00:00.000Z`);
   const comparisonLastModified = new Date(`${UREDAN_PRODUCT_UPDATED_AT}T00:00:00.000Z`);
   const aiLastModified = new Date("2026-07-31T00:00:00.000Z");
+  const publicSupportLastModified = new Date("2026-08-25T00:00:00.000Z");
 
   return [
     {
@@ -42,15 +43,21 @@ export default function sitemap(): MetadataRoute.Sitemap {
     })),
     {
       url: `${siteUrl}/terms`,
-      lastModified: productLastModified,
+      lastModified: publicSupportLastModified,
       changeFrequency: "monthly",
       priority: 0.3
     },
     {
       url: `${siteUrl}/privacy`,
-      lastModified: productLastModified,
+      lastModified: publicSupportLastModified,
       changeFrequency: "monthly",
       priority: 0.4
+    },
+    {
+      url: `${siteUrl}/support`,
+      lastModified: publicSupportLastModified,
+      changeFrequency: "monthly",
+      priority: 0.5
     },
     {
       url: `${siteUrl}/subscription-cancellation`,
@@ -60,7 +67,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
     },
     {
       url: `${siteUrl}/refunds`,
-      lastModified: productLastModified,
+      lastModified: publicSupportLastModified,
       changeFrequency: "monthly",
       priority: 0.3
     }

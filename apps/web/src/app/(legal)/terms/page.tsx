@@ -15,7 +15,7 @@ export default function TermsPage() {
       <header>
         <p className="section-kicker">Legal</p>
         <h1>Terms of service</h1>
-        <p className="legal-updated">Last updated July 31, 2026</p>
+        <p className="legal-updated">Last updated August 25, 2026</p>
       </header>
 
       <div className="legal-summary">
@@ -40,8 +40,8 @@ export default function TermsPage() {
         <p>
           Uredan is currently intended for individual users who can legally enter into a contract.
           You sign in through Google and are responsible for maintaining control of that Google
-          account. Tell us promptly through the support option in your account if you believe access
-          has been compromised.
+          account. Tell us promptly through <Link href="/support">Uredan support</Link> if you
+          believe access has been compromised.
         </p>
       </section>
 
@@ -138,9 +138,9 @@ export default function TermsPage() {
       <section>
         <h2>11. Contact</h2>
         <p>
-          Questions about these terms can be sent through the support option in your Uredan account.
-          The legal operator and merchant details applicable to a paid purchase also appear at
-          checkout and on your receipt.
+          Questions about these terms can be sent through{" "}
+          <Link href="/support">Uredan support</Link>. The legal operator and merchant details
+          applicable to a paid purchase also appear at checkout and on your receipt.
         </p>
       </section>
     </article>

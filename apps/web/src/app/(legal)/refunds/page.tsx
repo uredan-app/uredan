@@ -15,7 +15,7 @@ export default function RefundsPage() {
       <header>
         <p className="section-kicker">Billing</p>
         <h1>Refund policy</h1>
-        <p className="legal-updated">Last updated July 31, 2026</p>
+        <p className="legal-updated">Last updated August 25, 2026</p>
       </header>
 
       <div className="legal-summary">
@@ -58,9 +58,10 @@ export default function RefundsPage() {
       <section>
         <h2>4. How to request a refund</h2>
         <p>
-          Start from the support or billing link in your Uredan account, or use the contact link
-          shown on your payment receipt. Include the receipt or transaction identifier and a short
-          explanation. Do not send full card numbers or other sensitive payment credentials.
+          Start with <Link href="/support">Uredan support</Link>, the billing link in your account,
+          or the contact link shown on your payment receipt. Include the receipt or transaction
+          identifier and a short explanation. Do not send full card numbers or other sensitive
+          payment credentials.
         </p>
       </section>
 
