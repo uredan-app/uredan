@@ -5,10 +5,9 @@ version `{{VERSION}}`. It provides four reviewable planner workflows and the
 remote, OAuth-protected Uredan MCP server at `https://app.uredan.com/mcp`.
 
 This repository is a source and local-load preview. Its presence does not mean
-Cursor has reviewed or published Uredan in the Marketplace. This snapshot also
-does not declare an open-source license; public visibility alone does not clear
-Cursor's open-source submission requirement. For this version, authenticated
-tool use remains behind Uredan's least-privilege OAuth rollout gate.
+Cursor has reviewed or published Uredan in the Marketplace. The distributed
+source is licensed under the [MIT License](./LICENSE). Authenticated tool use
+remains behind Uredan's least-privilege OAuth rollout gate.
 
 ## Load the complete plugin locally
 

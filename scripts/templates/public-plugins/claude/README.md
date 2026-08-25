@@ -57,7 +57,8 @@ This repository is generated from Uredan's canonical private source. Do not
 edit generated files directly. [`PROVENANCE.json`](./PROVENANCE.json) records
 the exact canonical source commit and SHA-256 digest of every distributed file.
 Every release is validated from a clean clone and tagged with the matching
-plugin version.
+plugin version. The distributed source is licensed under the
+[MIT License](./LICENSE).
 
 ## Support and policies
 

@@ -27,6 +27,10 @@ const PUBLIC_REPOSITORIES = {
 
 const CLAUDE_FILES = [
   {
+    source: "scripts/templates/public-plugins/LICENSE",
+    destination: "LICENSE"
+  },
+  {
     source: ".claude-plugin/marketplace.json",
     destination: ".claude-plugin/marketplace.json",
     transform: "claude-marketplace"
@@ -65,6 +69,10 @@ const CLAUDE_FILES = [
 ];
 
 const CURSOR_FILES = [
+  {
+    source: "scripts/templates/public-plugins/LICENSE",
+    destination: "LICENSE"
+  },
   {
     source: "scripts/templates/public-plugins/cursor/README.md",
     destination: "README.md",

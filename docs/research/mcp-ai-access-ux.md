@@ -1201,3 +1201,19 @@ distinct controls.
   to Cursor or claim review, publication, OAuth, tools, IDE, CLI, Agent Window,
   Cloud Agent, or protected-production success until each applicable gate has
   separate current evidence.
+
+## 2026-08-25 MIT licensing decision
+
+The owner explicitly selected the MIT License for both generated public plugin
+repositories. Package `0.4.2` therefore adds one identical root `LICENSE` file
+to the Claude and Cursor closed allowlists, includes it in deterministic
+provenance, and updates the public instructions to link to the license. The
+canonical private monorepo remains the editing authority; the license applies
+to the allowlisted distributed plugin source, not to undistributed private
+application or operations code.
+
+This clears Cursor's source-license blocker only. Public visibility, license,
+vendor submission, review, publication, OAuth configuration, authenticated
+tool behavior, host-surface parity, rollback, and runtime deployment remain
+separate evidence states. The standard Uredan planner journey and browser/MCP
+capability contract do not change.
