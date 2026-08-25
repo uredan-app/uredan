@@ -121,8 +121,10 @@ files are deliberately additive:
 - `mcp.json` uses the portable `streamable-http` transport name;
 - `.codex-plugin/plugin.json` retains OpenAI's required install-surface fields;
 - the Claude marketplace entry is authoritative for Claude metadata and points
-  to the shared skills and `.mcp.json` without a duplicate plugin manifest;
-- `.mcp.json` retains the native transport spelling required by both hosts.
+  to the shared skills and a Claude-native MCP declaration without a duplicate
+  plugin manifest;
+- host-native MCP declarations may add only documented OAuth client, callback,
+  and scope fields that the portable schema cannot express.
 
 Do not put Codex interface metadata or Claude-specific fields into the portable
 manifest. Do not collapse `mcp.json` and `.mcp.json`: their schemas intentionally
@@ -133,10 +135,11 @@ vendor-specific publication and update steps below.
 
 ## Cursor local and fallback validation
 
-Cursor supports the portable root `plugin.json`, `skills/`, and `mcp.json`
-without a Cursor-specific manifest. Keep the shared package authoritative; add
-a `.cursor-plugin/plugin.json` only if a current documented Cursor-only
-component becomes necessary.
+Cursor supports the portable root `plugin.json`, `skills/`, and `mcp.json`, but
+the portable MCP schema cannot express Cursor's preconfigured OAuth fields.
+Keep the shared package authoritative and use a thin Cursor adapter only for
+that documented client configuration; it must not fork skills, tool semantics,
+or server behavior.
 
 For an ephemeral Cursor Agent check from the repository root, run
 `cursor-agent --plugin-dir "$PWD/plugins/uredan" --mode ask`. For Cursor Desktop
@@ -177,7 +180,8 @@ source and license gate is satisfied by release `0.4.2` at public commit
 records canonical merge `79f74fcde3dc300a3c37fe1ddd69374a3a732cec`;
 GitHub detects MIT, a credential-free clone passed the ten-file allowlist, and
 Cursor Agent `2026.08.11-e8db854` loaded all four skills and the exact MCP URL
-without calling MCP or changing files. Least-privilege OAuth, Cursor Desktop
+without calling MCP or changing files. Preconfigured least-privilege OAuth,
+Cursor Desktop
 user-scope install, authenticated tools, Cloud Agent behavior, synthetic
 reviewer access, and vendor review/publication remain unverified. Track the
 host evidence in
@@ -196,9 +200,10 @@ Do not submit any public marketplace listing until all of these are true:
 2. MCP Inspector, ChatGPT, Codex, Claude, Cursor, and one generic client complete
    authenticated non-production smokes, followed by protected production smokes.
 3. `https://app.uredan.com/mcp` is publicly reachable over HTTPS and production
-   remains enabled through the protected release controller with no unresolved
-   authorization-scope mismatch. A reachable or enabled endpoint alone is not
-   sufficient.
+   remains enabled through the protected release controller. Every submitted
+   host must have a passing explicit-scope preconfigured-client smoke; the
+   generic CIMD/DCR scope mismatch stays recorded until WorkOS resolves it. A
+   reachable or enabled endpoint alone is not sufficient.
 4. **Satisfied 2026-08-25:** `https://uredan.com/support` is public, appears in
    the production sitemap, and exposes the active `support@uredan.com` route.
    [PR #523](https://github.com/uredan-app/uredan/pull/523) and its
@@ -229,9 +234,10 @@ submission fixture also covers the required read, write, unsupported,
 work-session, follow-up, independent-session, removal, and revoked-grant cases.
 
 Do not create a submission draft or report review, approval, publication, or
-live verification yet. The authorization server does not currently advertise
-Uredan's least-privilege MCP scopes, so an authenticated host smoke cannot pass
-without requesting the broad legacy scope. Isolated non-production OAuth,
+live verification yet. The dynamic authorization metadata does not currently
+advertise Uredan's least-privilege MCP scopes. A host smoke may instead use its
+documented preconfigured OAuth client, but no such production smoke has passed.
+Isolated non-production OAuth,
 synthetic reviewer access, and the portal scan/evaluation/review flow are also
 outstanding. The public support URL and exact deployed-server evidence now meet
 the evidence contract recorded in blocker 4 above. Track
@@ -301,9 +307,10 @@ shared conformance fixture covers follow-up, independent verifier, removal, and
 revoked-grant behavior for the Claude identity.
 
 Do not submit or report a connector-directory or plugin-marketplace release
-yet. The isolated run stopped at `needs authentication`: Uredan's
+yet. The isolated run stopped at `needs authentication`: Uredan's dynamic
 least-privilege MCP scopes are still absent from the authorization-server
-metadata, and no authenticated fresh-profile smoke has passed. Claude web and
+metadata, and the documented preconfigured-client path has not completed an
+authenticated fresh-profile smoke. Claude web and
 desktop, synthetic reviewer access, and vendor review/publication are
 unverified. Public support metadata and exact deployed-server evidence now meet
 the evidence contract recorded in blocker 4 above. The public-source gate is

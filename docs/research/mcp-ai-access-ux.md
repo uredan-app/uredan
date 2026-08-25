@@ -617,9 +617,123 @@ not an acceptable rollback.
   telemetry contains only its existing allowlisted reason and provider fields.
 - Run MCP parity, architecture, format, lint, typecheck, package tests, app
   tests, and production builds.
-- After protected promotion, rerun the public readiness audit. Do not attempt or
-  claim authenticated host validation until WorkOS advertises and accepts the
-  explicit Uredan scopes in nonproduction and production.
+- After protected promotion, rerun the dynamic-client public readiness audit.
+  An authenticated preconfigured-client smoke may proceed only when that exact
+  client registration accepts and records explicit Uredan scopes; it does not
+  make the generic CIMD/DCR audit green.
+
+## Preconfigured OAuth client compatibility
+
+Status: Accepted interoperability extension
+
+Reviewed: 2026-08-26
+
+### User outcome, frequency, and insertion point
+
+ChatGPT, Codex, Claude, and Cursor users can connect Uredan without waiting for
+WorkOS to add selective custom-scope support to dynamic clients. Setup remains
+an occasional action that begins in the external host, passes through the
+existing Uredan/WorkOS OAuth journey, and returns to that host. No Planner step,
+Uredan navigation item, modal, duplicate command, or integration inbox is
+added. The standard-flow step delta is zero after connection.
+
+The registered application makes all eight current Uredan capability scopes
+available so a host is not permanently limited to an arbitrary subset. The
+host requests only the scopes required by the enabled tools, and WorkOS records
+the granted subset. A later tool that needs another scope uses the host's
+reauthorization flow. `tasks:delete` remains independently requested and
+confirmed; standard identity scopes never imply any Uredan capability.
+
+### Current-product evidence
+
+- WorkOS support confirmed on 2026-08-26 that DCR/CIMD clients cannot currently
+  request custom permissions selectively and recommended a separately
+  configured OAuth application for clients that accept preconfigured
+  credentials. WorkOS's current
+  [OAuth application documentation](https://workos.com/docs/authkit/connect/oauth)
+  supports public PKCE clients and additional-scope consent, while its
+  authorized-application contract exposes the actual `granted_scopes`.
+- ChatGPT's signed-in app builder exposed a **User-Defined OAuth Client** path,
+  the generated callback URI, public or confidential token authentication, and
+  explicit default scopes for the exact Uredan MCP resource. Codex CLI 0.149.0
+  exposes `--oauth-client-id`, `--oauth-resource`, `--scopes`, and a selectable
+  registration strategy. These are the same preconfigured-client pattern, not
+  a new Uredan server behavior. See the current
+  [OpenAI authentication guide](https://developers.openai.com/plugins/build/auth)
+  and [Codex MCP guide](https://learn.chatgpt.com/docs/extend/mcp).
+- Claude custom connectors accept an OAuth client ID and optional secret in
+  Advanced settings. Claude Code 2.1.231 accepts `clientId`, a fixed callback
+  port, and explicit scopes in its native MCP configuration. See
+  [Claude custom connectors](https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp)
+  and [Claude Code MCP](https://code.claude.com/docs/en/mcp).
+- Cursor's current MCP configuration accepts a client ID, optional client
+  secret, and explicit scopes, with documented desktop and web/Agent callback
+  URIs. A thin Cursor adapter is therefore necessary because the portable Agent
+  Plugins MCP schema intentionally cannot express OAuth fields. See
+  [Cursor MCP](https://cursor.com/docs/mcp) and
+  [Cursor plugin reference](https://cursor.com/docs/reference/plugins).
+
+### Options and decision
+
+1. Request only `openid`, `profile`, `email`, and `offline_access`, then infer
+   Uredan permissions from roles or client identity. Rejected because consent
+   would not authorize task, preference, calendar, or work-source access and
+   would restore the over-authorization removed by the explicit-scope
+   correction.
+2. Wait for WorkOS to change DCR/CIMD before integrating any host. Rejected
+   because every named host supports a bounded preconfigured-client path and
+   waiting would unnecessarily block otherwise conforming integrations.
+3. Replace the production authorization provider now. Rejected for this slice
+   because it expands authentication, migration, revocation, and operational
+   risk without being necessary for the named hosts; it remains an option if a
+   required host cannot accept a preconfigured client.
+4. Register one isolated OAuth client per host family and configure only the
+   host adapter. Selected. Each client uses the exact Uredan resource, makes all
+   current capability scopes available, requests explicit subsets, and reaches
+   the unchanged owner-scoped application boundary. ChatGPT and Codex remain
+   separately tested even if a distribution surface is shared.
+
+### State, security, responsive behavior, and rollback
+
+There is no new Uredan-rendered UI, layout, focus transition, motion, or
+component. Existing desktop, 375 px mobile, keyboard, touch, loading, empty,
+disabled, read-only, error, and reduced-motion behavior is unchanged. Host-owned
+setup must cover cancel, callback mismatch, insufficient scope, expired or
+revoked grant, permission expansion, reconnect, removal, and feature-off
+states. A callback mismatch or unknown client fails before Uredan constructs a
+principal. Removal does not fabricate task or session changes.
+
+Client IDs and callback URIs may be checked into generated host configuration;
+secrets, tokens, OAuth codes, owner identifiers, and reviewer credentials may
+not. Public native/CLI clients use PKCE. A confidential host stores its secret
+only in the vendor-managed configuration, never in the Uredan repository,
+Vercel client environment, install link, or model-visible prompt. Production
+and nonproduction clients remain separate.
+
+Rollback disables `UREDAN_MCP_ENABLED`, revokes the affected WorkOS client
+grants, and removes or disables the host configuration as separate actions.
+The generic CIMD/DCR path remains enabled and visibly fails its strict scope
+audit until WorkOS supports the advertised custom scopes; it is not treated as
+evidence for or against a passing preconfigured-client path.
+
+### Whole-journey verification plan
+
+- Validate each checked-in host adapter against its current official schema and
+  assert the canonical resource, public client ID, callbacks, and explicit
+  scopes without exposing a secret.
+- In isolated nonproduction first, then protected production, authorize the
+  minimum read/workflow subset, list tools, perform a controlled read and write,
+  expand permission for a separately scoped tool, refresh, revoke, reconnect,
+  and verify feature-off and callback-mismatch behavior.
+- Run the shared direct, indirect, follow-up, confirmation, unsupported,
+  lifecycle, cross-client, and rollback fixtures separately in ChatGPT, Codex,
+  Claude, and Cursor. Name exact builds and account-policy limitations.
+- Verify Uredan receives the same signed resource, owner mapping, explicit
+  provider scope, local grant, rate limits, content-free audit, and canonical
+  application behavior for every host client. No host-specific server branch
+  is permitted.
+- Keep dynamic-client public audit, preconfigured-client OAuth, vendor review,
+  publication, installation, deployment, and live smoke as separate evidence.
 
 ## 2026-08-25 OpenAI host interoperability follow-up
 
