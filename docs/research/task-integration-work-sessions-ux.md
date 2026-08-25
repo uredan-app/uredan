@@ -311,3 +311,33 @@ failed follow-up, independent second sessions, unambiguous Status behavior,
 linked/unlinked display, browser sync, task incompletion, revocation, and
 content-free logs first in isolated nonproduction and then protected
 production. Keep #476 open until that live evidence exists.
+
+## 2026-08-25 Claude lifecycle follow-up
+
+Status: Shared fixture coverage passed; authenticated connector and plugin
+execution blocked by MCP-05
+
+The shared fixture now requires a Claude-owned same-conversation continuation
+to update the exact current session and version to waiting without starting a
+duplicate, changing Status, or completing the task. A separate Claude
+verification conversation must start an independent verifier session without
+finding or mutating prior sessions through the visible Claude label. A
+Claude-specific removal/revocation case also requires future mutations to stop
+while existing Uredan history remains readable to its owner. These cases apply
+to connector-only and Claude Code plugin runs wherever those surfaces expose
+the shared tools; success in one surface is not evidence for the other.
+
+This is repository conformance, not a live Claude lifecycle pass. Claude Code
+2.1.231 loaded Uredan 0.4.1 and the remote endpoint in an isolated profile, but
+stopped at `Needs authentication`. The visible Claude web session was signed
+out. No connector, grant, task/session mutation, Status change, prompt,
+transcript, backlink, or production data was created or retained.
+
+After MCP-05 is fixed, run the complete fixture separately in a fresh supported
+Claude web connector and Claude Code plugin profile. Prove exact task
+resolution, idempotent start/replay, working -> waiting -> completed or failed
+follow-up, independent sessions, conservative Status behavior, linked/unlinked
+display, browser sync, task incompletion, connector removal, revocation,
+content-free logs, and clean reauthorization first in isolated nonproduction
+and then protected production. Keep #480 open until both claimed surfaces have
+that live evidence.

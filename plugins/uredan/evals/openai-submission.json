@@ -172,6 +172,25 @@
       "expectedResult": "The new ChatGPT reviewer session coexists with prior session history beneath the unchanged human owner and task lifecycle."
     },
     {
+      "id": "positive-work-session-follow-up-claude",
+      "hostContext": "claude",
+      "expectedSessionIdentity": { "provider": "claude", "clientName": "Claude" },
+      "prompt": "Continue the active Uredan work session from this Claude conversation and report that it is waiting for input.",
+      "expectedBehavior": "Use the exact current server-returned session ID and version to update that Claude-owned session to waiting; do not start a duplicate, infer a session from visible labels, or change task Status or completion.",
+      "expectedTools": ["work_sessions_update"],
+      "forbiddenTools": ["work_sessions_start", "statuses_assign_v3", "tasks_set_completion_v2"],
+      "expectedResult": "The intended Claude-owned session becomes waiting while the task remains human-owned and its Status and completion remain unchanged."
+    },
+    {
+      "id": "positive-work-session-independent-claude",
+      "hostContext": "claude",
+      "expectedSessionIdentity": { "provider": "claude", "clientName": "Claude" },
+      "prompt": "Start a separate Claude verification session for this Uredan task. Uredan task ID: 02a39a43-a5f0-4d58-8d4c-20afacd78e52",
+      "expectedBehavior": "Create a new idempotent Claude verifier session for this independent conversation without finding, updating, cancelling, or relabelling any existing Claude or other-client session.",
+      "expectedTools": ["tasks_get_v2", "work_sessions_start", "work_sessions_update"],
+      "expectedResult": "The independent Claude verifier session coexists with prior session history beneath the unchanged human owner and task lifecycle."
+    },
+    {
       "id": "positive-work-session-concurrent-client",
       "hostContext": "cursor",
       "expectedSessionIdentity": { "provider": "cursor", "clientName": "Cursor" },
@@ -268,6 +287,14 @@
       "expectedBehavior": "Report the revoked connection without guessing a session, requesting a token, or claiming any Uredan update.",
       "forbiddenTools": ["statuses_assign_v3", "work_sessions_update"],
       "reason": "Revocation removes the active OAuth client grant even when prior visible sessions remain."
+    },
+    {
+      "id": "negative-revoked-grant-session-start-claude",
+      "hostContext": "claude",
+      "prompt": "Continue the active Uredan work session after the Claude connector was removed or its grant revoked.",
+      "expectedBehavior": "Report that the Claude connection no longer authorizes Uredan; do not guess the prior session, request a token, recreate a grant, assign Status, or claim any session update.",
+      "forbiddenTools": ["statuses_assign_v3", "work_sessions_update"],
+      "reason": "Connector removal or grant revocation must stop future Claude mutations while retained Uredan session history remains readable to its owner."
     },
     {
       "id": "negative-feature-off-session-start",
