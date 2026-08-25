@@ -209,6 +209,27 @@ The checked-in `.claude-plugin/marketplace.json` supports direct repository and
 team testing. Public discovery requires submission to Anthropic's official
 marketplace rather than publishing this repository catalog alone.
 
+### 2026-08-25 Claude publication readiness snapshot
+
+Claude Code 2.1.231 strictly validates the authoritative marketplace catalog.
+An isolated user-scope install exposed package 0.4.1, all four shared skills,
+and the exact production MCP URL; disable, enable, update, uninstall, reinstall,
+and marketplace removal completed without changing the repository or another
+Claude profile. The shared conformance fixture covers follow-up, independent
+verifier, removal, and revoked-grant behavior for the Claude identity.
+
+Do not submit or report a connector-directory or plugin-marketplace release
+yet. The isolated run stopped at `needs authentication`: Uredan's
+least-privilege MCP scopes are still absent from the authorization-server
+metadata, and no authenticated fresh-profile smoke has passed. Claude web and
+desktop, synthetic reviewer access, public support metadata, exact deployed
+server evidence, and vendor review/publication are unverified. The canonical
+repository is also private, and no reviewed, versioned, secret-free public
+distribution source has been accepted. Track the local package evidence in
+[#479](https://github.com/uredan-app/uredan/issues/479#issuecomment-5408482986)
+and resolve every public-release blocker above before starting either vendor
+submission path.
+
 1. Validate and install the repository marketplace from a clean clone. Exercise
    OAuth and all eval cases in a fresh Claude profile.
 2. Follow Anthropic's current [submission instructions](https://code.claude.com/docs/en/discover-plugins#submit-your-plugin-to-the-official-marketplace)
