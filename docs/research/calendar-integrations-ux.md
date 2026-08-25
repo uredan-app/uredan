@@ -76,6 +76,100 @@ overflow. Re-run the focused calendar component and browser tests at desktop
 and 375 px, then formatting, architecture, MCP, lint, typecheck, tests, and the
 app build.
 
+## Consolidated account and calendar management addendum
+
+Reviewed: 2026-08-25
+
+This addendum supersedes the separate-card and single-provider-mark layout
+decisions in the provider-led preferences addendum below.
+
+### User outcome and frequency
+
+A person with several connected calendar accounts can choose an account and
+manage that account's connection, recovery, and calendars in one place. These
+are occasional Settings actions. Success means **Calendar preferences** is the
+only connected-account management card and each account choice makes its
+integration source recognizable without hiding the verified email.
+
+### Existing journey and regression surface
+
+Today the journey splits into Add another account -> Connected accounts for
+status/reconnect/disconnect and Calendar preferences for account selection and
+calendar visibility. The same accounts therefore appear twice. The revised
+journey is Add another account -> Calendar preferences -> account choice ->
+scoped account or calendar action. Selecting an account remains one action;
+reconnect, retry, disconnect, and calendar selection retain their step counts.
+The regression surface is account switching, provider identity, long labels,
+callback focus, recovery errors, retry state, disconnect focus, read-only and
+provider-off cleanup, 375 px, 200% zoom, keyboard, touch, and calendar rollback.
+
+### Current pattern evidence
+
+The accepted provider-led addendum already places account choices beside one
+selected account's calendars, and Notion Calendar's cited current pattern keeps
+account and calendar configuration in one hierarchy. Uredan's selected-detail
+patterns keep scoped actions with the selected object. This is a consolidation
+of those accepted patterns, so additional external research would not change
+the route or information hierarchy.
+
+### Options and rejected alternatives
+
+1. Keep both cards and restyle them. Rejected because it preserves duplicate
+   account representation and split management.
+2. Put an action menu on every account choice. Rejected because it would create
+   competing selection and menu controls in a narrow rail and make mobile
+   composition diverge.
+3. Keep provider-marked account choices and place status, recovery, retry,
+   reconnect, and disconnect in the selected-account detail above its calendars.
+   Selected because account and calendar actions share one context on desktop
+   and mobile without adding a route, modal, or step.
+
+### Recommended integration and before/after steps
+
+Remove the Connected accounts card. Keep **Add another account** followed by
+one **Calendar preferences** card. On desktop, show compact provider-marked
+account choices beside the selected detail; on narrow screens, use the existing
+labelled Select with the same provider mark in its value and options. The
+selected detail shows the complete email, enabled count, last-confirmed/status,
+recovery, direct retry when applicable, and a labelled overflow containing
+Reconnect and Disconnect. Calendar rows remain directly below it.
+
+The provider mark is source recognition, not an account avatar. The email
+remains the accessible choice name. Switching accounts updates the detail
+without moving focus. Callback success focuses the affected selected-account
+heading; recovery focuses its account menu. Menu dismissal returns focus to
+that menu, Disconnect cancellation returns there, and successful Disconnect
+selects and focuses the next account, then the previous account, Add, Connect,
+or provider heading under the existing order.
+
+### State, responsive, accessibility, and data contract
+
+- Healthy, syncing, stale, reconnect-required, retrying, failed, read-only, and
+  provider-off state remain scoped to the selected detail. Disconnect remains
+  available when other mutations are disabled; errors and drafts do not leak
+  when accounts switch.
+- Desktop account choices stay one line and truncate with a complete accessible
+  email. At 375 px the Select stays one line and its options remain named.
+  Provider marks are decorative. All actions retain 44 px coarse-pointer
+  targets, focus visibility, keyboard activation, Escape behavior, and 200%
+  zoom without document overflow. Reduced motion behavior is unchanged.
+- Empty accounts retain Connect; one account omits the selector but keeps its
+  selected detail. Loading keeps confirmed content; account-list failure does
+  not discard it. Disconnect remains the only destructive action and keeps its
+  confirmation and retry path.
+- No credential, calendar, ownership, server-authority, browser, MCP, schema, or
+  projection contract changes.
+
+### Verification plan
+
+Update component coverage to assert one Calendar preferences card, no Connected
+accounts card, provider-marked account choices, and selected-account actions.
+Exercise account selection, reconnect recovery, retry, disconnect
+cancellation/failure/success focus, read-only cleanup, calendar rollback, long
+labels, and provider icons in focused Chromium desktop tests. Re-run the 375 px
+and 200% zoom journeys, formatting, architecture, MCP, lint, typecheck, unit
+tests, Storybook/app builds, and relevant end-to-end coverage.
+
 ## Provider-led preferences and reusable color picker addendum
 
 Reviewed: 2026-08-13

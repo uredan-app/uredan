@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-08-09
+- Amended: 2026-08-25 (consolidated account and calendar preferences)
 - Amended: 2026-08-16 (explicit task-origin unlinking and projection recovery)
 - Amended: 2026-08-12 (Planner projection, explicit task creation, Busy time, task provenance, and linked-task recovery)
 - Amended: 2026-08-13 (provider-led Settings, separate account/preferences layout,
@@ -126,28 +127,31 @@ Calendar discovery may add newly available calendars in the off state, while a
 newly discovered primary is enabled only when it is the connection's initial
 discovery and owner capacity remains.
 
-Settings presents one Google Calendar provider group with one independently
-manageable section per account. The verified email is the default account
-label, followed by primary-calendar label, enabled-calendar count,
-last-confirmed update or recovery state, **Choose calendars**, conditional
-**Reconnect**, and **Disconnect account**. Long labels wrap. Each account owns
-its credentials, granted scopes, selected calendars, health, retry, and cleanup
+Settings presents one Google Calendar provider group with one selected account
+at a time inside **Calendar preferences**. The account choice uses the verified
+email as its label and a compact provider mark as source recognition. The
+selected account detail keeps its enabled-calendar count, last-confirmed update
+or recovery state, conditional **Reconnect**, **Disconnect account**, retry,
+and calendars together. Long account choices truncate while retaining the
+complete accessible email; detail labels may wrap. Each account owns its
+credentials, granted scopes, selected calendars, health, retry, and cleanup
 state. Only calendars whose CalendarList `accessRole` permits event reads are
 selectable. A `freeBusyReader` calendar is shown unavailable because busy-only
 FreeBusy access is not part of v1.
 
-After the read-only disclosure, **Add another account** precedes the connected
-account list. Connected accounts and **Calendar preferences** are separate
-sibling cards under the provider rather than one nested card. This preserves
-account-scoped focus and recovery while making preferences a distinct concern.
+After the read-only disclosure, **Add another account** precedes one
+**Calendar preferences** card. Do not render a separate Connected accounts
+card: account selection, state, recovery, access actions, and per-account
+calendars belong to the same management context.
 
 The connected provider group uses one provider-approved Google Calendar mark
-beside the visible provider name, followed by quiet account rows and one
-selected account's inline calendar preferences. The mark is not repeated as an
-account avatar. At narrow widths, account choice becomes one labelled selector
-above the same calendar list. This is a responsive presentation of the same
-account sections, not another route, modal, top-level destination, or global
-active-account mode.
+beside the visible provider name. Repeat that mark at compact size inside each
+account choice only to identify its integration source; it is decorative and
+does not become an account avatar or replace the complete email. At narrow
+widths, account choice becomes one labelled selector above the same selected
+account detail and calendar list. This is a responsive presentation of the
+same account sections, not another route, modal, top-level destination, or
+global active-account mode.
 
 Each readable calendar may have one owner-scoped Uredan display-name override
 and display-color override. These preferences never rename or recolor Google

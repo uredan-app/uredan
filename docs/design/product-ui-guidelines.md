@@ -2272,13 +2272,14 @@ destination, onboarding step, Planner-header action, or connection prompt in an
 empty Timeline. Google Calendar is the first provider. Its provider surface
 leads with the copy **Show events beside your tasks. Uredan cannot change
 Google Calendar.** Before connection it exposes **Connect Google Calendar**.
-After connection, keep one provider heading and show a repeated section for
-each independently authorized account, identified by its verified email. Each
-section owns its calendar selection, status, recovery, and **Disconnect
-account** action. Put **Add another account** above the connected-account list,
-after its read-only disclosure. Keep connected accounts and **Calendar
-preferences** in separate sibling cards under the one provider. Do not require
-a nickname or profile permission and do not add a global active-account switcher.
+After connection, keep one provider heading and one **Calendar preferences**
+card. Its account choice selects one independently authorized account,
+identified by its verified email and a compact decorative provider source
+mark. The selected account detail owns its calendar selection, status,
+recovery, and **Disconnect account** action. Put **Add another account** above
+Calendar preferences, after its read-only disclosure. Do not render a separate
+Connected accounts card, require a nickname or profile permission, or add a
+global active-account switcher.
 Provider consent returns with that account's primary calendar enabled.
 **Choose calendars** is optional inline configuration in the account section,
 with all other calendars off until selected.
@@ -2292,11 +2293,13 @@ exact shared calendar is also selected through another account, the row says
 **Also enabled via _account_** so disabling one source does not imply that its
 deduplicated events must disappear.
 
-For a connected provider, show its approved mark once beside the provider
-name, then quiet account rows and one selected account's inline calendar
-preferences. Do not repeat provider marks as account avatars or introduce a
-global account switcher. Desktop may place account choices beside the selected
-calendar list; at 375 px use one labelled account selector above the list.
+For a connected provider, show its approved mark beside the provider name and
+repeat it at compact size in account choices only as source recognition. It is
+decorative, never replaces the verified email, and does not become an account
+avatar. Desktop may place account choices beside the selected account detail
+and calendar list; at 375 px use one labelled account selector above that same
+detail. Keep status, recovery, retry, reconnect, and disconnect actions with
+the selected account rather than duplicating an account summary card.
 Calendar rows pair the immediate-selection checkbox with a visible color
 indicator, complete calendar name, state text, and a labelled settings action.
 
