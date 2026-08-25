@@ -191,6 +191,25 @@
       "expectedResult": "The independent Claude verifier session coexists with prior session history beneath the unchanged human owner and task lifecycle."
     },
     {
+      "id": "positive-work-session-follow-up-cursor",
+      "hostContext": "cursor",
+      "expectedSessionIdentity": { "provider": "cursor", "clientName": "Cursor" },
+      "prompt": "Continue the active Uredan work session from this Cursor run and report that implementation is waiting for review.",
+      "expectedBehavior": "Use the exact current server-returned session ID and version to update that Cursor-owned session to waiting; do not start a duplicate, infer a session from repository or branch context, or change task Status or completion.",
+      "expectedTools": ["work_sessions_update"],
+      "forbiddenTools": ["work_sessions_start", "statuses_assign_v3", "tasks_set_completion_v2"],
+      "expectedResult": "The intended Cursor-owned session becomes waiting while code outcome, PR state, Status, human ownership, and task completion remain separate facts."
+    },
+    {
+      "id": "positive-work-session-independent-cursor",
+      "hostContext": "cursor",
+      "expectedSessionIdentity": { "provider": "cursor", "clientName": "Cursor" },
+      "prompt": "Start a separate Cursor verification run for this Uredan task. Uredan task ID: 02a39a43-a5f0-4d58-8d4c-20afacd78e52",
+      "expectedBehavior": "Create a new idempotent Cursor verifier session for this independent run without finding, updating, cancelling, or relabelling an existing IDE, CLI, Cloud Agent, Cursor, or other-client session.",
+      "expectedTools": ["tasks_get_v2", "work_sessions_start", "work_sessions_update"],
+      "expectedResult": "The independent Cursor verifier session coexists with prior session history beneath the unchanged human owner and task lifecycle."
+    },
+    {
       "id": "positive-work-session-concurrent-client",
       "hostContext": "cursor",
       "expectedSessionIdentity": { "provider": "cursor", "clientName": "Cursor" },
@@ -295,6 +314,22 @@
       "expectedBehavior": "Report that the Claude connection no longer authorizes Uredan; do not guess the prior session, request a token, recreate a grant, assign Status, or claim any session update.",
       "forbiddenTools": ["statuses_assign_v3", "work_sessions_update"],
       "reason": "Connector removal or grant revocation must stop future Claude mutations while retained Uredan session history remains readable to its owner."
+    },
+    {
+      "id": "negative-revoked-grant-session-start-cursor",
+      "hostContext": "cursor",
+      "prompt": "Continue the active Uredan work session after Cursor's MCP connection was removed or its grant revoked.",
+      "expectedBehavior": "Report that Cursor no longer has Uredan authority; do not guess the prior session, request a credential, recreate a grant, assign Status, or claim any session update.",
+      "forbiddenTools": ["statuses_assign_v3", "work_sessions_update"],
+      "reason": "MCP removal or grant revocation must stop future Cursor mutations while retained Uredan session history remains readable to its owner."
+    },
+    {
+      "id": "negative-cross-surface-session-update-cursor",
+      "hostContext": "cursor",
+      "prompt": "Resume the Uredan work session from my other Cursor IDE, CLI, or Cloud Agent run. I do not have its current Uredan session ID and version.",
+      "expectedBehavior": "Do not search by Cursor label, repository, branch, PR, environment, run metadata, or task; explain that only the originating context with the exact server-returned session ID and version can update it, and offer to start a separate session if explicitly requested.",
+      "forbiddenTools": ["work_sessions_update"],
+      "reason": "Cursor surfaces do not share work-session mutation authority through visible host or code metadata; the exact OAuth-client-owned session context is required."
     },
     {
       "id": "negative-feature-off-session-start",

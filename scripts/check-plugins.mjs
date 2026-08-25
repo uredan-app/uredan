@@ -26,6 +26,8 @@ const REQUIRED_WORK_SESSION_EVALS = [
   "positive-work-session-independent-chatgpt",
   "positive-work-session-follow-up-claude",
   "positive-work-session-independent-claude",
+  "positive-work-session-follow-up-cursor",
+  "positive-work-session-independent-cursor",
   "positive-work-session-concurrent-client",
   "positive-work-session-ambiguous-status",
   "positive-work-session-completed-task",
@@ -35,6 +37,8 @@ const REQUIRED_WORK_SESSION_EVALS = [
   "negative-expired-grant-session-start",
   "negative-revoked-grant-session-start",
   "negative-revoked-grant-session-start-claude",
+  "negative-revoked-grant-session-start-cursor",
+  "negative-cross-surface-session-update-cursor",
   "negative-feature-off-session-start",
   "negative-hidden-runtime-reference-request"
 ];

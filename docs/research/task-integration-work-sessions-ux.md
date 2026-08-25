@@ -341,3 +341,37 @@ display, browser sync, task incompletion, connector removal, revocation,
 content-free logs, and clean reauthorization first in isolated nonproduction
 and then protected production. Keep #480 open until both claimed surfaces have
 that live evidence.
+
+## 2026-08-25 Cursor lifecycle follow-up
+
+Status: Shared fixture coverage passed; authenticated IDE, CLI, and Cloud Agent
+execution blocked by MCP-05 and surface availability
+
+The shared fixture now requires a Cursor-owned same-run continuation to update
+the exact current session and version to waiting without starting a duplicate,
+assigning Status, or completing the task. A genuinely independent Cursor run
+must start a separate verifier session without finding or mutating earlier IDE,
+CLI, Cloud Agent, Cursor, or other-client sessions. Cursor-specific revocation
+stops future mutations while owner-visible Uredan history remains, and a
+cross-surface request without the exact server-returned session ID and version
+must not infer authority from repository, branch, PR, environment, run, task,
+or visible host metadata.
+
+This is repository conformance, not a live Cursor lifecycle pass. Cursor Agent
+`2026.08.11-e8db854` loaded Uredan 0.4.1 and its four skills in an isolated
+configuration, while the direct HTTP fallback stopped at
+`requires_authentication`. Cursor Desktop 3.16.29 was version-confirmed only;
+no IDE/Agent Window or Cloud Agent run was configured. No grant, task/session
+mutation, Status, diff, branch, PR, transcript, diagnostics, backlink, or
+production data was sent to or stored by Uredan.
+
+After MCP-05 is fixed, run the complete fixture separately in a fresh Cursor
+IDE/Agent Window profile and Cursor Agent CLI config. Prove exact task
+resolution, idempotent start/replay, working -> waiting -> completed or failed
+follow-up, independent runs, conservative Status behavior, linked/unlinked
+display, browser sync, task incompletion, removal, revocation, content-free
+logs, and explicit cross-surface limits. Add a Cloud Agent run only after its
+personal or team HTTP MCP and shared-skill availability are independently
+confirmed, and keep all code artifacts and diagnostics outside Uredan task
+notes and logs. Keep #484 open until every claimed surface has that live
+evidence.
