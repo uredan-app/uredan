@@ -8,12 +8,16 @@ import {
   workItemCreateTaskOutputSchema,
   workSourceAvailableListInputSchema,
   workSourceAvailableListOutputSchema,
+  workSourceAvailableListV2InputSchema,
+  workSourceAvailableListV2OutputSchema,
   type TaskExternalSourceUnlinkInput,
   type TaskExternalSourceUnlinkOutput,
   type WorkItemCreateTaskInput,
   type WorkItemCreateTaskOutput,
   type WorkSourceAvailableListInput,
-  type WorkSourceAvailableListOutput
+  type WorkSourceAvailableListOutput,
+  type WorkSourceAvailableListV2Input,
+  type WorkSourceAvailableListV2Output
 } from "./schemas";
 
 async function assertWritable(
@@ -39,7 +43,22 @@ export function createWorkSourceApplication(ports: WorkSourceApplicationPorts) {
       assertApplicationPrincipal(principal);
       principal.requireScope("work-sources:read");
       const parsed = workSourceAvailableListInputSchema.parse(input);
-      return workSourceAvailableListOutputSchema.parse(
+      const output = await ports.projections.listAvailable(principal.subject, parsed);
+      return workSourceAvailableListOutputSchema.parse({
+        items: output.items,
+        nextCursor: output.nextCursor,
+        sourcesConfigured: output.sourcesConfigured
+      });
+    },
+
+    async listAvailableV2(
+      principal: ApplicationPrincipal,
+      input: WorkSourceAvailableListV2Input
+    ): Promise<WorkSourceAvailableListV2Output> {
+      assertApplicationPrincipal(principal);
+      principal.requireScope("work-sources:read");
+      const parsed = workSourceAvailableListV2InputSchema.parse(input);
+      return workSourceAvailableListV2OutputSchema.parse(
         await ports.projections.listAvailable(principal.subject, parsed)
       );
     },

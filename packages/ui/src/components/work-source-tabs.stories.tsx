@@ -173,7 +173,7 @@ export const RailJourney: Story = {
     await expect(canvas.getByRole("tab", { name: "Issues" })).toBeVisible();
     await expect(canvas.getByRole("tab", { name: "Pull requests" })).toBeVisible();
     await expect(
-      canvas.getByRole("button", { name: "Filter GitHub work, Relationship: All" })
+      canvas.getByRole("button", { name: "Filter GitHub work, no additional filters" })
     ).toBeVisible();
     await expect(
       canvas.queryByRole("link", { name: "Manage connections" })
@@ -203,6 +203,28 @@ export const DisabledSource: Story = {
   play: async ({ canvasElement }) => {
     const github = within(canvasElement).getByRole("tab", { name: "GitHub" });
     await expect(github).toHaveAttribute("aria-disabled", "true");
+  }
+};
+
+export const NewItems: Story = {
+  args: {
+    tabs: [tabs[0]!, { ...tabs[1]!, hasNewItems: true }]
+  },
+  render: (args) => (
+    <>
+      <WorkSourceTabs {...args} />
+      <span id="work-source-braindump-content" className="sr-only">
+        Braindump source selected
+      </span>
+      <span id="work-source-github-content" className="sr-only">
+        GitHub source
+      </span>
+    </>
+  ),
+  play: async ({ canvasElement }) => {
+    const github = within(canvasElement).getByRole("tab", { name: "GitHub, new items" });
+    await expect(github.querySelector('[data-work-source-new-items="github"]')).toBeVisible();
+    await expect(github).toHaveAttribute("aria-selected", "false");
   }
 };
 

@@ -2,11 +2,15 @@
 
 import { Tabs } from "@base-ui/react/tabs";
 import {
+  BookOpenIcon,
+  Building2Icon,
+  CalendarDaysIcon,
   ChevronDownIcon,
   ChevronRightIcon,
   CircleDotIcon,
   GitPullRequestIcon,
-  ListFilterIcon
+  ListFilterIcon,
+  UserRoundCheckIcon
 } from "lucide-react";
 import type { DragEvent, ReactNode } from "react";
 
@@ -19,6 +23,9 @@ import {
   DropdownMenuLabel,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
   DropdownMenuTrigger
 } from "./dropdown-menu";
 import { InlineError } from "./inline-error";
@@ -43,6 +50,12 @@ export type AvailableWorkDestination = Readonly<{
   label: string;
 }>;
 
+export type AvailableWorkRepositoryFilter = Readonly<{
+  owner: string;
+  name: string;
+  sourceContainer: string;
+}>;
+
 export type AvailableWorkPanelProps = {
   id?: string;
   items: readonly AvailableWorkItem[];
@@ -55,6 +68,12 @@ export type AvailableWorkPanelProps = {
   query?: string;
   itemKind?: "all" | AvailableWorkItem["itemKind"];
   relationship?: "all" | AvailableWorkItem["relationship"];
+  organization?: "all" | string;
+  repository?: "all" | string;
+  lifecycle?: "active" | AvailableWorkItem["lifecycleState"];
+  updated?: "any" | "day" | "week" | "month";
+  organizations?: readonly string[];
+  repositories?: readonly AvailableWorkRepositoryFilter[];
   defaultDestinationLabel?: string;
   hasMore?: boolean;
   className?: string;
@@ -65,6 +84,10 @@ export type AvailableWorkPanelProps = {
   onQueryChange?: (query: string) => void;
   onItemKindChange?: (itemKind: "all" | AvailableWorkItem["itemKind"]) => void;
   onRelationshipChange?: (relationship: "all" | AvailableWorkItem["relationship"]) => void;
+  onOrganizationChange?: (organization: "all" | string) => void;
+  onRepositoryChange?: (repository: "all" | string) => void;
+  onLifecycleChange?: (lifecycle: "active" | AvailableWorkItem["lifecycleState"]) => void;
+  onUpdatedChange?: (updated: "any" | "day" | "week" | "month") => void;
   onLoadMore?: () => void;
   onItemDragStart?: (item: AvailableWorkItem, event: DragEvent<HTMLElement>) => void;
   onClose?: () => void;
@@ -88,6 +111,21 @@ const relationshipFilterLabels = {
   none: "Available"
 } as const;
 
+const lifecycleFilterLabels = {
+  active: "Active",
+  open: "Open",
+  draft: "Draft",
+  closed: "Closed",
+  merged: "Merged"
+} as const;
+
+const updatedFilterLabels = {
+  any: "Any time",
+  day: "Past 24 hours",
+  week: "Past 7 days",
+  month: "Past 30 days"
+} as const;
+
 export function AvailableWorkPanel({
   id,
   items,
@@ -100,6 +138,12 @@ export function AvailableWorkPanel({
   query = "",
   itemKind = "all",
   relationship = "all",
+  organization = "all",
+  repository = "all",
+  lifecycle = "active",
+  updated = "any",
+  organizations = [],
+  repositories = [],
   defaultDestinationLabel = "Braindump",
   hasMore = false,
   className,
@@ -110,11 +154,26 @@ export function AvailableWorkPanel({
   onQueryChange,
   onItemKindChange,
   onRelationshipChange,
+  onOrganizationChange,
+  onRepositoryChange,
+  onLifecycleChange,
+  onUpdatedChange,
   onLoadMore,
   onItemDragStart,
   onClose,
   footer
 }: AvailableWorkPanelProps) {
+  const filteredRepositories =
+    organization === "all"
+      ? repositories
+      : repositories.filter((candidate) => candidate.owner === organization);
+  const activeFilterCount = [
+    relationship !== "all",
+    organization !== "all",
+    repository !== "all",
+    lifecycle !== "active",
+    updated !== "any"
+  ].filter(Boolean).length;
   return (
     <SidePanel
       id={id}
@@ -130,33 +189,134 @@ export function AvailableWorkPanel({
                 type="button"
                 size="icon-sm"
                 variant="ghost"
-                className={cn(relationship !== "all" && "bg-accent text-accent-foreground")}
-                disabled={!onRelationshipChange}
-                aria-label={`Filter GitHub work, Relationship: ${relationshipFilterLabels[relationship]}`}
-                aria-pressed={relationship !== "all"}
-                data-filter-active={relationship !== "all" || undefined}
+                className={cn(activeFilterCount > 0 && "bg-accent text-accent-foreground")}
+                disabled={
+                  !onRelationshipChange &&
+                  !onOrganizationChange &&
+                  !onRepositoryChange &&
+                  !onLifecycleChange &&
+                  !onUpdatedChange
+                }
+                aria-label={`Filter GitHub work, ${activeFilterCount === 0 ? "no additional filters" : `${activeFilterCount} active ${activeFilterCount === 1 ? "filter" : "filters"}`}`}
+                aria-pressed={activeFilterCount > 0}
+                data-filter-active={activeFilterCount > 0 || undefined}
               />
             }
           >
             <ListFilterIcon aria-hidden="true" />
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" aria-label="Filter GitHub work">
-            <DropdownMenuLabel>Relationship</DropdownMenuLabel>
-            <DropdownMenuRadioGroup
-              value={relationship}
-              onValueChange={(value) => onRelationshipChange?.(value as typeof relationship)}
-            >
-              {Object.entries(relationshipFilterLabels).map(([value, label]) => (
-                <DropdownMenuRadioItem
-                  key={value}
-                  value={value}
-                  closeOnClick
-                  icon={<CircleDotIcon />}
+          <DropdownMenuContent align="end" className="w-64" aria-label="Filter GitHub work">
+            <DropdownMenuLabel>Additional filters</DropdownMenuLabel>
+            <DropdownMenuSub>
+              <DropdownMenuSubTrigger icon={<UserRoundCheckIcon />}>
+                <span className="min-w-0 flex-1">Relationship</span>
+                <span className="max-w-28 truncate text-xs text-muted-foreground">
+                  {relationshipFilterLabels[relationship]}
+                </span>
+              </DropdownMenuSubTrigger>
+              <DropdownMenuSubContent aria-label="Relationship filter">
+                <DropdownMenuRadioGroup
+                  value={relationship}
+                  onValueChange={(value) => onRelationshipChange?.(value as typeof relationship)}
                 >
-                  {value === "all" ? "All relationships" : label}
-                </DropdownMenuRadioItem>
-              ))}
-            </DropdownMenuRadioGroup>
+                  {Object.entries(relationshipFilterLabels).map(([value, label]) => (
+                    <DropdownMenuRadioItem key={value} value={value} closeOnClick>
+                      {value === "all" ? "All relationships" : label}
+                    </DropdownMenuRadioItem>
+                  ))}
+                </DropdownMenuRadioGroup>
+              </DropdownMenuSubContent>
+            </DropdownMenuSub>
+            <DropdownMenuSub>
+              <DropdownMenuSubTrigger icon={<Building2Icon />}>
+                <span className="min-w-0 flex-1">Organization</span>
+                <span className="max-w-28 truncate text-xs text-muted-foreground">
+                  {organization === "all" ? "All" : organization}
+                </span>
+              </DropdownMenuSubTrigger>
+              <DropdownMenuSubContent aria-label="Organization filter">
+                <DropdownMenuRadioGroup
+                  value={organization}
+                  onValueChange={(value) => onOrganizationChange?.(value)}
+                >
+                  <DropdownMenuRadioItem value="all" closeOnClick>
+                    All organizations
+                  </DropdownMenuRadioItem>
+                  {organizations.map((value) => (
+                    <DropdownMenuRadioItem key={value} value={value} closeOnClick>
+                      {value}
+                    </DropdownMenuRadioItem>
+                  ))}
+                </DropdownMenuRadioGroup>
+              </DropdownMenuSubContent>
+            </DropdownMenuSub>
+            <DropdownMenuSub>
+              <DropdownMenuSubTrigger icon={<BookOpenIcon />}>
+                <span className="min-w-0 flex-1">Repository</span>
+                <span className="max-w-28 truncate text-xs text-muted-foreground">
+                  {repository === "all" ? "All" : repository}
+                </span>
+              </DropdownMenuSubTrigger>
+              <DropdownMenuSubContent aria-label="Repository filter">
+                <DropdownMenuRadioGroup
+                  value={repository}
+                  onValueChange={(value) => onRepositoryChange?.(value)}
+                >
+                  <DropdownMenuRadioItem value="all" closeOnClick>
+                    All repositories
+                  </DropdownMenuRadioItem>
+                  {filteredRepositories.map((candidate) => (
+                    <DropdownMenuRadioItem
+                      key={candidate.sourceContainer}
+                      value={candidate.sourceContainer}
+                      closeOnClick
+                    >
+                      {candidate.owner}/{candidate.name}
+                    </DropdownMenuRadioItem>
+                  ))}
+                </DropdownMenuRadioGroup>
+              </DropdownMenuSubContent>
+            </DropdownMenuSub>
+            <DropdownMenuSub>
+              <DropdownMenuSubTrigger icon={<CircleDotIcon />}>
+                <span className="min-w-0 flex-1">Status</span>
+                <span className="max-w-28 truncate text-xs text-muted-foreground">
+                  {lifecycleFilterLabels[lifecycle]}
+                </span>
+              </DropdownMenuSubTrigger>
+              <DropdownMenuSubContent aria-label="Status filter">
+                <DropdownMenuRadioGroup
+                  value={lifecycle}
+                  onValueChange={(value) => onLifecycleChange?.(value as typeof lifecycle)}
+                >
+                  {Object.entries(lifecycleFilterLabels).map(([value, label]) => (
+                    <DropdownMenuRadioItem key={value} value={value} closeOnClick>
+                      {label}
+                    </DropdownMenuRadioItem>
+                  ))}
+                </DropdownMenuRadioGroup>
+              </DropdownMenuSubContent>
+            </DropdownMenuSub>
+            <DropdownMenuSub>
+              <DropdownMenuSubTrigger icon={<CalendarDaysIcon />}>
+                <span className="min-w-0 flex-1">Updated</span>
+                <span className="max-w-28 truncate text-xs text-muted-foreground">
+                  {updatedFilterLabels[updated]}
+                </span>
+              </DropdownMenuSubTrigger>
+              <DropdownMenuSubContent aria-label="Updated filter">
+                <DropdownMenuRadioGroup
+                  value={updated}
+                  onValueChange={(value) => onUpdatedChange?.(value as typeof updated)}
+                >
+                  {Object.entries(updatedFilterLabels).map(([value, label]) => (
+                    <DropdownMenuRadioItem key={value} value={value} closeOnClick>
+                      {label}
+                    </DropdownMenuRadioItem>
+                  ))}
+                </DropdownMenuRadioGroup>
+              </DropdownMenuSubContent>
+            </DropdownMenuSub>
           </DropdownMenuContent>
         </DropdownMenu>
       }
@@ -248,7 +408,7 @@ export function AvailableWorkPanel({
         </p>
       ) : items.length === 0 ? (
         <p className="rounded-lg border border-dashed p-3 text-xs leading-5 text-muted-foreground">
-          {query || itemKind !== "all" || relationship !== "all"
+          {query || itemKind !== "all" || activeFilterCount > 0
             ? "No available work matches these filters."
             : "Nothing available. Linked items stay with their tasks, including in Trash."}
         </p>

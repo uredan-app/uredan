@@ -95,12 +95,42 @@ export const workSourceAvailableListInputSchema = z
   })
   .strict();
 
+export const workSourceAvailableListV2InputSchema = workSourceAvailableListInputSchema
+  .omit({ cursor: true })
+  .extend({
+    sourceOrganization: boundedText(100).optional(),
+    updatedAfter: z.iso.datetime({ offset: true }).optional(),
+    cursor: opaqueCursorSchema.optional()
+  })
+  .strict();
+
 export const workSourceAvailableListOutputSchema = z
   .object({
     items: z.array(externalWorkItemSchema).max(100),
     nextCursor: opaqueCursorSchema.nullable(),
     sourcesConfigured: z.boolean()
   })
+  .strict();
+
+export const workSourceAvailableFacetsSchema = z
+  .object({
+    organizations: z.array(boundedText(100)).max(250),
+    repositories: z
+      .array(
+        z
+          .object({
+            owner: boundedText(100),
+            name: boundedText(100),
+            sourceContainer: boundedText(220)
+          })
+          .strict()
+      )
+      .max(1_000)
+  })
+  .strict();
+
+export const workSourceAvailableListV2OutputSchema = workSourceAvailableListOutputSchema
+  .extend({ facets: workSourceAvailableFacetsSchema })
   .strict();
 
 const destinationAnchors = {
@@ -221,6 +251,10 @@ export const workSourceCapabilitySchemasById = {
     input: workSourceAvailableListInputSchema,
     output: workSourceAvailableListOutputSchema
   },
+  "work_sources.available.list_v2": {
+    input: workSourceAvailableListV2InputSchema,
+    output: workSourceAvailableListV2OutputSchema
+  },
   "work_sources.items.create_task": {
     input: workItemCreateTaskInputSchema,
     output: workItemCreateTaskOutputSchema
@@ -234,6 +268,10 @@ export const workSourceCapabilitySchemasById = {
 export type ExternalWorkItem = z.output<typeof externalWorkItemSchema>;
 export type WorkSourceAvailableListInput = z.output<typeof workSourceAvailableListInputSchema>;
 export type WorkSourceAvailableListOutput = z.output<typeof workSourceAvailableListOutputSchema>;
+export type WorkSourceAvailableListV2Input = z.output<typeof workSourceAvailableListV2InputSchema>;
+export type WorkSourceAvailableListV2Output = z.output<
+  typeof workSourceAvailableListV2OutputSchema
+>;
 export type WorkItemTaskDestination = z.output<typeof workItemTaskDestinationSchema>;
 export type WorkItemCreateTaskInput = z.output<typeof workItemCreateTaskInputSchema>;
 export type WorkItemCreateTaskOutput = z.output<typeof workItemCreateTaskOutputSchema>;

@@ -956,6 +956,7 @@ export function PlannerClient({
     selectedDate === today ? "Today" : format(parseISO(selectedDate), "EEE, MMM d");
   const availableWork = useAvailableWork({
     enabled: workSourcesEnabled && mode === "live" && !offlineRestore,
+    seenStateIdentity: user.id ?? null,
     defaultDestination: availableWorkDefaultDestination,
     destinations: availableWorkDestinations,
     onTaskCreated: async (taskId) => {
@@ -987,7 +988,8 @@ export function PlannerClient({
                 id: "github",
                 label: "GitHub",
                 icon: <GitHubIcon />,
-                panelId: "planner-available-work-content"
+                panelId: "planner-available-work-content",
+                hasNewItems: availableWork.hasUnseenItems
               }
             ]
           : [])
@@ -1005,6 +1007,25 @@ export function PlannerClient({
       }}
     />
   );
+
+  useEffect(() => {
+    if (
+      activeWorkRailMode !== "github" ||
+      !availableWork.loaded ||
+      availableWork.loading ||
+      availableWork.error
+    ) {
+      return;
+    }
+    availableWork.markRenderedItemsSeen(availableWork.items);
+  }, [
+    activeWorkRailMode,
+    availableWork.error,
+    availableWork.items,
+    availableWork.loaded,
+    availableWork.loading,
+    availableWork.markRenderedItemsSeen
+  ]);
 
   useEffect(() => {
     if (!workSourcesEnabled || readOnly) return;
@@ -6217,6 +6238,12 @@ export function PlannerClient({
                           query={availableWork.query}
                           itemKind={availableWork.itemKind}
                           relationship={availableWork.relationship}
+                          organization={availableWork.organization}
+                          repository={availableWork.repository}
+                          lifecycle={availableWork.lifecycle}
+                          updated={availableWork.updated}
+                          organizations={availableWork.facets.organizations}
+                          repositories={availableWork.facets.repositories}
                           defaultDestinationLabel={availableWorkDefaultDestinationLabel}
                           hasMore={availableWork.hasMore}
                           readOnly={readOnly || quickAddOffline}
@@ -6234,6 +6261,10 @@ export function PlannerClient({
                           onQueryChange={availableWork.setQuery}
                           onItemKindChange={availableWork.setItemKind}
                           onRelationshipChange={availableWork.setRelationship}
+                          onOrganizationChange={availableWork.setOrganization}
+                          onRepositoryChange={availableWork.setRepository}
+                          onLifecycleChange={availableWork.setLifecycle}
+                          onUpdatedChange={availableWork.setUpdated}
                           onLoadMore={availableWork.loadMore}
                           onItemDragStart={(item, event) => {
                             event.dataTransfer.effectAllowed = "copy";

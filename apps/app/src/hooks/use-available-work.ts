@@ -33,7 +33,34 @@ type AvailableWorkResponse = {
   items: AvailableWorkItem[];
   nextCursor: string | null;
   sourcesConfigured: boolean;
+  facets: AvailableWorkFacets;
 };
+
+export type AvailableWorkFacets = Readonly<{
+  organizations: readonly string[];
+  repositories: readonly Readonly<{
+    owner: string;
+    name: string;
+    sourceContainer: string;
+  }>[];
+}>;
+
+export type AvailableWorkLifecycleFilter = "active" | AvailableWorkItem["lifecycleState"];
+export type AvailableWorkUpdatedFilter = "any" | "day" | "week" | "month";
+
+export type AvailableWorkFilters = Readonly<{
+  query: string;
+  itemKind: "all" | AvailableWorkItem["itemKind"];
+  relationship: "all" | AvailableWorkItem["relationship"];
+  organization: "all" | string;
+  repository: "all" | string;
+  lifecycle: AvailableWorkLifecycleFilter;
+  updated: AvailableWorkUpdatedFilter;
+}>;
+
+const EMPTY_FACETS: AvailableWorkFacets = { organizations: [], repositories: [] };
+const SEEN_ITEMS_VERSION = 1;
+const MAX_SEEN_ITEM_IDS = 500;
 
 const safeProviderText = (maximum: number) =>
   z
@@ -91,7 +118,23 @@ const availableWorkResponseSchema = z
       )
       .max(100),
     nextCursor: z.string().min(1).max(2_048).nullable(),
-    sourcesConfigured: z.boolean()
+    sourcesConfigured: z.boolean(),
+    facets: z
+      .object({
+        organizations: z.array(safeProviderText(100)).max(250),
+        repositories: z
+          .array(
+            z
+              .object({
+                owner: safeProviderText(100),
+                name: safeProviderText(100),
+                sourceContainer: safeProviderText(220)
+              })
+              .strict()
+          )
+          .max(1_000)
+      })
+      .strict()
   })
   .strict();
 const createTaskResponseSchema = z
@@ -106,6 +149,62 @@ const createTaskResponseSchema = z
 
 export function parseAvailableWorkResponse(value: unknown): AvailableWorkResponse {
   return availableWorkResponseSchema.parse(value) as AvailableWorkResponse;
+}
+
+function updatedAfterForFilter(filter: AvailableWorkUpdatedFilter, now: Date): string | undefined {
+  const duration = {
+    any: 0,
+    day: 24 * 60 * 60_000,
+    week: 7 * 24 * 60 * 60_000,
+    month: 30 * 24 * 60 * 60_000
+  }[filter];
+  return duration === 0 ? undefined : new Date(now.getTime() - duration).toISOString();
+}
+
+export function createAvailableWorkSearchParams(
+  filters: AvailableWorkFilters,
+  options: { cursor?: string | null; pageSize?: number; now?: Date } = {}
+): URLSearchParams {
+  const search = new URLSearchParams({ pageSize: String(options.pageSize ?? 25) });
+  if (options.cursor) search.set("cursor", options.cursor);
+  if (filters.query.trim()) search.set("query", filters.query.trim());
+  if (filters.itemKind !== "all") search.set("itemKind", filters.itemKind);
+  if (filters.relationship !== "all") search.set("relationship", filters.relationship);
+  if (filters.organization !== "all") {
+    search.set("sourceOrganization", filters.organization);
+  }
+  if (filters.repository !== "all") search.set("sourceContainer", filters.repository);
+  if (filters.lifecycle !== "active") search.set("lifecycleState", filters.lifecycle);
+  const updatedAfter = updatedAfterForFilter(filters.updated, options.now ?? new Date());
+  if (updatedAfter) search.set("updatedAfter", updatedAfter);
+  return search;
+}
+
+function seenItemsStorageKey(identity: string): string {
+  return `uredan:work-source-seen:v${SEEN_ITEMS_VERSION}:${encodeURIComponent(identity)}:github`;
+}
+
+export function parseSeenWorkItemIds(value: string | null): readonly string[] {
+  if (!value) return [];
+  try {
+    const parsed = z
+      .object({
+        version: z.literal(SEEN_ITEMS_VERSION),
+        itemIds: z.array(z.uuid()).max(MAX_SEEN_ITEM_IDS)
+      })
+      .strict()
+      .parse(JSON.parse(value));
+    return parsed.itemIds;
+  } catch {
+    return [];
+  }
+}
+
+export function mergeSeenWorkItemIds(
+  current: readonly string[],
+  rendered: readonly string[]
+): readonly string[] {
+  return [...new Set([...rendered, ...current])].slice(0, MAX_SEEN_ITEM_IDS);
 }
 
 type AvailableWorkTaskDraft = Readonly<{
@@ -161,6 +260,7 @@ function exactGithubItemQuery(value: string): {
 
 export function useAvailableWork(input: {
   enabled: boolean;
+  seenStateIdentity?: string | null;
   defaultDestination: AvailableWorkDestinationInput;
   destinations: readonly AvailableWorkDestinationOption[];
   onTaskCreated: (taskId: string) => void | Promise<void>;
@@ -171,31 +271,72 @@ export function useAvailableWork(input: {
   const [error, setError] = useState<string | null>(null);
   const [busyItemId, setBusyItemId] = useState<string | null>(null);
   const [sourcesConfigured, setSourcesConfigured] = useState(false);
+  const [facets, setFacets] = useState<AvailableWorkFacets>(EMPTY_FACETS);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [itemKind, setItemKind] = useState<"all" | "issue" | "pull_request">("all");
   const [relationship, setRelationship] = useState<
     "all" | "none" | "assigned" | "review_requested" | "author"
   >("all");
+  const [organization, setOrganizationState] = useState<"all" | string>("all");
+  const [repository, setRepository] = useState<"all" | string>("all");
+  const [lifecycle, setLifecycle] = useState<AvailableWorkLifecycleFilter>("active");
+  const [updated, setUpdatedState] = useState<AvailableWorkUpdatedFilter>("any");
+  const [updatedReferenceTime, setUpdatedReferenceTime] = useState(() => new Date());
+  const [seenItemIds, setSeenItemIds] = useState<ReadonlySet<string>>(() => new Set());
+  const [seenStateReady, setSeenStateReady] = useState(false);
+  const [loaded, setLoaded] = useState(false);
   const [revision, setRevision] = useState(0);
+
+  const filters = useMemo<AvailableWorkFilters>(
+    () => ({ query, itemKind, relationship, organization, repository, lifecycle, updated }),
+    [itemKind, lifecycle, organization, query, relationship, repository, updated]
+  );
+
+  const setUpdated = useCallback((nextUpdated: AvailableWorkUpdatedFilter) => {
+    setUpdatedReferenceTime(new Date());
+    setUpdatedState(nextUpdated);
+  }, []);
+
+  useEffect(() => {
+    setSeenStateReady(false);
+    if (!input.seenStateIdentity) {
+      setSeenItemIds(new Set());
+      setSeenStateReady(true);
+      return;
+    }
+    try {
+      setSeenItemIds(
+        new Set(
+          parseSeenWorkItemIds(
+            window.localStorage.getItem(seenItemsStorageKey(input.seenStateIdentity))
+          )
+        )
+      );
+    } catch {
+      setSeenItemIds(new Set());
+    }
+    setSeenStateReady(true);
+  }, [input.seenStateIdentity]);
 
   useEffect(() => {
     if (!input.enabled) {
       setItems([]);
       setSourcesConfigured(false);
+      setFacets(EMPTY_FACETS);
       setNextCursor(null);
       setLoading(false);
+      setLoaded(false);
       return;
     }
     const controller = new AbortController();
+    setLoading(true);
+    setLoaded(false);
+    setNextCursor(null);
+    setError(null);
     const timer = window.setTimeout(() => {
-      const search = new URLSearchParams({ pageSize: "25" });
-      if (query.trim()) search.set("query", query.trim());
-      if (itemKind !== "all") search.set("itemKind", itemKind);
-      if (relationship !== "all") search.set("relationship", relationship);
-      setLoading(true);
-      setError(null);
-      fetch(`/api/work-sources/available?${search.toString()}`, {
+      const search = createAvailableWorkSearchParams(filters, { now: updatedReferenceTime });
+      fetch(`/api/work-sources/available/v2?${search.toString()}`, {
         cache: "no-store",
         signal: controller.signal,
         headers: { Accept: "application/json" }
@@ -208,6 +349,8 @@ export function useAvailableWork(input: {
           setItems(page.items);
           setNextCursor(page.nextCursor);
           setSourcesConfigured(page.sourcesConfigured);
+          setFacets(page.facets);
+          setLoaded(true);
         })
         .catch((caught) => {
           if (controller.signal.aborted) return;
@@ -223,11 +366,55 @@ export function useAvailableWork(input: {
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [input.enabled, itemKind, query, relationship, revision]);
+  }, [filters, input.enabled, revision, updatedReferenceTime]);
 
   const destinationById = useMemo(
     () => new Map(input.destinations.map((entry) => [entry.id, entry.destination])),
     [input.destinations]
+  );
+
+  const setOrganization = useCallback(
+    (nextOrganization: "all" | string) => {
+      setOrganizationState(nextOrganization);
+      setRepository((currentRepository) => {
+        if (currentRepository === "all" || nextOrganization === "all") return currentRepository;
+        return facets.repositories.some(
+          (candidate) =>
+            candidate.sourceContainer === currentRepository && candidate.owner === nextOrganization
+        )
+          ? currentRepository
+          : "all";
+      });
+    },
+    [facets.repositories]
+  );
+
+  const markRenderedItemsSeen = useCallback(
+    (renderedItems: readonly AvailableWorkItem[]) => {
+      if (!seenStateReady || renderedItems.length === 0) return;
+      setSeenItemIds((currentSet) => {
+        const nextIds = mergeSeenWorkItemIds(
+          [...currentSet],
+          renderedItems.map(({ id }) => id)
+        );
+        const nextSet = new Set(nextIds);
+        if (nextSet.size === currentSet.size && nextIds.every((id) => currentSet.has(id))) {
+          return currentSet;
+        }
+        if (input.seenStateIdentity) {
+          try {
+            window.localStorage.setItem(
+              seenItemsStorageKey(input.seenStateIdentity),
+              JSON.stringify({ version: SEEN_ITEMS_VERSION, itemIds: nextIds })
+            );
+          } catch {
+            // Presentation state stays in memory when browser storage is unavailable.
+          }
+        }
+        return nextSet;
+      });
+    },
+    [input.seenStateIdentity, seenStateReady]
   );
 
   const createTask = useCallback(
@@ -286,7 +473,7 @@ export function useAvailableWork(input: {
       itemKind: exact.itemKind,
       pageSize: "100"
     });
-    const response = await fetch(`/api/work-sources/available?${search.toString()}`, {
+    const response = await fetch(`/api/work-sources/available/v2?${search.toString()}`, {
       cache: "no-store",
       headers: { Accept: "application/json" }
     });
@@ -305,14 +492,14 @@ export function useAvailableWork(input: {
 
   const loadMore = useCallback(async () => {
     if (!nextCursor || loadingMore) return;
-    const search = new URLSearchParams({ pageSize: "25", cursor: nextCursor });
-    if (query.trim()) search.set("query", query.trim());
-    if (itemKind !== "all") search.set("itemKind", itemKind);
-    if (relationship !== "all") search.set("relationship", relationship);
+    const search = createAvailableWorkSearchParams(filters, {
+      cursor: nextCursor,
+      now: updatedReferenceTime
+    });
     setLoadingMore(true);
     setError(null);
     try {
-      const response = await fetch(`/api/work-sources/available?${search.toString()}`, {
+      const response = await fetch(`/api/work-sources/available/v2?${search.toString()}`, {
         cache: "no-store",
         headers: { Accept: "application/json" }
       });
@@ -324,12 +511,13 @@ export function useAvailableWork(input: {
       ]);
       setNextCursor(page.nextCursor);
       setSourcesConfigured(page.sourcesConfigured);
+      setFacets(page.facets);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "More GitHub work could not be loaded.");
     } finally {
       setLoadingMore(false);
     }
-  }, [itemKind, loadingMore, nextCursor, query, relationship]);
+  }, [filters, loadingMore, nextCursor, updatedReferenceTime]);
 
   return {
     items,
@@ -338,13 +526,25 @@ export function useAvailableWork(input: {
     error,
     busyItemId,
     sourcesConfigured,
+    facets,
+    loaded,
     query,
     itemKind,
     relationship,
+    organization,
+    repository,
+    lifecycle,
+    updated,
+    hasUnseenItems: seenStateReady && items.some(({ id }) => !seenItemIds.has(id)),
     hasMore: Boolean(nextCursor),
     setQuery,
     setItemKind,
     setRelationship,
+    setOrganization,
+    setRepository,
+    setLifecycle,
+    setUpdated,
+    markRenderedItemsSeen,
     loadMore,
     resolveExactUrl,
     createTaskStrict,

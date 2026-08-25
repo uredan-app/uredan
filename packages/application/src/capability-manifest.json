@@ -2322,6 +2322,26 @@
       "exemption": null
     },
     {
+      "id": "work_sources.available.list_v2",
+      "description": "List and refine active unlinked external work items with owner-scoped source facets.",
+      "application": "work_sources.available.list_v2",
+      "authentication": "required",
+      "data": "user",
+      "mode": "read",
+      "inputSchema": "work_sources.available.list_v2.input.v1",
+      "outputSchema": "work_sources.available.list_v2.output.v1",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/work-sources/available/v2/route.ts",
+        "operation": "GET"
+      },
+      "mcp": {
+        "tool": "work_items_available_v2",
+        "scope": "work-sources:read"
+      },
+      "exemption": null
+    },
+    {
       "id": "work_sources.items.create_task",
       "description": "Explicitly create and deterministically place one Uredan task linked to an owned external work item.",
       "application": "work_sources.items.create_task",

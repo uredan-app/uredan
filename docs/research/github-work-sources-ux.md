@@ -308,6 +308,146 @@ valid destination set and never guesses.
   browser tests, formatting, architecture, MCP, lint, typecheck, tests, and
   relevant builds.
 
+## GitHub refinement filters and automatic new-source cue impact
+
+Reviewed: 2026-08-25
+
+Related decisions: [ADR 0038](../adr/0038-read-only-github-work-sources.md)
+and [ADR 0040](../adr/0040-bounded-provider-integration-platform.md).
+
+### User outcome and frequency
+
+An owner can narrow GitHub work by Organization, Repository, Status, Updated
+date, and the existing Relationship choice without giving each secondary filter
+a permanent row. When Uredan has fetched newly available GitHub items that this
+device has not shown, the inactive GitHub source carries one quiet blue dot. The
+cue disappears automatically after a successful GitHub item list is rendered;
+there is no mark-read command or provider mutation.
+
+Filtering is contextual during planning. Source awareness is ambient and must
+not add a recurring review step. Success means one existing header action owns
+all secondary filters, the first unfiltered page remains the overview, and the
+cue helps an owner notice new work without becoming a notification center.
+
+### Existing journey and regression surface
+
+The current shared GitHub panel already loads every active unlinked Issue and
+Pull request, exposes visible kind tabs and Search, and puts Relationship in an
+icon menu in the unified source row. The application contract already accepts
+repository container and lifecycle filters, retains organization/repository and
+provider update time in the owner-scoped projection, and uses one opaque cursor
+ordered by update time. The browser currently submits only item kind,
+relationship, query, and cursor.
+
+The filter step remains open filter -> choose value. The new-source step delta
+is zero: the owner continues to select GitHub normally and the cue clears only
+after results render. Adjacent regressions are source-tab wrapping and roving
+focus, loading/error/empty behavior, active-filter indication, organization and
+repository dependency, cursor reset and Load more consistency, exact-URL
+capture, Add/Add to.../drag, owner isolation, narrow overflow, and browser/MCP
+schema parity.
+
+### Current pattern evidence
+
+ADR 0038 and the accepted research in this document already require explicit
+organization/repository, lifecycle, relationship, and provider-update-time
+filtering in the same contextual Available work journey. The current
+`WorkSourceTabs`, `AvailableWorkPanel`, dropdown-menu primitives, owner-scoped
+projection, and local presentation-preference patterns were revalidated on
+2026-08-25. This is a narrow completion of that exact accepted pattern, so new
+external-product research would not change its insertion point or authority.
+
+### Options and rejected alternatives
+
+1. Add four full-width selects above results. Rejected because it consumes most
+   of the narrow rail before any work item and repeats the hierarchy already
+   owned by the header filter action.
+2. Use free-text organization and repository inputs. Rejected because it makes
+   owners guess exact provider metadata and produces avoidable empty states.
+3. Persist account-level unread rows and expose a mark-read action. Rejected
+   because it adds a new user-data workflow, mutation capability, cross-client
+   contract, and inbox semantics for a quiet source cue.
+4. Store provider timestamps or content in local storage. Rejected because a
+   timestamp can miss newly discovered older work and provider content is not
+   required for presentation state.
+5. Extend the existing filter menu with named Organization, Repository, Status,
+   Updated, and Relationship groups, return bounded owner-scoped source facets,
+   and retain a bounded device-local set of opaque Uredan item IDs. Selected
+   because it keeps one compact control, preserves exact filters and cursor
+   semantics, avoids provider data at rest in browser preferences, and does not
+   widen provider authority.
+
+### Recommended integration and before/after steps
+
+Keep Search and the visible All/Issues/PRs tabs as the first content controls.
+The filter icon in the selected GitHub source row opens named choices for:
+
+- **Relationship:** All relationships, Review requested, Assigned, Authored,
+  and Available;
+- **Organization:** All organizations plus owner-scoped organizations returned
+  by the available projection;
+- **Repository:** All repositories plus repositories available for the selected
+  Organization;
+- **Status:** Active, Open, Draft, Closed, and Merged; and
+- **Updated:** Any time, Past 24 hours, Past 7 days, and Past 30 days.
+
+Changing any filter resets pagination. Load more submits the exact same filter
+set and cursor. Choosing a different Organization clears a Repository that no
+longer belongs to it. The trigger reports the number of active secondary
+filters accessibly and uses the existing selected/active treatment rather than
+a provider color.
+
+When a successful unfiltered first page contains an item ID absent from the
+device ledger, mark the inactive source tab with one small blue dot and include
+**new items** in its accessible name. Selecting GitHub does not clear the cue
+during loading, error, or an empty failed response. Once a successful list of
+items renders, add those rendered opaque IDs to the per-owner, per-provider
+ledger and clear the cue for that page automatically. Bound and version the
+ledger, fail closed without breaking discovery when browser storage is
+unavailable, and never store titles, repositories, URLs, provider identities,
+or payloads. The cue describes newly seen source items on this device; it is not
+GitHub read/unread state and is intentionally not synchronized across clients.
+
+### State, responsive, accessibility, and data contract
+
+- The filter menu remains keyboard, pointer, and touch operable, returns focus
+  to its trigger, exposes checked states and group names, and fits/flips within
+  the 320 px rail and 375 px viewport without document overflow.
+- Filtered loading retains current selections. Empty text distinguishes a
+  filtered result from a globally empty source. Error and retry preserve the
+  exact filter set; stale/read-only rows remain readable under existing rules.
+- Organization and repository facets are owner-scoped, content-minimal
+  projection metadata. The application and MCP discovery schema gain the same
+  optional organization and updated-after inputs and filter-facet output; no
+  GitHub permission, source identity, task mutation, or connection contract
+  changes.
+- The blue dot uses visual position plus an accessible **new items** name, is
+  never the sole selected-state cue, carries no count, and does not announce
+  globally. Storage failure leaves the cue conservative and never blocks work.
+- No destructive behavior, new top-level destination, recurring Planner step,
+  provider write-back, or schema migration is introduced.
+
+### Verification plan
+
+- Extend application schema and browser-route tests for organization,
+  repository, lifecycle, updated-after, unknown-parameter rejection, and facet
+  output. Verify MCP generation/checks continue to expose the same versioned
+  discovery capability.
+- Extend repository integration coverage for organization, repository, each
+  lifecycle state, updated-after boundaries, owner isolation, facet
+  deduplication, exact-identity ranking, and cursor consistency.
+- Extend hook tests for validated facets, filter query construction, dependent
+  repository reset, bounded seen-state parsing/writes, storage failure, and
+  automatic cue clearing only after a successful rendered list.
+- Extend Available work and Work source stories for every filter group, active
+  trigger state, focus return, inaccessible/empty facet choices, inactive new
+  dot plus accessible name, selected-source clearing, 375 px touch/overflow,
+  dark mode, and reduced motion.
+- Inspect Planner at desktop and 375 px with no seen ledger, an existing ledger,
+  loading, error, empty, and new-item refresh. Re-run focused application,
+  database, hook, shared UI, Storybook accessibility, architecture, MCP, lint,
+  typecheck, tests, and relevant builds.
+
 ## Exact source-identity compatibility impact
 
 Reviewed: 2026-08-24

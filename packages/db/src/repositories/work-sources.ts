@@ -4,6 +4,7 @@ import {
   desc,
   eq,
   getTableColumns,
+  gte,
   inArray,
   isNotNull,
   isNull,
@@ -1811,14 +1812,23 @@ export function createWorkSourceRepository(database: Database = getDb()) {
       input: Readonly<{
         query?: string;
         connectionId?: string;
+        sourceOrganization?: string;
         sourceContainer?: string;
         itemKind?: "issue" | "pull_request";
         lifecycleState?: "open" | "draft" | "closed" | "merged";
         relationship?: "none" | "assigned" | "review_requested" | "author";
+        updatedAfter?: string;
         pageSize: number;
         cursor?: string;
       }>
-    ): Promise<{ items: AvailableWorkItemRow[]; nextCursor: string | null }> {
+    ): Promise<{
+      items: AvailableWorkItemRow[];
+      nextCursor: string | null;
+      facets: {
+        organizations: string[];
+        repositories: Array<{ owner: string; name: string; sourceContainer: string }>;
+      };
+    }> {
       const cursor = decodeCursor(input.cursor);
       const availableItem = alias(externalWorkItems, "available_item");
       const availableItemId = sql<string>`${sql.identifier("available_item")}.${sql.identifier("id")}`;
@@ -2015,6 +2025,9 @@ export function createWorkSourceRepository(database: Database = getDb()) {
           ? eq(candidates.lifecycleState, input.lifecycleState)
           : inArray(candidates.lifecycleState, ["open", "draft"]),
         input.itemKind ? eq(candidates.effectiveResourceType, input.itemKind) : undefined,
+        input.sourceOrganization
+          ? eq(candidates.repositoryOwner, input.sourceOrganization)
+          : undefined,
         input.sourceContainer
           ? eq(
               sql<string>`${candidates.repositoryOwner} || '/' || ${candidates.repositoryName}`,
@@ -2030,6 +2043,9 @@ export function createWorkSourceRepository(database: Database = getDb()) {
           : undefined,
         input.connectionId ? eq(candidates.connectionMatches, true) : undefined,
         input.relationship ? eq(candidates.relationship, input.relationship) : undefined,
+        input.updatedAfter
+          ? gte(candidates.providerUpdatedAt, new Date(input.updatedAfter))
+          : undefined,
         eq(candidates.linked, false),
         cursor
           ? or(
@@ -2038,12 +2054,29 @@ export function createWorkSourceRepository(database: Database = getDb()) {
             )
           : undefined
       ];
-      const rows = await database
-        .select()
-        .from(candidates)
-        .where(and(...filters))
-        .orderBy(desc(candidates.providerUpdatedAt), desc(candidates.id))
-        .limit(input.pageSize + 1);
+      const [rows, facetRows] = await Promise.all([
+        database
+          .select()
+          .from(candidates)
+          .where(and(...filters))
+          .orderBy(desc(candidates.providerUpdatedAt), desc(candidates.id))
+          .limit(input.pageSize + 1),
+        database
+          .selectDistinct({
+            owner: candidates.repositoryOwner,
+            name: candidates.repositoryName
+          })
+          .from(candidates)
+          .where(
+            and(
+              eq(candidates.identityRank, 1),
+              inArray(candidates.lifecycleState, ["open", "draft"]),
+              eq(candidates.linked, false)
+            )
+          )
+          .orderBy(asc(candidates.repositoryOwner), asc(candidates.repositoryName))
+          .limit(1_000)
+      ]);
       const page = rows
         .slice(0, input.pageSize)
         .map(
@@ -2059,6 +2092,14 @@ export function createWorkSourceRepository(database: Database = getDb()) {
         );
       return {
         items: page,
+        facets: {
+          organizations: [...new Set(facetRows.map(({ owner }) => owner))].slice(0, 250),
+          repositories: facetRows.map(({ owner, name }) => ({
+            owner,
+            name,
+            sourceContainer: `${owner}/${name}`
+          }))
+        },
         nextCursor:
           rows.length > input.pageSize && page.length > 0 ? encodeCursor(page.at(-1)!) : null
       };
