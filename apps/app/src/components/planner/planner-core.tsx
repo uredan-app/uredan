@@ -88,6 +88,7 @@ import {
   plannerRangePlacementIsBlocked
 } from "@/lib/planner-range-pagination";
 import { createDueDateOptions } from "@/lib/task-date-options";
+import { taskListIdentityProps } from "@/lib/task-list-presentation";
 import { attachDraftsToTask } from "@/lib/task-attachments-client";
 import { copyTasksToClipboard } from "@/lib/task-copy";
 import { requestTaskSuggestion } from "@/lib/task-ai-suggestions-client";
@@ -588,10 +589,7 @@ export function taskCardProjection(
   return {
     ...task,
     status: effectivePlannerTaskStatus(task),
-    listName: list?.name ?? null,
-    listIcon: list?.icon ?? null,
-    listColorToken: list?.colorToken ?? null,
-    listCustomIconUrl: list?.customIconUrl ?? null,
+    ...taskListIdentityProps(list),
     labelColorTokens: task.labelIds?.map(
       (labelId) => labelsById?.get(labelId)?.colorToken ?? "stone"
     ),

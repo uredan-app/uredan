@@ -995,7 +995,11 @@ export function SortableTask({
                     aria-label={`List for ${task.title}: ${list?.name ?? "No list"}`}
                     className="uredan-task-card-expandable-action h-8 w-auto min-w-0 gap-1 border-0 bg-transparent px-2 text-muted-foreground shadow-none hover:bg-accent"
                   >
-                    <TaskListIcon icon={list?.icon} colorToken={list?.colorToken} />
+                    <TaskListIcon
+                      icon={list?.icon}
+                      colorToken={list?.colorToken}
+                      customIconUrl={list?.customIconUrl}
+                    />
                     <span
                       className={cn(
                         "uredan-task-card-action-text max-w-20 truncate text-[0.6875rem]",
@@ -1015,7 +1019,11 @@ export function SortableTask({
                     {listOptions.map((list) => (
                       <SelectItem key={list.id} value={list.id}>
                         <span className="flex items-center gap-2">
-                          <TaskListIcon icon={list.icon} colorToken={list.colorToken} />
+                          <TaskListIcon
+                            icon={list.icon}
+                            colorToken={list.colorToken}
+                            customIconUrl={list.customIconUrl}
+                          />
                           {list.name}
                         </span>
                       </SelectItem>

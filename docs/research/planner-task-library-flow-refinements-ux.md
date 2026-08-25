@@ -501,3 +501,96 @@ ellipsis expose the named keyboard, touch, and no-pointer commands.
   incomplete results do not expose a draggable card contract.
 - Re-run the focused Tasks unit/browser tests and repository formatting,
   architecture, MCP, lint, typecheck, and relevant build gates.
+
+## 2026-08-25 follow-up: uploaded List image consistency
+
+### User outcome and frequency
+
+A person who uploaded a private PNG, JPEG, or WebP image for a List sees that
+image anywhere Uredan identifies the List. This affects frequent task scanning
+and assignment in Planner, Braindump, Tasks, and Plan, plus occasional
+checklist and Status-settings use. Success means the uploaded image overrides
+the curated List glyph in task-card List controls, List choices, Timeline
+metadata, planned-repeat previews, nested checklist cards, and the Status-set
+selector. The curated glyph remains the immediate fallback when the private
+image cannot load, and the generic List glyph remains the fallback when neither
+custom identity is configured.
+
+### Existing journey and regression surface
+
+ADR 0036 already requires the private raster image to override the curated
+glyph. Navigation, task details, Quick Add, and several Tasks surfaces pass the
+version-keyed private image URL into the shared `TaskListIcon`, but Planner card
+List pickers, the Tasks desktop Braindump projection, Timeline metadata,
+planned-repeat projections, checklist cards, and the Status-set selector pass
+only the curated glyph and color. The standard journey remains **scan List
+identity -> optionally open the existing control -> choose a List**, with a
+step-count delta of zero and no new focus transition.
+
+The regression surface is assigned and unassigned Lists, the uploaded-image,
+curated-glyph, generic-glyph, and failed-image states; active, completed,
+read-only, loading-child, and future-repeat task projections; desktop and 375 px
+card wrapping; Timeline metadata; List assignment menus; Status settings;
+private authenticated image reads; keyboard focus; touch targets; and reduced
+motion.
+
+### Current pattern evidence
+
+The shared `TaskListIcon` already owns the exact accepted behavior: it renders
+the private image at the existing icon size, marks it decorative because the
+visible or accessible List name supplies meaning, and swaps to the configured
+Lucide glyph after an image error. Existing navigation, Quick Add, task details,
+and Tasks List selectors already supply `customIconUrl`. The product UI guide
+also states that a private raster image overrides the curated glyph and falls
+back without leaving a gap. This is an implementation consistency correction
+to an accepted pattern, so additional external-product research would not
+change the insertion point or hierarchy. The brand guide, Figtree typography,
+Stone tokens, icon sizes, and radius policy were revalidated and need no
+change.
+
+### Options and rejected alternatives
+
+1. Keep renderer-specific `img` elements. Rejected because it would duplicate
+   authenticated-image failure handling and allow icon geometry to drift.
+2. Replace the curated glyph in stored List metadata. Rejected because the
+   glyph is the required fallback for a failed or unavailable private image.
+3. Pass the existing version-keyed `customIconUrl` through every List identity
+   projection and keep `TaskListIcon` as the renderer. Selected because it
+   restores the accepted override without adding a control, request for Lists
+   without images, or data mutation.
+
+### Recommended integration and before/after steps
+
+Extend each affected List option or task projection with the existing nullable
+`customIconUrl`, and pass it to `TaskListIcon` wherever an actual List is being
+identified. Server-rendered Status settings derive the URL only when the List
+read reports `hasCustomIcon`; existing Planner and Tasks catalogs continue to
+reuse their owner-bound, version-keyed URLs. Do not derive an image URL for a
+List without an image. Before and after, assignment remains open -> choose and
+task scanning remains passive; the step-count delta is zero.
+
+### State, responsive, accessibility, and data contract
+
+- Desktop, mobile, pointer, touch, keyboard, focus order, List names, control
+  sizes, wrapping, and reduced-motion behavior do not change. Images remain
+  decorative and never replace the visible or accessible List name.
+- A missing URL renders the curated glyph immediately. A failed authenticated
+  image request falls back in place to that glyph without a gap, retry control,
+  layout shift beyond the existing icon box, or false error state.
+- Loading, empty, disabled, read-only, completed, offline, optimistic rollback,
+  and destructive behavior do not change. Cached metadata may keep its last
+  confirmed version-keyed URL under the existing replica contract.
+- No schema, ownership, entitlement, mutation, browser capability, or MCP
+  contract changes. The existing authenticated private-image route remains the
+  only byte source.
+
+### Verification plan
+
+- Extend shared Storybook coverage so task-card and Timeline List metadata
+  render an uploaded image while retaining the existing glyph fallback.
+- Add focused projection coverage for Planner, desktop Braindump, planned
+  repeats, checklist cards, and Status settings so every real List option
+  carries its nullable custom-image URL.
+- Re-run the existing custom-icon, Planner, Tasks, checklist, Timeline, and
+  Status coverage plus formatting, architecture, MCP, lint, typecheck, shared
+  UI tests, Storybook, and the relevant app build.

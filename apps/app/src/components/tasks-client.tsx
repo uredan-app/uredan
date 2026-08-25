@@ -228,6 +228,7 @@ import { patchTask, patchTimelineStart, splitTaskDuration } from "./planner/plan
 import { playTaskCompletionSound, prepareTaskCompletionSound } from "@/lib/task-completion-sound";
 import { labelCustomIconUrl, resolveLabelCustomIconUrl } from "@/lib/task-label-custom-icon";
 import { listCustomIconUrl, resolveListCustomIconUrl } from "@/lib/task-list-custom-icon";
+import { taskListIdentityProps } from "@/lib/task-list-presentation";
 import { ListLabelManager, type ListLabelManagerLabel } from "./list-label-manager";
 import { TaskAdvancedProperties } from "./task-advanced-properties";
 import { TaskInspector } from "./task-inspector";
@@ -6771,9 +6772,7 @@ export function TasksClient({
               task={{
                 ...plannerTask,
                 status: effectivePlannerTaskStatus(plannerTask),
-                listName: list?.name ?? null,
-                listIcon: list?.icon ?? null,
-                listColorToken: list?.colorToken ?? null,
+                ...taskListIdentityProps(list),
                 dueLabel: due?.label ?? null,
                 dueState: due?.state ?? null,
                 labelColorTokens: plannerTask.labelIds?.map(
@@ -6923,7 +6922,11 @@ export function TasksClient({
                       aria-label={`List for ${plannerTask.title}: ${list?.name ?? "No list"}`}
                       className="h-8 w-auto min-w-0 gap-1 border-0 bg-transparent px-2 text-muted-foreground shadow-none hover:bg-accent"
                     >
-                      <TaskListIcon icon={list?.icon} colorToken={list?.colorToken} />
+                      <TaskListIcon
+                        icon={list?.icon}
+                        colorToken={list?.colorToken}
+                        customIconUrl={list?.customIconUrl}
+                      />
                       {list ? (
                         <span className="max-w-20 truncate text-[0.6875rem]">{list.name}</span>
                       ) : null}
@@ -6941,6 +6944,7 @@ export function TasksClient({
                             <TaskListIcon
                               icon={listOption.icon}
                               colorToken={listOption.colorToken}
+                              customIconUrl={listOption.customIconUrl}
                             />
                             {listOption.name}
                           </span>
@@ -9479,10 +9483,7 @@ export function TasksClient({
                                       task={{
                                         ...task,
                                         status: effectivePlannerTaskStatus(task),
-                                        listName: list?.name ?? null,
-                                        listIcon: list?.icon ?? null,
-                                        listColorToken: list?.colorToken ?? null,
-                                        listCustomIconUrl: list?.customIconUrl ?? null,
+                                        ...taskListIdentityProps(list),
                                         plannedDateLabel: task.plannedDate
                                           ? format(parseISO(task.plannedDate), "MMM d")
                                           : null,

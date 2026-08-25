@@ -4,6 +4,7 @@ import { plannerRecurrencePreviewTemplate, type PlannerTask } from "@/lib/planne
 import { runOptimisticMutation } from "@/lib/optimistic-mutation";
 import { createPlannerMutationQueue } from "@/lib/planner-mutations";
 import { checklistItemsAsMarkdown } from "@/lib/task-copy";
+import { taskListIdentityProps } from "@/lib/task-list-presentation";
 import { taskSystemTaskToPlannerTask, type TaskSystemTaskPayload } from "@/lib/task-system-client";
 import { isTaskSystemConflict, taskSystemConflictMessage } from "@/lib/task-system-request";
 import {
@@ -2077,9 +2078,7 @@ function TaskAdvancedProperties({
               <TaskCard
                 task={{
                   ...loadingTask,
-                  listName: list?.name ?? null,
-                  listIcon: list?.icon ?? null,
-                  listColorToken: list?.colorToken ?? null
+                  ...taskListIdentityProps(list)
                 }}
                 readOnly
                 className="border-border bg-card shadow-none"
