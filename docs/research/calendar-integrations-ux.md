@@ -11,6 +11,71 @@ Issues: [#194](https://github.com/uredan-app/uredan/issues/194),
 [#196](https://github.com/uredan-app/uredan/issues/196), and
 [#199](https://github.com/uredan-app/uredan/issues/199)
 
+## Calendar-account choice truncation addendum
+
+Reviewed: 2026-08-25
+
+### User outcome and frequency
+
+A person with several connected calendar accounts can scan and select an
+account without a long email making one choice taller than its peers. Calendar
+configuration is occasional. Success means a constrained desktop account
+choice stays on one line with an ellipsis while its complete email remains its
+accessible name.
+
+### Existing journey and regression surface
+
+The journey remains **Settings -> Integrations -> Calendar preferences ->
+account choice** and its step-count delta is zero. The fixed-width desktop
+choice rail already owns the available width, but its email currently uses
+word-breaking and can wrap. The adjacent regression surface is selected-state
+styling, pointer and keyboard activation, focus visibility, the mobile account
+selector, 200% zoom, and document overflow.
+
+### Current pattern evidence
+
+The accepted rich-selection guidance already requires viewport-bounded content
+and long names that truncate without hiding their selected meaning. The same
+calendar brief requires a labelled narrow selector and complete accessible
+account identity. This is an exact correction to those accepted Uredan
+patterns, so external workflow research would not change the insertion point
+or information hierarchy.
+
+### Options and rejected alternatives
+
+1. Widen the account rail. Rejected because it would reduce the calendar-detail
+   region and still fail for sufficiently long addresses.
+2. Keep wrapping. Rejected because variable-height choices weaken scanning and
+   reproduce the reported defect.
+3. Truncate only the visible text in the existing choice while retaining the
+   complete DOM text and button name. Selected because it changes no control,
+   state, or interaction.
+
+### Recommended integration and before/after steps
+
+Replace word-breaking on the desktop account-choice label with single-line
+ellipsis truncation. Keep the full email as the button's accessible name and
+leave selection, focus, and the compact mobile Select unchanged. Entry,
+completion, cancellation, and focus return therefore do not change.
+
+### State, responsive, accessibility, and data contract
+
+The treatment applies equally to selected, unselected, loading-confirmed,
+healthy, stale, read-only, and provider-off account labels. Pointer, touch,
+keyboard, focus, reduced motion, empty, error, rollback, and destructive
+behavior are unchanged. Desktop and 200% zoom truncate inside the rail; the
+375 px selector retains its existing one-line clamp and complete option text.
+No data, ownership, server-authority, browser, or MCP contract changes.
+
+### Verification plan
+
+Add a focused rendered-component assertion for the truncating account label
+and browser coverage with an intentionally long email that verifies one-line
+ellipsis styles, full accessible naming, account activation, and no document
+overflow. Re-run the focused calendar component and browser tests at desktop
+and 375 px, then formatting, architecture, MCP, lint, typecheck, tests, and the
+app build.
+
 ## Provider-led preferences and reusable color picker addendum
 
 Reviewed: 2026-08-13

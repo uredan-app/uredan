@@ -400,6 +400,38 @@ test("renders independently managed Google Calendar account rows in Settings", a
   expect(accountsRequestCount).toBeGreaterThanOrEqual(1);
 });
 
+test("truncates long desktop calendar-account choices without hiding their name", async ({
+  page
+}, testInfo) => {
+  test.skip(
+    testInfo.project.name !== "chromium-desktop-1280",
+    "One desktop reference covers the constrained calendar-account choice rail."
+  );
+  const longEmail = "calendar-planning-and-partnerships@very-long-example-domain.com";
+  await routeCalendarAccounts(page, {
+    ...connectedAccounts,
+    accounts: [
+      connectedAccounts.accounts[0]!,
+      { ...connectedAccounts.accounts[1]!, email: longEmail }
+    ]
+  });
+
+  await page.goto(`${APP_URL}/settings/integrations`);
+  const accountChoices = page.getByRole("navigation", { name: "Calendar accounts" });
+  const longChoice = accountChoices.getByRole("button", { name: longEmail });
+  const visibleLabel = longChoice.locator("span");
+
+  await expect(longChoice).toBeVisible();
+  await expect(visibleLabel).toHaveCSS("overflow-x", "hidden");
+  await expect(visibleLabel).toHaveCSS("text-overflow", "ellipsis");
+  await expect(visibleLabel).toHaveCSS("white-space", "nowrap");
+  expect(await visibleLabel.evaluate((label) => label.scrollWidth > label.clientWidth)).toBe(true);
+  await longChoice.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("heading", { level: 5, name: longEmail })).toBeVisible();
+  await expectNoDocumentOverflow(page);
+});
+
 test("renames and recolors one calendar without changing its provider defaults", async ({
   page
 }, testInfo) => {

@@ -1056,7 +1056,7 @@ export function CalendarIntegrationsSection({
                           className="flex min-h-11 w-full items-center rounded-md px-3 text-left text-sm outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring aria-[current=page]:bg-accent aria-[current=page]:font-medium"
                           onClick={() => setActiveAccountId(account.id)}
                         >
-                          <span className="min-w-0 break-all">{account.email}</span>
+                          <span className="min-w-0 truncate">{account.email}</span>
                         </button>
                       ))}
                     </nav>
