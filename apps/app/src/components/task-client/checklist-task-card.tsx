@@ -2,6 +2,7 @@
 
 import { placementForGroup, taskGroup, type PlannerTask } from "@/lib/planner";
 import { assignQuickAddLabels } from "@/lib/quick-add-labels";
+import { taskListIdentityProps } from "@/lib/task-list-presentation";
 import {
   assignTaskStatus,
   taskSystemTaskToPlannerTask,
@@ -232,9 +233,7 @@ function ChecklistTaskCard({
     <TaskCard
       task={{
         ...task,
-        listName: list?.name ?? null,
-        listIcon: list?.icon ?? null,
-        listColorToken: list?.colorToken ?? null,
+        ...taskListIdentityProps(list),
         dueLabel,
         dueState,
         labelColorTokens: task.labelIds?.map(

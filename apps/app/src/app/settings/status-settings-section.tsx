@@ -62,6 +62,7 @@ export type StatusSettingsList = {
   name: string;
   icon?: TaskListIconName | null;
   colorToken?: TaskListColorToken | null;
+  customIconUrl?: string | null;
 };
 
 export type StatusSettingsSectionProps = {
@@ -529,7 +530,11 @@ export function StatusSettingsSection({
           <SelectTrigger aria-label="Status set" className="mt-2 h-10 w-full">
             {selectedList ? (
               <span className="flex min-w-0 items-center gap-2">
-                <TaskListIcon icon={selectedList.icon} colorToken={selectedList.colorToken} />
+                <TaskListIcon
+                  icon={selectedList.icon}
+                  colorToken={selectedList.colorToken}
+                  customIconUrl={selectedList.customIconUrl}
+                />
                 <span className="truncate">{selectedList.name}</span>
               </span>
             ) : (
@@ -556,7 +561,11 @@ export function StatusSettingsSection({
                   {lists.map((list) => (
                     <SelectItem key={list.id} value={list.id}>
                       <span className="flex items-center gap-2">
-                        <TaskListIcon icon={list.icon} colorToken={list.colorToken} />
+                        <TaskListIcon
+                          icon={list.icon}
+                          colorToken={list.colorToken}
+                          customIconUrl={list.customIconUrl}
+                        />
                         {list.name}
                       </span>
                     </SelectItem>

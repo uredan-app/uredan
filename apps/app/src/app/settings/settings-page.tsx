@@ -23,6 +23,7 @@ import {
 } from "@/lib/planner-server";
 import { createPlannerSyncScopeToken } from "@/lib/planner-sync-scope";
 import { getBillingMode, getViewerSession, isMockAuthMode } from "@/lib/runtime";
+import { listCustomIconUrl } from "@/lib/task-list-custom-icon";
 import { getReadableBrowserTaskApplication } from "@/lib/task-server";
 
 import SettingsLoading from "./loading";
@@ -340,12 +341,18 @@ async function SettingsPageContent({ activeSection, searchParams }: SettingsRout
         statusSettingsResult
           ? {
               catalog: statusSettingsResult[0].catalog,
-              lists: statusSettingsResult[1].lists.map(({ id, name, icon, colorToken }) => ({
-                id,
-                name,
-                icon,
-                colorToken
-              })),
+              lists: statusSettingsResult[1].lists.map((list) => {
+                const serialized = taskApplication.serializeList(list);
+                return {
+                  id: serialized.id,
+                  name: serialized.name,
+                  icon: serialized.icon,
+                  colorToken: serialized.colorToken,
+                  customIconUrl: serialized.hasCustomIcon
+                    ? listCustomIconUrl(serialized.id, serialized.version)
+                    : null
+                };
+              }),
               readOnly: !context.entitlement.canWrite
             }
           : null

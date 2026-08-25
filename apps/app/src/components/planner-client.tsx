@@ -27,6 +27,7 @@ import {
 } from "@/lib/planner";
 import { resolveLabelCustomIconUrl } from "@/lib/task-label-custom-icon";
 import { listCustomIconUrl } from "@/lib/task-list-custom-icon";
+import { taskListIdentityProps } from "@/lib/task-list-presentation";
 import {
   isPlannerDateHistoryEntry,
   plannerDateFromUrl,
@@ -5089,9 +5090,7 @@ export function PlannerClient({
           notes: template.notes,
           plannedMinutes: template.plannedMinutes,
           priority: template.priority,
-          listName: list?.name ?? null,
-          listIcon: list?.icon ?? null,
-          listColorToken: list?.colorToken ?? null,
+          ...taskListIdentityProps(list),
           labels,
           checklistTotal: template.checklistTotal,
           reminderLabel:
@@ -5153,9 +5152,7 @@ export function PlannerClient({
                 )
             : null,
           priority: task.priority,
-          listName: list?.name ?? null,
-          listIcon: list?.icon ?? null,
-          listColorToken: list?.colorToken ?? null,
+          ...taskListIdentityProps(list),
           labels: task.labels,
           labelColorTokens: task.labelIds?.map(
             (labelId) => allTaskLabelsById.get(labelId)?.colorToken ?? "stone"

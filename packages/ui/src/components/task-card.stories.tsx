@@ -21,6 +21,8 @@ const task = {
   completed: false,
   rolloverCount: 2
 };
+const uploadedListIcon =
+  "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl2nE8AAAAASUVORK5CYII=";
 const planTask = fn();
 const updateDuration = fn();
 const updateScheduledTime = fn();
@@ -71,6 +73,25 @@ export const Default: Story = {
     await expect(priority).toBeVisible();
     await expect(priority).toHaveClass("lucide-flag-triangle-right", "text-error-foreground");
     await expect(priority).not.toHaveClass("text-muted-foreground");
+  }
+};
+
+export const UploadedListImage: Story = {
+  args: {
+    task: {
+      ...task,
+      listName: "Gredice",
+      listIcon: "leaf",
+      listColorToken: "green",
+      listCustomIconUrl: uploadedListIcon
+    }
+  },
+  play: async ({ canvasElement }) => {
+    const customIcon = canvasElement.querySelector('[data-task-list-icon="custom"]');
+    await expect(customIcon).toBeVisible();
+    await expect(
+      canvasElement.querySelector('[data-task-list-icon="leaf"]')
+    ).not.toBeInTheDocument();
   }
 };
 

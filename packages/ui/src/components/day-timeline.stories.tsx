@@ -9,6 +9,8 @@ const onChangeDuration = fn();
 const onCorrectCompletedTiming = fn();
 const onOpenTask = fn();
 const onCreateTaskFromEvent = fn();
+const uploadedListIcon =
+  "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl2nE8AAAAASUVORK5CYII=";
 const tasks: DayTimelineTask[] = [
   {
     id: "brief",
@@ -19,6 +21,7 @@ const tasks: DayTimelineTask[] = [
     priority: "high",
     listName: "Launch",
     listIcon: "briefcase",
+    listCustomIconUrl: uploadedListIcon,
     labels: ["Focus", "Waiting", "Customer"],
     labelColorTokens: ["blue", "amber", "violet"]
   },
@@ -94,6 +97,10 @@ export const Default: Story = {
     const metadata = block.querySelector<HTMLElement>("[data-timeline-task-metadata]")!;
     await expect(metadata).toHaveTextContent("High");
     await expect(metadata).toHaveTextContent("Launch");
+    await expect(metadata.querySelector('[data-task-list-icon="custom"]')).toBeVisible();
+    await expect(
+      metadata.querySelector('[data-task-list-icon="briefcase"]')
+    ).not.toBeInTheDocument();
     await expect(metadata).toHaveTextContent("Focus");
     await expect(metadata).toHaveTextContent("Waiting");
     await expect(metadata).toHaveTextContent("+1");

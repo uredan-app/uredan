@@ -56,6 +56,7 @@ export type DayTimelineTask = {
   listName?: string | null;
   listIcon?: TaskListIconName | null;
   listColorToken?: TaskListColorToken | null;
+  listCustomIconUrl?: string | null;
   labels?: string[];
   labelColorTokens?: TaskLabelColorToken[];
   originLabel?: string | null;
@@ -204,7 +205,12 @@ function TimelineTaskMetadata({ task }: { task: DayTimelineTask }) {
       ) : null}
       {task.listName ? (
         <span className="inline-flex min-w-0 items-center gap-1">
-          <TaskListIcon icon={task.listIcon} colorToken={task.listColorToken} className="size-3" />
+          <TaskListIcon
+            icon={task.listIcon}
+            colorToken={task.listColorToken}
+            customIconUrl={task.listCustomIconUrl}
+            className="size-3"
+          />
           <span className="max-w-24 truncate">{task.listName}</span>
         </span>
       ) : null}
