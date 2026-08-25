@@ -109,18 +109,26 @@ inventory and evidence gates.
 
 The canonical URL is the `UREDAN_MCP_RESOURCE_URL` shown in authenticated
 Settings. Begin setup in the external client and complete the standards-based
-OAuth flow in the browser; never create or paste a personal access token.
+OAuth flow in the browser; never create or paste a personal access token. Use
+dynamic discovery when the authorization provider accepts every requested
+Uredan scope. Otherwise use the documented preconfigured client ID for that
+host. A client ID is public configuration; a client secret is not.
 
-- Codex: add a remote Streamable HTTP MCP server using the canonical URL and
-  complete the browser authorization.
+- Codex: add a remote Streamable HTTP MCP server using the canonical URL, exact
+  resource, documented public OAuth client ID, and required scopes, then
+  complete browser authorization with PKCE.
 - ChatGPT: add and test the plugin or MCP connection in a supported account and
-  workspace, then complete the browser authorization.
-- Claude: add a custom connector using the same URL, select Connect, and review
-  the requested scopes.
-- Cursor: install the portable plugin at user scope when available, or use the
-  secret-free Add to Cursor link for the same remote HTTP endpoint. The link is
-  an MCP-only fallback and does not install the packaged skills. Complete the
-  browser authorization without adding a project-specific credential.
+  workspace. Use its User-Defined OAuth Client option with the exact callback
+  shown for that app, then complete browser authorization.
+- Claude: add a custom connector using the same URL and its documented OAuth
+  client ID, select Connect, and review the requested scopes. Claude Code uses
+  the host-specific native MCP configuration generated with the package.
+- Cursor: install the package at user scope when available, or use the
+  secret-free Add to Cursor link for the same remote HTTP endpoint. The
+  Cursor-specific adapter supplies only the public OAuth client configuration
+  that the portable schema cannot express. The link is an MCP-only fallback and
+  does not install packaged skills. Complete browser authorization without
+  adding a project-specific credential.
 - Generic client: discover protected-resource metadata from the server,
   negotiate Streamable HTTP, request the exact resource indicator and needed
   scopes, and use Authorization Code with PKCE S256.
@@ -234,13 +242,16 @@ authentication, authorization-server coverage of every advertised resource
 scope, and a no-store `invalid_token` bearer challenge that links back to the
 exact metadata document.
 
-The audit sends no credential and never attempts consent or a tool call. A green
-result is necessary but not sufficient: it does not prove WorkOS credentials,
-grant persistence, owner isolation, authenticated tools, database-backed rate
-limits, the audit sink, telemetry alerts, client interoperability, or protected
-production smoke. Those remain separate #43 gates. In the 2026-08-25 production
-snapshot, this command is expected to fail on authorization-server scope
-alignment until WorkOS exposes every Uredan capability scope.
+The audit sends no credential and never attempts consent or a tool call. It is
+the strict generic dynamic-client lane, not a validator for preconfigured host
+clients. A green result is necessary before generic CIMD/DCR interoperability
+can be claimed, but it does not prove WorkOS credentials, grant persistence,
+owner isolation, authenticated tools, database-backed rate limits, the audit
+sink, telemetry alerts, client interoperability, or protected production smoke.
+Those remain separate #43 gates. In the 2026-08-25 production snapshot, this
+command is expected to fail on authorization-server scope alignment until
+WorkOS exposes every Uredan capability scope. A passing preconfigured-client
+smoke does not suppress or override that failure.
 
 ## Rollout and rollback
 
@@ -252,6 +263,11 @@ external sign-in URI. Its AuthKit issuer origin is
 `https://comfortable-music-86.authkit.app`. Dynamic Client Registration and
 Client ID Metadata Document discovery are both enabled so standards-based MCP
 clients can negotiate OAuth without a Uredan-specific registration path.
+Separately registered public or confidential host clients may be used when the
+host supports preconfigured OAuth and WorkOS cannot accept custom scopes for a
+dynamic client. They use the same resource and explicit scopes and do not alter
+server behavior. Public client IDs and callbacks may appear in host packages;
+confidential secrets remain only in the host's secret store.
 
 The `uredan-app` Vercel project keeps `WORKOS_API_KEY`,
 `WORKOS_AUTHKIT_DOMAIN`, `UREDAN_MCP_AUTH_MODE`, `UREDAN_MCP_RESOURCE_URL`, and
@@ -266,10 +282,12 @@ database contract suite, protected-resource discovery, OAuth failure paths,
 content-free telemetry, provider/rate-limit/audit outage behavior, and the same
 smoke suite in MCP Inspector, ChatGPT, Codex, Claude, Cursor, and one generic
 client pass in an isolated nonproduction environment and protected production.
-The 2026-08-25 OpenAI, Claude, and Cursor host snapshots and their unresolved
-shared WorkOS scope mismatch are recorded in
+The 2026-08-25 OpenAI, Claude, and Cursor host snapshots, their unresolved
+dynamic-client WorkOS scope mismatch, and the accepted preconfigured-client
+route are recorded in
 [`research/mcp-ai-access-ux.md`](./research/mcp-ai-access-ux.md#2026-08-25-openai-host-interoperability-follow-up)
-and the adjacent host follow-ups.
+and the adjacent host follow-ups. A host is not ready until its exact configured
+client independently passes the authenticated matrix.
 
 Production enablement follows the protected release workflow. Rollback sets
 `UREDAN_MCP_ENABLED=false`, which disables both the endpoint and Settings
