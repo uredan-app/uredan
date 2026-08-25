@@ -788,12 +788,16 @@ parses the URL, rejects known pooled endpoint shapes, pins the PostgreSQL
 the advisory lock, ledger checks, and DDL on one direct session.
 
 The release walks GitHub's associated pull requests from the exact CI-verified
-SHA back through every `base.sha` to the previous successful
-`uredan-production` GitHub Deployment environment. Historical pre-rebrand
-records remain unchanged, while the first Uredan record proves the complete
-merge chain from the immutable `PRODUCTION_RELEASE_BASE_SHA`. Any direct-push
-gap, ambiguous association, or wrong base repository fails before the database
-is used. A same-SHA replay skips that SHA's success record and uses the
+SHA back through every merge commit's immutable first parent to the previous
+successful `uredan-production` GitHub Deployment environment. It also requires
+the merge commit's second parent to equal the associated pull request head.
+GitHub's pull-request `base.sha` can remain stale when another pull request
+merges before the merge commit is created, so it is validated as repository
+metadata but never used as the provenance cursor. Historical pre-rebrand records
+remain unchanged, while the first Uredan record proves the complete merge chain
+from the immutable `PRODUCTION_RELEASE_BASE_SHA`. Any direct-push gap, ambiguous
+association, wrong head parent, or wrong base repository fails before the
+database is used. A same-SHA replay skips that SHA's success record and uses the
 preceding successful release, so it still verifies the complete merge chain.
 Created, pending, failed, inactive, malformed, or wrong-environment records
 never advance provenance.
