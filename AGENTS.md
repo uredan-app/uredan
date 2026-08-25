@@ -298,6 +298,7 @@ pnpm install
 pnpm dev
 pnpm format:check
 pnpm check:architecture
+pnpm env:check
 pnpm mcp:check
 pnpm lint
 pnpm typecheck
@@ -329,12 +330,15 @@ A change is complete only when:
   remain server-enforced;
 - schema changes include a safe migration and rollback/forward-fix notes;
 - public behavior, architecture, environment variables, and ADRs are updated
-  when the contract changes;
+  when the contract changes, including `.env.example`, the environment map in
+  `docs/deployment.md`, and the contract in
+  `scripts/check-environment-contract.mjs`;
 - every new user-visible feature or material user-visible behavior change has a
   completed UX impact brief linked in the pull request, including
   current-pattern evidence and regression coverage;
-- `pnpm format:check`, `pnpm check:architecture`, `pnpm mcp:check`, `pnpm lint`,
-  `pnpm typecheck`, relevant tests, and relevant builds pass;
+- `pnpm format:check`, `pnpm check:architecture`, `pnpm env:check`,
+  `pnpm mcp:check`, `pnpm lint`, `pnpm typecheck`, relevant tests, and relevant
+  builds pass;
 - logs contain no task notes, OAuth tokens, payment details, secrets, or raw
   webhook bodies;
 - the pull request explains validation evidence and any rollout risk.

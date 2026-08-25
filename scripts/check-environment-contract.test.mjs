@@ -1,0 +1,501 @@
+import { createECDH } from "node:crypto";
+
+import { describe, expect, it } from "vitest";
+
+import {
+  ALL_TARGETS,
+  auditHostedEnvironments,
+  EnvironmentContractError,
+  evaluateEnvironmentInventory,
+  parseEnvironmentContractArguments,
+  readExamplePlaceholders,
+  validateContractSources
+} from "./check-environment-contract.mjs";
+
+const placeholders = readExamplePlaceholders();
+
+function vapidPair(seed) {
+  const exchange = createECDH("prime256v1");
+  exchange.setPrivateKey(Buffer.alloc(32, seed));
+  return {
+    publicKey: exchange.getPublicKey().toString("base64url"),
+    privateKey: exchange.getPrivateKey().toString("base64url")
+  };
+}
+
+const productionPush = vapidPair(11);
+const previewPush = vapidPair(23);
+
+function compliantApp() {
+  return {
+    shared: {
+      NEXT_PUBLIC_APP_URL: "https://app.uredan.com",
+      NEXT_PUBLIC_WEB_URL: "https://uredan.com",
+      UREDAN_AUTH_MODE: "live",
+      UREDAN_BILLING_MODE: "disabled",
+      UREDAN_WEB_PUSH_ENABLED: "true",
+      WEB_PUSH_VAPID_SUBJECT: "mailto:notifications@uredan.com"
+    },
+    production: {
+      DATABASE_URL: "postgresql://app:production@production.neon.tech/uredan",
+      DATABASE_URL_UNPOOLED: "postgresql://app:production@production-direct.neon.tech/uredan",
+      NEON_AUTH_BASE_URL: "https://production.neonauth.example",
+      NEON_AUTH_COOKIE_SECRET: "production-cookie-secret-000000000000",
+      RATE_LIMIT_SECRET: "production-rate-limit-secret-0000000",
+      CRON_SECRET: "production-cron-secret-000000000000000",
+      BLOB_READ_WRITE_TOKEN: "vercel_blob_rw_production_store",
+      UREDAN_REMINDER_DELIVERY_SCHEDULED: "true",
+      UREDAN_REMINDER_DELIVERY_MANUAL: "false",
+      WEB_PUSH_VAPID_PUBLIC_KEY: productionPush.publicKey,
+      WEB_PUSH_VAPID_PRIVATE_KEY: productionPush.privateKey
+    },
+    preview: {
+      DATABASE_URL: "postgresql://app:preview@development.neon.tech/uredan",
+      DATABASE_URL_UNPOOLED: "postgresql://app:preview@development-direct.neon.tech/uredan",
+      NEON_AUTH_BASE_URL: "https://development.neonauth.example",
+      NEON_AUTH_COOKIE_SECRET: "preview-cookie-secret-00000000000000",
+      RATE_LIMIT_SECRET: "preview-rate-limit-secret-00000000000",
+      CRON_SECRET: "preview-cron-secret-0000000000000000000",
+      BLOB_READ_WRITE_TOKEN: "vercel_blob_rw_nonproduction_store",
+      UREDAN_REMINDER_DELIVERY_SCHEDULED: "false",
+      UREDAN_REMINDER_DELIVERY_MANUAL: "true",
+      WEB_PUSH_VAPID_PUBLIC_KEY: previewPush.publicKey,
+      WEB_PUSH_VAPID_PRIVATE_KEY: previewPush.privateKey,
+      UREDAN_PREVIEW_DATABASE_ISOLATED: "true"
+    }
+  };
+}
+
+function entriesFrom({ shared = {}, production = {}, preview = {}, development = {} }) {
+  const entries = [];
+  const push = (target, values) => {
+    for (const [key, value] of Object.entries(values)) {
+      entries.push(
+        typeof value === "object" && value !== null
+          ? { key, target, type: "encrypted", ...value }
+          : { key, target, type: "encrypted", value }
+      );
+    }
+  };
+  push([...ALL_TARGETS], shared);
+  push(["production"], production);
+  push(["preview"], preview);
+  push(["development"], development);
+  return entries;
+}
+
+function evaluateApp(inventory) {
+  return evaluateEnvironmentInventory({
+    project: "app",
+    entries: entriesFrom(inventory),
+    placeholders
+  });
+}
+
+describe("hosted environment contract", () => {
+  it("accepts a fully isolated production and preview configuration", () => {
+    const report = evaluateApp(compliantApp());
+
+    expect(report.violations).toEqual([]);
+    expect(report.project).toBe("uredan-app");
+    expect(report.distinctnessProofs).toBeGreaterThanOrEqual(8);
+    expect(report.unverified).toEqual([]);
+  });
+
+  it("rejects production mock auth and mock billing", () => {
+    const inventory = compliantApp();
+    inventory.shared.UREDAN_AUTH_MODE = undefined;
+    inventory.shared.UREDAN_BILLING_MODE = undefined;
+    delete inventory.shared.UREDAN_AUTH_MODE;
+    delete inventory.shared.UREDAN_BILLING_MODE;
+    inventory.production.UREDAN_AUTH_MODE = "mock";
+    inventory.production.UREDAN_BILLING_MODE = "mock";
+    inventory.preview.UREDAN_AUTH_MODE = "live";
+    inventory.preview.UREDAN_BILLING_MODE = "disabled";
+
+    expect(evaluateApp(inventory).violations).toEqual([
+      "UREDAN_AUTH_MODE must not select a mock or test mode in production; deployed environments require a configured provider.",
+      "UREDAN_BILLING_MODE must not select a mock or test mode in production; deployed environments require a configured provider."
+    ]);
+  });
+
+  it("allows disabled billing with every Stripe variable absent", () => {
+    const report = evaluateApp(compliantApp());
+
+    expect(report.violations).toEqual([]);
+  });
+
+  it("requires the complete Stripe set once billing is live", () => {
+    const inventory = compliantApp();
+    delete inventory.shared.UREDAN_BILLING_MODE;
+    inventory.production.UREDAN_BILLING_MODE = "live";
+    inventory.preview.UREDAN_BILLING_MODE = "disabled";
+
+    expect(evaluateApp(inventory).violations).toEqual([
+      "STRIPE_SECRET_KEY is required in production while UREDAN_BILLING_MODE is live.",
+      "STRIPE_WEBHOOK_SECRET is required in production while UREDAN_BILLING_MODE is live.",
+      "STRIPE_WEEKLY_PRICE_ID is required in production while UREDAN_BILLING_MODE is live.",
+      "STRIPE_ANNUAL_PRICE_ID is required in production while UREDAN_BILLING_MODE is live."
+    ]);
+  });
+
+  it("rejects a half-configured Stripe set while billing is not live", () => {
+    const inventory = compliantApp();
+    inventory.production.STRIPE_SECRET_KEY = "sk_test_partialconfiguration";
+
+    expect(evaluateApp(inventory).violations).toEqual([
+      "Stripe configuration in production is incomplete; configure every Stripe variable or none while billing is not live."
+    ]);
+  });
+
+  it("rejects a live Stripe key outside production", () => {
+    const inventory = compliantApp();
+    for (const target of ["production", "preview"]) {
+      inventory[target].STRIPE_SECRET_KEY =
+        target === "production" ? "sk_live_productionkey01" : "sk_live_leakedkey01";
+      inventory[target].STRIPE_WEBHOOK_SECRET = `whsec_${target}`;
+      inventory[target].STRIPE_WEEKLY_PRICE_ID = `price_${target}_weekly`;
+      inventory[target].STRIPE_ANNUAL_PRICE_ID = `price_${target}_annual`;
+    }
+
+    expect(evaluateApp(inventory).violations).toEqual([
+      "STRIPE_SECRET_KEY must never carry a live Stripe key outside Production."
+    ]);
+  });
+});
+
+describe("secret isolation", () => {
+  it("proves cookie and rate-limit secrets are distinct without disclosing them", () => {
+    const inventory = compliantApp();
+    inventory.preview.NEON_AUTH_COOKIE_SECRET = inventory.production.NEON_AUTH_COOKIE_SECRET;
+    inventory.preview.RATE_LIMIT_SECRET = inventory.production.RATE_LIMIT_SECRET;
+    const report = evaluateApp(inventory);
+
+    expect(report.violations).toEqual([
+      "NEON_AUTH_COOKIE_SECRET must use separate production and preview values on uredan-app.",
+      "RATE_LIMIT_SECRET must use separate production and preview values on uredan-app."
+    ]);
+    for (const violation of report.violations) {
+      expect(violation).not.toContain(inventory.production.NEON_AUTH_COOKIE_SECRET);
+      expect(violation).not.toContain(inventory.production.RATE_LIMIT_SECRET);
+    }
+  });
+
+  it("refuses to assume isolation when a required secret cannot be read", () => {
+    const inventory = compliantApp();
+    inventory.production.NEON_AUTH_COOKIE_SECRET = { type: "sensitive", value: undefined };
+
+    expect(evaluateApp(inventory).violations).toEqual([
+      "NEON_AUTH_COOKIE_SECRET cannot be proven distinct between production and preview; the audit requires a readable value in both."
+    ]);
+  });
+
+  it("rejects one entry shared between production and nonproduction targets", () => {
+    const inventory = compliantApp();
+    delete inventory.production.CRON_SECRET;
+    delete inventory.preview.CRON_SECRET;
+    inventory.shared.CRON_SECRET = "one-secret-reused-in-every-environment";
+
+    expect(evaluateApp(inventory).violations).toEqual([
+      "CRON_SECRET must not share one Vercel entry between Production and nonproduction targets.",
+      "CRON_SECRET must use separate production and preview values on uredan-app.",
+      "CRON_SECRET must use separate production and development values on uredan-app."
+    ]);
+  });
+
+  it("rejects hosted reuse of a checked-in placeholder", () => {
+    const inventory = compliantApp();
+    inventory.production.UREDAN_WORK_SOURCES_CREDENTIAL_KEYS = placeholders.get(
+      "UREDAN_WORK_SOURCES_CREDENTIAL_KEYS"
+    );
+
+    expect(evaluateApp(inventory).violations).toEqual([
+      "UREDAN_WORK_SOURCES_CREDENTIAL_KEYS reuses the checked-in .env.example placeholder in production; replace it with an environment-specific value."
+    ]);
+  });
+
+  it("never repeats a configured secret in its findings", () => {
+    const inventory = compliantApp();
+    inventory.production.DATABASE_URL = "postgres-not-a-url";
+    inventory.production.GITHUB_APP_PRIVATE_KEY =
+      "not-a-pem-private-key-value-000000000000000000000000000000";
+    inventory.production.NEON_AUTH_COOKIE_SECRET = "short";
+    const report = evaluateApp(inventory);
+
+    expect(report.violations.length).toBeGreaterThan(0);
+    for (const violation of report.violations) {
+      expect(violation).not.toContain("postgres-not-a-url");
+      expect(violation).not.toContain("not-a-pem-private-key-value");
+      expect(violation).not.toContain("short");
+    }
+  });
+});
+
+describe("deployment target scoping", () => {
+  it("keeps the Preview isolation flag out of every other target", () => {
+    const inventory = compliantApp();
+    delete inventory.preview.UREDAN_PREVIEW_DATABASE_ISOLATED;
+    inventory.shared.UREDAN_PREVIEW_DATABASE_ISOLATED = "true";
+
+    expect(evaluateApp(inventory).violations).toEqual([
+      "UREDAN_PREVIEW_DATABASE_ISOLATED is a Preview-only isolation flag and must be attached to Preview alone."
+    ]);
+  });
+
+  it("requires Preview database variables when branch isolation is off", () => {
+    const inventory = compliantApp();
+    inventory.preview.UREDAN_PREVIEW_DATABASE_ISOLATED = "false";
+    delete inventory.preview.DATABASE_URL_UNPOOLED;
+
+    expect(evaluateApp(inventory).violations).toEqual([
+      "UREDAN_PREVIEW_DATABASE_ISOLATED must be true in preview; the app build refuses Preview migrations without a verified Neon branch.",
+      "DATABASE_URL_UNPOOLED is required in preview unless UREDAN_PREVIEW_DATABASE_ISOLATED enables Neon branch-per-preview provisioning."
+    ]);
+  });
+
+  it("reports missing production database variables", () => {
+    const inventory = compliantApp();
+    delete inventory.production.DATABASE_URL;
+
+    expect(evaluateApp(inventory).violations).toEqual([
+      "DATABASE_URL is missing from the production environment of uredan-app."
+    ]);
+  });
+
+  it("rejects contradictory duplicate entries and unknown variables", () => {
+    const entries = entriesFrom(compliantApp());
+    entries.push({
+      key: "CRON_SECRET",
+      target: ["production"],
+      type: "encrypted",
+      value: "second"
+    });
+    entries.push({
+      key: "UREDAN_LEGACY_FLAG",
+      target: ["production"],
+      type: "plain",
+      value: "true"
+    });
+    const report = evaluateEnvironmentInventory({ project: "app", entries, placeholders });
+
+    expect(report.violations).toEqual([
+      "CRON_SECRET has more than one production entry on uredan-app; remove the contradictory duplicate.",
+      "UREDAN_LEGACY_FLAG is configured on uredan-app but is not part of the hosted environment contract."
+    ]);
+  });
+
+  it("ignores branch-scoped Preview entries as deployment-time overrides", () => {
+    const entries = entriesFrom(compliantApp());
+    entries.push({
+      key: "DATABASE_URL",
+      target: ["preview"],
+      type: "encrypted",
+      gitBranch: "feat/example",
+      value: "postgresql://app:branch@branch.neon.tech/uredan"
+    });
+    const report = evaluateEnvironmentInventory({ project: "app", entries, placeholders });
+
+    expect(report.violations).toEqual([]);
+    expect(report.branchScoped).toBe(1);
+  });
+
+  it("keeps server-only variables off the public website project", () => {
+    const report = evaluateEnvironmentInventory({
+      project: "web",
+      entries: entriesFrom({
+        shared: {
+          NEXT_PUBLIC_APP_URL: "https://app.uredan.com",
+          NEXT_PUBLIC_WEB_URL: "https://uredan.com"
+        },
+        production: { DATABASE_URL: "postgresql://app:production@production.neon.tech/uredan" }
+      }),
+      placeholders
+    });
+
+    expect(report.violations).toEqual([
+      "DATABASE_URL is configured on uredan-web but is not part of the hosted environment contract."
+    ]);
+  });
+});
+
+describe("URL and mode formats", () => {
+  it("pins the canonical production origins", () => {
+    const inventory = compliantApp();
+    delete inventory.shared.NEXT_PUBLIC_APP_URL;
+    inventory.production.NEXT_PUBLIC_APP_URL = "https://app.uredan.com/planner?tab=today";
+    inventory.preview.NEXT_PUBLIC_APP_URL = "http://preview.uredan.com";
+
+    expect(evaluateApp(inventory).violations).toEqual([
+      "NEXT_PUBLIC_APP_URL must be exactly https://app.uredan.com in production.",
+      "NEXT_PUBLIC_APP_URL must be an absolute HTTPS origin without credentials, path, query, or fragment in production.",
+      "NEXT_PUBLIC_APP_URL must be an absolute HTTPS origin without credentials, path, query, or fragment in preview."
+    ]);
+  });
+
+  it("derives the MCP resource URL from the public application origin", () => {
+    const inventory = compliantApp();
+    inventory.shared.UREDAN_MCP_ENABLED = "false";
+    inventory.production.UREDAN_MCP_RESOURCE_URL = "https://app.uredan.com/api/mcp";
+
+    expect(evaluateApp(inventory).violations).toEqual([
+      "UREDAN_MCP_RESOURCE_URL must be exactly the /mcp URL derived from NEXT_PUBLIC_APP_URL in production."
+    ]);
+  });
+
+  it("requires the full WorkOS set once MCP is enabled", () => {
+    const inventory = compliantApp();
+    inventory.production.UREDAN_MCP_ENABLED = "true";
+    inventory.production.UREDAN_MCP_RESOURCE_URL = "https://app.uredan.com/mcp";
+
+    expect(evaluateApp(inventory).violations).toEqual([
+      "UREDAN_MCP_AUTH_MODE is required in production while UREDAN_MCP_ENABLED is true.",
+      "WORKOS_API_KEY is required in production while UREDAN_MCP_ENABLED is true.",
+      "WORKOS_AUTHKIT_DOMAIN is required in production while UREDAN_MCP_ENABLED is true.",
+      "WORKOS_MCP_INTROSPECTION_CLIENT_ID is required in production while UREDAN_MCP_ENABLED is true.",
+      "WORKOS_MCP_INTROSPECTION_CLIENT_SECRET is required in production while UREDAN_MCP_ENABLED is true."
+    ]);
+  });
+
+  it("rejects a deployed mock provider mode", () => {
+    const inventory = compliantApp();
+    inventory.preview.UREDAN_GITHUB_MODE = "mock";
+
+    expect(evaluateApp(inventory).violations).toEqual([
+      "UREDAN_GITHUB_MODE must not select a mock or test mode in preview; deployed environments require a configured provider."
+    ]);
+  });
+
+  it("requires provider credentials and a platform flag before a provider is enabled", () => {
+    const inventory = compliantApp();
+    inventory.production.UREDAN_GITHUB_ENABLED = "true";
+    inventory.production.UREDAN_GITHUB_MODE = "live";
+
+    expect(evaluateApp(inventory).violations).toEqual([
+      "UREDAN_WORK_SOURCES_ENABLED must be true in production while UREDAN_GITHUB_ENABLED is true.",
+      "GITHUB_APP_ID is required in production while UREDAN_GITHUB_ENABLED is true.",
+      "GITHUB_APP_SLUG is required in production while UREDAN_GITHUB_ENABLED is true.",
+      "GITHUB_APP_CLIENT_ID is required in production while UREDAN_GITHUB_ENABLED is true.",
+      "GITHUB_APP_CLIENT_SECRET is required in production while UREDAN_GITHUB_ENABLED is true.",
+      "GITHUB_APP_PRIVATE_KEY is required in production while UREDAN_GITHUB_ENABLED is true.",
+      "GITHUB_APP_WEBHOOK_SECRET is required in production while UREDAN_GITHUB_ENABLED is true."
+    ]);
+  });
+});
+
+describe("reminder delivery combinations", () => {
+  it("rejects two enabled delivery modes", () => {
+    const inventory = compliantApp();
+    inventory.preview.UREDAN_REMINDER_DELIVERY_SCHEDULED = "true";
+
+    expect(evaluateApp(inventory).violations).toEqual([
+      "Exactly one of UREDAN_REMINDER_DELIVERY_SCHEDULED and UREDAN_REMINDER_DELIVERY_MANUAL must be enabled in preview.",
+      "UREDAN_REMINDER_DELIVERY_SCHEDULED must stay disabled in preview because Vercel invokes Cron Jobs only for Production."
+    ]);
+  });
+
+  it("keeps the manual smoke mode out of production", () => {
+    const inventory = compliantApp();
+    inventory.production.UREDAN_REMINDER_DELIVERY_MANUAL = "true";
+
+    expect(evaluateApp(inventory).violations).toEqual([
+      "Exactly one of UREDAN_REMINDER_DELIVERY_SCHEDULED and UREDAN_REMINDER_DELIVERY_MANUAL must be enabled in production.",
+      "UREDAN_REMINDER_DELIVERY_MANUAL is a Preview-only smoke mode and must stay disabled in production."
+    ]);
+  });
+
+  it("rejects a VAPID key pair that does not match", () => {
+    const inventory = compliantApp();
+    inventory.production.WEB_PUSH_VAPID_PUBLIC_KEY = previewPush.publicKey;
+
+    expect(evaluateApp(inventory).violations).toEqual([
+      "WEB_PUSH_VAPID_PUBLIC_KEY must be the public key of WEB_PUSH_VAPID_PRIVATE_KEY in production.",
+      "WEB_PUSH_VAPID_PUBLIC_KEY must use separate production and preview values on uredan-app."
+    ]);
+  });
+
+  it("requires delivery keys once web push is enabled", () => {
+    const inventory = compliantApp();
+    delete inventory.production.WEB_PUSH_VAPID_PRIVATE_KEY;
+
+    expect(evaluateApp(inventory).violations).toEqual([
+      "WEB_PUSH_VAPID_PRIVATE_KEY is required in production while UREDAN_WEB_PUSH_ENABLED is true."
+    ]);
+  });
+});
+
+describe("contract sources", () => {
+  it("keeps the contract, .env.example, docs, and pinned origins aligned", () => {
+    const result = validateContractSources();
+
+    expect(result.violations).toEqual([]);
+    expect(result.variables).toBe(placeholders.size);
+    expect(result.documented).toBeGreaterThan(0);
+  });
+});
+
+describe("command line and transport", () => {
+  it("defaults to the offline source check and accepts a single project", () => {
+    expect(parseEnvironmentContractArguments([])).toEqual({
+      mode: "sources",
+      projects: ["app", "web"]
+    });
+    expect(parseEnvironmentContractArguments(["--hosted", "--project", "app"])).toEqual({
+      mode: "hosted",
+      projects: ["app"]
+    });
+    expect(() => parseEnvironmentContractArguments(["--project", "storybook"])).toThrow(
+      EnvironmentContractError
+    );
+    expect(() => parseEnvironmentContractArguments(["--everything"])).toThrow(
+      EnvironmentContractError
+    );
+    expect(() => parseEnvironmentContractArguments(["--project", "app"])).toThrow(
+      "--project applies only to the hosted audit."
+    );
+  });
+
+  it("reads every page of the hosted inventory without a token in the query", async () => {
+    const requested = [];
+    const pages = [
+      { envs: entriesFrom(compliantApp()).slice(0, 5), pagination: { next: 1700000000000 } },
+      { envs: entriesFrom(compliantApp()).slice(5), pagination: { next: null } }
+    ];
+    const request = async (url, init) => {
+      requested.push({ authorization: init.headers.Authorization, url });
+      return { ok: true, json: async () => pages[requested.length - 1] };
+    };
+
+    const [report] = await auditHostedEnvironments({
+      environment: {
+        VERCEL_TOKEN: "vercel-token",
+        VERCEL_ORG_ID: "team_uredan",
+        VERCEL_APP_PROJECT_ID: "prj_app"
+      },
+      placeholders,
+      projects: ["app"],
+      request
+    });
+
+    expect(report.violations).toEqual([]);
+    expect(requested).toHaveLength(2);
+    for (const { authorization, url } of requested) {
+      expect(authorization).toBe("Bearer vercel-token");
+      expect(url).toContain("teamId=team_uredan");
+      expect(url).not.toContain("vercel-token");
+    }
+    expect(requested[1].url).toContain("until=1700000000000");
+  });
+
+  it("fails closed when the audit has no credential or project", async () => {
+    await expect(
+      auditHostedEnvironments({ environment: {}, placeholders, projects: ["app"] })
+    ).rejects.toThrow(EnvironmentContractError);
+    await expect(
+      auditHostedEnvironments({
+        environment: { VERCEL_TOKEN: "vercel-token" },
+        placeholders,
+        projects: ["app"]
+      })
+    ).rejects.toThrow("VERCEL_APP_PROJECT_ID is required");
+  });
+});

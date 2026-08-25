@@ -153,6 +153,7 @@ POST http://localhost:3000/api/billing/webhook
 ```sh
 pnpm format:check
 pnpm check:architecture
+pnpm env:check
 pnpm mcp:check
 pnpm lint
 pnpm typecheck

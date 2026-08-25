@@ -87,6 +87,7 @@ The complete CI contract is:
 ```sh
 pnpm format:check
 pnpm check:architecture
+pnpm env:check
 pnpm mcp:check
 pnpm lint
 pnpm typecheck
