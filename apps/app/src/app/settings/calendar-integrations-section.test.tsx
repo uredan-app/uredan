@@ -84,10 +84,10 @@ describe("CalendarIntegrationsSection", () => {
     const disclosureIndex = html.lastIndexOf("Read the privacy notice");
     expect(disclosureIndex).toBeGreaterThan(-1);
     expect(disclosureIndex).toBeLessThan(html.indexOf("Add another account"));
-    expect(html.indexOf("Add another account")).toBeLessThan(html.indexOf("Connected accounts"));
-    expect(html.indexOf("Connected accounts")).toBeLessThan(
+    expect(html.indexOf("Add another account")).toBeLessThan(
       html.lastIndexOf(">Calendar preferences<")
     );
+    expect(html).not.toContain(">Connected accounts<");
   });
 
   it("shows the same-use disclosure immediately before reconnecting Google", () => {
@@ -103,7 +103,7 @@ describe("CalendarIntegrationsSection", () => {
     expect(html).toContain("never to change Google Calendar, advertise, or train general AI");
   });
 
-  it("renders repeated account sections without exposing local identifiers", () => {
+  it("consolidates provider-marked account and calendar management", () => {
     const html = renderToStaticMarkup(
       <CalendarIntegrationsSection
         {...baseProps}
@@ -123,6 +123,10 @@ describe("CalendarIntegrationsSection", () => {
     expect(html).toContain("personal@example.com");
     expect(html).toContain("Add another account");
     expect(html).toContain("Calendar preferences");
+    expect(html).not.toContain(">Connected accounts<");
+    expect(html).toContain('src="/providers/google-calendar.svg"');
+    expect(html).toContain('aria-label="Manage work@example.com"');
+    expect(html).not.toContain('aria-label="Manage personal@example.com"');
     expect(html).toContain("Settings for Work");
     expect(html).toContain("background-color:#3B82F6");
     expect(html).not.toContain("cal_account_1");

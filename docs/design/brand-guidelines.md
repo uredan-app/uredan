@@ -345,9 +345,11 @@ Every later registered provider follows the same provider-neutral identity
 rule accepted by
 [ADR 0040](../adr/0040-bounded-provider-integration-platform.md). A
 provider-approved mark may appear once beside the visible provider-group name
-and as subordinate recognition metadata on a selected source or linked task.
-It never creates a provider-colored page, task surface, connection-health
-color, account avatar, ambient theme, gradient, animation, or component token.
+and as subordinate recognition metadata on a selected source, linked task, or
+integration-account choice. In an account choice it is compact and decorative,
+never replaces the complete account label, and does not become an account
+avatar. It never creates a provider-colored page, task surface,
+connection-health color, ambient theme, gradient, animation, or component token.
 Compact multi-source summaries keep complete text and accessible names; task
 details list every provider and source. Healthy state stays neutral and quiet.
 Pending, stale, permission, failure, outbound delivery, and destructive states
