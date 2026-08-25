@@ -36,7 +36,7 @@ import {
   transitionRecurringTask,
   type TaskSystemTaskPayload
 } from "@/lib/task-system-client";
-import { createDueDateOptions } from "@/lib/task-date-options";
+import { createAvailableWorkPlanningOptions, createDueDateOptions } from "@/lib/task-date-options";
 import { attachDraftsToTask, type ClientTaskAttachment } from "@/lib/task-attachments-client";
 import { openCodexTaskHandoff } from "@/lib/codex-task-deep-link";
 import { copyTaskAssistantHandoff } from "@/lib/task-assistant-handoff";
@@ -1075,6 +1075,10 @@ export function TasksClient({
       },
       { value: null, label: "No planned day" }
     ],
+    [today]
+  );
+  const availableWorkPlanningOptions = useMemo(
+    () => createAvailableWorkPlanningOptions(today),
     [today]
   );
   const dueOptions = useMemo<TaskDayOption[]>(() => createDueDateOptions(today), [today]);
@@ -2558,6 +2562,16 @@ export function TasksClient({
     ],
     [activeLists, currentAvailableWorkDestination, viewCopy?.title]
   );
+  const availableWorkAdditionalDestinations = useMemo(() => {
+    const seen = new Set<string>();
+    return availableWorkDestinations.filter(({ destination }) => {
+      if (destination.kind === "braindump" || destination.kind === "today") return false;
+      const key = destination.kind === "list" ? `list:${destination.listId}` : destination.kind;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+  }, [availableWorkDestinations]);
   const availableWorkDefaultDestination = currentAvailableWorkDestination ?? {
     kind: "braindump" as const
   };
@@ -8452,7 +8466,8 @@ export function TasksClient({
                 className="h-full min-h-0"
                 sourceNavigation={workSourceNavigation}
                 items={availableWork.items}
-                destinations={availableWorkDestinations}
+                destinations={availableWorkAdditionalDestinations}
+                planningOptions={availableWorkPlanningOptions}
                 busyItemId={availableWork.busyItemId}
                 loading={availableWork.loading}
                 loadingMore={availableWork.loadingMore}
@@ -8475,6 +8490,7 @@ export function TasksClient({
                 }}
                 onAdd={availableWork.add}
                 onAddTo={availableWork.addTo}
+                onAddToPlanning={availableWork.addToPlanning}
                 onRetry={availableWork.retry}
                 onQueryChange={availableWork.setQuery}
                 onItemKindChange={availableWork.setItemKind}

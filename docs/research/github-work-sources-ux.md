@@ -11,6 +11,110 @@ Related decisions: [ADR 0010](../adr/0010-offline-first-task-sync.md),
 [ADR 0012](../adr/0012-mcp-first-application-access.md), and
 [ADR 0027](../adr/0027-read-only-calendar-integrations.md).
 
+## GitHub Add-to planning picker impact
+
+Reviewed: 2026-08-25
+
+Related decisions: [ADR 0038](../adr/0038-read-only-github-work-sources.md)
+and [ADR 0040](../adr/0040-bounded-provider-integration-platform.md).
+
+### User outcome and frequency
+
+While reviewing GitHub work, an owner can place an item on Today, Tomorrow, in
+one week, this week's Backlog, next week's Backlog, Braindump, or any date from
+the calendar before Uredan creates the linked task. The primary **Add** remains
+the frequent one-step path to the host's current deterministic destination;
+**Add to...** remains the optional two-step path when a different placement is
+needed.
+
+Success means the picker uses the same planning vocabulary and calendar as an
+ordinary task card, avoids a long list of individual dates, and creates exactly
+one linked task in the selected canonical placement.
+
+### Existing journey and regression surface
+
+The current **Add to...** dropdown renders every host-provided destination as a
+flat menu. In Planner that produces a long sequence of visible date labels plus
+Braindump and the current Backlog, with no custom calendar or next-week Backlog.
+Tasks adds deterministic smart views and Lists but likewise lacks the standard
+planning picker. The standard flow is **Add** once; the alternate flow is
+**Add to... -> destination**. Both step counts remain unchanged.
+
+The regression surface is direct Add, Tasks-view and List destinations,
+Braindump placement, day and Backlog placement, custom-date focus and calendar
+collision behavior, keyboard and touch operation, item busy/error rollback,
+read-only and stale rows, narrow overflow, drag placement, and browser/MCP use
+of the same canonical create-task capability.
+
+### Current pattern evidence
+
+`TaskDayPicker` already combines short planning options with the shared
+Base UI/shadcn Calendar, date-only selection, viewport-bounded scrolling,
+keyboard and touch input, Escape dismissal, focus return, saving state, and an
+inline selection error. Planner and Tasks task cards already use this component
+for planned dates. The existing GitHub research and ADR 0038 already accept a
+labelled inline **Add to...** path and deterministic day or Backlog placement.
+This is the exact accepted local pattern, so further external-product research
+would not change the insertion point or interaction model.
+
+### Options and rejected alternatives
+
+1. Keep adding individual date rows to the dropdown. Rejected because the menu
+   grows with the visible range and still cannot represent an arbitrary date.
+2. Open Task details after creating in Braindump. Rejected because it creates
+   first, adds interruption, and weakens atomic placement.
+3. Add a separate date modal. Rejected because routine reversible planning is
+   already served by the anchored shared picker.
+4. Reuse `TaskDayPicker`, prepend any valid non-planning Tasks destinations,
+   and map its day or Backlog selection into the existing Available-work
+   destination union. Selected because it preserves context and authority while
+   replacing the long flat date list.
+
+### Recommended integration and before/after steps
+
+Keep the compact ghost **Add to...** trigger before the primary **Add** button.
+Open the shared picker with any valid current Tasks view or List destinations,
+then the short planning choices **Braindump**, **Today**, **Tomorrow**, **In one
+week**, **This week's backlog**, and **Next week's backlog**, followed by the
+shared calendar labelled **Choose a planned date**. Do not enumerate every
+visible Planner date.
+
+Selecting a named destination or calendar day immediately submits the existing
+atomic source-item create-task capability. On success, close the picker, remove
+the item, and retain the host's existing announcement. Escape closes without a
+mutation and returns focus to **Add to...**. Direct Add and desktop drag keep
+their current destinations and step counts.
+
+### State, responsive, accessibility, and data contract
+
+- Desktop, 375 px, keyboard, and touch reuse the shared popover's bounded
+  geometry, 44 px coarse-pointer targets, calendar labels, focus management,
+  and reduced-motion behavior. No long-press or drag-only action is added.
+- Read-only, stale, or busy items disable the trigger. Loading and empty states
+  have no item action. A failed create keeps the row and panel-level error so
+  the owner can retry; no destructive behavior is introduced.
+- Named days and custom calendar choices remain local date-only `YYYY-MM-DD`
+  values. Backlog choices remain Monday `backlogWeekStart` values. Braindump
+  remains unplanned. Drag remains limited to rendered valid drop targets.
+- The owner-scoped create-task route, idempotency, task/source association,
+  entitlement, provider read-only authority, browser capability, MCP tool, and
+  destination schemas are unchanged. This is presentation and client mapping
+  over already-valid destinations.
+
+### Verification plan
+
+- Extend the Available work interaction story to open **Add to...**, choose
+  Tomorrow and next week's Backlog, reopen it, choose a custom calendar date,
+  and assert exact destination callbacks plus focus return on Escape.
+- Cover retained current-view/List choices, Braindump, disabled read-only and
+  stale rows, failed creation preservation, and the unchanged direct Add order.
+- Verify Planner without a `date` still directly adds to Today, an explicit URL
+  date remains the direct destination, and Tasks retains its deterministic
+  current-view default.
+- Inspect desktop and 375 px renderings for popover fit and scrolling, then run
+  shared UI/Storybook accessibility, focused browser coverage, format,
+  architecture, MCP, lint, typecheck, tests, and relevant builds.
+
 ## Work-source row rhythm and flat sectioning impact
 
 Reviewed: 2026-08-25

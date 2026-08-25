@@ -52,9 +52,14 @@ const meta = {
   args: {
     id: "available-work-github",
     items: [item],
-    destinations: [
-      { id: "today", label: "Today" },
-      { id: "braindump", label: "Braindump" }
+    destinations: [{ id: "important", label: "Important" }],
+    planningOptions: [
+      { value: null, label: "Braindump" },
+      { value: "2026-08-25", label: "Today" },
+      { value: "2026-08-26", label: "Tomorrow" },
+      { value: "2026-09-01", label: "In one week" },
+      { value: "backlog:2026-08-24", label: "This week’s backlog" },
+      { value: "backlog:2026-08-31", label: "Next week’s backlog" }
     ],
     defaultDestinationLabel: "Today",
     sourceNavigation: sourceTabs,
@@ -70,7 +75,8 @@ const meta = {
       { owner: "enterwell", name: "digit", sourceContainer: "enterwell/digit" }
     ],
     onAdd: fn(),
-    onAddTo: fn()
+    onAddTo: fn(),
+    onAddToPlanning: fn()
   }
 } satisfies Meta<typeof AvailableWorkPanel>;
 
@@ -141,6 +147,56 @@ export const Default: Story = {
 };
 
 export const Empty: Story = { args: { items: [] } };
+
+export const PlanningPicker: Story = {
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    const documentBody = within(canvasElement.ownerDocument.body);
+    const addTo = canvas.getByRole("button", {
+      name: `Add ${item.title} to another destination`
+    });
+
+    await userEvent.click(addTo);
+    let picker = await documentBody.findByRole("dialog", { name: "Add to" });
+    await waitFor(() => expect(picker).toBeVisible());
+    await expect(within(picker).getByRole("button", { name: "Important" })).toBeVisible();
+    await expect(within(picker).getByRole("button", { name: "Braindump" })).toBeVisible();
+    await expect(within(picker).getByRole("button", { name: "Tomorrow" })).toBeVisible();
+    await expect(within(picker).getByRole("button", { name: "Next week’s backlog" })).toBeVisible();
+    await expect(
+      within(picker).getByRole("group", { name: "Choose a planned date" })
+    ).toBeVisible();
+
+    await userEvent.click(within(picker).getByRole("button", { name: "Important" }));
+    await expect(args.onAddTo).toHaveBeenCalledWith(item, "important");
+
+    await userEvent.click(addTo);
+    picker = await documentBody.findByRole("dialog", { name: "Add to" });
+    await waitFor(() => expect(picker).toBeVisible());
+    await userEvent.click(within(picker).getByRole("button", { name: "Tomorrow" }));
+    await expect(args.onAddToPlanning).toHaveBeenCalledWith(item, "2026-08-26");
+
+    await userEvent.click(addTo);
+    picker = await documentBody.findByRole("dialog", { name: "Add to" });
+    await waitFor(() => expect(picker).toBeVisible());
+    await userEvent.click(within(picker).getByRole("button", { name: "Next week’s backlog" }));
+    await expect(args.onAddToPlanning).toHaveBeenCalledWith(item, "backlog:2026-08-31");
+
+    await userEvent.click(addTo);
+    picker = await documentBody.findByRole("dialog", { name: "Add to" });
+    await waitFor(() => expect(picker).toBeVisible());
+    const calendar = within(picker).getByRole("group", { name: "Choose a planned date" });
+    await userEvent.click(within(calendar).getByRole("button", { name: /Sunday, August 30/ }));
+    await expect(args.onAddToPlanning).toHaveBeenCalledWith(item, "2026-08-30");
+
+    await userEvent.click(addTo);
+    picker = await documentBody.findByRole("dialog", { name: "Add to" });
+    await waitFor(() => expect(picker).toBeVisible());
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(addTo).toHaveFocus());
+  }
+};
+
 export const Loading: Story = { args: { items: [], loading: true } };
 export const Error: Story = { args: { items: [], error: "GitHub is unavailable.", onRetry: fn() } };
 export const Stale: Story = {

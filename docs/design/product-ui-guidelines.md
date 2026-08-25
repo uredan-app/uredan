@@ -2454,6 +2454,15 @@ GitHub source action, bounded search and filters, and explicit Load more.
 Connection management remains in Settings and is not duplicated in the source
 panel.
 
+**Add to...** uses the shared planned-date picker rather than enumerating the
+visible Planner dates as a long flat menu. Keep valid non-planning Tasks
+destinations first when present, then offer Braindump, Today, Tomorrow, In one
+week, this week's Backlog, next week's Backlog, and the shared calendar for any
+date. A selection atomically creates and places the linked task through the
+existing destination contract. Escape cancels and returns focus to the trigger;
+failure keeps the item available. Direct **Add** keeps the host's current
+deterministic default, and drag remains limited to rendered valid drop targets.
+
 An inactive configured source may show one small blue dot when its successfully
 loaded first page contains items not yet seen on this device. The dot is a quiet
 recognition cue, never a count, global notification, provider lifecycle state,
@@ -2471,13 +2480,15 @@ permission, bounded identity/projection, browser/MCP semantics, and rollout
 evidence.
 
 Fine-pointer drag begins only from non-interactive row space after the existing
-movement threshold. No task or link exists until drop. Valid destinations are
-Braindump, a visible Planner day, the visible Weekly Backlog, and Tasks views
+movement threshold. No task or link exists until drop. Valid drop destinations
+are Braindump, a visible Planner day, the visible Weekly Backlog, and Tasks views
 whose canonical composer configuration deterministically supplies one
 compatible property set. Upcoming, Overdue, Completed, Files, Archived, Trash,
 ambiguous filters, and read-only views never activate and never fall back.
-**Add to...** submits the same atomic capability for the same destinations.
-Escape cancels drag before menus and closes the Available work panel last.
+**Add to...** submits the same atomic capability and may additionally resolve a
+named or calendar-selected planned day and this or next week's Backlog without
+requiring that destination to be rendered as a drop target. Escape cancels drag
+before menus and closes the Available work panel last.
 
 Task creation, source association, deterministic placement properties, and
 order are one server-authoritative transaction. Pending state disables only the

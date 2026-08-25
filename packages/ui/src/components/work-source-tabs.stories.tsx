@@ -69,10 +69,18 @@ function WorkSourceRailExample() {
           stale: false
         }
       ]}
-      destinations={[{ id: "braindump", label: "Braindump" }]}
+      destinations={[]}
+      planningOptions={[
+        { value: null, label: "Braindump" },
+        { value: "2026-08-25", label: "Today" },
+        { value: "2026-08-26", label: "Tomorrow" },
+        { value: "backlog:2026-08-24", label: "This week’s backlog" },
+        { value: "backlog:2026-08-31", label: "Next week’s backlog" }
+      ]}
       defaultDestinationLabel="Braindump"
       onAdd={() => undefined}
       onAddTo={() => undefined}
+      onAddToPlanning={() => undefined}
       onItemKindChange={() => undefined}
       onRelationshipChange={() => undefined}
       onQueryChange={() => undefined}
