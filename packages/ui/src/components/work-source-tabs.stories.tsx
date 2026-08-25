@@ -1,0 +1,214 @@
+import type { Meta, StoryObj } from "@storybook/react-vite";
+import { InboxIcon } from "lucide-react";
+import { useState } from "react";
+import { expect, userEvent, waitFor, within } from "storybook/test";
+
+import { AvailableWorkPanel } from "./available-work-panel";
+import { BraindumpPanel } from "./braindump-panel";
+import { GitHubIcon } from "./github-icon";
+import { WorkSourceTabs } from "./work-source-tabs";
+
+const tabs = [
+  {
+    id: "braindump",
+    label: "Braindump",
+    icon: <InboxIcon />,
+    panelId: "work-source-braindump-content"
+  },
+  {
+    id: "github",
+    label: "GitHub",
+    icon: <GitHubIcon />,
+    panelId: "work-source-github-content"
+  }
+];
+
+function WorkSourceTabsExample() {
+  const [value, setValue] = useState("braindump");
+  const activeTab = tabs.find((tab) => tab.id === value);
+  return (
+    <>
+      <WorkSourceTabs value={value} tabs={tabs} onValueChange={setValue} />
+      <span id={activeTab?.panelId} className="sr-only">
+        {activeTab?.label} source selected
+      </span>
+    </>
+  );
+}
+
+function WorkSourceRailExample() {
+  const [value, setValue] = useState("braindump");
+  const sourceTabs = (
+    <WorkSourceTabs
+      value={value}
+      tabs={tabs}
+      onValueChange={(nextValue) => {
+        setValue(nextValue);
+        requestAnimationFrame(() => {
+          document.querySelector<HTMLElement>(`[data-work-source-tab="${nextValue}"]`)?.focus();
+        });
+      }}
+    />
+  );
+
+  return value === "github" ? (
+    <AvailableWorkPanel
+      id="work-source-github"
+      sourceNavigation={sourceTabs}
+      items={[
+        {
+          id: "10000000-0000-4000-8000-000000000001",
+          provider: "github",
+          title: "Move available work into source tabs",
+          itemKind: "issue",
+          lifecycleState: "open",
+          relationship: "author",
+          repository: { owner: "uredan-app", name: "uredan", number: 501 },
+          accountLabels: ["uredan-app"],
+          externalUrl: "https://github.com/uredan-app/uredan/issues/501",
+          stale: false
+        }
+      ]}
+      destinations={[{ id: "braindump", label: "Braindump" }]}
+      onAdd={() => undefined}
+      onAddTo={() => undefined}
+      onItemKindChange={() => undefined}
+      onRelationshipChange={() => undefined}
+      onQueryChange={() => undefined}
+    />
+  ) : (
+    <BraindumpPanel
+      id="work-source-braindump"
+      sourceNavigation={sourceTabs}
+      tasks={[]}
+      onAddTask={() => undefined}
+    />
+  );
+}
+
+const meta = {
+  title: "Product/WorkSourceTabs",
+  component: WorkSourceTabs,
+  render: () => <WorkSourceTabsExample />,
+  decorators: [
+    (Story) => (
+      <div className="w-80 rounded-xl border bg-background/80">
+        <Story />
+      </div>
+    )
+  ],
+  args: {
+    value: "braindump",
+    tabs,
+    onValueChange: () => undefined
+  }
+} satisfies Meta<typeof WorkSourceTabs>;
+
+export default meta;
+type Story = StoryObj<typeof meta>;
+
+export const Default: Story = {
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const braindump = canvas.getByRole("tab", { name: "Braindump" });
+    const github = canvas.getByRole("tab", { name: "GitHub" });
+
+    await expect(braindump).toHaveAttribute("aria-selected", "true");
+    await expect(github).toHaveAttribute("aria-selected", "false");
+    await expect(braindump.getBoundingClientRect().height).toBe(28);
+    await expect(github.getBoundingClientRect().height).toBe(28);
+    await expect(within(braindump).getByText("Braindump")).toBeVisible();
+    await expect(within(github).queryByText("GitHub")).not.toBeInTheDocument();
+    await braindump.focus();
+    await userEvent.keyboard("{ArrowRight}");
+    await expect(github).toHaveFocus();
+    await expect(github).toHaveAttribute("aria-selected", "true");
+    await expect(github).toHaveAttribute("aria-controls", "work-source-github-content");
+    await expect(within(github).getByText("GitHub")).toBeVisible();
+    await expect(within(braindump).queryByText("Braindump")).not.toBeInTheDocument();
+  }
+};
+
+export const Narrow: Story = {
+  parameters: { viewport: { defaultViewport: "mobile1" } },
+  play: async ({ canvasElement }) => {
+    const tabsInCanvas = within(canvasElement).getAllByRole("tab");
+    for (const tab of tabsInCanvas) {
+      const bounds = tab.getBoundingClientRect();
+      await expect(bounds.width).toBeGreaterThanOrEqual(44);
+      await expect(bounds.height).toBeGreaterThanOrEqual(44);
+      const visual = tab.querySelector<HTMLElement>("[data-work-source-visual]");
+      await expect(visual?.getBoundingClientRect().height).toBe(28);
+    }
+    await expect(within(tabsInCanvas[0]!).getByText("Braindump")).toBeVisible();
+    await expect(canvasElement.scrollWidth).toBeLessThanOrEqual(canvasElement.clientWidth);
+  }
+};
+
+export const RailJourney: Story = {
+  render: () => (
+    <div className="h-[34rem]">
+      <WorkSourceRailExample />
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await waitFor(() =>
+      expect(canvas.getByRole("complementary", { name: "Braindump" })).toBeVisible()
+    );
+
+    await userEvent.click(canvas.getByRole("tab", { name: "GitHub" }));
+    await waitFor(() =>
+      expect(canvas.getByRole("complementary", { name: "GitHub available work" })).toBeVisible()
+    );
+    await expect(canvas.getByRole("tab", { name: "GitHub" })).toHaveFocus();
+    await expect(
+      within(canvas.getByRole("tab", { name: "GitHub" })).getByText("GitHub")
+    ).toBeVisible();
+    await expect(canvas.queryByRole("heading", { name: "GitHub" })).not.toBeInTheDocument();
+    await expect(
+      canvas.queryByText("Active GitHub items not yet linked to a task.")
+    ).not.toBeInTheDocument();
+    await expect(canvas.getByRole("tab", { name: "Issues" })).toBeVisible();
+    await expect(canvas.getByRole("tab", { name: "Pull requests" })).toBeVisible();
+    await expect(
+      canvas.getByRole("combobox", { name: "Filter GitHub work by relationship" })
+    ).toHaveTextContent("Relationship: All");
+    await expect(
+      canvas.queryByRole("link", { name: "Manage connections" })
+    ).not.toBeInTheDocument();
+
+    await userEvent.click(canvas.getByRole("tab", { name: "Braindump" }));
+    await waitFor(() =>
+      expect(canvas.getByRole("complementary", { name: "Braindump" })).toBeVisible()
+    );
+    await expect(canvas.getByRole("tab", { name: "Braindump" })).toHaveFocus();
+    await expect(canvas.getByRole("textbox", { name: "Add task to Braindump" })).toBeVisible();
+  }
+};
+
+export const DisabledSource: Story = {
+  args: {
+    tabs: [tabs[0]!, { ...tabs[1]!, disabled: true }]
+  },
+  render: (args) => (
+    <>
+      <WorkSourceTabs {...args} />
+      <span id={tabs[0]!.panelId} className="sr-only">
+        Braindump source selected
+      </span>
+    </>
+  ),
+  play: async ({ canvasElement }) => {
+    const github = within(canvasElement).getByRole("tab", { name: "GitHub" });
+    await expect(github).toHaveAttribute("aria-disabled", "true");
+  }
+};
+
+export const Dark: Story = {
+  globals: { colorMode: "dark" }
+};
+
+export const ReducedMotion: Story = {
+  parameters: { reducedMotion: "reduce" }
+};

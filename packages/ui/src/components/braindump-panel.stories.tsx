@@ -1,8 +1,11 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
+import { InboxIcon } from "lucide-react";
 import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 
 import { BraindumpPanel } from "./braindump-panel";
 import { Button } from "./button";
+import { GitHubIcon } from "./github-icon";
+import { WorkSourceTabs } from "./work-source-tabs";
 
 const tasks = [
   {
@@ -24,6 +27,26 @@ const tasks = [
 ];
 const loadMoreTasks = fn();
 const loadCompletedTasks = fn();
+const sourceNavigation = (
+  <WorkSourceTabs
+    value="braindump"
+    tabs={[
+      {
+        id: "braindump",
+        label: "Braindump",
+        icon: <InboxIcon />,
+        panelId: "storybook-braindump-content"
+      },
+      {
+        id: "github",
+        label: "GitHub",
+        icon: <GitHubIcon />,
+        panelId: "storybook-github-content"
+      }
+    ]}
+    onValueChange={fn()}
+  />
+);
 
 const meta = {
   title: "Product/BraindumpPanel",
@@ -36,8 +59,10 @@ const meta = {
     )
   ],
   args: {
+    id: "storybook-braindump",
     tasks,
     destinationId: "braindump",
+    sourceNavigation,
     onAddTask: fn(),
     onClose: fn()
   }

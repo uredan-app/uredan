@@ -2410,22 +2410,40 @@ destination, onboarding step, permanent Planner lane, repository selector,
 provider color family, automatic import rule, or GitHub write-back. Lead with
 **Turn issues and pull requests into tasks. Uredan cannot change GitHub.**
 
-After at least one usable connection exists, expose one provider-neutral
-**Available work** action in Planner and Tasks. On desktop it swaps into the
-existing optional work-rail footprint and keeps the visible Planner or Tasks
-destination interactive. At 375 px it is a full-width secondary in-shell
-surface with a labelled Back action and exact focus return. Closing restores
-the prior Braindump rail state. Ordinary Quick Add and non-GitHub task flows
-gain no required control or step.
+After at least one usable connection exists, expose one contextual **Work
+sources** tablist as the first row of the existing Planner and Tasks work rail.
+Braindump is the first and default tab and uses its dedicated Inbox glyph;
+configured providers follow with their approved neutral recognition mark. The
+selected source expands to show its small text name beside the icon; inactive
+sources stay icon-only with complete accessible names and tooltips. Use 28 px
+compact visual pills without extra vertical row padding; coarse-pointer layouts
+center those visuals inside effective 44 px targets. On desktop the selected
+source occupies the existing optional work-rail footprint and keeps the visible
+Planner or Tasks destination interactive. At 375 px the same tablist switches
+the flat, full-width Braindump destination in place.
+Source tabs do not become authenticated top-level navigation, a permanent
+provider lane, or another task system. Ordinary Quick Add and non-GitHub task
+flows gain no required control or step.
 
 The default result is every active unlinked item in configured scope, not an
-assignment-only inbox. Each row shows provider, Issue or Pull request,
-repository and number, lifecycle state, and relationship in text. Provide a
-direct **Add** to Braindump, labelled **Add to...** for keyboard and touch, a
-validated GitHub source action, bounded search and filters, explicit Load more,
-and Manage connections. Loading preserves panel geometry; stale rows remain
-readable but cannot create tasks; failures stay scoped; offline and read-only
-states disable creation without hiding provenance or cleanup.
+assignment-only inbox. The GitHub panel uses visible **All**, **Issues**, and
+**PRs** tabs instead of an item-kind select; Issues and PRs use their established
+row glyphs. The remaining rich select visibly prefixes its current value with
+**Relationship:** and capitalizes **All**. **All** preserves the complete
+default. The selected GitHub source tab replaces a redundant GitHub/
+**Available work** header, with the existing collapse action retained at the end
+of the source row. Do not add introductory helper text above Search; Search is
+the first panel content. Each row shows provider, Issue or Pull request,
+repository and number, lifecycle state, and relationship in text. Provide a direct **Add** to
+Braindump, labelled **Add to...** for keyboard and touch, a validated GitHub
+source action, bounded search and filters, and explicit Load more. Connection
+management remains in Settings and is not duplicated in the source panel.
+Loading preserves source tabs and panel geometry; stale rows remain readable
+but cannot create tasks; failures stay scoped; offline and read-only states
+disable creation without hiding provenance or cleanup. Do not render a
+Discussions tab until a separate accepted contract adds the required GitHub
+permission, bounded identity/projection, browser/MCP semantics, and rollout
+evidence.
 
 Fine-pointer drag begins only from non-interactive row space after the existing
 movement threshold. No task or link exists until drop. Valid destinations are

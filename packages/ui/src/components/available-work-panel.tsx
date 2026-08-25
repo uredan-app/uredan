@@ -1,10 +1,11 @@
 "use client";
 
-import { ChevronDownIcon, CircleDotIcon, GitPullRequestIcon, XIcon } from "lucide-react";
+import { Tabs } from "@base-ui/react/tabs";
+import { ChevronDownIcon, CircleDotIcon, GitPullRequestIcon } from "lucide-react";
 import type { DragEvent, ReactNode } from "react";
 
 import { cn } from "../lib/utils";
-import { Button } from "./button";
+import { Button, buttonVariants } from "./button";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -12,9 +13,9 @@ import {
   DropdownMenuTrigger
 } from "./dropdown-menu";
 import { InlineError } from "./inline-error";
-import { GitHubIcon } from "./github-icon";
 import { Input } from "./input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./select";
+import { SidePanel } from "./side-panel";
 
 export type AvailableWorkItem = Readonly<{
   id: string;
@@ -48,6 +49,7 @@ export type AvailableWorkPanelProps = {
   relationship?: "all" | AvailableWorkItem["relationship"];
   hasMore?: boolean;
   className?: string;
+  sourceNavigation?: ReactNode;
   onAdd: (item: AvailableWorkItem) => void;
   onAddTo: (item: AvailableWorkItem, destinationId: string) => void;
   onRetry?: () => void;
@@ -69,6 +71,14 @@ function relationshipLabel(value: AvailableWorkItem["relationship"]): string {
   }[value];
 }
 
+const relationshipFilterLabels = {
+  all: "All",
+  review_requested: "Review requested",
+  assigned: "Assigned",
+  author: "Authored",
+  none: "Available"
+} as const;
+
 export function AvailableWorkPanel({
   id,
   items,
@@ -83,6 +93,7 @@ export function AvailableWorkPanel({
   relationship = "all",
   hasMore = false,
   className,
+  sourceNavigation,
   onAdd,
   onAddTo,
   onRetry,
@@ -95,34 +106,21 @@ export function AvailableWorkPanel({
   footer
 }: AvailableWorkPanelProps) {
   return (
-    <section
+    <SidePanel
       id={id}
-      aria-labelledby="available-work-heading"
-      className={cn("rounded-xl border bg-card/95 p-3", className)}
+      data-panel-kind="available-work"
+      ariaLabel="GitHub available work"
+      side="left"
+      topNavigation={sourceNavigation}
+      closeLabel="Collapse GitHub source"
+      onClose={onClose}
+      showHeader={false}
+      surface="responsive"
+      className={cn("md:min-w-72", className)}
+      contentId={id ? `${id}-content` : undefined}
+      contentClassName="scroll-fade gap-2 overflow-y-auto p-2.5"
     >
-      <div className="flex items-center justify-between gap-2 px-1 py-1">
-        <div className="flex items-center gap-2">
-          <GitHubIcon className="size-4" />
-          <h2 id="available-work-heading" className="text-sm font-semibold">
-            Available work
-          </h2>
-        </div>
-        {onClose ? (
-          <Button
-            type="button"
-            size="icon-sm"
-            variant="ghost"
-            aria-label="Close Available work"
-            onClick={onClose}
-          >
-            <XIcon aria-hidden="true" />
-          </Button>
-        ) : null}
-      </div>
-      <p className="px-1 pb-2 text-xs leading-5 text-muted-foreground">
-        Active GitHub items not yet linked to a task.
-      </p>
-      <div className="grid gap-2 pb-3">
+      <div className="grid gap-2 pb-1">
         <label>
           <span className="sr-only">Search available work</span>
           <Input
@@ -133,36 +131,70 @@ export function AvailableWorkPanel({
             onChange={(event) => onQueryChange?.(event.currentTarget.value)}
           />
         </label>
-        <div className="grid grid-cols-2 gap-2">
-          <Select
-            value={itemKind}
-            onValueChange={(value) => onItemKindChange?.(value as typeof itemKind)}
+        <Tabs.Root
+          value={itemKind}
+          onValueChange={(value) => {
+            if (value === "all" || value === "issue" || value === "pull_request") {
+              onItemKindChange?.(value);
+            }
+          }}
+        >
+          <Tabs.List
+            aria-label="GitHub work type"
+            activateOnFocus
+            className="grid grid-cols-3 rounded-lg bg-muted/70 p-1"
           >
-            <SelectTrigger aria-label="Filter by item type" className="w-full">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent align="start">
-              <SelectItem value="all">All types</SelectItem>
-              <SelectItem value="issue">Issues</SelectItem>
-              <SelectItem value="pull_request">Pull requests</SelectItem>
-            </SelectContent>
-          </Select>
-          <Select
-            value={relationship}
-            onValueChange={(value) => onRelationshipChange?.(value as typeof relationship)}
-          >
-            <SelectTrigger aria-label="Filter by relationship" className="w-full">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent align="start">
-              <SelectItem value="all">All relationships</SelectItem>
-              <SelectItem value="review_requested">Review requested</SelectItem>
-              <SelectItem value="assigned">Assigned</SelectItem>
-              <SelectItem value="author">Authored</SelectItem>
-              <SelectItem value="none">Available</SelectItem>
-            </SelectContent>
-          </Select>
-        </div>
+            <Tabs.Tab
+              value="all"
+              disabled={!onItemKindChange}
+              className={cn(
+                buttonVariants({ variant: "ghost", size: "sm" }),
+                "min-w-0 px-2 text-xs data-[active]:bg-background data-[active]:shadow-sm"
+              )}
+            >
+              All
+            </Tabs.Tab>
+            <Tabs.Tab
+              value="issue"
+              aria-label="Issues"
+              disabled={!onItemKindChange}
+              className={cn(
+                buttonVariants({ variant: "ghost", size: "sm" }),
+                "min-w-0 gap-1 px-2 text-xs data-[active]:bg-background data-[active]:shadow-sm"
+              )}
+            >
+              <CircleDotIcon data-work-kind-icon="issue" aria-hidden="true" />
+              Issues
+            </Tabs.Tab>
+            <Tabs.Tab
+              value="pull_request"
+              aria-label="Pull requests"
+              disabled={!onItemKindChange}
+              className={cn(
+                buttonVariants({ variant: "ghost", size: "sm" }),
+                "min-w-0 gap-1 px-2 text-xs data-[active]:bg-background data-[active]:shadow-sm"
+              )}
+            >
+              <GitPullRequestIcon data-work-kind-icon="pull-request" aria-hidden="true" />
+              PRs
+            </Tabs.Tab>
+          </Tabs.List>
+        </Tabs.Root>
+        <Select
+          value={relationship}
+          onValueChange={(value) => onRelationshipChange?.(value as typeof relationship)}
+        >
+          <SelectTrigger aria-label="Filter GitHub work by relationship" className="w-full">
+            <SelectValue>Relationship: {relationshipFilterLabels[relationship]}</SelectValue>
+          </SelectTrigger>
+          <SelectContent align="start">
+            <SelectItem value="all">All relationships</SelectItem>
+            <SelectItem value="review_requested">Review requested</SelectItem>
+            <SelectItem value="assigned">Assigned</SelectItem>
+            <SelectItem value="author">Authored</SelectItem>
+            <SelectItem value="none">Available</SelectItem>
+          </SelectContent>
+        </Select>
       </div>
       {error ? (
         <div className="space-y-2 pb-3">
@@ -285,14 +317,7 @@ export function AvailableWorkPanel({
           ) : null}
         </>
       )}
-      {footer ?? (
-        <a
-          href="/settings/integrations"
-          className="mt-3 inline-flex min-h-11 items-center px-1 text-xs font-medium text-muted-foreground underline-offset-4 hover:underline focus-visible:rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:min-h-8"
-        >
-          Manage connections
-        </a>
-      )}
-    </section>
+      {footer}
+    </SidePanel>
   );
 }

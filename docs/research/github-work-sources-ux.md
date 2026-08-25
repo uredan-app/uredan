@@ -11,6 +11,180 @@ Related decisions: [ADR 0010](../adr/0010-offline-first-task-sync.md),
 [ADR 0012](../adr/0012-mcp-first-application-access.md), and
 [ADR 0027](../adr/0027-read-only-calendar-integrations.md).
 
+## Contextual source tabs impact
+
+Reviewed: 2026-08-25
+
+Related decisions: [ADR 0038](../adr/0038-read-only-github-work-sources.md)
+and [ADR 0040](../adr/0040-bounded-provider-integration-platform.md).
+
+### User outcome and frequency
+
+An owner can switch the existing Planner or Tasks work rail directly between
+Uredan's Braindump and each configured external work source. Braindump remains
+the first and default source. A connected GitHub account adds a GitHub source
+tab; later registered providers may add another tab without creating a new app
+destination, a second rail, or a recurring triage step.
+
+Braindump capture remains frequent. Reviewing GitHub work is contextual and may
+happen during daily planning. Success means the source choices are visible at
+the top of the existing rail, GitHub results render above the desktop ambient
+mask, and choosing Issues or Pull requests is one direct action rather than an
+open-and-choose select interaction.
+
+### Existing journey and regression surface
+
+The production Planner was reviewed in Microsoft Edge at desktop width on
+2026-08-25. Braindump is a 320 px left rail and its **Available work** action is
+at the bottom after the task stack. Activating it changes the accessible tree to
+the expected GitHub panel, but the Planner's desktop ambient-mask pseudo-element
+paints above that panel because the GitHub section does not use the shared
+side-panel surface contract. The panel therefore reads as blank even while its
+search, filters, result rows, Add actions, and links remain mounted. The same
+journey works on mobile, where the ambient mask is absent.
+
+The implementation was traced through `BraindumpPanel`, `SidePanel`,
+`AvailableWorkPanel`, the Planner and Tasks hosts, `useAvailableWork`, shared
+stories, and the Planner ambient-mask CSS. Before this change, opening GitHub is
+one activation on the footer action and returning is one activation on Close.
+After this change, selecting GitHub or Braindump is one activation on the
+corresponding source tab. Ordinary Braindump capture gains no step. Selecting a
+GitHub item kind changes from open select -> choose option to activate the
+visible kind tab, reducing that filter by one interaction.
+
+Adjacent regressions are Braindump capture and completed history, Planner and
+Tasks rail collapse state, desktop pinning and horizontal scrolling, mobile
+Braindump navigation, search and relationship filters, loading and pagination,
+Add/Add to.../drag, focus order and return, read-only/offline behavior, exact URL
+capture, task provenance, and the provider-neutral capability/MCP contracts.
+
+### Current pattern evidence
+
+The accepted research in this document already establishes one contextual
+work-rail footprint, provider-neutral explicit capture, and direct placement.
+It rejects a provider destination, permanent second rail, and automatic import.
+That evidence was revalidated against current first-party product documentation
+on 2026-08-25:
+
+- [Sunsama](https://help.sunsama.com/docs/integrations/linear/) exposes connected
+  integrations as icons in an existing side panel; selecting its Linear icon
+  opens browsable source work, and a source item can be added directly or
+  dragged into the plan. Uredan adopts the visible source switch and keeps its
+  stricter read-only task-authority boundary.
+- [Morgen](https://www.morgen.so/guides/import-tasks-from-your-external-tools)
+  presents connected tools in one task panel, supports per-integration views,
+  and keeps source filtering and calendar placement within that panel. Uredan
+  adopts the single contextual source footprint, not Morgen's treatment of
+  observed provider rows as already-imported tasks.
+
+The provided running-product evidence and current code also show that Uredan's
+shared `SidePanel` already owns the correct desktop stacking, responsive
+surface, collapse action, focus treatment, and scroll geometry. Reusing it for
+GitHub fixes the visual defect without a new panel primitive.
+
+### Options and rejected alternatives
+
+1. Keep **Available work** at the bottom and patch only its z-index. Rejected
+   because it fixes visibility but leaves configured sources hidden after the
+   task stack and retains a generic provider-agnostic entry instead of the
+   requested source model.
+2. Add one permanent rail per provider. Rejected because it reduces the visible
+   planning destination, conflicts with ADR 0038, and creates an integration
+   dashboard beside the Planner.
+3. Add provider icons to authenticated top-level navigation. Rejected because
+   integrations are contextual capture sources, not app destinations.
+4. Keep one existing rail and place an icon tablist above its panel header:
+   Braindump first, then configured providers. Use the shared side-panel shell
+   for every selected source, and replace GitHub's item-kind select with visible
+   **All**, **Issues**, and **Pull requests** tabs. Selected because it makes the
+   current choices discoverable, preserves rail width and context, fixes the
+   desktop stacking defect structurally, and reduces filtering steps.
+
+### Recommended integration and before/after steps
+
+Render one horizontally bounded **Work sources** tablist as the first content
+inside the existing rail surface. The Braindump tab uses Uredan's dedicated
+Inbox glyph and accessible name **Braindump**. GitHub uses the approved neutral
+GitHub mark and accessible name **GitHub**. The selected source expands to show
+its small text label beside the icon; inactive sources remain icon-only with
+complete accessible names and tooltips. Icons remain recognition metadata; the
+active surface and accessible selected state do not depend on provider color.
+Source pills use the 28 px compact visual tier without extra vertical row
+padding. At coarse-pointer widths, that compact visual stays centered inside an
+effective 44 px target instead of making the pill itself tall.
+Arrow keys move among tabs and activate the focused source. Pointer and touch
+activate the same tab directly.
+
+Braindump retains its heading, composer, task stack, Sort, completed history,
+and collapse behavior. GitHub uses the same shared side-panel shell without a
+second source-specific heading, description, logo, or introductory helper
+sentence; its selected source tab carries that identity, while the collapse
+action remains at the end of the source row. Search is the first panel content.
+A visible **All / Issues / PRs** tablist replaces only the item-kind select,
+using the same Issue
+and Pull request glyphs as result rows. The remaining filter visibly reads
+**Relationship: All**, **Relationship: Assigned**, and so on instead of exposing
+a raw enum value. **All** preserves ADR 0038's default all-unlinked overview.
+Result rows, Add, Add to..., drag, and Load more keep their existing authority
+and order. Connection management remains exclusively in Settings and is not
+duplicated in the source panel.
+
+GitHub Discussions are not rendered in this slice. ADR 0038 explicitly excludes
+the Discussions permission and the current provider, persistence, application,
+browser, and MCP schemas accept only Issue and Pull request identity. A working
+Discussions tab therefore needs a separately accepted read-only projection,
+minimum-permission change, exact URL/identity and lifecycle rules, additive
+migration, capability parity, provider conformance, staged rollout, and live
+permission verification. Do not ship a disabled or permanently empty tab that
+implies this contract already exists.
+
+### State, responsive, accessibility, and data contract
+
+- Desktop keeps one pinned 320 px rail. Every selected source uses the shared
+  side-panel stacking contract above the Planner ambient mask and scrolls its
+  own bounded content without moving the continuous day rail.
+- At 375 px, the same source tablist is the first row of the flat Braindump
+  destination. Compact source visuals remain centered inside at least 44 px
+  touch targets and the selected source replaces the content in place without
+  document overflow or cross-screen drag.
+- The tablists use standard tab semantics, roving keyboard focus, visible focus
+  rings, selected state beyond color, complete icon names, a selected-source
+  text label, and immediate state changes under reduced motion. Switching source
+  leaves focus on the selected tab. Collapsing the desktop rail uses its existing
+  labelled control in the source row and returns through the authenticated
+  Braindump toggle.
+- Loading preserves source tabs, header, search and filter geometry. Empty,
+  query-empty, error, stale, offline, read-only, busy, pagination, duplicate,
+  and rollback behavior stays scoped to GitHub. Switching back to Braindump
+  never clears its composer draft or task state.
+- No task schema, work-source schema, owner/entitlement rule, provider
+  permission, source identity, browser route, application capability, or MCP
+  contract changes. The selected kind still submits the existing optional
+  `itemKind` filter.
+
+### Verification plan
+
+- Add a shared source-tab story covering active semantics, direct activation,
+  arrow-key navigation, accessible icon names, focus, narrow width, dark mode,
+  and reduced motion.
+- Extend Braindump and Available work stories with the source tablist. Verify
+  the GitHub panel uses the shared side-panel surface without a redundant
+  provider header or introductory helper text, compact selected source text
+  expands without overflow, icon-labelled type tabs call the existing filter
+  callback, the relationship value remains contextual and capitalized, no
+  Settings link is duplicated, and loading, empty, error, stale, read-only,
+  pagination, Add, and Add to... states remain available.
+- At 1280 px, switch Braindump -> GitHub -> Braindump in Planner and Tasks;
+  assert the selected panel occupies the rail above the ambient mask, the day
+  or task result stays visible, the horizontal scroll anchor does not move, and
+  rail collapse/reopen remains predictable.
+- At 375 px, switch sources with touch and keyboard, assert 44 px targets, no
+  horizontal overflow, preserved Braindump draft/content, complete Add/Add to...
+  flow, and unchanged bottom navigation.
+- Re-run work-source hook and application contracts, Planner/Tasks/Braindump
+  regression coverage, shared UI and Storybook accessibility, formatting,
+  architecture, MCP, lint, typecheck, tests, and relevant builds.
+
 ## Exact source-identity compatibility impact
 
 Reviewed: 2026-08-24
