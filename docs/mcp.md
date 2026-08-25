@@ -212,6 +212,7 @@ not use mock mode. Relevant commands are:
 
 ```sh
 pnpm mcp:check
+pnpm mcp:audit:public -- --resource-url https://app.uredan.com/mcp
 pnpm --filter @uredan/application test
 pnpm --filter @uredan/mcp test
 pnpm --filter @uredan/app test
@@ -225,6 +226,26 @@ Every production-registered tool input and output must also convert to JSON
 Schema. Same-type canonicalization in a published schema must use a
 schema-preserving refinement or overwrite rather than a type-changing transform;
 the MCP tool tests enforce this for stable, task, and calendar registrations.
+
+### Public readiness audit
+
+`pnpm mcp:audit:public -- --resource-url <exact-https-mcp-url>` is a secret-free,
+fail-closed check for the public part of an MCP rollout. It requires the exact
+`/mcp` resource, protected-resource metadata with no-store caching and the
+canonical Uredan scopes, one HTTPS authorization-server origin, same-origin
+OAuth endpoints, PKCE S256, dynamic registration and Client ID Metadata
+Document support, authorization-code and refresh grants, public-client token
+authentication, authorization-server coverage of every advertised resource
+scope, and a no-store `invalid_token` bearer challenge that links back to the
+exact metadata document.
+
+The audit sends no credential and never attempts consent or a tool call. A green
+result is necessary but not sufficient: it does not prove WorkOS credentials,
+grant persistence, owner isolation, authenticated tools, database-backed rate
+limits, the audit sink, telemetry alerts, client interoperability, or protected
+production smoke. Those remain separate #43 gates. In the 2026-08-25 production
+snapshot, this command is expected to fail on authorization-server scope
+alignment until WorkOS exposes every Uredan capability scope.
 
 ## Rollout and rollback
 

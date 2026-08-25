@@ -136,7 +136,9 @@ Do not submit any public marketplace listing until all of these are true:
 
 1. The complete WorkOS configuration, grant persistence, endpoint discovery,
    audit, rate-limit, and OAuth failure-path tests in [`mcp.md`](./mcp.md) pass
-   in isolated non-production and production environments.
+   in isolated non-production and production environments. The secret-free
+   public portion must pass the documented `mcp:audit:public` command for the
+   exact production resource; this does not replace the authenticated gates.
 2. MCP Inspector, ChatGPT, Codex, Claude, Cursor, and one generic client complete
    authenticated non-production smokes, followed by protected production smokes.
 3. `https://app.uredan.com/mcp` is publicly reachable over HTTPS and production
