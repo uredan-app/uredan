@@ -183,7 +183,6 @@ import {
   SelectTrigger,
   SidePanel,
   LabelColorIcon,
-  TaskCard,
   TaskCompletionCelebration,
   TaskDayPicker,
   TaskDetailsDialog,
@@ -308,6 +307,7 @@ import { PlannerVirtualItem } from "./planner/planner-virtual-item";
 import { usePlannerSession } from "./planner/use-planner-session";
 import { usePlannerStore } from "./planner/use-planner-store";
 import { usePlannerPreferences } from "./planner/use-planner-preferences";
+import { TaskThumbnailCacheProvider } from "./task-card";
 
 import {
   type TaskGroups,
@@ -5924,7 +5924,7 @@ export function PlannerClient({
 
   if (!replicaStartupReady) return <PlannerLoadingSkeleton />;
 
-  return (
+  const plannerContent = (
     <DragDropProvider
       sensors={(defaults) => [
         ...defaults.filter((sensor) => sensor !== PointerSensor),
@@ -6965,6 +6965,12 @@ export function PlannerClient({
         />
       </div>
     </DragDropProvider>
+  );
+
+  return (
+    <TaskThumbnailCacheProvider enabled={storageReady} replica={quickAddReplica}>
+      {plannerContent}
+    </TaskThumbnailCacheProvider>
   );
 }
 

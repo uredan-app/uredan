@@ -152,13 +152,14 @@ describe("planner replica storage contract", () => {
     );
   });
 
-  it("keeps schema version 3 store and index declarations stable", async () => {
+  it("keeps schema version 4 store and index declarations stable", async () => {
     const databaseName = `replica-storage-contract-${crypto.randomUUID()}`;
     const database = new ReplicaDatabase(databaseName, indexedDB, IDBKeyRange);
     try {
       await database.open();
-      expect(database.verno).toBe(3);
+      expect(database.verno).toBe(4);
       expect(database.tables.map(({ name }) => name).sort()).toEqual([
+        "attachmentThumbnails",
         "calendarEventRanges",
         "conflicts",
         "meta",
@@ -185,6 +186,11 @@ describe("planner replica storage contract", () => {
         "ownerId",
         "[ownerId+startDate]"
       ]);
+      expect(database.attachmentThumbnails.schema.primKey.src).toBe("[ownerId+attachmentId]");
+      expect(database.attachmentThumbnails.schema.indexes.map(({ src }) => src)).toEqual([
+        "ownerId",
+        "[ownerId+cachedAt]"
+      ]);
     } finally {
       database.close();
       await indexedDB.deleteDatabase(databaseName);
@@ -192,7 +198,7 @@ describe("planner replica storage contract", () => {
   });
 
   it.each([1, 2] as const)(
-    "preserves durable records while upgrading schema version %s to version 3",
+    "preserves durable records while upgrading schema version %s to version 4",
     async (legacyVersion) => {
       const factory = new IDBFactory();
       const databaseName = `replica-storage-upgrade-v${legacyVersion}-${crypto.randomUUID()}`;
@@ -215,12 +221,13 @@ describe("planner replica storage contract", () => {
       try {
         await upgraded.open();
 
-        expect(upgraded.verno).toBe(3);
+        expect(upgraded.verno).toBe(4);
         expect(await upgraded.tasks.toArray()).toEqual([legacyRecords.task]);
         expect(await upgraded.outbox.toArray()).toEqual([legacyRecords.outbox]);
         expect(await upgraded.meta.toArray()).toEqual([legacyRecords.meta]);
         expect(await upgraded.conflicts.toArray()).toEqual([legacyRecords.conflict]);
         expect(await upgraded.calendarEventRanges.count()).toBe(0);
+        expect(await upgraded.attachmentThumbnails.count()).toBe(0);
       } finally {
         upgraded.close();
         await factory.deleteDatabase(databaseName);

@@ -7,6 +7,7 @@ import {
   useProductShellAccount,
   useProductShellQuickAdd
 } from "@/components/authenticated-product-shell";
+import { TaskCard, TaskThumbnailCacheProvider } from "@/components/task-card";
 import {
   BRAINDUMP_GROUP,
   DEFAULT_PLANNER_TASK_STATUSES,
@@ -124,7 +125,6 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
-  TaskCard,
   TaskComposer,
   TaskActionsContextMenuContent,
   TaskActionsDropdownMenu,
@@ -7778,7 +7778,7 @@ export function TasksClient({
   );
 
   const clientReady = taskViewLoadResolved && !braindumpLoading;
-  return (
+  const tasksContent = (
     <div
       ref={taskSelectionScopeRef}
       data-tasks-shell
@@ -9841,6 +9841,15 @@ export function TasksClient({
         ) : null}
       </div>
     </div>
+  );
+
+  return (
+    <TaskThumbnailCacheProvider
+      enabled={localReplicaSnapshot.initialized}
+      replica={quickAddReplica}
+    >
+      {tasksContent}
+    </TaskThumbnailCacheProvider>
   );
 }
 

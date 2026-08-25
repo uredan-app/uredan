@@ -26,6 +26,8 @@ export type ReplicaSessionBroadcastMessage = {
 };
 export const COMPACTION_SORT_KEY_STEP = 1024;
 export const CALENDAR_EVENT_RETENTION_MILLISECONDS = 30 * 24 * 60 * 60_000;
+export const TASK_ATTACHMENT_THUMBNAIL_CACHE_LIMIT = 512;
+export const TASK_ATTACHMENT_THUMBNAIL_MAX_DATA_URL_LENGTH = 16_384;
 export const TASK_PROJECTION_VERSION = 3;
 export const CALENDAR_PROJECTION_EPOCH_PATTERN =
   /^(0|[1-9][0-9]{0,18}):[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -71,6 +73,20 @@ export type ReplicaCalendarEventRangeRecord = {
   events: CalendarEventProjection[];
   cachedAt: string;
 };
+
+export type ReplicaAttachmentThumbnailRecord = {
+  ownerId: string;
+  attachmentId: string;
+  dataUrl: string;
+  cachedAt: string;
+};
+
+export function isTaskAttachmentThumbnailDataUrl(value: string): boolean {
+  return (
+    value.length <= TASK_ATTACHMENT_THUMBNAIL_MAX_DATA_URL_LENGTH &&
+    /^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(value)
+  );
+}
 
 export type PlannerReplicaCalendarEventRange = Omit<ReplicaCalendarEventRangeRecord, "ownerId">;
 
@@ -175,6 +191,7 @@ export class ReplicaDatabase extends Dexie {
   meta!: Table<ReplicaMetaRecord, string>;
   conflicts!: Table<PlannerReplicaConflict, [string, string]>;
   calendarEventRanges!: Table<ReplicaCalendarEventRangeRecord, [string, string, string]>;
+  attachmentThumbnails!: Table<ReplicaAttachmentThumbnailRecord, [string, string]>;
 
   constructor(name: string, indexedDB?: IDBFactory, IDBKeyRangeImpl?: typeof IDBKeyRange) {
     super(
@@ -206,6 +223,14 @@ export class ReplicaDatabase extends Dexie {
         // V2 ranges predate the server projection epoch and cannot be proven current.
         await transaction.table("calendarEventRanges").clear();
       });
+    this.version(4).stores({
+      tasks: "[ownerId+id], ownerId",
+      outbox: "[ownerId+mutationId], ownerId, [ownerId+sequenceKey], [ownerId+taskId]",
+      meta: "ownerId",
+      conflicts: "[ownerId+mutationId], ownerId, [ownerId+taskId]",
+      calendarEventRanges: "[ownerId+startDate+endDate], ownerId, [ownerId+startDate]",
+      attachmentThumbnails: "[ownerId+attachmentId], ownerId, [ownerId+cachedAt]"
+    });
   }
 }
 

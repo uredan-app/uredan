@@ -569,9 +569,74 @@ export const ImageAttachmentPreview: Story = {
     const title = within(canvasElement).getByText(task.title, { exact: true });
     await expect(preview).toBeInTheDocument();
     await expect(preview.getAttribute("src")).toContain(
-      "/api/task-attachments/11111111-1111-4111-8111-111111111111/content"
+      "/api/task-attachments/11111111-1111-4111-8111-111111111111/content?thumbnail=1"
     );
+    await expect(preview.parentElement).toHaveClass("items-start");
+    await expect(preview.parentElement).not.toHaveClass("items-center");
     await expect(preview.compareDocumentPosition(title)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+
+    fireEvent.error(preview);
+    await waitFor(() =>
+      expect(
+        canvasElement.querySelector('[data-slot="task-card-attachment-fallback"]')
+      ).toBeInTheDocument()
+    );
+    await expect(within(canvasElement).getByText(task.title, { exact: true })).toBeVisible();
+  }
+};
+
+export const CachedImageAttachmentPreview: Story = {
+  args: {
+    task: {
+      ...task,
+      attachmentPreview: {
+        id: "11111111-1111-4111-8111-111111111111",
+        filename: "garden.jpg",
+        contentType: "image/jpeg",
+        thumbnailDataUrl: uploadedListIcon
+      }
+    }
+  },
+  play: async ({ canvasElement }) => {
+    const preview = canvasElement.querySelector<HTMLImageElement>(
+      '[data-slot="task-card-attachment-preview"]'
+    )!;
+    await expect(preview.getAttribute("src")).toBe(uploadedListIcon);
+    await expect(preview.parentElement).toHaveClass("items-start");
+  }
+};
+
+export const OfflineImageAttachmentFallback: Story = {
+  args: {
+    task: {
+      ...task,
+      attachmentPreview: {
+        id: "11111111-1111-4111-8111-111111111111",
+        filename: "garden.jpg",
+        contentType: "image/jpeg"
+      }
+    }
+  },
+  play: async ({ canvasElement }) => {
+    const priorOnline = Object.getOwnPropertyDescriptor(navigator, "onLine");
+    Object.defineProperty(navigator, "onLine", { configurable: true, value: false });
+    try {
+      fireEvent(window, new Event("offline"));
+      const fallback = await waitFor(() => {
+        const element = canvasElement.querySelector<HTMLElement>(
+          '[data-slot="task-card-attachment-fallback"]'
+        );
+        expect(element).toBeInTheDocument();
+        return element!;
+      });
+      await expect(fallback).toHaveAttribute("data-offline", "true");
+      await expect(fallback.tabIndex).toBe(-1);
+      await expect(within(canvasElement).getByText(task.title, { exact: true })).toBeVisible();
+    } finally {
+      if (priorOnline) Object.defineProperty(navigator, "onLine", priorOnline);
+      else Reflect.deleteProperty(navigator, "onLine");
+      fireEvent(window, new Event("online"));
+    }
   }
 };
 

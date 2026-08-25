@@ -17,8 +17,10 @@ import {
   DEFAULT_REPLICA_DATABASE_NAME,
   PLANNER_REPLICA_CALENDAR_EVENT_RANGE_LIMIT,
   ReplicaDatabase,
+  TASK_ATTACHMENT_THUMBNAIL_CACHE_LIMIT,
   TASK_PROJECTION_VERSION,
   activeReplicaMeta,
+  isTaskAttachmentThumbnailDataUrl,
   replicaChannelName,
   sessionChannelName,
   type PlannerReplicaCalendarEventRange,
@@ -200,6 +202,65 @@ export abstract class PlannerReplicaBase {
       };
       await this.db.meta.put({ ...meta, taskMetadataCatalog: next });
       return next;
+    });
+  }
+
+  async loadTaskAttachmentThumbnail(attachmentId: string): Promise<string | null> {
+    if (!this.initialized) await this.initialize();
+    if (!this.initialized || this.purged) return null;
+    return await this.db.transaction("r", this.db.attachmentThumbnails, this.db.meta, async () => {
+      const meta = await this.meta();
+      const active = await this.db.meta.get(ACTIVE_REPLICA_META_KEY);
+      this.assertActiveSession(meta, active);
+      const record = await this.db.attachmentThumbnails.get([this.options.ownerId, attachmentId]);
+      return record && isTaskAttachmentThumbnailDataUrl(record.dataUrl) ? record.dataUrl : null;
+    });
+  }
+
+  async cacheTaskAttachmentThumbnail(attachmentId: string, dataUrl: string): Promise<void> {
+    if (!isTaskAttachmentThumbnailDataUrl(dataUrl)) {
+      throw new Error("The task attachment thumbnail was invalid.");
+    }
+    if (!this.initialized) await this.initialize();
+    if (!this.initialized || this.purged) {
+      throw new Error("Planner replica has not been initialized.");
+    }
+    await this.db.transaction("rw", this.db.attachmentThumbnails, this.db.meta, async () => {
+      const meta = await this.meta();
+      const active = await this.db.meta.get(ACTIVE_REPLICA_META_KEY);
+      this.assertActiveSession(meta, active);
+      await this.db.attachmentThumbnails.put({
+        ownerId: this.options.ownerId,
+        attachmentId,
+        dataUrl,
+        cachedAt: this.now()
+      });
+      const records = await this.db.attachmentThumbnails
+        .where("ownerId")
+        .equals(this.options.ownerId)
+        .toArray();
+      const excess = records.length - TASK_ATTACHMENT_THUMBNAIL_CACHE_LIMIT;
+      if (excess <= 0) return;
+      const oldest = records
+        .toSorted(
+          (left, right) =>
+            left.cachedAt.localeCompare(right.cachedAt) ||
+            left.attachmentId.localeCompare(right.attachmentId)
+        )
+        .slice(0, excess)
+        .map(({ ownerId, attachmentId: id }) => [ownerId, id] as [string, string]);
+      await this.db.attachmentThumbnails.bulkDelete(oldest);
+    });
+  }
+
+  async removeTaskAttachmentThumbnail(attachmentId: string): Promise<void> {
+    if (!this.initialized) await this.initialize();
+    if (!this.initialized || this.purged) return;
+    await this.db.transaction("rw", this.db.attachmentThumbnails, this.db.meta, async () => {
+      const meta = await this.meta();
+      const active = await this.db.meta.get(ACTIVE_REPLICA_META_KEY);
+      this.assertActiveSession(meta, active);
+      await this.db.attachmentThumbnails.delete([this.options.ownerId, attachmentId]);
     });
   }
 

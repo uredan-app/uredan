@@ -9,7 +9,6 @@ import {
   type TaskSystemTaskPayload
 } from "@/lib/task-system-client";
 import {
-  TaskCard,
   TaskDayPicker,
   TaskDurationPicker,
   TaskLabelPickerPopover,
@@ -26,6 +25,7 @@ import { useMemo, type ReactNode } from "react";
 
 import { suggestTaskDuration, suggestTaskLabels } from "./task-client-suggestions";
 import { readTaskPropertyJson } from "./task-client-request";
+import { TaskCard } from "../task-card";
 
 type ChecklistTaskCardProps = {
   task: PlannerTask;
