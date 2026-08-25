@@ -1407,9 +1407,12 @@ export class VercelProject {
     }
   }
 
+  // Every smoke check reads a health or boundary surface. None of them signs
+  // in, writes a task, or creates any other production customer data.
   async smoke(deployment) {
     if (this.label === "Uredan app") {
       await this.expectStatus("/api/health", deployment, 200);
+      await this.expectStatus("/api/health/live", deployment, 200);
       await this.expectStatus("/api/tasks?startDate=2000-01-01&days=1", deployment, 401);
       return;
     }
@@ -1419,6 +1422,7 @@ export class VercelProject {
   async smokeRestored(deployment) {
     if (this.label === "Uredan app") {
       await this.expectStatus("/sign-in", deployment, 200);
+      await this.expectStatus("/api/health/live", deployment, 200);
       await this.expectStatus("/api/tasks?startDate=2000-01-01&days=1", deployment, 401);
       return;
     }

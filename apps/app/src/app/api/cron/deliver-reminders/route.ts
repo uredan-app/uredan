@@ -1,8 +1,8 @@
 import { timingSafeEqual } from "node:crypto";
 
-import { routeError } from "@/lib/http";
 import { deliverDueReminders } from "@/lib/reminder-delivery";
 import { enforceRateLimit, rateLimitPolicies } from "@/lib/rate-limit";
+import { withRouteTelemetry } from "@/lib/route-telemetry";
 import { getWebPushAvailability } from "@/lib/web-push-config";
 
 export const maxDuration = 60;
@@ -16,8 +16,9 @@ function authorized(request: Request): boolean {
   return left.length === right.length && timingSafeEqual(left, right);
 }
 
-export async function GET(request: Request): Promise<Response> {
-  try {
+export const GET = withRouteTelemetry(
+  { route: "/api/cron/deliver-reminders", job: "deliver-reminders", noStore: true },
+  async (request: Request): Promise<Response> => {
     if (!authorized(request)) {
       return Response.json({ error: "Unauthorized." }, { status: 401 });
     }
@@ -37,7 +38,5 @@ export async function GET(request: Request): Promise<Response> {
       status: summary.systemErrors > 0 ? 502 : 200,
       headers: { "Cache-Control": "no-store" }
     });
-  } catch (error) {
-    return routeError(error);
   }
-}
+);

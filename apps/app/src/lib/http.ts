@@ -2,6 +2,7 @@ import { TaskConflictError, TaskNotFoundError } from "@uredan/db";
 
 import { PlannerAuthenticationError, PlannerReadOnlyError } from "./planner-server";
 import { RateLimitExceededError, RateLimitUnavailableError } from "./rate-limit";
+import { telemetryDeployment, telemetryErrorCode } from "./telemetry";
 
 export class UnsafeRequestError extends Error {
   constructor() {
@@ -100,8 +101,13 @@ export function routeError(error: unknown, options: { logUnexpected?: boolean } 
   }
 
   if (options.logUnexpected !== false) {
-    console.error("Uredan request failed", {
-      errorType: error instanceof Error ? error.name : "UnknownError"
+    // A route that has not adopted `withRouteTelemetry` still reports a
+    // content-free failure with the same stable code an alert query uses.
+    console.error("route_request_failed", {
+      event: "route_request_failed",
+      errorCode: telemetryErrorCode(error, 500),
+      errorType: error instanceof Error ? error.name : "UnknownError",
+      ...telemetryDeployment()
     });
   }
   return Response.json({ error: "Something went wrong. Please try again." }, { status: 500 });

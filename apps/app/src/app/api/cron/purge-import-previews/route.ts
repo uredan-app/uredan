@@ -2,7 +2,7 @@ import { timingSafeEqual } from "node:crypto";
 
 import { createTaskImportRepository } from "@uredan/db";
 
-import { routeError } from "@/lib/http";
+import { withRouteTelemetry } from "@/lib/route-telemetry";
 
 export const maxDuration = 60;
 
@@ -21,8 +21,9 @@ function isAuthorized(request: Request): boolean {
   );
 }
 
-export async function GET(request: Request): Promise<Response> {
-  try {
+export const GET = withRouteTelemetry(
+  { route: "/api/cron/purge-import-previews", job: "purge-import-previews", noStore: true },
+  async (request: Request): Promise<Response> => {
     if (!isAuthorized(request)) {
       return Response.json({ error: "Unauthorized." }, { status: 401, headers: NO_STORE_HEADERS });
     }
@@ -31,9 +32,5 @@ export async function GET(request: Request): Promise<Response> {
       limit: DAILY_PURGE_LIMIT
     });
     return Response.json(summary, { headers: NO_STORE_HEADERS });
-  } catch (error) {
-    const response = routeError(error);
-    response.headers.set("Cache-Control", "no-store");
-    return response;
   }
-}
+);

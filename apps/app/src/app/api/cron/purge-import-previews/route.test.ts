@@ -82,7 +82,16 @@ describe("expired import preview cron route", () => {
     await expect(response.json()).resolves.toEqual({
       error: "Something went wrong. Please try again."
     });
-    expect(log).toHaveBeenCalledWith("Uredan request failed", { errorType: "Error" });
+    expect(log).toHaveBeenCalledWith(
+      "route_request",
+      expect.objectContaining({
+        route: "/api/cron/purge-import-previews",
+        job: "purge-import-previews",
+        status: 500,
+        outcome: "failed",
+        errorCode: "internal_error"
+      })
+    );
     expect(JSON.stringify(log.mock.calls)).not.toContain("private staged title");
     log.mockRestore();
   });

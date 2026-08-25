@@ -3,6 +3,7 @@ import { timingSafeEqual } from "node:crypto";
 import { resolveCalendarIntegrationRolloutState } from "@/lib/calendar-integration-config";
 import { createCalendarIntegrationService } from "@/lib/calendar-integration-service";
 import { calendarRouteError, noStoreCalendarResponse } from "@/lib/calendar-integration-route";
+import { withRouteTelemetry } from "@/lib/route-telemetry";
 import { enforceRateLimit, rateLimitPolicies } from "@/lib/rate-limit";
 
 export const maxDuration = 60;
@@ -78,7 +79,7 @@ function calendarCronAlertReasons(results: CalendarCronResults): string[] {
   return reasons;
 }
 
-export async function GET(request: Request): Promise<Response> {
+async function handleRequest(request: Request): Promise<Response> {
   try {
     if (!authorized(request)) {
       return noStoreCalendarResponse(Response.json({ error: "Unauthorized." }, { status: 401 }));
@@ -143,3 +144,12 @@ export async function GET(request: Request): Promise<Response> {
     return calendarRouteError(error);
   }
 }
+
+export const GET = withRouteTelemetry(
+  {
+    route: "/api/cron/sync-calendar-integrations",
+    job: "sync-calendar-integrations",
+    noStore: true
+  },
+  handleRequest
+);

@@ -1,0 +1,68 @@
+{
+  "version": 1,
+  "runbook": "docs/observability.md",
+  "alerts": [
+    {
+      "id": "sustained-server-errors",
+      "title": "Sustained 5xx responses",
+      "severity": "page",
+      "signal": { "event": "route_request", "outcome": "failed" },
+      "condition": "More than 5 records in 5 minutes, or any single route above 2% of its requests for 10 minutes.",
+      "owner": "uredan-operations",
+      "runbookAnchor": "#runbook-sustained-5xx-responses"
+    },
+    {
+      "id": "dependency-unavailable",
+      "title": "Dependency readiness failing",
+      "severity": "page",
+      "signal": {
+        "event": "route_request",
+        "outcome": "unavailable",
+        "errorCode": "dependency_unavailable"
+      },
+      "condition": "Two consecutive /api/health/ready failures, or any 503 on /api/health, for 3 minutes.",
+      "owner": "uredan-operations",
+      "runbookAnchor": "#runbook-dependency-readiness-failing"
+    },
+    {
+      "id": "sustained-rate-limiting",
+      "title": "Sustained 429 responses",
+      "severity": "ticket",
+      "signal": {
+        "event": "route_request",
+        "outcome": "rate_limited",
+        "errorCode": "rate_limited"
+      },
+      "condition": "More than 50 records in 10 minutes, or any owner hash above 20 records in 10 minutes.",
+      "owner": "uredan-operations",
+      "runbookAnchor": "#runbook-sustained-429-responses"
+    },
+    {
+      "id": "authentication-failures",
+      "title": "Authentication failing",
+      "severity": "page",
+      "signal": { "event": "route_request", "route": "/api/auth/[...path]", "outcome": "failed" },
+      "condition": "More than 5 records in 5 minutes, or any mcp_auth_verification_failed burst above 20 in 10 minutes.",
+      "owner": "uredan-operations",
+      "runbookAnchor": "#runbook-authentication-failing"
+    },
+    {
+      "id": "webhook-failures",
+      "title": "Webhook processing failing",
+      "severity": "page",
+      "signal": { "event": "route_request", "route": "/api/billing/webhook", "outcome": "failed" },
+      "condition": "Two records in 15 minutes on any webhook route, including the GitHub and Google Calendar receivers.",
+      "owner": "uredan-operations",
+      "runbookAnchor": "#runbook-webhook-processing-failing"
+    },
+    {
+      "id": "missed-cron-run",
+      "title": "Missed scheduled run",
+      "severity": "page",
+      "signal": { "event": "route_request", "job": "*" },
+      "condition": "No record for a job within three times its schedule interval, or any failed record for that job.",
+      "owner": "uredan-operations",
+      "runbookAnchor": "#runbook-missed-scheduled-run"
+    }
+  ]
+}

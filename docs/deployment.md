@@ -882,6 +882,26 @@ never make it available to pull-request workflows. If project-restricted
 machine identities become available, move this credential to one without
 changing the workflow contract.
 
+## Observability and alerting
+
+[The observability contract](./observability.md) owns the telemetry privacy
+rules, the health endpoints, the initial availability and latency objectives,
+the alert policy, and the runbooks. Two parts of it are deployment work rather
+than application code:
+
+1. Configure the six alerts in
+   `apps/app/src/lib/telemetry-alert-policy.json` in the Vercel log drain or
+   the equivalent monitor, with the `uredan-operations` role as the recipient.
+   The repository can prove the policy is coherent; it cannot prove a monitor
+   exists.
+2. Point the uptime monitor at `/api/health/live` for liveness and
+   `/api/health/ready` for dependency readiness. Neither creates customer
+   data. Readiness depends on Neon Auth, so page on it but never roll back a
+   deployment for it.
+
+Verify both before a paid launch and whenever the alerting tool changes. Keep
+the role holder's contact details in the alerting tool, not in this repository.
+
 ## Merge-to-production checklist
 
 1. Review migration SQL, tests, and forward-fix notes in the pull request.
@@ -897,6 +917,10 @@ changing the workflow contract.
 6. Treat a failed release as a fail-closed incident. Production traffic stays
    on, or is restored to, the prior application; fix the cause in source and
    merge a new CI-validated commit.
+7. After a release that changes auth, billing, or a provider integration, run
+   the two manual [post-deployment smoke
+   checks](./observability.md#post-deployment-smoke-checks). Neither creates
+   production customer data.
 
 Stripe is a separate rollout. Add production-only Managed Payments keys,
 prices, and webhook configuration, verify signed webhook entitlement changes,

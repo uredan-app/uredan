@@ -10,6 +10,7 @@ import {
   githubInstallationIdentityHashes
 } from "@/lib/github-work-source-service";
 import { noStoreGithubResponse } from "@/lib/github-integration-route";
+import { withRouteTelemetry } from "@/lib/route-telemetry";
 import { resolveWorkSourceConfig } from "@/lib/work-source-config";
 import { workSourceIdentityHashes } from "@/lib/work-source-secret-envelope";
 
@@ -67,7 +68,7 @@ async function boundedBody(request: Request): Promise<Buffer> {
   return bytes;
 }
 
-export async function POST(request: Request): Promise<Response> {
+async function handleRequest(request: Request): Promise<Response> {
   try {
     const config = resolveWorkSourceConfig();
     if (config.github?.mode !== "live") return new Response(null, { status: 404 });
@@ -148,3 +149,8 @@ export async function POST(request: Request): Promise<Response> {
     return noStoreGithubResponse(Response.json({ error: "Invalid webhook." }, { status: 400 }));
   }
 }
+
+export const POST = withRouteTelemetry(
+  { route: "/api/integrations/github/webhook", noStore: true },
+  handleRequest
+);

@@ -6,12 +6,13 @@ import {
 } from "@uredan/billing";
 import { createSubscriptionRepository } from "@uredan/db";
 
-import { routeError } from "@/lib/http";
 import { enforceRateLimit, rateLimitPolicies } from "@/lib/rate-limit";
+import { withRouteTelemetry } from "@/lib/route-telemetry";
 import { getBillingMode } from "@/lib/runtime";
 
-export async function GET(request: Request): Promise<Response> {
-  try {
+export const GET = withRouteTelemetry(
+  { route: "/api/cron/reconcile-subscriptions", job: "reconcile-subscriptions", noStore: true },
+  async (request: Request): Promise<Response> => {
     await enforceRateLimit({
       request,
       policy: rateLimitPolicies.subscriptionCron
@@ -61,10 +62,8 @@ export async function GET(request: Request): Promise<Response> {
     }
 
     return Response.json({ reconciled });
-  } catch (error) {
-    return routeError(error);
   }
-}
+);
 
 function isAuthorizedCron(request: Request): boolean {
   const secret = process.env.CRON_SECRET;
