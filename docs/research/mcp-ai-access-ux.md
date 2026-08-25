@@ -942,3 +942,132 @@ OAuth credentials.
   authenticated client smokes through the protected release workflow. A valid
   package or accepted marketplace review is not evidence that production MCP
   is enabled.
+
+## 2026-08-25 Claude public distribution source
+
+Status: Accepted implementation brief
+
+Reviewed: 2026-08-25
+
+### User outcome, frequency, and insertion point
+
+A Claude user or reviewer can inspect and install the exact public Uredan
+plugin source without access to the private application monorepo. Publishing a
+source snapshot is occasional release work; install, update, disable, and
+remove remain Claude-owned account actions. The package continues to add zero
+steps, controls, focus stops, or destinations to Uredan's browser journeys.
+
+Success means the public repository contains only the reviewed Claude catalog,
+portable plugin metadata, remote MCP declarations, shared skills, public brand
+asset, public instructions, and machine-readable provenance. It must not expose
+private application code, internal operations documentation, evaluations,
+credentials, owner data, or production data. Repository visibility, Anthropic
+submission, approval, publication, OAuth, and authenticated tool use remain
+separate evidence states.
+
+### Current pattern evidence
+
+Reviewed from current official documentation on 2026-08-25:
+
+- [Claude marketplace distribution](https://code.claude.com/docs/en/plugin-marketplaces)
+  recommends a Git repository containing `.claude-plugin/marketplace.json`,
+  supports relative plugin sources within that repository, and treats an
+  explicit version as the update boundary.
+- [Claude plugin discovery](https://code.claude.com/docs/en/discover-plugins)
+  installs a GitHub marketplace by `owner/repo` and keeps user, project, and
+  local installation scopes distinct. Official Anthropic publication is a
+  later in-app submission, not an automatic consequence of making a catalog
+  public.
+- [Cursor's current plugin reference](https://cursor.com/docs/reference/plugins)
+  separately requires a public Git source and accepts the portable root
+  `plugin.json`. This confirms that the two public sources can share one
+  canonical package while retaining vendor-specific repository roots and
+  review evidence.
+
+The existing Claude Code 2.1.231 lifecycle evidence already validates the
+authoritative `strict: false` catalog and exact shared package. This extension
+changes distribution and review access only; it does not change a Uredan or
+Claude interaction.
+
+### Options and decision
+
+1. Make the canonical Uredan monorepo public. Rejected because it would expose
+   private application and operations source far beyond the submitted plugin.
+2. Maintain a manually copied public Claude package. Rejected because package,
+   skill, endpoint, and version changes could drift from the canonical release
+   unit.
+3. Publish one combined vendor repository. Rejected for the initial release
+   because Claude and Cursor use different repository roots, submission paths,
+   and clean-profile evidence; one listing update must not silently stand in
+   for the other.
+4. Generate an allowlisted `uredan-claude-plugin` repository deterministically
+   from the canonical private package. Selected because the catalog stays
+   directly installable while generated hashes and the exact source commit make
+   every snapshot reviewable and repeatable by maintainers.
+
+### Recommended integration and step delta
+
+The private monorepo remains the editing authority. A checked-in builder takes
+an explicit 40-character source commit and a new empty output directory, copies
+only the closed Claude allowlist, rewrites public repository metadata, and
+writes deterministic provenance with a hash for every distributed file. It
+refuses an unknown target, an invalid commit, a nonempty destination, a
+symbolic link, unexpected output, credential-shaped content, or metadata and
+version drift.
+
+The public source has one root marketplace catalog and one relative
+`plugins/uredan` package. Its README states install, authentication, update,
+disable, removal, support, and current rollout limitations without claiming
+Anthropic review or production OAuth. An exact version tag is created only
+after the generated commit passes clean-clone validation. Changes continue to
+land in the private source first; generated public commits are never edited by
+hand.
+
+Before and after, the user adds a Claude marketplace, installs Uredan at the
+chosen scope, and completes browser OAuth only when the protected scope gate is
+available. The Uredan browser step delta remains zero. Public-repository
+removal, plugin uninstall, Uredan grant revocation, runtime feature-off, and
+Anthropic delisting stay distinct controls.
+
+### State, responsive, accessibility, and safety contract
+
+- Loading, install progress, repository failure, narrow layout, keyboard,
+  touch, focus, reduced motion, and 200% zoom are owned by GitHub and Claude.
+  The distributed text uses short headings, wrapping URLs, and no vendor logo
+  or new Uredan visual treatment.
+- An unavailable repository or failed clone installs nothing and changes no
+  Uredan data. A loaded package may truthfully stop at **Needs authentication**;
+  that is not an OAuth or tool-use success.
+- Authentication cancellation, scope rejection, read-only entitlement, stale
+  metadata, feature-off, and provider failure retain their existing bounded
+  behavior. Instructions never request a pasted token, secret, owner ID, or
+  private configuration.
+- Update requires a new aligned semantic version, deterministic source commit,
+  reviewed public commit and tag, Claude catalog refresh, and clean-profile
+  verification. A no-op version must not be described as an update.
+- Disable or uninstall stops the local package; marketplace removal controls
+  its catalog; Uredan Settings revokes the grant; feature-off disables the
+  server. None deletes tasks or substitutes for another control.
+- The repository does not include evaluations or production fixtures. Vendor
+  review uses separately governed synthetic data only.
+
+### Whole-journey verification plan
+
+- Build twice from the same source commit into separate empty directories and
+  require identical paths and bytes, including provenance.
+- Assert the exact file allowlist, public repository metadata, aligned package
+  and catalog versions, canonical HTTPS MCP URL, absence of headers and
+  credentials, absence of private code/docs/evaluations, and valid per-file
+  SHA-256 provenance.
+- Run `pnpm plugins:check`, focused builder tests, formatting, architecture,
+  MCP parity, lint, typecheck, and the relevant root gates.
+- Strictly validate the generated Claude catalog, then create the public
+  repository from the exact merged private source and verify its visibility,
+  default branch, commit, version tag, and clean-clone byte hashes.
+- From an isolated Claude profile, add the public `owner/repo`, install the
+  exact tag, verify four skills and the canonical remote server, exercise
+  disable, enable, update, uninstall, reinstall, and marketplace removal, and
+  leave the profile empty.
+- Do not claim Anthropic submission, approval, publication, OAuth, authenticated
+  tools, refresh, revocation, or protected-production success until each later
+  gate is exercised and recorded separately.

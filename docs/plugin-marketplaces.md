@@ -52,6 +52,24 @@ claude plugin validate .claude-plugin/marketplace.json --strict
 pnpm mcp:check
 ```
 
+Build a public Claude source only from a clean canonical checkout and an exact
+commit. The output path must not already exist:
+
+```sh
+pnpm plugins:build-public -- \
+  --target claude \
+  --source-commit "$(git rev-parse HEAD)" \
+  --output /new/empty/parent/uredan-claude-plugin
+```
+
+The builder copies a closed allowlist, rewrites repository metadata to
+`https://github.com/uredan-app/uredan-claude-plugin`, refuses credential- or
+identity-shaped content, and writes deterministic per-file SHA-256 provenance.
+Build twice and compare the complete trees before pushing the generated result.
+The generated public repository is not an editing authority: changes land in
+`plugins/uredan` and its checked-in adapters first, then receive a new generated
+commit and matching version tag.
+
 The two Python validators require PyYAML. Install that dependency in an
 isolated tooling environment; do not add it to Uredan's runtime dependencies.
 Claude Code 2.1.231 accepts the authoritative `strict: false` marketplace
@@ -251,10 +269,10 @@ least-privilege MCP scopes are still absent from the authorization-server
 metadata, and no authenticated fresh-profile smoke has passed. Claude web and
 desktop, synthetic reviewer access, and vendor review/publication are
 unverified. Public support metadata and exact deployed-server evidence now meet
-the evidence contract recorded in blocker 4 above. The canonical repository is
-also private, and no reviewed,
-versioned, secret-free public distribution source has been accepted. Track the
-local package evidence in
+the evidence contract recorded in blocker 4 above. The canonical repository
+remains private; the accepted generated `uredan-claude-plugin` source must be
+created from an exact merged commit, clean-clone validated, and tagged before it
+clears the public-source gate. Track the local package evidence in
 [#479](https://github.com/uredan-app/uredan/issues/479#issuecomment-5408482986)
 and resolve every public-release blocker above before starting either vendor
 submission path.
