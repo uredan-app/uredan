@@ -536,6 +536,91 @@ the existing `UREDAN_MCP_ENABLED=false` production gate.
   correct only the observed failing branch, then prove an authenticated tool
   read and a controlled token refresh without another Reconnect loop.
 
+## Explicit provider capability scopes
+
+Status: Accepted security correction
+
+Reviewed: 2026-08-25
+
+### User outcome, frequency, and current journey
+
+An owner authorizes only the task, preference, calendar, or work-source
+capabilities that the external client requests and the authorization provider
+records. OAuth setup remains occasional. For an authorization carrying explicit
+Uredan capability scopes, the journey remains external client -> Uredan OAuth ->
+client tool use, with no added step. A legacy identity-only authorization now
+fails safely at the existing bearer-verification boundary instead of silently
+receiving task write, permanent-delete, calendar-write, and preference-write
+authority.
+
+The standard-flow step delta is zero for a valid grant. An identity-only grant
+changes from an over-authorized tool session to the external client's existing
+authentication-required or reconnect presentation. The regression surface is
+limited to provider-scope resolution, token/provider scope intersection, local
+grant creation, the generic 401 challenge, content-free failure telemetry,
+revocation, and the public readiness audit. Planner, Settings layout, consent
+copy, task data, and application capability schemas do not change.
+
+### Current pattern evidence and options
+
+ADR 0012 already requires OAuth scopes, active provider state, and a matching
+local grant before constructing a principal, and the accepted recovery pattern
+above keeps invalid authorization generic and fail closed. The 2026-08-25
+ChatGPT and Codex checks then showed that WorkOS rejects Uredan capability
+scopes before consent, while its standard-only grant cannot prove requested
+read-only consent or separate permanent-delete consent. This is a narrow
+correction to those accepted Uredan patterns, so another external-product
+comparison would not change the insertion point or authorization authority.
+
+1. Keep mapping standard identity scopes to the fixed legacy capability set.
+   Rejected because identity consent does not authorize task mutation or
+   permanent deletion.
+2. Trust a Uredan capability claimed only by the access token. Rejected because
+   the current provider authorization is the revocable consent authority and
+   must explicitly contain the same capability.
+3. Map identity-only grants to a read-only subset. Rejected because even a read
+   capability was not explicitly granted and the inferred subset would drift as
+   tools evolve.
+4. Admit only allowlisted Uredan capability scopes from the exact active
+   provider authorization, intersect them with any capability scopes present in
+   the token, and otherwise fail with `provider_scope_missing`. Selected because
+   it preserves explicit least privilege and the existing generic recovery path.
+
+### State, responsive, accessibility, security, and rollback
+
+There is no new Uredan-rendered UI, control, focus transition, copy, motion, or
+layout, so desktop, 375 px mobile, keyboard, touch, loading, empty, disabled,
+read-only, error, and reduced-motion presentation remain unchanged. A rejected
+grant returns the existing no-store generic bearer challenge and records only
+the allowlisted content-free failure reason; it never reaches the owner-scoped
+local grant store or an application tool. Revocation and owner/resource/client
+binding remain mandatory. The current product UI and brand guidelines therefore
+remain authoritative without a new component, Storybook story, token, asset, or
+visual treatment.
+
+No schema or stored task data changes. Existing identity-only provider grants
+are not deleted; they simply stop authorizing Uredan capabilities. Once the
+provider supports explicit capability scopes, the owner can use the existing
+client reconnect flow to create a qualifying grant. The production rollback
+boundary remains `UREDAN_MCP_ENABLED=false`; restoring inferred authority is
+not an acceptable rollback.
+
+### Whole-journey verification plan
+
+- Unit-test that every standard-only identity grant, including one paired with
+  a token-only Uredan scope, fails with `provider_scope_missing` before local
+  grant authorization.
+- Retain coverage for explicit provider scopes, omitted token capability
+  claims, token/provider intersection, unknown scopes, owner mismatch,
+  provider outage, revocation, and local-grant failure.
+- Assert the public response remains the generic no-store 401 challenge and the
+  telemetry contains only its existing allowlisted reason and provider fields.
+- Run MCP parity, architecture, format, lint, typecheck, package tests, app
+  tests, and production builds.
+- After protected promotion, rerun the public readiness audit. Do not attempt or
+  claim authenticated host validation until WorkOS advertises and accepts the
+  explicit Uredan scopes in nonproduction and production.
+
 ## 2026-08-25 OpenAI host interoperability follow-up
 
 Status: Blocked by the MCP-05 authorization-scope contract
