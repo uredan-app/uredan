@@ -110,6 +110,26 @@ It did not exercise OAuth, Cursor Desktop loading, an account marketplace,
 Cloud Agent, or authenticated tools; those remain release gates recorded in
 [`research/mcp-ai-access-ux.md`](./research/mcp-ai-access-ux.md#2026-08-25-cursor-host-interoperability-follow-up).
 
+### 2026-08-25 Cursor publication readiness snapshot
+
+The clean-config Cursor Agent result above validates the portable package
+without a Cursor-specific manifest or persisted user/project configuration. The
+shared conformance fixture also covers same-run follow-up, independent verifier,
+removal, revoked-grant, and cross-surface non-inference for the Cursor identity.
+The Add to Cursor link is a reviewed, secret-free MCP-only fallback; it is not a
+Marketplace plugin install and does not include the four skills.
+
+Do not submit or report a Marketplace publication yet. Cursor requires a public
+submission source, while the canonical Uredan repository is private and no
+accepted, versioned, reproducible, secret-free public distribution repository
+exists. Least-privilege OAuth, Cursor Desktop user-scope install, authenticated
+tools, Cloud Agent behavior, synthetic reviewer access, public support metadata,
+exact deployed-server evidence, and vendor review/publication also remain
+unverified. Track the host evidence in
+[#483](https://github.com/uredan-app/uredan/issues/483#issuecomment-5408643637)
+and resolve every public-release blocker below before submitting a public
+source.
+
 ## Public-release blockers
 
 Do not submit any public marketplace listing until all of these are true:
