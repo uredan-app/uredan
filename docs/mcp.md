@@ -117,8 +117,10 @@ OAuth flow in the browser; never create or paste a personal access token.
   workspace, then complete the browser authorization.
 - Claude: add a custom connector using the same URL, select Connect, and review
   the requested scopes.
-- Cursor: add the same remote Streamable HTTP endpoint through its MCP or plugin
-  setup and complete the browser authorization.
+- Cursor: install the portable plugin at user scope when available, or use the
+  secret-free Add to Cursor link for the same remote HTTP endpoint. The link is
+  an MCP-only fallback and does not install the packaged skills. Complete the
+  browser authorization without adding a project-specific credential.
 - Generic client: discover protected-resource metadata from the server,
   negotiate Streamable HTTP, request the exact resource indicator and needed
   scopes, and use Authorization Code with PKCE S256.
@@ -248,10 +250,10 @@ database contract suite, protected-resource discovery, OAuth failure paths,
 content-free telemetry, provider/rate-limit/audit outage behavior, and the same
 smoke suite in MCP Inspector, ChatGPT, Codex, Claude, Cursor, and one generic
 client pass in an isolated nonproduction environment and protected production.
-The 2026-08-25 OpenAI and Claude host snapshots and their unresolved shared
-WorkOS scope mismatch are recorded in
+The 2026-08-25 OpenAI, Claude, and Cursor host snapshots and their unresolved
+shared WorkOS scope mismatch are recorded in
 [`research/mcp-ai-access-ux.md`](./research/mcp-ai-access-ux.md#2026-08-25-openai-host-interoperability-follow-up)
-and the adjacent Claude follow-up.
+and the adjacent host follow-ups.
 
 Production enablement follows the protected release workflow. Rollback sets
 `UREDAN_MCP_ENABLED=false`, which disables both the endpoint and Settings

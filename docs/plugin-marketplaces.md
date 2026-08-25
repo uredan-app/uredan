@@ -80,9 +80,39 @@ version, metadata, endpoint, and skills aligned, while `npx plugins discover`
 exercises cross-client discovery. A conforming package still needs the
 vendor-specific publication and update steps below.
 
+## Cursor local and fallback validation
+
+Cursor supports the portable root `plugin.json`, `skills/`, and `mcp.json`
+without a Cursor-specific manifest. Keep the shared package authoritative; add
+a `.cursor-plugin/plugin.json` only if a current documented Cursor-only
+component becomes necessary.
+
+For an ephemeral Cursor Agent check from the repository root, run
+`cursor-agent --plugin-dir "$PWD/plugins/uredan" --mode ask`. For Cursor Desktop
+development, place or symlink the same directory at
+`~/.cursor/plugins/local/uredan`, reload the window, and verify the four skills
+plus the `uredan` remote server. Remove that exact local entry when finished.
+Neither path should add `.cursor/mcp.json` to this or another project.
+
+The secret-free
+[Add Uredan MCP to Cursor](https://cursor.com/install-mcp?name=uredan&config=eyJ0eXBlIjoiaHR0cCIsInVybCI6Imh0dHBzOi8vYXBwLnVyZWRhbi5jb20vbWNwIn0%3D)
+fallback encodes only `{ "type": "http", "url":
+"https://app.uredan.com/mcp" }`. It installs the remote server, not the packaged
+skills. Review the decoded configuration before accepting it, complete OAuth
+only after the scoped authorization gate is green, and keep grant revocation
+separate from disabling or uninstalling the package.
+
+The 2026-08-25 clean-config Cursor Agent check used build
+`2026.08.11-e8db854`: direct portable loading exposed version 0.4.1, all four
+skills, and the exact production MCP URL. An isolated HTTP fallback progressed
+from approval-required to authentication-required and then disabled cleanly.
+It did not exercise OAuth, Cursor Desktop loading, an account marketplace,
+Cloud Agent, or authenticated tools; those remain release gates recorded in
+[`research/mcp-ai-access-ux.md`](./research/mcp-ai-access-ux.md#2026-08-25-cursor-host-interoperability-follow-up).
+
 ## Public-release blockers
 
-Do not submit either marketplace listing until all of these are true:
+Do not submit any public marketplace listing until all of these are true:
 
 1. The complete WorkOS configuration, grant persistence, endpoint discovery,
    audit, rate-limit, and OAuth failure-path tests in [`mcp.md`](./mcp.md) pass

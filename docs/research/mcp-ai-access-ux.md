@@ -668,6 +668,140 @@ and the unavailable authenticated Claude web workspace.
 - Do not close AIC-ANT-01 or advance its publication and lifecycle dependents
   from package discovery alone.
 
+## 2026-08-25 Cursor host interoperability follow-up
+
+Status: Portable package and isolated HTTP fallback passed; authenticated and
+account-level validation blocked
+
+Reviewed: 2026-08-25
+
+### User outcome, journey, and regression surface
+
+A Cursor user should install one user-scoped portable package, authorize the
+existing Uredan resource, and use the shared skills without committing
+credentials or Uredan-specific configuration to every repository. Installation
+is occasional and changes no Planner step, navigation, modal, focus path, task
+authority, or browser/MCP capability. Success is a truthful host-owned setup
+whose package, remote endpoint, OAuth grant, and Uredan task lifecycle remain
+separate.
+
+The adjacent regression surface is portable package discovery, user/project/
+team precedence, explicit server approval, OAuth scope and resource binding,
+skill availability, plugin and server disablement, Uredan grant revocation,
+Cloud Agent credential isolation, work-session identity, and the existing
+ChatGPT, Codex, Claude, and neutral fallbacks.
+
+### Current pattern evidence
+
+Reviewed from current official product documentation on 2026-08-25:
+
+- [Cursor Plugins](https://cursor.com/docs/plugins) accepts Agent Plugins with
+  a root `plugin.json`, lets a marketplace user choose project or user scope,
+  and loads development plugins from `~/.cursor/plugins/local`. It manages
+  installed plugins, MCP servers, rules, and skills in **Customize**; disabled
+  servers do not load in chat.
+- [Cursor's plugin reference](https://cursor.com/docs/reference/plugins)
+  confirms that a conforming Agent Plugin needs no `.cursor-plugin` adapter and
+  that public submission requires a public Git repository plus local testing.
+- [Cursor MCP install links](https://cursor.com/docs/mcp/install-links) encode a
+  reviewed server configuration in the link and prompt before installation.
+  The Uredan fallback therefore contains only the `uredan` name, HTTP type, and
+  canonical production URL.
+- [Cursor Cloud Agent capabilities](https://cursor.com/docs/cloud-agent/capabilities)
+  documents personal and team MCP configuration, per-user OAuth, and backend
+  proxying for HTTP servers so refresh tokens, headers, and server
+  configuration are not present in the agent VM. It does not establish that a
+  locally loaded plugin skill is available in Cloud Agent.
+- The accepted plugin-distribution brief below already compares the portable
+  Agent Plugins standard with current OpenAI and Claude host packaging. Cursor
+  is an exact extension of that external-client setup pattern, so no new Uredan
+  destination or planner interaction is warranted.
+
+### Options and decision
+
+1. Commit `.cursor/mcp.json` to every project. Rejected because Uredan is an
+   account-level planner connection, project precedence could shadow the
+   intended resource, and repository configuration is the wrong place for an
+   owner's grant.
+2. Add a Cursor-specific plugin manifest. Rejected because the current host
+   loads the portable Agent Plugin directly and Uredan needs no Cursor-only
+   rules, agents, commands, hooks, or variables.
+3. Use only an MCP install link. Rejected as the primary path because it omits
+   the four shared workflows, though it remains a safe server-only fallback.
+4. Keep the portable package authoritative, publish it for user-scope install,
+   support the host's user-local development directory and one-run CLI
+   `--plugin-dir`, and provide the secret-free MCP link as a labelled fallback.
+   Chosen because it preserves the shared version and skills while adding no
+   project configuration or host-specific server behavior.
+
+### Environment and exact host evidence
+
+| Surface                | Build or environment                                                                                            | Result                                                                                                                                      |
+| ---------------------- | --------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| Cursor Agent           | `2026.08.11-e8db854` on macOS; isolated `CURSOR_CONFIG_DIR`, empty temporary workspace, existing Cursor sign-in | `--plugin-dir` loaded Uredan 0.4.1, all four exact skills, and the portable `uredan` Streamable HTTP declaration without calling MCP tools. |
+| Direct HTTP fallback   | Temporary project configuration containing only `uredan`, `type: http`, and the canonical production URL        | Initial state required approval; explicit local enable changed it to `requires_authentication`; `list-tools` refused until login.           |
+| Disable and cleanup    | Same isolated configuration                                                                                     | Disable reported that the server would no longer load; the temporary profile and workspace were then removed.                               |
+| Cursor Desktop         | 3.16.29 installed on macOS                                                                                      | Version confirmed only. User-scope local loading, Agent Window behavior, reload, removal, and account sharing were not tested or claimed.   |
+| Add to Cursor fallback | Base64 config contains only `type: http` and `https://app.uredan.com/mcp`                                       | Shape reviewed against current official documentation; the install prompt was not opened or accepted.                                       |
+| Cursor Cloud Agent     | No run or dashboard configuration was created                                                                   | Not tested. Only the documented HTTP proxy, redaction, per-user OAuth, and personal/team administration boundaries are recorded.            |
+| Isolated nonproduction | No endpoint or synthetic host identity was available in this run                                                | Not tested and not claimed.                                                                                                                 |
+
+The isolated Cursor Agent prompt was read-only and asked only for loaded plugin
+metadata. It did not read the empty workspace, invoke Uredan, authenticate to
+Uredan, or modify a repository. The local approval/disable exercise used a
+temporary project file only to avoid touching the operator's global Cursor
+configuration; it is evidence for the fallback state machine, not a
+recommendation to commit project configuration.
+
+### State, scope, and safety contract
+
+- User scope is the ordinary personal install. Project scope is appropriate
+  only for a deliberate repository-owned dependency; team marketplace modes
+  and Cloud Agent administration remain plan- and role-dependent host policy.
+- The primary package adds zero steps to Uredan. In Cursor, installation or
+  local load is followed by explicit server approval and browser OAuth. Cancel,
+  auth failure, disabled server, removed plugin, or feature-off leaves Uredan
+  data unchanged and tools unavailable.
+- The MCP-only install link must disclose that skills are absent. Its decoded
+  config contains no header, token, secret, owner ID, client ID, environment
+  value, or project path.
+- A project entry must never silently replace the canonical user or team
+  resource. Before approval, Cursor must show the effective server name, HTTP
+  type, and URL; a mismatch is a stop condition rather than a reconnect target.
+- Disabling the server, uninstalling a plugin, removing a marketplace, revoking
+  the Uredan grant, and turning off the protected runtime are distinct controls.
+  None completes, reopens, assigns, or deletes a task.
+- Cursor Cloud Agent claims stop at the documented HTTP proxy boundary. Uredan
+  must not claim that a local skill, IDE grant, CLI session, or work-session
+  backlink automatically crosses into a cloud run.
+- Keyboard, touch, focus, responsive layout, reduced motion, loading, and
+  installation error UI are Cursor-owned. Uredan contributes concise package
+  copy and existing square assets; no Uredan-rendered UI changes in this leaf.
+
+### Authentication boundary and required rerun
+
+Cursor reached `requires_authentication`, but OAuth was not started. The shared
+production protected resource still advertises Uredan capability scopes that
+the WorkOS authorization server rejects. Falling back to identity-only scopes
+would activate the same over-broad legacy task write/delete policy recorded for
+OpenAI and Claude, so it is not acceptable evidence for AIC-CUR-01.
+
+After MCP-05 is fixed:
+
+- repeat from a clean Cursor Desktop profile and a clean Cursor Agent config;
+  install at user scope, review effective configuration, complete scoped OAuth,
+  compare IDE/Agent Window and CLI tools and skills, then remove and reconnect;
+- prove wrong resource and scope, cancellation, callback mismatch, expiry,
+  refresh, revocation, stale metadata, feature-off, cross-client isolation, and
+  exact-version upgrade against isolated nonproduction before protected
+  production;
+- separately configure a personal Cloud Agent HTTP MCP, prove backend tool
+  proxying and per-user OAuth without VM/model credential exposure, and record
+  whether the shared skill is actually present; test team administration only
+  in a supported plan and role;
+- do not close AIC-CUR-01 or advance its lifecycle/publication dependents from
+  local package loading and authentication-required evidence alone.
+
 ## Plugin marketplace distribution extension
 
 Status: Accepted implementation brief

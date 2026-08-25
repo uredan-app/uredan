@@ -62,6 +62,8 @@ codex mcp login uredan
 claude plugin marketplace add "$PWD" --scope user
 claude plugin install uredan@uredan --scope user
 claude mcp get plugin:uredan:uredan
+
+cursor-agent --plugin-dir "$PWD/plugins/uredan" --mode ask
 ```
 
 For Claude Code, open `/mcp` and authenticate `plugin:uredan:uredan` in the
@@ -86,6 +88,32 @@ claude plugin marketplace remove uredan --scope user
 Use project scope only when the repository deliberately owns a shared team
 installation. Never paste an OAuth token into `.mcp.json`, project settings, or
 these commands.
+
+Cursor loads this portable Agent Plugin without a Cursor-specific adapter. For
+local Cursor Desktop development, place or symlink `plugins/uredan` at
+`~/.cursor/plugins/local/uredan`, then restart Cursor or run **Developer: Reload
+Window**. This is a user-local development path; do not commit
+`.cursor/mcp.json` to each project. Cursor Agent can instead load the same source
+for one run with `--plugin-dir` as shown above.
+
+If only the remote server is needed, use the secret-free
+[Add Uredan MCP to Cursor](https://cursor.com/install-mcp?name=uredan&config=eyJ0eXBlIjoiaHR0cCIsInVybCI6Imh0dHBzOi8vYXBwLnVyZWRhbi5jb20vbWNwIn0%3D)
+fallback. It installs `https://app.uredan.com/mcp` as an HTTP server but does not
+install the four packaged skills. Review the decoded server name, type, and URL
+before accepting the install. After the scoped OAuth rollout gate in
+[`docs/mcp.md`](../../docs/mcp.md) is cleared, Cursor Agent can authenticate and
+inspect it with:
+
+```sh
+cursor-agent mcp login uredan
+cursor-agent mcp list
+cursor-agent mcp list-tools uredan
+```
+
+Disable the server with `cursor-agent mcp disable uredan` or its **Customize**
+toggle. Uninstalling the plugin or removing the local development link stops
+loading its skills and server declaration, but revoking an existing Uredan
+grant remains a separate action in Uredan Settings.
 
 Public publication and update procedures live in
 [`docs/plugin-marketplaces.md`](../../docs/plugin-marketplaces.md).
