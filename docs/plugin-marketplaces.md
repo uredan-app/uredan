@@ -141,6 +141,25 @@ OpenAI publishes plugins to one universal directory shared by ChatGPT and
 Codex. The repo marketplace is for authoring, local testing, and team
 distribution; it does not publish the plugin publicly.
 
+### 2026-08-25 OpenAI publication readiness snapshot
+
+The 0.4.1 package and its OpenAI adapter validate from a clean checkout, the
+production MCP URL exposes the expected protected-resource metadata, and fresh
+ChatGPT and Codex discovery reaches the authentication boundary. The checked-in
+submission fixture also covers the required read, write, unsupported,
+work-session, follow-up, independent-session, removal, and revoked-grant cases.
+
+Do not create a submission draft or report review, approval, publication, or
+live verification yet. The authorization server does not currently advertise
+Uredan's least-privilege MCP scopes, so an authenticated host smoke cannot pass
+without requesting the broad legacy scope. Isolated non-production OAuth,
+synthetic reviewer access, a public support URL, the exact deployed-server
+evidence, and the portal scan/evaluation/review flow are also outstanding. Track
+the scope mismatch and production-readiness gate in [#40](https://github.com/uredan-app/uredan/issues/40#issuecomment-5408333079),
+the fresh-host discovery evidence in [#475](https://github.com/uredan-app/uredan/issues/475#issuecomment-5408335343),
+and complete every public-release blocker above before starting the following
+submission procedure.
+
 1. Give the submitting OpenAI Platform role **Apps Management: Write** and
    complete developer or business verification for Uredan.
 2. Open the [plugin submission portal](https://platform.openai.com/plugins),
