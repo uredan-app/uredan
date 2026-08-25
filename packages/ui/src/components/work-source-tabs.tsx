@@ -37,12 +37,12 @@ export function WorkSourceTabs({
         if (typeof nextValue === "string") onValueChange(nextValue);
       }}
       data-slot="work-source-tabs"
-      className={cn("shrink-0 border-b border-border/80 bg-background/45", className)}
+      className={cn("shrink-0 bg-background/45", className)}
     >
       <Tabs.List
         aria-label={ariaLabel}
         activateOnFocus
-        className="flex min-w-0 flex-wrap items-center gap-0.5 px-1.5"
+        className="flex min-w-0 flex-wrap items-center gap-0.5 px-1.5 sm:py-2"
       >
         {tabs.map((tab) => {
           const active = tab.id === value;
@@ -65,10 +65,8 @@ export function WorkSourceTabs({
                 data-work-source-visual={tab.id}
                 aria-hidden="true"
                 className={cn(
-                  "relative inline-flex h-7 items-center justify-center gap-1 rounded-md transition-colors group-hover:bg-accent group-hover:text-accent-foreground",
-                  active
-                    ? "bg-accent px-2 text-accent-foreground shadow-[inset_0_0_0_1px_var(--border)]"
-                    : "w-7"
+                  "relative inline-flex h-7 items-center justify-center gap-1 rounded-md transition-colors group-hover:bg-secondary/70 group-hover:text-secondary-foreground",
+                  active ? "bg-secondary px-2 text-secondary-foreground" : "w-7"
                 )}
               >
                 <span className="grid size-3.5 place-items-center [&_svg]:size-3.5">

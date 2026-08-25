@@ -11,6 +11,115 @@ Related decisions: [ADR 0010](../adr/0010-offline-first-task-sync.md),
 [ADR 0012](../adr/0012-mcp-first-application-access.md), and
 [ADR 0027](../adr/0027-read-only-calendar-integrations.md).
 
+## Work-source row rhythm and flat sectioning impact
+
+Reviewed: 2026-08-25
+
+Related decisions: [ADR 0038](../adr/0038-read-only-github-work-sources.md)
+and [ADR 0040](../adr/0040-bounded-provider-integration-platform.md).
+
+### User outcome and frequency
+
+An owner should scan the desktop Braindump composer and the first visible
+planning composer as one aligned capture row. The source switch remains quiet
+supporting context rather than a visually dominant navigation bar, and the
+Braindump content reads as one flat panel without horizontal rules separating
+the source row or Completed disclosure.
+
+This affects every Planner or Tasks visit with the work rail expanded. Success
+means **Add a thought** and the adjacent **Add a task** begin on the same
+horizontal line, source controls keep their compact visual size inside a calm
+44 px row, and removing the two separators does not change any action or state.
+
+### Existing journey and regression surface
+
+The unified source header replaced Braindump's previous 44 px compact heading
+with a source row whose 28 px tab and 32 px action define the row height. The
+unchanged 10 px content inset therefore places **Add a thought** about 12 px
+above the adjacent Backlog or day composer. The selected source also uses an
+inset border that gives this contextual switch more contrast than surrounding
+soft controls, while horizontal borders split the source row from content and
+Completed from the same Braindump stack.
+
+Entry, submission, source switching, sorting, filtering, completion-history
+disclosure, collapse, focus return, and the standard-flow step count do not
+change. The regression surface is desktop composer alignment, 375 px touch
+targets, many-source wrapping, selected/focus distinction, contextual action
+centering, Braindump scrolling, completed loading/error/empty states, and the
+shared Planner and Tasks hosts.
+
+### Current pattern evidence
+
+The accepted Braindump composer-alignment guidance already established a 44 px
+identity row beside the 44 px planning-column heading geometry. `WorkSourceTabs`
+already keeps each source visual at 28 px and coarse-pointer targets at 44 px;
+adding row padding restores the accepted rhythm without enlarging the pill.
+Uredan's design guidance prefers whitespace and alignment before decoration,
+soft neutral surfaces for supporting controls, and a flat Completed disclosure
+without a separator border. These are exact local patterns, so external-product
+research would not change the insertion point or hierarchy.
+
+### Options and rejected alternatives
+
+1. Add top margin only to the Braindump composer. Rejected because GitHub Search
+   would retain different source-row geometry and the padding would belong to
+   content rather than the shared header.
+2. Increase the source pills themselves to 44 px. Rejected because it would make
+   the controls visually dominant and discard the accepted 28 px compact tier.
+3. Keep both borders but reduce their contrast. Rejected because whitespace and
+   the panel edge already provide complete grouping, so the rules remain
+   unnecessary decoration.
+4. Give the source list 8 px vertical padding, center contextual actions in the
+   resulting 44 px row, use a soft selected surface without an inset border,
+   and remove the source/content and Completed separators. Selected because it
+   restores alignment while preserving every control, target, and interaction.
+
+### Recommended integration and before/after steps
+
+Keep each source pill's visual height at 28 px. Add 8 px above and below the
+source list so the single-line row is 44 px, and vertically center Sort, Filter,
+and Collapse in that row. Many sources continue to wrap; each added line keeps
+the same padding rhythm without horizontal scrolling.
+
+Use the existing soft secondary surface for the selected source and a quiet
+secondary hover surface for inactive sources. Remove the selected pill's inset
+border; focus remains visibly represented by the shared focus ring. Remove the
+horizontal border beneath the unified source row and the border above the
+Braindump Completed disclosure. Keep the existing content inset, disclosure
+spacing, composer, task cards, panel edge, and responsive outer surface.
+
+Before and after, capture remains one focus plus one Enter submission, source
+switching and collapse remain one activation, and Completed remains one
+disclosure activation. The step-count delta is zero.
+
+### State, responsive, accessibility, and data contract
+
+- Desktop uses a 44 px single-line source row so the Braindump and adjacent
+  capture controls align. At 375 px, source visuals remain 28 px inside at
+  least 44 px targets, wrap without overflow, and retain the flat mobile panel.
+- Selected state remains structural through tab semantics, expanded source
+  text, and the soft surface; keyboard focus retains the contrast-reviewed ring
+  and does not depend on the removed inset border or any provider color.
+- Loading, empty, error, disabled, read-only, offline, stale, busy, pagination,
+  rollback, destructive, completed-history, and reduced-motion behavior is
+  unchanged. Removing borders does not change scrolling or focus order.
+- No task, source, placement, ownership, entitlement, persistence, browser
+  route, application capability, provider permission, or MCP contract changes.
+
+### Verification plan
+
+- Extend Work source stories to assert a 44 px source-list row, 28 px visuals,
+  soft selected styling, no separator border, wrapping, keyboard selection,
+  focus visibility, 375 px targets, dark mode, and reduced motion.
+- Extend the Braindump story to assert the unified row and Completed disclosure
+  have no horizontal rule while sort, collapse, completed loading/error/empty,
+  and focus behavior remain intact.
+- At 1280 px, assert the Braindump source row is 44 px and **Add a thought** is
+  aligned within 1 px of the first visible **Add a task** composer. At 375 px,
+  verify touch targets, wrapping, flat sectioning, and no horizontal overflow.
+- Run focused shared UI and Planner layout coverage, Storybook accessibility,
+  formatting, architecture, MCP, lint, typecheck, tests, and the app build.
+
 ## Contextual source tabs impact
 
 Reviewed: 2026-08-25
@@ -109,9 +218,12 @@ GitHub mark and accessible name **GitHub**. The selected source expands to show
 its small text label beside the icon; inactive sources remain icon-only with
 complete accessible names and tooltips. Icons remain recognition metadata; the
 active surface and accessible selected state do not depend on provider color.
-Source pills use the 28 px compact visual tier without extra vertical row
-padding. At coarse-pointer widths, that compact visual stays centered inside an
-effective 44 px target instead of making the pill itself tall.
+Source pills use the 28 px compact visual tier inside a 44 px single-line row
+with 8 px vertical padding. At coarse-pointer widths, that compact visual stays
+centered inside an effective 44 px target instead of making the pill itself
+tall. The selected pill uses the quiet secondary surface without an inset
+border, and the unified row remains flat with its content rather than adding a
+horizontal separator.
 Arrow keys move among tabs and activate the focused source. Pointer and touch
 activate the same tab directly.
 

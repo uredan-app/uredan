@@ -91,6 +91,8 @@ export const Default: Story = {
       '[data-slot="side-panel-top-navigation"]'
     )!;
     await expect(sourceHeader).toBeInTheDocument();
+    await expect(sourceHeader).not.toHaveClass("border-b");
+    await expect(sourceHeader.getBoundingClientRect().height).toBe(44);
     await expect(canvas.getByRole("tab", { name: "Braindump" })).toBeInTheDocument();
     await expect(canvas.queryByRole("heading", { name: "Braindump" })).not.toBeInTheDocument();
     await expect(
@@ -102,6 +104,9 @@ export const Default: Story = {
       sort.compareDocumentPosition(collapse) & Node.DOCUMENT_POSITION_FOLLOWING
     ).toBeTruthy();
     await expect(canvas.queryByText("2 tasks · plan them when ready")).not.toBeInTheDocument();
+    await expect(canvas.getByRole("region", { name: "Completed Braindump tasks" })).not.toHaveClass(
+      "border-t"
+    );
     const input = canvas.getByRole("textbox", { name: "Add task to Braindump" });
     await userEvent.type(input, "Buy oat milk");
     await userEvent.click(canvas.getByRole("button", { name: "Add task to Braindump" }));

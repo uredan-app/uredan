@@ -113,11 +113,20 @@ export const Default: Story = {
     const canvas = within(canvasElement);
     const braindump = canvas.getByRole("tab", { name: "Braindump" });
     const github = canvas.getByRole("tab", { name: "GitHub" });
+    const tablist = canvas.getByRole("tablist", { name: "Work sources" });
 
     await expect(braindump).toHaveAttribute("aria-selected", "true");
     await expect(github).toHaveAttribute("aria-selected", "false");
+    await expect(tablist.getBoundingClientRect().height).toBe(44);
     await expect(braindump.getBoundingClientRect().height).toBe(28);
     await expect(github.getBoundingClientRect().height).toBe(28);
+    await expect(canvasElement.querySelector('[data-slot="work-source-tabs"]')).not.toHaveClass(
+      "border-b"
+    );
+    await expect(braindump.querySelector('[data-work-source-visual="braindump"]')).toHaveClass(
+      "bg-secondary",
+      "text-secondary-foreground"
+    );
     await expect(within(braindump).getByText("Braindump")).toBeVisible();
     await expect(within(github).queryByText("GitHub")).not.toBeInTheDocument();
     await braindump.focus();
@@ -133,6 +142,10 @@ export const Default: Story = {
 export const Narrow: Story = {
   parameters: { viewport: { defaultViewport: "mobile1" } },
   play: async ({ canvasElement }) => {
+    await expect(
+      within(canvasElement).getByRole("tablist", { name: "Work sources" }).getBoundingClientRect()
+        .height
+    ).toBe(44);
     const tabsInCanvas = within(canvasElement).getAllByRole("tab");
     for (const tab of tabsInCanvas) {
       const bounds = tab.getBoundingClientRect();

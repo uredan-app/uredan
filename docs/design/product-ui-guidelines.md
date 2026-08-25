@@ -437,8 +437,10 @@ insertion point or behavior.
 Keep the shared side-panel's 64 px default for panels that may have a
 description or multiple header actions. Allow a consumer-specific header
 class, and set Braindump to a 44 px minimum height with 6 px vertical padding.
-Keep its current horizontal padding, icon, heading, divider, content padding,
-composer, and task stack. Before and after, capture is one focus and one Enter
+Keep its current horizontal padding, icon, heading, and divider when the
+ordinary heading fallback is used, plus the content padding, composer, and task
+stack. The later contextual source row replaces that fallback with a flat 44 px
+row and no divider. Before and after, capture is one focus and one Enter
 submission; the step-count delta is zero.
 
 ### State, responsive, accessibility, and data contract
@@ -2416,14 +2418,23 @@ Braindump is the first and default tab and uses its dedicated Inbox glyph;
 configured providers follow with their approved neutral recognition mark. The
 selected source expands to show its small text name beside the icon; inactive
 sources stay icon-only with complete accessible names and tooltips. Use 28 px
-compact visual pills without extra vertical row padding; coarse-pointer layouts
-center those visuals inside effective 44 px targets. On desktop the selected
+compact visual pills inside a 44 px single-line row with 8 px vertical padding;
+coarse-pointer layouts center those visuals inside effective 44 px targets. Use
+a soft secondary surface for the selected pill and quiet secondary hover for
+inactive pills; do not add an inset border. On desktop the selected
 source occupies the existing optional work-rail footprint and keeps the visible
 Planner or Tasks destination interactive. At 375 px the same tablist switches
 the flat, full-width Braindump destination in place.
 Source tabs do not become authenticated top-level navigation, a permanent
 provider lane, or another task system. Ordinary Quick Add and non-GitHub task
 flows gain no required control or step.
+
+Keep the source row and selected content on one flat panel surface without a
+horizontal divider. Preserve the content inset so the 44 px source row aligns
+the Braindump composer with the first visible planning composer. In Braindump,
+use whitespace rather than a horizontal rule above the Completed disclosure;
+the disclosure label, trailing chevron, and bottom placement already establish
+that section.
 
 The default result is every active unlinked item in configured scope, not an
 assignment-only inbox. The GitHub panel uses visible **All**, **Issues**, and

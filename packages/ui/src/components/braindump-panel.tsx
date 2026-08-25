@@ -154,10 +154,7 @@ function BraindumpPanel({
         <footer className="mt-auto border-t border-border p-1 pt-2">{footer}</footer>
       ) : null}
 
-      <section
-        className="mt-auto border-t border-border pt-1"
-        aria-label="Completed Braindump tasks"
-      >
+      <section className="mt-auto pt-1" aria-label="Completed Braindump tasks">
         <Button
           type="button"
           variant="ghost"

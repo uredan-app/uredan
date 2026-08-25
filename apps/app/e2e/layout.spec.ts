@@ -410,9 +410,13 @@ test("keeps the unified desktop Braindump source header compact", async ({ page 
   expect(braindumpHeaderBox).not.toBeNull();
   expect(braindumpComposerBox).not.toBeNull();
   expect(backlogComposerBox).not.toBeNull();
-  expect(braindumpHeaderBox!.height).toBeGreaterThanOrEqual(32);
-  expect(braindumpHeaderBox!.height).toBeLessThanOrEqual(45);
-  expect(braindumpComposerBox!.y).toBeLessThanOrEqual(backlogComposerBox!.y);
+  expect(braindumpHeaderBox!.height).toBe(44);
+  expect(Math.abs(braindumpComposerBox!.y - backlogComposerBox!.y)).toBeLessThanOrEqual(1);
+  await expect(braindumpSourceHeader).toHaveCSS("border-bottom-width", "0px");
+  await expect(braindumpPanel.getByRole("region", { name: "Completed Braindump tasks" })).toHaveCSS(
+    "border-top-width",
+    "0px"
+  );
 });
 
 test("task date and details surfaces stay within every supported viewport", async ({
