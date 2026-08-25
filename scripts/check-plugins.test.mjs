@@ -15,7 +15,7 @@ describe("plugin distribution package", () => {
       portableSpec: "1.0.0",
       skills: 4,
       identityProfiles: 5,
-      positiveCases: 16,
+      positiveCases: 18,
       negativeCases: 9
     });
   });
