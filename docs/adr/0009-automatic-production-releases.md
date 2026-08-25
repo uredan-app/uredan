@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-07-28
+- Amended: 2026-08-25
 - Supersedes: [ADR 0005](./0005-safe-database-migrations.md) and the production
   delivery statement in [ADR 0001](./0001-turborepo-and-vercel-projects.md)
 - Partially superseded by:
@@ -31,6 +32,11 @@ first automated release. Later successful deployment records advance the
 baseline without human configuration; a replay skips its own SHA and verifies
 back to the preceding successful record. The provenance chain fails closed on
 direct-push gaps, malformed ledger data, and ambiguous merge associations.
+For each associated pull request, traversal follows the immutable merge
+commit's first parent and requires its second parent to equal the recorded pull
+request head. It does not traverse the pull-request API's `base.sha`, which can
+remain stale when another pull request merges before GitHub creates the merge
+commit.
 
 The workflow owns this order:
 

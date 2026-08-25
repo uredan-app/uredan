@@ -471,12 +471,14 @@ describe("production release safeguards", () => {
   });
 
   it("accepts only the merged pull request that produced main's release SHA", async () => {
+    const headSha = "d".repeat(40);
     const mergedPullRequest = {
       base: {
         ref: "main",
         repo: { full_name: repository },
         sha: bootstrapSha
       },
+      head: { sha: headSha },
       merge_commit_sha: releaseSha,
       merged_at: "2026-07-28T12:00:00Z",
       number: 61
@@ -495,9 +497,16 @@ describe("production release safeguards", () => {
       )
     ).toBe(mergedPullRequest);
 
-    const request = vi.fn(async (url) =>
-      url.includes("/deployments?") ? jsonResponse([]) : jsonResponse([mergedPullRequest])
-    );
+    const request = vi.fn(async (url) => {
+      if (url.includes("/deployments?")) return jsonResponse([]);
+      if (url.includes(`/commits/${releaseSha}/pulls`)) {
+        return jsonResponse([mergedPullRequest]);
+      }
+      if (url.includes(`/git/commits/${releaseSha}`)) {
+        return jsonResponse({ parents: [{ sha: bootstrapSha }, { sha: headSha }] });
+      }
+      throw new Error(`Unexpected URL ${url}`);
+    });
     await expect(
       verifyMergedPullRequest(releaseEnvironment(), request, async () => {})
     ).resolves.toBe(mergedPullRequest);
@@ -507,6 +516,87 @@ describe("production release safeguards", () => {
     );
     expect(url).toContain(`/commits/${releaseSha}/pulls`);
     expect(options.headers.Authorization).toBe("Bearer test-token");
+  });
+
+  it("follows immutable merge parents when GitHub reports a stale pull-request base", async () => {
+    const releaseHeadSha = "d".repeat(40);
+    const previousHeadSha = "e".repeat(40);
+    const staleBaseSha = "f".repeat(40);
+    const releasePullRequest = {
+      base: {
+        ref: "main",
+        repo: { full_name: repository },
+        sha: previousSha
+      },
+      head: { sha: releaseHeadSha },
+      merge_commit_sha: releaseSha,
+      merged_at: "2026-08-25T19:01:31Z",
+      number: 536
+    };
+    const previousPullRequest = {
+      base: {
+        ref: "main",
+        repo: { full_name: repository },
+        sha: staleBaseSha
+      },
+      head: { sha: previousHeadSha },
+      merge_commit_sha: previousSha,
+      merged_at: "2026-08-25T18:56:03Z",
+      number: 535
+    };
+    const request = vi.fn(async (url) => {
+      if (url.includes("/deployments?")) return jsonResponse([]);
+      if (url.includes(`/commits/${releaseSha}/pulls`)) {
+        return jsonResponse([releasePullRequest]);
+      }
+      if (url.includes(`/commits/${previousSha}/pulls`)) {
+        return jsonResponse([previousPullRequest]);
+      }
+      if (url.includes(`/git/commits/${releaseSha}`)) {
+        return jsonResponse({ parents: [{ sha: previousSha }, { sha: releaseHeadSha }] });
+      }
+      if (url.includes(`/git/commits/${previousSha}`)) {
+        return jsonResponse({ parents: [{ sha: bootstrapSha }, { sha: previousHeadSha }] });
+      }
+      throw new Error(`Unexpected URL ${url}`);
+    });
+
+    await expect(
+      verifyMergedPullRequest(releaseEnvironment(), request, async () => {})
+    ).resolves.toBe(releasePullRequest);
+    expect(request.mock.calls.some(([url]) => url.includes(`/commits/${staleBaseSha}/pulls`))).toBe(
+      false
+    );
+  });
+
+  it("rejects a pull request whose head is not the merge commit's second parent", async () => {
+    const pullRequestHeadSha = "d".repeat(40);
+    const mergeHeadSha = "e".repeat(40);
+    const mergedPullRequest = {
+      base: {
+        ref: "main",
+        repo: { full_name: repository },
+        sha: bootstrapSha
+      },
+      head: { sha: pullRequestHeadSha },
+      merge_commit_sha: releaseSha,
+      merged_at: "2026-08-25T19:01:31Z",
+      number: 536
+    };
+    const request = vi.fn(async (url) => {
+      if (url.includes("/deployments?")) return jsonResponse([]);
+      if (url.includes(`/commits/${releaseSha}/pulls`)) {
+        return jsonResponse([mergedPullRequest]);
+      }
+      if (url.includes(`/git/commits/${releaseSha}`)) {
+        return jsonResponse({ parents: [{ sha: bootstrapSha }, { sha: mergeHeadSha }] });
+      }
+      throw new Error(`Unexpected URL ${url}`);
+    });
+
+    await expect(
+      verifyMergedPullRequest(releaseEnvironment(), request, async () => {})
+    ).rejects.toThrow("does not match pull request #536 head metadata");
   });
 
   it("accepts successful exact-head PR CI when GitHub omits PR associations", async () => {
@@ -538,7 +628,10 @@ describe("production release safeguards", () => {
         return jsonResponse([mergedPullRequest]);
       }
       if (url.includes(`/git/commits/${releaseSha}`)) {
-        return jsonResponse({ tree: { sha: treeSha } });
+        return jsonResponse({
+          parents: [{ sha: bootstrapSha }, { sha: headSha }],
+          tree: { sha: treeSha }
+        });
       }
       if (url.includes(`/git/commits/${headSha}`)) {
         return jsonResponse({ tree: { sha: treeSha } });
@@ -580,7 +673,10 @@ describe("production release safeguards", () => {
         return jsonResponse([mergedPullRequest]);
       }
       if (url.includes(`/git/commits/${releaseSha}`)) {
-        return jsonResponse({ tree: { sha: "e".repeat(40) } });
+        return jsonResponse({
+          parents: [{ sha: bootstrapSha }, { sha: headSha }],
+          tree: { sha: "e".repeat(40) }
+        });
       }
       if (url.includes(`/git/commits/${headSha}`)) {
         return jsonResponse({ tree: { sha: "f".repeat(40) } });
@@ -656,6 +752,7 @@ describe("production release safeguards", () => {
 
   it("rejects a direct commit hidden beneath a later pull-request merge", async () => {
     const directSha = previousSha;
+    const headSha = "d".repeat(40);
     const request = vi.fn(async (url) => {
       if (url.includes("/deployments?")) return jsonResponse([]);
       if (url.includes(`/commits/${releaseSha}/pulls`)) {
@@ -666,11 +763,15 @@ describe("production release safeguards", () => {
               repo: { full_name: repository },
               sha: directSha
             },
+            head: { sha: headSha },
             merge_commit_sha: releaseSha,
             merged_at: "2026-07-28T12:00:00Z",
             number: 62
           }
         ]);
+      }
+      if (url.includes(`/git/commits/${releaseSha}`)) {
+        return jsonResponse({ parents: [{ sha: directSha }, { sha: headSha }] });
       }
       return jsonResponse([]);
     });

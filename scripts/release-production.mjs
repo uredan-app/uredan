@@ -896,6 +896,28 @@ async function commitTreeSha({ commitSha, repository, request, token, wait }) {
   return treeSha;
 }
 
+async function mergeCommitParents({ commitSha, repository, request, token, wait }) {
+  const commit = await githubJson({
+    description: `GitHub merge commit ${commitSha} parent lookup`,
+    request,
+    token,
+    url: `https://api.github.com/repos/${repository}/git/commits/${commitSha}`,
+    wait
+  });
+  const parents = commit?.parents;
+  if (
+    !Array.isArray(parents) ||
+    parents.length !== 2 ||
+    parents.some((parent) => !SHA_PATTERN.test(parent?.sha))
+  ) {
+    throw new ReleaseError(`GitHub merge commit ${commitSha} returned invalid parent metadata.`);
+  }
+  return {
+    baseSha: parents[0].sha,
+    headSha: parents[1].sha
+  };
+}
+
 async function successfulPullRequestCiRun({
   headSha,
   pullRequestNumber,
@@ -1013,13 +1035,25 @@ export async function verifyMergedPullRequest(
       token,
       wait
     });
-    if (!pullRequest || pullRequest.base.sha === cursor) {
+    if (!pullRequest) {
       throw new ReleaseError(
         `release history at ${cursor} must have one unambiguous merged pull request into main.`
       );
     }
+    const parents = await mergeCommitParents({
+      commitSha: cursor,
+      repository,
+      request,
+      token,
+      wait
+    });
+    if (pullRequest.head?.sha !== parents.headSha) {
+      throw new ReleaseError(
+        `release history at ${cursor} does not match pull request #${pullRequest.number} head metadata.`
+      );
+    }
     releasePullRequest ??= pullRequest;
-    cursor = pullRequest.base.sha;
+    cursor = parents.baseSha;
   }
 
   if (!releasePullRequest) {
