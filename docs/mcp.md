@@ -1,6 +1,6 @@
 # Uredan MCP
 
-Status: implementation and rollout contract
+Status: protected-production validation enabled; public client release blocked
 
 Uredan exposes provider-neutral AI access through a stateless Streamable HTTP MCP
 server at the exact environment-specific `POST /mcp` URL. The bounded
@@ -159,7 +159,11 @@ to the fixed allowlisted Uredan capability policy; an explicit Uredan scope set
 remains narrower and authoritative when WorkOS provides one. A namespaced owner
 claim, when present, must agree with the signed subject and provider mapping. A
 valid owner-scoped local grant is still required before constructing an
-application principal.
+application principal. This standard-only compatibility policy does not prove
+per-client least-privilege consent and must not be used as evidence that scoped
+ChatGPT, Codex, or marketplace authorization passed. In particular, its fixed
+policy includes mutation and permanent-delete authority that a read-only host
+grant did not request.
 
 Protected-resource metadata includes `offline_access` so compatible clients can
 receive and store a refresh token. This standard OAuth scope never becomes an
@@ -238,11 +242,15 @@ Preview or Development. Environment changes take effect only through a new
 protected production release; changing Vercel configuration alone does not
 activate the runtime.
 
-Keep the feature flag off until the complete root validation, disposable
+Production is currently enabled for protected host validation. Keep public
+marketplace release blocked until the complete root validation, disposable
 database contract suite, protected-resource discovery, OAuth failure paths,
 content-free telemetry, provider/rate-limit/audit outage behavior, and the same
-smoke suite in MCP Inspector, ChatGPT, Codex, Claude, Cursor, and one generic client pass in an
-isolated nonproduction environment.
+smoke suite in MCP Inspector, ChatGPT, Codex, Claude, Cursor, and one generic
+client pass in an isolated nonproduction environment and protected production.
+The 2026-08-25 OpenAI-host snapshot and its unresolved WorkOS scope mismatch are
+recorded in
+[`research/mcp-ai-access-ux.md`](./research/mcp-ai-access-ux.md#2026-08-25-openai-host-interoperability-follow-up).
 
 Production enablement follows the protected release workflow. Rollback sets
 `UREDAN_MCP_ENABLED=false`, which disables both the endpoint and Settings

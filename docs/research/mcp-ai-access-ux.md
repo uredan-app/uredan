@@ -536,6 +536,73 @@ the existing `UREDAN_MCP_ENABLED=false` production gate.
   correct only the observed failing branch, then prove an authenticated tool
   read and a controlled token refresh without another Reconnect loop.
 
+## 2026-08-25 OpenAI host interoperability follow-up
+
+Status: Blocked by the MCP-05 authorization-scope contract
+
+Reviewed: 2026-08-25
+
+### Environment and exact host evidence
+
+| Surface                | Build or environment                                                                                                                   | Result                                                                                                                                                |
+| ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Protected production   | `https://app.uredan.com/mcp`; Vercel deployment `dpl_6u7D2nXbK31jNhBVv66G2oTbYzNL`, `READY`, created 2026-08-25 00:28:47 Europe/Zagreb | Public discovery and fail-closed anonymous access passed; the deployment API did not expose an exact Git SHA.                                         |
+| MCP Inspector          | `@modelcontextprotocol/inspector` 2.3.0 on Node.js 22                                                                                  | The unauthenticated `tools/list` attempt reached the endpoint and returned the expected authorization-required failure without task or identity data. |
+| Codex                  | Codex CLI 0.149.0 on macOS, fresh Uredan OAuth state                                                                                   | CIMD, exact resource propagation, and PKCE S256 passed; the authorization server rejected the requested Uredan scopes before consent.                 |
+| ChatGPT                | Signed-in ChatGPT web Pro profile, Developer mode, 2026-08-25; the web UI exposed no build number                                      | Endpoint and OAuth discovery passed. No connector or grant was created after the same scope mismatch was confirmed.                                   |
+| Isolated nonproduction | No endpoint or synthetic host identity was available in this run                                                                       | Not tested and not claimed.                                                                                                                           |
+
+### Confirmed contract
+
+- `GET /.well-known/oauth-protected-resource/mcp` returned the canonical
+  `https://app.uredan.com/mcp` resource, the WorkOS authorization server, bearer
+  header support, and `offline_access` plus every Uredan capability scope.
+- Anonymous `POST /mcp` returned a generic `401` with a
+  `WWW-Authenticate` challenge pointing to the canonical protected-resource
+  metadata. `GET /mcp` returned the expected `405` for the POST-only Streamable
+  HTTP transport.
+- The authorization-server metadata advertised authorization, token, and
+  registration endpoints, CIMD, DCR, Authorization Code plus refresh grants,
+  and PKCE S256. It advertised only `openid`, `profile`, `email`, and
+  `offline_access` as supported scopes.
+- ChatGPT discovered the exact resource, selected CIMD, generated its own public
+  client metadata document and callback, and displayed all advertised Uredan
+  scopes as default scopes in Advanced OAuth settings. Developer mode was
+  available under the signed-in account policy.
+- Codex selected its public CIMD client, preserved the exact resource, and sent
+  an S256 challenge without a manually pasted credential.
+
+### Failed authorization boundary
+
+Codex requested the least-privilege set `offline_access`, `tasks:read`, and
+`preferences:read`. WorkOS returned `invalid_scope` before showing consent.
+Codex remained **Not logged in** and stored no Uredan OAuth credential or grant.
+The protected-resource metadata therefore promises scopes that the current
+authorization server does not accept for a dynamically identified OpenAI
+client.
+
+Retrying with only the four WorkOS identity scopes is not valid evidence for
+this gate. The current resource server maps that standard-only grant to a fixed
+legacy policy containing task write and permanent-delete authority, so it
+cannot demonstrate requested read-only consent, separate delete consent, or
+permission-change reauthorization. The shared defect is recorded against
+[MCP-05 issue 40](https://github.com/uredan-app/uredan/issues/40#issuecomment-5408333079),
+as AIC-OAI-01 requires; this validation change does not duplicate its fix.
+
+### Required rerun
+
+- Resolve MCP-05 so CIMD and DCR clients can obtain only the advertised Uredan
+  capability scopes, or accept a separate authorization-provider architecture
+  decision that preserves per-client consent and separate delete authority.
+- Re-run fresh ChatGPT and Codex OAuth, authenticated `tools/list`, read-only
+  calls, controlled expiry/refresh, revocation, reconnect, insufficient scope,
+  permission-change reauthorization, and privacy-safe log inspection.
+- Repeat the same matrix in an isolated nonproduction environment with a
+  synthetic owner before treating protected-production evidence as a release
+  gate.
+- Do not mark AIC-OAI-01, the plugin marketplace blocker, or public OpenAI
+  publication complete from the successful discovery checks alone.
+
 ## Plugin marketplace distribution extension
 
 Status: Accepted implementation brief
