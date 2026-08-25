@@ -1014,17 +1014,17 @@ export function PlannerClient({
   );
 
   useEffect(() => {
-    if (
-      activeWorkRailMode !== "github" ||
-      !availableWork.loaded ||
-      availableWork.loading ||
-      availableWork.error
-    ) {
+    if (activeWorkRailMode !== "github") {
+      availableWork.clearNewItemIndicators();
+      return;
+    }
+    if (!availableWork.loaded || availableWork.loading || availableWork.error) {
       return;
     }
     availableWork.markRenderedItemsSeen(availableWork.items);
   }, [
     activeWorkRailMode,
+    availableWork.clearNewItemIndicators,
     availableWork.error,
     availableWork.items,
     availableWork.loaded,
@@ -6234,6 +6234,7 @@ export function PlannerClient({
                           className="h-full min-h-0 min-w-72"
                           sourceNavigation={workSourceNavigation}
                           items={availableWork.items}
+                          newItemIds={availableWork.newItemIds}
                           destinations={[]}
                           planningOptions={availableWorkPlanningOptions}
                           busyItemId={availableWork.busyItemId}

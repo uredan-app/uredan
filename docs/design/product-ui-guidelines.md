@@ -2471,10 +2471,17 @@ loaded first page contains items not yet seen on this device. The dot is a quiet
 recognition cue, never a count, global notification, provider lifecycle state,
 or sole accessible signal; the tab's accessible name also reports **new items**.
 Clear the cue automatically only after that source's successful item list is
-rendered. Retain a bounded device-local ledger of opaque Uredan item IDs per
-owner and provider; do not store titles, repository names, URLs, provider
-payloads, or account-level read state. Loading and error states do not clear the
-cue, and no explicit mark-read action is added.
+rendered. Before acknowledging those IDs, snapshot the previously unseen IDs
+for the continuous source visit and mark each corresponding result row with the
+same small blue recognition dot. Prefix the row link's accessible name with
+**New item:** so color is not the only signal. Search, filtering, refresh, and
+Load more do not end the visit; newly rendered unseen rows join it. Switching to
+another source clears the ephemeral row markers, and returning does not remark
+IDs already stored as seen. Retain a bounded device-local ledger of opaque
+Uredan item IDs per owner and provider; do not store titles, repository names,
+URLs, provider payloads, or account-level read state. Loading and error states
+do not acknowledge IDs or clear an active visit, and no explicit mark-read
+action is added.
 Loading preserves source tabs and panel geometry; stale rows remain readable
 but cannot create tasks; failures stay scoped; offline and read-only states
 disable creation without hiding provenance or cleanup. Do not render a

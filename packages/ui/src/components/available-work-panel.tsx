@@ -58,6 +58,7 @@ export type AvailableWorkRepositoryFilter = Readonly<{
 export type AvailableWorkPanelProps = {
   id?: string;
   items: readonly AvailableWorkItem[];
+  newItemIds?: readonly string[];
   destinations: readonly AvailableWorkDestination[];
   planningOptions: readonly TaskDayOption[];
   busyItemId?: string | null;
@@ -130,6 +131,7 @@ const updatedFilterLabels = {
 export function AvailableWorkPanel({
   id,
   items,
+  newItemIds = [],
   destinations,
   planningOptions,
   busyItemId = null,
@@ -185,6 +187,7 @@ export function AvailableWorkPanel({
     lifecycle !== "active",
     updated !== "any"
   ].filter(Boolean).length;
+  const newItemIdSet = new Set(newItemIds);
   return (
     <SidePanel
       id={id}
@@ -429,6 +432,7 @@ export function AvailableWorkPanel({
             {items.map((item) => {
               const Icon = item.itemKind === "issue" ? CircleDotIcon : GitPullRequestIcon;
               const busy = item.id === busyItemId;
+              const isNew = newItemIdSet.has(item.id);
               return (
                 <li key={item.id}>
                   <article
@@ -456,6 +460,7 @@ export function AvailableWorkPanel({
                           rel="noreferrer"
                           className="line-clamp-2 text-sm font-medium outline-none hover:underline focus-visible:underline"
                         >
+                          {isNew ? <span className="sr-only">New item: </span> : null}
                           {item.title}
                         </a>
                         <p className="mt-1 text-[0.6875rem] leading-4 text-muted-foreground">
@@ -466,6 +471,13 @@ export function AvailableWorkPanel({
                           {item.stale ? " · Last confirmed data" : ""}
                         </p>
                       </div>
+                      {isNew ? (
+                        <span
+                          data-available-work-new-item={item.id}
+                          aria-hidden="true"
+                          className="mt-1 inline-flex size-1.5 shrink-0 rounded-full bg-info ring-1 ring-background"
+                        />
+                      ) : null}
                     </div>
                     <div className="mt-3 flex items-center justify-end gap-1">
                       <TaskDayPicker

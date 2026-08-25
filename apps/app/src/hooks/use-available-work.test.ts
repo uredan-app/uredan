@@ -6,7 +6,8 @@ import {
   mergeSeenWorkItemIds,
   parseAvailableWorkResponse,
   parseSeenWorkItemIds,
-  plannerDateAvailableWorkDestination
+  plannerDateAvailableWorkDestination,
+  unseenRenderedWorkItemIds
 } from "./use-available-work";
 
 const facets = {
@@ -121,5 +122,13 @@ describe("Available work response", () => {
     expect(parseSeenWorkItemIds(JSON.stringify({ version: 1, itemIds: merged }))).toEqual(merged);
     expect(parseSeenWorkItemIds(JSON.stringify({ version: 2, itemIds: merged }))).toEqual([]);
     expect(parseSeenWorkItemIds('{"version":1,"itemIds":[],"title":"private"}')).toEqual([]);
+  });
+
+  it("identifies only newly rendered item IDs before acknowledging the page", () => {
+    const seenId = "00000000-0000-4000-8000-000000000501";
+    const newId = "00000000-0000-4000-8000-000000000502";
+
+    expect(unseenRenderedWorkItemIds([seenId], [seenId, newId, newId])).toEqual([newId]);
+    expect(unseenRenderedWorkItemIds([seenId, newId], [seenId, newId])).toEqual([]);
   });
 });

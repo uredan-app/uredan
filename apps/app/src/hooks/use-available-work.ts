@@ -223,6 +223,14 @@ export function mergeSeenWorkItemIds(
   return [...new Set([...rendered, ...current])].slice(0, MAX_SEEN_ITEM_IDS);
 }
 
+export function unseenRenderedWorkItemIds(
+  seen: readonly string[],
+  rendered: readonly string[]
+): readonly string[] {
+  const seenSet = new Set(seen);
+  return [...new Set(rendered.filter((id) => !seenSet.has(id)))];
+}
+
 type AvailableWorkTaskDraft = Readonly<{
   title: string;
   plannedMinutes?: number | null;
@@ -300,6 +308,7 @@ export function useAvailableWork(input: {
   const [updated, setUpdatedState] = useState<AvailableWorkUpdatedFilter>("any");
   const [updatedReferenceTime, setUpdatedReferenceTime] = useState(() => new Date());
   const [seenItemIds, setSeenItemIds] = useState<ReadonlySet<string>>(() => new Set());
+  const [newItemIds, setNewItemIds] = useState<ReadonlySet<string>>(() => new Set());
   const [seenStateReady, setSeenStateReady] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const [revision, setRevision] = useState(0);
@@ -316,6 +325,7 @@ export function useAvailableWork(input: {
 
   useEffect(() => {
     setSeenStateReady(false);
+    setNewItemIds(new Set());
     if (!input.seenStateIdentity) {
       setSeenItemIds(new Set());
       setSeenStateReady(true);
@@ -338,6 +348,7 @@ export function useAvailableWork(input: {
   useEffect(() => {
     if (!input.enabled) {
       setItems([]);
+      setNewItemIds(new Set());
       setSourcesConfigured(false);
       setFacets(EMPTY_FACETS);
       setNextCursor(null);
@@ -408,30 +419,28 @@ export function useAvailableWork(input: {
   const markRenderedItemsSeen = useCallback(
     (renderedItems: readonly AvailableWorkItem[]) => {
       if (!seenStateReady || renderedItems.length === 0) return;
-      setSeenItemIds((currentSet) => {
-        const nextIds = mergeSeenWorkItemIds(
-          [...currentSet],
-          renderedItems.map(({ id }) => id)
-        );
-        const nextSet = new Set(nextIds);
-        if (nextSet.size === currentSet.size && nextIds.every((id) => currentSet.has(id))) {
-          return currentSet;
+      const renderedIds = renderedItems.map(({ id }) => id);
+      const newlyRenderedIds = unseenRenderedWorkItemIds([...seenItemIds], renderedIds);
+      if (newlyRenderedIds.length === 0) return;
+
+      setNewItemIds((currentSet) => new Set([...currentSet, ...newlyRenderedIds]));
+      const nextIds = mergeSeenWorkItemIds([...seenItemIds], renderedIds);
+      setSeenItemIds(new Set(nextIds));
+      if (input.seenStateIdentity) {
+        try {
+          window.localStorage.setItem(
+            seenItemsStorageKey(input.seenStateIdentity),
+            JSON.stringify({ version: SEEN_ITEMS_VERSION, itemIds: nextIds })
+          );
+        } catch {
+          // Presentation state stays in memory when browser storage is unavailable.
         }
-        if (input.seenStateIdentity) {
-          try {
-            window.localStorage.setItem(
-              seenItemsStorageKey(input.seenStateIdentity),
-              JSON.stringify({ version: SEEN_ITEMS_VERSION, itemIds: nextIds })
-            );
-          } catch {
-            // Presentation state stays in memory when browser storage is unavailable.
-          }
-        }
-        return nextSet;
-      });
+      }
     },
-    [input.seenStateIdentity, seenStateReady]
+    [input.seenStateIdentity, seenItemIds, seenStateReady]
   );
+
+  const clearNewItemIndicators = useCallback(() => setNewItemIds(new Set()), []);
 
   const createTask = useCallback(
     async (item: AvailableWorkItem, destination: AvailableWorkDestinationInput) => {
@@ -551,6 +560,7 @@ export function useAvailableWork(input: {
     repository,
     lifecycle,
     updated,
+    newItemIds: [...newItemIds],
     hasUnseenItems: seenStateReady && items.some(({ id }) => !seenItemIds.has(id)),
     hasMore: Boolean(nextCursor),
     setQuery,
@@ -561,6 +571,7 @@ export function useAvailableWork(input: {
     setLifecycle,
     setUpdated,
     markRenderedItemsSeen,
+    clearNewItemIndicators,
     loadMore,
     resolveExactUrl,
     createTaskStrict,
