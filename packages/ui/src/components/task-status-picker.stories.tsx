@@ -64,7 +64,9 @@ export const Compact: Story = {
     const canvas = within(canvasElement);
     const body = within(canvasElement.ownerDocument.body);
     await userEvent.click(canvas.getByRole("button", { name: /Status for Prepare weekly review/ }));
-    await userEvent.click(body.getByRole("button", { name: "Doing" }));
+    const doing = body.getByRole("button", { name: "Doing" });
+    await expect(doing.getBoundingClientRect().height).toBe(32);
+    await userEvent.click(doing);
     await expect(args.onSelect).toHaveBeenCalledWith(statuses[2]);
   }
 };
@@ -113,6 +115,17 @@ export const FailureReopens: Story = {
 };
 export const ReadOnly: Story = { args: { readOnly: true } };
 export const Offline: Story = { args: { offline: true } };
+
+export const NarrowTouchTargets: Story = {
+  parameters: { viewport: { defaultViewport: "mobile1" } },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const body = within(canvasElement.ownerDocument.body);
+    await userEvent.click(canvas.getByRole("button", { name: /Status for Prepare weekly review/ }));
+    const doing = body.getByRole("button", { name: "Doing" });
+    await expect(doing.getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
+  }
+};
 
 export const ContextMenuProperty: Story = {
   render: (args) => (
@@ -214,7 +227,9 @@ export const MobileDropdownProperty: Story = {
     await userEvent.click(canvas.getByRole("button", { name: "Task actions" }));
     await userEvent.click(await body.findByRole("menuitem", { name: "Status" }));
     const statusMenu = within(await body.findByRole("menu", { name: "Status" }));
-    await userEvent.click(statusMenu.getByRole("menuitem", { name: "Doing" }));
+    const doing = statusMenu.getByRole("menuitem", { name: "Doing" });
+    await waitFor(() => expect(doing.getBoundingClientRect().height).toBeGreaterThanOrEqual(44));
+    await userEvent.click(doing);
     await expect(args.onSelect).toHaveBeenCalledWith(statuses[2]);
     await waitFor(() => expect(body.queryByRole("menu")).not.toBeInTheDocument());
   }

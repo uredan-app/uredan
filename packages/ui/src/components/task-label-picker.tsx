@@ -477,7 +477,7 @@ function TaskLabelPicker({
                   <label
                     key={label.id}
                     className={cn(
-                      "flex min-h-11 items-center gap-2 rounded-md px-1.5 text-sm has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring",
+                      "flex min-h-11 items-center gap-2 rounded-md px-1.5 text-sm has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring md:min-h-8",
                       listLabelsOffline && label.listId
                         ? "cursor-not-allowed opacity-60"
                         : "cursor-pointer hover:bg-muted"

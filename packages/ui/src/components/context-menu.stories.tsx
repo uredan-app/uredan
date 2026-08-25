@@ -76,6 +76,7 @@ export const TaskActions: Story = {
 
     const copy = await documentBody.findByRole("menuitem", { name: /Copy as Markdown/ });
     await waitFor(() => expect(copy).toBeVisible());
+    await expect(copy.getBoundingClientRect().height).toBe(32);
     await expect(documentBody.getByText("Task actions")).toBeVisible();
     await expect(documentBody.getByRole("menu")).toHaveClass("motion-reduce:transition-none");
     const menuItems = documentBody.getAllByRole("menuitem");
@@ -91,11 +92,17 @@ export const TaskActions: Story = {
       documentBody.getByRole("menuitemcheckbox", { name: "Client follow-up" })
     ).toBeChecked();
     await expect(
+      documentBody
+        .getByRole("menuitemcheckbox", { name: "Client follow-up" })
+        .getBoundingClientRect().height
+    ).toBe(32);
+    await expect(
       documentBody.getByRole("menuitemcheckbox", { name: "Partially assigned" })
     ).toHaveAttribute("aria-checked", "mixed");
     await expect(documentBody.getByRole("menuitemcheckbox", { name: "Waiting" })).not.toBeChecked();
 
     const listSubmenu = documentBody.getByRole("menuitem", { name: "List" });
+    await expect(listSubmenu.getBoundingClientRect().height).toBe(32);
     listSubmenu.focus();
     fireEvent.keyDown(listSubmenu, { key: "ArrowRight" });
     const listMenu = await documentBody.findByRole("menu", { name: "List" });
