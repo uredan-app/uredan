@@ -70,6 +70,23 @@ The generated public repository is not an editing authority: changes land in
 `plugins/uredan` and its checked-in adapters first, then receive a new generated
 commit and matching version tag.
 
+The Cursor source uses the same exact-commit builder with a separate minimal
+portable target:
+
+```sh
+pnpm plugins:build-public -- \
+  --target cursor \
+  --source-commit "$(git rev-parse HEAD)" \
+  --output /new/empty/parent/uredan-cursor-plugin
+```
+
+It rewrites repository metadata to
+`https://github.com/uredan-app/uredan-cursor-plugin` and omits the Claude and
+OpenAI adapters, submission evaluations, and native `.mcp.json`. Public
+visibility does not satisfy Cursor's open-source rule while the repository has
+no accepted license; add a license only after its exact terms receive an
+explicit owner decision.
+
 The two Python validators require PyYAML. Install that dependency in an
 isolated tooling environment; do not add it to Uredan's runtime dependencies.
 Claude Code 2.1.231 accepts the authoritative `strict: false` marketplace
@@ -137,11 +154,13 @@ removal, revoked-grant, and cross-surface non-inference for the Cursor identity.
 The Add to Cursor link is a reviewed, secret-free MCP-only fallback; it is not a
 Marketplace plugin install and does not include the four skills.
 
-Do not submit or report a Marketplace publication yet. Cursor requires a public
-submission source, while the canonical Uredan repository is private and no
-accepted, versioned, reproducible, secret-free public distribution repository
-exists. Least-privilege OAuth, Cursor Desktop user-scope install, authenticated
-tools, Cloud Agent behavior, synthetic reviewer access, and vendor
+Do not submit or report a Marketplace publication yet. The accepted generated
+`uredan-cursor-plugin` source must be created from an exact merged commit,
+clean-clone validated, and tagged before it clears the public-source gate. The
+organization also has no accepted open-source license, so public visibility
+alone remains insufficient for Cursor submission. Least-privilege OAuth,
+Cursor Desktop user-scope install, authenticated tools, Cloud Agent behavior,
+synthetic reviewer access, and vendor
 review/publication also remain unverified. Public support metadata and exact
 deployed-server evidence are verified by the protected release recorded below.
 Track the host evidence in
@@ -269,10 +288,15 @@ least-privilege MCP scopes are still absent from the authorization-server
 metadata, and no authenticated fresh-profile smoke has passed. Claude web and
 desktop, synthetic reviewer access, and vendor review/publication are
 unverified. Public support metadata and exact deployed-server evidence now meet
-the evidence contract recorded in blocker 4 above. The canonical repository
-remains private; the accepted generated `uredan-claude-plugin` source must be
-created from an exact merged commit, clean-clone validated, and tagged before it
-clears the public-source gate. Track the local package evidence in
+the evidence contract recorded in blocker 4 above. The public-source gate is
+satisfied by
+[`uredan-app/uredan-claude-plugin`](https://github.com/uredan-app/uredan-claude-plugin):
+release `0.4.1` at public commit
+`c579e8f2847f52f58d0148f644a8333ef38c0d23` records canonical merge
+`7983e690b78aa642bd3ab5752dd46a45d38d1243`, and a credential-free clean clone
+plus isolated Claude Code 2.1.231 install/update/disable/remove lifecycle passed.
+That evidence is public source and package lifecycle only, not Anthropic review
+or authenticated MCP success. Track the local package evidence in
 [#479](https://github.com/uredan-app/uredan/issues/479#issuecomment-5408482986)
 and resolve every public-release blocker above before starting either vendor
 submission path.

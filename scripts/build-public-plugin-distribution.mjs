@@ -20,7 +20,8 @@ const PRIVATE_REPOSITORY_REFERENCE =
 const SOURCE_COMMIT = /^[0-9a-f]{40}$/u;
 const EXPECTED_SKILLS = ["capture-work", "plan-day", "review-work", "work-on-task"];
 const PUBLIC_REPOSITORIES = {
-  claude: "https://github.com/uredan-app/uredan-claude-plugin"
+  claude: "https://github.com/uredan-app/uredan-claude-plugin",
+  cursor: "https://github.com/uredan-app/uredan-cursor-plugin"
 };
 
 const CLAUDE_FILES = [
@@ -62,10 +63,41 @@ const CLAUDE_FILES = [
   ])
 ];
 
+const CURSOR_FILES = [
+  {
+    source: "scripts/templates/public-plugins/cursor/README.md",
+    destination: "README.md",
+    transform: "template"
+  },
+  {
+    source: "plugins/uredan/plugin.json",
+    destination: "plugin.json",
+    transform: "portable-manifest"
+  },
+  { source: "plugins/uredan/mcp.json", destination: "mcp.json" },
+  {
+    source: "plugins/uredan/assets/uredan-icon.svg",
+    destination: "assets/uredan-icon.svg"
+  },
+  ...EXPECTED_SKILLS.map((skill) => ({
+    source: `plugins/uredan/skills/${skill}/SKILL.md`,
+    destination: `skills/${skill}/SKILL.md`
+  }))
+];
+
 const TARGETS = {
   claude: {
     files: CLAUDE_FILES,
+    nativeMcpPath: "plugins/uredan/.mcp.json",
+    portableManifestPath: "plugins/uredan/plugin.json",
+    portableMcpPath: "plugins/uredan/mcp.json",
     publicRepository: PUBLIC_REPOSITORIES.claude
+  },
+  cursor: {
+    files: CURSOR_FILES,
+    portableManifestPath: "plugin.json",
+    portableMcpPath: "mcp.json",
+    publicRepository: PUBLIC_REPOSITORIES.cursor
   }
 };
 
@@ -211,7 +243,7 @@ export function validatePublicPluginDistribution(outputDirectory, target) {
   }
 
   const portableManifest = JSON.parse(
-    readFileSync(path.join(outputRoot, "plugins/uredan/plugin.json"), "utf8")
+    readFileSync(path.join(outputRoot, targetConfig.portableManifestPath), "utf8")
   );
   invariant(portableManifest.version === provenance.version, "Public package version drifted");
   invariant(
@@ -219,13 +251,15 @@ export function validatePublicPluginDistribution(outputDirectory, target) {
     "Public package repository metadata is invalid"
   );
   validateExactMcpConfig(
-    JSON.parse(readFileSync(path.join(outputRoot, "plugins/uredan/mcp.json"), "utf8")),
+    JSON.parse(readFileSync(path.join(outputRoot, targetConfig.portableMcpPath), "utf8")),
     "streamable-http"
   );
-  validateExactMcpConfig(
-    JSON.parse(readFileSync(path.join(outputRoot, "plugins/uredan/.mcp.json"), "utf8")),
-    "http"
-  );
+  if (targetConfig.nativeMcpPath) {
+    validateExactMcpConfig(
+      JSON.parse(readFileSync(path.join(outputRoot, targetConfig.nativeMcpPath), "utf8")),
+      "http"
+    );
+  }
 
   if (target === "claude") {
     const marketplace = JSON.parse(
@@ -331,7 +365,9 @@ export function parsePublicDistributionArguments(argv) {
   return values;
 }
 
-function verifyCanonicalCheckout(repositoryRoot, sourceCommit) {
+function verifyCanonicalCheckout(repositoryRoot, sourceCommit, target) {
+  const targetConfig = TARGETS[target];
+  invariant(targetConfig, `Unsupported public plugin target: ${target}`);
   const head = execFileSync("git", ["rev-parse", "HEAD"], {
     cwd: repositoryRoot,
     encoding: "utf8"
@@ -343,7 +379,7 @@ function verifyCanonicalCheckout(repositoryRoot, sourceCommit) {
 
   const sourcePaths = [
     "scripts/build-public-plugin-distribution.mjs",
-    ...new Set(CLAUDE_FILES.map((file) => file.source))
+    ...new Set(targetConfig.files.map((file) => file.source))
   ];
   const dirty = execFileSync("git", ["status", "--porcelain", "--", ...sourcePaths], {
     cwd: repositoryRoot,
@@ -358,7 +394,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   invariant(args.target, "--target is required");
   invariant(args.output, "--output is required");
   invariant(args["source-commit"], "--source-commit is required");
-  verifyCanonicalCheckout(repositoryRoot, args["source-commit"]);
+  verifyCanonicalCheckout(repositoryRoot, args["source-commit"], args.target);
   const result = buildPublicPluginDistribution({
     repositoryRoot,
     outputDirectory: args.output,
