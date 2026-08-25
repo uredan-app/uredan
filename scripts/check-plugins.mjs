@@ -24,6 +24,8 @@ const REQUIRED_WORK_SESSION_EVALS = [
   "positive-work-session-follow-up",
   "positive-work-session-follow-up-codex",
   "positive-work-session-independent-chatgpt",
+  "positive-work-session-follow-up-claude",
+  "positive-work-session-independent-claude",
   "positive-work-session-concurrent-client",
   "positive-work-session-ambiguous-status",
   "positive-work-session-completed-task",
@@ -32,6 +34,7 @@ const REQUIRED_WORK_SESSION_EVALS = [
   "negative-read-only-session-start",
   "negative-expired-grant-session-start",
   "negative-revoked-grant-session-start",
+  "negative-revoked-grant-session-start-claude",
   "negative-feature-off-session-start",
   "negative-hidden-runtime-reference-request"
 ];
