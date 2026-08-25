@@ -123,9 +123,10 @@ Do not submit or report a Marketplace publication yet. Cursor requires a public
 submission source, while the canonical Uredan repository is private and no
 accepted, versioned, reproducible, secret-free public distribution repository
 exists. Least-privilege OAuth, Cursor Desktop user-scope install, authenticated
-tools, Cloud Agent behavior, synthetic reviewer access, public support metadata,
-exact deployed-server evidence, and vendor review/publication also remain
-unverified. Track the host evidence in
+tools, Cloud Agent behavior, synthetic reviewer access, and vendor
+review/publication also remain unverified. Public support metadata and exact
+deployed-server evidence are verified by the protected release recorded below.
+Track the host evidence in
 [#483](https://github.com/uredan-app/uredan/issues/483#issuecomment-5408643637)
 and resolve every public-release blocker below before submitting a public
 source.
@@ -145,8 +146,11 @@ Do not submit any public marketplace listing until all of these are true:
    remains enabled through the protected release controller with no unresolved
    authorization-scope mismatch. A reachable or enabled endpoint alone is not
    sufficient.
-4. Uredan has a public support URL suitable for marketplace review. The current
-   account-only support option is not a substitute for the public listing field.
+4. **Satisfied 2026-08-25:** `https://uredan.com/support` is public, appears in
+   the production sitemap, and exposes the active `support@uredan.com` route.
+   [PR #523](https://github.com/uredan-app/uredan/pull/523) and its
+   [protected production release](https://github.com/uredan-app/uredan/actions/runs/32849354412)
+   record the exact deployed SHA and live verification.
 5. OpenAI reviewers have a synthetic account and authentication path that works
    without MFA, SMS, email confirmation, private networking, or production data.
    The current Google-only sign-in needs an explicitly reviewed solution before
@@ -175,8 +179,9 @@ Do not create a submission draft or report review, approval, publication, or
 live verification yet. The authorization server does not currently advertise
 Uredan's least-privilege MCP scopes, so an authenticated host smoke cannot pass
 without requesting the broad legacy scope. Isolated non-production OAuth,
-synthetic reviewer access, a public support URL, the exact deployed-server
-evidence, and the portal scan/evaluation/review flow are also outstanding. Track
+synthetic reviewer access, and the portal scan/evaluation/review flow are also
+outstanding. The public support URL and exact deployed-server evidence now meet
+the evidence contract recorded in blocker 4 above. Track
 the scope mismatch and production-readiness gate in [#40](https://github.com/uredan-app/uredan/issues/40#issuecomment-5408333079),
 the fresh-host discovery evidence in [#475](https://github.com/uredan-app/uredan/issues/475#issuecomment-5408335343),
 and complete every public-release blocker above before starting the following
@@ -244,10 +249,12 @@ Do not submit or report a connector-directory or plugin-marketplace release
 yet. The isolated run stopped at `needs authentication`: Uredan's
 least-privilege MCP scopes are still absent from the authorization-server
 metadata, and no authenticated fresh-profile smoke has passed. Claude web and
-desktop, synthetic reviewer access, public support metadata, exact deployed
-server evidence, and vendor review/publication are unverified. The canonical
-repository is also private, and no reviewed, versioned, secret-free public
-distribution source has been accepted. Track the local package evidence in
+desktop, synthetic reviewer access, and vendor review/publication are
+unverified. Public support metadata and exact deployed-server evidence now meet
+the evidence contract recorded in blocker 4 above. The canonical repository is
+also private, and no reviewed,
+versioned, secret-free public distribution source has been accepted. Track the
+local package evidence in
 [#479](https://github.com/uredan-app/uredan/issues/479#issuecomment-5408482986)
 and resolve every public-release blocker above before starting either vendor
 submission path.
