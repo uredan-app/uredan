@@ -438,7 +438,8 @@ const touchTaskRelationshipMetadataInputSchema = z
       .min(1)
       .max(100)
       .refine((values) => new Set(values).size === values.length),
-    expectedVersions: z.record(z.uuid(), z.number().int().nonnegative())
+    expectedVersions: z.record(z.uuid(), z.number().int().nonnegative()),
+    clearPlacement: z.boolean().optional().default(false)
   })
   .strict()
   .superRefine(({ taskIds, expectedVersions }, context) => {
@@ -1576,6 +1577,13 @@ export function createTaskRepository<TQueryResult extends PgQueryResultHKT = PgQ
         await taskDatabase
           .update(tasks)
           .set({
+            ...(input.clearPlacement
+              ? {
+                  plannedDate: null,
+                  backlogWeekStart: null,
+                  plannedStartMinutes: null
+                }
+              : {}),
             revision,
             version: nextTaskVersion(),
             updatedAt

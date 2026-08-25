@@ -3544,7 +3544,7 @@ export function TasksClient({
         parentListId: string | null;
         sourceTaskVersions: Record<string, number>;
       }>(
-        await fetch("/api/task-system/tasks/group-as-checklist-tasks", {
+        await fetch("/api/task-system/tasks/group-as-checklist-tasks-v3", {
           method: "POST",
           headers: { "content-type": "application/json" },
           body: JSON.stringify({
@@ -3573,6 +3573,9 @@ export function TasksClient({
                   ...task,
                   parentTaskId: parent.id,
                   listId: result.parentListId,
+                  plannedDate: null,
+                  backlogWeekStart: null,
+                  plannedStartMinutes: null,
                   version: result.sourceTaskVersions[task.id] ?? task.version,
                   ...(task.listId === result.parentListId
                     ? {}

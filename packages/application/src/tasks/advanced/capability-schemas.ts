@@ -882,6 +882,10 @@ export const advancedCapabilitySchemasById = {
     input: groupTasksAsChecklistInputSchema,
     output: groupTasksAsChecklistTasksOutputSchema
   },
+  "tasks.group_as_checklist_v3": {
+    input: groupTasksAsChecklistInputSchema,
+    output: groupTasksAsChecklistTasksOutputSchema
+  },
   "tasks.split_duration": {
     input: splitTaskDurationInputSchema,
     output: splitTaskDurationOutputSchema

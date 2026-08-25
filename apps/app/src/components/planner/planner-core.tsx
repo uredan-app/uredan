@@ -1200,7 +1200,7 @@ export async function groupTasksAsChecklist(
   parentListId: string | null;
   sourceTaskVersions: Record<string, number>;
 }> {
-  const response = await fetch("/api/task-system/tasks/group-as-checklist-tasks", {
+  const response = await fetch("/api/task-system/tasks/group-as-checklist-tasks-v3", {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({

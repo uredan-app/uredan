@@ -2659,7 +2659,7 @@ existing popover and fill the existing Hours and Minutes draft without saving.
 Labels may offer **Suggest labels** inside its existing picker and identify only
 matching active owner labels without applying them. Group as checklist may
 prefill its existing required parent-title field, but never overwrites user
-input or submits the recoverable-destructive operation.
+input or submits the placement-changing operation.
 
 When **Set duration automatically for new tasks** is enabled in Planning
 settings, creating a task without a supplied duration returns that task with one
@@ -2964,8 +2964,10 @@ The complete interaction and recovery contract is recorded in
   Escape, and expose a labelled title.
 - A context-menu selection of two or more tasks may open one compact dialog to
   name a parent task and atomically convert the selected rows into its ordered
-  checklist. State that sources move to recoverable Trash; never perform the
-  parent, checklist, and Trash changes as separate browser mutations.
+  checklist. State that the sources move inside the parent and keep their task
+  details; a shared execution placement transfers to the parent while every
+  child becomes unplaced. Never perform the parent, relationship, and placement
+  changes as separate browser mutations.
 - Popovers return focus to their trigger. Task details trap focus, expose a
   labelled dialog title, and provide an explicit Close action.
 - Movement and destructive actions restore a predictable focus target after

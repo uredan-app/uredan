@@ -2026,6 +2026,9 @@ export function PlannerClient({
               ...source,
               parentTaskId: parent.id,
               listId: parentListId,
+              plannedDate: null,
+              backlogWeekStart: null,
+              plannedStartMinutes: null,
               version: sourceTaskVersions[source.id] ?? source.version,
               ...(source.listId === parentListId
                 ? {}

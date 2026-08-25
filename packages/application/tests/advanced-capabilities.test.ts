@@ -119,6 +119,7 @@ describe("advanced capability contracts", () => {
       "checklists.convert_to_task",
       "tasks.group_as_checklist",
       "tasks.group_as_checklist_v2",
+      "tasks.group_as_checklist_v3",
       "tasks.split_duration",
       "tasks.reorder_in_list",
       "lists.get_custom_icon",
@@ -309,6 +310,47 @@ describe("advanced capability contracts", () => {
         ownerId,
         idempotencyKey,
         operation: "tasks.group_as_checklist_v2"
+      }),
+      expect.any(Function)
+    );
+  });
+
+  it("dispatches placement-transferring grouping through v3", async () => {
+    const parentTaskId = "66666666-6666-4666-8666-666666666666";
+    const input = {
+      idempotencyKey,
+      parentTaskId,
+      title: "Prepare launch",
+      sourceTaskIds: [taskId, nextTaskId],
+      expectedVersions: { [taskId]: 2, [nextTaskId]: 4 }
+    };
+    const groupTasksAsChecklistTasksV3 = vi.fn().mockResolvedValue({
+      parentTaskId,
+      parentTaskVersion: 2,
+      parentListId: listId,
+      items: [
+        { id: entityId, taskId, title: "First", completed: false, version: 1 },
+        { id: nextTaskId, taskId: nextTaskId, title: "Second", completed: true, version: 1 }
+      ],
+      sourceTaskVersions: { [taskId]: 3, [nextTaskId]: 5 }
+    });
+    const { application, executeIdempotently } = createHarness({
+      groupTasksAsChecklistTasksV3
+    });
+
+    await expect(application.groupTasksAsChecklistTasksV3(principal, input)).resolves.toMatchObject(
+      {
+        parentTaskId,
+        parentListId: listId,
+        sourceTaskVersions: { [taskId]: 3, [nextTaskId]: 5 }
+      }
+    );
+    expect(groupTasksAsChecklistTasksV3).toHaveBeenCalledWith(ownerId, input);
+    expect(executeIdempotently).toHaveBeenCalledWith(
+      expect.objectContaining({
+        ownerId,
+        idempotencyKey,
+        operation: "tasks.group_as_checklist_v3"
       }),
       expect.any(Function)
     );

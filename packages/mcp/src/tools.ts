@@ -267,6 +267,8 @@ const taskApplicationDispatch: Record<
     application.groupTasksAsChecklist(principal, input),
   "tasks.group_as_checklist_v2": (application, principal, input) =>
     application.groupTasksAsChecklistTasks(principal, input),
+  "tasks.group_as_checklist_v3": (application, principal, input) =>
+    application.groupTasksAsChecklistTasksV3(principal, input),
   "tasks.split_duration": (application, principal, input) =>
     application.splitTaskDuration(principal, input),
   "tasks.reorder_in_list": (application, principal, input) =>
@@ -410,6 +412,7 @@ const taskTitles: Record<TaskCapabilityId, string> = {
   "checklists.convert_to_task": "Convert checklist item to task",
   "tasks.group_as_checklist": "Group tasks as checklist",
   "tasks.group_as_checklist_v2": "Group canonical tasks as checklist tasks",
+  "tasks.group_as_checklist_v3": "Group canonical tasks under one placed checklist parent",
   "tasks.split_duration": "Split task duration",
   "tasks.reorder_in_list": "Reorder tasks in List",
   "lists.get_custom_icon": "Get custom List icon",
