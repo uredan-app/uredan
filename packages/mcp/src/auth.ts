@@ -5,7 +5,7 @@ import { createRemoteJWKSet, jwtVerify, type JWTPayload } from "jose";
 import { z } from "zod";
 
 import type { EnabledMcpConfig, WorkosMcpConfig } from "./config";
-import { uredanMcpScopes, uredanMcpStandardIdentityGrantScopes } from "./metadata";
+import { uredanMcpScopes } from "./metadata";
 import { McpProviderError, resolveStandaloneConnectAuthorization } from "./workos";
 
 const digestSchema = z.string().regex(/^[a-f0-9]{64}$/);
@@ -13,7 +13,6 @@ const providerIdSchema = z.string().trim().min(1).max(500);
 const ownerClaimSchema = z.uuid();
 const scopeSchema = z.enum(uredanMcpScopes);
 const scopeClaimSchema = z.union([z.string(), z.array(z.string())]);
-const workosIdentityScopeSchema = z.enum(["openid", "profile", "email", "offline_access"]);
 const resolvedAuthorizationSchema = z.object({
   ownerId: ownerClaimSchema,
   scopes: z.array(z.string())
@@ -137,14 +136,7 @@ function parseScopes(payload: object): readonly z.output<typeof scopeSchema>[] {
 }
 
 function resolveProviderScopes(scopes: readonly string[]): readonly z.output<typeof scopeSchema>[] {
-  const capabilityScopes = parseScopes({ scopes });
-  if (capabilityScopes.length > 0) return capabilityScopes;
-
-  const identityScopes = [...new Set(scopes)];
-  const isStandardIdentityGrant =
-    identityScopes.includes("openid") &&
-    identityScopes.every((scope) => workosIdentityScopeSchema.safeParse(scope).success);
-  return isStandardIdentityGrant ? uredanMcpStandardIdentityGrantScopes : [];
+  return parseScopes({ scopes });
 }
 
 async function defaultVerifyJwt(token: string, config: WorkosMcpConfig): Promise<JWTPayload> {

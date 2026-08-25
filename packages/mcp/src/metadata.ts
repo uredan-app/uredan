@@ -18,12 +18,6 @@ export const uredanMcpScopes = [
   "preferences:write"
 ] as const;
 
-// Identity-only WorkOS grants predate work sources. Keep their fixed policy
-// stable so adding a newly supported scope never expands an existing grant.
-export const uredanMcpStandardIdentityGrantScopes = uredanMcpScopes.filter(
-  (scope) => scope !== "work-sources:read"
-);
-
 export const uredanMcpAuthorizationScopes = ["offline_access", ...uredanMcpScopes] as const;
 
 export function protectedResourceMetadata(config: WorkosMcpConfig): ProtectedResourceMetadata {
