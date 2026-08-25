@@ -59,15 +59,33 @@ codex plugin marketplace add "$PWD"
 codex plugin add uredan@personal
 codex mcp login uredan
 
-claude plugin marketplace add . --scope project
-claude plugin install uredan@uredan --scope project
+claude plugin marketplace add "$PWD" --scope user
+claude plugin install uredan@uredan --scope user
+claude mcp get plugin:uredan:uredan
 ```
 
-Complete the host's browser-based OAuth flow, then restart the host and open a
-fresh conversation after installing or updating. If the Uredan skills load but
-its MCP tools do not, confirm that both the plugin and the `uredan` MCP server
-are enabled, repeat the host OAuth connection, and retry from a fresh
-conversation.
+For Claude Code, open `/mcp` and authenticate `plugin:uredan:uredan` in the
+browser. Complete the host's browser-based OAuth flow, then restart the host and
+open a fresh conversation after installing or updating. If the Uredan skills
+load but its MCP tools do not, confirm that the plugin is enabled and that
+`claude mcp get plugin:uredan:uredan` reports the expected production URL. A
+`Needs authentication` status means the package loaded correctly but the OAuth
+connection is still incomplete.
+
+To refresh, disable, or remove a user-scoped Claude development install:
+
+```sh
+claude plugin marketplace update uredan
+claude plugin update uredan@uredan --scope user
+claude plugin disable uredan@uredan --scope user
+claude plugin enable uredan@uredan --scope user
+claude plugin uninstall uredan@uredan --scope user
+claude plugin marketplace remove uredan --scope user
+```
+
+Use project scope only when the repository deliberately owns a shared team
+installation. Never paste an OAuth token into `.mcp.json`, project settings, or
+these commands.
 
 Public publication and update procedures live in
 [`docs/plugin-marketplaces.md`](../../docs/plugin-marketplaces.md).
