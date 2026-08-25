@@ -623,6 +623,89 @@ cover grouped rich options and selected rendering. Focused Settings, import,
 and public appearance tests exercise pointer and keyboard selection at desktop
 and 375 px, followed by Storybook accessibility, lint, type, and build gates.
 
+## Compact menu and picker density UX impact
+
+### User outcome and frequency
+
+People can scan and choose from dropdown menus, Select lists, and frequent task
+property pickers without desktop rows consuming touch-sized space. These choices
+appear throughout Planner, Tasks, task details, Settings, and contextual work
+capture. Success means actionable choice rows use the accepted 32 px compact
+desktop tier while touch layouts retain at least 44 px targets.
+
+### Existing journey and regression surface
+
+The journey remains activate the existing trigger, scan the same choices, make
+one selection, or press Escape to cancel and return focus. The standard-flow
+step delta is zero. The affected shared surfaces are DropdownMenu, ContextMenu,
+Select, planned-date choices, Status choices, smart-title suggestions, and the
+searchable Labels picker. Adjacent regressions are grouped labels, icons and
+checkmarks, long-name truncation, loading and disabled rows, nested menus,
+scrollable lists, keyboard roving focus, pointer highlighting, outside
+dismissal, mobile task actions, 375 px touch targets, and reduced motion.
+
+### Current pattern evidence
+
+The accepted authenticated-control, compact task-card, and Available work
+guidance already defines 32 px desktop controls and at least 44 px touch
+targets. The supplied production Planner capture reviewed on 2026-08-25 shows
+the current desktop density mismatch. Code and shared stories confirm that menu
+and Select rows render around 36 px, planned-date and Status rows render at
+40 px, and Labels rows remain 44 px at desktop. This is a narrow correction to
+an exact accepted Uredan pattern, so additional external-product research would
+not change the interaction, insertion point, or hierarchy.
+
+### Options and rejected alternatives
+
+1. Shrink every row at every viewport. Rejected because mobile and coarse
+   pointers still require at least 44 px effective targets.
+2. Add compact classes only to the Labels picker. Rejected because the same
+   density drift would remain across shared menus, Select lists, and adjacent
+   task-property pickers.
+3. Reduce type size below the established 14/20 control scale. Rejected because
+   spacing, not legibility, causes the mismatch.
+4. Keep 44 px rows below 768 px and use one 32 px desktop choice-row tier with
+   tighter vertical padding across shared primitives and exact picker lists.
+   Selected because it restores the existing responsive control contract
+   without adding a variant or changing any journey.
+
+### Recommended integration and before/after steps
+
+Keep popup surfaces, triggers, labels, icons, check indicators, separators,
+grouping, and option order unchanged. Actionable menu, Select, date, Status,
+smart-title, and Labels rows retain a 44 px minimum below 768 px and use a 32 px
+minimum at desktop. Reduce desktop vertical item padding to fit that tier;
+retain the existing compact horizontal inset unless a picker already uses a
+smaller one. Opening and choosing remain two activations before and after;
+selection still closes or stays open according to the existing component.
+
+### State, responsive, accessibility, and data contract
+
+- At 375 px and below 768 px, actionable rows remain at least 44 px tall. At
+  768, 1280, and 1440 px they use the 32 px visual tier and allow wrapped
+  content to grow beyond that minimum when necessary.
+- Pointer highlighting, touch selection, arrow keys, Home/End, typeahead,
+  Enter, Escape, outside dismissal, focus return, focus rings, and reduced
+  motion remain owned by the existing Base UI primitives and picker controls.
+- Loading, empty, error, disabled, read-only, offline, pending, rollback, and
+  destructive behavior keeps the same content and authority. Compact geometry
+  never hides a reason, icon, check state, suggestion marker, or recovery
+  action.
+- No task data, ownership, entitlement, persistence, browser route,
+  application capability, or MCP contract changes.
+
+### Verification plan
+
+- Extend shared DropdownMenu, ContextMenu, Select, planned-date, Status,
+  smart-title, and Labels stories or source checks to assert the 44 px mobile
+  and 32 px desktop class contract while retaining existing interaction tests.
+- Visually inspect representative open menu, Select, and Labels surfaces at
+  375 px and 1280 px in light and dark appearance; verify long names, grouped
+  choices, keyboard focus, selected checks, and no horizontal overflow.
+- Run shared UI tests, Storybook accessibility and build, focused Planner and
+  Tasks coverage, formatting, architecture, MCP, lint, typecheck, tests, and
+  relevant builds.
+
 ## Scroll and feedback state refinement UX impact
 
 ### User outcome and frequency

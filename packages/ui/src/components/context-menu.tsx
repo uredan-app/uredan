@@ -62,7 +62,7 @@ function ContextMenuLabel({ className, ...props }: React.ComponentProps<"div">) 
   return (
     <div
       data-slot="context-menu-label"
-      className={cn("px-2 py-1.5 text-xs font-medium text-muted-foreground", className)}
+      className={cn("px-2 py-1.5 text-xs font-medium text-muted-foreground md:py-1", className)}
       {...props}
     />
   );
@@ -85,7 +85,7 @@ function ContextMenuItem({
       data-slot="context-menu-item"
       data-variant={variant}
       className={cn(
-        "relative flex cursor-default select-none items-center gap-2 rounded-md px-2 py-2 text-sm outline-none data-[highlighted]:bg-accent data-[highlighted]:text-accent-foreground data-[disabled]:pointer-events-none data-[disabled]:opacity-50 data-[variant=destructive]:text-error-foreground data-[variant=destructive]:data-[highlighted]:bg-error-surface [&_[data-slot=context-menu-item-icon]_svg]:size-4 [&_[data-slot=context-menu-item-icon]_svg]:shrink-0",
+        "relative flex min-h-11 cursor-default select-none items-center gap-2 rounded-md px-2 py-2 text-sm outline-none data-[highlighted]:bg-accent data-[highlighted]:text-accent-foreground data-[disabled]:pointer-events-none data-[disabled]:opacity-50 data-[variant=destructive]:text-error-foreground data-[variant=destructive]:data-[highlighted]:bg-error-surface md:min-h-8 md:py-1 [&_[data-slot=context-menu-item-icon]_svg]:size-4 [&_[data-slot=context-menu-item-icon]_svg]:shrink-0",
         className
       )}
       {...props}
@@ -122,7 +122,7 @@ function ContextMenuCheckboxItem({
       checked={mixed ? false : checked}
       aria-checked={mixed ? "mixed" : checked}
       className={cn(
-        "relative flex cursor-default select-none items-center gap-2 rounded-md px-2 py-2 text-sm outline-none data-[highlighted]:bg-accent data-[highlighted]:text-accent-foreground data-[disabled]:pointer-events-none data-[disabled]:opacity-50 [&_[data-slot=context-menu-item-icon]_svg]:size-4 [&_[data-slot=context-menu-item-icon]_svg]:shrink-0",
+        "relative flex min-h-11 cursor-default select-none items-center gap-2 rounded-md px-2 py-2 text-sm outline-none data-[highlighted]:bg-accent data-[highlighted]:text-accent-foreground data-[disabled]:pointer-events-none data-[disabled]:opacity-50 md:min-h-8 md:py-1 [&_[data-slot=context-menu-item-icon]_svg]:size-4 [&_[data-slot=context-menu-item-icon]_svg]:shrink-0",
         className
       )}
       {...props}
@@ -166,7 +166,7 @@ function ContextMenuSubTrigger({
     <ContextMenuPrimitive.SubmenuTrigger
       data-slot="context-menu-sub-trigger"
       className={cn(
-        "relative flex cursor-default select-none items-center gap-2 rounded-md px-2 py-2 text-sm outline-none data-[highlighted]:bg-accent data-[highlighted]:text-accent-foreground data-[disabled]:pointer-events-none data-[disabled]:opacity-50 [&_[data-slot=context-menu-item-icon]_svg]:size-4 [&_[data-slot=context-menu-item-icon]_svg]:shrink-0",
+        "relative flex min-h-11 cursor-default select-none items-center gap-2 rounded-md px-2 py-2 text-sm outline-none data-[highlighted]:bg-accent data-[highlighted]:text-accent-foreground data-[disabled]:pointer-events-none data-[disabled]:opacity-50 md:min-h-8 md:py-1 [&_[data-slot=context-menu-item-icon]_svg]:size-4 [&_[data-slot=context-menu-item-icon]_svg]:shrink-0",
         className
       )}
       {...props}

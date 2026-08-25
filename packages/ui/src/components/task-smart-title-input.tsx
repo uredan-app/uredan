@@ -268,7 +268,7 @@ export function TaskSmartTitleInput({
                 onMouseEnter={() => setActiveIndex(index)}
                 onClick={() => applyOption(option)}
                 className={cn(
-                  "flex min-h-11 w-full items-center gap-2 rounded-md px-2 text-left text-sm outline-none sm:min-h-9",
+                  "flex min-h-11 w-full items-center gap-2 rounded-md px-2 text-left text-sm outline-none md:min-h-8",
                   selected ? "bg-accent text-accent-foreground" : "hover:bg-muted"
                 )}
               >

@@ -295,7 +295,7 @@ function TaskStatusPicker({
                   type="button"
                   disabled={disabled}
                   aria-pressed={status.id === value?.id}
-                  className="flex min-h-10 w-full items-center gap-2 rounded-md px-2 text-left text-sm outline-none transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 motion-reduce:transition-none"
+                  className="flex min-h-11 w-full items-center gap-2 rounded-md px-2 text-left text-sm outline-none transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 motion-reduce:transition-none md:min-h-8"
                   onClick={() => void selectStatus(status)}
                 >
                   <TaskStatusIndicator colorToken={status.colorToken} />

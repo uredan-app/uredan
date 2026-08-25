@@ -63,11 +63,17 @@ export const TaskActions: Story = {
   ),
   play: async ({ canvasElement }) => {
     const menu = within(canvasElement.ownerDocument.body);
-    await expect(await menu.findByRole("menuitem", { name: /Tomorrow/ })).toBeVisible();
+    const tomorrow = await menu.findByRole("menuitem", { name: /Tomorrow/ });
+    await expect(tomorrow).toBeVisible();
+    await expect(tomorrow.getBoundingClientRect().height).toBe(32);
     await expect(menu.getByText("Move task")).toBeVisible();
-    await userEvent.click(menu.getByRole("menuitem", { name: "Labels" }));
+    const labelsTrigger = menu.getByRole("menuitem", { name: "Labels" });
+    await expect(labelsTrigger.getBoundingClientRect().height).toBe(32);
+    await userEvent.click(labelsTrigger);
     const labels = within(await menu.findByRole("menu", { name: "Labels" }));
-    await expect(labels.getByRole("menuitemcheckbox", { name: "Deep work" })).toBeChecked();
+    const deepWork = labels.getByRole("menuitemcheckbox", { name: "Deep work" });
+    await expect(deepWork).toBeChecked();
+    await waitFor(() => expect(deepWork.getBoundingClientRect().height).toBe(32));
     await expect(labels.getByRole("menuitemcheckbox", { name: "Waiting" })).toHaveAttribute(
       "aria-checked",
       "mixed"
@@ -100,6 +106,7 @@ export const RadioFilter: Story = {
     const documentBody = within(canvasElement.ownerDocument.body);
     const all = await documentBody.findByRole("menuitemradio", { name: "All relationships" });
     await expect(all).toBeChecked();
+    await expect(all.getBoundingClientRect().height).toBe(32);
     await userEvent.click(documentBody.getByRole("menuitemradio", { name: "Assigned" }));
     await waitFor(() =>
       expect(documentBody.queryByRole("menu", { name: "Filter work" })).not.toBeInTheDocument()

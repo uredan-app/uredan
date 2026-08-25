@@ -67,6 +67,9 @@ export const KeyboardSelection: Story = {
       "aria-selected",
       "true"
     );
+    await expect(
+      canvas.getByRole("option", { name: "High, Priority" }).getBoundingClientRect().height
+    ).toBe(32);
     await userEvent.keyboard("{Enter}");
     await expect(input).toHaveValue("Prepare review ");
     await expect(applied).toHaveBeenCalledWith({

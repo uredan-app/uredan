@@ -78,7 +78,7 @@ function DropdownMenuLabel({ className, ...props }: React.ComponentProps<"div">)
   return (
     <div
       data-slot="dropdown-menu-label"
-      className={cn("px-2 py-1.5 text-xs font-medium text-muted-foreground", className)}
+      className={cn("px-2 py-1.5 text-xs font-medium text-muted-foreground md:py-1", className)}
       {...props}
     />
   );
@@ -101,7 +101,7 @@ function DropdownMenuItem({
       data-slot="dropdown-menu-item"
       data-variant={variant}
       className={cn(
-        "relative flex min-h-11 cursor-default select-none items-center gap-2 rounded-md px-2 py-2 text-sm outline-none data-[highlighted]:bg-accent data-[highlighted]:text-accent-foreground data-[disabled]:pointer-events-none data-[disabled]:opacity-50 data-[variant=destructive]:text-error-foreground data-[variant=destructive]:data-[highlighted]:bg-error-surface md:min-h-0 [&_[data-slot=dropdown-menu-item-icon]_svg]:size-4 [&_[data-slot=dropdown-menu-item-icon]_svg]:shrink-0",
+        "relative flex min-h-11 cursor-default select-none items-center gap-2 rounded-md px-2 py-2 text-sm outline-none data-[highlighted]:bg-accent data-[highlighted]:text-accent-foreground data-[disabled]:pointer-events-none data-[disabled]:opacity-50 data-[variant=destructive]:text-error-foreground data-[variant=destructive]:data-[highlighted]:bg-error-surface md:min-h-8 md:py-1 [&_[data-slot=dropdown-menu-item-icon]_svg]:size-4 [&_[data-slot=dropdown-menu-item-icon]_svg]:shrink-0",
         className
       )}
       {...props}
@@ -140,7 +140,7 @@ function DropdownMenuCheckboxItem({
       checked={mixed ? false : checked}
       aria-checked={mixed ? "mixed" : checked}
       className={cn(
-        "relative flex min-h-11 cursor-default select-none items-center gap-2 rounded-md px-2 py-2 text-sm outline-none data-[highlighted]:bg-accent data-[highlighted]:text-accent-foreground data-[disabled]:pointer-events-none data-[disabled]:opacity-50 md:min-h-0 [&_[data-slot=dropdown-menu-item-icon]_svg]:size-4 [&_[data-slot=dropdown-menu-item-icon]_svg]:shrink-0",
+        "relative flex min-h-11 cursor-default select-none items-center gap-2 rounded-md px-2 py-2 text-sm outline-none data-[highlighted]:bg-accent data-[highlighted]:text-accent-foreground data-[disabled]:pointer-events-none data-[disabled]:opacity-50 md:min-h-8 md:py-1 [&_[data-slot=dropdown-menu-item-icon]_svg]:size-4 [&_[data-slot=dropdown-menu-item-icon]_svg]:shrink-0",
         className
       )}
       {...props}
@@ -184,7 +184,7 @@ function DropdownMenuRadioItem({
     <MenuPrimitive.RadioItem
       data-slot="dropdown-menu-radio-item"
       className={cn(
-        "relative flex min-h-11 cursor-default select-none items-center gap-2 rounded-md px-2 py-2 text-sm outline-none data-[highlighted]:bg-accent data-[highlighted]:text-accent-foreground data-[disabled]:pointer-events-none data-[disabled]:opacity-50 md:min-h-0 [&_[data-slot=dropdown-menu-item-icon]_svg]:size-4 [&_[data-slot=dropdown-menu-item-icon]_svg]:shrink-0",
+        "relative flex min-h-11 cursor-default select-none items-center gap-2 rounded-md px-2 py-2 text-sm outline-none data-[highlighted]:bg-accent data-[highlighted]:text-accent-foreground data-[disabled]:pointer-events-none data-[disabled]:opacity-50 md:min-h-8 md:py-1 [&_[data-slot=dropdown-menu-item-icon]_svg]:size-4 [&_[data-slot=dropdown-menu-item-icon]_svg]:shrink-0",
         className
       )}
       {...props}
@@ -223,7 +223,7 @@ function DropdownMenuSubTrigger({
     <MenuPrimitive.SubmenuTrigger
       data-slot="dropdown-menu-sub-trigger"
       className={cn(
-        "relative flex min-h-11 cursor-default select-none items-center gap-2 rounded-md px-2 py-2 text-sm outline-none data-[highlighted]:bg-accent data-[highlighted]:text-accent-foreground data-[disabled]:pointer-events-none data-[disabled]:opacity-50 md:min-h-0 [&_[data-slot=dropdown-menu-item-icon]_svg]:size-4 [&_[data-slot=dropdown-menu-item-icon]_svg]:shrink-0",
+        "relative flex min-h-11 cursor-default select-none items-center gap-2 rounded-md px-2 py-2 text-sm outline-none data-[highlighted]:bg-accent data-[highlighted]:text-accent-foreground data-[disabled]:pointer-events-none data-[disabled]:opacity-50 md:min-h-8 md:py-1 [&_[data-slot=dropdown-menu-item-icon]_svg]:size-4 [&_[data-slot=dropdown-menu-item-icon]_svg]:shrink-0",
         className
       )}
       {...props}
