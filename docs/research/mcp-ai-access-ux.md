@@ -1195,12 +1195,11 @@ distinct controls.
   then verify public visibility, default branch, commit, version tag, and every
   byte from a credential-free clean clone.
 - Load the clean public source with an isolated Cursor Agent configuration,
-  verify version `0.4.1`, the four skills, exact MCP resource, no project
+  verify version `0.4.2`, the four skills, exact MCP resource, no project
   configuration, and clean disable/removal behavior without starting OAuth.
-- Record the missing license as an explicit submission blocker. Do not submit
-  to Cursor or claim review, publication, OAuth, tools, IDE, CLI, Agent Window,
-  Cloud Agent, or protected-production success until each applicable gate has
-  separate current evidence.
+- Record the accepted license independently from vendor submission. Do not
+  claim review, publication, OAuth, tools, IDE, CLI, Agent Window, or Cloud
+  Agent success until each applicable gate has separate current evidence.
 
 ## 2026-08-25 MIT licensing decision
 
@@ -1217,3 +1216,14 @@ vendor submission, review, publication, OAuth configuration, authenticated
 tool behavior, host-surface parity, rollback, and runtime deployment remain
 separate evidence states. The standard Uredan planner journey and browser/MCP
 capability contract do not change.
+
+The resulting public `0.4.2` releases are:
+
+- Claude commit `65555807a4a7c54a5b05132db7e425bcdc3c1360`;
+- Cursor commit `e96b4bb026dc945f74d76bf7ed29d5db67782ad0`.
+
+Both annotated `v0.4.2` tags resolve to those commits, both provenance records
+identify canonical merge `79f74fcde3dc300a3c37fe1ddd69374a3a732cec`,
+GitHub identifies both repositories as MIT, and credential-free clones passed
+the exact allowlists. Isolated Claude Code and Cursor Agent checks loaded
+version `0.4.2` without starting OAuth or invoking an MCP tool.

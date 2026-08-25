@@ -12,6 +12,22 @@ ChatGPT, Codex, Claude, and Cursor all connect to the same
 skills. The package adds no browser route, planner control, token flow, or
 background mutation.
 
+## Canonical ownership and cleanup
+
+The public Claude and Cursor repositories are generated release artifacts, not
+editing authorities. Keep `plugins/uredan`, `.claude-plugin`, the public
+distribution builder and templates, conformance fixtures, and plugin checks in
+this monorepo while that release model remains in force. Removing them would
+break version alignment, host-adapter generation, safety scanning, provenance,
+and CI verification.
+
+Safe routine cleanup is limited to generated staging directories, isolated host
+profiles, merged local branches, and retired worktrees. Moving the editing
+authority to a public repository is a separate architecture migration: it must
+choose one canonical public package, move validation and release automation,
+preserve private application boundaries, and update every host adapter before
+the private sources can be removed.
+
 ## Release contract
 
 Treat the following as one versioned release unit:
@@ -155,17 +171,18 @@ The Add to Cursor link is a reviewed, secret-free MCP-only fallback; it is not a
 Marketplace plugin install and does not include the four skills.
 
 Do not submit or report a Marketplace publication yet. The accepted generated
-`uredan-cursor-plugin` source must be created from an exact merged commit,
-clean-clone validated, and tagged before it clears the public-source gate. MIT
-licensing is accepted for both generated plugin repositories beginning with
-`0.4.2`. Least-privilege OAuth, Cursor Desktop user-scope install,
-authenticated tools, Cloud Agent behavior, synthetic reviewer access, and
-vendor review/publication also remain unverified. Public support metadata and
-exact deployed-server evidence are verified by the protected release recorded
-below. Track the host evidence in
+[`uredan-cursor-plugin`](https://github.com/uredan-app/uredan-cursor-plugin)
+source and license gate is satisfied by release `0.4.2` at public commit
+`e96b4bb026dc945f74d76bf7ed29d5db67782ad0`. Its deterministic provenance
+records canonical merge `79f74fcde3dc300a3c37fe1ddd69374a3a732cec`;
+GitHub detects MIT, a credential-free clone passed the ten-file allowlist, and
+Cursor Agent `2026.08.11-e8db854` loaded all four skills and the exact MCP URL
+without calling MCP or changing files. Least-privilege OAuth, Cursor Desktop
+user-scope install, authenticated tools, Cloud Agent behavior, synthetic
+reviewer access, and vendor review/publication remain unverified. Track the
+host evidence in
 [#483](https://github.com/uredan-app/uredan/issues/483#issuecomment-5408643637)
-and resolve every public-release blocker below before submitting a public
-source.
+and resolve every public-release blocker below before vendor submission.
 
 ## Public-release blockers
 
@@ -275,11 +292,13 @@ marketplace rather than publishing this repository catalog alone.
 ### 2026-08-25 Claude publication readiness snapshot
 
 Claude Code 2.1.231 strictly validates the authoritative marketplace catalog.
-An isolated user-scope install exposed package 0.4.1, all four shared skills,
-and the exact production MCP URL; disable, enable, update, uninstall, reinstall,
-and marketplace removal completed without changing the repository or another
-Claude profile. The shared conformance fixture covers follow-up, independent
-verifier, removal, and revoked-grant behavior for the Claude identity.
+The original isolated `0.4.1` lifecycle covered install, disable, enable,
+update, uninstall, reinstall, and marketplace removal. The MIT `0.4.2` release
+repeated a clean user-scope install, exposed all four shared skills and the exact
+production MCP URL, reported the expected `needs authentication` state, and
+then uninstalled the plugin and marketplace to an empty isolated profile. The
+shared conformance fixture covers follow-up, independent verifier, removal, and
+revoked-grant behavior for the Claude identity.
 
 Do not submit or report a connector-directory or plugin-marketplace release
 yet. The isolated run stopped at `needs authentication`: Uredan's
@@ -290,12 +309,13 @@ unverified. Public support metadata and exact deployed-server evidence now meet
 the evidence contract recorded in blocker 4 above. The public-source gate is
 satisfied by
 [`uredan-app/uredan-claude-plugin`](https://github.com/uredan-app/uredan-claude-plugin):
-release `0.4.1` at public commit
-`c579e8f2847f52f58d0148f644a8333ef38c0d23` records canonical merge
-`7983e690b78aa642bd3ab5752dd46a45d38d1243`, and a credential-free clean clone
-plus isolated Claude Code 2.1.231 install/update/disable/remove lifecycle passed.
-That evidence is public source and package lifecycle only, not Anthropic review
-or authenticated MCP success. Track the local package evidence in
+release `0.4.2` at public commit
+`65555807a4a7c54a5b05132db7e425bcdc3c1360` records canonical merge
+`79f74fcde3dc300a3c37fe1ddd69374a3a732cec`. GitHub detects MIT, a
+credential-free clean clone passed the seventeen-file allowlist, and the clean
+Claude Code lifecycle above passed. That evidence is public source and package
+lifecycle only, not Anthropic review or authenticated MCP success. Track the
+local package evidence in
 [#479](https://github.com/uredan-app/uredan/issues/479#issuecomment-5408482986)
 and resolve every public-release blocker above before starting either vendor
 submission path.
