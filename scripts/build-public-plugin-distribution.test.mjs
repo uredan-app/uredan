@@ -83,10 +83,10 @@ describe("public plugin distribution", () => {
 
     expect(firstResult).toEqual({
       target: "claude",
-      version: "0.4.1",
+      version: "0.4.2",
       sourceCommit,
       publicRepository: "https://github.com/uredan-app/uredan-claude-plugin",
-      files: 16
+      files: 17
     });
     expect(secondResult).toEqual(firstResult);
     expect(readFileSync(path.join(first, "PROVENANCE.json"), "utf8")).toBe(
@@ -101,6 +101,7 @@ describe("public plugin distribution", () => {
     }
     expect(provenance.files).not.toHaveProperty("plugins/uredan/evals/openai-submission.json");
     expect(provenance.files).not.toHaveProperty("plugins/uredan/.codex-plugin/plugin.json");
+    expect(readFileSync(path.join(first, "LICENSE"), "utf8")).toContain("MIT License");
   });
 
   it("builds the minimal Cursor Agent Plugin deterministically", () => {
@@ -122,10 +123,10 @@ describe("public plugin distribution", () => {
 
     expect(firstResult).toEqual({
       target: "cursor",
-      version: "0.4.1",
+      version: "0.4.2",
       sourceCommit,
       publicRepository: "https://github.com/uredan-app/uredan-cursor-plugin",
-      files: 9
+      files: 10
     });
     expect(secondResult).toEqual(firstResult);
     expect(readFileSync(path.join(first, "PROVENANCE.json"), "utf8")).toBe(
@@ -142,6 +143,7 @@ describe("public plugin distribution", () => {
     expect(provenance.files).not.toHaveProperty(".codex-plugin/plugin.json");
     expect(provenance.files).not.toHaveProperty(".mcp.json");
     expect(provenance.files).not.toHaveProperty("skills/capture-work/agents/openai.yaml");
+    expect(readFileSync(path.join(first, "LICENSE"), "utf8")).toContain("MIT License");
   });
 
   it("rejects an invalid commit, unknown target, and existing output", () => {

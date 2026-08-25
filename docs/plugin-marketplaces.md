@@ -82,10 +82,10 @@ pnpm plugins:build-public -- \
 
 It rewrites repository metadata to
 `https://github.com/uredan-app/uredan-cursor-plugin` and omits the Claude and
-OpenAI adapters, submission evaluations, and native `.mcp.json`. Public
-visibility does not satisfy Cursor's open-source rule while the repository has
-no accepted license; add a license only after its exact terms receive an
-explicit owner decision.
+OpenAI adapters, submission evaluations, and native `.mcp.json`. Both generated
+targets include the root MIT license accepted on 2026-08-25. Public visibility
+and licensing satisfy the Cursor source-license gate beginning with package
+`0.4.2`; vendor review, OAuth, and live host verification remain separate.
 
 The two Python validators require PyYAML. Install that dependency in an
 isolated tooling environment; do not add it to Uredan's runtime dependencies.
@@ -156,14 +156,13 @@ Marketplace plugin install and does not include the four skills.
 
 Do not submit or report a Marketplace publication yet. The accepted generated
 `uredan-cursor-plugin` source must be created from an exact merged commit,
-clean-clone validated, and tagged before it clears the public-source gate. The
-organization also has no accepted open-source license, so public visibility
-alone remains insufficient for Cursor submission. Least-privilege OAuth,
-Cursor Desktop user-scope install, authenticated tools, Cloud Agent behavior,
-synthetic reviewer access, and vendor
-review/publication also remain unverified. Public support metadata and exact
-deployed-server evidence are verified by the protected release recorded below.
-Track the host evidence in
+clean-clone validated, and tagged before it clears the public-source gate. MIT
+licensing is accepted for both generated plugin repositories beginning with
+`0.4.2`. Least-privilege OAuth, Cursor Desktop user-scope install,
+authenticated tools, Cloud Agent behavior, synthetic reviewer access, and
+vendor review/publication also remain unverified. Public support metadata and
+exact deployed-server evidence are verified by the protected release recorded
+below. Track the host evidence in
 [#483](https://github.com/uredan-app/uredan/issues/483#issuecomment-5408643637)
 and resolve every public-release blocker below before submitting a public
 source.

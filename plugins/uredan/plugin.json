@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "uredan",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "description": "Capture, plan, review, and track external work in your Uredan planner.",
   "author": {
     "name": "Uredan",
