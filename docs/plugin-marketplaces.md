@@ -89,7 +89,9 @@ Do not submit either marketplace listing until all of these are true:
 2. MCP Inspector, ChatGPT, Codex, Claude, Cursor, and one generic client complete
    authenticated non-production smokes, followed by protected production smokes.
 3. `https://app.uredan.com/mcp` is publicly reachable over HTTPS and production
-   no longer has `UREDAN_MCP_ENABLED=false`.
+   remains enabled through the protected release controller with no unresolved
+   authorization-scope mismatch. A reachable or enabled endpoint alone is not
+   sufficient.
 4. Uredan has a public support URL suitable for marketplace review. The current
    account-only support option is not a substitute for the public listing field.
 5. OpenAI reviewers have a synthetic account and authentication path that works
