@@ -44,27 +44,6 @@ async function schedulePlanTaskAt(page: Page, taskId: string, minutes: number): 
   await page.mouse.up();
 }
 
-async function setPlanCardScheduledTime(
-  page: Page,
-  taskId: string,
-  title: string,
-  time: string
-): Promise<void> {
-  const timeline = page.getByLabel("24-hour day plan");
-  const block = timeline.getByRole("button", { name: new RegExp(`${title}, automatic`) });
-  await expect(block).toBeVisible();
-  await block.focus();
-  await page.keyboard.press("ArrowUp");
-  const card = page.locator("[data-day-plan-task-list]").locator(`[data-task-id="${taskId}"]`);
-  await card.getByRole("button", { name: new RegExp(`Scheduled time for ${title}`) }).click();
-  const editor = page.getByRole("dialog", { name: "Scheduled time" });
-  await editor.getByLabel("Time").fill(time);
-  await editor.getByRole("button", { name: "Save" }).click();
-  await expect(
-    page.getByRole("button", { name: new RegExp(`${title}, scheduled at ${time}`) })
-  ).toBeVisible();
-}
-
 test("plans a day from its contextual header with full-height cards, movement, resize, and reset", async ({
   page
 }, testInfo) => {
@@ -305,10 +284,70 @@ test("reorders completed Plan cards and restacks their Timeline times", async ({
   await page.clock.install({ time: new Date("2026-07-27T10:02:00.000Z") });
   await gotoPlanner(page);
   await dayPlanButton(page).click();
-  await expect(page.getByLabel("24-hour day plan")).toBeVisible();
+  const timeline = page.getByLabel("24-hour day plan");
+  await expect(timeline).toBeVisible();
 
-  await setPlanCardScheduledTime(page, "demo-focus", "Shape the day before it shapes you", "13:00");
-  await setPlanCardScheduledTime(page, "demo-review", "Review launch notes", "11:00");
+  const focusBlock = timeline.getByRole("button", {
+    name: /Shape the day before it shapes you, automatic/
+  });
+  await focusBlock.focus();
+  await page.keyboard.press("ArrowUp");
+  await expect(
+    timeline.getByRole("button", {
+      name: /Shape the day before it shapes you, scheduled at 10:00/
+    })
+  ).toBeVisible();
+
+  const reviewBlock = timeline.getByRole("button", {
+    name: /Review launch notes, automatic/
+  });
+  await reviewBlock.focus();
+  await page.keyboard.press("ArrowUp");
+  await expect(
+    timeline.getByRole("button", { name: /Review launch notes, scheduled at/ })
+  ).toBeVisible();
+
+  const planList = page.locator("[data-day-plan-task-list]");
+  await planList
+    .locator('[data-task-id="demo-focus"]')
+    .getByRole("button", { name: "Complete: Shape the day before it shapes you" })
+    .click();
+  await planList
+    .locator('[data-task-id="demo-review"]')
+    .getByRole("button", { name: "Complete: Review launch notes" })
+    .click();
+  await expect(
+    planList
+      .locator('[data-task-id="demo-review"]')
+      .getByRole("button", { name: "Reopen: Review launch notes" })
+  ).toBeVisible();
+
+  const taskRows = planList.locator('[data-task-id]:not([aria-hidden="true"])');
+  await expect(taskRows.nth(0)).toHaveAttribute("data-task-id", "demo-focus");
+  await expect(taskRows.nth(1)).toHaveAttribute("data-task-id", "demo-review");
+
+  const laterTask = planList.locator('[data-task-id="demo-review"]');
+  const moveControl = laterTask.locator("[data-task-keyboard-move-control]");
+  await moveControl.focus();
+  await moveControl.press("Space");
+  await page.keyboard.press("ArrowUp");
+  await page.keyboard.press("Space");
+
+  await expect(taskRows.nth(0)).toHaveAttribute("data-task-id", "demo-review");
+  await expect(taskRows.nth(1)).toHaveAttribute("data-task-id", "demo-focus");
+  await expect(
+    page.getByRole("button", { name: /Review launch notes, scheduled at 10:00/ })
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: /Shape the day before it shapes you, scheduled at 10:25/ })
+  ).toBeVisible();
+  await expect(
+    planList.locator('[data-task-id="demo-review"] [data-task-card-start-time="10:00"]')
+  ).toBeVisible();
+  await expect(
+    planList.locator('[data-task-id="demo-focus"] [data-task-card-start-time="10:25"]')
+  ).toBeVisible();
+});
 
   const planList = page.locator("[data-day-plan-task-list]");
   await planList
