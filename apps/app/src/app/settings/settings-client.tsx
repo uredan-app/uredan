@@ -47,7 +47,9 @@ import {
   PricingCard,
   Select,
   SelectContent,
+  SelectGroup,
   SelectItem,
+  SelectLabel,
   SelectTrigger,
   notifications,
   type PricingPlan,
@@ -72,6 +74,7 @@ import {
   useCallback,
   useEffect,
   useId,
+  useMemo,
   useRef,
   useState,
   useSyncExternalStore
@@ -104,6 +107,11 @@ import {
 } from "./github-integrations-controller";
 import { activateSettingsSessionForMcpResume, mcpResumeRelayPath } from "./mcp-resume";
 import { settingsSectionPath, type SettingsSectionId } from "./settings-sections";
+import {
+  browserSupportedTimezoneIds,
+  buildTimezoneOptionGroups,
+  timezoneSelectionLabel
+} from "./timezone-options";
 
 const plans: PricingPlan[] = [
   {
@@ -300,7 +308,7 @@ export function SettingsClient({
     })
   );
   const [savedTimezone, setSavedTimezone] = useState(timezone);
-  const [timezoneInput, setTimezoneInput] = useState(timezone);
+  const [timezoneSelection, setTimezoneSelection] = useState(timezone);
   const [timezonePending, setTimezonePending] = useState(false);
   const timezonePendingRef = useRef(false);
   const mcpResumeStartedRef = useRef(false);
@@ -346,6 +354,15 @@ export function SettingsClient({
     getServerTimezone
   );
   const savedTimezoneOffset = browserTimezone === null ? null : timezoneOffsetLabel(savedTimezone);
+  const timezoneGroups = useMemo(
+    () =>
+      buildTimezoneOptionGroups(browserSupportedTimezoneIds(), [
+        savedTimezone,
+        timezoneSelection,
+        ...(browserTimezone ? [browserTimezone] : [])
+      ]),
+    [browserTimezone, savedTimezone, timezoneSelection]
+  );
   const billingUnavailable = billingMode === "disabled";
   const timezoneMismatch =
     browserTimezone !== null &&
@@ -542,7 +559,7 @@ export function SettingsClient({
     setDeleteDialogOpen(nextOpen);
   }
 
-  async function saveTimezone(nextTimezone = timezoneInput) {
+  async function saveTimezone(nextTimezone = timezoneSelection) {
     const candidate = nextTimezone.trim();
     if (!candidate || timezonePendingRef.current || appearancePendingRef.current) return;
 
@@ -550,7 +567,7 @@ export function SettingsClient({
     setTimezonePending(true);
     setTimezoneError(null);
     setTimezoneMessage(null);
-    setTimezoneInput(candidate);
+    setTimezoneSelection(candidate);
 
     try {
       const response = await fetch("/api/preferences", {
@@ -578,7 +595,7 @@ export function SettingsClient({
 
       const canonicalAppearance = normalizeAppearancePreferences(payload);
       setSavedTimezone(payload.timezone);
-      setTimezoneInput(payload.timezone);
+      setTimezoneSelection(payload.timezone);
       setSavedAppearance(canonicalAppearance);
       setAppearanceSelection(canonicalAppearance);
       setTimezoneMessage(`Time zone updated to ${payload.timezone}.`);
@@ -853,43 +870,62 @@ export function SettingsClient({
               <p id="profile-timezone-description" className="mt-1 text-sm text-muted-foreground">
                 Controls planner dates, rollover, reminders, recurring schedules, and the time-based
                 logo. Changing it preserves saved wall-clock dates and times in the new zone, so
-                their absolute schedule and delivery instants can shift. Use an IANA name such as
-                Europe/Zagreb.
+                their absolute schedule and delivery instants can shift. Choose the city or region
+                whose local time Uredan should use.
               </p>
               <p className="mt-1 text-xs text-muted-foreground">
                 Current: <span className="font-mono">{savedTimezone}</span>
                 {savedTimezoneOffset ? ` (${savedTimezoneOffset})` : null}
               </p>
               <div className="mt-3 flex flex-col gap-2 sm:flex-row">
-                <Input
-                  id="profile-timezone"
-                  value={timezoneInput}
-                  onChange={(event) => {
-                    setTimezoneInput(event.currentTarget.value);
+                <Select
+                  value={timezoneSelection}
+                  disabled={preferencePending}
+                  onValueChange={(value) => {
+                    if (!value) return;
+                    setTimezoneSelection(value);
                     setTimezoneError(null);
                     setTimezoneMessage(null);
                   }}
-                  aria-describedby={[
-                    "profile-timezone-description",
-                    timezoneError ? "profile-timezone-error" : null,
-                    timezoneMessage ? "profile-timezone-status" : null
-                  ]
-                    .filter(Boolean)
-                    .join(" ")}
-                  aria-invalid={Boolean(timezoneError)}
-                  autoCapitalize="none"
-                  autoCorrect="off"
-                  spellCheck={false}
-                  maxLength={100}
-                  disabled={preferencePending}
-                  className="font-mono"
-                />
+                >
+                  <SelectTrigger
+                    id="profile-timezone"
+                    className="h-11 w-full min-w-0 sm:h-10 sm:flex-1"
+                    aria-describedby={[
+                      "profile-timezone-description",
+                      timezoneError ? "profile-timezone-error" : null,
+                      timezoneMessage ? "profile-timezone-status" : null
+                    ]
+                      .filter(Boolean)
+                      .join(" ")}
+                    aria-invalid={Boolean(timezoneError)}
+                  >
+                    <span className="truncate">{timezoneSelectionLabel(timezoneSelection)}</span>
+                  </SelectTrigger>
+                  <SelectContent align="start" className="max-w-[calc(100vw-2rem)] sm:w-[30rem]">
+                    {timezoneGroups.map((group) => (
+                      <SelectGroup key={group.id}>
+                        <SelectLabel>{group.label}</SelectLabel>
+                        {group.options.map((option) => (
+                          <SelectItem key={option.value} value={option.value}>
+                            <span className="flex min-w-0 flex-1 items-baseline justify-between gap-4">
+                              <span>{option.label}</span>
+                              <span className="break-all text-right font-mono text-xs text-muted-foreground">
+                                {option.identifier}
+                              </span>
+                            </span>
+                          </SelectItem>
+                        ))}
+                      </SelectGroup>
+                    ))}
+                  </SelectContent>
+                </Select>
                 <Button
                   type="submit"
                   disabled={
                     preferencePending ||
-                    !timezoneInput.trim() ||
-                    timezoneInput.trim() === savedTimezone
+                    !timezoneSelection.trim() ||
+                    timezoneSelection.trim() === savedTimezone
                   }
                 >
                   {timezonePending ? "Saving…" : "Save time zone"}

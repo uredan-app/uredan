@@ -1,5 +1,6 @@
 import { expect, test, type Locator } from "@playwright/test";
 
+import { timezoneSelectionLabel } from "../../src/app/settings/timezone-options";
 import { WEEKLY_REVIEW_MOCK_COOKIE_NAME } from "../../src/lib/weekly-review";
 import { DAILY_PLANNING_MOCK_COOKIE_NAME } from "../../src/lib/daily-planning";
 import {
@@ -183,7 +184,7 @@ test("updates an explicit saved timezone from the nonblocking device mismatch pr
     }
   ]);
 
-  await page.goto(`${APP_URL}/settings/profile`);
+  await page.goto(`${APP_URL}/settings/planning`);
   await expect(page.getByRole("heading", { name: "Settings" })).toBeVisible();
   const mismatch = page.getByText("Your device time zone differs");
   await expect(mismatch).toBeVisible();
@@ -194,12 +195,59 @@ test("updates an explicit saved timezone from the nonblocking device mismatch pr
   );
   await page.getByRole("button", { name: "Use device time zone" }).click();
   await expect((await preferenceResponse).status()).toBe(200);
-  await expect(page.getByLabel("Time zone")).toHaveValue(deviceTimezone);
   await expect(mismatch).toBeHidden();
 
-  await page.reload();
+  await page.goto(`${APP_URL}/settings/profile`);
   await expect(mismatch).toHaveCount(0);
-  await expect(page.getByLabel("Time zone")).toHaveValue(deviceTimezone);
+  await expect(page.getByRole("combobox", { name: "Time zone" })).toContainText(
+    timezoneSelectionLabel(deviceTimezone)
+  );
+});
+
+test("chooses and persists a supported timezone from the Profile picker", async ({
+  page
+}, testInfo) => {
+  test.skip(!runsInteractionChecks(testInfo), "Runs on the browser/form-factor reference matrix.");
+  const timezone = "Pacific/Auckland";
+
+  await page.goto(`${APP_URL}/settings/profile`);
+  await expect(page.getByRole("heading", { name: "Settings" })).toBeVisible();
+  await expect(page.getByRole("textbox", { name: "Time zone" })).toHaveCount(0);
+  const picker = page.getByRole("combobox", { name: "Time zone" });
+  await expect(picker).toBeVisible();
+
+  await picker.click();
+  const option = page.getByRole("option").filter({ hasText: timezone });
+  await expect(option).toBeVisible();
+  const optionBounds = await option.boundingBox();
+  expect(optionBounds?.height).toBeGreaterThanOrEqual(
+    testInfo.project.name.includes("mobile") ? 44 : 32
+  );
+  await expectNoAxeViolations(page);
+  await page.keyboard.press("Escape");
+  await expect(picker).toBeFocused();
+
+  await picker.click();
+  await option.click();
+  await expect(picker).toContainText(timezoneSelectionLabel(timezone));
+  const save = page.getByRole("button", { name: "Save time zone" });
+  await expect(save).toBeEnabled();
+  const preferenceResponse = page.waitForResponse(
+    (response) =>
+      response.request().method() === "PATCH" &&
+      new URL(response.url()).pathname === "/api/preferences"
+  );
+  await save.click();
+  const response = await preferenceResponse;
+  expect(response.status()).toBe(200);
+  await expect(page.getByText(`Time zone updated to ${timezone}.`)).toBeVisible();
+  await expect(picker).toContainText(timezoneSelectionLabel(timezone));
+  await expectNoDocumentOverflow(page);
+
+  await page.reload();
+  await expect(page.getByRole("combobox", { name: "Time zone" })).toContainText(
+    timezoneSelectionLabel(timezone)
+  );
 });
 
 test("celebrates confirmed completion from the activated control", async ({ page }, testInfo) => {
