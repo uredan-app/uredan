@@ -123,7 +123,7 @@ export const NarrowTouchTargets: Story = {
     const body = within(canvasElement.ownerDocument.body);
     await userEvent.click(canvas.getByRole("button", { name: /Status for Prepare weekly review/ }));
     const doing = body.getByRole("button", { name: "Doing" });
-    await expect(doing.getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
+    await waitFor(() => expect(doing.getBoundingClientRect().height).toBeGreaterThanOrEqual(44));
   }
 };
 
