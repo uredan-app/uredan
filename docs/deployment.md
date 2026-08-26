@@ -313,6 +313,29 @@ A variable that is neither in the contract nor in `.env.example` fails both
 modes. Add it to `.env.example`, to the map above, and to the contract in the
 same change.
 
+### Hosted environment reconciliation
+
+Reconcile the hosted inventory against the contract before rotating or removing
+records. Classify every rejected record by key, target, and owning integration,
+then require the planned deletion set to match that classification exactly.
+Remove only undeclared or targetless project records; retain targeted canonical
+database, storage, OAuth, and provider records even when an integration has
+also created aliases or targetless duplicates.
+
+Vercel does not allow an existing Sensitive Environment Variable to change
+type. When one of the three cross-environment comparison secrets above must
+move from `sensitive` to `encrypted`, replace the record with a newly generated
+value at the same target instead of attempting an in-place type edit. Verify the
+replacement's key, target, and encrypted type before discarding the generated
+value, never print the value, and run `pnpm env:audit:hosted` immediately after
+the replacement.
+
+A successful hosted audit validates configuration state, not a running
+deployment. Because Vercel environment changes apply only to deployments
+created afterward, land a reviewed `main` merge after reconciliation and let
+the protected release verify and promote the resulting exact-SHA Production
+builds. Do not promote a deployment built before the reconciliation.
+
 ### Secret rotation ownership
 
 The Vercel team owner owns every hosted secret and is the single accountable
