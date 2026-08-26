@@ -117,10 +117,7 @@ function BraindumpPanel({
       className={cn("md:min-w-72", className)}
       headerClassName="min-h-11 py-1.5"
       contentId={id ? `${id}-content` : undefined}
-      contentClassName={cn(
-        "scroll-fade gap-2 overflow-y-auto",
-        contentClassName ?? "p-2.5"
-      )}
+      contentClassName={cn("scroll-fade gap-2 overflow-y-auto", contentClassName ?? "p-2.5")}
     >
       {onAddTask ? (
         <TaskComposer

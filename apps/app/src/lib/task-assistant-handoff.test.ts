@@ -106,9 +106,9 @@ describe("assistant task handoff", () => {
       attachments: []
     };
 
-    await expect(copyTaskAssistantHandoff(task, writeText, { prefix: "", suffix: "" })).rejects.toThrow(
-      "clipboard unavailable"
-    );
+    await expect(
+      copyTaskAssistantHandoff(task, writeText, { prefix: "", suffix: "" })
+    ).rejects.toThrow("clipboard unavailable");
     expect(writeText).toHaveBeenCalledOnce();
 
     writeText.mockClear();

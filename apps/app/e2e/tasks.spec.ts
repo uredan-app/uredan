@@ -620,7 +620,10 @@ test("shares the header Braindump toggle across Tasks and Planner without reserv
   expect(Math.abs(navigationBox!.y - contentBox!.y)).toBeLessThanOrEqual(1);
   expect(navigationBox!.x - (braindumpBox!.x + braindumpBox!.width)).toBeCloseTo(12, 0);
   expect(contentBox!.x - (navigationBox!.x + navigationBox!.width)).toBeCloseTo(12, 0);
-  await expect(braindump.locator("[data-slot=side-panel-content]")).toHaveCSS("padding-left", "12px");
+  await expect(braindump.locator("[data-slot=side-panel-content]")).toHaveCSS(
+    "padding-left",
+    "12px"
+  );
   await expect(taskLibraryNavigation).toHaveCSS("padding-left", "12px");
   await expect(taskLibraryNavigation).toHaveCSS("border-top-width", "1px");
   await expect(taskLibraryContent).toHaveCSS("border-top-width", "1px");

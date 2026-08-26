@@ -380,7 +380,9 @@ describe("shared product components", () => {
 
   it("lets Tasks Braindump match sibling panel padding", () => {
     const html = renderToStaticMarkup(<BraindumpPanel tasks={[]} contentClassName="p-3" />);
-    expect(html).toContain('data-slot="side-panel-content" class="scroll-fade gap-2 overflow-y-auto p-3"');
+    expect(html).toContain(
+      'data-slot="side-panel-content" class="flex min-h-0 flex-1 flex-col scroll-fade gap-2 overflow-y-auto p-3"'
+    );
     expect(html).not.toContain("p-2.5");
   });
 
