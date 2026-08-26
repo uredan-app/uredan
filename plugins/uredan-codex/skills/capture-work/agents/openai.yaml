@@ -1,0 +1,13 @@
+interface:
+  display_name: "Capture work in Uredan"
+  short_description: "Capture and organize tasks in Uredan"
+  default_prompt: "Use $capture-work to capture these tasks in my Uredan planner."
+dependencies:
+  tools:
+    - type: "mcp"
+      value: "uredan"
+      description: "Authenticated Uredan planner tools"
+      transport: "streamable_http"
+      url: "https://app.uredan.com/mcp"
+policy:
+  allow_implicit_invocation: true

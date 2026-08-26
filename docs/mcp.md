@@ -114,9 +114,14 @@ dynamic discovery when the authorization provider accepts every requested
 Uredan scope. Otherwise use the documented preconfigured client ID for that
 host. A client ID is public configuration; a client secret is not.
 
-- Codex: add a remote Streamable HTTP MCP server using the canonical URL, exact
-  resource, documented public OAuth client ID, and required scopes, then
-  complete browser authorization with PKCE.
+- Codex: install the plugin for its shared skills and merge
+  `plugins/uredan-codex/codex-mcp.toml.example` into `~/.codex/config.toml`. The
+  native MCP entry owns the canonical URL, public OAuth client ID, fixed
+  callback port, and explicit `offline_access` plus eight capability scopes;
+  then run `codex mcp login uredan` and complete browser authorization with
+  PKCE. Protected-resource discovery supplies the exact resource once. Do not
+  also set `oauth_resource` in current Codex builds because that duplicates the
+  resource parameter and WorkOS rejects the request.
 - ChatGPT: add and test the plugin or MCP connection in a supported account and
   workspace. Use its User-Defined OAuth Client option with the exact callback
   shown for that app, then complete browser authorization.
@@ -136,6 +141,15 @@ host. A client ID is public configuration; a client secret is not.
 Client product labels and availability can change. These instructions describe
 the interoperable server contract; Uredan does not branch server behavior by
 client.
+
+Every registered tool advertises its exact OAuth requirement through the
+OpenAI-compatible `_meta.securitySchemes` descriptor mirror. When a valid token
+is missing or lacks a required capability, the tool result also returns a
+privacy-safe `_meta["mcp/www_authenticate"]` bearer challenge with the exact
+protected-resource metadata URL, error class, and required scope. These
+descriptors do not grant authority: the resource server still verifies the
+signed token, exact resource, active provider authorization, owner-scoped local
+grant, and capability scope before invoking the application use case.
 
 The repository also contains a shared portable package at `plugins/uredan` with
 thin host distribution adapters. Its `work-on-task` workflow can display
@@ -282,10 +296,10 @@ database contract suite, protected-resource discovery, OAuth failure paths,
 content-free telemetry, provider/rate-limit/audit outage behavior, and the same
 smoke suite in MCP Inspector, ChatGPT, Codex, Claude, Cursor, and one generic
 client pass in an isolated nonproduction environment and protected production.
-The 2026-08-25 OpenAI, Claude, and Cursor host snapshots, their unresolved
-dynamic-client WorkOS scope mismatch, and the accepted preconfigured-client
-route are recorded in
-[`research/mcp-ai-access-ux.md`](./research/mcp-ai-access-ux.md#2026-08-25-openai-host-interoperability-follow-up)
+The 2026-08-26 OpenAI and 2026-08-25 Claude and Cursor host snapshots, their
+unresolved dynamic-client WorkOS scope mismatch, and the accepted
+preconfigured-client route are recorded in
+[`research/mcp-ai-access-ux.md`](./research/mcp-ai-access-ux.md#2026-08-26-openai-preconfigured-client-validation-follow-up)
 and the adjacent host follow-ups. A host is not ready until its exact configured
 client independently passes the authenticated matrix.
 
