@@ -481,9 +481,51 @@ describe("command line and transport", () => {
     for (const { authorization, url } of requested) {
       expect(authorization).toBe("Bearer vercel-token");
       expect(url).toContain("teamId=team_uredan");
+      expect(url).not.toContain("decrypt=");
       expect(url).not.toContain("vercel-token");
     }
     expect(requested[1].url).toContain("until=1700000000000");
+  });
+
+  it("hydrates encrypted values through the per-record endpoint", async () => {
+    const requested = [];
+    const entries = entriesFrom(compliantApp());
+    const index = entries.findIndex((entry) => entry.key === "NEXT_PUBLIC_APP_URL");
+    const expected = entries[index].value;
+    entries[index] = {
+      ...entries[index],
+      decrypted: false,
+      id: "env_app_url",
+      value: "encrypted-list-placeholder"
+    };
+    const request = async (url, init) => {
+      requested.push({ authorization: init.headers.Authorization, url });
+      if (url.includes("/v9/projects/")) {
+        return { ok: true, json: async () => ({ envs: entries, pagination: { next: null } }) };
+      }
+      return {
+        ok: true,
+        json: async () => ({ ...entries[index], decrypted: true, value: expected })
+      };
+    };
+
+    const [report] = await auditHostedEnvironments({
+      environment: {
+        VERCEL_TOKEN: "vercel-token",
+        VERCEL_ORG_ID: "team_uredan",
+        VERCEL_APP_PROJECT_ID: "prj_app"
+      },
+      placeholders,
+      projects: ["app"],
+      request
+    });
+
+    expect(report.violations).toEqual([]);
+    expect(requested).toHaveLength(2);
+    expect(requested[0].url).toContain("/v9/projects/prj_app/env");
+    expect(requested[0].url).not.toContain("decrypt=");
+    expect(requested[1].url).toContain("/v1/projects/prj_app/env/env_app_url");
+    expect(requested[1].authorization).toBe("Bearer vercel-token");
   });
 
   it("fails closed when the audit has no credential or project", async () => {

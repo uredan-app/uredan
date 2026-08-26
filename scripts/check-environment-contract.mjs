@@ -15,6 +15,7 @@ const MCP_RESOURCE_PATH = "/mcp";
 const MINIMUM_SECRET_LENGTH = 32;
 const VERCEL_API_ORIGIN = "https://api.vercel.com";
 const VERCEL_ENV_PAGE_SIZE = 100;
+const VERCEL_ENV_VALUE_CONCURRENCY = 8;
 const API_TIMEOUT_MS = 30_000;
 const KEY_ID_PATTERN = /^sha256-[A-Za-z0-9_-]{16}$/;
 const BASE64URL_PATTERN = /^[A-Za-z0-9_-]+$/;
@@ -976,6 +977,7 @@ export function validateContractSources(root = repositoryRoot) {
 }
 
 export async function fetchProjectEnvironment({
+  decryptKeys,
   projectId,
   request = globalThis.fetch,
   teamId,
@@ -986,7 +988,6 @@ export async function fetchProjectEnvironment({
 
   for (let page = 0; page < 25; page += 1) {
     const url = new URL(`/v9/projects/${encodeURIComponent(projectId)}/env`, VERCEL_API_ORIGIN);
-    url.searchParams.set("decrypt", "true");
     url.searchParams.set("limit", String(VERCEL_ENV_PAGE_SIZE));
     if (teamId) url.searchParams.set("teamId", teamId);
     if (until) url.searchParams.set("until", String(until));
@@ -1008,10 +1009,53 @@ export async function fetchProjectEnvironment({
     }
     entries.push(...payload.envs);
     until = payload.pagination?.next ?? null;
-    if (!until) return entries;
+    if (!until) break;
   }
 
-  throw new EnvironmentContractError("Vercel project environment paging did not terminate.");
+  if (until) {
+    throw new EnvironmentContractError("Vercel project environment paging did not terminate.");
+  }
+
+  const hydrated = [...entries];
+  const indexes = hydrated.flatMap((entry, index) =>
+    entry.type === "encrypted" &&
+    typeof entry.id === "string" &&
+    (!decryptKeys || decryptKeys.has(entry.key))
+      ? [index]
+      : []
+  );
+
+  for (let offset = 0; offset < indexes.length; offset += VERCEL_ENV_VALUE_CONCURRENCY) {
+    const batch = indexes.slice(offset, offset + VERCEL_ENV_VALUE_CONCURRENCY);
+    await Promise.all(
+      batch.map(async (index) => {
+        const entry = hydrated[index];
+        const url = new URL(
+          `/v1/projects/${encodeURIComponent(projectId)}/env/${encodeURIComponent(entry.id)}`,
+          VERCEL_API_ORIGIN
+        );
+        if (teamId) url.searchParams.set("teamId", teamId);
+        const response = await request(url.toString(), {
+          headers: { Accept: "application/json", Authorization: `Bearer ${token}` },
+          signal: AbortSignal.timeout(API_TIMEOUT_MS)
+        });
+        if (!response.ok) {
+          throw new EnvironmentContractError(
+            `Vercel returned HTTP ${response.status} while reading a project environment value.`
+          );
+        }
+        const detail = await response.json();
+        if (detail?.id !== entry.id || detail?.key !== entry.key) {
+          throw new EnvironmentContractError(
+            "Vercel returned an unexpected project environment value payload."
+          );
+        }
+        hydrated[index] = { ...entry, ...detail };
+      })
+    );
+  }
+
+  return hydrated;
 }
 
 export async function auditHostedEnvironments({
@@ -1037,7 +1081,16 @@ export async function auditHostedEnvironments({
         `${projectIdVariable} is required to audit hosted environment contracts.`
       );
     }
-    const entries = await fetchProjectEnvironment({ projectId, request, teamId, token });
+    const decryptKeys = new Set(
+      ENVIRONMENT_CONTRACT[project].variables.map((descriptor) => descriptor.name)
+    );
+    const entries = await fetchProjectEnvironment({
+      decryptKeys,
+      projectId,
+      request,
+      teamId,
+      token
+    });
     reports.push(evaluateEnvironmentInventory({ entries, placeholders, project }));
   }
 
