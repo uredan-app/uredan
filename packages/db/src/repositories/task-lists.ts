@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, isNotNull, isNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, isNotNull, isNull, ne, sql } from "drizzle-orm";
 import type { PgQueryResultHKT } from "drizzle-orm/pg-core";
 import { z } from "zod";
 
@@ -178,6 +178,14 @@ export function createTaskListRepository<TQueryResult extends PgQueryResultHKT =
     if (expectedVersion !== undefined && list.version !== expectedVersion) {
       throw new TaskListConflictError("The List version did not match the current version.");
     }
+  }
+
+  function listSortsBefore(left: TaskList, right: TaskList): boolean {
+    if (left.sortKey !== right.sortKey) return left.sortKey < right.sortKey;
+    const leftCreated = left.createdAt.getTime();
+    const rightCreated = right.createdAt.getTime();
+    if (leftCreated !== rightCreated) return leftCreated < rightCreated;
+    return left.id < right.id;
   }
 
   function hierarchyNodes(lists: readonly TaskList[]): ListHierarchyNode[] {
@@ -846,25 +854,39 @@ export function createTaskListRepository<TQueryResult extends PgQueryResultHKT =
           .for("update");
         if (children.length > 0) {
           const promotedParentId = list.parentListId;
-          let childSortKey = await nextListSortKey(taskDatabase, ownerId, promotedParentId);
+          const destinationSiblings = await taskDatabase
+            .select()
+            .from(taskLists)
+            .where(
+              and(
+                eq(taskLists.ownerId, ownerId),
+                ne(taskLists.id, listId),
+                promotedParentId === null
+                  ? isNull(taskLists.parentListId)
+                  : eq(taskLists.parentListId, promotedParentId)
+              )
+            )
+            .orderBy(asc(taskLists.sortKey), asc(taskLists.createdAt), asc(taskLists.id))
+            .for("update");
+          const insertionIndex = destinationSiblings.filter((sibling) =>
+            listSortsBefore(sibling, list)
+          ).length;
+          const ordered = [
+            ...destinationSiblings.slice(0, insertionIndex),
+            ...children,
+            ...destinationSiblings.slice(insertionIndex)
+          ];
           const now = new Date();
-          for (const child of children) {
+          for (const [index, sibling] of ordered.entries()) {
             await taskDatabase
               .update(taskLists)
               .set({
                 parentListId: promotedParentId,
-                sortKey: childSortKey,
+                sortKey: (index + 1) * SORT_KEY_STEP,
                 version: sql`${taskLists.version} + 1`,
                 updatedAt: now
               })
-              .where(
-                and(
-                  eq(taskLists.id, child.id),
-                  eq(taskLists.ownerId, ownerId),
-                  eq(taskLists.parentListId, listId)
-                )
-              );
-            childSortKey += SORT_KEY_STEP;
+              .where(and(eq(taskLists.id, sibling.id), eq(taskLists.ownerId, ownerId)));
           }
         }
 
