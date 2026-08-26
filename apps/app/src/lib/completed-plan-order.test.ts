@@ -43,4 +43,46 @@ describe("completed Plan timing", () => {
       }
     ]);
   });
+
+  it("uses completedAt minus duration when automatic tasks have no scheduled start", () => {
+    const base = createDemoTasks("2026-07-27")[0]!;
+    const corrections = restackCompletedPlanTiming(
+      [
+        {
+          ...base,
+          id: "review",
+          completed: true,
+          plannedDate: "2026-07-27",
+          plannedMinutes: 25,
+          plannedStartMinutes: null,
+          completedAt: "2026-07-27T09:05:00.000Z"
+        },
+        {
+          ...base,
+          id: "focus",
+          completed: true,
+          plannedDate: "2026-07-27",
+          plannedMinutes: 45,
+          plannedStartMinutes: null,
+          completedAt: "2026-07-27T09:03:00.000Z"
+        }
+      ],
+      "UTC"
+    );
+
+    expect(corrections).toEqual([
+      {
+        taskId: "review",
+        plannedStartMinutes: 498,
+        plannedMinutes: 25,
+        completedAt: "2026-07-27T08:43:00.000Z"
+      },
+      {
+        taskId: "focus",
+        plannedStartMinutes: 523,
+        plannedMinutes: 45,
+        completedAt: "2026-07-27T09:28:00.000Z"
+      }
+    ]);
+  });
 });
