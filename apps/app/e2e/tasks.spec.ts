@@ -667,6 +667,26 @@ test("shares the header Braindump toggle across Tasks and Planner without reserv
   await expect(page.getByRole("button", { name: "Hide Braindump" })).toBeFocused();
 });
 
+test("aligns Tasks Braindump content padding with the task-library navigation", async ({
+  page
+}, testInfo) => {
+  test.skip(
+    testInfo.project.name !== "chromium-desktop-1280",
+    "One desktop reference covers Tasks Braindump and local-navigation padding."
+  );
+  await gotoTasks(page);
+
+  const braindump = page.getByRole("complementary", { name: "Braindump" });
+  const taskLibraryNavigation = page.locator('[data-slot="task-library-navigation"]');
+  await expect(braindump).toBeVisible();
+  await expect(taskLibraryNavigation).toBeVisible();
+  await expect(braindump.locator("[data-slot=side-panel-content]")).toHaveCSS(
+    "padding-left",
+    "12px"
+  );
+  await expect(taskLibraryNavigation).toHaveCSS("padding-left", "12px");
+});
+
 test("navigates URL-addressable task views and searches titles and notes", async ({
   page
 }, testInfo) => {
@@ -1029,15 +1049,19 @@ test("uses the complete task-actions menu from the mobile ellipsis", async ({
   await expect(page.getByRole("checkbox", { name: `Select ${title}` })).toHaveCount(0);
 
   await menu.getByRole("menuitem", { name: "Copy for assistant" }).click();
-  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
-    "Work on this Uredan task. Use the task ID to reference it through Uredan if needed.\n\n" +
-      "Uredan task ID: demo-review\n\n" +
-      `- [ ] ${title}`
-  );
+  await expect
+    .poll(() => page.evaluate(() => navigator.clipboard.readText()))
+    .toBe(
+      "Work on this Uredan task. Use the task ID to reference it through Uredan if needed.\n\n" +
+        "Uredan task ID: demo-review\n\n" +
+        `- [ ] ${title}`
+    );
 
   await trigger.click();
   await menu.getByRole("menuitem", { name: "Copy as Markdown" }).click();
-  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(`- [ ] ${title}`);
+  await expect
+    .poll(() => page.evaluate(() => navigator.clipboard.readText()))
+    .toBe(`- [ ] ${title}`);
 
   await trigger.click();
   await menu.getByRole("menuitem", { name: "Priority", exact: true }).click();

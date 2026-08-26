@@ -40,6 +40,7 @@ describe("assistant handoff messages preference", () => {
 
   it("defaults to empty messages and updates subscribers immediately", () => {
     stubWindow();
+    expect(assistantHandoffMessages()).toBe(assistantHandoffMessages());
     expect(assistantHandoffMessages()).toEqual({ prefix: "", suffix: "" });
     const onStoreChange = vi.fn();
     const unsubscribe = subscribeToAssistantHandoffMessages(onStoreChange);
@@ -53,10 +54,12 @@ describe("assistant handoff messages preference", () => {
       prefix: "Use the product UI guidelines.",
       suffix: "Ask before changing billing."
     });
-    expect(assistantHandoffMessages()).toEqual({
+    const saved = assistantHandoffMessages();
+    expect(saved).toEqual({
       prefix: "Use the product UI guidelines.",
       suffix: "Ask before changing billing."
     });
+    expect(assistantHandoffMessages()).toBe(saved);
     expect(onStoreChange).toHaveBeenCalledTimes(1);
     unsubscribe();
     expect(JSON.parse(values.get(ASSISTANT_HANDOFF_MESSAGES_STORAGE_KEY) ?? "{}")).toEqual({

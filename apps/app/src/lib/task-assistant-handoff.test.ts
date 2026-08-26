@@ -73,7 +73,8 @@ describe("assistant task handoff", () => {
       title: "Prepare agenda",
       notes: "Confirm the attendees.",
       completed: false,
-      checklistProgress: { completed: 1, total: 2 }
+      checklistProgress: { completed: 1, total: 2 },
+      attachmentPreview: { filename: "agenda.pdf" }
     };
     const checklistItems = [
       { title: "Draft outline", completed: true },

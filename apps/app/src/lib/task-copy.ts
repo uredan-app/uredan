@@ -95,15 +95,13 @@ export async function loadTaskAttachments(tasks: readonly CopyableTask[]): Promi
   return Promise.all(
     tasks.map(async (task): Promise<CopyableTask> => {
       if (task.attachments !== undefined) return task;
+      if (!task.attachmentPreview) return { ...task, attachments: [] };
       const response = await fetch(
         `/api/task-attachments?taskId=${encodeURIComponent(task.id)}&limit=100`,
         { cache: "no-store" }
       );
       if (!response.ok) {
-        if (task.attachmentPreview) {
-          throw new Error("The attachments could not be loaded.");
-        }
-        return { ...task, attachments: [] };
+        throw new Error("The attachments could not be loaded.");
       }
       const payload = (await response.json()) as { attachments?: unknown };
       if (!Array.isArray(payload.attachments)) {

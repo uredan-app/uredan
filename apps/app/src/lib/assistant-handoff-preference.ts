@@ -12,6 +12,7 @@ export type AssistantHandoffMessages = {
 };
 
 const emptyMessages: AssistantHandoffMessages = { prefix: "", suffix: "" };
+let cachedSnapshot: AssistantHandoffMessages = emptyMessages;
 
 function clampMessage(value: string): string {
   return value.replaceAll("\r\n", "\n").trim().slice(0, ASSISTANT_HANDOFF_MESSAGE_MAX_LENGTH);
@@ -26,16 +27,28 @@ export function normalizeAssistantHandoffMessages(
   };
 }
 
+function snapshotsEqual(left: AssistantHandoffMessages, right: AssistantHandoffMessages): boolean {
+  return left.prefix === right.prefix && left.suffix === right.suffix;
+}
+
+function rememberSnapshot(next: AssistantHandoffMessages): AssistantHandoffMessages {
+  if (snapshotsEqual(cachedSnapshot, next)) return cachedSnapshot;
+  cachedSnapshot = next;
+  return cachedSnapshot;
+}
+
 function readStoredMessages(): AssistantHandoffMessages {
   if (typeof window === "undefined") return emptyMessages;
   try {
     const raw = window.localStorage.getItem(ASSISTANT_HANDOFF_MESSAGES_STORAGE_KEY);
-    if (!raw) return emptyMessages;
+    if (!raw) return rememberSnapshot(emptyMessages);
     const parsed: unknown = JSON.parse(raw);
-    if (typeof parsed !== "object" || parsed === null) return emptyMessages;
-    return normalizeAssistantHandoffMessages(parsed as Partial<AssistantHandoffMessages>);
+    if (typeof parsed !== "object" || parsed === null) return rememberSnapshot(emptyMessages);
+    return rememberSnapshot(
+      normalizeAssistantHandoffMessages(parsed as Partial<AssistantHandoffMessages>)
+    );
   } catch {
-    return emptyMessages;
+    return rememberSnapshot(emptyMessages);
   }
 }
 
@@ -46,7 +59,7 @@ export function assistantHandoffMessages(): AssistantHandoffMessages {
 export function setAssistantHandoffMessages(
   messages: Partial<AssistantHandoffMessages>
 ): AssistantHandoffMessages {
-  const next = normalizeAssistantHandoffMessages(messages);
+  const next = rememberSnapshot(normalizeAssistantHandoffMessages(messages));
   if (typeof window === "undefined") return next;
   try {
     window.localStorage.setItem(ASSISTANT_HANDOFF_MESSAGES_STORAGE_KEY, JSON.stringify(next));
@@ -69,10 +82,14 @@ export function subscribeToAssistantHandoffMessages(onStoreChange: () => void): 
   };
 }
 
+function getServerSnapshot(): AssistantHandoffMessages {
+  return emptyMessages;
+}
+
 export function useAssistantHandoffMessages(): AssistantHandoffMessages {
   return useSyncExternalStore(
     subscribeToAssistantHandoffMessages,
     assistantHandoffMessages,
-    () => emptyMessages
+    getServerSnapshot
   );
 }

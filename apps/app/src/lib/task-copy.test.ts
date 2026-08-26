@@ -158,7 +158,8 @@ describe("task clipboard formatting", () => {
             title: "Prepare agenda",
             notes: "Confirm the attendees.",
             completed: false,
-            checklistProgress: { completed: 1, total: 2 }
+            checklistProgress: { completed: 1, total: 2 },
+            attachmentPreview: { filename: "agenda.pdf" }
           }
         ],
         "markdown"
@@ -185,10 +186,11 @@ describe("task clipboard formatting", () => {
     );
   });
 
-  it("omits attachments when the task has none and the library cannot be loaded", async () => {
+  it("does not request attachments when the task has no attachment preview", async () => {
     const writeText = vi.fn();
+    const fetchCopy = stubCopyFetch({ attachments: [{ filename: "secret.pdf" }] });
     vi.stubGlobal("navigator", { clipboard: { writeText } });
-    vi.stubGlobal("fetch", stubCopyFetch({ attachmentsStatus: 400 }));
+    vi.stubGlobal("fetch", fetchCopy);
 
     try {
       await copyTasksToClipboard(
@@ -199,6 +201,7 @@ describe("task clipboard formatting", () => {
       vi.unstubAllGlobals();
     }
 
+    expect(fetchCopy).not.toHaveBeenCalled();
     expect(writeText).toHaveBeenCalledWith("- [ ] Prepare agenda");
   });
 
