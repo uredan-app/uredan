@@ -97,6 +97,7 @@ type ChecklistRowProps = {
   index: number;
   itemCount: number;
   disabled: boolean;
+  structureDisabled: boolean;
   onToggle: TaskChecklistProps["onToggle"];
   onRename: TaskChecklistProps["onRename"];
   onDelete: TaskChecklistProps["onDelete"];
@@ -113,6 +114,7 @@ function ChecklistRow({
   index,
   itemCount,
   disabled,
+  structureDisabled,
   onToggle,
   onRename,
   onDelete,
@@ -133,7 +135,7 @@ function ChecklistRow({
     type: "task-checklist-item",
     accept: "task-checklist-item",
     plugins: [SortableKeyboardPlugin],
-    disabled
+    disabled: structureDisabled
   });
 
   useEffect(() => {
@@ -190,7 +192,7 @@ function ChecklistRow({
       type="button"
       variant="ghost"
       size="icon-sm"
-      disabled={disabled || itemCount < 2}
+      disabled={structureDisabled || itemCount < 2}
       aria-label={`Reorder ${item.title}`}
       aria-describedby={instructionsId}
       className="shrink-0 cursor-grab touch-none active:cursor-grabbing"
@@ -201,7 +203,7 @@ function ChecklistRow({
   const actionsControl = (
     <DropdownMenu>
       <DropdownMenuTrigger
-        disabled={disabled}
+        disabled={disabled && structureDisabled}
         title={`More actions for ${item.title}`}
         className="inline-flex size-8 min-h-11 min-w-11 shrink-0 items-center justify-center rounded-md text-muted-foreground outline-none hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 sm:min-h-8 sm:min-w-8"
       >
@@ -222,6 +224,7 @@ function ChecklistRow({
           </DropdownMenuItem>
         ) : onConvert ? (
           <DropdownMenuItem
+            disabled={structureDisabled}
             onClick={() => {
               void Promise.resolve(onConvert(item))
                 .then(() => onActionComplete(`Converted ${item.title} to a task.`, index))
@@ -234,7 +237,7 @@ function ChecklistRow({
         ) : null}
         <DropdownMenuSeparator />
         <DropdownMenuItem
-          disabled={index === 0}
+          disabled={structureDisabled || index === 0}
           onClick={() => {
             void Promise.resolve(onMove(item, index - 1))
               .then(() => onActionComplete(`Moved ${item.title} up.`))
@@ -245,7 +248,7 @@ function ChecklistRow({
           Move up
         </DropdownMenuItem>
         <DropdownMenuItem
-          disabled={index === itemCount - 1}
+          disabled={structureDisabled || index === itemCount - 1}
           onClick={() => {
             void Promise.resolve(onMove(item, index + 1))
               .then(() => onActionComplete(`Moved ${item.title} down.`))
@@ -258,6 +261,7 @@ function ChecklistRow({
         <DropdownMenuSeparator />
         <DropdownMenuItem
           variant="destructive"
+          disabled={structureDisabled}
           onClick={() => {
             void Promise.resolve(onDelete(item))
               .then(() => onActionComplete(`Deleted ${item.title}.`, index))
@@ -359,7 +363,8 @@ function TaskChecklist({
     .map((title) => title.trim())
     .filter(Boolean);
   const atLimit = items.length >= 100;
-  const disabled = pending || readOnly || offline;
+  const structureDisabled = pending || readOnly || offline;
+  const disabled = pending || readOnly;
   const progress = items.filter((item) => item.completed).length;
   const legacyItems = items.filter((item) => !item.taskId);
 
@@ -537,7 +542,7 @@ function TaskChecklist({
           rows={1}
           value={draft}
           maxLength={10_000}
-          disabled={disabled || atLimit}
+          disabled={structureDisabled || atLimit}
           placeholder="Add a task"
           aria-keyshortcuts="Enter Shift+Enter Escape"
           className="min-h-11 min-w-0 flex-1 resize-none border-0 bg-transparent px-1 py-3 text-[0.9375rem] font-semibold leading-5 shadow-none focus-visible:border-transparent focus-visible:bg-transparent focus-visible:ring-0"
@@ -559,7 +564,7 @@ function TaskChecklist({
             type="submit"
             size="icon-sm"
             variant="ghost"
-            disabled={disabled || items.length + titles.length > 100}
+            disabled={structureDisabled || items.length + titles.length > 100}
             aria-label={`Add ${titles.length || 1} checklist ${
               (titles.length || 1) === 1 ? "task" : "tasks"
             }`}
@@ -585,7 +590,7 @@ function TaskChecklist({
             type="button"
             variant="outline"
             size="sm"
-            disabled={disabled}
+            disabled={structureDisabled}
             className="shrink-0"
             onClick={upgradeLegacyItems}
           >
@@ -627,7 +632,8 @@ function TaskChecklist({
                 item={item}
                 index={index}
                 itemCount={items.length}
-                disabled={disabled}
+                disabled={disabled || (offline && !item.taskId)}
+                structureDisabled={structureDisabled}
                 instructionsId={instructionsId}
                 onToggle={onToggle}
                 onRename={onRename}
@@ -667,7 +673,7 @@ function TaskChecklist({
             type="button"
             variant="ghost"
             size="xs"
-            disabled={disabled}
+            disabled={structureDisabled}
             onClick={() => {
               void Promise.resolve(onUndo()).catch(() => undefined);
             }}

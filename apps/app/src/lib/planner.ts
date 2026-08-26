@@ -269,25 +269,15 @@ export function taskProjectionGroups(task: PlannerTask): string[] {
 }
 
 export function orderScheduledTasksChronologically(tasks: readonly PlannerTask[]): PlannerTask[] {
-  const scheduledByLifecycle = new Map<boolean, PlannerTask[]>();
+  const scheduledActive = tasks.filter(
+    (task) => !task.completed && task.plannedStartMinutes != null
+  );
+  scheduledActive.sort((left, right) => left.plannedStartMinutes! - right.plannedStartMinutes!);
 
-  for (const task of tasks) {
-    if (task.plannedStartMinutes == null) continue;
-    const scheduled = scheduledByLifecycle.get(task.completed) ?? [];
-    scheduled.push(task);
-    scheduledByLifecycle.set(task.completed, scheduled);
-  }
-
-  for (const scheduled of scheduledByLifecycle.values()) {
-    scheduled.sort((left, right) => left.plannedStartMinutes! - right.plannedStartMinutes!);
-  }
-
-  const nextScheduledIndex = new Map<boolean, number>();
+  let nextScheduledIndex = 0;
   return tasks.map((task) => {
-    if (task.plannedStartMinutes == null) return task;
-    const index = nextScheduledIndex.get(task.completed) ?? 0;
-    nextScheduledIndex.set(task.completed, index + 1);
-    return scheduledByLifecycle.get(task.completed)?.[index] ?? task;
+    if (task.completed || task.plannedStartMinutes == null) return task;
+    return scheduledActive[nextScheduledIndex++] ?? task;
   });
 }
 

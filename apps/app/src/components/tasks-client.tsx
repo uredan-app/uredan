@@ -224,7 +224,12 @@ import {
 import type { SetStateAction } from "react";
 
 import type { UpdateTaskInput } from "./planner-types";
-import { patchTask, patchTimelineStart, splitTaskDuration } from "./planner/planner-core";
+import {
+  patchTask,
+  patchTimelineStart,
+  reorderTaskLists,
+  splitTaskDuration
+} from "./planner/planner-core";
 import { playTaskCompletionSound, prepareTaskCompletionSound } from "@/lib/task-completion-sound";
 import { labelCustomIconUrl, resolveLabelCustomIconUrl } from "@/lib/task-label-custom-icon";
 import { listCustomIconUrl, resolveListCustomIconUrl } from "@/lib/task-list-custom-icon";
@@ -392,6 +397,55 @@ export function mirrorListOrderIntoPlannerDays(
       organizationSortKey: (index + 1) * 1024
     };
   });
+}
+
+/**
+ * Reassign each planned day's existing sort-key slots from a visible Task-view
+ * order without moving a task to another day. Tasks that are not in the visible
+ * stack keep their previous relative positions among that day's slots.
+ */
+export function applyVisibleOrderToPlannerDays(
+  canonical: readonly PlannerTask[],
+  visibleOrdered: readonly PlannerTask[]
+): PlannerTask[] {
+  const nextById = new Map<string, PlannerTask>();
+  const dates = new Set(
+    visibleOrdered.flatMap((task) => (task.plannedDate ? [task.plannedDate] : []))
+  );
+  for (const plannedDate of dates) {
+    const previous = canonical
+      .filter((task) => task.plannedDate === plannedDate)
+      .toSorted((left, right) => left.sortKey - right.sortKey);
+    const visibleOnDay = visibleOrdered.filter((task) => task.plannedDate === plannedDate);
+    const visibleIds = new Set(visibleOnDay.map((task) => task.id));
+    let nextVisible = 0;
+    const reordered = previous.map((task) =>
+      visibleIds.has(task.id) ? (visibleOnDay[nextVisible++] ?? task) : task
+    );
+    const slots = previous.map((task) => task.sortKey);
+    reordered.forEach((task, index) => {
+      nextById.set(task.id, { ...task, sortKey: slots[index] ?? task.sortKey });
+    });
+  }
+  return canonical.map((task) => nextById.get(task.id) ?? task);
+}
+
+export function plannerDayListsForVisibleOrder(
+  canonical: readonly PlannerTask[],
+  visibleOrdered: readonly PlannerTask[]
+): Array<{ plannedDate: string; backlogWeekStart: null; taskIds: string[] }> {
+  const mirrored = applyVisibleOrderToPlannerDays(canonical, visibleOrdered);
+  const dates = [
+    ...new Set(visibleOrdered.flatMap((task) => (task.plannedDate ? [task.plannedDate] : [])))
+  ];
+  return dates.map((plannedDate) => ({
+    plannedDate,
+    backlogWeekStart: null,
+    taskIds: mirrored
+      .filter((task) => task.plannedDate === plannedDate)
+      .toSorted((left, right) => left.sortKey - right.sortKey)
+      .map((task) => task.id)
+  }));
 }
 
 const MAX_CUSTOM_ICON_BYTES = 128 * 1024;
@@ -1481,6 +1535,36 @@ export function TasksClient({
         onOpenTask={openTaskInspector}
         onChecklistTaskChange={mergeTaskLocally}
         onTaskMetadataChange={updateTaskMetadata}
+        checklistTaskPersistence={{
+          update: (child, values) => updateInspectedTask(child, values, false),
+          setDue: (child, dueDate) =>
+            setInspectedTaskDue(child, dueDate, dueDate ? (child.dueTime ?? null) : null, false),
+          move: (child, destination) => moveInspectedTask(child, destination, false),
+          setScheduledTime: (child, plannedStartMinutes) =>
+            setInspectedTaskScheduledTime(child, plannedStartMinutes),
+          setStatus: (child, status) => setInspectedTaskStatus(child, status, false),
+          toggleLabel: (child, label, selected) =>
+            toggleTaskCardLabel(
+              child,
+              {
+                id: label.id,
+                name: label.name,
+                normalizedName: label.name.trim().toLocaleLowerCase("en"),
+                colorToken: label.colorToken ?? "stone",
+                icon: label.icon,
+                customIconUrl: label.customIconUrl,
+                listId: label.listId,
+                archived: label.archived ?? false,
+                version: label.version
+              },
+              selected,
+              false
+            ),
+          toggleComplete: async (child, completed) => {
+            if (child.completed === completed) return;
+            await mutateTask(child, "complete", { completed }, false);
+          }
+        }}
       />
     );
   }
@@ -5334,23 +5418,17 @@ export function TasksClient({
           ...(values.plannedMinutes !== undefined ? { plannedMinutes: values.plannedMinutes } : {}),
           ...(values.priority !== undefined ? { priority: values.priority } : {})
         };
-        if (task.parentTaskId) {
-          if (Object.keys(patch).length > 0) {
-            updated = await patchTask(updated, { action: "update", values: patch });
-          }
-        } else {
+        if (Object.keys(patch).length > 0) {
           await quickAddReplica.initialize();
-          if (Object.keys(patch).length > 0) updated = await quickAddReplica.patch(task.id, patch);
+          updated = await quickAddReplica.patch(task.id, patch);
         }
         if (values.completed !== undefined) {
-          updated = task.parentTaskId
-            ? await patchTask(updated, { action: "complete", completed: values.completed })
-            : await quickAddReplica.setCompletion(task.id, values.completed);
+          updated = await quickAddReplica.setCompletion(task.id, values.completed);
         }
       }
       mergeTaskLocally(updated);
       setError(null);
-      if (mode === "live" && !task.parentTaskId) void offlineQuickAdd.drain();
+      if (mode === "live") void offlineQuickAdd.drain();
     } catch (error) {
       reconcileTaskSystemConflict(error, { draftPreserved: true });
       throw error;
@@ -5375,15 +5453,13 @@ export function TasksClient({
               plannedStartMinutes,
               version: (task.version ?? 0) + 1
             }
-          : task.parentTaskId
-            ? await patchTimelineStart(task, plannedStartMinutes)
-            : await (async () => {
-                await quickAddReplica.initialize();
-                return quickAddReplica.patch(task.id, { plannedStartMinutes });
-              })();
+          : await (async () => {
+              await quickAddReplica.initialize();
+              return quickAddReplica.patch(task.id, { plannedStartMinutes });
+            })();
       mergeTaskLocally(updated);
       setError(null);
-      if (mode === "live" && !task.parentTaskId) void offlineQuickAdd.drain();
+      if (mode === "live") void offlineQuickAdd.drain();
     } catch (error) {
       reconcileTaskSystemConflict(error, { draftPreserved: true });
       throw error;
@@ -5499,31 +5575,6 @@ export function TasksClient({
               })
             };
           }
-          if (currentTask.parentTaskId) {
-            const payload = await readJson<{
-              taskId: string;
-              taskVersion: number;
-              labels: TaskLibraryLabel[];
-            }>(
-              await fetch(`/api/task-system/tasks/${encodeURIComponent(currentTask.id)}/labels`, {
-                method: "PUT",
-                headers: { "content-type": "application/json" },
-                body: JSON.stringify({
-                  idempotencyKey: createMutationId(),
-                  expectedTaskVersion: authoritative.version,
-                  labelIds: nextLabelIds.filter((labelId) => !allLabelsById.get(labelId)?.listId)
-                })
-              })
-            );
-            return {
-              taskId: payload.taskId,
-              taskVersion: payload.taskVersion,
-              labels: nextLabelIds.flatMap((labelId) => {
-                const option = allLabelsById.get(labelId);
-                return option ? [option] : [];
-              })
-            };
-          }
           await quickAddReplica.initialize();
           const saved = await quickAddReplica.setLabels(
             currentTask.id,
@@ -5581,7 +5632,7 @@ export function TasksClient({
       throw new Error("Task planning is unavailable while Tasks is read-only.");
     }
     try {
-      if (mode === "live" && !task.parentTaskId) await quickAddReplica.initialize();
+      if (mode === "live") await quickAddReplica.initialize();
       const placement = placementForGroup(destination ?? BRAINDUMP_GROUP);
       const destinationGroup = destination ?? BRAINDUMP_GROUP;
       const destinationTasks = (
@@ -5600,15 +5651,10 @@ export function TasksClient({
               sortKey: (index + 1) * 1024,
               version: (task.version ?? 0) + 1
             }
-          : task.parentTaskId
-            ? await patchTask(task, { action: "move", values: placement })
-            : await quickAddReplica.place(task.id, { ...placement, index });
+          : await quickAddReplica.place(task.id, { ...placement, index });
       mergeTaskLocally(updated);
       setError(null);
-      if (mode === "live" && !task.parentTaskId) void offlineQuickAdd.drain();
-      if (mode === "live" && task.parentTaskId) {
-        setRefreshRevision((current) => current + 1);
-      }
+      if (mode === "live") void offlineQuickAdd.drain();
     } catch (error) {
       reconcileTaskSystemConflict(error, { draftPreserved: true });
       throw error;
@@ -5635,20 +5681,13 @@ export function TasksClient({
               dueTime: normalizedDueTime,
               version: (task.version ?? 0) + 1
             }
-          : task.parentTaskId
-            ? await patchTask(
-                task,
-                dueDate
-                  ? { action: "set_due", dueDate, dueTime: normalizedDueTime }
-                  : { action: "clear_due" }
-              )
-            : await quickAddReplica.patch(task.id, {
-                dueDate,
-                dueTime: normalizedDueTime
-              });
+          : await quickAddReplica.patch(task.id, {
+              dueDate,
+              dueTime: normalizedDueTime
+            });
       mergeTaskLocally(updated);
       setError(null);
-      if (mode === "live" && !task.parentTaskId) void offlineQuickAdd.drain();
+      if (mode === "live") void offlineQuickAdd.drain();
     } catch (error) {
       reconcileTaskSystemConflict(error, { draftPreserved: true });
       throw error;
@@ -5701,9 +5740,7 @@ export function TasksClient({
               version: (currentTask.version ?? 0) + 1
             }
           : await assignCanonicalTaskStatus(
-              currentTask.parentTaskId
-                ? currentTask
-                : await synchronizeTaskLibraryCanonicalTask(currentTask, quickAddReplica),
+              await synchronizeTaskLibraryCanonicalTask(currentTask, quickAddReplica),
               status
             );
       if (taskStatusMutationRevisionRef.current.get(task.id) === revision) {
@@ -5713,7 +5750,7 @@ export function TasksClient({
       setError(null);
       setStatusMessage(`${currentTask.title} moved to ${status.name}.`);
       if (mode === "live") {
-        if (!currentTask.parentTaskId) void offlineQuickAdd.drain();
+        void offlineQuickAdd.drain();
         setRefreshRevision((current) => current + 1);
       }
     } catch (error) {
@@ -5845,28 +5882,6 @@ export function TasksClient({
           labelIds: authoritativeLabels.map(({ id }) => id),
           labels: authoritativeLabels.map(({ name }) => name)
         };
-      } else if (currentTask.parentTaskId) {
-        const payload = await readJson<{
-          taskId: string;
-          taskVersion: number;
-          labels: TaskLibraryLabel[];
-        }>(
-          await fetch(`/api/task-system/tasks/${encodeURIComponent(currentTask.id)}/labels`, {
-            method: "PUT",
-            headers: { "content-type": "application/json" },
-            body: JSON.stringify({
-              idempotencyKey: createMutationId(),
-              expectedTaskVersion: currentTask.version ?? 0,
-              labelIds: nextLabels.filter((label) => !label.listId).map(({ id }) => id)
-            })
-          })
-        );
-        saved = {
-          ...currentTask,
-          version: payload.taskVersion,
-          labelIds: nextLabels.map(({ id }) => id),
-          labels: nextLabels.map(({ name }) => name)
-        };
       } else {
         await quickAddReplica.initialize();
         const globallySaved = await quickAddReplica.setLabels(
@@ -5904,7 +5919,7 @@ export function TasksClient({
         ];
       });
       setError(null);
-      if (mode === "live" && !currentTask.parentTaskId) void offlineQuickAdd.drain();
+      if (mode === "live") void offlineQuickAdd.drain();
       return saved;
     } catch (error) {
       reconcileTaskSystemConflict(error, { draftPreserved: true });
@@ -5964,7 +5979,7 @@ export function TasksClient({
         if (task.parentTaskId && action === "trash") {
           throw new Error("Remove a checklist task from its parent checklist.");
         }
-        if (!task.parentTaskId) await quickAddReplica.initialize();
+        await quickAddReplica.initialize();
         if (
           task.recurrenceStatus &&
           ((action === "complete" && values.completed === true) || action === "trash")
@@ -6011,13 +6026,8 @@ export function TasksClient({
           }
         }
         if (action === "complete") {
-          savedTask = task.parentTaskId
-            ? await patchTask(task, {
-                action: "complete",
-                completed: Boolean(values.completed)
-              })
-            : await quickAddReplica.setCompletion(task.id, Boolean(values.completed));
-          if (!task.parentTaskId) void offlineQuickAdd.drain();
+          savedTask = await quickAddReplica.setCompletion(task.id, Boolean(values.completed));
+          void offlineQuickAdd.drain();
         } else if (action === "trash") {
           await quickAddReplica.delete(task.id);
           savedTask = task;
@@ -6324,8 +6334,7 @@ export function TasksClient({
     );
   }
 
-  const manualListReorderEnabled =
-    selectedView.startsWith("list:") &&
+  const unfilteredDefaultTaskView =
     query.trim().length === 0 &&
     filters.priorities.length === 0 &&
     filters.listIds.length === 0 &&
@@ -6336,8 +6345,10 @@ export function TasksClient({
     filters.completion === "any" &&
     filters.labelIds.length === 0 &&
     filters.sort === "default";
+  const manualListReorderEnabled = selectedView.startsWith("list:") && unfilteredDefaultTaskView;
+  const manualSameDayReorderEnabled = selectedView === "all" && unfilteredDefaultTaskView;
   const directListCardReorderEnabled =
-    manualListReorderEnabled &&
+    (manualListReorderEnabled || manualSameDayReorderEnabled) &&
     desktopFinePointer &&
     total !== undefined &&
     tasks.length >= total &&
@@ -6482,6 +6493,117 @@ export function TasksClient({
     } finally {
       setPendingTaskId(null);
     }
+  }
+
+  async function reorderSameDayTask(task: PlannerTask, targetId: string): Promise<boolean> {
+    if (!manualSameDayReorderEnabled || taskViewReadOnly || pendingTaskId) return false;
+    if (mode === "live" && !offlineQuickAdd.online) {
+      setError("Task reordering is unavailable while offline.");
+      return false;
+    }
+    const previousVisibleOrder = tasks.map(({ id }) => id);
+    let previousCoordinates = new Map<string, Pick<PlannerTask, "sortKey">>();
+    let optimisticApplied = false;
+    setPendingTaskId(task.id);
+    try {
+      const visibleReordered = reorderListTaskLane(tasks, task.id, targetId);
+      if (!visibleReordered) throw new Error("The neighboring task is no longer available.");
+      const replicaTasks =
+        mode === "live" ? quickAddReplica.getSnapshot().tasks : mockTasksRef.current;
+      const canonicalById = new Map(replicaTasks.map((candidate) => [candidate.id, candidate]));
+      for (const candidate of tasks) {
+        canonicalById.set(candidate.id, canonicalById.get(candidate.id) ?? candidate);
+      }
+      const canonical = Array.from(canonicalById.values());
+      previousCoordinates = new Map(
+        canonical.map((candidate) => [candidate.id, { sortKey: candidate.sortKey }])
+      );
+      const optimistic = applyVisibleOrderToPlannerDays(canonical, visibleReordered);
+      const optimisticById = new Map(optimistic.map((candidate) => [candidate.id, candidate]));
+      const visibleOrderById = new Map(visibleReordered.map(({ id }, index) => [id, index]));
+      setTasks((current) =>
+        current
+          .map((candidate) => {
+            const next = optimisticById.get(candidate.id);
+            return next ? { ...candidate, sortKey: next.sortKey } : candidate;
+          })
+          .toSorted(
+            (left, right) =>
+              (visibleOrderById.get(left.id) ?? Number.MAX_SAFE_INTEGER) -
+              (visibleOrderById.get(right.id) ?? Number.MAX_SAFE_INTEGER)
+          )
+      );
+      optimisticApplied = true;
+      const dayLists = plannerDayListsForVisibleOrder(canonical, visibleReordered);
+      if (dayLists.length === 0) {
+        setStatusMessage(`Moved ${task.title} within this view.`);
+        return true;
+      }
+      const dayTaskIds = new Set(dayLists.flatMap((list) => list.taskIds));
+      const affected = optimistic.filter((candidate) => dayTaskIds.has(candidate.id));
+      const authoritative =
+        mode === "mock"
+          ? optimistic.map((candidate) => ({
+              ...candidate,
+              version: (candidate.version ?? 0) + 1
+            }))
+          : await reorderTaskLists(dayLists, affected);
+      const authoritativeById = new Map(
+        authoritative.map((candidate) => [candidate.id, candidate])
+      );
+      setTasks((current) =>
+        current
+          .map((candidate) => {
+            const next = authoritativeById.get(candidate.id);
+            return next
+              ? { ...candidate, sortKey: next.sortKey, version: next.version }
+              : candidate;
+          })
+          .toSorted(
+            (left, right) =>
+              (visibleOrderById.get(left.id) ?? Number.MAX_SAFE_INTEGER) -
+              (visibleOrderById.get(right.id) ?? Number.MAX_SAFE_INTEGER)
+          )
+      );
+      if (mode === "mock") {
+        mockTasksRef.current = mockTasksRef.current.map(
+          (candidate) => authoritativeById.get(candidate.id) ?? candidate
+        );
+      } else {
+        void offlineQuickAdd.drain();
+      }
+      setStatusMessage(`Moved ${task.title} within this view.`);
+      return true;
+    } catch (reorderError) {
+      if (optimisticApplied) {
+        const previousOrderById = new Map(previousVisibleOrder.map((id, index) => [id, index]));
+        setTasks((current) =>
+          current
+            .map((candidate) => ({
+              ...candidate,
+              ...previousCoordinates.get(candidate.id)
+            }))
+            .toSorted(
+              (left, right) =>
+                (previousOrderById.get(left.id) ?? Number.MAX_SAFE_INTEGER) -
+                (previousOrderById.get(right.id) ?? Number.MAX_SAFE_INTEGER)
+            )
+        );
+      }
+      setError(
+        reorderError instanceof Error
+          ? reorderError.message
+          : "The task order could not be changed."
+      );
+      return false;
+    } finally {
+      setPendingTaskId(null);
+    }
+  }
+
+  async function reorderVisibleTaskCard(task: PlannerTask, targetId: string): Promise<boolean> {
+    if (manualSameDayReorderEnabled) return reorderSameDayTask(task, targetId);
+    return reorderListTask(task, targetId);
   }
 
   function renderTaskContextMenuContent(task: PlannerTask, contextMutationDisabled: boolean) {
@@ -6629,6 +6751,31 @@ export function TasksClient({
             </ContextMenuItem>
           </>
         ) : null}
+        {manualSameDayReorderEnabled && !multipleTasksSelected ? (
+          <>
+            <ContextMenuSeparator />
+            <ContextMenuItem
+              icon={<ArrowUpIcon />}
+              disabled={contextMutationDisabled || !listReorderTarget(tasks, task.id, -1)}
+              onClick={() => {
+                const targetId = listReorderTarget(tasks, task.id, -1);
+                if (targetId) void reorderSameDayTask(task, targetId);
+              }}
+            >
+              Move up
+            </ContextMenuItem>
+            <ContextMenuItem
+              icon={<ArrowDownIcon />}
+              disabled={contextMutationDisabled || !listReorderTarget(tasks, task.id, 1)}
+              onClick={() => {
+                const targetId = listReorderTarget(tasks, task.id, 1);
+                if (targetId) void reorderSameDayTask(task, targetId);
+              }}
+            >
+              Move down
+            </ContextMenuItem>
+          </>
+        ) : null}
       </TaskActionsContextMenuContent>
     );
   }
@@ -6759,6 +6906,31 @@ export function TasksClient({
               }}
             >
               Move down in List
+            </DropdownMenuItem>
+          </>
+        ) : null}
+        {manualSameDayReorderEnabled ? (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem
+              icon={<ArrowUpIcon />}
+              disabled={contextMutationDisabled || !listReorderTarget(tasks, task.id, -1)}
+              onClick={() => {
+                const targetId = listReorderTarget(tasks, task.id, -1);
+                if (targetId) void reorderSameDayTask(task, targetId);
+              }}
+            >
+              Move up
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              icon={<ArrowDownIcon />}
+              disabled={contextMutationDisabled || !listReorderTarget(tasks, task.id, 1)}
+              onClick={() => {
+                const targetId = listReorderTarget(tasks, task.id, 1);
+                if (targetId) void reorderSameDayTask(task, targetId);
+              }}
+            >
+              Move down
             </DropdownMenuItem>
           </>
         ) : null}
@@ -9451,7 +9623,7 @@ export function TasksClient({
                           onMove={(sourceId, targetId) => {
                             const source = tasks.find((task) => task.id === sourceId);
                             return source
-                              ? reorderListTask(source, targetId)
+                              ? reorderVisibleTaskCard(source, targetId)
                               : Promise.resolve(false);
                           }}
                           renderTask={(task) => {

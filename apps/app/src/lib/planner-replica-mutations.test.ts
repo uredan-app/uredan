@@ -10,6 +10,7 @@ import {
   options,
   response,
   jsonResponse,
+  taskProjectionGroups,
   type PlannerSyncRequest
 } from "./planner-replica-test-support";
 
@@ -216,6 +217,60 @@ describe("planner browser replica local mutations and ordering", () => {
       backlogWeekStart: "2026-07-27",
       plannedStartMinutes: null
     });
+    await replica.purge();
+    replica.close();
+  });
+
+  it("patches an unplaced checklist child from the offline replica", async () => {
+    const databaseName = `replica-checklist-child-${crypto.randomUUID()}`;
+    const parentId = "00000000-0000-4000-8000-000000000099";
+    const childId = "00000000-0000-4000-8000-000000000098";
+    const parent = task({
+      id: parentId,
+      title: "Prepare launch",
+      checklistItems: [
+        {
+          id: childId,
+          taskId: childId,
+          title: "Confirm venue",
+          completed: false,
+          version: 1
+        }
+      ]
+    });
+    const child = task({
+      id: childId,
+      parentTaskId: parentId,
+      title: "Confirm venue",
+      plannedDate: null,
+      plannedMinutes: 15
+    });
+    const replica = createPlannerReplica(
+      options(databaseName, { initialTasks: [parent, child], online: () => false })
+    );
+    await replica.initialize();
+
+    await replica.patch(childId, { plannedMinutes: 25, title: "Confirm venue hours" });
+    await replica.setCompletion(childId, true);
+
+    expect(replica.getSnapshot().tasks.find(({ id }) => id === childId)).toMatchObject({
+      parentTaskId: parentId,
+      plannedDate: null,
+      plannedMinutes: 25,
+      title: "Confirm venue hours",
+      completed: true
+    });
+    expect(replica.getSnapshot().tasks.find(({ id }) => id === parentId)?.checklistTasks).toEqual([
+      expect.objectContaining({
+        id: childId,
+        plannedMinutes: 25,
+        title: "Confirm venue hours",
+        completed: true
+      })
+    ]);
+    expect(
+      taskProjectionGroups(replica.getSnapshot().tasks.find(({ id }) => id === childId)!)
+    ).toEqual([]);
     await replica.purge();
     replica.close();
   });

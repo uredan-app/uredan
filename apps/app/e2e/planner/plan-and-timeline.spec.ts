@@ -274,6 +274,92 @@ test("reorders full Plan task cards and drops one onto a snapped scheduled start
   await expectNoAxeViolations(page, "main");
 });
 
+test("reorders completed Plan cards and restacks their Timeline times", async ({
+  page
+}, testInfo) => {
+  test.skip(
+    testInfo.project.name !== "chromium-desktop-1280",
+    "One desktop reference covers completed Plan rail order and Timeline follow-through."
+  );
+  await page.clock.install({ time: new Date("2026-07-27T10:02:00.000Z") });
+  await gotoPlanner(page);
+  await dayPlanButton(page).click();
+  const timeline = page.getByLabel("24-hour day plan");
+  await expect(timeline).toBeVisible();
+
+  const focusBlock = timeline.getByRole("button", {
+    name: /Shape the day before it shapes you, automatic/
+  });
+  await focusBlock.focus();
+  await page.keyboard.press("ArrowUp");
+  await expect(
+    timeline.getByRole("button", {
+      name: /Shape the day before it shapes you, scheduled at 10:00/
+    })
+  ).toBeVisible();
+
+  const reviewBlock = timeline.getByRole("button", {
+    name: /Review launch notes, automatic/
+  });
+  await reviewBlock.focus();
+  await page.keyboard.press("ArrowUp");
+  await expect(
+    timeline.getByRole("button", { name: /Review launch notes, scheduled at/ })
+  ).toBeVisible();
+
+  const planList = page.locator("[data-day-plan-task-list]");
+  await planList
+    .locator('[data-task-id="demo-focus"]')
+    .getByRole("button", { name: "Complete: Shape the day before it shapes you" })
+    .click();
+  await planList
+    .locator('[data-task-id="demo-review"]')
+    .getByRole("button", { name: "Complete: Review launch notes" })
+    .click();
+  await expect(
+    planList
+      .locator('[data-task-id="demo-review"]')
+      .getByRole("button", { name: "Reopen: Review launch notes" })
+  ).toBeVisible();
+
+  const taskRows = planList.locator('[data-task-id]:not([aria-hidden="true"])');
+  await expect(taskRows.nth(0)).toHaveAttribute("data-task-id", "demo-focus");
+  await expect(taskRows.nth(1)).toHaveAttribute("data-task-id", "demo-review");
+
+  const laterTask = planList.locator('[data-task-id="demo-review"]');
+  const moveControl = laterTask.locator("[data-task-keyboard-move-control]");
+  await moveControl.focus();
+  await moveControl.press("Space");
+  await expect(plannerDragStatus(page)).toHaveText(
+    /^(?:Picked up )?Review launch notes(?:\.|, Monday, July 27, 2026, position 2 of 2\.)$/
+  );
+  await page.keyboard.press("ArrowUp");
+  await expect(plannerDragStatus(page)).toHaveText(
+    /Review launch notes, Monday, July 27, 2026, position 1 of 2\./
+  );
+  await page.keyboard.press("Space");
+  await expect(plannerActionStatus(page)).toHaveText(
+    /Moved Review launch notes.*Monday, July 27, 2026/
+  );
+
+  await expect(taskRows.nth(0)).toHaveAttribute("data-task-id", "demo-review");
+  await expect(taskRows.nth(1)).toHaveAttribute("data-task-id", "demo-focus");
+  await expect(
+    page.getByRole("button", { name: /Review launch notes, completed at 10:25/ })
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", {
+      name: /Shape the day before it shapes you, completed at 11:10/
+    })
+  ).toBeVisible();
+  await expect(
+    planList.locator('[data-task-id="demo-review"] [data-task-card-start-time="10:00"]')
+  ).toBeVisible();
+  await expect(
+    planList.locator('[data-task-id="demo-focus"] [data-task-card-start-time="10:25"]')
+  ).toBeVisible();
+});
+
 test("keeps scheduled task cards in chronological order", async ({ page }, testInfo) => {
   test.skip(
     testInfo.project.name !== "chromium-desktop-1280",

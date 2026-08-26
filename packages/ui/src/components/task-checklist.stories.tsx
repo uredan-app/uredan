@@ -230,7 +230,51 @@ export const ReadOnly: Story = {
 };
 
 export const Offline: Story = {
-  args: { offline: true }
+  args: { offline: true },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByRole("textbox", { name: "Add a task to checklist" })).toBeDisabled();
+    await expect(
+      canvas.getByRole("checkbox", { name: "Complete: Share the notes" })
+    ).toHaveAttribute("aria-disabled", "true");
+    await expect(
+      canvas.getByText("Connect to the internet to change checklist items.")
+    ).toBeVisible();
+  }
+};
+
+export const OfflineLinkedTasks: Story = {
+  args: {
+    offline: true,
+    items: [
+      {
+        id: "item-1",
+        taskId: "task-1",
+        title: "Confirm the agenda",
+        completed: false,
+        version: 1
+      },
+      {
+        id: "item-2",
+        taskId: "task-2",
+        title: "Share the notes",
+        completed: false,
+        version: 1
+      }
+    ]
+  },
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByRole("textbox", { name: "Add a task to checklist" })).toBeDisabled();
+    const toggle = canvas.getByRole("checkbox", { name: "Complete: Confirm the agenda" });
+    await expect(toggle).not.toHaveAttribute("aria-disabled", "true");
+    await userEvent.click(toggle);
+    await expect(args.onToggle).toHaveBeenCalled();
+    await expect(canvas.getByRole("button", { name: "Reorder Confirm the agenda" })).toBeDisabled();
+    await expect(
+      canvas.getByText("Connect to the internet to change checklist items.")
+    ).toBeVisible();
+  }
 };
 
 export const AtLimit: Story = {

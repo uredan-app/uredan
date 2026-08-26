@@ -539,6 +539,60 @@ test("reorders complete List cards without moving tasks between planned days", a
   await expect(page.locator("[data-task-view-sortable]")).toHaveCount(0);
 });
 
+test("reorders All-view cards on the same planned day without changing dates", async ({
+  page
+}, testInfo) => {
+  test.skip(
+    testInfo.project.name !== "chromium-desktop-1280",
+    "One desktop reference covers All-view same-day card ordering."
+  );
+  await gotoTasks(page);
+  await selectTaskView(page, "All");
+
+  const activeCards = page
+    .locator('[data-task-library-group="tasks"]')
+    .locator("[data-task-view-sortable]");
+  const focusCard = activeCards.filter({ hasText: "Shape the day before it shapes you" });
+  const reviewCard = activeCards.filter({ hasText: "Review launch notes" });
+  await expect(focusCard).toBeVisible();
+  await expect(reviewCard).toBeVisible();
+  const plannedLabel = (title: string) =>
+    activeCards
+      .filter({ hasText: title })
+      .locator('button[aria-label^="Planned date for"]')
+      .first()
+      .getAttribute("aria-label");
+  const focusDateBefore = await plannedLabel("Shape the day before it shapes you");
+  const reviewDateBefore = await plannedLabel("Review launch notes");
+  expect(focusDateBefore).toBeTruthy();
+  expect(reviewDateBefore).toBeTruthy();
+
+  await dragTaskViewCard(page, reviewCard, focusCard);
+  await expect
+    .poll(async () =>
+      activeCards
+        .locator('[data-slot="task-card"] button[aria-label^="View details"]')
+        .evaluateAll((elements) =>
+          elements.map((element) =>
+            element.getAttribute("aria-label")?.replace("View details for ", "")
+          )
+        )
+    )
+    .toEqual(expect.arrayContaining(["Review launch notes", "Shape the day before it shapes you"]));
+  const orderedTitles = await activeCards
+    .locator('[data-slot="task-card"] button[aria-label^="View details"]')
+    .evaluateAll((elements) =>
+      elements.map((element) =>
+        element.getAttribute("aria-label")?.replace("View details for ", "")
+      )
+    );
+  expect(orderedTitles.indexOf("Review launch notes")).toBeLessThan(
+    orderedTitles.indexOf("Shape the day before it shapes you")
+  );
+  expect(await plannedLabel("Shape the day before it shapes you")).toEqual(focusDateBefore);
+  expect(await plannedLabel("Review launch notes")).toEqual(reviewDateBefore);
+});
+
 test("keeps List ordering reachable from the 375 px task menu", async ({ page }, testInfo) => {
   test.skip(
     testInfo.project.name !== "chromium-mobile-375",
@@ -573,6 +627,33 @@ test("keeps List ordering reachable from the 375 px task menu", async ({ page },
   await expect
     .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth))
     .toBe(true);
+});
+
+test("keeps All-view ordering reachable from the 375 px task menu", async ({ page }, testInfo) => {
+  test.skip(
+    testInfo.project.name !== "chromium-mobile-375",
+    "One 375 px reference covers All-view named Move up/down."
+  );
+  await gotoTasks(page);
+  await selectTaskView(page, "All");
+  await page
+    .getByRole("button", { name: "More actions for Shape the day before it shapes you" })
+    .click();
+  const menu = page.getByRole("menu", { name: "Actions for Shape the day before it shapes you" });
+  await expect(menu.getByRole("menuitem", { name: "Move down" })).toBeVisible();
+  await menu.getByRole("menuitem", { name: "Move down" }).click();
+  const titles = page
+    .locator('[data-task-library-group="tasks"]')
+    .locator('[data-slot="task-card"] button[aria-label^="View details"]');
+  await expect
+    .poll(() =>
+      titles.evaluateAll((elements) =>
+        elements.map((element) =>
+          element.getAttribute("aria-label")?.replace("View details for ", "")
+        )
+      )
+    )
+    .toEqual(expect.arrayContaining(["Shape the day before it shapes you"]));
 });
 
 test("shares the header Braindump toggle across Tasks and Planner without reserving space", async ({

@@ -45,8 +45,8 @@ import {
   materializePlannerMutations,
   mergePlannerDestinationRange,
   mergePlannerRange,
-  mergePlannerReplicaSnapshotTask,
   mergePlannerTaskMetadata,
+  preparePlannerTaskFromReplicaSnapshot,
   plannerListKey,
   plannerOrganizationKey,
   plannerTaskKey,
@@ -57,6 +57,7 @@ import {
   type PlannerReorderList,
   type PlannerTaskGroups
 } from "@/lib/planner-mutations";
+import { completedTaskIds, restackCompletedPlanTiming } from "@/lib/completed-plan-order";
 import { tomorrowTaskInsertionIndex } from "@/lib/tomorrow-task-order";
 import { instantForLocalDateMinutes } from "@/lib/zoned-date";
 import {
@@ -2203,24 +2204,25 @@ export function PlannerClient({
   async function synchronizeCanonicalTask(task: PlannerTask): Promise<PlannerTask> {
     const selectedTask = currentTask(task);
     if (!usesReplica || mode !== "live") return selectedTask;
-    if (!offlineQuickAdd.online) {
-      throw new Error("This task property is unavailable while the planner is offline.");
-    }
-
     const persistedTaskId = resolveTaskId(selectedTask.id);
-    const snapshot = await currentReplica().sync();
-    if (snapshot.pendingCreates.some(({ taskId }) => taskId === persistedTaskId)) {
-      throw new Error("This task is still being saved. Try again when synchronization finishes.");
-    }
-    const syncedTask = snapshot.tasks.find(({ id }) => id === persistedTaskId);
-    if (!syncedTask) {
-      throw new Error("This task could not be prepared for the property change.");
+    const current = currentTask({ ...selectedTask, id: persistedTaskId });
+    if (!offlineQuickAdd.online) {
+      try {
+        return preparePlannerTaskFromReplicaSnapshot(current, currentReplica().getSnapshot());
+      } catch (error) {
+        if (
+          error instanceof Error &&
+          error.message ===
+            "This task is still being saved. Try again when synchronization finishes."
+        ) {
+          throw error;
+        }
+        throw new Error("This task property is unavailable while the planner is offline.");
+      }
     }
 
-    return mergePlannerReplicaSnapshotTask(
-      syncedTask,
-      currentTask({ ...selectedTask, id: persistedTaskId })
-    );
+    const snapshot = await currentReplica().sync();
+    return preparePlannerTaskFromReplicaSnapshot(current, snapshot);
   }
 
   async function prepareTaskForCanonicalMutation(task: PlannerTask): Promise<PlannerTask> {
@@ -3158,7 +3160,7 @@ export function PlannerClient({
       const saved = await enqueueMutationRef.current(keys, async () => {
         const persistedTaskId = resolveTaskId(taskId);
         const persistedTask = currentTask({ ...selectedTask, id: persistedTaskId });
-        if (usesReplica && !persistedTask.parentTaskId) {
+        if (usesReplica) {
           await currentReplica().patch(persistedTaskId, toReplicaTaskPatch(values));
           return undefined;
         }
@@ -3178,7 +3180,7 @@ export function PlannerClient({
       });
       confirmMutation(mutationId, saved ? [saved] : []);
       if (saved) mergeInspectedTaskResult(saved);
-      if (usesReplica && !selectedTask.parentTaskId) void syncReplica();
+      if (usesReplica) void syncReplica();
       setActionAnnouncement(`Saved changes to ${values.title ?? selectedTask.title}.`);
     } catch (error) {
       failMutation(mutationId);
@@ -3373,6 +3375,33 @@ export function PlannerClient({
         onOpenTask={(child) => openInspectTask(child, taskGroup(task))}
         onChecklistTaskChange={mergeChecklistTaskChange}
         onTaskMetadataChange={updateAdvancedTaskMetadata}
+        checklistTaskPersistence={{
+          update: (child, values) => updateTask(child, values),
+          setDue: (child, dueDate) =>
+            setTaskDue(child, dueDate, dueDate ? (child.dueTime ?? null) : null),
+          move: (child, destination) => moveTaskToGroup(child, destination),
+          setScheduledTime: async (child, plannedStartMinutes) => {
+            if (!child.plannedDate) {
+              throw new Error("Plan this task for a day before setting its scheduled time.");
+            }
+            const saved = await setTimelineStart(child.id, plannedStartMinutes, child.plannedDate, {
+              inlineFailure: true
+            });
+            if (!saved) {
+              throw new Error("The scheduled time could not be changed. Try again.");
+            }
+          },
+          setStatus: setTaskStatus,
+          toggleLabel: toggleTaskLabel,
+          toggleComplete: async (child, completed) => {
+            if (child.completed === completed) return;
+            await toggleTask(child, {
+              celebrate: false,
+              sound: false,
+              notifyFailure: false
+            });
+          }
+        }}
       />
     );
   }
@@ -3427,7 +3456,7 @@ export function PlannerClient({
     try {
       const savedTasks = await enqueueMutationRef.current(keys, async () => {
         const persistedTaskId = resolveTaskId(selectedTask.id);
-        if (usesReplica && !selectedTask.parentTaskId && !selectedTask.recurrenceStatus) {
+        if (usesReplica && !selectedTask.recurrenceStatus) {
           await currentReplica().setCompletion(persistedTaskId, completed);
           return [];
         }
@@ -3474,7 +3503,7 @@ export function PlannerClient({
       confirmMutation(mutationId, savedTasks);
       const savedTask = savedTasks.find(({ id }) => id === selectedTask.id);
       if (savedTask) mergeInspectedTaskResult(savedTask);
-      if (usesReplica && !selectedTask.parentTaskId) void syncReplica();
+      if (usesReplica) void syncReplica();
       setNotice(null);
       setActionAnnouncement(
         generatedNextOccurrence
@@ -3536,7 +3565,7 @@ export function PlannerClient({
     try {
       const saved = await enqueueMutationRef.current(keys, async () => {
         const persistedTaskId = resolveTaskId(selectedTask.id);
-        if (usesReplica && !selectedTask.parentTaskId) {
+        if (usesReplica) {
           return currentReplica().patch(persistedTaskId, {
             dueDate,
             dueTime: normalizedDueTime
@@ -3577,7 +3606,7 @@ export function PlannerClient({
       });
       confirmMutation(mutationId, saved ? [saved] : []);
       if (saved) mergeInspectedTaskResult(saved);
-      if (usesReplica && !selectedTask.parentTaskId) void syncReplica();
+      if (usesReplica) void syncReplica();
       setActionAnnouncement(
         dueDate
           ? `Due date set for ${selectedTask.title}.`
@@ -3627,15 +3656,12 @@ export function PlannerClient({
             version: (selectedTask.version ?? 0) + 1
           };
         }
-        const canonical =
-          usesReplica && !selectedTask.parentTaskId
-            ? await synchronizeCanonicalTask(selectedTask)
-            : selectedTask;
+        const canonical = usesReplica ? await synchronizeCanonicalTask(selectedTask) : selectedTask;
         return assignCanonicalTaskStatus(canonical, status);
       });
       confirmMutation(mutationId, [saved]);
       mergeInspectedTaskResult(saved);
-      if (mode === "live" && usesReplica && !selectedTask.parentTaskId) void syncReplica();
+      if (mode === "live" && usesReplica) void syncReplica();
       setActionAnnouncement(`${selectedTask.title} moved to ${status.name}.`);
       if (becameCompleted) {
         setCompletionCelebration((current) => ({ burst: current.burst + 1 }));
@@ -3788,7 +3814,7 @@ export function PlannerClient({
       });
       confirmMutation(mutationId, [saved]);
       mergeInspectedTaskResult(saved);
-      if (usesReplica && !selectedTask.parentTaskId) void syncReplica();
+      if (usesReplica) void syncReplica();
       setActionAnnouncement(
         `${selected ? "Applied" : "Removed"} ${label.name} ${selected ? "to" : "from"} ${selectedTask.title}.`
       );
@@ -3883,7 +3909,7 @@ export function PlannerClient({
       };
     }
 
-    if (usesReplica && !selectedTask.parentTaskId) {
+    if (usesReplica) {
       const saved = await currentReplica().setLabels(
         persistedTaskId,
         nextLabels.filter((label) => !label.listId).map(({ id, name }) => ({ id, name }))
@@ -3896,12 +3922,10 @@ export function PlannerClient({
         labels: nextLabels.map(({ name }) => name)
       };
     }
-    const persistedTask = selectedTask.parentTaskId
-      ? { ...selectedTask, id: persistedTaskId }
-      : await synchronizeCanonicalTask({
-          ...selectedTask,
-          id: persistedTaskId
-        });
+    const persistedTask = await synchronizeCanonicalTask({
+      ...selectedTask,
+      id: persistedTaskId
+    });
     const payload = await readJson<{
       taskId: string;
       taskVersion: number;
@@ -4021,6 +4045,43 @@ export function PlannerClient({
     }
   }
 
+  async function restackCompletedDaysAfterReorder(
+    lists: PlannerReorderList[],
+    previousCompletedByDate: ReadonlyMap<string, readonly string[]>
+  ): Promise<void> {
+    for (const list of lists) {
+      if (!list.plannedDate) continue;
+      const dayTasks = list.taskIds.flatMap((taskId) => {
+        const task =
+          (groupsRef.current[list.plannedDate!] ?? []).find(
+            (candidate) => candidate.id === taskId
+          ) ?? flattenTaskGroups(groupsRef.current).find((candidate) => candidate.id === taskId);
+        return task ? [task] : [];
+      });
+      const nextCompleted = completedTaskIds(dayTasks);
+      const previous = previousCompletedByDate.get(list.plannedDate) ?? [];
+      if (nextCompleted.length === 0 || nextCompleted.join("\0") === previous.join("\0")) continue;
+      const corrections = restackCompletedPlanTiming(dayTasks, user.timeZone);
+      for (const correction of corrections) {
+        const task = dayTasks.find((candidate) => candidate.id === correction.taskId);
+        if (
+          !task ||
+          (task.plannedStartMinutes === correction.plannedStartMinutes &&
+            (task.plannedMinutes ?? 30) === correction.plannedMinutes &&
+            task.completedAt === correction.completedAt)
+        ) {
+          continue;
+        }
+        await correctCompletedTimeline(
+          correction.taskId,
+          correction.plannedStartMinutes,
+          correction.plannedMinutes,
+          list.plannedDate
+        );
+      }
+    }
+  }
+
   async function persistReorder(
     lists: PlannerReorderList[],
     successMessage: string,
@@ -4073,6 +4134,13 @@ export function PlannerClient({
         ...list,
         taskIds: list.taskIds.map(resolveTaskId)
       }));
+      const previousCompletedByDate = new Map(
+        canonicalLists.flatMap((list) => {
+          if (!list.plannedDate) return [];
+          const dayTasks = groupsRef.current[list.plannedDate] ?? [];
+          return [[list.plannedDate, completedTaskIds(dayTasks)] as const];
+        })
+      );
       const taskIds = canonicalLists.flatMap((list) => list.taskIds);
       const keys = [
         ...canonicalLists.map((list) => plannerListKey(list.plannedDate, list.backlogWeekStart)),
@@ -4132,6 +4200,11 @@ export function PlannerClient({
         mutationId ??= beginMutation({ kind: "reorder", lists: canonicalLists }, keys);
         confirmMutation(mutationId, savedTasks ?? []);
         if (usesReplica) void syncReplica();
+        try {
+          await restackCompletedDaysAfterReorder(canonicalLists, previousCompletedByDate);
+        } catch {
+          setNotice("Completed times could not be corrected. Try again from Timeline.");
+        }
         if (options.announceSuccess !== false) setActionAnnouncement(successMessage);
         return true;
       } catch (error) {
@@ -4519,8 +4592,12 @@ export function PlannerClient({
           : destinationTasks.length;
       if (selectedTask.parentTaskId && !taskIsLoaded) {
         const placement = placementForGroup(destinationGroup);
-        const saved =
-          mode === "live"
+        const saved = usesReplica
+          ? await currentReplica().place(selectedTask.id, {
+              ...placement,
+              index: destinationIndex
+            })
+          : mode === "live"
             ? await patchTask(selectedTask, { action: "move", values: placement })
             : {
                 ...selectedTask,
@@ -4528,6 +4605,7 @@ export function PlannerClient({
                 sortKey: (destinationTasks.at(-1)?.sortKey ?? 0) + 1024,
                 version: (selectedTask.version ?? 0) + 1
               };
+        if (usesReplica) void syncReplica();
         setMutationState((current) => ({
           ...current,
           authoritative: applyPlannerChange(current.authoritative, {
@@ -5542,7 +5620,7 @@ export function PlannerClient({
     options: { inlineFailure?: boolean } = {}
   ): Promise<boolean> {
     if (!ensureWritable()) return false;
-    const selectedTask = (groups[date] ?? []).find((task) => task.id === taskId);
+    const selectedTask = (groupsRef.current[date] ?? []).find((task) => task.id === taskId);
     if (!selectedTask) return false;
     const keys = [taskQueueKey(taskId)];
     const mutationId = beginMutation(
@@ -5552,7 +5630,7 @@ export function PlannerClient({
     setTimelinePendingTaskIds((current) => new Set(current).add(taskId));
     try {
       const saved = await enqueueMutationRef.current(keys, async () => {
-        if (usesReplica && !selectedTask.parentTaskId) {
+        if (usesReplica) {
           return currentReplica().patch(taskId, { plannedStartMinutes });
         }
         if (selectedTask.parentTaskId) {
@@ -5575,7 +5653,7 @@ export function PlannerClient({
       });
       confirmMutation(mutationId, saved ? [saved] : []);
       if (saved) mergeInspectedTaskResult(saved);
-      if (usesReplica && !selectedTask.parentTaskId) void syncReplica();
+      if (usesReplica) void syncReplica();
       if (!options.inlineFailure) {
         setActionAnnouncement(
           plannedStartMinutes === null
@@ -5623,7 +5701,7 @@ export function PlannerClient({
     date = selectedDate
   ) {
     if (!ensureWritable()) return;
-    const selectedTask = (groups[date] ?? []).find((task) => task.id === taskId);
+    const selectedTask = (groupsRef.current[date] ?? []).find((task) => task.id === taskId);
     if (!selectedTask?.completed || !selectedTask.plannedDate) return;
     const completedAt = instantForLocalDateMinutes(
       selectedTask.plannedDate,
@@ -5642,7 +5720,7 @@ export function PlannerClient({
     setTimelinePendingTaskIds((current) => new Set(current).add(taskId));
     try {
       const saved = await enqueueMutationRef.current(keys, async () => {
-        if (usesReplica && !selectedTask.parentTaskId) {
+        if (usesReplica) {
           return currentReplica().correctCompletedTimeline(taskId, {
             plannedStartMinutes,
             plannedMinutes,
@@ -5666,7 +5744,7 @@ export function PlannerClient({
       });
       confirmMutation(mutationId, saved ? [saved] : []);
       if (saved) mergeInspectedTaskResult(saved);
-      if (usesReplica && !selectedTask.parentTaskId) void syncReplica();
+      if (usesReplica) void syncReplica();
       setActionAnnouncement(
         `${selectedTask.title} corrected to ${String(Math.floor(plannedStartMinutes / 60)).padStart(2, "0")}:${String(plannedStartMinutes % 60).padStart(2, "0")} for ${plannedMinutes} minutes.`
       );
