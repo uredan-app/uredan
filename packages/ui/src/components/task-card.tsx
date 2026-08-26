@@ -627,7 +627,7 @@ function TaskCard({
               disabled={readOnly || !onToggle}
               data-task-completion
               aria-label={`${task.completed ? "Reopen" : "Complete"}: ${task.title}`}
-              className={cn("text-muted-foreground", task.completed && "hover:text-success")}
+              className={cn("text-foreground", task.completed && "hover:text-success")}
               onClick={
                 onToggle
                   ? (event) => {
