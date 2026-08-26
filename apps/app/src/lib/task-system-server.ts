@@ -46,6 +46,7 @@ import {
   reschedulePlannedStartRelativeReminder
 } from "./advanced-task-persistence";
 import { assertSameOrigin, UnsafeRequestError } from "./http";
+import { expandListIdsWithDescendants } from "@/lib/task-list-hierarchy";
 import { requestNow } from "./clock";
 import {
   getReadablePlannerContext,
@@ -95,6 +96,7 @@ export const createListMutationSchema = z
     name: listNameSchema,
     icon: taskListIconSchema.nullable().optional().default(null),
     colorToken: taskListColorTokenSchema.nullable().optional().default(null),
+    parentListId: z.uuid().nullable().optional().default(null),
     listId: z.uuid().optional(),
     restoreMutationId: mutationIdSchema.optional(),
     sortKey: z.number().finite().optional()
@@ -125,7 +127,8 @@ export const listMutationSchema = z.discriminatedUnion("action", [
       expectedVersion: listVersionSchema,
       name: listNameSchema,
       icon: taskListIconSchema.nullable(),
-      colorToken: taskListColorTokenSchema.nullable()
+      colorToken: taskListColorTokenSchema.nullable(),
+      parentListId: z.uuid().nullable()
     })
     .strict(),
   z
@@ -157,11 +160,21 @@ export const reorderListsMutationSchema = z
   .object({
     mutationId: mutationIdSchema,
     listIds: z.array(z.uuid()).max(10_000),
+    parentByListId: z.record(z.uuid(), z.uuid().nullable()),
     expectedVersions: expectedListVersionsSchema
   })
   .strict()
-  .superRefine(({ listIds, expectedVersions }, context) => {
+  .superRefine(({ listIds, parentByListId, expectedVersions }, context) => {
     addExactVersionIssues(listIds, expectedVersions, context, ["expectedVersions"]);
+    const ids = new Set(listIds);
+    const parentIds = Object.keys(parentByListId);
+    if (parentIds.length !== listIds.length || parentIds.some((listId) => !ids.has(listId))) {
+      context.addIssue({
+        code: "custom",
+        message: "Parent assignments must cover each reordered List exactly once.",
+        path: ["parentByListId"]
+      });
+    }
   });
 
 export const assignOrganizationMutationSchema = z
@@ -329,6 +342,7 @@ export const taskLibraryQuerySchema = z
       .enum(["today", "upcoming", "all", "important", "overdue", "completed", "trash", "list"])
       .default("all"),
     listId: z.uuid().optional(),
+    includeDescendants: z.boolean().optional().default(false),
     savedViewId: z.uuid().optional(),
     query: z.string().trim().max(500).default(""),
     priority: z.enum(["none", "low", "medium", "high"]).optional(),
@@ -362,7 +376,7 @@ export const taskLibraryQuerySchema = z
     limit: z.coerce.number().int().min(1).max(100).default(50)
   })
   .strict()
-  .superRefine(({ view, listId }, context) => {
+  .superRefine(({ view, listId, includeDescendants }, context) => {
     if (view === "list" && listId === undefined) {
       context.addIssue({
         code: "custom",
@@ -374,6 +388,13 @@ export const taskLibraryQuerySchema = z
         code: "custom",
         message: "A List ID is valid only for the List view.",
         path: ["listId"]
+      });
+    }
+    if (includeDescendants && view !== "list") {
+      context.addIssue({
+        code: "custom",
+        message: "Including sublists is valid only for the List view.",
+        path: ["includeDescendants"]
       });
     }
   });
@@ -1440,6 +1461,7 @@ function taskLibraryCursorScope(query: TaskLibraryQuery): string {
     savedViewId: query.savedViewId,
     view: query.view,
     listId: query.listId,
+    includeDescendants: query.includeDescendants === true,
     query: query.query,
     priority: query.priority,
     placement: query.placement,
@@ -1599,9 +1621,31 @@ export function filterTaskLibrary(
   };
 }
 
+async function resolveListMembershipIds(
+  context: TaskSystemContext,
+  query: TaskLibraryQuery & { membershipListIds?: readonly string[] }
+): Promise<string[] | undefined> {
+  if (query.view !== "list" || query.listId === undefined) return undefined;
+  if (query.membershipListIds && query.membershipListIds.length > 0) {
+    return [...query.membershipListIds];
+  }
+  if (!query.includeDescendants) return [query.listId];
+  const [activeLists, archivedLists] = await Promise.all([
+    context.taskListRepository.list(context.ownerId),
+    context.taskListRepository.list(context.ownerId, { archived: true })
+  ]);
+  return expandListIdsWithDescendants(
+    [...activeLists, ...archivedLists].map((list) => ({
+      id: list.id,
+      parentListId: list.parentListId ?? null
+    })),
+    [query.listId]
+  );
+}
+
 export async function queryTaskLibrary(
   context: TaskSystemContext,
-  query: TaskLibraryQuery
+  query: TaskLibraryQuery & { membershipListIds?: readonly string[] }
 ): Promise<
   TaskLibraryPage & {
     checklistProgressByTask: Record<
@@ -1622,6 +1666,7 @@ export async function queryTaskLibrary(
   }
 > {
   const criteria = taskLibraryCriteria(query);
+  const membershipListIds = await resolveListMembershipIds(context, query);
   if (typeof context.taskRepository.queryLibraryPage === "function") {
     if (query.view === "list") {
       await requireList(context.taskListRepository, context.ownerId, query.listId!);
@@ -1630,6 +1675,7 @@ export async function queryTaskLibrary(
     const boundedPage = await context.taskRepository.queryLibraryPage(context.ownerId, {
       view: query.view,
       ...(query.listId === undefined ? {} : { listId: query.listId }),
+      ...(membershipListIds === undefined ? {} : { membershipListIds }),
       query: criteria.search,
       ...(criteria.listIds === undefined ? {} : { listIds: criteria.listIds }),
       ...(criteria.priorities === undefined ? {} : { priorities: criteria.priorities }),
@@ -1672,8 +1718,23 @@ export async function queryTaskLibrary(
     searchableLists = [...activeLists, ...archivedLists];
   } else if (query.view === "list") {
     const list = await requireList(context.taskListRepository, context.ownerId, query.listId!);
-    candidates = await context.taskListRepository.getTasks(context.ownerId, list.id);
-    searchableLists = [list];
+    const membershipIds = membershipListIds ?? [list.id];
+    const [activeLists, archivedLists, membershipTasks] = await Promise.all([
+      context.taskListRepository.list(context.ownerId),
+      context.taskListRepository.list(context.ownerId, { archived: true }),
+      Promise.all(
+        membershipIds.map((listId) => context.taskListRepository.getTasks(context.ownerId, listId))
+      )
+    ]);
+    const uniqueTasks = new Map<string, TaskView>();
+    for (const task of membershipTasks.flat()) uniqueTasks.set(task.id, task);
+    candidates = [...uniqueTasks.values()];
+    searchableLists = [...activeLists, ...archivedLists].filter((candidate) =>
+      membershipIds.includes(candidate.id)
+    );
+    if (!searchableLists.some((candidate) => candidate.id === list.id)) {
+      searchableLists = [list, ...searchableLists];
+    }
   } else {
     const [activeLists, archivedLists, braindump] = await Promise.all([
       context.taskListRepository.list(context.ownerId),

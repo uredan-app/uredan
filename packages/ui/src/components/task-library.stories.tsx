@@ -232,6 +232,53 @@ export const Default: Story = {
   }
 };
 
+export const NestedLists: Story = {
+  args: {
+    selectedId: "list:work",
+    title: "Work",
+    description: "Tasks in this List.",
+    sections: [
+      sections[0]!,
+      {
+        id: "lists",
+        label: "Lists",
+        items: [
+          { id: "list:work", label: "Work", count: 9, depth: 0 },
+          { id: "list:clients", label: "Clients", count: 3, depth: 1 },
+          { id: "list:home", label: "Home", count: 4, depth: 0 }
+        ],
+        reorder: { nestable: true, onReorder: reorderLists },
+        action: sections.find((section) => section.id === "lists")?.action
+      }
+    ]
+  },
+  play: async ({ canvasElement }) => {
+    reorderLists.mockClear();
+    const canvas = within(canvasElement);
+    const workList = canvas.getByRole("button", { name: "Work 9" });
+    const homeList = canvas.getByRole("button", { name: "Home 4" });
+    const clientsList = canvas.getByRole("button", { name: "Clients 3" });
+    await expect(clientsList).toHaveAttribute("data-depth", "1");
+    const rect = homeList.getBoundingClientRect();
+    const point = {
+      clientX: rect.left + rect.width / 2,
+      clientY: rect.top + rect.height / 2
+    };
+    const dataTransfer = new DataTransfer();
+    fireEvent.dragStart(workList, { dataTransfer, ...point });
+    fireEvent.dragOver(homeList, { dataTransfer, ...point });
+    fireEvent.drop(homeList, { dataTransfer, ...point });
+    await expect(reorderLists).toHaveBeenCalledWith(
+      ["list:home", "list:work", "list:clients"],
+      [
+        { id: "list:home", parentId: null },
+        { id: "list:work", parentId: "list:home" },
+        { id: "list:clients", parentId: "list:work" }
+      ]
+    );
+  }
+};
+
 export const Empty: Story = {
   args: {
     resultCount: 0,

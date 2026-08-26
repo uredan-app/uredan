@@ -16,7 +16,12 @@ function structuredQueryFilters(parameters: URLSearchParams): unknown[] {
 
   const listIds = parameters.getAll("list");
   if (listIds.length > 0) {
-    filters.push({ field: "list", operator: "is_any_of", ids: listIds });
+    filters.push({
+      field: "list",
+      operator: "is_any_of",
+      ids: listIds,
+      ...(parameters.get("includeDescendants") === "1" ? { includeDescendants: true } : {})
+    });
   }
 
   const priorities = parameters.getAll("priority");
@@ -68,6 +73,10 @@ export async function GET(request: Request): Promise<Response> {
       view: url.searchParams.get("view") ?? undefined,
       listId: url.searchParams.get("listId") ?? undefined,
       savedViewId: url.searchParams.get("saved") ?? undefined,
+      includeDescendants:
+        url.searchParams.get("view") === "list" && url.searchParams.get("includeDescendants") === "1"
+          ? true
+          : undefined,
       filters: structuredQueryFilters(url.searchParams),
       sort: url.searchParams.get("sort") ?? undefined,
       cursor: url.searchParams.get("cursor") ?? undefined,

@@ -175,6 +175,7 @@ import {
   type TaskLabelIconName,
   type TaskLabelOption,
   type TaskLibraryActionSurface,
+  type TaskLibraryNavigationPlacement,
   type TaskLibraryNavigationSection,
   type TaskListColorToken,
   type TaskListIconName,
@@ -198,6 +199,8 @@ import {
   FolderInputIcon,
   FlagIcon,
   FileTextIcon,
+  IndentIncreaseIcon,
+  OutdentIcon,
   PencilIcon,
   ListPlusIcon,
   ListChecksIcon,
@@ -233,6 +236,18 @@ import {
 import { playTaskCompletionSound, prepareTaskCompletionSound } from "@/lib/task-completion-sound";
 import { labelCustomIconUrl, resolveLabelCustomIconUrl } from "@/lib/task-label-custom-icon";
 import { listCustomIconUrl, resolveListCustomIconUrl } from "@/lib/task-list-custom-icon";
+import {
+  allowedParentListIds,
+  applyListPlacement,
+  canNestListUnder,
+  descendantListIds,
+  effectiveParentListId,
+  listHierarchyDepth,
+  moveListAmongSiblings,
+  orderedListsByHierarchy,
+  previousSiblingId,
+  siblingLists
+} from "@/lib/task-list-hierarchy";
 import { taskListIdentityProps } from "@/lib/task-list-presentation";
 import { ListLabelManager, type ListLabelManagerLabel } from "./list-label-manager";
 import { TaskAdvancedProperties } from "./task-advanced-properties";
@@ -503,6 +518,7 @@ export function TasksClient({
   initialQuery = "",
   initialPriorities = [],
   initialListIds = [],
+  initialIncludeDescendants = false,
   initialPlacement = "any",
   initialDue = "any",
   initialPlannedDate = null,
@@ -560,6 +576,7 @@ export function TasksClient({
     activeSavedViewId,
     advancedFiltersOpen,
     changeDue,
+    changeIncludeDescendants,
     changeLabelCriteria,
     changeLabels,
     changePlacement,
@@ -572,6 +589,7 @@ export function TasksClient({
     dueDateFilter,
     dueFilter,
     filtersOpen,
+    includeDescendants,
     labelIds,
     labelMatch,
     listFilterIds,
@@ -591,6 +609,7 @@ export function TasksClient({
     setDueDateFilter,
     setDueFilter,
     setFiltersOpen,
+    setIncludeDescendants,
     setLabelIds,
     setLabelMatch,
     setListFilterIds,
@@ -610,6 +629,7 @@ export function TasksClient({
       query: initialQuery,
       priorities: initialPriorities,
       listIds: initialListIds,
+      includeDescendants: initialIncludeDescendants,
       placement: initialPlacement,
       due: initialDue,
       plannedDate: initialPlannedDate,
@@ -629,6 +649,7 @@ export function TasksClient({
       ? filterMockTasks(initialTasks, initialView, initialQuery, today, {
           priorities: initialPriorities,
           listIds: initialListIds,
+          includeDescendants: initialIncludeDescendants,
           placement: initialPlacement,
           due: initialDue,
           plannedDate: initialPlannedDate,
@@ -711,6 +732,7 @@ export function TasksClient({
     listRenameColorToken,
     listRenameIcon,
     listRenameOpen,
+    listRenameParentId,
     listSaving,
     listUndo,
     managementError,
@@ -750,6 +772,7 @@ export function TasksClient({
     setListRenameColorToken,
     setListRenameIcon,
     setListRenameOpen,
+    setListRenameParentId,
     setListSaving,
     setListUndo,
     setManagementError,
@@ -894,6 +917,8 @@ export function TasksClient({
     () => ({
       priorities: priorityFilters,
       listIds: listFilterIds,
+      includeDescendants,
+      lists: lists.map((list) => ({ id: list.id, parentListId: list.parentListId ?? null })),
       placement: placementFilter,
       due: dueFilter,
       plannedDate: plannedDateFilter,
@@ -907,9 +932,11 @@ export function TasksClient({
       completionFilter,
       dueDateFilter,
       dueFilter,
+      includeDescendants,
       labelIds,
       labelMatch,
       listFilterIds,
+      lists,
       placementFilter,
       plannedDateFilter,
       priorityFilters,
@@ -922,6 +949,7 @@ export function TasksClient({
         query,
         priorities: priorityFilters,
         listIds: listFilterIds,
+        includeDescendants,
         placement: placementFilter,
         due: dueFilter,
         plannedDate: plannedDateFilter,
@@ -937,6 +965,7 @@ export function TasksClient({
       completionFilter,
       dueDateFilter,
       dueFilter,
+      includeDescendants,
       labelIds,
       labelMatch,
       listFilterIds,
@@ -951,6 +980,7 @@ export function TasksClient({
   const hasActiveFilters =
     priorityFilters.length > 0 ||
     listFilterIds.length > 0 ||
+    includeDescendants ||
     placementFilter !== "any" ||
     dueFilter !== "any" ||
     plannedDateFilter !== null ||
@@ -962,6 +992,7 @@ export function TasksClient({
     query.trim().length > 0,
     priorityFilters.length > 0,
     listFilterIds.length > 0,
+    includeDescendants,
     placementFilter !== "any",
     dueFilter !== "any",
     plannedDateFilter !== null,
@@ -973,7 +1004,9 @@ export function TasksClient({
 
   const activeLists = useMemo(
     () =>
-      lists.filter((list) => !list.archivedAt).sort((left, right) => left.sortKey - right.sortKey),
+      orderedListsByHierarchy(
+        lists.filter((list) => !list.archivedAt)
+      ),
     [lists]
   );
   const activeInspectedTask = useMemo(() => {
@@ -1256,6 +1289,7 @@ export function TasksClient({
                 icon: list.icon,
                 colorToken: list.colorToken,
                 customIconUrl: list.hasCustomIcon ? listCustomIconUrl(list.id, list.version) : null,
+                parentListId: list.parentListId ?? null,
                 sortKey: list.sortKey ?? (index + 1) * 1024,
                 archivedAt: list.archivedAt ?? null,
                 version: list.version
@@ -1654,6 +1688,7 @@ export function TasksClient({
         query,
         priorities: priorityFilters,
         listIds: listFilterIds,
+        includeDescendants,
         placement: placementFilter,
         due: dueFilter,
         plannedDate: plannedDateFilter,
@@ -1965,6 +2000,7 @@ export function TasksClient({
         if (cancelled) return;
         const loadedLists = [...active.lists, ...archived.lists].map((list) => ({
           ...list,
+          parentListId: list.parentListId ?? null,
           customIconUrl: resolveListCustomIconUrl(list) ?? null
         }));
         setLists(loadedLists);
@@ -2125,6 +2161,7 @@ export function TasksClient({
       setQuery(resolved.state.query);
       setPriorityFilters(resolved.state.priorities);
       setListFilterIds(resolved.state.listIds);
+      setIncludeDescendants(resolved.state.includeDescendants === true);
       setPlacementFilter(resolved.state.placement);
       setDueFilter(resolved.state.due);
       setPlannedDateFilter(resolved.state.plannedDate);
@@ -2343,6 +2380,7 @@ export function TasksClient({
           query,
           priorities: priorityFilters,
           listIds: listFilterIds,
+          includeDescendants,
           placement: placementFilter,
           due: dueFilter,
           plannedDate: plannedDateFilter,
@@ -2530,6 +2568,7 @@ export function TasksClient({
         query,
         priorities: priorityFilters,
         listIds: listFilterIds,
+        includeDescendants,
         placement: placementFilter,
         due: dueFilter,
         plannedDate: plannedDateFilter,
@@ -2841,6 +2880,7 @@ export function TasksClient({
       setQuery(resolved.state.query);
       setPriorityFilters(resolved.state.priorities);
       setListFilterIds(resolved.state.listIds);
+      setIncludeDescendants(resolved.state.includeDescendants === true);
       setPlacementFilter(resolved.state.placement);
       setDueFilter(resolved.state.due);
       setPlannedDateFilter(resolved.state.plannedDate);
@@ -2867,8 +2907,11 @@ export function TasksClient({
     const nextView = nextId as TaskLibraryView;
     setSelectedView(nextView);
     setActiveSavedViewId(null);
+    setIncludeDescendants(false);
     resetTaskPageWindow();
-    pushLibraryUrl(taskLibraryUrl(nextView, currentUrlState({ savedViewId: null })));
+    pushLibraryUrl(
+      taskLibraryUrl(nextView, currentUrlState({ savedViewId: null, includeDescendants: false }))
+    );
   }
 
   function updateSmartViewVisibility(viewId: PredefinedSmartViewId, hidden: boolean) {
@@ -2910,6 +2953,7 @@ export function TasksClient({
           name,
           icon: listIcon,
           colorToken: listColorToken,
+          parentListId: null,
           sortKey: (lists.at(-1)?.sortKey ?? 0) + 1024,
           archivedAt: null,
           version: 1
@@ -2969,6 +3013,7 @@ export function TasksClient({
       name: string;
       icon: TaskListIconName | null;
       colorToken: TaskListColorToken | null;
+      parentListId: string | null;
     }
   ): Promise<TaskLibraryList> {
     if (readOnly) throw new Error("Lists are read-only.");
@@ -2978,6 +3023,8 @@ export function TasksClient({
         name: action === "rename" && update ? update.name : list.name,
         icon: action === "rename" && update ? update.icon : list.icon,
         colorToken: action === "rename" && update ? update.colorToken : list.colorToken,
+        parentListId:
+          action === "rename" && update ? update.parentListId : (list.parentListId ?? null),
         archivedAt:
           action === "archive"
             ? new Date().toISOString()
@@ -3015,7 +3062,8 @@ export function TasksClient({
       await mutateList(selectedList, "rename", {
         name,
         icon: listRenameIcon,
-        colorToken: listRenameColorToken
+        colorToken: listRenameColorToken,
+        parentListId: listRenameParentId
       });
       closeManagementEditors();
       setError(null);
@@ -3240,6 +3288,7 @@ export function TasksClient({
                     name: change.list.name,
                     icon: change.list.icon,
                     colorToken: change.list.colorToken,
+                    parentListId: change.list.parentListId ?? null,
                     listId: change.list.id,
                     restoreMutationId: change.restoreMutationId,
                     sortKey: change.list.sortKey
@@ -3264,28 +3313,28 @@ export function TasksClient({
     }
   }
 
-  async function reorderActiveLists(itemIds: string[]) {
-    if (listSaving || readOnly) return;
-    const listIds = itemIds.map((itemId) => itemId.replace(/^list:/, ""));
-    const byId = new Map(activeLists.map((list) => [list.id, list]));
-    const nextOrder = listIds
-      .map((listId) => byId.get(listId))
-      .filter(Boolean) as TaskLibraryList[];
-    if (
-      nextOrder.length !== activeLists.length ||
-      nextOrder.every((list, index) => list.id === activeLists[index]?.id)
-    ) {
-      return;
-    }
+  async function persistActiveListHierarchy(nextLists: TaskLibraryList[], message: string) {
+    const ordered = orderedListsByHierarchy(nextLists);
+    const parentByListId = Object.fromEntries(
+      ordered.map((list) => [list.id, effectiveParentListId(ordered, list)])
+    );
+    const siblingCounts = new Map<string | null, number>();
+    const withSortKeys = ordered.map((list) => {
+      const parentId = parentByListId[list.id] ?? null;
+      const nextIndex = (siblingCounts.get(parentId) ?? 0) + 1;
+      siblingCounts.set(parentId, nextIndex);
+      return {
+        ...list,
+        parentListId: parentId,
+        sortKey: nextIndex * 1024,
+        version: list.version + 1
+      };
+    });
     setListSaving(true);
     try {
       let reordered: TaskLibraryList[];
       if (mode === "mock") {
-        reordered = nextOrder.map((list, index) => ({
-          ...list,
-          sortKey: (index + 1) * 1024,
-          version: list.version + 1
-        }));
+        reordered = withSortKeys;
       } else {
         ({ lists: reordered } = await readJson<{ lists: TaskLibraryList[] }>(
           await fetch("/api/task-system/lists/reorder", {
@@ -3293,7 +3342,8 @@ export function TasksClient({
             headers: { "content-type": "application/json" },
             body: JSON.stringify({
               mutationId: createMutationId(),
-              listIds: nextOrder.map((list) => list.id),
+              listIds: ordered.map((list) => list.id),
+              parentByListId,
               expectedVersions: exactListVersions(activeLists)
             })
           })
@@ -3302,7 +3352,7 @@ export function TasksClient({
       const activeIds = new Set(reordered.map(({ id }) => id));
       setLists((current) => [...reordered, ...current.filter(({ id }) => !activeIds.has(id))]);
       setError(null);
-      setStatusMessage("List order updated.");
+      setStatusMessage(message);
     } catch (reorderError) {
       setError(
         reorderError instanceof Error ? reorderError.message : "The Lists could not be reordered."
@@ -3312,21 +3362,84 @@ export function TasksClient({
     }
   }
 
+  async function reorderActiveLists(
+    itemIds: string[],
+    placements?: TaskLibraryNavigationPlacement[]
+  ) {
+    if (listSaving || readOnly) return;
+    const listIds = itemIds.map((itemId) => itemId.replace(/^list:/, ""));
+    const byId = new Map(activeLists.map((list) => [list.id, list]));
+    const nextOrder = listIds
+      .map((listId) => byId.get(listId))
+      .filter(Boolean) as TaskLibraryList[];
+    if (nextOrder.length !== activeLists.length) return;
+    const nextLists = nextOrder.map((list) => {
+      const placement = placements?.find(
+        (candidate) => candidate.id.replace(/^list:/, "") === list.id
+      );
+      if (!placement) return list;
+      return {
+        ...list,
+        parentListId: placement.parentId ? placement.parentId.replace(/^list:/, "") : null
+      };
+    });
+    const unchanged =
+      nextLists.every((list, index) => {
+        const current = activeLists[index];
+        return current?.id === list.id && (current.parentListId ?? null) === (list.parentListId ?? null);
+      });
+    if (unchanged) return;
+    await persistActiveListHierarchy(nextLists, "List order updated.");
+  }
+
   async function moveSelectedList(direction: -1 | 1) {
     if (!selectedList || listSaving || readOnly) return;
-    const currentIndex = activeLists.findIndex((list) => list.id === selectedList.id);
-    const targetIndex = currentIndex + direction;
-    if (currentIndex < 0 || targetIndex < 0 || targetIndex >= activeLists.length) return;
-    const nextOrder = [...activeLists];
-    [nextOrder[currentIndex], nextOrder[targetIndex]] = [
-      nextOrder[targetIndex]!,
-      nextOrder[currentIndex]!
-    ];
-    await reorderActiveLists(nextOrder.map(({ id }) => id));
+    const nextLists = moveListAmongSiblings(activeLists, selectedList.id, direction);
+    if (nextLists.every((list, index) => list.id === activeLists[index]?.id)) return;
+    await persistActiveListHierarchy(nextLists, "List order updated.");
+  }
+
+  async function nestSelectedListUnderPrevious() {
+    if (!selectedList || listSaving || readOnly) return;
+    const previousId = previousSiblingId(activeLists, selectedList.id);
+    if (!previousId || !canNestListUnder(activeLists, selectedList.id, previousId)) return;
+    await persistActiveListHierarchy(
+      applyListPlacement(activeLists, selectedList.id, previousId),
+      "List nested."
+    );
+  }
+
+  async function moveSelectedListOut() {
+    if (!selectedList || listSaving || readOnly) return;
+    const parentId = effectiveParentListId(activeLists, selectedList);
+    if (!parentId) return;
+    const parent = activeLists.find((list) => list.id === parentId);
+    if (!parent) return;
+    const grandparentId = effectiveParentListId(activeLists, parent);
+    const parentSiblings = siblingLists(activeLists, parent.id);
+    const parentIndex = parentSiblings.findIndex((list) => list.id === parent.id);
+    const followingSibling = parentSiblings[parentIndex + 1];
+    await persistActiveListHierarchy(
+      applyListPlacement(
+        activeLists,
+        selectedList.id,
+        grandparentId,
+        followingSibling?.id ?? null
+      ),
+      "List moved out."
+    );
   }
 
   function removeListLocally(listId: string) {
-    setLists((current) => current.filter((list) => list.id !== listId));
+    setLists((current) => {
+      const removed = current.find((list) => list.id === listId);
+      const parentId = removed?.parentListId ?? null;
+      return current
+        .filter((list) => list.id !== listId)
+        .map((list) =>
+          list.parentListId === listId ? { ...list, parentListId: parentId } : list
+        );
+    });
     mockTasksRef.current = mockTasksRef.current.map((task) =>
       task.listId === listId
         ? {
@@ -7168,9 +7281,23 @@ export function TasksClient({
     );
   }
 
-  const selectedListIndex = selectedList
-    ? activeLists.findIndex((list) => list.id === selectedList.id)
+  const selectedListSiblings = selectedList ? siblingLists(activeLists, selectedList.id) : [];
+  const selectedListSiblingIndex = selectedList
+    ? selectedListSiblings.findIndex((list) => list.id === selectedList.id)
     : -1;
+  const selectedListPreviousId = selectedList
+    ? previousSiblingId(activeLists, selectedList.id)
+    : null;
+  const selectedListParentId = selectedList
+    ? effectiveParentListId(activeLists, selectedList)
+    : null;
+  const selectedListHasDescendants = selectedList
+    ? descendantListIds(activeLists, selectedList.id).length > 0
+    : false;
+  const filteredListsHaveDescendants = listFilterIds.some(
+    (listId) => descendantListIds(activeLists, listId).length > 0
+  );
+  const showListScope = selectedListHasDescendants || filteredListsHaveDescendants;
   const listCreateAction = (surface: TaskLibraryActionSurface) => (
     <Popover
       open={listComposerSurface === surface}
@@ -7485,6 +7612,7 @@ export function TasksClient({
       items: activeLists.map((list) => ({
         id: `list:${list.id}`,
         label: list.name,
+        depth: listHierarchyDepth(activeLists, list),
         visual: (
           <TaskListIcon
             icon={list.icon}
@@ -7496,6 +7624,7 @@ export function TasksClient({
       action: listCreateAction,
       reorder: {
         disabled: readOnly || listSaving,
+        nestable: true,
         onReorder: reorderActiveLists
       }
     },
@@ -7722,6 +7851,7 @@ export function TasksClient({
                   setListRename(selectedList.name);
                   setListRenameIcon(selectedList.icon);
                   setListRenameColorToken(selectedList.colorToken);
+                  setListRenameParentId(effectiveParentListId(activeLists, selectedList));
                   setListRenameOpen(true);
                 });
               }}
@@ -7744,7 +7874,7 @@ export function TasksClient({
               Labels
             </DropdownMenuItem>
             <DropdownMenuItem
-              disabled={readOnly || listSaving || selectedListIndex <= 0}
+              disabled={readOnly || listSaving || selectedListSiblingIndex <= 0}
               onClick={() => void moveSelectedList(-1)}
             >
               <ArrowUpIcon />
@@ -7754,13 +7884,33 @@ export function TasksClient({
               disabled={
                 readOnly ||
                 listSaving ||
-                selectedListIndex < 0 ||
-                selectedListIndex >= activeLists.length - 1
+                selectedListSiblingIndex < 0 ||
+                selectedListSiblingIndex >= selectedListSiblings.length - 1
               }
               onClick={() => void moveSelectedList(1)}
             >
               <ArrowDownIcon />
               Move down
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              disabled={
+                readOnly ||
+                listSaving ||
+                !selectedListPreviousId ||
+                !selectedList ||
+                !canNestListUnder(activeLists, selectedList.id, selectedListPreviousId)
+              }
+              onClick={() => void nestSelectedListUnderPrevious()}
+            >
+              <IndentIncreaseIcon />
+              Nest under previous
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              disabled={readOnly || listSaving || !selectedListParentId}
+              onClick={() => void moveSelectedListOut()}
+            >
+              <OutdentIcon />
+              Move out
             </DropdownMenuItem>
             <DropdownMenuItem
               disabled={readOnly || listSaving}
@@ -8096,6 +8246,43 @@ export function TasksClient({
                     </span>
                   </SelectItem>
                 ))}
+              </SelectContent>
+            </Select>
+          </label>
+          <label className="grid min-w-0 flex-1 gap-1 text-xs font-medium">
+            Parent List
+            <Select
+              value={listRenameParentId ?? "__none__"}
+              disabled={listSaving}
+              onValueChange={(value) =>
+                setListRenameParentId(!value || value === "__none__" ? null : value)
+              }
+            >
+              <SelectTrigger className="w-full">
+                <SelectValue>
+                  {listRenameParentId
+                    ? (activeLists.find((list) => list.id === listRenameParentId)?.name ??
+                      "No parent")
+                    : "No parent"}
+                </SelectValue>
+              </SelectTrigger>
+              <SelectContent align="start">
+                <SelectItem value="__none__">No parent</SelectItem>
+                {allowedParentListIds(activeLists, selectedList.id).map((parentId) => {
+                  const option = activeLists.find((list) => list.id === parentId);
+                  if (!option) return null;
+                  return (
+                    <SelectItem key={option.id} value={option.id}>
+                      <span
+                        style={{
+                          paddingInlineStart: `${listHierarchyDepth(activeLists, option) * 0.75}rem`
+                        }}
+                      >
+                        {option.name}
+                      </span>
+                    </SelectItem>
+                  );
+                })}
               </SelectContent>
             </Select>
           </label>
@@ -8775,6 +8962,26 @@ export function TasksClient({
           filterControls={
             selectedView === "archived" || selectedView === "files" ? null : (
               <>
+                {showListScope ? (
+                  <Select
+                    value={includeDescendants ? "descendants" : "exact"}
+                    onValueChange={(value) => {
+                      if (value === "descendants" || value === "exact") {
+                        changeIncludeDescendants(value === "descendants");
+                      }
+                    }}
+                  >
+                    <SelectTrigger size="sm" aria-label="List scope" className="min-w-40">
+                      <SelectValue>
+                        {includeDescendants ? "This List and sublists" : "This List"}
+                      </SelectValue>
+                    </SelectTrigger>
+                    <SelectContent align="start">
+                      <SelectItem value="exact">This List</SelectItem>
+                      <SelectItem value="descendants">This List and sublists</SelectItem>
+                    </SelectContent>
+                  </Select>
+                ) : null}
                 <Select
                   value={
                     priorityFilters.length === 0
@@ -8962,6 +9169,9 @@ export function TasksClient({
                             <label
                               key={list.id}
                               className="flex min-h-11 items-center gap-2 text-sm"
+                              style={{
+                                paddingInlineStart: `${listHierarchyDepth(activeLists, list) * 0.75}rem`
+                              }}
                             >
                               <Checkbox
                                 checked={listFilterIds.includes(list.id)}

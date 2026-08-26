@@ -21,6 +21,7 @@ type InitialTaskLibraryNavigation = {
   query: string;
   priorities: TaskLibraryPriority[];
   listIds: string[];
+  includeDescendants: boolean;
   placement: TaskLibraryPlacementFilter;
   due: TaskLibraryDueFilter;
   plannedDate: TaskLibraryDateCriterion | null;
@@ -49,6 +50,7 @@ export function useTaskLibraryNavigation({
   const [query, setQuery] = useState(initial.query);
   const [priorityFilters, setPriorityFilters] = useState<TaskLibraryPriority[]>(initial.priorities);
   const [listFilterIds, setListFilterIds] = useState(initial.listIds);
+  const [includeDescendants, setIncludeDescendants] = useState(initial.includeDescendants);
   const [placementFilter, setPlacementFilter] = useState<TaskLibraryPlacementFilter>(
     initial.placement
   );
@@ -73,6 +75,7 @@ export function useTaskLibraryNavigation({
     initial.query.trim().length > 0 ||
       initial.priorities.length > 0 ||
       initial.listIds.length > 0 ||
+      initial.includeDescendants ||
       initial.placement !== "any" ||
       initial.due !== "any" ||
       initial.plannedDate !== null ||
@@ -94,6 +97,7 @@ export function useTaskLibraryNavigation({
       query,
       priorities: priorityFilters,
       listIds: listFilterIds,
+      includeDescendants,
       placement: placementFilter,
       due: dueFilter,
       plannedDate: plannedDateFilter,
@@ -145,11 +149,14 @@ export function useTaskLibraryNavigation({
   function changeStructuredFilters(
     changes: Pick<
       TaskLibraryUrlState,
-      "priorities" | "listIds" | "plannedDate" | "dueDate" | "completion"
+      "priorities" | "listIds" | "includeDescendants" | "plannedDate" | "dueDate" | "completion"
     >
   ) {
     setPriorityFilters(changes.priorities);
     setListFilterIds(changes.listIds);
+    if (changes.includeDescendants !== undefined) {
+      setIncludeDescendants(changes.includeDescendants);
+    }
     setPlannedDateFilter(changes.plannedDate);
     setDueDateFilter(changes.dueDate);
     setCompletionFilter(changes.completion);
@@ -213,6 +220,7 @@ export function useTaskLibraryNavigation({
     setQuery("");
     setPriorityFilters([]);
     setListFilterIds([]);
+    setIncludeDescendants(false);
     setPlacementFilter("any");
     setDueFilter("any");
     setPlannedDateFilter(null);
@@ -228,6 +236,7 @@ export function useTaskLibraryNavigation({
         query: "",
         priorities: [],
         listIds: [],
+        includeDescendants: false,
         placement: "any",
         due: "any",
         plannedDate: null,
@@ -241,10 +250,23 @@ export function useTaskLibraryNavigation({
     );
   }
 
+  function changeIncludeDescendants(nextIncludeDescendants: boolean) {
+    setIncludeDescendants(nextIncludeDescendants);
+    setActiveSavedViewId(null);
+    resetTaskPageWindow();
+    replaceLibraryUrl(
+      taskLibraryUrl(
+        selectedView,
+        currentUrlState({ includeDescendants: nextIncludeDescendants, savedViewId: null })
+      )
+    );
+  }
+
   return {
     activeSavedViewId,
     advancedFiltersOpen,
     changeDue,
+    changeIncludeDescendants,
     changeLabelCriteria,
     changeLabels,
     changePlacement,
@@ -257,6 +279,7 @@ export function useTaskLibraryNavigation({
     dueDateFilter,
     dueFilter,
     filtersOpen,
+    includeDescendants,
     labelIds,
     labelMatch,
     listFilterIds,
@@ -276,6 +299,7 @@ export function useTaskLibraryNavigation({
     setDueDateFilter,
     setDueFilter,
     setFiltersOpen,
+    setIncludeDescendants,
     setLabelIds,
     setLabelMatch,
     setListFilterIds,

@@ -42,6 +42,7 @@ type TaskLibrarySearchParams = {
   labelMatch?: string | string[];
   sort?: string | string[];
   saved?: string | string[];
+  includeDescendants?: boolean;
   pages?: string | string[];
 };
 
@@ -130,6 +131,7 @@ async function TasksPageContent({ params, searchParams }: TasksPageProps) {
     0,
     100
   );
+  const includeDescendants = firstValue(resolvedSearchParams.includeDescendants) === "1";
   const placement = enumValue<TaskLibraryPlacementFilter>(
     firstValue(resolvedSearchParams.placement),
     ["any", "unscheduled", "planned", "backlog"],
@@ -219,6 +221,7 @@ async function TasksPageContent({ params, searchParams }: TasksPageProps) {
       initialQuery={query}
       initialPriorities={priorities}
       initialListIds={listIds}
+      initialIncludeDescendants={includeDescendants}
       initialPlacement={placement}
       initialDue={due}
       initialPlannedDate={plannedDate}

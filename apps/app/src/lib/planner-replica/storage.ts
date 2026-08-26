@@ -144,6 +144,7 @@ export type PlannerReplicaTaskMetadataList = {
   version: number;
   sortKey?: number;
   archivedAt?: string | null;
+  parentListId?: string | null;
   hasCustomIcon?: boolean;
 };
 

@@ -61,6 +61,7 @@ export const createTaskListInputSchema = z
     name: taskListNameSchema,
     icon: taskListIconSchema.nullable().optional().default(null),
     colorToken: taskListColorTokenSchema.nullable().optional().default(null),
+    parentListId: z.uuid().nullable().optional().default(null),
     sortKey: z.number().finite().optional()
   })
   .strict();
@@ -69,18 +70,32 @@ export const renameTaskListInputSchema = z
   .object({
     name: taskListNameSchema,
     icon: taskListIconSchema.nullable().optional(),
-    colorToken: taskListColorTokenSchema.nullable().optional()
+    colorToken: taskListColorTokenSchema.nullable().optional(),
+    parentListId: z.uuid().nullable().optional()
   })
   .strict();
 
 export const reorderTaskListsInputSchema = z
   .object({
-    listIds: z.array(z.uuid()).max(10_000)
+    listIds: z.array(z.uuid()).max(10_000),
+    parentByListId: z.record(z.uuid(), z.uuid().nullable()).optional()
   })
   .strict()
   .refine(({ listIds }) => new Set(listIds).size === listIds.length, {
     message: "Each List ID must appear exactly once.",
     path: ["listIds"]
+  })
+  .superRefine(({ listIds, parentByListId }, context) => {
+    if (!parentByListId) return;
+    const ids = new Set(listIds);
+    const parentIds = Object.keys(parentByListId);
+    if (parentIds.length !== listIds.length || parentIds.some((listId) => !ids.has(listId))) {
+      context.addIssue({
+        code: "custom",
+        message: "Parent assignments must cover each reordered List exactly once.",
+        path: ["parentByListId"]
+      });
+    }
   });
 
 export const removeTaskListInputSchema = z

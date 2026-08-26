@@ -22,6 +22,7 @@ export function useTaskLibraryManagement() {
   const [listRename, setListRename] = useState("");
   const [listRenameIcon, setListRenameIcon] = useState<TaskListIconName | null>(null);
   const [listRenameColorToken, setListRenameColorToken] = useState<TaskListColorToken | null>(null);
+  const [listRenameParentId, setListRenameParentId] = useState<string | null>(null);
   const [listUndo, setListUndo] = useState<ListUndo | null>(null);
   const [listLabelManagerOpen, setListLabelManagerOpen] = useState(false);
   const [listLabelManagerLoading, setListLabelManagerLoading] = useState(false);
@@ -90,6 +91,7 @@ export function useTaskLibraryManagement() {
     listRenameColorToken,
     listRenameIcon,
     listRenameOpen,
+    listRenameParentId,
     listSaving,
     listUndo,
     managementError,
@@ -129,6 +131,7 @@ export function useTaskLibraryManagement() {
     setListRenameColorToken,
     setListRenameIcon,
     setListRenameOpen,
+    setListRenameParentId,
     setListSaving,
     setListUndo,
     setManagementError,

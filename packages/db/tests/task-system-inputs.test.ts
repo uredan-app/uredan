@@ -18,7 +18,8 @@ describe("personal task system inputs", () => {
     expect(createTaskListInputSchema.parse({ name: "  Launch  " })).toEqual({
       name: "Launch",
       icon: null,
-      colorToken: null
+      colorToken: null,
+      parentListId: null
     });
     expect(
       createTaskListInputSchema.parse({
@@ -26,7 +27,12 @@ describe("personal task system inputs", () => {
         icon: "calendar-days",
         colorToken: "violet"
       })
-    ).toEqual({ name: "Launch", icon: "calendar-days", colorToken: "violet" });
+    ).toEqual({
+      name: "Launch",
+      icon: "calendar-days",
+      colorToken: "violet",
+      parentListId: null
+    });
     expect(
       createTaskListInputSchema.safeParse({
         name: "Launch",

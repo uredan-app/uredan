@@ -31,9 +31,116 @@ export type TaskLibraryNavigationItem = {
   label: string;
   count?: number;
   visual?: ReactNode;
+  depth?: number;
 };
 
 export type TaskLibraryActionSurface = "desktop" | "compact";
+
+export type TaskLibraryNavigationPlacement = {
+  id: string;
+  parentId: string | null;
+};
+
+const MAX_NESTABLE_NAVIGATION_DEPTH = 4;
+
+function navigationItemDepth(item: TaskLibraryNavigationItem): number {
+  return item.depth ?? 0;
+}
+
+function subtreeEndIndex(items: readonly TaskLibraryNavigationItem[], startIndex: number): number {
+  const base = navigationItemDepth(items[startIndex]!);
+  let end = startIndex + 1;
+  while (end < items.length && navigationItemDepth(items[end]!) > base) end += 1;
+  return end;
+}
+
+function subtreeRelativeDepth(
+  items: readonly TaskLibraryNavigationItem[],
+  startIndex: number
+): number {
+  const base = navigationItemDepth(items[startIndex]!);
+  let deepest = 0;
+  for (let index = startIndex + 1; index < subtreeEndIndex(items, startIndex); index += 1) {
+    deepest = Math.max(deepest, navigationItemDepth(items[index]!) - base);
+  }
+  return deepest;
+}
+
+function parentIdAt(items: readonly TaskLibraryNavigationItem[], index: number): string | null {
+  const depth = navigationItemDepth(items[index]!);
+  if (depth <= 0) return null;
+  for (let cursor = index - 1; cursor >= 0; cursor -= 1) {
+    if (navigationItemDepth(items[cursor]!) === depth - 1) return items[cursor]!.id;
+  }
+  return null;
+}
+
+function placementsFromItems(
+  items: readonly TaskLibraryNavigationItem[]
+): TaskLibraryNavigationPlacement[] {
+  return items.map((item, index) => ({
+    id: item.id,
+    parentId: parentIdAt(items, index)
+  }));
+}
+
+function canNestOnto(
+  items: readonly TaskLibraryNavigationItem[],
+  draggedIndex: number,
+  targetIndex: number
+): boolean {
+  if (draggedIndex === targetIndex) return false;
+  if (targetIndex > draggedIndex && targetIndex < subtreeEndIndex(items, draggedIndex)) {
+    return false;
+  }
+  return (
+    navigationItemDepth(items[targetIndex]!) + 1 + subtreeRelativeDepth(items, draggedIndex) <=
+    MAX_NESTABLE_NAVIGATION_DEPTH
+  );
+}
+
+type NavigationDropIntent = "before" | "after" | "nest";
+
+function dropIntentFromEvent(
+  event: DragEvent<HTMLButtonElement>,
+  nestable: boolean,
+  canNest: boolean
+): NavigationDropIntent {
+  if (!nestable) return "after";
+  const rect = event.currentTarget.getBoundingClientRect();
+  if (!rect.height) return canNest ? "nest" : "after";
+  const ratio = (event.clientY - rect.top) / rect.height;
+  if (ratio < 0.25) return "before";
+  if (ratio > 0.75) return "after";
+  return canNest ? "nest" : ratio < 0.5 ? "before" : "after";
+}
+
+function placeNavigationSubtree(
+  items: readonly TaskLibraryNavigationItem[],
+  draggedId: string,
+  targetId: string,
+  intent: NavigationDropIntent
+): TaskLibraryNavigationItem[] {
+  const draggedIndex = items.findIndex(({ id }) => id === draggedId);
+  const targetIndex = items.findIndex(({ id }) => id === targetId);
+  if (draggedIndex < 0 || targetIndex < 0) return [...items];
+  const draggedEnd = subtreeEndIndex(items, draggedIndex);
+  const subtree = items.slice(draggedIndex, draggedEnd);
+  const remaining = [...items.slice(0, draggedIndex), ...items.slice(draggedEnd)];
+  const remainingTargetIndex = remaining.findIndex(({ id }) => id === targetId);
+  if (remainingTargetIndex < 0 || subtree.length === 0) return [...items];
+  const target = remaining[remainingTargetIndex]!;
+  const targetEnd = subtreeEndIndex(remaining, remainingTargetIndex);
+  const newDepth =
+    intent === "nest" ? navigationItemDepth(target) + 1 : navigationItemDepth(target);
+  const insertAt = intent === "before" ? remainingTargetIndex : targetEnd;
+  const depthDelta = newDepth - navigationItemDepth(subtree[0]!);
+  const moved = subtree.map((item) => ({
+    ...item,
+    depth: navigationItemDepth(item) + depthDelta
+  }));
+  return [...remaining.slice(0, insertAt), ...moved, ...remaining.slice(insertAt)];
+}
 
 export type TaskLibraryNavigationSection = {
   id: string;
@@ -42,7 +149,11 @@ export type TaskLibraryNavigationSection = {
   action?: ReactNode | ((surface: TaskLibraryActionSurface) => ReactNode);
   reorder?: {
     disabled?: boolean;
-    onReorder: (itemIds: string[]) => void | Promise<void>;
+    nestable?: boolean;
+    onReorder: (
+      itemIds: string[],
+      placements?: TaskLibraryNavigationPlacement[]
+    ) => void | Promise<void>;
   };
 };
 
@@ -121,7 +232,10 @@ function TaskLibrary({
   const filtersTriggerRef = useRef<HTMLButtonElement>(null);
   const previousFiltersOpenRef = useRef(filtersOpen);
   const draggedNavigationItemRef = useRef<{ itemId: string; sectionId: string } | null>(null);
-  const [dragOverNavigationItemId, setDragOverNavigationItemId] = useState<string | null>(null);
+  const [dragOverNavigation, setDragOverNavigation] = useState<{
+    itemId: string;
+    intent: NavigationDropIntent;
+  } | null>(null);
   const [reorderAnnouncement, setReorderAnnouncement] = useState("");
 
   useEffect(() => {
@@ -166,12 +280,37 @@ function TaskLibrary({
     event.preventDefault();
     const dragged = draggedNavigationItemRef.current;
     draggedNavigationItemRef.current = null;
-    setDragOverNavigationItemId(null);
+    setDragOverNavigation(null);
     if (!dragged || dragged.sectionId !== section.id || dragged.itemId === targetItemId) return;
 
     const sourceIndex = section.items.findIndex(({ id }) => id === dragged.itemId);
     const targetIndex = section.items.findIndex(({ id }) => id === targetItemId);
     if (sourceIndex < 0 || targetIndex < 0) return;
+
+    if (section.reorder?.nestable) {
+      const canNest = canNestOnto(section.items, sourceIndex, targetIndex);
+      const intent = dropIntentFromEvent(event, true, canNest);
+      const nextItems = placeNavigationSubtree(
+        section.items,
+        dragged.itemId,
+        targetItemId,
+        intent
+      );
+      const movedItem = nextItems.find(({ id }) => id === dragged.itemId);
+      if (!movedItem) return;
+      void section.reorder.onReorder(
+        nextItems.map(({ id }) => id),
+        placementsFromItems(nextItems)
+      );
+      const targetItem = section.items[targetIndex];
+      setReorderAnnouncement(
+        intent === "nest" && targetItem
+          ? `${movedItem.label} nested under ${targetItem.label}.`
+          : `${movedItem.label} moved in ${section.label}.`
+      );
+      return;
+    }
+
     const nextItems = [...section.items];
     const [movedItem] = nextItems.splice(sourceIndex, 1);
     if (!movedItem) return;
@@ -211,7 +350,7 @@ function TaskLibrary({
                 {renderSectionAction(section.action, "desktop")}
               </div>
               <ul className="grid gap-0.5">
-                {section.items.map((item) => (
+                {section.items.map((item, itemIndex) => (
                   <li key={item.id}>
                     <button
                       type="button"
@@ -219,36 +358,74 @@ function TaskLibrary({
                       data-task-library-reorder-item={
                         section.reorder && !section.reorder.disabled ? item.id : undefined
                       }
+                      data-depth={navigationItemDepth(item)}
+                      data-drop-intent={
+                        dragOverNavigation?.itemId === item.id
+                          ? dragOverNavigation.intent
+                          : undefined
+                      }
                       aria-current={selectedId === item.id ? "page" : undefined}
                       title={
                         section.reorder && !section.reorder.disabled
-                          ? `Open ${item.label}. Drag to reorder within ${section.label}.`
+                          ? section.reorder.nestable
+                            ? `Open ${item.label}. Drag to reorder or nest within ${section.label}.`
+                            : `Open ${item.label}. Drag to reorder within ${section.label}.`
                           : undefined
                       }
                       onClick={() => onSelectedIdChange(item.id)}
                       onDragStart={(event) => beginNavigationDrag(event, section.id, item.id)}
                       onDragOver={(event) => {
-                        if (draggedNavigationItemRef.current?.sectionId !== section.id) return;
+                        const dragged = draggedNavigationItemRef.current;
+                        if (dragged?.sectionId !== section.id) return;
                         event.preventDefault();
                         event.dataTransfer.dropEffect = "move";
-                        setDragOverNavigationItemId(item.id);
+                        const draggedIndex = section.items.findIndex(
+                          ({ id }) => id === dragged.itemId
+                        );
+                        const canNest =
+                          Boolean(section.reorder?.nestable) &&
+                          draggedIndex >= 0 &&
+                          canNestOnto(section.items, draggedIndex, itemIndex);
+                        setDragOverNavigation({
+                          itemId: item.id,
+                          intent: dropIntentFromEvent(
+                            event,
+                            Boolean(section.reorder?.nestable),
+                            canNest
+                          )
+                        });
                       }}
                       onDragLeave={() => {
-                        setDragOverNavigationItemId((current) =>
-                          current === item.id ? null : current
+                        setDragOverNavigation((current) =>
+                          current?.itemId === item.id ? null : current
                         );
                       }}
                       onDrop={(event) => finishNavigationDrop(event, section, item.id)}
                       onDragEnd={() => {
                         draggedNavigationItemRef.current = null;
-                        setDragOverNavigationItemId(null);
+                        setDragOverNavigation(null);
                       }}
+                      style={
+                        navigationItemDepth(item) > 0
+                          ? {
+                              paddingInlineStart: `${0.625 + navigationItemDepth(item) * 0.75}rem`
+                            }
+                          : undefined
+                      }
                       className={cn(
                         "flex min-h-10 w-full items-center justify-between gap-3 rounded-lg px-2.5 text-left text-sm outline-none transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring",
                         section.reorder &&
                           !section.reorder.disabled &&
                           "cursor-grab active:cursor-grabbing",
-                        dragOverNavigationItemId === item.id && "ring-2 ring-inset ring-ring",
+                        dragOverNavigation?.itemId === item.id &&
+                          dragOverNavigation.intent === "nest" &&
+                          "ring-2 ring-inset ring-ring",
+                        dragOverNavigation?.itemId === item.id &&
+                          dragOverNavigation.intent === "before" &&
+                          "shadow-[inset_0_2px_0_0_var(--ring)]",
+                        dragOverNavigation?.itemId === item.id &&
+                          dragOverNavigation.intent === "after" &&
+                          "shadow-[inset_0_-2px_0_0_var(--ring)]",
                         selectedId === item.id && "bg-accent font-medium text-accent-foreground"
                       )}
                     >
@@ -355,8 +532,15 @@ function TaskLibrary({
                     <SelectGroup key={section.id}>
                       <SelectLabel>{section.label}</SelectLabel>
                       {section.items.map((item) => (
-                        <SelectItem key={item.id} value={item.id}>
-                          <span className="flex items-center gap-2">
+                        <SelectItem key={item.id} value={item.id} data-depth={navigationItemDepth(item)}>
+                          <span
+                            className="flex items-center gap-2"
+                            style={
+                              navigationItemDepth(item) > 0
+                                ? { paddingInlineStart: `${navigationItemDepth(item) * 0.75}rem` }
+                                : undefined
+                            }
+                          >
                             {item.visual ? (
                               <span className="grid shrink-0 place-items-center" aria-hidden="true">
                                 {item.visual}

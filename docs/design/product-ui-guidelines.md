@@ -1896,7 +1896,17 @@ unset icon uses the standard List icon and an unset color uses Stone
 everywhere. Color applies to the glyph only and remains subordinate to the
 visible List name. The icon appears beside the List name
 in navigation, assignment choices, details, Quick Add, Planner controls, and
-task-card metadata. An unassigned task does not inherit the Braindump icon as
+task-card metadata.
+
+Lists may nest under one parent List in the Tasks sidebar. Depth is at most
+four. Child rows indent under their parent and keep the same icon-plus-name
+treatment. Desktop drag onto another List nests when the move is legal;
+dragging between rows reorders siblings. **Move up** and **Move down** stay
+sibling-only. **Nest under previous**, **Move out**, and Edit List **Parent
+List** (with **No parent**) are the keyboard and mobile alternatives. Opening
+a List still shows that List's tasks; **List scope** offers **This List** or
+**This List and sublists** without adding a destination. Nested Lists are not
+folders: the parent remains a valid task List. An unassigned task does not inherit the Braindump icon as
 List membership. Icon-only controls retain the complete List name or **No
 list** in their accessible name, and icons or color never replace visible
 option text.

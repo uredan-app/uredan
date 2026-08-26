@@ -11,7 +11,8 @@
   [ADR 0019](./0019-exclusive-braindump-placement.md), and
   [ADR 0027](./0027-read-only-calendar-integrations.md), and
   [ADR 0028](./0028-task-library-action-and-list-identity-refinements.md), and
-  [ADR 0029](./0029-tasks-direct-manipulation-and-bulk-placement.md)
+  [ADR 0029](./0029-tasks-direct-manipulation-and-bulk-placement.md), and
+  [ADR 0044](./0044-list-hierarchy.md)
 
 ## Context
 

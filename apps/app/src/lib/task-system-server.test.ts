@@ -70,6 +70,13 @@ describe("task-system command contracts", () => {
       createListMutationSchema.safeParse({
         mutationId,
         name: "Work",
+        parentListId: listId
+      }).success
+    ).toBe(true);
+    expect(
+      createListMutationSchema.safeParse({
+        mutationId,
+        name: "Work",
         listId,
         restoreMutationId,
         sortKey: 2048

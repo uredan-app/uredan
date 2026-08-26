@@ -227,6 +227,7 @@ async function bumpLinkedCalendarProjectionEpoch<TQueryResult extends PgQueryRes
 export type TaskLibraryRepositoryQuery = Readonly<{
   view: "today" | "upcoming" | "all" | "important" | "overdue" | "completed" | "trash" | "list";
   listId?: string;
+  membershipListIds?: readonly string[];
   query: string;
   priority?: "none" | "low" | "medium" | "high";
   priorities?: readonly ("none" | "low" | "medium" | "high")[];
@@ -568,7 +569,14 @@ function libraryViewCondition(query: TaskLibraryRepositoryQuery): SQL | undefine
             : isNull(tasks.completedAt);
   if (query.view === "completed") return and(active, lifecycle);
   if (query.view === "list") {
-    return and(active, lifecycle, eq(taskOrganization.listId, query.listId!));
+    const membershipIds = query.membershipListIds ?? (query.listId ? [query.listId] : []);
+    return and(
+      active,
+      lifecycle,
+      membershipIds.length === 1
+        ? eq(taskOrganization.listId, membershipIds[0]!)
+        : inArray(taskOrganization.listId, [...membershipIds])
+    );
   }
   if (query.view === "today") {
     return and(

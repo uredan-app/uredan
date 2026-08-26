@@ -28,7 +28,7 @@
       "authentication": "required",
       "data": "user",
       "mode": "read",
-      "inputSchema": "tasks.query.input.v2",
+      "inputSchema": "tasks.query.input.v3",
       "outputSchema": "tasks.query.output.v1",
       "browser": {
         "kind": "route",
@@ -722,7 +722,25 @@
       "exemption": null
     },
     {
-      "id": "lists.create",
+      "id": "lists.list_v4",
+      "description": "List active or archived Lists with optional icon, bounded icon color, and parent List identity for the authenticated planner.",
+      "application": "lists.list_v4",
+      "authentication": "required",
+      "data": "user",
+      "mode": "read",
+      "inputSchema": "lists.list_v4.input.v1",
+      "outputSchema": "lists.list_v4.output.v4",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/task-system/lists/route.ts",
+        "operation": "GET"
+      },
+      "mcp": {
+        "tool": "lists_list_v4",
+        "scope": "tasks:read"
+      },
+      "exemption": null
+    },
       "description": "Create a List or restore a removed List identity with an owner-scoped removal proof.",
       "application": "lists.create",
       "authentication": "required",
@@ -782,7 +800,25 @@
       "exemption": null
     },
     {
-      "id": "lists.update",
+      "id": "lists.create_v4",
+      "description": "Create a List with optional icon, bounded icon color, and parent List, or restore that identity with an owner-scoped removal proof.",
+      "application": "lists.create_v4",
+      "authentication": "required",
+      "data": "user",
+      "mode": "write",
+      "inputSchema": "lists.create_v4.input.v6",
+      "outputSchema": "lists.create_v4.output.v4",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/task-system/lists/route.ts",
+        "operation": "POST"
+      },
+      "mcp": {
+        "tool": "lists_create_v4",
+        "scope": "tasks:write"
+      },
+      "exemption": null
+    },
       "description": "Rename a List using optimistic concurrency.",
       "application": "lists.update",
       "authentication": "required",
@@ -842,7 +878,25 @@
       "exemption": null
     },
     {
-      "id": "lists.archive",
+      "id": "lists.update_v4",
+      "description": "Update a List name, optional icon, bounded icon color, and parent List using optimistic concurrency.",
+      "application": "lists.update_v4",
+      "authentication": "required",
+      "data": "user",
+      "mode": "write",
+      "inputSchema": "lists.update_v4.input.v4",
+      "outputSchema": "lists.update_v4.output.v4",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/task-system/lists/[listId]/route.ts",
+        "operation": "PATCH:update"
+      },
+      "mcp": {
+        "tool": "lists_update_v4",
+        "scope": "tasks:write"
+      },
+      "exemption": null
+    },
       "description": "Archive a List while preserving its tasks and independent planner placements.",
       "application": "lists.archive",
       "authentication": "required",
@@ -902,7 +956,25 @@
       "exemption": null
     },
     {
-      "id": "lists.restore",
+      "id": "lists.archive_v4",
+      "description": "Archive a List while preserving its optional icon, bounded icon color, parent List, tasks, and planner placements.",
+      "application": "lists.archive_v4",
+      "authentication": "required",
+      "data": "user",
+      "mode": "write",
+      "inputSchema": "lists.archive_v4.input.v1",
+      "outputSchema": "lists.archive_v4.output.v4",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/task-system/lists/[listId]/route.ts",
+        "operation": "PATCH:archive"
+      },
+      "mcp": {
+        "tool": "lists_archive_v4",
+        "scope": "tasks:write"
+      },
+      "exemption": null
+    },
       "description": "Restore an archived List.",
       "application": "lists.restore",
       "authentication": "required",
@@ -962,7 +1034,25 @@
       "exemption": null
     },
     {
-      "id": "lists.reorder",
+      "id": "lists.restore_v4",
+      "description": "Restore an archived List with its optional icon, bounded icon color, and parent List identity.",
+      "application": "lists.restore_v4",
+      "authentication": "required",
+      "data": "user",
+      "mode": "write",
+      "inputSchema": "lists.restore_v4.input.v1",
+      "outputSchema": "lists.restore_v4.output.v4",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/task-system/lists/[listId]/route.ts",
+        "operation": "PATCH:restore"
+      },
+      "mcp": {
+        "tool": "lists_restore_v4",
+        "scope": "tasks:write"
+      },
+      "exemption": null
+    },
       "description": "Reorder Lists with exact optimistic-concurrency coverage.",
       "application": "lists.reorder",
       "authentication": "required",
@@ -1022,7 +1112,25 @@
       "exemption": null
     },
     {
-      "id": "lists.remove",
+      "id": "lists.reorder_v4",
+      "description": "Reorder Lists and persist parent identity with exact optimistic-concurrency coverage.",
+      "application": "lists.reorder_v4",
+      "authentication": "required",
+      "data": "user",
+      "mode": "write",
+      "inputSchema": "lists.reorder_v4.input.v2",
+      "outputSchema": "lists.reorder_v4.output.v4",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/task-system/lists/reorder/route.ts",
+        "operation": "PUT"
+      },
+      "mcp": {
+        "tool": "lists_reorder_v4",
+        "scope": "tasks:write"
+      },
+      "exemption": null
+    },
       "description": "Permanently remove an archived List after explicit task-unassignment policy.",
       "application": "lists.remove",
       "authentication": "required",

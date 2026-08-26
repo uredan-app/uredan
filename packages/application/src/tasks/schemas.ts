@@ -226,6 +226,12 @@ export const taskListV3Schema = taskListV2Schema
   })
   .strict();
 
+export const taskListV4Schema = taskListV3Schema
+  .extend({
+    parentListId: taskListIdSchema.nullable()
+  })
+  .strict();
+
 export const taskResultSchema = z.object({ task: taskSchema }).strict();
 export const tasksResultSchema = z
   .object({ tasks: z.array(taskSchema).max(MAX_BATCH_SIZE) })
@@ -233,6 +239,7 @@ export const tasksResultSchema = z
 export const taskListResultSchema = z.object({ list: taskListSchema }).strict();
 export const taskListV2ResultSchema = z.object({ list: taskListV2Schema }).strict();
 export const taskListV3ResultSchema = z.object({ list: taskListV3Schema }).strict();
+export const taskListV4ResultSchema = z.object({ list: taskListV4Schema }).strict();
 
 const taskFieldsSchema = z
   .object({
@@ -359,7 +366,8 @@ export const taskQueryFilterSchema = z.discriminatedUnion("field", [
         .max(100)
         .refine((values) => new Set(values).size === values.length, {
           message: "List IDs must be unique."
-        })
+        }),
+        includeDescendants: z.boolean().optional()
     })
     .strict(),
   z
@@ -414,6 +422,7 @@ export const queryTasksInputSchema = z
     listId: taskListIdSchema.optional(),
     savedViewId: z.uuid().optional(),
     query: z.string().trim().max(500).default(""),
+    includeDescendants: z.boolean().default(false),
     priority: taskPrioritySchema.optional(),
     due: taskDueFilterSchema.optional(),
     placement: taskPlacementFilterSchema.optional(),
@@ -439,7 +448,7 @@ export const queryTasksInputSchema = z
     limit: z.number().int().min(1).max(100).default(50)
   })
   .strict()
-  .superRefine(({ view, listId }, context) => {
+  .superRefine(({ view, listId, includeDescendants }, context) => {
     if (view === "list" && listId === undefined) {
       context.addIssue({
         code: "custom",
@@ -451,6 +460,13 @@ export const queryTasksInputSchema = z
         code: "custom",
         message: "A List ID is valid only for the List view.",
         path: ["listId"]
+      });
+    }
+    if (includeDescendants && view !== "list") {
+      context.addIssue({
+        code: "custom",
+        message: "Including sublists is valid only for the List view.",
+        path: ["includeDescendants"]
       });
     }
   });
@@ -916,6 +932,12 @@ export const listTaskListsV3OutputSchema = z
   })
   .strict();
 
+export const listTaskListsV4OutputSchema = z
+  .object({
+    lists: z.array(taskListV4Schema).max(MAX_BATCH_SIZE)
+  })
+  .strict();
+
 export const createTaskListInputSchema = z
   .object({
     mutationId: mutationIdSchema,
@@ -975,6 +997,10 @@ export const createTaskListV3InputSchema = createTaskListV2InputSchema.safeExten
   colorToken: taskListColorTokenSchema.nullable().optional().default(null)
 });
 export const createTaskListV3OutputSchema = taskListV3ResultSchema;
+export const createTaskListV4InputSchema = createTaskListV3InputSchema.safeExtend({
+  parentListId: taskListIdSchema.nullable().optional().default(null)
+});
+export const createTaskListV4OutputSchema = taskListV4ResultSchema;
 
 const versionedTaskListMutationSchema = z
   .object({
@@ -997,14 +1023,20 @@ export const updateTaskListV3InputSchema = updateTaskListV2InputSchema.extend({
   colorToken: taskListColorTokenSchema.nullable()
 });
 export const updateTaskListV3OutputSchema = taskListV3ResultSchema;
+export const updateTaskListV4InputSchema = updateTaskListV3InputSchema.extend({
+  parentListId: taskListIdSchema.nullable()
+});
+export const updateTaskListV4OutputSchema = taskListV4ResultSchema;
 export const archiveTaskListInputSchema = versionedTaskListMutationSchema;
 export const archiveTaskListOutputSchema = taskListResultSchema;
 export const archiveTaskListV2OutputSchema = taskListV2ResultSchema;
 export const archiveTaskListV3OutputSchema = taskListV3ResultSchema;
+export const archiveTaskListV4OutputSchema = taskListV4ResultSchema;
 export const restoreTaskListInputSchema = versionedTaskListMutationSchema;
 export const restoreTaskListOutputSchema = taskListResultSchema;
 export const restoreTaskListV2OutputSchema = taskListV2ResultSchema;
 export const restoreTaskListV3OutputSchema = taskListV3ResultSchema;
+export const restoreTaskListV4OutputSchema = taskListV4ResultSchema;
 
 export const reorderTaskListsInputSchema = z
   .object({
@@ -1029,6 +1061,31 @@ export const reorderTaskListsV2OutputSchema = z
 export const reorderTaskListsV3OutputSchema = z
   .object({
     lists: z.array(taskListV3Schema).max(MAX_BATCH_SIZE)
+  })
+  .strict();
+export const reorderTaskListsV4InputSchema = z
+  .object({
+    mutationId: mutationIdSchema,
+    listIds: z.array(taskListIdSchema).max(MAX_BATCH_SIZE),
+    parentByListId: z.record(taskListIdSchema, taskListIdSchema.nullable()),
+    expectedVersions: expectedTaskListVersionsSchema
+  })
+  .strict()
+  .superRefine(({ listIds, parentByListId, expectedVersions }, context) => {
+    addExactVersionIssues(listIds, expectedVersions, context, ["expectedVersions"]);
+    const ids = new Set(listIds);
+    const parentIds = Object.keys(parentByListId);
+    if (parentIds.length !== listIds.length || parentIds.some((listId) => !ids.has(listId))) {
+      context.addIssue({
+        code: "custom",
+        message: "Parent assignments must cover each reordered List exactly once.",
+        path: ["parentByListId"]
+      });
+    }
+  });
+export const reorderTaskListsV4OutputSchema = z
+  .object({
+    lists: z.array(taskListV4Schema).max(MAX_BATCH_SIZE)
   })
   .strict();
 
@@ -1194,6 +1251,10 @@ export const capabilitySchemasById = {
     input: listTaskListsInputSchema,
     output: listTaskListsV3OutputSchema
   },
+  "lists.list_v4": {
+    input: listTaskListsInputSchema,
+    output: listTaskListsV4OutputSchema
+  },
   "lists.create": {
     input: createTaskListInputSchema,
     output: createTaskListOutputSchema
@@ -1205,6 +1266,10 @@ export const capabilitySchemasById = {
   "lists.create_v3": {
     input: createTaskListV3InputSchema,
     output: createTaskListV3OutputSchema
+  },
+  "lists.create_v4": {
+    input: createTaskListV4InputSchema,
+    output: createTaskListV4OutputSchema
   },
   "lists.update": {
     input: updateTaskListInputSchema,
@@ -1218,6 +1283,10 @@ export const capabilitySchemasById = {
     input: updateTaskListV3InputSchema,
     output: updateTaskListV3OutputSchema
   },
+  "lists.update_v4": {
+    input: updateTaskListV4InputSchema,
+    output: updateTaskListV4OutputSchema
+  },
   "lists.archive": {
     input: archiveTaskListInputSchema,
     output: archiveTaskListOutputSchema
@@ -1229,6 +1298,10 @@ export const capabilitySchemasById = {
   "lists.archive_v3": {
     input: archiveTaskListInputSchema,
     output: archiveTaskListV3OutputSchema
+  },
+  "lists.archive_v4": {
+    input: archiveTaskListInputSchema,
+    output: archiveTaskListV4OutputSchema
   },
   "lists.restore": {
     input: restoreTaskListInputSchema,
@@ -1242,6 +1315,10 @@ export const capabilitySchemasById = {
     input: restoreTaskListInputSchema,
     output: restoreTaskListV3OutputSchema
   },
+  "lists.restore_v4": {
+    input: restoreTaskListInputSchema,
+    output: restoreTaskListV4OutputSchema
+  },
   "lists.reorder": {
     input: reorderTaskListsInputSchema,
     output: reorderTaskListsOutputSchema
@@ -1253,6 +1330,10 @@ export const capabilitySchemasById = {
   "lists.reorder_v3": {
     input: reorderTaskListsInputSchema,
     output: reorderTaskListsV3OutputSchema
+  },
+  "lists.reorder_v4": {
+    input: reorderTaskListsV4InputSchema,
+    output: reorderTaskListsV4OutputSchema
   },
   "lists.remove": {
     input: removeTaskListInputSchema,
@@ -1275,7 +1356,8 @@ export type CoreTaskReadCapabilityId =
   | "planning.daily_ritual_read"
   | "lists.list"
   | "lists.list_v2"
-  | "lists.list_v3";
+  | "lists.list_v3"
+  | "lists.list_v4";
 export type TaskMutationCapabilityId =
   | "tasks.create"
   | "tasks.update"
@@ -1297,18 +1379,23 @@ export type TaskMutationCapabilityId =
   | "lists.create"
   | "lists.create_v2"
   | "lists.create_v3"
+  | "lists.create_v4"
   | "lists.update"
   | "lists.update_v2"
   | "lists.update_v3"
+  | "lists.update_v4"
   | "lists.archive"
   | "lists.archive_v2"
   | "lists.archive_v3"
+  | "lists.archive_v4"
   | "lists.restore"
   | "lists.restore_v2"
   | "lists.restore_v3"
+  | "lists.restore_v4"
   | "lists.reorder"
   | "lists.reorder_v2"
   | "lists.reorder_v3"
+  | "lists.reorder_v4"
   | "lists.remove";
 export type Task = z.output<typeof taskSchema>;
 export type TaskQueryTask = z.output<typeof queryTasksOutputSchema>["tasks"][number];
@@ -1319,6 +1406,7 @@ export type TaskLifecycle = z.output<typeof taskLifecycleSchema>;
 export type TaskList = z.output<typeof taskListSchema>;
 export type TaskListV2 = z.output<typeof taskListV2Schema>;
 export type TaskListV3 = z.output<typeof taskListV3Schema>;
+export type TaskListV4 = z.output<typeof taskListV4Schema>;
 export type TaskListIcon = z.output<typeof taskListIconSchema>;
 export type TaskListColorToken = z.output<typeof taskListColorTokenSchema>;
 export type TaskOrganization = z.output<typeof taskOrganizationSchema>;
