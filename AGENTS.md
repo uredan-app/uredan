@@ -254,6 +254,13 @@ Neon Auth is isolated by environment:
   branch-per-preview;
 - production databases or identities are never cloned into previews.
 
+Production recovery has its own contract in
+[docs/recovery.md](./docs/recovery.md), accepted by ADR 0045. A restore drill
+creates a recovery branch from history that no deployment can reach, never
+restores the production branch in place, uses an ephemeral credential revoked
+at teardown, and commits only a date, restore point, evidence version, digest,
+verdict, and teardown state.
+
 ## Billing rules
 
 Stripe Managed Payments is the merchant of record. The browser sends only the
@@ -305,6 +312,7 @@ pnpm format:check
 pnpm check:architecture
 pnpm env:check
 pnpm mcp:check
+pnpm recovery:check
 pnpm lint
 pnpm typecheck
 pnpm db:check
@@ -342,8 +350,8 @@ A change is complete only when:
   completed UX impact brief linked in the pull request, including
   current-pattern evidence and regression coverage;
 - `pnpm format:check`, `pnpm check:architecture`, `pnpm env:check`,
-  `pnpm mcp:check`, `pnpm lint`, `pnpm typecheck`, relevant tests, and relevant
-  builds pass;
+  `pnpm mcp:check`, `pnpm recovery:check`, `pnpm lint`, `pnpm typecheck`,
+  relevant tests, and relevant builds pass;
 - logs contain no task notes, OAuth tokens, payment details, secrets, or raw
   webhook bodies;
 - the pull request explains validation evidence and any rollout risk.

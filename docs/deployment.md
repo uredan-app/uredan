@@ -201,6 +201,22 @@ product is being prepared. Before production, configure a Uredan-owned Google
 OAuth client on the production Neon project and verify its exact callback and
 trusted domains.
 
+### Backup, restore, and recovery
+
+Production recovery has its own contract in [docs/recovery.md](./recovery.md),
+accepted by [ADR 0045](./adr/0045-neon-backup-restore-and-recovery-evidence.md):
+region, Postgres version, pooling, history retention, point-in-time recovery,
+RPO, RTO, the drill procedure, the recorded drill ledger, and the limits a
+restore cannot undo.
+
+Two rules bind this guide. A drill restores into a new recovery branch created
+from history, never over the production branch, and that branch lives in the
+production project, which no Preview deployment can reach; previews receive
+branch-per-deployment resources from the separate development project, and
+`pnpm recovery:audit:hosted` proves by digest that no hosted variable resolves
+to the recovery endpoint. Drill credentials are ephemeral and revoked at
+teardown, so no standing production-restore access exists between drills.
+
 ## Environment map
 
 `uredan-app`:
@@ -362,7 +378,8 @@ survived it.
 
 Rotate immediately, outside any schedule, when a credential reaches source
 control, build output, logs, screenshots, support content, or a preview
-environment.
+environment. A production restore also ends in rotation; see
+[secret rotation after a restore](./recovery.md#secret-rotation-after-a-restore).
 
 ### Read-only Google Calendar rollout gate
 
@@ -1020,6 +1037,9 @@ the role holder's contact details in the alerting tool, not in this repository.
    the two manual [post-deployment smoke
    checks](./observability.md#post-deployment-smoke-checks). Neither creates
    production customer data.
+8. Before a paid launch, and at least once per quarter, confirm the
+   [recovery drill ledger](./recovery.md#drill-ledger) holds a current passing
+   drill with teardown complete.
 
 Stripe is a separate rollout. Add production-only Managed Payments keys,
 prices, and webhook configuration, verify signed webhook entitlement changes,

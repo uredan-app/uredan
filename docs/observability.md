@@ -253,5 +253,6 @@ It is the continuous monitor instead.
 ## Related
 
 - [Deployment guide](./deployment.md)
+- [Data recovery](./recovery.md)
 - [Testing guide](./testing.md)
 - [ADR 0044: privacy-safe operational telemetry](./adr/0044-privacy-safe-operational-telemetry.md)

@@ -121,6 +121,9 @@ jobs:
       - name: Check environment contract sources
         run: pnpm env:check
 
+      - name: Check recovery contract sources
+        run: pnpm recovery:check
+
       - name: Check MCP capability parity
         run: pnpm mcp:check
 
