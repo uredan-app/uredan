@@ -291,26 +291,107 @@ export const LibraryDateAndChecklistDuration: Story = {
   args: {
     task: {
       ...task,
-      plannedDateLabel: "Wed, Aug 19",
+      plannedDateLabel: "Aug 19",
       plannedStartMinutes: 920,
       checklistPlannedMinutes: 65
     },
     showPlannedStart: true,
     plannedDateControl: (
-      <Button type="button" size="sm" variant="ghost" aria-label="Change planned date">
-        Wed, Aug 19
-      </Button>
+      <TaskDayPicker
+        value="2026-08-19"
+        options={[
+          { value: "2026-08-19", label: "Today" },
+          { value: null, label: "Remove from plan" }
+        ]}
+        trigger="icon"
+        triggerText="Aug 19"
+        triggerLabel={`Planned date for ${task.title}: Wednesday, August 19, 2026`}
+        title="Plan task"
+        className="gap-1 px-0 text-muted-foreground [&>svg]:size-3"
+        onSelect={planTask}
+      />
     )
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    const date = canvas.getByRole("button", { name: "Change planned date" });
+    const date = canvas.getByRole("button", {
+      name: `Planned date for ${task.title}: Wednesday, August 19, 2026`
+    });
+    const dateIcon = date.querySelector<SVGElement>("svg")!;
+    const dateValue = date.querySelector<HTMLElement>("span")!;
     const start = canvasElement.querySelector<HTMLElement>('[data-task-card-start-time="15:20"]')!;
     const checklist = canvas.getByLabelText("Checklist tasks total 1 hour 5 minutes");
+    const title = canvas.getByText(task.title, { exact: true });
+    const center = (node: Element) => {
+      const bounds = node.getBoundingClientRect();
+      return (bounds.top + bounds.bottom) / 2;
+    };
 
     await expect(date).toBeVisible();
     await expect(checklist).toHaveTextContent("1h 5m");
     await expect(date.compareDocumentPosition(start)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    await expect(Math.abs(center(dateIcon) - center(dateValue))).toBeLessThanOrEqual(1);
+    await expect(dateIcon.getBoundingClientRect().bottom).toBeLessThanOrEqual(
+      title.getBoundingClientRect().top
+    );
+  }
+};
+
+export const BraindumpPlacement: Story = {
+  args: {
+    task: { ...task, plannedMinutes: null, inBraindump: true }
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const timeRow = canvasElement.querySelector<HTMLElement>('[data-slot="task-card-time-row"]')!;
+    const braindump = canvas.getByRole("img", { name: "In Braindump" });
+    const title = canvas.getByText(task.title, { exact: true });
+
+    await expect(timeRow).toBeVisible();
+    await expect(timeRow.contains(braindump)).toBe(true);
+    await expect(braindump.querySelector(".lucide-inbox")).toBeVisible();
+    await expect(braindump.getBoundingClientRect().bottom).toBeLessThanOrEqual(
+      title.getBoundingClientRect().top
+    );
+    await expect(
+      canvasElement.querySelectorAll('[data-slot="task-card-time-separator"]')
+    ).toHaveLength(0);
+  }
+};
+
+export const BraindumpPlacementWithDuration: Story = {
+  args: {
+    task: { ...task, inBraindump: true }
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const braindump = canvas.getByRole("img", { name: "In Braindump" });
+    const separator = canvasElement.querySelector<HTMLElement>(
+      '[data-slot="task-card-time-separator"]'
+    )!;
+    const duration = canvasElement.querySelector<HTMLElement>(
+      '[data-task-card-optional-control="duration"]'
+    )!;
+
+    await expect(braindump.compareDocumentPosition(separator)).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING
+    );
+    await expect(separator.compareDocumentPosition(duration)).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING
+    );
+    await expect(duration).toHaveTextContent("45m");
+  }
+};
+
+export const BraindumpProjectionWithoutPlacement: Story = {
+  args: {
+    task: { ...task, plannedMinutes: null }
+  },
+  play: async ({ canvasElement }) => {
+    await expect(
+      canvasElement.querySelector('[data-slot="task-card-time-row"]')
+    ).not.toBeInTheDocument();
+    await expect(canvasElement.querySelector("[data-task-card-braindump]")).not.toBeInTheDocument();
   }
 };
 

@@ -768,6 +768,52 @@ test("navigates URL-addressable task views and searches titles and notes", async
   await expect(page).toHaveURL(/\/tasks\/all\?query=launch$/);
 });
 
+test("marks Braindump results and aligns the planned-date trigger above the title", async ({
+  page
+}, testInfo) => {
+  test.skip(!runsInteractionChecks(testInfo), "Runs on the browser/form-factor reference matrix.");
+  await gotoTasks(page);
+  await selectTaskView(page, "All");
+
+  const libraryTask = (title: string) =>
+    page.locator("[data-task-library-task]").filter({ hasText: title });
+  const braindumpResult = libraryTask("Book the dentist appointment");
+  const backlogResult = libraryTask("Outline next week");
+  const plannedResult = libraryTask("Review launch notes");
+
+  await expect(braindumpResult.getByRole("img", { name: "In Braindump" })).toBeVisible();
+  await expect(backlogResult.getByRole("img", { name: "In Braindump" })).toHaveCount(0);
+  await expect(plannedResult.getByRole("img", { name: "In Braindump" })).toHaveCount(0);
+
+  const braindumpIndicator = await braindumpResult
+    .getByRole("img", { name: "In Braindump" })
+    .boundingBox();
+  const braindumpTitle = await braindumpResult
+    .locator('[data-slot="task-card-title"]')
+    .boundingBox();
+  expect(braindumpIndicator!.y + braindumpIndicator!.height).toBeLessThanOrEqual(
+    braindumpTitle!.y + 1
+  );
+
+  const plannedDate = plannedResult.locator('[data-slot="task-card-planned-date"]');
+  const plannedDateIcon = await plannedDate.locator("svg").boundingBox();
+  const plannedDateValue = await plannedDate
+    .locator("span", { hasText: "Aug" })
+    .last()
+    .boundingBox();
+  const iconCenter = plannedDateIcon!.y + plannedDateIcon!.height / 2;
+  const valueCenter = plannedDateValue!.y + plannedDateValue!.height / 2;
+  expect(Math.abs(iconCenter - valueCenter)).toBeLessThanOrEqual(1);
+
+  if (!isCompactLayout(page)) {
+    const railTask = page
+      .locator("[data-desktop-braindump-task]")
+      .filter({ hasText: "Book the dentist appointment" });
+    await expect(railTask.getByRole("img", { name: "In Braindump" })).toHaveCount(0);
+    await expect(railTask.locator('[data-slot="task-card-time-row"]')).toHaveCount(0);
+  }
+});
+
 test("opens Task Library details, saves changes, and restores row focus", async ({
   page
 }, testInfo) => {
