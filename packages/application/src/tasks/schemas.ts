@@ -367,7 +367,7 @@ export const taskQueryFilterSchema = z.discriminatedUnion("field", [
         .refine((values) => new Set(values).size === values.length, {
           message: "List IDs must be unique."
         }),
-        includeDescendants: z.boolean().optional()
+      includeDescendants: z.boolean().optional()
     })
     .strict(),
   z

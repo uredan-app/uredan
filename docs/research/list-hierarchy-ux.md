@@ -113,23 +113,23 @@ same form (zero extra steps unless changing parent).
 
 ## State, responsive, accessibility, and data contract
 
-| State | Behavior |
-| --- | --- |
-| Entry | Sidebar drag, overflow nest/move-out, or Edit List Parent List. |
-| Completion | Server-authoritative List payload with `parentListId` and sibling `sort_key`. Focus stays on the moved sidebar item or returns to the overflow/Edit trigger. |
-| Cancellation | Drag end without drop; Edit List Cancel; Escape. |
-| Desktop | Tree in the local sidebar; nest highlight versus reorder line. |
-| Mobile / 375 px | Selector indents child names; Parent List in Edit List; List scope in Filters. No sidebar drag. |
-| Keyboard | Move up/down among siblings; Nest under previous / Move out; Edit List Parent List. |
-| Touch | Edit List Parent List; sidebar drag remains desktop-pointer as today. |
-| Reduced motion | Nest/reorder state is immediate; no tree animation. |
-| Loading | Existing List mutation disabled + Saving label. |
-| Empty | A parent with no tasks of its own still shows its empty List copy unless List scope includes sublists that have tasks. |
-| Error / conflict | Named conflict toast; optimistic tree rolls back. Illegal nest (cycle, self, depth) is not applied. |
-| Disabled / read-only | Drag, nest, parent select, and List scope mutation disabled; existing tree remains visible. |
-| Offline | Mock/local Lists update in place. Live custom-icon rules unchanged. Hierarchy mutations follow the same online List write path as rename. |
-| Destructive | Delete promotes children to the removed List's parent (or root). Archive keeps `parentListId`; active children of an archived parent appear at the active root until the parent is restored. |
-| Data | Nullable `parent_list_id` on `task_lists`. Tasks still belong to exactly one List. v1–v3 List contracts omit parent identity. v4 list/create/update/archive/restore/reorder cover the tree. `includeDescendants` is additive on task query/List filters (default false). |
+| State                | Behavior                                                                                                                                                                                                                                                                 |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Entry                | Sidebar drag, overflow nest/move-out, or Edit List Parent List.                                                                                                                                                                                                          |
+| Completion           | Server-authoritative List payload with `parentListId` and sibling `sort_key`. Focus stays on the moved sidebar item or returns to the overflow/Edit trigger.                                                                                                             |
+| Cancellation         | Drag end without drop; Edit List Cancel; Escape.                                                                                                                                                                                                                         |
+| Desktop              | Tree in the local sidebar; nest highlight versus reorder line.                                                                                                                                                                                                           |
+| Mobile / 375 px      | Selector indents child names; Parent List in Edit List; List scope in Filters. No sidebar drag.                                                                                                                                                                          |
+| Keyboard             | Move up/down among siblings; Nest under previous / Move out; Edit List Parent List.                                                                                                                                                                                      |
+| Touch                | Edit List Parent List; sidebar drag remains desktop-pointer as today.                                                                                                                                                                                                    |
+| Reduced motion       | Nest/reorder state is immediate; no tree animation.                                                                                                                                                                                                                      |
+| Loading              | Existing List mutation disabled + Saving label.                                                                                                                                                                                                                          |
+| Empty                | A parent with no tasks of its own still shows its empty List copy unless List scope includes sublists that have tasks.                                                                                                                                                   |
+| Error / conflict     | Named conflict toast; optimistic tree rolls back. Illegal nest (cycle, self, depth) is not applied.                                                                                                                                                                      |
+| Disabled / read-only | Drag, nest, parent select, and List scope mutation disabled; existing tree remains visible.                                                                                                                                                                              |
+| Offline              | Mock/local Lists update in place. Live custom-icon rules unchanged. Hierarchy mutations follow the same online List write path as rename.                                                                                                                                |
+| Destructive          | Delete promotes children to the removed List's parent (or root). Archive keeps `parentListId`; active children of an archived parent appear at the active root until the parent is restored.                                                                             |
+| Data                 | Nullable `parent_list_id` on `task_lists`. Tasks still belong to exactly one List. v1–v3 List contracts omit parent identity. v4 list/create/update/archive/restore/reorder cover the tree. `includeDescendants` is additive on task query/List filters (default false). |
 
 ## Verification plan
 

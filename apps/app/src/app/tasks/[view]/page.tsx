@@ -42,7 +42,7 @@ type TaskLibrarySearchParams = {
   labelMatch?: string | string[];
   sort?: string | string[];
   saved?: string | string[];
-  includeDescendants?: boolean;
+  includeDescendants?: string | string[];
   pages?: string | string[];
 };
 

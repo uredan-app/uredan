@@ -1003,10 +1003,7 @@ export function TasksClient({
   ].filter(Boolean).length;
 
   const activeLists = useMemo(
-    () =>
-      orderedListsByHierarchy(
-        lists.filter((list) => !list.archivedAt)
-      ),
+    () => orderedListsByHierarchy(lists.filter((list) => !list.archivedAt)),
     [lists]
   );
   const activeInspectedTask = useMemo(() => {
@@ -2420,7 +2417,8 @@ export function TasksClient({
     priorityFilters,
     query,
     selectedView,
-    sort
+    sort,
+    includeDescendants
   ]);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: URL restoration intentionally uses stable setters exposed by the navigation hook.
@@ -2604,7 +2602,8 @@ export function TasksClient({
     selectedView,
     sort,
     today,
-    viewCopy?.title
+    viewCopy?.title,
+    includeDescendants
   ]);
   const currentAvailableWorkDestination = useMemo<AvailableWorkDestinationInput | null>(() => {
     if (!taskViewComposer || activeSavedViewId || query.trim()) return null;
@@ -3383,11 +3382,12 @@ export function TasksClient({
         parentListId: placement.parentId ? placement.parentId.replace(/^list:/, "") : null
       };
     });
-    const unchanged =
-      nextLists.every((list, index) => {
-        const current = activeLists[index];
-        return current?.id === list.id && (current.parentListId ?? null) === (list.parentListId ?? null);
-      });
+    const unchanged = nextLists.every((list, index) => {
+      const current = activeLists[index];
+      return (
+        current?.id === list.id && (current.parentListId ?? null) === (list.parentListId ?? null)
+      );
+    });
     if (unchanged) return;
     await persistActiveListHierarchy(nextLists, "List order updated.");
   }
@@ -3420,12 +3420,7 @@ export function TasksClient({
     const parentIndex = parentSiblings.findIndex((list) => list.id === parent.id);
     const followingSibling = parentSiblings[parentIndex + 1];
     await persistActiveListHierarchy(
-      applyListPlacement(
-        activeLists,
-        selectedList.id,
-        grandparentId,
-        followingSibling?.id ?? null
-      ),
+      applyListPlacement(activeLists, selectedList.id, grandparentId, followingSibling?.id ?? null),
       "List moved out."
     );
   }
@@ -3436,9 +3431,7 @@ export function TasksClient({
       const parentId = removed?.parentListId ?? null;
       return current
         .filter((list) => list.id !== listId)
-        .map((list) =>
-          list.parentListId === listId ? { ...list, parentListId: parentId } : list
-        );
+        .map((list) => (list.parentListId === listId ? { ...list, parentListId: parentId } : list));
     });
     mockTasksRef.current = mockTasksRef.current.map((task) =>
       task.listId === listId

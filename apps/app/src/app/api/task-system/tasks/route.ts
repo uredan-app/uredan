@@ -74,7 +74,8 @@ export async function GET(request: Request): Promise<Response> {
       listId: url.searchParams.get("listId") ?? undefined,
       savedViewId: url.searchParams.get("saved") ?? undefined,
       includeDescendants:
-        url.searchParams.get("view") === "list" && url.searchParams.get("includeDescendants") === "1"
+        url.searchParams.get("view") === "list" &&
+        url.searchParams.get("includeDescendants") === "1"
           ? true
           : undefined,
       filters: structuredQueryFilters(url.searchParams),

@@ -602,18 +602,20 @@ describe("task application service", () => {
   it("expands descendant List IDs only when includeDescendants is requested", async () => {
     const childListId = "66666666-6666-4666-8666-666666666666";
     const ports = createPorts();
-    ports.lists.list = vi.fn().mockImplementation(async (_ownerId: string, input: { archived: boolean }) => {
-      if (input.archived) return [];
-      return [
-        list,
-        {
-          ...list,
-          id: childListId,
-          name: "Clients",
-          parentListId: listId
-        }
-      ];
-    });
+    ports.lists.list = vi
+      .fn()
+      .mockImplementation(async (_ownerId: string, input: { archived: boolean }) => {
+        if (input.archived) return [];
+        return [
+          list,
+          {
+            ...list,
+            id: childListId,
+            name: "Clients",
+            parentListId: listId
+          }
+        ];
+      });
     const application = createTaskApplication(ports);
 
     await application.query(createBrowserPrincipal(ownerId), {

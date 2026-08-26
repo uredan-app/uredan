@@ -290,12 +290,7 @@ function TaskLibrary({
     if (section.reorder?.nestable) {
       const canNest = canNestOnto(section.items, sourceIndex, targetIndex);
       const intent = dropIntentFromEvent(event, true, canNest);
-      const nextItems = placeNavigationSubtree(
-        section.items,
-        dragged.itemId,
-        targetItemId,
-        intent
-      );
+      const nextItems = placeNavigationSubtree(section.items, dragged.itemId, targetItemId, intent);
       const movedItem = nextItems.find(({ id }) => id === dragged.itemId);
       if (!movedItem) return;
       void section.reorder.onReorder(
@@ -532,7 +527,11 @@ function TaskLibrary({
                     <SelectGroup key={section.id}>
                       <SelectLabel>{section.label}</SelectLabel>
                       {section.items.map((item) => (
-                        <SelectItem key={item.id} value={item.id} data-depth={navigationItemDepth(item)}>
+                        <SelectItem
+                          key={item.id}
+                          value={item.id}
+                          data-depth={navigationItemDepth(item)}
+                        >
                           <span
                             className="flex items-center gap-2"
                             style={

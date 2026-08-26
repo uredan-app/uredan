@@ -17,10 +17,7 @@ export function childrenByParent(
   return children;
 }
 
-export function descendantListIds(
-  lists: readonly ListHierarchyNode[],
-  rootId: string
-): string[] {
+export function descendantListIds(lists: readonly ListHierarchyNode[], rootId: string): string[] {
   const byParent = childrenByParent(lists);
   const result: string[] = [];
   const stack = [...(byParent.get(rootId) ?? [])].reverse();

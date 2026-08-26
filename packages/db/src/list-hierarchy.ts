@@ -24,10 +24,7 @@ export function childrenByParent(
   return children;
 }
 
-export function descendantListIds(
-  lists: readonly ListHierarchyNode[],
-  rootId: string
-): string[] {
+export function descendantListIds(lists: readonly ListHierarchyNode[], rootId: string): string[] {
   const byParent = childrenByParent(lists);
   const result: string[] = [];
   const stack = [...(byParent.get(rootId) ?? [])].reverse();
@@ -190,9 +187,7 @@ export function applyListPlacement<T extends ListHierarchyNode>(
   beforeListId?: string | null
 ): T[] {
   assertListParentMove(lists, listId, parentListId);
-  const next = lists.map((list) =>
-    list.id === listId ? { ...list, parentListId } : list
-  ) as T[];
+  const next = lists.map((list) => (list.id === listId ? { ...list, parentListId } : list)) as T[];
   const ordered = walkListHierarchy(next);
   const moving = ordered.find((list) => list.id === listId);
   if (!moving) return ordered;

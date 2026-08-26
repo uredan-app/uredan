@@ -242,7 +242,10 @@ export type TaskRepositoryPort = {
   list(ownerId: string, input: ListTasksInput & { localToday: string }): Promise<ListTasksOutput>;
   query(
     ownerId: string,
-    input: QueryTasksInput & { localToday: string; membershipListIds?: readonly string[] }
+    input: Omit<QueryTasksInput, "includeDescendants"> & {
+      localToday: string;
+      membershipListIds?: readonly string[];
+    }
   ): Promise<QueryTasksOutput>;
   get(ownerId: string, taskId: string): Promise<Task | null>;
   listRecentDurationExamples?(
@@ -682,7 +685,11 @@ export function createTaskApplication(ports: TaskApplicationPorts) {
         hierarchy = [...activeLists, ...archivedLists];
         return hierarchy;
       };
-      if (effectiveInput.filters.some((filter) => filter.field === "list" && filter.includeDescendants)) {
+      if (
+        effectiveInput.filters.some(
+          (filter) => filter.field === "list" && filter.includeDescendants
+        )
+      ) {
         const lists = await loadHierarchy();
         effectiveInput = {
           ...effectiveInput,

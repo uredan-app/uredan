@@ -40,6 +40,7 @@ import {
   ListHierarchyError,
   type ListHierarchyNode
 } from "../list-hierarchy";
+import { bumpOwnedTaskVersion } from "./advanced-task-helpers";
 import {
   activeTaskCondition,
   getActiveTaskViews,

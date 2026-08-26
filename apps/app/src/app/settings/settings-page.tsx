@@ -304,7 +304,7 @@ async function SettingsPageContent({ activeSection, searchParams }: SettingsRout
           statusApplication.application.listStatusesV3(statusApplication.principal, {
             listId: null
           }),
-          taskApplication.application.listListsV3(taskApplication.principal, { archived: false })
+          taskApplication.application.listListsV4(taskApplication.principal, { archived: false })
         ])
       : Promise.resolve(null)
   ]);
