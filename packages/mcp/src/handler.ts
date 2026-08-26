@@ -125,8 +125,12 @@ export async function jsonOnlyMcpResponse(response: Response): Promise<Response>
 export function createUredanMcpPostHandler(
   dependencies: UredanMcpHandlerDependencies
 ): (request: Request) => Promise<Response> {
+  const resourceMetadataUrl = new URL(
+    "/.well-known/oauth-protected-resource/mcp",
+    dependencies.config.appOrigin
+  ).toString();
   const protocolHandler = createMcpHandler(
-    (server) => registerUredanMcpTools(server, dependencies),
+    (server) => registerUredanMcpTools(server, { ...dependencies, resourceMetadataUrl }),
     {
       serverInfo: {
         name: "uredan",

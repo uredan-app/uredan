@@ -38,6 +38,7 @@ type CapturedTool = (
   extra: { readonly authInfo?: AuthInfo }
 ) => Promise<{
   readonly content: readonly { readonly type: "text"; readonly text: string }[];
+  readonly _meta?: Record<string, unknown>;
   readonly isError?: boolean;
   readonly structuredContent?: unknown;
 }>;
@@ -138,6 +139,7 @@ describe("MCP tool enforcement", () => {
         openWorldHint: false
       },
       _meta: {
+        securitySchemes: [{ type: "oauth2", scopes: ["calendar:read"] }],
         "uredan/capability": "calendar.events.list",
         "uredan/inputSchema": capability.inputSchema,
         "uredan/outputSchema": capability.outputSchema,
@@ -180,7 +182,8 @@ describe("MCP tool enforcement", () => {
       application: applicationReturningPreferences(),
       audit,
       calendarApplicationFor,
-      rateLimiter: rateLimiter()
+      rateLimiter: rateLimiter(),
+      resourceMetadataUrl: "https://app.uredan.com/.well-known/oauth-protected-resource/mcp"
     });
 
     const result = await callbacks.get("calendar_events_list")!(
@@ -195,6 +198,35 @@ describe("MCP tool enforcement", () => {
     expect(JSON.parse(result.content[0]!.text).error).toEqual({
       code: "PERMISSION_DENIED",
       message: "This connection does not grant the required calendar permission."
+    });
+    expect(result._meta).toEqual({
+      "mcp/www_authenticate": [
+        'Bearer resource_metadata="https://app.uredan.com/.well-known/oauth-protected-resource/mcp", error="insufficient_scope", error_description="This connection does not grant the required calendar permission.", scope="calendar:read"'
+      ]
+    });
+  });
+
+  it("returns a bounded authentication challenge when a tool has no bearer principal", async () => {
+    const application = applicationReturningPreferences();
+    const { callbacks, server } = captureTools();
+    registerUredanMcpTools(server, {
+      application,
+      audit: auditSink(),
+      rateLimiter: rateLimiter(),
+      resourceMetadataUrl: "https://app.uredan.com/.well-known/oauth-protected-resource/mcp"
+    });
+
+    const result = await callbacks.get("preferences_get")!({}, {});
+
+    expect(application.execute).not.toHaveBeenCalled();
+    expect(JSON.parse(result.content[0]!.text).error).toEqual({
+      code: "AUTHENTICATION_REQUIRED",
+      message: "A valid OAuth bearer token is required."
+    });
+    expect(result._meta).toEqual({
+      "mcp/www_authenticate": [
+        'Bearer resource_metadata="https://app.uredan.com/.well-known/oauth-protected-resource/mcp", error="invalid_token", error_description="A valid OAuth bearer token is required.", scope="preferences:read"'
+      ]
     });
   });
 
@@ -225,6 +257,7 @@ describe("MCP tool enforcement", () => {
     expect(configs.get("calendar_event_create_task")).toMatchObject({
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
       _meta: {
+        securitySchemes: [{ type: "oauth2", scopes: ["tasks:write"] }],
         "uredan/capability": "calendar.events.create_task",
         "uredan/requiredScope": "tasks:write"
       }
@@ -280,6 +313,7 @@ describe("MCP tool enforcement", () => {
         openWorldHint: true
       },
       _meta: {
+        securitySchemes: [{ type: "oauth2", scopes: ["tasks:write", "work-sources:read"] }],
         "uredan/capability": "work_sources.items.create_task",
         "uredan/requiredScope": "tasks:write",
         "uredan/requiredScopes": ["tasks:write", "work-sources:read"]
@@ -325,6 +359,16 @@ describe("MCP tool enforcement", () => {
     expect(callbacks.has("labels_list")).toBe(true);
     expect(callbacks.has("labels_reorder")).toBe(true);
 
+    for (const registration of mcpCapabilityRegistrations) {
+      expect(configs.get(registration.name)).toMatchObject({
+        _meta: {
+          securitySchemes: [{ type: "oauth2", scopes: [registration.scope] }],
+          "uredan/capability": registration.capabilityId,
+          "uredan/requiredScope": registration.scope
+        }
+      });
+    }
+
     for (const id of taskCapabilityIds) {
       const capability = taskCapabilityRegistry[id];
       if (!capability.mcp) continue;
@@ -336,6 +380,7 @@ describe("MCP tool enforcement", () => {
           openWorldHint: false
         },
         _meta: {
+          securitySchemes: [{ type: "oauth2", scopes: [capability.mcp.scope] }],
           "uredan/capability": id,
           "uredan/requiredScope": capability.mcp.scope
         }

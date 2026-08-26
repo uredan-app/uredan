@@ -1,0 +1,13 @@
+interface:
+  display_name: "Work on an Uredan task"
+  short_description: "Start and track external work on a task"
+  default_prompt: "Use $work-on-task to start work on this Uredan task."
+dependencies:
+  tools:
+    - type: "mcp"
+      value: "uredan"
+      description: "Authenticated Uredan planner tools"
+      transport: "streamable_http"
+      url: "https://app.uredan.com/mcp"
+policy:
+  allow_implicit_invocation: true

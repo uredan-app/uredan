@@ -33,8 +33,10 @@ the private sources can be removed.
 Treat the following as one versioned release unit:
 
 - `plugins/uredan/plugin.json` and `plugins/uredan/mcp.json`;
-- `plugins/uredan/.codex-plugin/plugin.json`;
-- `plugins/uredan/.mcp.json`;
+- `plugins/uredan/.codex-plugin/plugin.json` and the generated, checked-in
+  `plugins/uredan-codex` local-marketplace adapter;
+- `plugins/uredan/codex-mcp.toml.example` and
+  `plugins/uredan/.claude-mcp.json`;
 - `plugins/uredan/skills/**` and their `agents/openai.yaml` metadata;
 - `plugins/uredan/evals/openai-submission.json`;
 - `.agents/plugins/marketplace.json` and
@@ -57,6 +59,7 @@ a plugin version bump as permission to break them.
 Run before every local or public release:
 
 ```sh
+pnpm plugins:build-codex-adapter
 pnpm plugins:check
 npx -y plugins discover ./plugins/uredan --remote
 python3 /path/to/plugin-creator/scripts/validate_plugin.py plugins/uredan
@@ -98,7 +101,7 @@ pnpm plugins:build-public -- \
 
 It rewrites repository metadata to
 `https://github.com/uredan-app/uredan-cursor-plugin` and omits the Claude and
-OpenAI adapters, submission evaluations, and native `.mcp.json`. Both generated
+OpenAI adapters, submission evaluations, and `.claude-mcp.json`. Both generated
 targets include the root MIT license accepted on 2026-08-25. Public visibility
 and licensing satisfy the Cursor source-license gate beginning with package
 `0.4.2`; vendor review, OAuth, and live host verification remain separate.
@@ -119,19 +122,29 @@ files are deliberately additive:
 - `plugin.json` is the closed, schema-versioned portable manifest;
 - `skills/` is the fixed Agent Skills discovery location;
 - `mcp.json` uses the portable `streamable-http` transport name;
-- `.codex-plugin/plugin.json` retains OpenAI's required install-surface fields;
+- `plugins/uredan-codex` is a deterministic local-marketplace adapter containing
+  the Codex manifest, shared skills, shared asset, and OAuth template but no
+  auto-discovered MCP file;
+- `codex-mcp.toml.example` is the public, secret-free native Codex configuration
+  for the canonical URL, explicit scopes, fixed callback, and predefined OAuth
+  client;
 - the Claude marketplace entry is authoritative for Claude metadata and points
-  to the shared skills and a Claude-native MCP declaration without a duplicate
-  plugin manifest;
+  to the shared skills and `.claude-mcp.json` without a duplicate plugin
+  manifest;
 - host-native MCP declarations may add only documented OAuth client, callback,
   and scope fields that the portable schema cannot express.
 
 Do not put Codex interface metadata or Claude-specific fields into the portable
-manifest. Do not collapse `mcp.json` and `.mcp.json`: their schemas intentionally
-use different transport identifiers. `pnpm plugins:check` keeps the identity,
-version, metadata, endpoint, and skills aligned, while `npx plugins discover`
-exercises cross-client discovery. A conforming package still needs the
-vendor-specific publication and update steps below.
+manifest. Do not collapse `mcp.json`, `codex-mcp.toml.example`, and
+`.claude-mcp.json`: their host schemas and OAuth capabilities intentionally
+differ. In particular, Codex auto-discovers both portable `mcp.json` and native
+`.mcp.json`, so its local marketplace must point to `plugins/uredan-codex`
+instead of the portable source; either URL-only declaration would override the
+native entry that owns the predefined client grant.
+`pnpm plugins:check` keeps the identity, version, metadata, endpoint, OAuth
+template, and skills aligned, while `npx plugins discover` exercises
+cross-client discovery. A conforming package still needs the vendor-specific
+publication and update steps below.
 
 ## Cursor local and fallback validation
 
@@ -225,22 +238,26 @@ OpenAI publishes plugins to one universal directory shared by ChatGPT and
 Codex. The repo marketplace is for authoring, local testing, and team
 distribution; it does not publish the plugin publicly.
 
-### 2026-08-25 OpenAI publication readiness snapshot
+### 2026-08-26 OpenAI publication readiness snapshot
 
-The 0.4.1 package and its OpenAI adapter validate from a clean checkout, the
+The 0.4.3 package and its Codex-only adapter validate from a clean checkout, the
 production MCP URL exposes the expected protected-resource metadata, and fresh
-ChatGPT and Codex discovery reaches the authentication boundary. The checked-in
-submission fixture also covers the required read, write, unsupported,
-work-session, follow-up, independent-session, removal, and revoked-grant cases.
+preconfigured ChatGPT and Codex clients complete browser PKCE authorization
+without a pasted credential. ChatGPT also completed one protected-production
+read. The checked-in submission fixture covers the required read, write,
+unsupported, work-session, follow-up, independent-session, removal, and
+revoked-grant cases.
 
 Do not create a submission draft or report review, approval, publication, or
 live verification yet. The dynamic authorization metadata does not currently
-advertise Uredan's least-privilege MCP scopes. A host smoke may instead use its
-documented preconfigured OAuth client, but no such production smoke has passed.
-Isolated non-production OAuth,
-synthetic reviewer access, and the portal scan/evaluation/review flow are also
-outstanding. The public support URL and exact deployed-server evidence now meet
-the evidence contract recorded in blocker 4 above. Track
+advertise Uredan's least-privilege MCP scopes. The preconfigured ChatGPT read is
+not the complete host matrix: the deployed server still lacks the new per-tool
+OpenAI security descriptors, ChatGPT has not exposed a write tool, and Codex
+0.149.0 does not deliver an effective bearer header during native MCP startup
+after its successful login. Isolated non-production OAuth, synthetic reviewer
+access, and the portal scan/evaluation/review flow are also outstanding. The
+public support URL and exact deployed-server evidence now meet the evidence
+contract recorded in blocker 4 above. Track
 the scope mismatch and production-readiness gate in [#40](https://github.com/uredan-app/uredan/issues/40#issuecomment-5408333079),
 the fresh-host discovery evidence in [#475](https://github.com/uredan-app/uredan/issues/475#issuecomment-5408335343),
 and complete every public-release blocker above before starting the following

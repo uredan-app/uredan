@@ -1,6 +1,6 @@
 {
   "name": "uredan",
-  "version": "0.4.2",
+  "version": "0.4.3",
   "description": "Capture, plan, review, and track external work in your Uredan planner.",
   "author": {
     "name": "Uredan",
@@ -28,6 +28,5 @@
     "brandColor": "#0EA5E9",
     "composerIcon": "./assets/uredan-icon.svg",
     "logo": "./assets/uredan-icon.svg"
-  },
-  "mcpServers": "./.mcp.json"
+  }
 }

@@ -11,7 +11,7 @@ describe("plugin distribution package", () => {
   it("keeps the portable package and native marketplace adapters aligned", () => {
     expect(validatePluginPackage(repositoryRoot)).toEqual({
       plugin: "uredan",
-      version: "0.4.2",
+      version: "0.4.3",
       portableSpec: "1.0.0",
       skills: 4,
       identityProfiles: 5,

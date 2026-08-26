@@ -1,0 +1,17 @@
+[mcp_servers.uredan]
+url = "https://app.uredan.com/mcp"
+scopes = [
+  "offline_access",
+  "tasks:read",
+  "tasks:write",
+  "tasks:delete",
+  "calendar:read",
+  "calendar:write",
+  "work-sources:read",
+  "preferences:read",
+  "preferences:write",
+]
+
+[mcp_servers.uredan.oauth]
+client_id = "client_01KZ135JQ02FNPNV316MGZ9ERC"
+callback_port = 63600
