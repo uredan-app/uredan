@@ -741,6 +741,8 @@
       },
       "exemption": null
     },
+    {
+      "id": "lists.create",
       "description": "Create a List or restore a removed List identity with an owner-scoped removal proof.",
       "application": "lists.create",
       "authentication": "required",
@@ -819,6 +821,8 @@
       },
       "exemption": null
     },
+    {
+      "id": "lists.update",
       "description": "Rename a List using optimistic concurrency.",
       "application": "lists.update",
       "authentication": "required",
@@ -897,6 +901,8 @@
       },
       "exemption": null
     },
+    {
+      "id": "lists.archive",
       "description": "Archive a List while preserving its tasks and independent planner placements.",
       "application": "lists.archive",
       "authentication": "required",
@@ -975,6 +981,8 @@
       },
       "exemption": null
     },
+    {
+      "id": "lists.restore",
       "description": "Restore an archived List.",
       "application": "lists.restore",
       "authentication": "required",
@@ -1053,6 +1061,8 @@
       },
       "exemption": null
     },
+    {
+      "id": "lists.reorder",
       "description": "Reorder Lists with exact optimistic-concurrency coverage.",
       "application": "lists.reorder",
       "authentication": "required",
@@ -1131,6 +1141,8 @@
       },
       "exemption": null
     },
+    {
+      "id": "lists.remove",
       "description": "Permanently remove an archived List after explicit task-unassignment policy.",
       "application": "lists.remove",
       "authentication": "required",
