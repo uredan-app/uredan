@@ -631,6 +631,27 @@ describe("shared product components", () => {
     expect(html).not.toContain("block w-full truncate text-xs");
   });
 
+  it("top-aligns a cached attachment thumbnail with the task text", () => {
+    const html = renderToStaticMarkup(
+      <TaskCard
+        task={{
+          ...task,
+          attachmentPreview: {
+            id: "attachment-1",
+            filename: "garden.jpg",
+            contentType: "image/jpeg",
+            thumbnailDataUrl: "data:image/webp;base64,UklGRg=="
+          }
+        }}
+      />
+    );
+
+    expect(html).toContain('data-slot="task-card-attachment-preview"');
+    expect(html).toContain('src="data:image/webp;base64,UklGRg=="');
+    expect(html).toContain("items-start gap-0.5");
+    expect(html).not.toContain("items-center gap-2");
+  });
+
   it("uses an assigned priority flag and plain accessible due date instead of badges", () => {
     const html = renderToStaticMarkup(
       <TaskCard

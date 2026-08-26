@@ -31,7 +31,9 @@ type Story = StoryObj<typeof meta>;
 export const Default: Story = {
   play: async ({ canvasElement, args }) => {
     const canvas = within(canvasElement);
-    await userEvent.click(canvas.getByRole("checkbox", { name: "Apply Waiting" }));
+    const waiting = canvas.getByRole("checkbox", { name: "Apply Waiting" });
+    await expect(waiting.closest("label")?.getBoundingClientRect().height).toBe(32);
+    await userEvent.click(waiting);
     await expect(args.onToggle).toHaveBeenCalledWith(labels[1], true);
   }
 };
@@ -215,7 +217,13 @@ export const Offline: Story = {
 };
 
 export const Narrow: Story = {
-  parameters: { viewport: { defaultViewport: "mobile1" } }
+  parameters: { viewport: { defaultViewport: "mobile1" } },
+  play: async ({ canvasElement }) => {
+    const waiting = within(canvasElement).getByRole("checkbox", { name: "Apply Waiting" });
+    await expect(waiting.closest("label")?.getBoundingClientRect().height).toBeGreaterThanOrEqual(
+      44
+    );
+  }
 };
 
 export const CompactTaskCardAction: Story = {

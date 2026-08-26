@@ -1,0 +1,13 @@
+interface:
+  display_name: "Plan a focused Uredan day"
+  short_description: "Plan a focused day from your Uredan tasks"
+  default_prompt: "Use $plan-day to review my Uredan tasks and plan today."
+dependencies:
+  tools:
+    - type: "mcp"
+      value: "uredan"
+      description: "Authenticated Uredan planner tools"
+      transport: "streamable_http"
+      url: "https://app.uredan.com/mcp"
+policy:
+  allow_implicit_invocation: true

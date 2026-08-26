@@ -187,6 +187,25 @@ describe("planner view helpers", () => {
     ]);
   });
 
+  it("shows a grouped parent without duplicating its newly unplaced children", () => {
+    const [base] = createDemoTasks("2026-07-27");
+    expect(base).toBeDefined();
+    const parent = { ...base!, id: "group-parent", title: "Prepare launch" };
+    const children = ["draft", "review"].map((id) => ({
+      ...base!,
+      id,
+      parentTaskId: parent.id,
+      plannedDate: null,
+      backlogWeekStart: null,
+      plannedStartMinutes: null
+    }));
+
+    const groups = groupTasks([parent, ...children], ["2026-07-27"]);
+
+    expect(groups["2026-07-27"]?.map(({ id }) => id)).toEqual([parent.id]);
+    expect(groups[BRAINDUMP_GROUP]).toEqual([]);
+  });
+
   it("moves a task to a day without changing other tasks", () => {
     const tasks = createDemoTasks("2026-07-27");
     const moved = moveTaskToGroup(tasks, "demo-book", "2026-07-28");

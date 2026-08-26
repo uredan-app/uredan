@@ -4,6 +4,7 @@ import {
   BellIcon,
   CalendarClockIcon,
   CheckIcon,
+  ImageIcon,
   ListChecksIcon,
   LoaderCircleIcon,
   Repeat2Icon,
@@ -74,6 +75,7 @@ export type TaskCardTask = {
     id: string;
     filename: string;
     contentType: string;
+    thumbnailDataUrl?: string | null;
   } | null;
   origin?: TaskOrigin | null;
   status?: TaskStatusOption | null;
@@ -108,6 +110,7 @@ export type TaskCardProps = {
   task: TaskCardTask;
   onToggle?: (task: TaskCardTask, origin: TaskCompletionOrigin) => void | Promise<void>;
   onEdit?: (task: TaskCardTask, event: React.MouseEvent<HTMLElement>) => void;
+  onAttachmentThumbnailGenerated?: (attachmentId: string, dataUrl: string) => void;
   keyboardShortcuts?: string;
   durationControl?: React.ReactNode;
   /**
@@ -132,6 +135,93 @@ export type TaskCardProps = {
   readOnly?: boolean;
   className?: string;
 };
+
+const taskAttachmentThumbnailClassName =
+  "pointer-events-none relative z-10 size-11 shrink-0 rounded-md border border-border sm:size-9";
+
+function TaskAttachmentThumbnail({
+  attachment,
+  onGenerated
+}: {
+  attachment: NonNullable<TaskCardTask["attachmentPreview"]>;
+  onGenerated?: TaskCardProps["onAttachmentThumbnailGenerated"];
+}) {
+  const [online, setOnline] = React.useState(true);
+  const [remoteFailed, setRemoteFailed] = React.useState(false);
+  const [failedCachedSource, setFailedCachedSource] = React.useState<string | null>(null);
+  const generatedAttachmentIdRef = React.useRef<string | null>(null);
+
+  React.useEffect(() => {
+    const update = () => {
+      const nextOnline = navigator.onLine;
+      setOnline(nextOnline);
+      if (nextOnline) setRemoteFailed(false);
+    };
+    update();
+    window.addEventListener("online", update);
+    window.addEventListener("offline", update);
+    return () => {
+      window.removeEventListener("online", update);
+      window.removeEventListener("offline", update);
+    };
+  }, []);
+
+  const cachedThumbnail = attachment.thumbnailDataUrl ?? null;
+  const source =
+    cachedThumbnail && cachedThumbnail !== failedCachedSource
+      ? cachedThumbnail
+      : online && !remoteFailed
+        ? `/api/task-attachments/${encodeURIComponent(attachment.id)}/content?thumbnail=1`
+        : null;
+
+  if (!source) {
+    return (
+      <span
+        data-slot="task-card-attachment-fallback"
+        data-offline={!cachedThumbnail && !online ? "true" : undefined}
+        aria-hidden="true"
+        className={cn(
+          taskAttachmentThumbnailClassName,
+          "flex items-center justify-center bg-muted text-muted-foreground"
+        )}
+      >
+        <ImageIcon className="size-4" />
+      </span>
+    );
+  }
+
+  return (
+    <img
+      key={`${attachment.id}:${online ? "online" : "offline"}`}
+      data-slot="task-card-attachment-preview"
+      src={source}
+      alt=""
+      className={cn(taskAttachmentThumbnailClassName, "object-cover")}
+      onError={() => {
+        if (source === cachedThumbnail) setFailedCachedSource(source);
+        else setRemoteFailed(true);
+      }}
+      onLoad={(event) => {
+        if (cachedThumbnail || !onGenerated || generatedAttachmentIdRef.current === attachment.id) {
+          return;
+        }
+        try {
+          const canvas = document.createElement("canvas");
+          canvas.width = 48;
+          canvas.height = 48;
+          const context = canvas.getContext("2d");
+          if (!context) return;
+          context.drawImage(event.currentTarget, 0, 0, 48, 48);
+          const dataUrl = canvas.toDataURL("image/webp", 0.55);
+          generatedAttachmentIdRef.current = attachment.id;
+          onGenerated(attachment.id, dataUrl);
+        } catch {
+          // The authenticated thumbnail remains visible; local caching is best effort.
+        }
+      }}
+    />
+  );
+}
 
 const priorityLabels: Record<TaskPriority, string> = {
   none: "No",
@@ -383,6 +473,7 @@ function TaskCard({
   task,
   onToggle,
   onEdit,
+  onAttachmentThumbnailGenerated,
   keyboardShortcuts,
   durationControl,
   durationPending = false,
@@ -495,7 +586,7 @@ function TaskCard({
             className={cn(
               "relative flex w-full min-w-0 items-start gap-0.5 rounded-md px-1 pb-0 text-left",
               hasTimingMetadata ? "pt-0" : "min-h-11 pt-3 sm:min-h-8 sm:pt-2",
-              task.attachmentPreview ? "items-center gap-2" : "flex-col"
+              task.attachmentPreview ? "gap-2" : "flex-col"
             )}
           >
             <button
@@ -516,11 +607,10 @@ function TaskCard({
               <span className="sr-only">View details for {task.title}</span>
             </button>
             {task.attachmentPreview ? (
-              <img
-                data-slot="task-card-attachment-preview"
-                src={`/api/task-attachments/${encodeURIComponent(task.attachmentPreview.id)}/content`}
-                alt=""
-                className="pointer-events-none relative z-10 size-11 shrink-0 rounded-md border border-border object-cover sm:size-9"
+              <TaskAttachmentThumbnail
+                key={task.attachmentPreview.id}
+                attachment={task.attachmentPreview}
+                onGenerated={onAttachmentThumbnailGenerated}
               />
             ) : null}
             <span className="pointer-events-none relative z-10 flex min-w-0 flex-1 flex-col">

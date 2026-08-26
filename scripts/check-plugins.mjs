@@ -1,9 +1,32 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, lstatSync, readFileSync, readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 
 const CANONICAL_MCP_URL = "https://app.uredan.com/mcp";
+const CODEX_OAUTH_CLIENT_ID = "client_01KZ135JQ02FNPNV316MGZ9ERC";
+const CODEX_OAUTH_CALLBACK_PORT = 63600;
+const CODEX_OAUTH_SCOPES = [
+  "offline_access",
+  "tasks:read",
+  "tasks:write",
+  "tasks:delete",
+  "calendar:read",
+  "calendar:write",
+  "work-sources:read",
+  "preferences:read",
+  "preferences:write"
+];
 const EXPECTED_SKILLS = ["capture-work", "plan-day", "review-work", "work-on-task"];
+const CODEX_ADAPTER_FILES = [
+  ".codex-plugin/plugin.json",
+  "README.md",
+  "assets/uredan-icon.svg",
+  "codex-mcp.toml.example",
+  ...EXPECTED_SKILLS.flatMap((skill) => [
+    `skills/${skill}/SKILL.md`,
+    `skills/${skill}/agents/openai.yaml`
+  ])
+].sort();
 const AGENT_PLUGINS_SPEC_VERSION = "1.0.0";
 const AGENT_PLUGIN_SCHEMA = `https://agent-plugins.org/schemas/${AGENT_PLUGINS_SPEC_VERSION}/plugin.schema.json`;
 const AGENT_PLUGIN_MCP_SCHEMA = `https://agent-plugins.org/schemas/${AGENT_PLUGINS_SPEC_VERSION}/mcp.schema.json`;
@@ -68,6 +91,18 @@ function readJson(root, relativePath) {
 
 function readText(root, relativePath) {
   return readFileSync(path.join(root, relativePath), "utf8");
+}
+
+function relativeFiles(root, directory = "") {
+  const current = path.join(root, directory);
+  return readdirSync(current)
+    .flatMap((entry) => {
+      const relativePath = path.join(directory, entry);
+      return lstatSync(path.join(root, relativePath)).isDirectory()
+        ? relativeFiles(root, relativePath)
+        : [relativePath];
+    })
+    .sort();
 }
 
 function validateClosedObject(value, allowedFields, label) {
@@ -137,7 +172,8 @@ export function validatePluginPackage(
   const portableManifest = readJson(root, "plugins/uredan/plugin.json");
   const codexManifest = readJson(root, "plugins/uredan/.codex-plugin/plugin.json");
   const portableMcp = readJson(root, "plugins/uredan/mcp.json");
-  const nativeMcp = readJson(root, "plugins/uredan/.mcp.json");
+  const codexMcp = readText(root, "plugins/uredan/codex-mcp.toml.example");
+  const claudeMcp = readJson(root, "plugins/uredan/.claude-mcp.json");
   const codexMarketplace = readJson(root, ".agents/plugins/marketplace.json");
   const claudeMarketplace = readJson(root, ".claude-plugin/marketplace.json");
   const evals = readJson(root, "plugins/uredan/evals/openai-submission.json");
@@ -170,7 +206,26 @@ export function validatePluginPackage(
     codexManifest.version === portableManifest.version,
     "Codex version must match portable plugin"
   );
-  invariant(codexManifest.mcpServers === "./.mcp.json", "Codex must use shared MCP config");
+  invariant(
+    codexManifest.mcpServers === undefined,
+    "Codex must not override its predefined-client native MCP config"
+  );
+  invariant(
+    !existsSync(path.join(root, "plugins/uredan/.mcp.json")),
+    "Codex auto-discovery must not find a URL-only root .mcp.json"
+  );
+  const codexAdapterRoot = path.join(root, "plugins/uredan-codex");
+  invariant(
+    JSON.stringify(relativeFiles(codexAdapterRoot)) === JSON.stringify(CODEX_ADAPTER_FILES),
+    "Codex local adapter file allowlist drifted"
+  );
+  for (const relativePath of CODEX_ADAPTER_FILES) {
+    const sourcePath = path.join(root, "plugins/uredan", relativePath);
+    invariant(
+      readFileSync(path.join(codexAdapterRoot, relativePath)).equals(readFileSync(sourcePath)),
+      `Codex local adapter drifted from ${relativePath}`
+    );
+  }
   invariant(
     !existsSync(path.join(root, "plugins/uredan/.claude-plugin/plugin.json")),
     "Claude metadata must live in the marketplace entry, not a duplicate plugin manifest"
@@ -200,9 +255,16 @@ export function validatePluginPackage(
     );
   }
 
-  const nativeServer = nativeMcp.mcpServers?.uredan;
-  invariant(nativeServer?.type === "http", "Native MCP server must use remote HTTP");
-  invariant(nativeServer?.url === CANONICAL_MCP_URL, "Native MCP URL must be canonical");
+  const expectedCodexMcp = `[mcp_servers.uredan]\nurl = "${CANONICAL_MCP_URL}"\nscopes = [\n${CODEX_OAUTH_SCOPES.map((scope) => `  "${scope}",`).join("\n")}\n]\n\n[mcp_servers.uredan.oauth]\nclient_id = "${CODEX_OAUTH_CLIENT_ID}"\ncallback_port = ${CODEX_OAUTH_CALLBACK_PORT}\n`;
+  invariant(codexMcp === expectedCodexMcp, "Codex OAuth MCP template drifted");
+  invariant(
+    !/(?:client_secret|access_token|refresh_token|bearer_token)/u.test(codexMcp),
+    "Codex OAuth MCP template must remain secret-free"
+  );
+
+  const claudeServer = claudeMcp.mcpServers?.uredan;
+  invariant(claudeServer?.type === "http", "Claude MCP server must use remote HTTP");
+  invariant(claudeServer?.url === CANONICAL_MCP_URL, "Claude MCP URL must be canonical");
 
   for (const field of ["websiteURL", "privacyPolicyURL", "termsOfServiceURL"]) {
     invariant(
@@ -229,7 +291,10 @@ export function validatePluginPackage(
   }
 
   const codexEntry = codexMarketplace.plugins?.find((entry) => entry.name === "uredan");
-  invariant(codexEntry?.source?.path === "./plugins/uredan", "Codex marketplace path is invalid");
+  invariant(
+    codexEntry?.source?.path === "./plugins/uredan-codex",
+    "Codex marketplace path is invalid"
+  );
   invariant(codexEntry?.policy?.installation === "AVAILABLE", "Codex install policy is missing");
   invariant(codexEntry?.policy?.authentication === "ON_INSTALL", "Codex auth policy is missing");
   invariant(codexEntry?.category === "Productivity", "Codex category is missing");
@@ -247,7 +312,10 @@ export function validatePluginPackage(
   invariant(claudeEntry?.strict === false, "Claude marketplace entry must be authoritative");
   invariant(claudeEntry?.category === "productivity", "Claude category is missing");
   invariant(claudeEntry?.skills === "./skills/", "Claude must use the shared skills directory");
-  invariant(claudeEntry?.mcpServers === "./.mcp.json", "Claude must use shared MCP config");
+  invariant(
+    claudeEntry?.mcpServers === "./.claude-mcp.json",
+    "Claude must use its native MCP config"
+  );
   for (const field of ["description", "author", "homepage", "repository", "keywords"]) {
     invariant(
       JSON.stringify(claudeEntry[field]) === JSON.stringify(portableManifest[field]),

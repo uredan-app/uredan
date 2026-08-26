@@ -18,6 +18,13 @@ const item = {
   externalUrl: "https://github.com/uredan-app/uredan/issues/344",
   stale: false
 };
+const seenItem = {
+  ...item,
+  id: "10000000-0000-4000-8000-000000000002",
+  title: "Review planner keyboard behavior",
+  repository: { ...item.repository, number: 345 },
+  externalUrl: "https://github.com/uredan-app/uredan/issues/345"
+};
 const onItemKindChange = fn();
 const onRelationshipChange = fn();
 const onOrganizationChange = fn();
@@ -147,6 +154,34 @@ export const Default: Story = {
 };
 
 export const Empty: Story = { args: { items: [] } };
+
+export const NewItems: Story = {
+  args: { items: [item, seenItem], newItemIds: [item.id] },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const newItem = canvas.getByRole("link", { name: `New item: ${item.title}` });
+    const newItemCard = newItem.closest(`[data-available-work-item="${item.id}"]`);
+    const marker = newItemCard?.querySelector<HTMLElement>(
+      `[data-available-work-new-item="${item.id}"]`
+    );
+
+    await expect(newItemCard).not.toBeNull();
+    if (!marker) throw new globalThis.Error("New item marker was not rendered.");
+    const markerStyle = getComputedStyle(marker);
+    const markerRect = marker.getBoundingClientRect();
+    await expect(markerRect.width).toBe(6);
+    await expect(markerRect.height).toBe(6);
+    await expect(markerStyle.visibility).toBe("visible");
+    await expect(markerStyle.opacity).toBe("1");
+    await expect(markerStyle.backgroundColor).not.toBe("rgba(0, 0, 0, 0)");
+    await expect(markerStyle.backgroundColor).not.toBe("transparent");
+    await expect(canvas.getByRole("link", { name: seenItem.title })).toBeInTheDocument();
+    await expect(
+      canvas.queryByRole("link", { name: `New item: ${seenItem.title}` })
+    ).not.toBeInTheDocument();
+    await expect(canvasElement.querySelectorAll("[data-available-work-new-item]")).toHaveLength(1);
+  }
+};
 
 export const PlanningPicker: Story = {
   play: async ({ canvasElement, args }) => {

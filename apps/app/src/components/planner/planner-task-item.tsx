@@ -171,7 +171,6 @@ import {
   SelectTrigger,
   SidePanel,
   LabelColorIcon,
-  TaskCard,
   TaskActionsContextMenuContent,
   TaskActionsDropdownMenu,
   TaskCompletionCelebration,
@@ -219,6 +218,7 @@ import {
   type TaskDayOption,
   type TaskAttachmentDraft
 } from "@uredan/ui";
+import { TaskCard } from "../task-card";
 import { addDays, format, parseISO } from "date-fns";
 import {
   ChevronLeftIcon,

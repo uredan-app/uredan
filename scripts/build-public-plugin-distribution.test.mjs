@@ -83,7 +83,7 @@ describe("public plugin distribution", () => {
 
     expect(firstResult).toEqual({
       target: "claude",
-      version: "0.4.2",
+      version: "0.4.3",
       sourceCommit,
       publicRepository: "https://github.com/uredan-app/uredan-claude-plugin",
       files: 17
@@ -123,7 +123,7 @@ describe("public plugin distribution", () => {
 
     expect(firstResult).toEqual({
       target: "cursor",
-      version: "0.4.2",
+      version: "0.4.3",
       sourceCommit,
       publicRepository: "https://github.com/uredan-app/uredan-cursor-plugin",
       files: 10
@@ -141,7 +141,7 @@ describe("public plugin distribution", () => {
     }
     expect(provenance.files).not.toHaveProperty(".claude-plugin/marketplace.json");
     expect(provenance.files).not.toHaveProperty(".codex-plugin/plugin.json");
-    expect(provenance.files).not.toHaveProperty(".mcp.json");
+    expect(provenance.files).not.toHaveProperty(".claude-mcp.json");
     expect(provenance.files).not.toHaveProperty("skills/capture-work/agents/openai.yaml");
     expect(readFileSync(path.join(first, "LICENSE"), "utf8")).toContain("MIT License");
   });

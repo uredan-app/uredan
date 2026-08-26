@@ -623,6 +623,89 @@ cover grouped rich options and selected rendering. Focused Settings, import,
 and public appearance tests exercise pointer and keyboard selection at desktop
 and 375 px, followed by Storybook accessibility, lint, type, and build gates.
 
+## Compact menu and picker density UX impact
+
+### User outcome and frequency
+
+People can scan and choose from dropdown menus, Select lists, and frequent task
+property pickers without desktop rows consuming touch-sized space. These choices
+appear throughout Planner, Tasks, task details, Settings, and contextual work
+capture. Success means actionable choice rows use the accepted 32 px compact
+desktop tier while touch layouts retain at least 44 px targets.
+
+### Existing journey and regression surface
+
+The journey remains activate the existing trigger, scan the same choices, make
+one selection, or press Escape to cancel and return focus. The standard-flow
+step delta is zero. The affected shared surfaces are DropdownMenu, ContextMenu,
+Select, planned-date choices, Status choices, smart-title suggestions, and the
+searchable Labels picker. Adjacent regressions are grouped labels, icons and
+checkmarks, long-name truncation, loading and disabled rows, nested menus,
+scrollable lists, keyboard roving focus, pointer highlighting, outside
+dismissal, mobile task actions, 375 px touch targets, and reduced motion.
+
+### Current pattern evidence
+
+The accepted authenticated-control, compact task-card, and Available work
+guidance already defines 32 px desktop controls and at least 44 px touch
+targets. The supplied production Planner capture reviewed on 2026-08-25 shows
+the current desktop density mismatch. Code and shared stories confirm that menu
+and Select rows render around 36 px, planned-date and Status rows render at
+40 px, and Labels rows remain 44 px at desktop. This is a narrow correction to
+an exact accepted Uredan pattern, so additional external-product research would
+not change the interaction, insertion point, or hierarchy.
+
+### Options and rejected alternatives
+
+1. Shrink every row at every viewport. Rejected because mobile and coarse
+   pointers still require at least 44 px effective targets.
+2. Add compact classes only to the Labels picker. Rejected because the same
+   density drift would remain across shared menus, Select lists, and adjacent
+   task-property pickers.
+3. Reduce type size below the established 14/20 control scale. Rejected because
+   spacing, not legibility, causes the mismatch.
+4. Keep 44 px rows below 768 px and use one 32 px desktop choice-row tier with
+   tighter vertical padding across shared primitives and exact picker lists.
+   Selected because it restores the existing responsive control contract
+   without adding a variant or changing any journey.
+
+### Recommended integration and before/after steps
+
+Keep popup surfaces, triggers, labels, icons, check indicators, separators,
+grouping, and option order unchanged. Actionable menu, Select, date, Status,
+smart-title, and Labels rows retain a 44 px minimum below 768 px and use a 32 px
+minimum at desktop. Reduce desktop vertical item padding to fit that tier;
+retain the existing compact horizontal inset unless a picker already uses a
+smaller one. Opening and choosing remain two activations before and after;
+selection still closes or stays open according to the existing component.
+
+### State, responsive, accessibility, and data contract
+
+- At 375 px and below 768 px, actionable rows remain at least 44 px tall. At
+  768, 1280, and 1440 px they use the 32 px visual tier and allow wrapped
+  content to grow beyond that minimum when necessary.
+- Pointer highlighting, touch selection, arrow keys, Home/End, typeahead,
+  Enter, Escape, outside dismissal, focus return, focus rings, and reduced
+  motion remain owned by the existing Base UI primitives and picker controls.
+- Loading, empty, error, disabled, read-only, offline, pending, rollback, and
+  destructive behavior keeps the same content and authority. Compact geometry
+  never hides a reason, icon, check state, suggestion marker, or recovery
+  action.
+- No task data, ownership, entitlement, persistence, browser route,
+  application capability, or MCP contract changes.
+
+### Verification plan
+
+- Extend shared DropdownMenu, ContextMenu, Select, planned-date, Status,
+  smart-title, and Labels stories or source checks to assert the 44 px mobile
+  and 32 px desktop class contract while retaining existing interaction tests.
+- Visually inspect representative open menu, Select, and Labels surfaces at
+  375 px and 1280 px in light and dark appearance; verify long names, grouped
+  choices, keyboard focus, selected checks, and no horizontal overflow.
+- Run shared UI tests, Storybook accessibility and build, focused Planner and
+  Tasks coverage, formatting, architecture, MCP, lint, typecheck, tests, and
+  relevant builds.
+
 ## Scroll and feedback state refinement UX impact
 
 ### User outcome and frequency
@@ -2272,13 +2355,14 @@ destination, onboarding step, Planner-header action, or connection prompt in an
 empty Timeline. Google Calendar is the first provider. Its provider surface
 leads with the copy **Show events beside your tasks. Uredan cannot change
 Google Calendar.** Before connection it exposes **Connect Google Calendar**.
-After connection, keep one provider heading and show a repeated section for
-each independently authorized account, identified by its verified email. Each
-section owns its calendar selection, status, recovery, and **Disconnect
-account** action. Put **Add another account** above the connected-account list,
-after its read-only disclosure. Keep connected accounts and **Calendar
-preferences** in separate sibling cards under the one provider. Do not require
-a nickname or profile permission and do not add a global active-account switcher.
+After connection, keep one provider heading and one **Calendar preferences**
+card. Its account choice selects one independently authorized account,
+identified by its verified email and a compact decorative provider source
+mark. The selected account detail owns its calendar selection, status,
+recovery, and **Disconnect account** action. Put **Add another account** above
+Calendar preferences, after its read-only disclosure. Do not render a separate
+Connected accounts card, require a nickname or profile permission, or add a
+global active-account switcher.
 Provider consent returns with that account's primary calendar enabled.
 **Choose calendars** is optional inline configuration in the account section,
 with all other calendars off until selected.
@@ -2292,11 +2376,13 @@ exact shared calendar is also selected through another account, the row says
 **Also enabled via _account_** so disabling one source does not imply that its
 deduplicated events must disappear.
 
-For a connected provider, show its approved mark once beside the provider
-name, then quiet account rows and one selected account's inline calendar
-preferences. Do not repeat provider marks as account avatars or introduce a
-global account switcher. Desktop may place account choices beside the selected
-calendar list; at 375 px use one labelled account selector above the list.
+For a connected provider, show its approved mark beside the provider name and
+repeat it at compact size in account choices only as source recognition. It is
+decorative, never replaces the verified email, and does not become an account
+avatar. Desktop may place account choices beside the selected account detail
+and calendar list; at 375 px use one labelled account selector above that same
+detail. Keep status, recovery, retry, reconnect, and disconnect actions with
+the selected account rather than duplicating an account summary card.
 Calendar rows pair the immediate-selection checkbox with a visible color
 indicator, complete calendar name, state text, and a labelled settings action.
 
@@ -2468,10 +2554,17 @@ loaded first page contains items not yet seen on this device. The dot is a quiet
 recognition cue, never a count, global notification, provider lifecycle state,
 or sole accessible signal; the tab's accessible name also reports **new items**.
 Clear the cue automatically only after that source's successful item list is
-rendered. Retain a bounded device-local ledger of opaque Uredan item IDs per
-owner and provider; do not store titles, repository names, URLs, provider
-payloads, or account-level read state. Loading and error states do not clear the
-cue, and no explicit mark-read action is added.
+rendered. Before acknowledging those IDs, snapshot the previously unseen IDs
+for the continuous source visit and mark each corresponding result row with the
+same small blue recognition dot. Prefix the row link's accessible name with
+**New item:** so color is not the only signal. Search, filtering, refresh, and
+Load more do not end the visit; newly rendered unseen rows join it. Switching to
+another source clears the ephemeral row markers, and returning does not remark
+IDs already stored as seen. Retain a bounded device-local ledger of opaque
+Uredan item IDs per owner and provider; do not store titles, repository names,
+URLs, provider payloads, or account-level read state. Loading and error states
+do not acknowledge IDs or clear an active visit, and no explicit mark-read
+action is added.
 Loading preserves source tabs and panel geometry; stale rows remain readable
 but cannot create tasks; failures stay scoped; offline and read-only states
 disable creation without hiding provenance or cleanup. Do not render a
@@ -2656,7 +2749,7 @@ existing popover and fill the existing Hours and Minutes draft without saving.
 Labels may offer **Suggest labels** inside its existing picker and identify only
 matching active owner labels without applying them. Group as checklist may
 prefill its existing required parent-title field, but never overwrites user
-input or submits the recoverable-destructive operation.
+input or submits the placement-changing operation.
 
 When **Set duration automatically for new tasks** is enabled in Planning
 settings, creating a task without a supplied duration returns that task with one
@@ -2961,8 +3054,10 @@ The complete interaction and recovery contract is recorded in
   Escape, and expose a labelled title.
 - A context-menu selection of two or more tasks may open one compact dialog to
   name a parent task and atomically convert the selected rows into its ordered
-  checklist. State that sources move to recoverable Trash; never perform the
-  parent, checklist, and Trash changes as separate browser mutations.
+  checklist. State that the sources move inside the parent and keep their task
+  details; a shared execution placement transfers to the parent while every
+  child becomes unplaced. Never perform the parent, relationship, and placement
+  changes as separate browser mutations.
 - Popovers return focus to their trigger. Task details trap focus, expose a
   labelled dialog title, and provide an explicit Close action.
 - Movement and destructive actions restore a predictable focus target after

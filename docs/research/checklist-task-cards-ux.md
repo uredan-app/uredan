@@ -399,6 +399,111 @@ planned linked child remains in its date or Backlog destination.
   Braindump grouping, sync protocol/server, Planner and Tasks projection,
   formatting, architecture, MCP, lint, typecheck, app tests, and build gates.
 
+## Grouped-child planner visibility correction
+
+Reviewed: 2026-08-25
+
+### User outcome and frequency
+
+After grouping selected tasks, an owner sees one new parent in the ordinary
+Planner destination and the selected tasks only inside that parent's checklist.
+Grouping is occasional, while scanning the resulting day is frequent. Success
+means grouping tasks from one day or Backlog leaves one parent projection with
+no duplicate child cards; explicitly planning a child later still gives that
+child its ordinary execution projection.
+
+### Existing journey and regression surface
+
+The standard flow remains select at least two tasks -> **Group as checklist** ->
+review or enter the parent title -> **Create parent task**. The existing v2
+capability transfers a shared placement to the parent but also retains that
+placement on every linked child. The accepted child-projection helper therefore
+renders the parent and each child separately in the same day or Backlog, in
+addition to rendering the children under the expanded parent.
+
+The step-count delta is zero. The regression surface is the atomic grouping
+transaction, shared and mixed placement, scheduled starts, source versions and
+sync revisions, parent placement/order, List convergence, Planner and Tasks live
+state, cached replica reconciliation, checklist expansion, later explicit child
+planning, v2 compatibility, browser/MCP parity, failure rollback, and focus
+return after the selected source cards disappear.
+
+### Current pattern evidence
+
+ADR 0034 already establishes that an unplaced linked child appears only inside
+its parent and that a child becomes an ordinary Planner projection after an
+explicit placement. The grouping transaction already creates the parent at the
+sources' shared placement. Moving the sources to the accepted unplaced-child
+state therefore uses the exact current hierarchy and projection rules rather
+than introducing a new interaction. Additional external-product research would
+not change the insertion point or information hierarchy of this narrow
+correction.
+
+### Options and rejected alternatives
+
+1. Hide every linked child in the Planner presentation while retaining its
+   persisted placement. Rejected because the UI would conceal an explicitly
+   planned child and disagree with task queries, Timeline, MCP, and other
+   projections.
+2. Clear placement through follow-up browser mutations after grouping. Rejected
+   because failure could leave a partial parent/child result and MCP clients
+   would receive different semantics.
+3. Version the grouping capability and atomically clear source placement while
+   transferring a shared placement to the parent. Selected because the parent
+   becomes the one execution projection, source task identity and fields remain
+   intact, rollback stays all-or-nothing, and later child planning continues to
+   use the ordinary capability.
+
+### Recommended integration and before/after steps
+
+Keep the existing dialog and action count. Clarify that selected tasks move
+inside the parent and keep their details. On successful v3 grouping, create and
+place the parent as today, clear each child's planned day, Backlog week, and
+scheduled start, link the children in visible order, and publish every changed
+task in one owner transaction. The initiating projection removes the selected
+cards, inserts the parent, clears selection, closes the dialog, announces the
+result, and opens the parent details as before. Cancel and Escape still return
+focus without changing data.
+
+The v1 recoverable-Trash and v2 placement-preserving contracts remain callable
+for existing clients. Browser and MCP use v3 for the corrected behavior.
+
+### State, responsive, accessibility, and data contract
+
+- Desktop, 375 px mobile, pointer, touch, keyboard, dialog focus trapping,
+  cancellation, focus return, and reduced motion reuse the existing grouping
+  surface. The correction adds no control, destination, modal, or recurring
+  step.
+- Loading and saving keep the current dialog state. Failure or version conflict
+  leaves the parent absent and every source linked and placed exactly as before;
+  retry uses the existing idempotency boundary. Read-only and offline grouping
+  remain unavailable. No destructive or Undo state is added.
+- An empty or mixed-placement selection creates an unplaced parent and unplaced
+  children. A common day or Backlog transfers to the parent. Clearing a planned
+  day also clears the child's scheduled start. Due date, List, labels, priority,
+  duration, completion, notes, attachments, reminders, and lifecycle remain
+  unchanged.
+- The server remains authoritative for ownership, entitlement, exact versions,
+  one-level nesting, recurrence rejection, placement, relationship order, and
+  sync revisions. The versioned browser and MCP adapters call the same
+  application capability.
+
+### Verification plan
+
+- Persistence tests prove v3 transfers shared day and Backlog placement to the
+  parent, clears every child's placement and scheduled start, preserves other
+  fields, handles mixed Lists/placements, publishes current versions, and rolls
+  back atomically on conflict.
+- Keep v1 and v2 contract tests to prove compatibility. Add browser route, MCP
+  registration, schema, registry, and application coverage for v3.
+- Planner and Tasks tests verify live success removes grouped children from the
+  ordinary projection, inserts the parent, preserves expanded checklist order,
+  and lets a later explicit child placement restore one ordinary projection.
+- Re-run grouping dialog stories at desktop and 375 px, keyboard cancellation,
+  read-only/offline disabling, replica sync reconciliation, Planner projection,
+  formatting, architecture, MCP, database, lint, typecheck, tests, Storybook,
+  and app build gates.
+
 ## Task-backed grouping and offline continuity amendment
 
 Reviewed: 2026-08-20

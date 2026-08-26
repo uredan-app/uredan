@@ -107,7 +107,6 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
-  TaskCard,
   TaskChecklistPopover,
   TaskDayPicker,
   TaskDurationPicker,

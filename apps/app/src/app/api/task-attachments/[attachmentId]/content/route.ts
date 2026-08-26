@@ -1,4 +1,7 @@
-import { readPrivateTaskAttachment } from "@/lib/task-attachment-storage";
+import {
+  createPrivateTaskAttachmentThumbnail,
+  readPrivateTaskAttachment
+} from "@/lib/task-attachment-storage";
 import { getReadableTaskSystemContext, taskSystemRouteError } from "@/lib/task-server";
 import { z } from "zod";
 
@@ -18,14 +21,22 @@ export async function GET(request: Request, routeContext: RouteContext): Promise
     if (!attachment)
       return Response.json({ error: "The attachment was not found." }, { status: 404 });
     const blob = await readPrivateTaskAttachment(attachment.pathname);
-    if (!blob) return Response.json({ error: "The attachment was not found." }, { status: 404 });
+    if (!blob?.stream)
+      return Response.json({ error: "The attachment was not found." }, { status: 404 });
+    const searchParams = new URL(request.url).searchParams;
     const download =
-      new URL(request.url).searchParams.get("download") === "1" ||
-      !attachment.contentType.startsWith("image/");
-    return new Response(blob.stream, {
+      searchParams.get("download") === "1" || !attachment.contentType.startsWith("image/");
+    const thumbnailRequested =
+      !download &&
+      attachment.contentType.startsWith("image/") &&
+      searchParams.get("thumbnail") === "1";
+    const body = thumbnailRequested
+      ? Uint8Array.from(await createPrivateTaskAttachmentThumbnail(blob.stream)).buffer
+      : blob.stream;
+    return new Response(body, {
       headers: {
         "Cache-Control": "private, no-store",
-        "Content-Type": attachment.contentType,
+        "Content-Type": thumbnailRequested ? "image/webp" : attachment.contentType,
         "Content-Disposition": contentDisposition(attachment.filename, download),
         "X-Content-Type-Options": "nosniff"
       }

@@ -39,7 +39,39 @@ export const Priority: Story = {
         </SelectGroup>
       </SelectContent>
     </Select>
-  )
+  ),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const body = within(canvasElement.ownerDocument.body);
+    const trigger = canvas.getByRole("combobox", { name: "Task priority" });
+    await userEvent.click(trigger);
+    const option = await body.findByRole("option", { name: "Low" });
+    await waitFor(() => expect(option.getBoundingClientRect().height).toBe(32));
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(trigger).toHaveFocus());
+  }
+};
+
+export const NarrowTouchTargets: Story = {
+  parameters: { viewport: { defaultViewport: "mobile1" } },
+  render: () => (
+    <Select defaultValue="none">
+      <SelectTrigger aria-label="Mobile task priority">
+        <SelectValue placeholder="Priority" />
+      </SelectTrigger>
+      <SelectContent>
+        <SelectItem value="none">No priority</SelectItem>
+        <SelectItem value="high">High</SelectItem>
+      </SelectContent>
+    </Select>
+  ),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const body = within(canvasElement.ownerDocument.body);
+    await userEvent.click(canvas.getByRole("combobox", { name: "Mobile task priority" }));
+    const option = await body.findByRole("option", { name: "High" });
+    await waitFor(() => expect(option.getBoundingClientRect().height).toBeGreaterThanOrEqual(44));
+  }
 };
 
 export const GroupedRichLists: Story = {

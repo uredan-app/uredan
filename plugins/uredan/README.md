@@ -5,12 +5,14 @@ ChatGPT, Codex, Claude, and Cursor distribution. It bundles the existing remote 
 four shared workflows: capturing work, planning a day, reviewing unfinished
 work, and registering an external client while it works on an existing task.
 
-The portable core lives at `plugin.json`, `skills/`, and `mcp.json`. Codex keeps
-its required native manifest under `.codex-plugin/`. Claude's repository
-marketplace entry defines its metadata and component paths without duplicating
-a plugin-level manifest. Both native hosts use `.mcp.json` as their
-compatibility MCP declaration. These adapters must remain metadata- and
-version-aligned with the portable core.
+The portable core lives at `plugin.json`, `skills/`, and `mcp.json`. Codex uses
+the generated `plugins/uredan-codex` local-marketplace adapter, which copies the
+required native manifest, shared skills, assets, and public OAuth template but
+deliberately excludes portable MCP declarations. Codex Agent Plugin MCP files
+cannot carry the predefined client binding and would override its authenticated
+native entry. Claude's repository marketplace entry defines its metadata and
+points to `.claude-mcp.json` without duplicating a plugin-level manifest. These
+adapters must remain metadata- and version-aligned with the portable core.
 
 The `work-on-task` workflow uses an explicit active-host identity from host
 execution context when available: ChatGPT, Codex, Claude, or Cursor. Missing,
@@ -41,6 +43,7 @@ the current conversation.
 From the repository root:
 
 ```sh
+pnpm plugins:build-codex-adapter
 pnpm plugins:check
 npx -y plugins discover ./plugins/uredan --remote
 claude plugin validate .claude-plugin/marketplace.json --strict
@@ -57,6 +60,7 @@ From the repository root:
 ```sh
 codex plugin marketplace add "$PWD"
 codex plugin add uredan@personal
+# Merge plugins/uredan-codex/codex-mcp.toml.example into ~/.codex/config.toml.
 codex mcp login uredan
 
 claude plugin marketplace add "$PWD" --scope user
@@ -65,6 +69,16 @@ claude mcp get plugin:uredan:uredan
 
 cursor-agent --plugin-dir "$PWD/plugins/uredan" --mode ask
 ```
+
+The Codex template contains only public configuration: the canonical MCP URL,
+the public WorkOS client ID, callback port `63600`, and the explicit
+`offline_access` plus eight Uredan capability scopes. Do not point Codex at the
+portable `plugins/uredan` source or add its `mcp.json` or Claude's
+`.claude-mcp.json` as a Codex MCP declaration. A URL-only plugin declaration
+would override the native entry that owns the predefined client binding and
+leave authenticated tool calls disconnected from the saved grant. No client
+secret or bearer token belongs in either the template or
+`~/.codex/config.toml`.
 
 For Claude Code, open `/mcp` and authenticate `plugin:uredan:uredan` in the
 browser. Complete the host's browser-based OAuth flow, then restart the host and
@@ -86,8 +100,8 @@ claude plugin marketplace remove uredan --scope user
 ```
 
 Use project scope only when the repository deliberately owns a shared team
-installation. Never paste an OAuth token into `.mcp.json`, project settings, or
-these commands.
+installation. Never paste an OAuth token into `.claude-mcp.json`, project
+settings, or these commands.
 
 Cursor loads this portable Agent Plugin without a Cursor-specific adapter. For
 local Cursor Desktop development, place or symlink `plugins/uredan` at

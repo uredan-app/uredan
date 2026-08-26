@@ -201,7 +201,7 @@ function TaskDayPicker({
                   variant="ghost"
                   disabled={busy}
                   onClick={() => void selectDay(option.value)}
-                  className="h-10 w-full justify-start px-2.5 text-left text-sm font-medium"
+                  className="h-11 w-full justify-start px-2.5 text-left text-sm font-medium md:h-8 md:px-2"
                 >
                   <span className="min-w-0 flex-1 truncate">{option.label}</span>
                 </Button>

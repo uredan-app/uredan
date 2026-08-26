@@ -10,7 +10,6 @@ import { isTaskSystemConflict, taskSystemConflictMessage } from "@/lib/task-syst
 import {
   Button,
   InlineError,
-  TaskCard,
   TaskChecklist,
   TaskLabelPickerPopover,
   TaskRecurrenceControl,
@@ -32,6 +31,7 @@ import {
   ChecklistTaskCard,
   type ChecklistTaskPersistence
 } from "./task-client/checklist-task-card";
+import { TaskCard } from "./task-card";
 
 type RecurrenceSeries = {
   id: string;

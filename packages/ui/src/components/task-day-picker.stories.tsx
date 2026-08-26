@@ -46,7 +46,9 @@ export const Field: Story = {
     await waitFor(() => {
       expect(documentBody.getByRole("dialog", { name: "Move task" })).toBeVisible();
     });
-    await userEvent.click(documentBody.getByRole("button", { name: /^Tomorrow/ }));
+    const tomorrow = documentBody.getByRole("button", { name: /^Tomorrow/ });
+    await expect(tomorrow.getBoundingClientRect().height).toBe(32);
+    await userEvent.click(tomorrow);
 
     await expect(args.onSelect).toHaveBeenCalledWith("2026-07-29");
     await waitFor(() => {
@@ -209,5 +211,14 @@ export const ReadOnly: Story = {
 };
 
 export const Narrow: Story = {
-  parameters: { viewport: { defaultViewport: "mobile1" } }
+  parameters: { viewport: { defaultViewport: "mobile1" } },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const documentBody = within(canvasElement.ownerDocument.body);
+    await userEvent.click(
+      canvas.getByRole("button", { name: /^Change date for Prepare weekly review/ })
+    );
+    const tomorrow = documentBody.getByRole("button", { name: /^Tomorrow/ });
+    await expect(tomorrow.getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
+  }
 };

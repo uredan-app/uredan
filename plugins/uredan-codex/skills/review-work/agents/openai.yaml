@@ -1,0 +1,13 @@
+interface:
+  display_name: "Review unfinished Uredan work"
+  short_description: "Review and triage unfinished Uredan work"
+  default_prompt: "Use $review-work to review my unfinished Uredan tasks and suggest next steps."
+dependencies:
+  tools:
+    - type: "mcp"
+      value: "uredan"
+      description: "Authenticated Uredan planner tools"
+      transport: "streamable_http"
+      url: "https://app.uredan.com/mcp"
+policy:
+  allow_implicit_invocation: true

@@ -190,3 +190,143 @@ Add focused Task Inspector markup coverage proving the visible file trigger is
 a native button and the hidden input is labelled and outside the tab order.
 Run the focused component test and the repository format, architecture, MCP,
 lint, type, test, and relevant build gates.
+
+## Task-card thumbnail alignment and offline fallback
+
+Reviewed: 2026-08-25
+
+### User outcome and frequency
+
+People can scan an attachment-backed task without its thumbnail pulling the
+title and notes away from their normal top edge, and a previously loaded task
+keeps a useful thumbnail while the device is offline. This affects every scan
+of a task whose first retained attachment is an image. Success means the image
+top-aligns with the title-and-notes block, a very small raster is kept in the
+existing owner-partitioned browser replica, and the same bounded slot shows a
+quiet image fallback when no cached raster can be read offline.
+
+The standard-flow step delta is zero. Entry, completion, cancellation, focus
+return, task-details opening, attachment management, and Files navigation do
+not change.
+
+### Existing journey and regression surface
+
+The accepted journey remains task capture or details attachment add -> first
+retained image appears at the left of every canonical task-card projection ->
+open details when the full attachment is needed. Current `TaskCard` code and
+its attachment story show the thumbnail vertically centered against the whole
+text block and always requesting the authenticated full-content route. The
+Planner replica already owns durable owner-scoped IndexedDB state and is the
+accepted offline source; a second browser cache would weaken session cleanup
+and account partitioning.
+
+The regression surface is Planner, Braindump, Plan, Tasks, and expanded
+checklist task cards; one-line and wrapped titles; two-line note previews;
+desktop, 375 px, touch, keyboard, read-only, completed, loading, offline, failed
+private-content reads, sign-out cleanup, account switching, and attachment
+removal. The feature adds no interactive element or focus transition.
+
+### Current pattern evidence
+
+The original accepted attachment research above already establishes a compact
+thumbnail to the title's left, authenticated private reads, owner-scoped data,
+offline unavailability for attachment mutation, and fallback without exposing
+the private Blob or pasted source URL. The accepted offline-sync research keeps
+durable device data in the verified owner partition and clears it at session
+end. The product UI guidelines also require private raster List and label icons
+to fall back to their normal glyph rather than leave a gap. These are exact
+Uredan patterns for this narrow layout and degraded-state correction, so
+additional external workflow research would not change the insertion point or
+information hierarchy.
+
+### Options and rejected alternatives
+
+1. Keep using the full authenticated attachment response and rely on the HTTP
+   cache. Rejected because private content is intentionally `no-store`, the
+   full image is unnecessarily large for a 36-44 px slot, and response caching
+   does not join owner-partitioned replica cleanup.
+2. Store the original image or a public/private Blob URL in task data. Rejected
+   because it would enlarge task synchronization, weaken the private-read
+   boundary, and make offline task records carry attachment bytes.
+3. Add a separate service-worker image cache. Rejected because it duplicates
+   owner/session partitioning and cleanup for one small presentation artifact.
+4. Serve a bounded authenticated thumbnail, convert the displayed result to a
+   tiny base64 raster, and retain it in a bounded replica store keyed by owner
+   and attachment. Selected because it preserves authorization, minimizes
+   transfer and storage, and reuses the accepted offline lifecycle.
+
+### Recommended integration and before/after steps
+
+Keep the existing thumbnail before the title-and-notes block, but align both at
+their top edge. Online, request a server-generated static 64 px WebP thumbnail
+through the same authenticated attachment route. After it renders, reduce it
+to the displayed square and save only that small data URL in the verified
+owner partition. Later task-card projections read the local data URL first,
+including offline. While no cached thumbnail is available, preserve the exact
+slot and show a neutral image glyph if the device is offline or the thumbnail
+request fails. Reconnection retries the authenticated thumbnail without a user
+action.
+
+Before and after, scanning requires no action and opening the task or full
+attachment retains its existing single activation. The local raster is
+presentation-only and never enters the task synchronization protocol or MCP
+payload.
+
+### State, responsive, accessibility, and data contract
+
+- Desktop and 375 px mobile keep the existing 36 px and 44 px thumbnail sizes,
+  title width, note clamp, action-row geometry, and touch targets. Long text
+  wraps beside the top-aligned slot without horizontal overflow.
+- The thumbnail and fallback remain decorative because the card's existing
+  accessible metadata names the image attachment. They add no tab stop,
+  announcement, tooltip, motion, or focus change.
+- Loading preserves the thumbnail slot to avoid text reflow. Offline with a
+  cached raster shows it immediately; offline without one, a failed thumbnail
+  read, invalid cached data, or unavailable browser storage shows the neutral
+  fallback without hiding the title or actions. Returning online retries
+  automatically. Reduced motion is not applicable because no transition is
+  added.
+- Read-only and completed cards read the same cache. Attachment add/remove
+  remains online-only and server-authoritative. Optimistic attachment removal
+  and rollback keep their current exact-row behavior; successful removal may
+  evict the removed local miniature.
+- Cache records are keyed by validated owner plus immutable attachment ID,
+  accept only bounded PNG/JPEG/WebP data URLs, use a fixed record limit, and
+  are cleared with the owner replica on sign-out or account deletion. Full
+  private bytes, filenames, task text, Blob paths, and source URLs are not
+  duplicated in this cache.
+- The authenticated thumbnail route repeats the existing session and explicit
+  owner predicate before reading Blob content. This presentation-only cache
+  changes no task, attachment capability, browser contract, MCP schema,
+  ownership, entitlement, or database migration.
+
+### Verification plan
+
+- Unit-test authenticated thumbnail generation and response headers, including
+  non-image and missing/foreign attachment behavior.
+- Unit-test replica thumbnail validation, owner isolation, bounded eviction,
+  persistence across reopen/offline restore, and session-end cleanup.
+- Extend the shared TaskCard story and tests for top alignment, cached-data use,
+  loading-slot stability, request failure/offline fallback, reconnection, long
+  text, completed/read-only state, and 375 px sizing without a new focus stop.
+- Exercise an attachment-backed card online, reload it offline at 1280 px and
+  375 px, and verify cached and intentionally uncached fallbacks plus unchanged
+  details activation and action geometry.
+- Run format, architecture, MCP, lint, typecheck, focused unit/Storybook tests,
+  the relevant app build, and focused browser coverage.
+
+### Verification evidence
+
+Completed on 2026-08-25. The authenticated content route returned the bounded
+WebP variant only after the existing owner-scoped attachment lookup, and the
+replica tests covered cache persistence, owner isolation, invalid-data
+rejection, fixed-limit eviction, and session cleanup. The full app and shared
+UI unit suites passed, as did all 455 Storybook tests.
+
+In the running Storybook, the title and thumbnail shared the same measured top
+edge on desktop (36 px thumbnail) and at 375 px (44 px thumbnail). The cached
+story rendered from a base64 data URL without a new tab stop, while a failed
+thumbnail read preserved the same slot with the neutral image fallback. The
+app production build and Storybook production build also passed, together
+with format, architecture, MCP, lint, typecheck, database, and migration
+checks.

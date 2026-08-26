@@ -51,7 +51,10 @@ const CLAUDE_FILES = [
     transform: "portable-manifest"
   },
   { source: "plugins/uredan/mcp.json", destination: "plugins/uredan/mcp.json" },
-  { source: "plugins/uredan/.mcp.json", destination: "plugins/uredan/.mcp.json" },
+  {
+    source: "plugins/uredan/.claude-mcp.json",
+    destination: "plugins/uredan/.claude-mcp.json"
+  },
   {
     source: "plugins/uredan/assets/uredan-icon.svg",
     destination: "plugins/uredan/assets/uredan-icon.svg"
@@ -97,7 +100,7 @@ const CURSOR_FILES = [
 const TARGETS = {
   claude: {
     files: CLAUDE_FILES,
-    nativeMcpPath: "plugins/uredan/.mcp.json",
+    nativeMcpPath: "plugins/uredan/.claude-mcp.json",
     portableManifestPath: "plugins/uredan/plugin.json",
     portableMcpPath: "plugins/uredan/mcp.json",
     publicRepository: PUBLIC_REPOSITORIES.claude
@@ -283,7 +286,7 @@ export function validatePublicPluginDistribution(outputDirectory, target) {
       "Public Claude repository metadata is invalid"
     );
     invariant(entry?.skills === "./skills/", "Public Claude skills path is invalid");
-    invariant(entry?.mcpServers === "./.mcp.json", "Public Claude MCP path is invalid");
+    invariant(entry?.mcpServers === "./.claude-mcp.json", "Public Claude MCP path is invalid");
   }
 
   return {

@@ -70,6 +70,7 @@ export interface UredanMcpToolDependencies {
     principal: ApplicationPrincipal,
     capabilityId: TaskCapabilityId
   ) => Promise<void>;
+  readonly resourceMetadataUrl?: string;
 }
 
 const toolDescriptions = {
@@ -100,6 +101,22 @@ const toolDescriptions = {
 } as const satisfies Record<CapabilityId, string>;
 
 const MAX_TEXT_FALLBACK_CHARACTERS = 8 * 1_024 * 1_024;
+
+type OAuthSecurityScheme = {
+  readonly scopes: readonly string[];
+  readonly type: "oauth2";
+};
+
+function oauthSecuritySchemes(scopes: readonly string[]): readonly OAuthSecurityScheme[] {
+  return [{ type: "oauth2", scopes: [...scopes] }];
+}
+
+function authMeta(scopes: readonly string[]): Record<string, unknown> {
+  // The MCP SDK currently exposes the ChatGPT-compatible back-compat mirror
+  // through `_meta`; OpenAI clients use it when the top-level extension field
+  // is unavailable from the SDK's registered-tool shape.
+  return { securitySchemes: oauthSecuritySchemes(scopes) };
+}
 
 const safeErrorMessages: Record<ApplicationErrorCode, string> = {
   AUTHENTICATION_REQUIRED: "A valid OAuth bearer token is required.",
@@ -267,6 +284,8 @@ const taskApplicationDispatch: Record<
     application.groupTasksAsChecklist(principal, input),
   "tasks.group_as_checklist_v2": (application, principal, input) =>
     application.groupTasksAsChecklistTasks(principal, input),
+  "tasks.group_as_checklist_v3": (application, principal, input) =>
+    application.groupTasksAsChecklistTasksV3(principal, input),
   "tasks.split_duration": (application, principal, input) =>
     application.splitTaskDuration(principal, input),
   "tasks.reorder_in_list": (application, principal, input) =>
@@ -410,6 +429,7 @@ const taskTitles: Record<TaskCapabilityId, string> = {
   "checklists.convert_to_task": "Convert checklist item to task",
   "tasks.group_as_checklist": "Group tasks as checklist",
   "tasks.group_as_checklist_v2": "Group canonical tasks as checklist tasks",
+  "tasks.group_as_checklist_v3": "Group canonical tasks under one placed checklist parent",
   "tasks.split_duration": "Split task duration",
   "tasks.reorder_in_list": "Reorder tasks in List",
   "lists.get_custom_icon": "Get custom List icon",
@@ -579,6 +599,7 @@ export function registerTaskTools(
         outputSchema: capability.schemas.output,
         annotations: annotationsForCapability(id),
         _meta: {
+          ...authMeta([capability.mcp.scope]),
           "uredan/capability": id,
           "uredan/inputSchema": capability.inputSchema,
           "uredan/outputSchema": capability.outputSchema,
@@ -603,22 +624,55 @@ function auditOutcome(error: ApplicationError): McpAuditOutcome {
     : "failed";
 }
 
+function authParameter(value: string): string {
+  return value.replaceAll("\\", "\\\\").replaceAll('"', '\\"');
+}
+
+function authenticationChallenge(
+  error: ApplicationError,
+  requiredScopes: readonly string[],
+  resourceMetadataUrl: string | undefined,
+  message: string
+): string | null {
+  if (
+    !resourceMetadataUrl ||
+    !["AUTHENTICATION_REQUIRED", "PERMISSION_DENIED"].includes(error.code)
+  ) {
+    return null;
+  }
+
+  const attributes = [
+    `resource_metadata="${authParameter(resourceMetadataUrl)}"`,
+    `error="${error.code === "PERMISSION_DENIED" ? "insufficient_scope" : "invalid_token"}"`,
+    `error_description="${authParameter(message)}"`
+  ];
+  if (requiredScopes.length > 0) {
+    attributes.push(`scope="${authParameter(requiredScopes.join(" "))}"`);
+  }
+  return `Bearer ${attributes.join(", ")}`;
+}
+
 function safeErrorResult(
   error: ApplicationError,
-  messages: Record<ApplicationErrorCode, string> = safeErrorMessages
+  messages: Record<ApplicationErrorCode, string> = safeErrorMessages,
+  requiredScopes: readonly string[] = [],
+  resourceMetadataUrl?: string
 ) {
+  const message = messages[error.code];
   const payload = {
     error: {
       code: error.code,
-      message: messages[error.code],
+      message,
       ...(error.retryAfterSeconds === undefined
         ? {}
         : { retryAfterSeconds: error.retryAfterSeconds })
     }
   };
+  const challenge = authenticationChallenge(error, requiredScopes, resourceMetadataUrl, message);
   return {
     isError: true,
-    content: [{ type: "text" as const, text: JSON.stringify(payload) }]
+    content: [{ type: "text" as const, text: JSON.stringify(payload) }],
+    ...(challenge === null ? {} : { _meta: { "mcp/www_authenticate": [challenge] } })
   };
 }
 
@@ -707,7 +761,12 @@ export function registerUredanMcpTools(
             // Preserve the safe domain result; the durable start record remains.
           }
         }
-        return safeErrorResult(error);
+        return safeErrorResult(
+          error,
+          safeErrorMessages,
+          [registration.scope],
+          dependencies.resourceMetadataUrl
+        );
       }
     };
 
@@ -718,7 +777,12 @@ export function registerUredanMcpTools(
         description: toolDescriptions[registration.capabilityId],
         inputSchema: registration.inputSchema,
         outputSchema: registration.outputSchema,
-        annotations: registration.annotations
+        annotations: registration.annotations,
+        _meta: {
+          ...authMeta([registration.scope]),
+          "uredan/capability": registration.capabilityId,
+          "uredan/requiredScope": registration.scope
+        }
       } as never,
       handler as never
     );
@@ -809,7 +873,12 @@ export function registerUredanMcpTools(
               // Preserve the safe domain result; the durable start record remains.
             }
           }
-          return safeErrorResult(error, safeCalendarErrorMessages);
+          return safeErrorResult(
+            error,
+            safeCalendarErrorMessages,
+            [mapping.scope],
+            dependencies.resourceMetadataUrl
+          );
         }
       };
 
@@ -822,6 +891,7 @@ export function registerUredanMcpTools(
           outputSchema: capability.schemas.output,
           annotations: annotationsForCalendarCapability(id),
           _meta: {
+            ...authMeta([mapping.scope]),
             "uredan/capability": id,
             "uredan/inputSchema": capability.inputSchema,
             "uredan/outputSchema": capability.outputSchema,
@@ -910,7 +980,12 @@ export function registerUredanMcpTools(
               // Preserve the safe domain result; the durable start record remains.
             }
           }
-          return safeErrorResult(error, safeWorkSourceErrorMessages);
+          return safeErrorResult(
+            error,
+            safeWorkSourceErrorMessages,
+            [mapping.scope, ...mapping.additionalScopes],
+            dependencies.resourceMetadataUrl
+          );
         }
       };
       server.registerTool(
@@ -928,6 +1003,7 @@ export function registerUredanMcpTools(
             openWorldHint: true
           },
           _meta: {
+            ...authMeta([mapping.scope, ...mapping.additionalScopes]),
             "uredan/capability": id,
             "uredan/inputSchema": capability.inputSchema,
             "uredan/outputSchema": capability.outputSchema,
@@ -1019,7 +1095,12 @@ export function registerUredanMcpTools(
             // Preserve the safe domain result; the durable start record remains.
           }
         }
-        return safeErrorResult(error);
+        return safeErrorResult(
+          error,
+          safeErrorMessages,
+          [mapping.scope],
+          dependencies.resourceMetadataUrl
+        );
       }
     };
 
@@ -1032,6 +1113,7 @@ export function registerUredanMcpTools(
         outputSchema: capability.schemas.output,
         annotations: annotationsForCapability(id),
         _meta: {
+          ...authMeta([mapping.scope]),
           "uredan/capability": id,
           "uredan/inputSchema": capability.inputSchema,
           "uredan/outputSchema": capability.outputSchema,

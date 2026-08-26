@@ -10,7 +10,7 @@
     {
       "name": "uredan",
       "source": "./plugins/uredan",
-      "version": "0.4.2",
+      "version": "0.4.3",
       "description": "Capture, plan, review, and track external work in your Uredan planner.",
       "author": {
         "name": "Uredan",
@@ -22,7 +22,7 @@
       "category": "productivity",
       "strict": false,
       "skills": "./skills/",
-      "mcpServers": "./.mcp.json"
+      "mcpServers": "./.claude-mcp.json"
     }
   ]
 }

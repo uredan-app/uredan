@@ -7,6 +7,7 @@ import {
   useProductShellAccount,
   useProductShellQuickAdd
 } from "@/components/authenticated-product-shell";
+import { TaskCard, TaskThumbnailCacheProvider } from "@/components/task-card";
 import {
   BRAINDUMP_GROUP,
   DEFAULT_PLANNER_TASK_STATUSES,
@@ -124,7 +125,6 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
-  TaskCard,
   TaskComposer,
   TaskActionsContextMenuContent,
   TaskActionsDropdownMenu,
@@ -2712,17 +2712,17 @@ export function TasksClient({
   );
 
   useEffect(() => {
-    if (
-      activeWorkRailMode !== "github" ||
-      !availableWork.loaded ||
-      availableWork.loading ||
-      availableWork.error
-    ) {
+    if (activeWorkRailMode !== "github") {
+      availableWork.clearNewItemIndicators();
+      return;
+    }
+    if (!availableWork.loaded || availableWork.loading || availableWork.error) {
       return;
     }
     availableWork.markRenderedItemsSeen(availableWork.items);
   }, [
     activeWorkRailMode,
+    availableWork.clearNewItemIndicators,
     availableWork.error,
     availableWork.items,
     availableWork.loaded,
@@ -3628,7 +3628,7 @@ export function TasksClient({
         parentListId: string | null;
         sourceTaskVersions: Record<string, number>;
       }>(
-        await fetch("/api/task-system/tasks/group-as-checklist-tasks", {
+        await fetch("/api/task-system/tasks/group-as-checklist-tasks-v3", {
           method: "POST",
           headers: { "content-type": "application/json" },
           body: JSON.stringify({
@@ -3657,6 +3657,9 @@ export function TasksClient({
                   ...task,
                   parentTaskId: parent.id,
                   listId: result.parentListId,
+                  plannedDate: null,
+                  backlogWeekStart: null,
+                  plannedStartMinutes: null,
                   version: result.sourceTaskVersions[task.id] ?? task.version,
                   ...(task.listId === result.parentListId
                     ? {}
@@ -7947,7 +7950,7 @@ export function TasksClient({
   );
 
   const clientReady = taskViewLoadResolved && !braindumpLoading;
-  return (
+  const tasksContent = (
     <div
       ref={taskSelectionScopeRef}
       data-tasks-shell
@@ -8642,6 +8645,7 @@ export function TasksClient({
                 className="h-full min-h-0"
                 sourceNavigation={workSourceNavigation}
                 items={availableWork.items}
+                newItemIds={availableWork.newItemIds}
                 destinations={availableWorkAdditionalDestinations}
                 planningOptions={availableWorkPlanningOptions}
                 busyItemId={availableWork.busyItemId}
@@ -10009,6 +10013,15 @@ export function TasksClient({
         ) : null}
       </div>
     </div>
+  );
+
+  return (
+    <TaskThumbnailCacheProvider
+      enabled={localReplicaSnapshot.initialized}
+      replica={quickAddReplica}
+    >
+      {tasksContent}
+    </TaskThumbnailCacheProvider>
   );
 }
 

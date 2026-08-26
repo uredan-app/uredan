@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-08-10
-- Amended: 2026-08-20 (task-backed Group as checklist)
+- Amended: 2026-08-25 (grouped-child placement transfer)
 - Partially supersedes:
   [ADR 0013](./0013-personal-task-system-and-navigation.md),
   [ADR 0014](./0014-advanced-personal-task-workflows.md),
@@ -66,13 +66,16 @@ Duplicate remain single-only; Group as checklist remains multi-only. Every
 mutation continues through the existing owner-scoped capability and preserves
 read-only, offline, rollback, and focus behavior.
 
-The browser uses the versioned `tasks.group_as_checklist_v2` capability for
+The browser uses the versioned `tasks.group_as_checklist_v3` capability for
 **Group as checklist**. It preserves each selected task as a canonical linked
-child instead of replacing it with a title-only row and moving it to Trash.
-The earlier capability remains available to existing clients with its original
-recoverable-Trash semantics. The standard selection, title, submit, error, and
-focus steps are unchanged; the dialog now describes the non-destructive linked
-task result.
+child instead of replacing it with a title-only row and moving it to Trash. It
+also clears each selected child's execution placement in the same owner
+transaction, while a shared selected placement transfers to the new parent.
+The earlier capabilities remain available to existing clients with their
+original recoverable-Trash or placement-preserving semantics. The standard
+selection, title, submit, error, and focus steps are unchanged; the dialog
+describes that the selected tasks move inside the parent and keep their task
+details.
 
 Below 768 px, the visible task-card ellipsis opens the same applicable
 single-task action composition through an anchored Base UI menu. It includes

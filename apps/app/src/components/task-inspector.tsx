@@ -59,6 +59,7 @@ import {
   type TaskListColorToken,
   type TaskListIconName
 } from "@uredan/ui";
+import { useTaskThumbnailCacheRemoval } from "./task-card";
 import {
   ArrowLeftIcon,
   CheckIcon,
@@ -248,6 +249,7 @@ function TaskInspector({
   onUnlinkCalendar,
   onDelete
 }: TaskInspectorProps) {
+  const removeCachedThumbnail = useTaskThumbnailCacheRemoval();
   const effectiveStatus = effectivePlannerTaskStatus(task);
   const fieldPrefix = useId();
   const titleId = `${fieldPrefix}-title`;
@@ -507,6 +509,7 @@ function TaskInspector({
         const payload = (await response.json().catch(() => null)) as { error?: string } | null;
         throw new Error(payload?.error ?? "The attachment could not be removed.");
       }
+      removeCachedThumbnail(attachment.id);
       setHasSaved(true);
     } catch (error) {
       updateAttachments((current) => restoreTaskAttachment(current, attachment, priorIndex));

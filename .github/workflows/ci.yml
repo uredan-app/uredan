@@ -118,6 +118,9 @@ jobs:
       - name: Check architecture policies
         run: pnpm check:architecture
 
+      - name: Check environment contract sources
+        run: pnpm env:check
+
       - name: Check MCP capability parity
         run: pnpm mcp:check
 

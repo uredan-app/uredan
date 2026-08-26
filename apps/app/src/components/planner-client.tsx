@@ -184,7 +184,6 @@ import {
   SelectTrigger,
   SidePanel,
   LabelColorIcon,
-  TaskCard,
   TaskCompletionCelebration,
   TaskDayPicker,
   TaskDetailsDialog,
@@ -309,6 +308,7 @@ import { PlannerVirtualItem } from "./planner/planner-virtual-item";
 import { usePlannerSession } from "./planner/use-planner-session";
 import { usePlannerStore } from "./planner/use-planner-store";
 import { usePlannerPreferences } from "./planner/use-planner-preferences";
+import { TaskThumbnailCacheProvider } from "./task-card";
 
 import {
   type TaskGroups,
@@ -1015,17 +1015,17 @@ export function PlannerClient({
   );
 
   useEffect(() => {
-    if (
-      activeWorkRailMode !== "github" ||
-      !availableWork.loaded ||
-      availableWork.loading ||
-      availableWork.error
-    ) {
+    if (activeWorkRailMode !== "github") {
+      availableWork.clearNewItemIndicators();
+      return;
+    }
+    if (!availableWork.loaded || availableWork.loading || availableWork.error) {
       return;
     }
     availableWork.markRenderedItemsSeen(availableWork.items);
   }, [
     activeWorkRailMode,
+    availableWork.clearNewItemIndicators,
     availableWork.error,
     availableWork.items,
     availableWork.loaded,
@@ -2027,6 +2027,9 @@ export function PlannerClient({
               ...source,
               parentTaskId: parent.id,
               listId: parentListId,
+              plannedDate: null,
+              backlogWeekStart: null,
+              plannedStartMinutes: null,
               version: sourceTaskVersions[source.id] ?? source.version,
               ...(source.listId === parentListId
                 ? {}
@@ -5999,7 +6002,7 @@ export function PlannerClient({
 
   if (!replicaStartupReady) return <PlannerLoadingSkeleton />;
 
-  return (
+  const plannerContent = (
     <DragDropProvider
       sensors={(defaults) => [
         ...defaults.filter((sensor) => sensor !== PointerSensor),
@@ -6309,6 +6312,7 @@ export function PlannerClient({
                           className="h-full min-h-0 min-w-72"
                           sourceNavigation={workSourceNavigation}
                           items={availableWork.items}
+                          newItemIds={availableWork.newItemIds}
                           destinations={[]}
                           planningOptions={availableWorkPlanningOptions}
                           busyItemId={availableWork.busyItemId}
@@ -7039,6 +7043,12 @@ export function PlannerClient({
         />
       </div>
     </DragDropProvider>
+  );
+
+  return (
+    <TaskThumbnailCacheProvider enabled={storageReady} replica={quickAddReplica}>
+      {plannerContent}
+    </TaskThumbnailCacheProvider>
   );
 }
 

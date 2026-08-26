@@ -241,6 +241,7 @@ try {
     'select((.name == "Stage, verify, and promote both Vercel projects" or .name == "Verify and promote both staged Vercel projects")',
     "node scripts/ci-impact.mjs",
     "node scripts/vercel-production-status.mjs",
+    "node scripts/check-environment-contract.mjs --hosted",
     "--reconcile",
     "steps.preflight.outputs.already_released != 'true'"
   ];
@@ -264,6 +265,9 @@ try {
 
   const reconcileIndex = workflow.indexOf("--reconcile");
   const emergencyStopIndex = workflow.indexOf("PRODUCTION_MIGRATIONS_ENABLED");
+  const environmentContractIndex = workflow.indexOf(
+    "node scripts/check-environment-contract.mjs --hosted"
+  );
   const migrationIndex = workflow.indexOf("db:migrate");
   if (
     reconcileIndex < 0 ||
@@ -276,9 +280,14 @@ try {
       `${productionReleaseWorkflowPath}: pending alias recovery must run before the emergency stop and migrations.`
     );
   }
-  if (workflow.match(/steps\.preflight\.outputs\.already_released != 'true'/g)?.length !== 5) {
+  if (environmentContractIndex < 0 || environmentContractIndex > migrationIndex) {
     violations.push(
-      `${productionReleaseWorkflowPath}: provenance, policy, online index preparation, migration, and release must all skip a verified replay.`
+      `${productionReleaseWorkflowPath}: the hosted environment contract must be audited before any production migration.`
+    );
+  }
+  if (workflow.match(/steps\.preflight\.outputs\.already_released != 'true'/g)?.length !== 6) {
+    violations.push(
+      `${productionReleaseWorkflowPath}: provenance, policy, environment contract, online index preparation, migration, and release must all skip a verified replay.`
     );
   }
   if (workflow.includes("db:prepare-source-link-transition")) {
