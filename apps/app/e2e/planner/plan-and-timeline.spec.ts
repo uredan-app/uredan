@@ -330,8 +330,17 @@ test("reorders completed Plan cards and restacks their Timeline times", async ({
   const moveControl = laterTask.locator("[data-task-keyboard-move-control]");
   await moveControl.focus();
   await moveControl.press("Space");
+  await expect(plannerDragStatus(page)).toHaveText(
+    /^(?:Picked up )?Review launch notes(?:\.|, Monday, July 27, 2026, position 2 of 2\.)$/
+  );
   await page.keyboard.press("ArrowUp");
+  await expect(plannerDragStatus(page)).toHaveText(
+    /Review launch notes, Monday, July 27, 2026, position 1 of 2\./
+  );
   await page.keyboard.press("Space");
+  await expect(plannerActionStatus(page)).toHaveText(
+    /Moved Review launch notes.*Monday, July 27, 2026/
+  );
 
   await expect(taskRows.nth(0)).toHaveAttribute("data-task-id", "demo-review");
   await expect(taskRows.nth(1)).toHaveAttribute("data-task-id", "demo-focus");
