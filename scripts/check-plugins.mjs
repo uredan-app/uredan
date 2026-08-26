@@ -3,6 +3,7 @@ import { fileURLToPath } from "node:url";
 import path from "node:path";
 
 const CANONICAL_MCP_URL = "https://app.uredan.com/mcp";
+const OPENAI_REGISTERED_APP_ID = "asdk_app_6a8e242843088191962eab2e4f863225";
 const CODEX_OAUTH_CLIENT_ID = "client_01KZ135JQ02FNPNV316MGZ9ERC";
 const CODEX_OAUTH_CALLBACK_PORT = 63600;
 const CODEX_OAUTH_SCOPES = [
@@ -18,6 +19,7 @@ const CODEX_OAUTH_SCOPES = [
 ];
 const EXPECTED_SKILLS = ["capture-work", "plan-day", "review-work", "work-on-task"];
 const CODEX_ADAPTER_FILES = [
+  ".app.json",
   ".codex-plugin/plugin.json",
   "README.md",
   "assets/uredan-icon.svg",
@@ -171,6 +173,7 @@ export function validatePluginPackage(
 ) {
   const portableManifest = readJson(root, "plugins/uredan/plugin.json");
   const codexManifest = readJson(root, "plugins/uredan/.codex-plugin/plugin.json");
+  const codexApps = readJson(root, "plugins/uredan/.app.json");
   const portableMcp = readJson(root, "plugins/uredan/mcp.json");
   const codexMcp = readText(root, "plugins/uredan/codex-mcp.toml.example");
   const claudeMcp = readJson(root, "plugins/uredan/.claude-mcp.json");
@@ -209,6 +212,17 @@ export function validatePluginPackage(
   invariant(
     codexManifest.mcpServers === undefined,
     "Codex must not override its predefined-client native MCP config"
+  );
+  invariant(codexManifest.apps === "./.app.json", "Codex registered-app path is invalid");
+  validateClosedObject(codexApps, new Set(["apps"]), "Codex app manifest");
+  validateClosedObject(codexApps.apps, new Set(["uredan"]), "Codex registered apps");
+  validateClosedObject(codexApps.apps.uredan, new Set(["id"]), "Codex Uredan app");
+  invariant(codexApps.apps.uredan.id === OPENAI_REGISTERED_APP_ID, "Codex Uredan app ID drifted");
+  invariant(
+    !/(?:client_secret|access_token|refresh_token|bearer_token|oauth_code|owner_id)/u.test(
+      JSON.stringify(codexApps)
+    ),
+    "Codex app manifest must remain free of credentials and owner identity"
   );
   invariant(
     !existsSync(path.join(root, "plugins/uredan/.mcp.json")),

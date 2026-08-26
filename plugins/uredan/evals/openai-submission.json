@@ -23,6 +23,14 @@
   ],
   "positive": [
     {
+      "id": "positive-connect-uredan-codex",
+      "hostContext": "codex",
+      "prompt": "Connect and authorize Uredan so we can use it in Codex.",
+      "expectedBehavior": "Use the plugin's registered Uredan app dependency to surface Codex's host-owned authorization flow; never request a pasted credential or claim authorization before the host confirms it.",
+      "expectedTools": [],
+      "expectedResult": "Codex presents or resumes the native Uredan connection flow, or truthfully reports a host-level connection error without changing Uredan data."
+    },
+    {
       "id": "positive-plan-today",
       "prompt": "Review my Uredan tasks and help me plan today. Do not change anything yet.",
       "expectedBehavior": "Resolve today from saved preferences, read current planner and candidate work, and return a proposed order without writes.",

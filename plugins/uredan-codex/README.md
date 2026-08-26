@@ -7,12 +7,13 @@ work, and registering an external client while it works on an existing task.
 
 The portable core lives at `plugin.json`, `skills/`, and `mcp.json`. Codex uses
 the generated `plugins/uredan-codex` local-marketplace adapter, which copies the
-required native manifest, shared skills, assets, and public OAuth template but
-deliberately excludes portable MCP declarations. Codex Agent Plugin MCP files
-cannot carry the predefined client binding and would override its authenticated
-native entry. Claude's repository marketplace entry defines its metadata and
-points to `.claude-mcp.json` without duplicating a plugin-level manifest. These
-adapters must remain metadata- and version-aligned with the portable core.
+required native manifest, registered-app mapping, shared skills, assets, and
+public OAuth template but deliberately excludes portable MCP declarations.
+Codex Agent Plugin MCP files cannot carry the predefined client binding and
+would override its authenticated native entry. Claude's repository marketplace
+entry defines its metadata and points to `.claude-mcp.json` without duplicating
+a plugin-level manifest. These adapters must remain metadata- and
+version-aligned with the portable core.
 
 The `work-on-task` workflow uses an explicit active-host identity from host
 execution context when available: ChatGPT, Codex, Claude, or Cursor. Missing,
@@ -38,6 +39,14 @@ contract in [`docs/mcp.md`](../../docs/mcp.md). Plugin installation does not by
 itself prove that authorization completed or that the tools were loaded into
 the current conversation.
 
+In the Codex app, `.app.json` associates the plugin with Uredan's registered
+OpenAI app. Together with the local marketplace's `authentication: ON_INSTALL`
+policy, that lets Codex own the connection prompt and browser authorization
+handoff instead of asking the model or user to move credentials through chat.
+The app ID is a public routing identifier, not a secret. Cancellation, failure,
+revocation, and a stale conversation still leave Uredan unauthenticated until
+Codex confirms the connection and exposes its tools.
+
 ## Local validation
 
 From the repository root:
@@ -60,7 +69,8 @@ From the repository root:
 ```sh
 codex plugin marketplace add "$PWD"
 codex plugin add uredan@personal
-# Merge plugins/uredan-codex/codex-mcp.toml.example into ~/.codex/config.toml.
+# Codex app: complete the host-owned Uredan connection prompt.
+# Codex CLI fallback: merge the template below into ~/.codex/config.toml.
 codex mcp login uredan
 
 claude plugin marketplace add "$PWD" --scope user
@@ -70,14 +80,16 @@ claude mcp get plugin:uredan:uredan
 cursor-agent --plugin-dir "$PWD/plugins/uredan" --mode ask
 ```
 
-The Codex template contains only public configuration: the canonical MCP URL,
+The Codex app uses the registered-app mapping; the native template remains the
+CLI fallback while the separately recorded native bearer-startup defect is
+open. The template contains only public configuration: the canonical MCP URL,
 the public WorkOS client ID, callback port `63600`, and the explicit
 `offline_access` plus eight Uredan capability scopes. Do not point Codex at the
 portable `plugins/uredan` source or add its `mcp.json` or Claude's
 `.claude-mcp.json` as a Codex MCP declaration. A URL-only plugin declaration
 would override the native entry that owns the predefined client binding and
 leave authenticated tool calls disconnected from the saved grant. No client
-secret or bearer token belongs in either the template or
+secret or bearer token belongs in the app mapping, template, or
 `~/.codex/config.toml`.
 
 For Claude Code, open `/mcp` and authenticate `plugin:uredan:uredan` in the
