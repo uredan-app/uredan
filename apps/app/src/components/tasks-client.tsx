@@ -528,7 +528,6 @@ export function TasksClient({
     braindumpCollapsed,
     focusBraindumpToggle,
     setBraindumpCollapsed,
-    setBraindumpCount,
     setMobileNavigationHidden
   } = productShell;
   const quickAddTriggerRef = useRef<HTMLButtonElement>(null);
@@ -991,10 +990,6 @@ export function TasksClient({
   );
   const durationProgressTasks = useMemo(() => [...currentTasksById.values()], [currentTasksById]);
   const automaticDurationProgress = useAutomaticDurationProgress(durationProgressTasks);
-  useEffect(() => {
-    setBraindumpCount(braindumpTasks.length);
-    return () => setBraindumpCount(0);
-  }, [braindumpTasks.length, setBraindumpCount]);
   useEffect(() => {
     setMobileNavigationHidden(Boolean(activeInspectedTask));
     return () => setMobileNavigationHidden(false);
@@ -8726,6 +8721,7 @@ export function TasksClient({
                 onClose={collapseDesktopBraindump}
                 readOnly={quickAddReadOnly}
                 className="h-full min-h-0"
+                contentClassName="p-3"
                 footer={
                   braindumpError ? (
                     <div className="space-y-3">

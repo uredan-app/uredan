@@ -127,6 +127,7 @@ test("planner contains mobile overflow and uses full-page desktop scrolling", as
     await expectNoDocumentVerticalOverflow(page);
     const mobileNavigation = page.getByRole("navigation", { name: "Mobile navigation" });
     await expect(mobileNavigation).toBeVisible();
+    await expect(mobileNavigation.getByRole("button", { name: "Braindump" })).not.toHaveText(/\d/);
     await mobileNavigation.getByRole("button", { name: "Braindump" }).click();
     const braindump = page.getByRole("complementary", { name: "Braindump" });
     await expect(braindump).toBeVisible();
@@ -357,6 +358,7 @@ test("centers desktop week navigation and keeps planner controls compact", async
   expect(toggleGlyphBox!.width).toBe(16);
   expect(toggleGlyphBox!.height).toBe(16);
   await expect(toggleIcon).toHaveCSS("border-top-width", "0px");
+  await expect(braindumpToggle.locator("[data-braindump-toggle-count]")).toHaveCount(0);
   const navigationColors = await Promise.all(
     [braindumpToggle, plannerLink, tasksLink].map((control) =>
       control.evaluate((element) => getComputedStyle(element).color)
@@ -436,6 +438,10 @@ test("keeps the unified desktop Braindump source header compact", async ({ page 
   expect(braindumpHeaderBox!.height).toBe(44);
   expect(Math.abs(braindumpComposerBox!.y - backlogComposerBox!.y)).toBeLessThanOrEqual(1);
   await expect(braindumpSourceHeader).toHaveCSS("border-bottom-width", "0px");
+  await expect(braindumpPanel.locator("[data-slot=side-panel-content]")).toHaveCSS(
+    "padding-left",
+    "10px"
+  );
   await expect(braindumpPanel.getByRole("region", { name: "Completed Braindump tasks" })).toHaveCSS(
     "border-top-width",
     "0px"

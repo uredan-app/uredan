@@ -457,7 +457,6 @@ export function PlannerClient({
     initializeMobilePlannerView,
     mobilePlannerView: mobileView,
     setBraindumpCollapsed,
-    setBraindumpCount,
     setMobileNavigationHidden,
     setMobilePlannerView: setMobileView
   } = productShell;
@@ -5106,10 +5105,6 @@ export function PlannerClient({
     mobileViewInitializedRef.current = true;
     initializeMobilePlannerView(initialMobileViewRef.current);
   }, [initializeMobilePlannerView]);
-  useEffect(() => {
-    setBraindumpCount(activeBraindumpTasks.length);
-    return () => setBraindumpCount(0);
-  }, [activeBraindumpTasks.length, setBraindumpCount]);
   useEffect(() => {
     setMobileNavigationHidden(Boolean(activeInspectedTask));
     return () => setMobileNavigationHidden(false);

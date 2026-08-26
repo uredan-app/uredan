@@ -2,7 +2,7 @@
 
 Status: accepted product direction and implementation brief
 
-Last reviewed: 2026-08-25
+Last reviewed: 2026-08-26
 
 ## User outcome and frequency
 
@@ -146,9 +146,11 @@ Three integration options were compared:
 **Copy for assistant** prepares the same canonical task Markdown as **Open in
 Codex**, preceded by the bounded **Work on this Uredan task** instruction and
 the explicit task ID. It includes title, completion state, user-visible notes,
-and nested checklist titles and completion state. It excludes credentials,
-owner IDs, hidden history, attachment bodies, calendar source URLs, unrelated
-tasks, OAuth metadata, and work-session history. The action writes only to the
+nested checklist titles and completion state, and saved attachment filenames.
+Optional device-local prefix and suffix text from Settings -> Appearance wrap
+only this assistant/Codex message, not bulk **Copy as Markdown**. It excludes
+credentials, owner IDs, hidden history, attachment bodies and content URLs,
+calendar source URLs, unrelated tasks, OAuth metadata, and work-session history. The action writes only to the
 local clipboard. It never opens a provider, submits a prompt, starts a session,
 changes Status, or records telemetry containing the prompt.
 

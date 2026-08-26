@@ -375,6 +375,15 @@ describe("shared product components", () => {
     expect(html).toContain("min-h-11");
     expect(html).toContain("py-1.5");
     expect(html).toContain("scroll-fade gap-2 overflow-y-auto");
+    expect(html).toContain("p-2.5");
+  });
+
+  it("lets Tasks Braindump match sibling panel padding", () => {
+    const html = renderToStaticMarkup(<BraindumpPanel tasks={[]} contentClassName="p-3" />);
+    expect(html).toContain(
+      'data-slot="side-panel-content" class="flex min-h-0 flex-1 flex-col scroll-fade gap-2 overflow-y-auto p-3"'
+    );
+    expect(html).not.toContain("p-2.5");
   });
 
   it("uses one compact layout for shared task stacks", () => {
