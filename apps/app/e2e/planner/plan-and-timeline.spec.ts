@@ -44,6 +44,27 @@ async function schedulePlanTaskAt(page: Page, taskId: string, minutes: number): 
   await page.mouse.up();
 }
 
+async function setPlanCardScheduledTime(
+  page: Page,
+  taskId: string,
+  title: string,
+  time: string
+): Promise<void> {
+  const timeline = page.getByLabel("24-hour day plan");
+  const block = timeline.getByRole("button", { name: new RegExp(`${title}, automatic`) });
+  await expect(block).toBeVisible();
+  await block.focus();
+  await page.keyboard.press("ArrowUp");
+  const card = page.locator("[data-day-plan-task-list]").locator(`[data-task-id="${taskId}"]`);
+  await card.getByRole("button", { name: new RegExp(`Scheduled time for ${title}`) }).click();
+  const editor = page.getByRole("dialog", { name: "Scheduled time" });
+  await editor.getByLabel("Time").fill(time);
+  await editor.getByRole("button", { name: "Save" }).click();
+  await expect(
+    page.getByRole("button", { name: new RegExp(`${title}, scheduled at ${time}`) })
+  ).toBeVisible();
+}
+
 test("plans a day from its contextual header with full-height cards, movement, resize, and reset", async ({
   page
 }, testInfo) => {
@@ -284,15 +305,10 @@ test("reorders completed Plan cards and restacks their Timeline times", async ({
   await page.clock.install({ time: new Date("2026-07-27T10:02:00.000Z") });
   await gotoPlanner(page);
   await dayPlanButton(page).click();
+  await expect(page.getByLabel("24-hour day plan")).toBeVisible();
 
-  await schedulePlanTaskAt(page, "demo-focus", 780);
-  await expect(
-    page.getByRole("button", { name: /Shape the day before it shapes you, scheduled at 13:00/ })
-  ).toBeVisible();
-  await schedulePlanTaskAt(page, "demo-review", 660);
-  await expect(
-    page.getByRole("button", { name: /Review launch notes, scheduled at 11:00/ })
-  ).toBeVisible();
+  await setPlanCardScheduledTime(page, "demo-focus", "Shape the day before it shapes you", "13:00");
+  await setPlanCardScheduledTime(page, "demo-review", "Review launch notes", "11:00");
 
   const planList = page.locator("[data-day-plan-task-list]");
   await planList
