@@ -89,6 +89,29 @@ async function expectAlphaIdentityOverlay(identity: Locator) {
   expect(flagBox!.y + flagBox!.height).toBeGreaterThan(identityBox!.y);
 }
 
+test("advertises rich clipboard attachment paste in planner composers", async ({ page }) => {
+  await gotoPlanner(page);
+
+  const dayInput = plannerComposer(page, "2026-07-27").getByRole("textbox", {
+    name: "Add task to Monday, July 27, 2026"
+  });
+  await expect(dayInput).toHaveAttribute("contenteditable", "true");
+  await expect(dayInput).toHaveJSProperty("isContentEditable", true);
+
+  if (isCompactLayout(page)) {
+    await page
+      .getByRole("navigation", { name: "Mobile navigation" })
+      .getByRole("button", { name: "Braindump" })
+      .click();
+  }
+
+  const braindumpInput = plannerComposer(page, "braindump").getByRole("textbox", {
+    name: "Add task to Braindump"
+  });
+  await expect(braindumpInput).toHaveAttribute("contenteditable", "true");
+  await expect(braindumpInput).toHaveJSProperty("isContentEditable", true);
+});
+
 test("planner contains mobile overflow and uses full-page desktop scrolling", async ({
   page
 }, testInfo) => {
