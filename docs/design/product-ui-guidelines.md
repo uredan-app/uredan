@@ -2423,9 +2423,111 @@ may be smaller when surrounding padding supplies the target.
 
 ## Timezone and date ownership
 
-The saved IANA timezone in Account defines Today, rollover, due-date grouping,
-trial date labels, and the first day shown by the planner. Browser timezone
-detection may suggest a change but never silently changes the saved timezone.
+The saved IANA timezone in Profile Settings defines Today, rollover, due-date
+grouping, trial date labels, and the first day shown by the planner. Browser
+timezone detection may suggest a change but never silently changes the saved
+timezone.
+
+### Timezone picker UX impact
+
+#### User outcome and frequency
+
+A signed-in owner can choose a supported timezone without knowing or typing an
+IANA identifier. Timezone changes are occasional, usually during initial setup,
+travel, or a move. Success means Profile Settings presents the current value in
+one labelled picker, lets the owner review a city/region before saving, and
+retains the existing explicit device-timezone shortcut.
+
+#### Existing journey and regression surface
+
+The current journey is **Settings -> Profile -> type an exact IANA name -> Save
+time zone**. Invalid spelling is rejected only after submission, and the helper
+copy expects knowledge such as `Europe/Zagreb`. The replacement remains
+**Settings -> Profile -> open Time zone -> choose a supported value -> Save time
+zone**. The standard-flow action count is unchanged: entering the text field is
+replaced by opening and choosing from the picker, while the existing explicit
+save remains.
+
+Adjacent regressions are saved-zone and UTC-offset display, device mismatch and
+dismissal, server canonicalization, appearance synchronization, disabled and
+pending preferences, failure preservation, narrow Profile layout, keyboard
+focus, touch targets, and the Planner refresh that follows an authoritative
+timezone response.
+
+#### Current pattern evidence
+
+Settings already uses the shared Base UI-backed Select for section navigation
+and planning increments. It supplies keyboard typeahead, highlighted options,
+Escape dismissal with trigger focus return, grouped content, bounded scrolling,
+disabled styling, and 44 px narrow/coarse-pointer option targets. The timezone
+control is a narrow extension of that accepted local pattern, so external
+product research would not change its insertion point or information hierarchy.
+
+#### Options and rejected alternatives
+
+1. Keep the text field and add examples or validation suggestions. Rejected
+   because owners would still need to translate their location into an exact
+   identifier and recover from spelling errors.
+2. Add a searchable modal or a new timezone-management page. Rejected because
+   an occasional reversible preference does not justify a blocking surface,
+   destination, or extra step.
+3. Use the existing inline Select, group supported values by region, show a
+   readable location beside the canonical identifier, and retain the explicit
+   Save action. Selected because it prevents unsupported input while preserving
+   the existing Settings hierarchy and mutation boundary.
+
+#### Recommended integration and before/after steps
+
+Replace only the timezone text input with the shared Select. Put UTC first,
+then group the runtime-supported canonical IANA values by region. Each option
+shows a readable underscore-free location and its canonical identifier; the
+closed trigger shows the location and region. Include the authoritative saved
+zone and a detected device zone even when a runtime's canonical list omits
+either value, so an existing preference is never hidden.
+
+Choosing an option updates a local draft and enables **Save time zone**. It does
+not change dates or theme state until the owner activates Save and the server
+confirms the canonical value. The existing **Use device time zone** action may
+continue to submit the detected value directly, and **Keep saved time zone**
+continues to dismiss that suggestion for the current visit.
+
+#### State, responsive, accessibility, and data contract
+
+- Desktop keeps the picker and Save action on one row. At 375 px they stack,
+  use the available card width without overflow, and retain at least 44 px touch
+  targets for the trigger and options.
+- The visible Time zone label names the combobox. Arrow keys and typeahead move
+  among supported options, Enter/Space chooses one, and Escape closes the popup
+  and returns focus to the trigger. Pointer and touch use the same option list.
+- While any coupled preference mutation is pending, both picker and Save action
+  are disabled. Loading, empty, read-only, destructive, optimistic, and reduced
+  motion states add no new behavior: options are available synchronously from
+  the runtime, this account preference remains writable under its existing
+  entitlement, no destructive action or animation is introduced, and selection
+  stays a draft until Save.
+- A failed save keeps the chosen draft available, leaves the previous Current
+  value authoritative, and announces the existing inline error. A successful
+  save adopts the server-returned canonical value, updates the current offset,
+  announces success, clears the device mismatch when applicable, and refreshes
+  the existing appearance/planner context.
+- Ownership, validation, persistence, cookies, application capability, browser
+  route, and MCP behavior do not change. The authenticated server response
+  remains authoritative.
+
+#### Verification plan
+
+- Unit-test UTC placement, region grouping, readable labels, deterministic
+  sorting, and preservation of saved/runtime-extra values.
+- In desktop and 375 px browser coverage, assert Time zone is a combobox rather
+  than a textbox, choose a non-current supported zone, save it, verify the
+  canonical response and persisted selection, and check no horizontal overflow.
+- Exercise keyboard open, typeahead/arrow selection, Escape focus return,
+  disabled pending behavior, failure preservation, and the existing device
+  mismatch shortcut. Retain the API validation and timezone rescheduling tests.
+- Re-run focused Settings/browser coverage, formatting, architecture, MCP,
+  lint, typecheck, tests, and the app build.
+
+### Date and scheduling contract
 
 - Show the saved timezone with a human-readable current UTC offset.
 - When the browser and saved zones differ, present a quiet, explicit update
