@@ -621,6 +621,53 @@ describe("shared product components", () => {
     expect(html).not.toContain("lucide-clock-3");
   });
 
+  it("keeps a planned-date control's icon on the same optical line as its value", () => {
+    const html = renderToStaticMarkup(
+      <TaskCard
+        task={{ ...task, plannedDateLabel: "Aug 19" }}
+        plannedDateControl={<button type="button">Planned date control</button>}
+      />
+    );
+
+    const classNames = html.replace(/&amp;/g, "&").replace(/&gt;/g, ">");
+
+    expect(html).toContain('data-task-card-planned-date="Aug 19"');
+    expect(classNames).toContain("[&>*>svg]:translate-y-1");
+    expect(classNames).toContain("[&>*>span]:translate-y-1");
+  });
+
+  it("shows Braindump placement above the title only where a surface mixes placements", () => {
+    const braindump = renderToStaticMarkup(
+      <TaskCard
+        task={{ ...task, plannedMinutes: null, inBraindump: true }}
+        onEdit={() => undefined}
+      />
+    );
+    const withDuration = renderToStaticMarkup(
+      <TaskCard task={{ ...task, inBraindump: true }} onEdit={() => undefined} />
+    );
+    const braindumpProjection = renderToStaticMarkup(
+      <TaskCard task={{ ...task, plannedMinutes: null }} onEdit={() => undefined} />
+    );
+
+    expect(braindump).toContain('data-task-card-braindump="true"');
+    expect(braindump).toContain('aria-label="In Braindump"');
+    expect(braindump).toContain("lucide-inbox");
+    expect(braindump.indexOf('data-task-card-braindump="true"')).toBeLessThan(
+      braindump.indexOf('data-slot="task-card-title"')
+    );
+    expect(braindump).not.toContain('data-slot="task-card-time-separator"');
+    expect(withDuration.indexOf('data-task-card-braindump="true"')).toBeLessThan(
+      withDuration.indexOf('data-slot="task-card-time-separator"')
+    );
+    expect(withDuration.indexOf('data-slot="task-card-time-separator"')).toBeLessThan(
+      withDuration.indexOf(">45m<")
+    );
+    expect(braindumpProjection).not.toContain('data-slot="task-card-time-row"');
+    expect(braindumpProjection).not.toContain("lucide-inbox");
+    expect(getTaskMetadata({ ...task, inBraindump: true })).toContain("In Braindump");
+  });
+
   it("lets long task titles wrap and clamps notes to two lines", () => {
     const longTitle =
       "Prepare the unusually detailed weekly review with every open question and decision";

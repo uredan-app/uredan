@@ -1763,7 +1763,10 @@ available before dismissal.
   assigned planned-time control at the title row's top-right edge. When a task
   has a persisted start, show a compact `HH:mm · duration` row above the title:
   scheduled time and planned duration remain separate labelled controls, each
-  opens its own anchored editor, and the separator is presentation-only. In
+  opens its own anchored editor, and the separator is presentation-only. Every
+  value in that leading row shares one optical baseline, so a value that also
+  carries an icon shifts the icon with its text instead of leaving the glyph
+  centered on the taller control box. In
   read-only or completed state the same values remain visible without mutation
   controls. For an incomplete task on Today,
   change only that text to the semantic warning color after the start passes;
@@ -1888,7 +1891,12 @@ than calling nullable membership Braindump or the abstract label
 **Organization**.
 
 Braindump is an execution destination and keeps its dedicated Inbox icon in the
-panel, navigation, and planning controls. It is not a selectable user List.
+panel, navigation, and planning controls. A surface that mixes execution
+placements, such as Tasks results, also shows that Inbox icon in the card's
+leading placement row above the title, where a planned day would print its
+date. It stays passive, keeps **In Braindump** as its accessible name, and
+never appears on a surface that is already scoped to Braindump. Braindump is
+not a selectable user List.
 User-managed Lists may choose one icon from the expanded curated Lucide preset
 and one Stone, blue, teal, green, amber, orange, rose, or violet recognition
 color in the existing anchored create/edit surface. Both are optional: an

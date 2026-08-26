@@ -5,6 +5,7 @@ import {
   CalendarClockIcon,
   CheckIcon,
   ImageIcon,
+  InboxIcon,
   ListChecksIcon,
   LoaderCircleIcon,
   Repeat2Icon,
@@ -52,6 +53,12 @@ export type TaskCardTask = {
   plannedStartMinutes?: number | null;
   plannedStartPassed?: boolean;
   plannedDateLabel?: string | null;
+  /**
+   * Marks a task that has no planned day and no weekly Backlog week, so a
+   * surface that mixes placements can show its Braindump origin above the
+   * title. Braindump's own projections leave this unset.
+   */
+  inBraindump?: boolean;
   priority: TaskPriority;
   completed: boolean;
   rolloverCount: number;
@@ -243,6 +250,7 @@ function formatTaskStartTime(minutes: number): string {
 
 function getTaskMetadata(task: TaskCardTask): string[] {
   const values: string[] = [];
+  if (task.inBraindump) values.push("In Braindump");
   if (task.plannedDateLabel) values.push(`Planned for ${task.plannedDateLabel}`);
   if (task.plannedMinutes) {
     values.push(formatPlannedDuration(task.plannedMinutes, "long"));
@@ -310,6 +318,7 @@ function plannedRepeatAccessibleLabel(preview: PlannedRepeatPreview): string {
 }
 
 type TaskCardTimingRowProps = {
+  inBraindump?: boolean;
   plannedDateLabel?: string | null;
   plannedDateControl?: React.ReactNode;
   plannedStartLabel?: string | null;
@@ -322,6 +331,7 @@ type TaskCardTimingRowProps = {
 };
 
 function TaskCardTimingRow({
+  inBraindump = false,
   plannedDateLabel,
   plannedDateControl,
   plannedStartLabel,
@@ -336,34 +346,44 @@ function TaskCardTimingRow({
     checklistPlannedMinutes && checklistPlannedMinutes !== (plannedMinutes ?? 0)
   );
   const showDuration = Boolean(plannedMinutes) || durationPending;
-  if (!plannedDateLabel && !plannedStartLabel && !showDuration && !showChecklistDuration) {
-    return null;
+  const values: Array<{ key: string; node: React.ReactNode }> = [];
+
+  if (inBraindump) {
+    values.push({
+      key: "braindump",
+      node: (
+        <span
+          role="img"
+          data-slot="task-card-braindump"
+          data-task-card-braindump="true"
+          aria-label="In Braindump"
+          className="inline-flex translate-y-1 items-center text-muted-foreground"
+        >
+          <InboxIcon className="size-3" aria-hidden="true" />
+        </span>
+      )
+    });
   }
 
-  return (
-    <div
-      data-slot="task-card-time-row"
-      className="flex min-h-11 min-w-0 items-center gap-1 px-1 [&_[data-task-duration-trigger]]:justify-start [&_[data-task-duration-trigger]]:px-0 [&_[data-task-duration-trigger]>span]:translate-y-1 [&_[data-task-scheduled-time-trigger]]:justify-start [&_[data-task-scheduled-time-trigger]]:px-0 [&_[data-task-scheduled-time-trigger]>span]:translate-y-1 sm:min-h-8"
-    >
-      {plannedDateLabel ? (
+  if (plannedDateLabel) {
+    values.push({
+      key: "planned-date",
+      node: (
         <span
           data-slot="task-card-planned-date"
           data-task-card-planned-date={plannedDateLabel}
-          className="inline-flex min-h-11 shrink-0 items-center text-[0.6875rem] font-semibold sm:min-h-8"
+          className="inline-flex min-h-11 shrink-0 items-center text-[0.6875rem] font-semibold [&>*>span]:translate-y-1 [&>*>svg]:translate-y-1 sm:min-h-8"
         >
           {plannedDateControl ?? <span className="translate-y-1">{plannedDateLabel}</span>}
         </span>
-      ) : null}
-      {plannedDateLabel && (plannedStartLabel || showDuration || showChecklistDuration) ? (
-        <span
-          data-slot="task-card-time-separator"
-          aria-hidden="true"
-          className="translate-y-1 text-[0.6875rem] text-muted-foreground"
-        >
-          ·
-        </span>
-      ) : null}
-      {plannedStartLabel ? (
+      )
+    });
+  }
+
+  if (plannedStartLabel) {
+    values.push({
+      key: "planned-start",
+      node: (
         <span
           data-slot="task-card-start-time"
           data-task-card-start-time={plannedStartLabel}
@@ -377,17 +397,14 @@ function TaskCardTimingRow({
         >
           {plannedStartControl ?? <span className="translate-y-1">{plannedStartLabel}</span>}
         </span>
-      ) : null}
-      {plannedStartLabel && (showDuration || showChecklistDuration) ? (
-        <span
-          data-slot="task-card-time-separator"
-          aria-hidden="true"
-          className="translate-y-1 text-[0.6875rem] text-muted-foreground"
-        >
-          ·
-        </span>
-      ) : null}
-      {showDuration ? (
+      )
+    });
+  }
+
+  if (showDuration) {
+    values.push({
+      key: "duration",
+      node: (
         <span
           data-task-card-optional-control="duration"
           data-assigned={plannedMinutes ? "true" : "false"}
@@ -403,17 +420,14 @@ function TaskCardTimingRow({
               <AiProgressIndicator label="Estimating planned time" className="translate-y-1" />
             ))}
         </span>
-      ) : null}
-      {showDuration && showChecklistDuration ? (
-        <span
-          data-slot="task-card-time-separator"
-          aria-hidden="true"
-          className="translate-y-1 text-[0.6875rem] text-muted-foreground"
-        >
-          ·
-        </span>
-      ) : null}
-      {showChecklistDuration ? (
+      )
+    });
+  }
+
+  if (showChecklistDuration) {
+    values.push({
+      key: "checklist-duration",
+      node: (
         <span
           role="img"
           data-task-card-checklist-duration={checklistPlannedMinutes}
@@ -423,7 +437,31 @@ function TaskCardTimingRow({
           <ListChecksIcon className="size-3" aria-hidden="true" />
           <span aria-hidden="true">{formatPlannedDuration(checklistPlannedMinutes!)}</span>
         </span>
-      ) : null}
+      )
+    });
+  }
+
+  if (values.length === 0) return null;
+
+  return (
+    <div
+      data-slot="task-card-time-row"
+      className="flex min-h-11 min-w-0 items-center gap-1 px-1 [&_[data-task-duration-trigger]]:justify-start [&_[data-task-duration-trigger]]:px-0 [&_[data-task-duration-trigger]>span]:translate-y-1 [&_[data-task-scheduled-time-trigger]]:justify-start [&_[data-task-scheduled-time-trigger]]:px-0 [&_[data-task-scheduled-time-trigger]>span]:translate-y-1 sm:min-h-8"
+    >
+      {values.map(({ key, node }, index) => (
+        <React.Fragment key={key}>
+          {index > 0 ? (
+            <span
+              data-slot="task-card-time-separator"
+              aria-hidden="true"
+              className="translate-y-1 text-[0.6875rem] text-muted-foreground"
+            >
+              ·
+            </span>
+          ) : null}
+          {node}
+        </React.Fragment>
+      ))}
     </div>
   );
 }
@@ -510,6 +548,7 @@ function TaskCard({
     plannedStartLabel && task.plannedStartPassed && !task.completed
   );
   const hasTimingMetadata = Boolean(
+    task.inBraindump ||
     task.plannedDateLabel ||
     plannedStartLabel ||
     task.plannedMinutes ||
@@ -569,6 +608,7 @@ function TaskCard({
         timingRow={
           hasTimingMetadata ? (
             <TaskCardTimingRow
+              inBraindump={task.inBraindump}
               plannedDateLabel={task.plannedDateLabel}
               plannedDateControl={plannedDateControl}
               plannedStartLabel={plannedStartLabel}

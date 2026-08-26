@@ -1585,3 +1585,117 @@ standard-flow step delta is zero.
 - Re-run shared UI tests, Storybook interactions and accessibility, focused
   Planner browser coverage, formatting, architecture, MCP parity, lint,
   typecheck, and relevant builds.
+
+## Narrow follow-up: Braindump placement and aligned leading-row icons
+
+Reviewed: 2026-08-26
+
+### User outcome and frequency
+
+Someone scanning a mixed Tasks result can tell at a glance which rows are still
+unplanned Braindump capture and which already hold a day, a Backlog week, or a
+duration, and the planned-date value above the title reads as one item rather
+than an icon floating above its own date. Reading a mixed result list is a
+frequent planning and triage action. Success means placement is visible without
+opening details, Braindump's existing Inbox glyph carries that meaning, and no
+new action, destination, or step is added.
+
+### Existing journey and regression surface
+
+The running mock app, the shared `TaskCard`, its Storybook stories and shared
+tests, and the Tasks composition in `tasks-client.tsx` were inspected on
+2026-08-26 at 1280 px and 375 px. Tasks results already print a planned day,
+scheduled start, planned duration, and checklist total in the leading row above
+the title, and the Braindump rail beside those results renders the same card
+without that row. Before this follow-up a Braindump result is indistinguishable
+from a Backlog result that simply has no duration, and the library's planned-date
+trigger nudges only its date text down by 4 px, leaving its calendar glyph
+optically 4 px high inside the same button.
+
+The journey remains open Tasks, read a row, and use the same inline property,
+completion, details, drag, or keyboard controls. The standard-flow step delta is
+zero. The regression surface is the leading row's separator sequence, planned
+day and scheduled start values, duration and checklist totals, the automatic
+duration progress indicator, cards with no leading metadata, Planner and
+Braindump projections that must stay unchanged, title spacing and wrapping,
+44 px mobile and 32 px desktop control targets, accessible card summaries, and
+read-only, completed, and selected surfaces.
+
+### Current pattern evidence
+
+The unified task timing row follow-up above already owns this row: it places
+placement and duration values above the title, keeps each control's full touch
+geometry while nudging the visible text so its insets are equal, and adds a
+separator only between two visible values. The accepted exclusive-placement
+decision in [Exclusive Braindump placement UX](./exclusive-braindump-placement-ux.md)
+already makes Braindump one of three mutually exclusive execution destinations,
+and the product UI guidelines already reserve the Inbox glyph for Braindump as a
+destination in its panel, navigation, and planning controls. This follow-up
+applies those exact accepted patterns to a surface that mixes placements, so an
+external product comparison would not change the hierarchy or interaction.
+
+### Options and rejected alternatives
+
+1. Print a visible **Braindump** word beside the icon. Rejected because the
+   leading row is reserved for compact values and ADR 0038 keeps card metadata
+   icon-only apart from an assigned List or Labels name.
+2. Show the placement as a List-style action in the second row. Rejected
+   because Braindump is an execution destination, not List membership, and the
+   guidelines explicitly forbid an unassigned task inheriting the Braindump icon
+   as a List.
+3. Make the indicator an interactive placement trigger. Rejected because
+   placement already has drag, the mobile ellipsis, the context menu, and the
+   task-details **Plan for** field; a fourth control would duplicate an existing
+   capability without shortening the flow.
+4. Give the Inbox glyph the leading placement slot as a passive indicator, and
+   let the existing separator logic join it to any duration. Selected because a
+   Braindump row then reads exactly like a planned row with its date replaced,
+   and every editor stays where it already is.
+5. For the misaligned trigger, translate the whole planned-date button instead
+   of its contents. Rejected because a 44 px mobile target would then overhang
+   the title row and lose taps to the details surface. The shared row nudges the
+   trigger's icon and text together and leaves the button box untouched.
+
+### Recommended integration and before/after steps
+
+A task with no planned day and no Backlog week shows the Inbox glyph where a
+planned date would print, followed by the existing separator and any duration or
+checklist total. It is passive, exposes **In Braindump** as its accessible name,
+and joins the card's accessible metadata summary ahead of other values. Surfaces
+already scoped to Braindump — the desktop rail and the Planner panel — do not set
+the flag and keep their current card, so nothing there gains a row. A planned or
+Backlog task is unchanged. The planned-date trigger keeps its size, hit area,
+popover, and focus return; only its glyph moves onto the value's optical line.
+Step delta: zero.
+
+### State, responsive, accessibility, and data contract
+
+- Desktop and 375 px keep the same leading row: 44 px mobile and 32 px desktop
+  targets for interactive values, and a passive 12 px glyph for placement. A
+  Braindump row that previously had no leading metadata now uses the same row
+  height as its neighbours instead of the taller unrowed title inset.
+- Keyboard order, focus rings, popover focus return, drag, day swipe, pointer
+  targets, and reduced-motion behavior do not change; the indicator adds no
+  focus stop.
+- The indicator is `role="img"` with a text name, so meaning never depends on
+  the glyph alone, and `getTaskMetadata` reports **In Braindump** for alternate
+  presentations.
+- Loading, empty, error, disabled, read-only, optimistic rollback, offline, and
+  destructive behavior do not change. The flag is derived from the placement the
+  server already returns; nothing is stored or mutated.
+- No task value, ownership, entitlement, persistence, browser route, application
+  capability, or MCP contract changes.
+
+### Verification plan
+
+- Shared markup coverage asserts the indicator appears above the title, joins a
+  duration through exactly one separator, stays absent when the flag is unset,
+  and reaches the accessible metadata summary.
+- Storybook covers Braindump with and without a duration, a Braindump-scoped
+  projection with no row, and measures that the library planned-date trigger's
+  icon and value share one vertical center above the title.
+- Tasks browser coverage asserts a Braindump result carries the indicator, a
+  Backlog and a planned result do not, the desktop rail projection stays
+  unrowed, and the planned-date icon and value stay centered together.
+- Re-run shared UI tests, Storybook accessibility, formatting, architecture,
+  MCP parity, lint, typecheck, and the app build.

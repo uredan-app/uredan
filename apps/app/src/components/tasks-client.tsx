@@ -9675,6 +9675,7 @@ export function TasksClient({
                                         plannedDateLabel: task.plannedDate
                                           ? format(parseISO(task.plannedDate), "MMM d")
                                           : null,
+                                        inBraindump: !task.plannedDate && !task.backlogWeekStart,
                                         dueLabel: due?.label ?? null,
                                         dueState: due?.state ?? null,
                                         labels: task.labels,
@@ -9729,7 +9730,7 @@ export function TasksClient({
                                             title="Plan task"
                                             customDateLabel="Choose a planned date"
                                             selectionErrorMessage="Planned date could not be changed. Try again."
-                                            className="gap-1 px-0 text-muted-foreground [&>svg]:size-3 [&>span]:translate-y-1"
+                                            className="gap-1 px-0 text-muted-foreground [&>svg]:size-3"
                                             onSelect={(destination) =>
                                               moveInspectedTask(task, destination)
                                             }
