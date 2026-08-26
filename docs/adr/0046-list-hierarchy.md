@@ -1,4 +1,4 @@
-# ADR 0044: List hierarchy
+# ADR 0046: List hierarchy
 
 - Status: Accepted
 - Date: 2026-08-25

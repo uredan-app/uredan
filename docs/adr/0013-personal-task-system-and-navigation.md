@@ -12,7 +12,7 @@
   [ADR 0027](./0027-read-only-calendar-integrations.md), and
   [ADR 0028](./0028-task-library-action-and-list-identity-refinements.md), and
   [ADR 0029](./0029-tasks-direct-manipulation-and-bulk-placement.md), and
-  [ADR 0044](./0044-list-hierarchy.md)
+  [ADR 0046](./0046-list-hierarchy.md)
 
 ## Context
 

@@ -4,7 +4,7 @@ Status: implementation gate
 
 Reviewed: 2026-08-25
 
-Decision: [ADR 0044](../adr/0044-list-hierarchy.md)
+Decision: [ADR 0046](../adr/0046-list-hierarchy.md)
 
 ## User outcome and frequency
 
