@@ -62,6 +62,13 @@ receives security fixes.
   Restrict subscription endpoints to reviewed browser push-service hosts and
   reject redirects.
 - Never edit Neon Auth's managed schema from a product migration.
+- Rehearse production recovery under the contract in
+  [docs/recovery.md](docs/recovery.md). A restore holds production data, so a
+  drill creates a recovery branch from history that no deployment can reach,
+  never restores the production branch in place, uses an ephemeral role revoked
+  at teardown, and ends in rotation. Commit only a drill date, restore point,
+  evidence version, digest, verdict, and teardown state; never a connection
+  string, endpoint id, row count, owner id, or task content.
 - An MCP request may omit `Origin` for a native client. A present origin must
   exactly match the configured app origin. Only an Authorization-header bearer
   credential is accepted; query and cookie tokens are rejected.

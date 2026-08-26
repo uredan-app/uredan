@@ -226,7 +226,9 @@ automatic restoration.
 
 The complete environment map, preview migration path, production release
 credentials, and merge-to-production checklist live in
-[`docs/deployment.md`](./docs/deployment.md).
+[`docs/deployment.md`](./docs/deployment.md). Backup retention, point-in-time
+recovery, the restore drill, and its recorded evidence live in
+[`docs/recovery.md`](./docs/recovery.md).
 
 See [`CONTRIBUTING.md`](./CONTRIBUTING.md), [`AGENTS.md`](./AGENTS.md), and
 [`SECURITY.md`](./SECURITY.md) before making changes.

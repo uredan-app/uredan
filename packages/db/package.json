@@ -19,6 +19,7 @@
     "db:prepare-reminder-index": "node scripts/prepare-reminder-delivery-index.mjs",
     "db:prepare-source-link-transition": "node scripts/prepare-source-link-transition.mjs",
     "db:verify-auth": "node scripts/verify-neon-auth.mjs",
+    "db:verify-recovery": "node scripts/verify-recovery-drill.mjs",
     "lint": "biome lint src tests scripts drizzle.config.ts",
     "test": "vitest run",
     "typecheck": "tsc --noEmit"
