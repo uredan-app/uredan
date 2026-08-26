@@ -84,6 +84,7 @@ export const Default: Story = {
     const composer = input.closest("form");
 
     await expect(composer).not.toBeNull();
+    await expect(input).toHaveAttribute("contenteditable", "true");
     await expect(composer?.querySelector('[data-slot="task-composer-actions"]')).toBeNull();
     await expect(input).toHaveStyle({ borderTopWidth: "0px" });
     await expect(input).toHaveStyle({
@@ -279,6 +280,7 @@ export const OfflineLocalTaskFieldsRemainEditable: Story = {
       canvas.getByRole("button", { name: "Labels for new task: No labels" })
     ).toBeEnabled();
     await expect(canvas.getByRole("button", { name: "Attach files" })).toBeDisabled();
+    await expect(input).not.toHaveAttribute("contenteditable");
 
     await userEvent.keyboard("{Enter}");
     await expect(args.onSubmit).toHaveBeenCalledWith(
@@ -636,7 +638,9 @@ export const ReadOnly: Story = {
   args: { readOnly: true },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await expect(canvas.getByRole("textbox", { name: "Add task to Tuesday" })).toBeDisabled();
+    const input = canvas.getByRole("textbox", { name: "Add task to Tuesday" });
+    await expect(input).toBeDisabled();
+    await expect(input).not.toHaveAttribute("contenteditable");
     await expect(canvas.queryByRole("button", { name: "Add task to Tuesday" })).toBeNull();
   }
 };

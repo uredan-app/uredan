@@ -330,3 +330,121 @@ thumbnail read preserved the same slot with the neutral image fallback. The
 app production build and Storybook production build also passed, together
 with format, architecture, MCP, lint, typecheck, database, and migration
 checks.
+
+## Mobile rich-clipboard advertisement correction
+
+Reviewed: 2026-08-26
+
+### User outcome and frequency
+
+People using the Braindump, a Planner day, Weekly Backlog, a deterministic
+Tasks view, or Quick Add can choose an image or file offered by a mobile
+clipboard without leaving the existing title field. Attachment paste remains
+an occasional extension of frequent title-first capture. Success means a
+writable online title input advertises that it can receive rich clipboard
+content, while the existing paste handler stages the retained file or image
+outside the title. Text-only capture remains focus -> type -> Enter, so the
+standard-flow step delta is zero.
+
+### Existing journey and regression surface
+
+The shared `TaskSmartTitleInput` currently renders a native `textarea`.
+`TaskComposer` and Quick Add already listen for clipboard files, exact HTTPS
+image URLs, and file drops, then show the accepted staged-attachment rows.
+Desktop keyboard paste therefore works after the browser dispatches the
+clipboard event, but the focused control exposes only its native text-editing
+semantics to a mobile clipboard before that event exists.
+
+The correction extends the accepted title-field insertion point; it does not
+add an attachment prompt, picker, destination, or modal. Adjacent regressions
+are ordinary and multiline text paste, smart directives and caret movement,
+Enter and Command/Control+Enter submission, Escape clearing, 44 px height and
+bounded growth, draft restore, attachment staging and removal, focus return,
+offline capture, read-only state, and 375 px overflow.
+
+### Current pattern evidence
+
+The original attachment research above already establishes paste in the
+focused task title, visible staging, native file selection, and the same
+behavior across contextual composers and Quick Add. That exact Uredan pattern
+fixes the insertion point and state model, so another competitor comparison
+would not change the decision.
+
+The [W3C Clipboard API](https://www.w3.org/TR/clipboard-apis/) was rechecked on
+2026-08-26. It requires paste events to expose native `text/plain`,
+`text/html`, and `image/png` representations when present. The
+[W3C ContentEditable specification](https://www.w3.org/TR/content-editable/)
+defines an editing host as the surface where the user expresses paste intent,
+and [WebKit's clipboard integration notes](https://webkit.org/blog/8170/clipboard-api-improvements/)
+show pasted image resources being exposed to editable web content as local
+Blob-backed data. Android's current
+[rich-content input guidance](https://developer.android.com/develop/ui/views/receive-rich-content)
+likewise requires an editor to declare accepted MIME types before clipboard,
+keyboard, or drag content is offered. The repository runner has no physical
+iOS or Android device, so the native mobile clipboard tray cannot be exercised
+here; automated Chromium and WebKit coverage can verify the advertised markup,
+unchanged text editing, and the resulting paste-event handling.
+
+### Options and rejected alternatives
+
+1. Keep the text-only editing declaration and rely on the paperclip action.
+   Rejected because it leaves supported clipboard content undiscoverable on
+   mobile and adds a detour through native file selection.
+2. Add a dedicated **Paste attachment** button backed by the asynchronous
+   Clipboard API. Rejected because it duplicates paste, adds a capture step,
+   and introduces a separate permission and failure path.
+3. Replace the title field with a custom rich-text editor. Rejected because
+   task titles remain plain text and the replacement would risk IME, caret,
+   form, placeholder, draft, and keyboard behavior for no visible product
+   benefit.
+4. Keep the native textarea and mark only writable, online,
+   attachment-capable instances as content-editable. Selected because it adds
+   the rich-content acceptance signal at the exact existing focus target while
+   retaining native textarea value and form semantics; Uredan still prevents
+   binary content from entering the title and stages it through the accepted
+   attachment path.
+
+### Recommended integration and before/after steps
+
+Set `contenteditable="true"` on the shared smart title input only when its
+consumer can accept clipboard attachments. `TaskComposer` derives that state
+from attachment availability and read-only access; Quick Add derives it from
+online and read-only state. Keep the existing `paste` and `drop` handlers,
+native file input, previews, attachment limits, and submit behavior unchanged.
+
+Before and after, text capture is focus -> type or paste text -> Enter. Rich
+clipboard capture becomes focus -> choose Paste from the mobile clipboard ->
+staged attachment -> type or retain the title -> submit, matching the already
+accepted desktop path. Escape, removal, submission, and focus return do not
+gain a step.
+
+### State, responsive, accessibility, and data contract
+
+- Desktop, mobile, touch, hardware-keyboard, IME, focus ring, placeholder,
+  textarea sizing, reduced motion, and smart-title suggestion behavior remain
+  native and unchanged. The attribute adds no visual state or tab stop.
+- Clipboard files and images continue to be intercepted before default title
+  insertion and appear in the existing labelled staged list. Ordinary text and
+  mixed prose remain title text. Removing a staged item and submitting keep
+  their existing focus behavior.
+- Offline or read-only inputs do not advertise rich clipboard acceptance.
+  Offline text capture remains available; read-only inputs remain disabled.
+  Existing loading, empty, error, rollback, destructive, limit, and upload
+  failure behavior is unchanged.
+- Attachment bytes remain document-scoped until canonical task creation and
+  then use the existing owner-scoped, server-authoritative add capability.
+  There is no task schema, route, ownership, entitlement, persistence, browser
+  contract, or MCP change.
+
+### Verification plan
+
+- Extend the shared smart-title/composer/Quick Add stories to assert that
+  writable attachment-capable inputs advertise rich clipboard acceptance,
+  while offline and read-only variants do not.
+- Retain image-file, image-URL, ordinary text, directives, Enter, Escape,
+  failure restoration, focus, wrapping, and 375 px interaction coverage.
+- In focused Planner browser coverage, assert the Braindump and day-column
+  title inputs expose the same rich-content declaration and still keep the
+  44 px compact geometry.
+- Run format, architecture, MCP, lint, typecheck, shared UI and Storybook tests,
+  focused Planner browser coverage, and the relevant builds.

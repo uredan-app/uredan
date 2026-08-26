@@ -99,6 +99,7 @@ export const Default: Story = {
     const canvas = within(canvasElement);
     const title = canvas.getByRole("textbox", { name: "Task title" });
 
+    await expect(title).toHaveAttribute("contenteditable", "true");
     await userEvent.type(title, "Call the dentist");
     await userEvent.click(canvas.getByRole("button", { name: "Add task" }));
 
@@ -338,6 +339,9 @@ export const OfflineQueue: Story = {
   },
   play: async ({ canvasElement, args }) => {
     const canvas = within(canvasElement);
+    await expect(canvas.getByRole("textbox", { name: "Task title" })).not.toHaveAttribute(
+      "contenteditable"
+    );
     await expect(canvas.getByRole("button", { name: "Fewer details" })).toBeEnabled();
     await userEvent.type(canvas.getByRole("textbox", { name: "Task title" }), "Capture offline");
     await userEvent.click(canvas.getByRole("button", { name: "Queue task" }));
@@ -454,7 +458,9 @@ export const ReadOnly: Story = {
   args: { readOnly: true },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await expect(canvas.getByRole("textbox", { name: "Task title" })).toBeDisabled();
+    const title = canvas.getByRole("textbox", { name: "Task title" });
+    await expect(title).toBeDisabled();
+    await expect(title).not.toHaveAttribute("contenteditable");
     await expect(canvas.getByRole("button", { name: "Add task" })).toBeDisabled();
     await expect(canvas.getByText(/unavailable while your planner is read-only/)).toBeVisible();
   }

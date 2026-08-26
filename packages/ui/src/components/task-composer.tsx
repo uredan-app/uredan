@@ -447,6 +447,7 @@ function TaskComposer({
           placeholder={placeholder}
           disabled={readOnly}
           directivesDisabled={readOnly}
+          acceptsRichClipboard={!readOnly && !attachmentsOffline}
           listOptions={metadataOffline ? [] : listOptions}
           labelOptions={
             metadataOffline || labelsLoading

@@ -501,6 +501,7 @@ function QuickAddPanel({
             value={value.title}
             disabled={readOnly}
             directivesDisabled={readOnly || offline}
+            acceptsRichClipboard={!readOnly && !offline}
             listOptions={offline ? [] : listOptions}
             labelOptions={
               offline || labelsLoading

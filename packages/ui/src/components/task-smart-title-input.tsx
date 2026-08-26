@@ -39,6 +39,7 @@ export type TaskSmartTitleInputProps = Omit<TextareaProps, "value" | "onChange">
   labelOptions?: readonly TaskLabelOption[];
   selectedListId?: string | null;
   directivesDisabled?: boolean;
+  acceptsRichClipboard?: boolean;
 };
 
 export type TaskDirectiveToken = {
@@ -127,6 +128,7 @@ export function TaskSmartTitleInput({
   labelOptions = [],
   selectedListId = null,
   directivesDisabled = false,
+  acceptsRichClipboard = false,
   disabled = false,
   onKeyDown,
   onSelect,
@@ -230,6 +232,8 @@ export function TaskSmartTitleInput({
         ref={textareaRef}
         value={value}
         disabled={disabled}
+        contentEditable={acceptsRichClipboard ? true : undefined}
+        suppressContentEditableWarning={acceptsRichClipboard}
         aria-autocomplete="list"
         aria-controls={open ? listboxId : undefined}
         aria-activedescendant={
