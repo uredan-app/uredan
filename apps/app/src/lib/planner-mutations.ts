@@ -481,6 +481,24 @@ export function resolvePlannerTaskReference(
   return currentTask.id === resolvedId ? currentTask : { ...currentTask, id: resolvedId };
 }
 
+export function preparePlannerTaskFromReplicaSnapshot(
+  task: PlannerTask,
+  snapshot: {
+    tasks: readonly PlannerTask[];
+    pendingCreates: readonly { taskId: string }[];
+  },
+  missingMessage = "This task could not be prepared for the property change."
+): PlannerTask {
+  if (snapshot.pendingCreates.some(({ taskId }) => taskId === task.id)) {
+    throw new Error("This task is still being saved. Try again when synchronization finishes.");
+  }
+  const syncedTask = snapshot.tasks.find(({ id }) => id === task.id);
+  if (!syncedTask) {
+    throw new Error(missingMessage);
+  }
+  return mergePlannerReplicaSnapshotTask(syncedTask, task);
+}
+
 export function mergePlannerReplicaSnapshotTask(
   replicaTask: PlannerTask,
   currentTask?: PlannerTask

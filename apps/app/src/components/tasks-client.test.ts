@@ -23,6 +23,8 @@ import {
   resolveListTaskScope,
   listReorderTarget,
   reorderListTaskLane,
+  applyVisibleOrderToPlannerDays,
+  plannerDayListsForVisibleOrder,
   savedViewDefinition,
   synchronizeTaskLibraryCanonicalTask,
   taskLibraryGroups,
@@ -256,6 +258,43 @@ describe("Tasks List manual ordering", () => {
       { id: "other-day", sortKey: 4096, organizationSortKey: 2048, plannedDate: "2026-08-20" },
       { id: "first", sortKey: 3072, organizationSortKey: 3072, plannedDate: "2026-08-19" },
       { id: "completed", sortKey: 5120, organizationSortKey: 4096, plannedDate: "2026-08-19" }
+    ]);
+  });
+
+  it("rewrites same-day sort slots from a visible All-view order without changing dates", () => {
+    const canonical = [
+      task("first", { plannedDate: "2026-08-19", completed: false, sortKey: 1024 }),
+      task("same-day", { plannedDate: "2026-08-19", completed: false, sortKey: 2048 }),
+      task("other-day", { plannedDate: "2026-08-20", completed: false, sortKey: 1024 }),
+      task("completed", { plannedDate: "2026-08-19", completed: true, sortKey: 3072 })
+    ];
+    const visible = [canonical[1]!, canonical[2]!, canonical[0]!];
+    const reordered = applyVisibleOrderToPlannerDays(canonical, visible);
+
+    expect(
+      reordered.map(({ id, sortKey, plannedDate, completed }) => ({
+        id,
+        sortKey,
+        plannedDate,
+        completed
+      }))
+    ).toEqual([
+      { id: "first", sortKey: 2048, plannedDate: "2026-08-19", completed: false },
+      { id: "same-day", sortKey: 1024, plannedDate: "2026-08-19", completed: false },
+      { id: "other-day", sortKey: 1024, plannedDate: "2026-08-20", completed: false },
+      { id: "completed", sortKey: 3072, plannedDate: "2026-08-19", completed: true }
+    ]);
+    expect(plannerDayListsForVisibleOrder(canonical, visible)).toEqual([
+      {
+        plannedDate: "2026-08-19",
+        backlogWeekStart: null,
+        taskIds: ["same-day", "first", "completed"]
+      },
+      {
+        plannedDate: "2026-08-20",
+        backlogWeekStart: null,
+        taskIds: ["other-day"]
+      }
     ]);
   });
 });

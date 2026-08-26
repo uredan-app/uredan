@@ -500,6 +500,70 @@ time** moves into the planned-time popover header without adding a step.
   suggestion loading; rerun architecture, MCP, DB, type, unit, Storybook,
   application build, and focused browser gates.
 
+## 2026-08-25 follow-up: offline checklist child availability
+
+### User outcome and frequency
+
+After the planner has synced once, a person can inspect and edit cached
+checklist child fields while offline. Opening a parent checklist is frequent
+during travel or flaky networks. Success means child cards render from the
+local replica, ordinary title, completion, duration, priority, due, placement,
+and label edits complete locally, and the previous
+"This task property is unavailable while the planner is offline." error no
+longer appears for a synced child. Adding, deleting, converting, or reordering
+checklist relationship rows stays online-only.
+
+### Existing journey and regression surface
+
+ADR 0034 already stores ordered relationship rows and canonical child records
+in the replica. The inspector still prepares every checklist mutation with a
+network sync, skips replica writes when `parentTaskId` is set, and marks the
+whole checklist offline. The journey remains **open checklist -> edit a child
+field**. Step-count delta is zero. Adjacent regressions are parent progress
+counts, unplaced-child Braindump hiding, online relationship commands,
+replica conflict recovery, and read-only entitlement.
+
+### Current pattern evidence
+
+Accepted offline-sync and local-first shell research already require ordinary
+task fields to complete against IndexedDB. This is that contract applied to
+linked checklist children, not a new workflow. Todoist and Linear keep cached
+task edits offline and only warn when a change cannot be represented locally.
+
+### Options and rejected alternatives
+
+1. Keep checklist children network-only. Rejected because cached children are
+   already in IndexedDB and the unavailable-property error blocks inspection.
+2. Queue relationship add/delete/reorder offline. Rejected until a versioned
+   composite sync mutation exists, matching ADR 0034.
+3. Hydrate children from the replica without a sync, and route ordinary child
+   field writes through the existing replica outbox. Selected.
+
+### Recommended integration and before/after steps
+
+When offline, prepare from `getSnapshot()` instead of `sync()`. Child cards
+render `checklistItems` joined to replica child records. Toggle, rename, and
+other replica-backed fields use the same patch/completion commands as ordinary
+tasks. Add item, delete, convert, promote, and relationship reorder stay
+disabled with the existing connect-to-change copy.
+
+### State, responsive, accessibility, and data contract
+
+Desktop and 375 px keep the current checklist cards. Keyboard, touch, focus,
+and reduced motion do not change. Empty, loading, read-only, pending-create,
+and conflict states keep current copy except that a synced child is no longer
+treated as missing while offline. Server authority is unchanged; replica
+replay remains field-aware. No schema or MCP change.
+
+### Verification plan
+
+- Unit-test offline snapshot prepare, child replica patch/completion, and
+  relationship commands remaining disabled.
+- Replica-test that unplaced children hydrate on the parent and stay out of
+  Braindump.
+- Browser-test an expanded parent after disconnect: child cards remain usable
+  and the unavailable-property error does not appear.
+
 ## Verification plan
 
 - Domain/application tests cover canonical creation, legacy compatibility,

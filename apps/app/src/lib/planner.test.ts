@@ -99,7 +99,7 @@ describe("planner view helpers", () => {
     ]);
   });
 
-  it("keeps equal scheduled times stable and separates active from completed order", () => {
+  it("keeps equal scheduled times stable without rewriting completed order", () => {
     const base = createDemoTasks("2026-07-27")[0]!;
     const ordered = orderScheduledTasksChronologically([
       { ...base, id: "active-first", plannedStartMinutes: 660 },
@@ -110,9 +110,24 @@ describe("planner view helpers", () => {
 
     expect(ordered.map(({ id }) => id)).toEqual([
       "active-first",
-      "completed-early",
+      "completed-late",
       "active-second",
-      "completed-late"
+      "completed-early"
+    ]);
+  });
+
+  it("keeps a manual completed rail order instead of snapping to start time", () => {
+    const base = createDemoTasks("2026-07-27")[0]!;
+    const ordered = orderScheduledTasksChronologically([
+      { ...base, id: "completed-late", plannedStartMinutes: 780, completed: true, sortKey: 1024 },
+      { ...base, id: "completed-early", plannedStartMinutes: 600, completed: true, sortKey: 2048 },
+      { ...base, id: "active-scheduled", plannedStartMinutes: 660, sortKey: 3072 }
+    ]);
+
+    expect(ordered.map(({ id }) => id)).toEqual([
+      "completed-late",
+      "completed-early",
+      "active-scheduled"
     ]);
   });
 

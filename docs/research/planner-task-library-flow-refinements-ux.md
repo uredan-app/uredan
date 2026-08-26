@@ -594,3 +594,76 @@ task scanning remains passive; the step-count delta is zero.
 - Re-run the existing custom-icon, Planner, Tasks, checklist, Timeline, and
   Status coverage plus formatting, architecture, MCP, lint, typecheck, shared
   UI tests, Storybook, and the relevant app build.
+
+## 2026-08-25 follow-up: completed Plan order and Task-view cards
+
+### User outcome and frequency
+
+A person can correct a finished day's sequence from Plan without reopening
+tasks, and they can drag cards in Tasks List and All results without moving
+work to another day. Both are occasional corrections. Success means completed
+Plan cards stay in the reorderable rail, their Timeline blocks follow the new
+order while keeping each estimate, and a Task-view drop only rewrites same-day
+Planner sort slots plus List organization order.
+
+### Existing journey and regression surface
+
+ADR 0036 already keeps completed cards in the Plan rail and corrects Timeline
+history by direct block move/resize. Chronological snap still rewrites
+completed scheduled cards back into time order, so a rail drop does not stick
+and cannot fix inaccurate times. Tasks List drag already exists; All and other
+complete unfiltered Default-sort results still have no card-surface reorder
+even when two cards already share a planned day.
+
+The journeys remain **open Plan -> drag completed cards or blocks** and
+**open Tasks -> drag cards**. Step-count delta is zero. Adjacent regressions
+are active scheduled snap, completed disclosure in day columns, List
+active/completed lanes, All pagination and filters, replica replay, and
+keyboard Move up/down.
+
+### Current pattern evidence
+
+The 2026-08-20 completed Timeline amendment and List-card follow-up in this
+brief remain the exact accepted patterns. Sunsama's planned/actual-time
+guidance still supports correcting time at the task/day boundary. Additional
+external research would not change the insertion points.
+
+### Options and rejected alternatives
+
+1. Keep chronological snap for completed rail cards and require Timeline-only
+   correction. Rejected because the requested Plan reorder cannot persist.
+2. Persist rail order without updating completion instants. Rejected because
+   the user outcome is correcting times and durations, not a second hidden
+   order.
+3. Enable drag in search, filters, saved views, and incomplete pages. Rejected
+   because hidden rows make canonical order ambiguous, matching ADR 0036.
+4. Skip chronological snap for completed cards, restack their Timeline
+   intervals in the new rail order, and allow card drag on a complete
+   unfiltered List or All result while preserving planned days. Selected.
+
+### Recommended integration and before/after steps
+
+Active scheduled cards still snap to chronological order. Completed cards keep
+the user's rail order. After a day's completed relative order changes, each
+completed task keeps its duration and receives the next stacked start from the
+earliest existing completed start, with completion end equal to start plus
+duration on the same local day. Timeline drag and resize remain available.
+
+List views keep `tasks.reorder_in_list`. All, with Default sort and a complete
+unfiltered result, drags cards in the visible stack and writes same-day
+Planner slots without changing `planned_date`. Named Move up/down remain.
+
+### State, responsive, accessibility, and data contract
+
+Desktop and 375 px Plan keep existing drag, keyboard, focus, and muted
+completed identity. Touch Plan uses the same block and rail handles as active
+work. Read-only, pending, offline replica, and conflict rollback restore both
+order and timing. Task-view drag stays desktop/fine-pointer; 375 px keeps named
+commands. No new capability, schema, or MCP contract.
+
+### Verification plan
+
+- Unit-test completed chronological skip, restacked timing, same-day All/List
+  slot mirroring, and unchanged dates.
+- Browser-test completed Plan rail reorder plus Timeline follow-through, and
+  Tasks List/All card drag that keeps planned days.

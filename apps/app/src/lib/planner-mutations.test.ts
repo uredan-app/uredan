@@ -22,6 +22,7 @@ import {
   plannerListKey,
   plannerOrganizationKey,
   plannerTaskKey,
+  preparePlannerTaskFromReplicaSnapshot,
   resolvePlannerTaskId,
   resolvePlannerTaskReference
 } from "./planner-mutations";
@@ -726,5 +727,39 @@ describe("planner mutation queue", () => {
       pending: []
     };
     expect(materializePlannerMutations(state)[dates[0]!]?.[0]?.sortKey).toBe(1024);
+  });
+});
+
+describe("preparePlannerTaskFromReplicaSnapshot", () => {
+  it("returns the replica task when it is already cached offline", () => {
+    const current = task("cached", dates[0]!, "Current title");
+    const replicaTask = { ...current, title: "Replica title", version: 4, notes: "Cached notes" };
+    expect(
+      preparePlannerTaskFromReplicaSnapshot(current, {
+        tasks: [replicaTask],
+        pendingCreates: []
+      })
+    ).toMatchObject({
+      id: "cached",
+      title: "Replica title",
+      notes: "Cached notes",
+      version: 4
+    });
+  });
+
+  it("rejects a pending local create and a missing cached task", () => {
+    const current = task("missing", dates[0]!);
+    expect(() =>
+      preparePlannerTaskFromReplicaSnapshot(current, {
+        tasks: [],
+        pendingCreates: [{ taskId: "missing" }]
+      })
+    ).toThrow("This task is still being saved. Try again when synchronization finishes.");
+    expect(() =>
+      preparePlannerTaskFromReplicaSnapshot(current, {
+        tasks: [task("other", dates[0]!)],
+        pendingCreates: []
+      })
+    ).toThrow("This task could not be prepared for the property change.");
   });
 });

@@ -1666,6 +1666,38 @@ function TaskInspector({
           onTaskCreated={onTaskCreated}
           onOpenTask={onOpenTask}
           onTaskMetadataChange={onAdvancedMetadataChange}
+          checklistTaskPersistence={{
+            update: (child, values) => onUpdate(child, values),
+            setDue: (child, dueDate) =>
+              onSetDue(child, dueDate, dueDate ? (child.dueTime ?? null) : null),
+            move: onMove,
+            setScheduledTime: onSetScheduledTime,
+            setStatus: onSetStatus,
+            toggleLabel: async (child, label, selected) => {
+              if (!onSetLabels) return;
+              const currentIds = child.labelIds ?? [];
+              const nextIds = selected
+                ? [...new Set([...currentIds, label.id])]
+                : currentIds.filter((labelId) => labelId !== label.id);
+              const optionsById = new Map(
+                (labelOptions ?? []).map((option) => [option.id, option])
+              );
+              await onSetLabels(
+                child,
+                nextIds.flatMap((labelId) => {
+                  const option = optionsById.get(labelId);
+                  if (option) return [option];
+                  const index = currentIds.indexOf(labelId);
+                  const name = child.labels?.[index];
+                  return name ? [{ id: labelId, name, version: 1 }] : [];
+                })
+              );
+            },
+            toggleComplete: async (child, completed) => {
+              if (child.completed === completed) return;
+              await onToggleComplete(child, { x: 0, y: 0 });
+            }
+          }}
         />
 
         {task.origin ? (

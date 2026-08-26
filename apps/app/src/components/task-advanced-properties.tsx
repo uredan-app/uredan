@@ -28,7 +28,10 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { readTaskPropertyJson } from "./task-client/task-client-request";
-import { ChecklistTaskCard } from "./task-client/checklist-task-card";
+import {
+  ChecklistTaskCard,
+  type ChecklistTaskPersistence
+} from "./task-client/checklist-task-card";
 
 type RecurrenceSeries = {
   id: string;
@@ -132,6 +135,7 @@ type TaskAdvancedPropertiesProps = {
   onTaskCreated?: (task: PlannerTask) => void | Promise<void>;
   onOpenTask?: (task: PlannerTask) => void | Promise<void>;
   onChecklistTaskChange?: (task: PlannerTask) => void;
+  checklistTaskPersistence?: ChecklistTaskPersistence;
   onTaskMetadataChange: (
     taskId: string,
     values: Partial<
@@ -392,6 +396,7 @@ function TaskAdvancedProperties({
   onTaskCreated,
   onOpenTask,
   onChecklistTaskChange,
+  checklistTaskPersistence,
   onTaskMetadataChange
 }: TaskAdvancedPropertiesProps) {
   const initialTaskLabels = useMemo(() => {
@@ -955,7 +960,7 @@ function TaskAdvancedProperties({
   async function applyChecklist(command: Record<string, unknown>) {
     if (!beginSectionMutation("checklist")) return;
     try {
-      if (mode === "live") await ensureTaskPrepared();
+      if (mode === "live" && online) await ensureTaskPrepared();
       if (mode === "mock") {
         const kind = command.kind;
         let next = [...checklistRef.current];
@@ -1092,6 +1097,10 @@ function TaskAdvancedProperties({
   }
 
   function toggleChecklistItem(item: TaskChecklistItem, completed: boolean) {
+    const child = item.taskId ? checklistTasks[item.taskId] : undefined;
+    if (child && checklistTaskPersistence) {
+      return persistLinkedChecklistCompletion(child, item, completed);
+    }
     return applyChecklist({
       kind: "set_completed",
       itemId: item.id,
@@ -1099,6 +1108,29 @@ function TaskAdvancedProperties({
       idempotencyKey: createUuid(),
       completed
     });
+  }
+
+  async function persistLinkedChecklistCompletion(
+    child: PlannerTask,
+    item: TaskChecklistItem,
+    completed: boolean
+  ) {
+    await checklistTaskPersistence!.toggleComplete(child, completed);
+    const nextChild = {
+      ...child,
+      completed,
+      completedAt: completed ? (child.completedAt ?? new Date().toISOString()) : null,
+      version: (child.version ?? 0) + 1
+    };
+    commitChecklistTaskChange(nextChild);
+    commitChecklist(
+      checklistRef.current.map((candidate) =>
+        candidate.id === item.id || candidate.taskId === child.id
+          ? { ...candidate, completed, title: nextChild.title }
+          : candidate
+      ),
+      expectedTaskVersion()
+    );
   }
 
   function renameChecklistItem(item: TaskChecklistItem, title: string) {
@@ -2120,6 +2152,7 @@ function TaskAdvancedProperties({
             labelOptions={labels}
             reorderControl={reorderControl}
             actionsControl={actionsControl}
+            persistence={checklistTaskPersistence}
             onToggleComplete={async (completed) => {
               await toggleChecklistItem(item, completed);
             }}

@@ -27,6 +27,22 @@ import { useMemo, type ReactNode } from "react";
 import { suggestTaskDuration, suggestTaskLabels } from "./task-client-suggestions";
 import { readTaskPropertyJson } from "./task-client-request";
 
+type ChecklistTaskPersistence = {
+  update: (
+    task: PlannerTask,
+    values: {
+      plannedMinutes?: number | null;
+      priority?: PlannerTask["priority"];
+    }
+  ) => Promise<void>;
+  setDue: (task: PlannerTask, dueDate: string | null) => Promise<void>;
+  move: (task: PlannerTask, destination: string | null) => Promise<void>;
+  setScheduledTime: (task: PlannerTask, plannedStartMinutes: number | null) => Promise<void>;
+  setStatus: (task: PlannerTask, status: NonNullable<PlannerTask["status"]>) => Promise<void>;
+  toggleLabel: (task: PlannerTask, label: TaskLabelOption, selected: boolean) => Promise<void>;
+  toggleComplete: (task: PlannerTask, completed: boolean) => Promise<void>;
+};
+
 type ChecklistTaskCardProps = {
   task: PlannerTask;
   today: string;
@@ -41,6 +57,7 @@ type ChecklistTaskCardProps = {
   labelOptions: TaskLabelOption[];
   reorderControl: ReactNode;
   actionsControl: ReactNode;
+  persistence?: ChecklistTaskPersistence;
   onToggleComplete: (completed: boolean, origin: TaskCompletionOrigin) => Promise<void>;
   onOpenTask?: (task: PlannerTask) => void | Promise<void>;
   onTaskChange: (task: PlannerTask) => void;
@@ -113,11 +130,12 @@ function ChecklistTaskCard({
   labelOptions,
   reorderControl,
   actionsControl,
+  persistence,
   onToggleComplete,
   onOpenTask,
   onTaskChange
 }: ChecklistTaskCardProps) {
-  const mutationsDisabled = readOnly || !online;
+  const mutationsDisabled = readOnly || (!online && !persistence);
   const labelsById = useMemo(
     () => new Map(labelOptions.map((label) => [label.id, label])),
     [labelOptions]
@@ -136,6 +154,18 @@ function ChecklistTaskCard({
     plannedMinutes?: number | null;
     priority?: PlannerTask["priority"];
   }) {
+    if (persistence) {
+      await persistence.update(task, values);
+      onTaskChange({
+        ...task,
+        ...(values.plannedMinutes === undefined
+          ? {}
+          : { plannedMinutes: values.plannedMinutes ?? undefined }),
+        ...(values.priority === undefined ? {} : { priority: values.priority }),
+        version: (task.version ?? 0) + 1
+      });
+      return;
+    }
     const next =
       mode === "mock"
         ? {
@@ -152,6 +182,11 @@ function ChecklistTaskCard({
 
   async function setDue(dueDate: string | null) {
     const dueTime = dueDate ? (task.dueTime ?? null) : null;
+    if (persistence) {
+      await persistence.setDue(task, dueDate);
+      onTaskChange({ ...task, dueDate, dueTime, version: (task.version ?? 0) + 1 });
+      return;
+    }
     const next =
       mode === "mock"
         ? { ...task, dueDate, dueTime, version: (task.version ?? 0) + 1 }
@@ -164,6 +199,11 @@ function ChecklistTaskCard({
 
   async function moveTask(destination: string | null) {
     const placement = placementForGroup(destination ?? "braindump");
+    if (persistence) {
+      await persistence.move(task, destination);
+      onTaskChange({ ...task, ...placement, version: (task.version ?? 0) + 1 });
+      return;
+    }
     const next =
       mode === "mock"
         ? { ...task, ...placement, version: (task.version ?? 0) + 1 }
@@ -172,6 +212,11 @@ function ChecklistTaskCard({
   }
 
   async function setScheduledTime(plannedStartMinutes: number | null) {
+    if (persistence) {
+      await persistence.setScheduledTime(task, plannedStartMinutes);
+      onTaskChange({ ...task, plannedStartMinutes, version: (task.version ?? 0) + 1 });
+      return;
+    }
     const next =
       mode === "mock"
         ? { ...task, plannedStartMinutes, version: (task.version ?? 0) + 1 }
@@ -181,6 +226,20 @@ function ChecklistTaskCard({
 
   async function setStatus(status: NonNullable<PlannerTask["status"]>) {
     const completed = status.category === "complete";
+    if (persistence) {
+      await persistence.setStatus(task, status);
+      onTaskChange({
+        ...task,
+        status,
+        completed,
+        completedAt: completed ? (task.completedAt ?? new Date().toISOString()) : null,
+        version: (task.version ?? 0) + 1
+      });
+      if (completed !== task.completed) {
+        await onToggleComplete(completed, { x: 0, y: 0 });
+      }
+      return;
+    }
     const next =
       mode === "mock"
         ? {
@@ -202,6 +261,20 @@ function ChecklistTaskCard({
     const nextIds = selected
       ? [...new Set([...currentIds, label.id])]
       : currentIds.filter((labelId) => labelId !== label.id);
+    if (persistence) {
+      await persistence.toggleLabel(task, label, selected);
+      const nextLabels = nextIds.flatMap((labelId) => {
+        const option = labelsById.get(labelId);
+        return option ? [option.name] : [];
+      });
+      onTaskChange({
+        ...task,
+        labelIds: nextIds,
+        labels: nextLabels,
+        version: (task.version ?? 0) + 1
+      });
+      return;
+    }
     if (mode === "mock") {
       const nextLabels = nextIds.flatMap((labelId) => {
         const option = labelsById.get(labelId);
@@ -358,4 +431,4 @@ function ChecklistTaskCard({
 }
 
 export { ChecklistTaskCard };
-export type { ChecklistTaskCardProps };
+export type { ChecklistTaskCardProps, ChecklistTaskPersistence };
