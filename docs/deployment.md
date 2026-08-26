@@ -907,6 +907,12 @@ The release walks GitHub's associated pull requests from the exact CI-verified
 SHA back through every merge commit's immutable first parent to the previous
 successful `uredan-production` GitHub Deployment environment. It also requires
 the merge commit's second parent to equal the associated pull request head.
+The successful `Validate monorepo` job records the tested synthetic merge's
+first parent and tree in a run-linked `Uredan CI tested merge` status on that
+head. The release commit must match both values. This accepts a pull request
+whose branch does not itself contain newer, separately merged work when CI
+tested their combined merge, but rejects a base advance or resolved merge tree
+that the successful run did not test.
 GitHub's pull-request `base.sha` can remain stale when another pull request
 merges before the merge commit is created, so it is validated as repository
 metadata but never used as the provenance cursor. Historical pre-rebrand records
@@ -931,14 +937,14 @@ does not provide branch or Environment deployment-branch protection. Upgrade
 to GitHub Pro (or move release control to a separately protected repository)
 if the release must be isolated from other repository writers.
 
-If a merge commit is already on `main` but its tree differs from its reviewed
-pull-request head, the release fails closed. Repair that history only through a
-new, CI-verified pull request based on the affected merge. After that repair PR
+If a merge commit is already on `main` without matching run-linked tested-merge
+evidence, the release fails closed. Repair that history only through a new,
+CI-verified pull request based on the affected merge. After that repair PR
 merges, an operator may manually dispatch **Release production** with the
 affected merge's full lowercase SHA as `provenance_base_override_sha`. The
 one-time override is accepted only for `workflow_dispatch`; the current release
 must still be newer than the override, reach it through an unbroken merged-PR
-chain, match the repair PR head tree, and pass exact-head CI. Automatic status
+chain, and match the repair PR's tested merge base and tree. Automatic status
 releases and later releases continue to use the successful deployment ledger.
 
 Configure the `production-database` GitHub Environment as a secret boundary

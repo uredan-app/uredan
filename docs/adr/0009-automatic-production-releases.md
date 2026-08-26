@@ -36,7 +36,12 @@ For each associated pull request, traversal follows the immutable merge
 commit's first parent and requires its second parent to equal the recorded pull
 request head. It does not traverse the pull-request API's `base.sha`, which can
 remain stale when another pull request merges before GitHub creates the merge
-commit.
+commit. The successful pull-request aggregate records the exact synthetic
+merge's first parent and tree on the pull-request head as a run-linked commit
+status. Production requires the final merge commit to have that same first
+parent and tree. Pull requests may therefore merge in non-linear branch order,
+while a base advance or conflict resolution that was not covered by the
+successful run still fails closed.
 
 The workflow owns this order:
 
@@ -100,9 +105,10 @@ API-key variables before adding the one selected Vercel token.
 
 GitHub Deployment and status POSTs have no idempotency key. After an ambiguous
 response, the controller paginates and sorts the exact task/environment
-ledger, reconciles the versioned payload or latest status, and only retries
-after proving that the write is absent. A success status is written only after
-freshness, exact canonical aliases, and health have all been reverified.
+ledger, reconciles the versioned payload or run-linked CI merge status, and
+only retries after proving that the write is absent. A production success
+status is written only after freshness, exact canonical aliases, and health
+have all been reverified.
 
 The completed product rename starts a Uredan-namespaced deployment ledger and
 concurrency group. Historical deployment records are not edited. When the
