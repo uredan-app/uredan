@@ -35,6 +35,8 @@ Treat the following as one versioned release unit:
 - `plugins/uredan/plugin.json` and `plugins/uredan/mcp.json`;
 - `plugins/uredan/.codex-plugin/plugin.json` and the generated, checked-in
   `plugins/uredan-codex` local-marketplace adapter;
+- `plugins/uredan/.app.json`, which binds the Codex adapter to the registered
+  Uredan OpenAI app without carrying a credential;
 - `plugins/uredan/codex-mcp.toml.example` and
   `plugins/uredan/.claude-mcp.json`;
 - `plugins/uredan/skills/**` and their `agents/openai.yaml` metadata;
@@ -123,8 +125,11 @@ files are deliberately additive:
 - `skills/` is the fixed Agent Skills discovery location;
 - `mcp.json` uses the portable `streamable-http` transport name;
 - `plugins/uredan-codex` is a deterministic local-marketplace adapter containing
-  the Codex manifest, shared skills, shared asset, and OAuth template but no
-  auto-discovered MCP file;
+  the Codex manifest, registered-app mapping, shared skills, shared asset, and
+  OAuth template but no auto-discovered MCP file;
+- `.app.json` contains only the public registered Uredan app ID; the
+  marketplace's `authentication: ON_INSTALL` policy lets Codex own the
+  connection prompt and browser OAuth handoff;
 - `codex-mcp.toml.example` is the public, secret-free native Codex configuration
   for the canonical URL, explicit scopes, fixed callback, and predefined OAuth
   client;
@@ -240,13 +245,16 @@ distribution; it does not publish the plugin publicly.
 
 ### 2026-08-26 OpenAI publication readiness snapshot
 
-The 0.4.3 package and its Codex-only adapter validate from a clean checkout, the
-production MCP URL exposes the expected protected-resource metadata, and fresh
-preconfigured ChatGPT and Codex clients complete browser PKCE authorization
-without a pasted credential. ChatGPT also completed one protected-production
-read. The checked-in submission fixture covers the required read, write,
-unsupported, work-session, follow-up, independent-session, removal, and
-revoked-grant cases.
+The 0.5.0 package and its Codex-only adapter validate from a clean checkout.
+The adapter now binds the plugin to the existing registered Uredan OpenAI app,
+so Codex can own its connection prompt and browser OAuth handoff; the app ID is
+a public routing identifier and the package carries no app secret or token.
+The production MCP URL exposes the expected protected-resource metadata, and
+fresh preconfigured ChatGPT and Codex clients complete browser PKCE
+authorization without a pasted credential. ChatGPT also completed one
+protected-production read. The checked-in submission fixture covers the
+authorization handoff plus the required read, write, unsupported, work-session,
+follow-up, independent-session, removal, and revoked-grant cases.
 
 Do not create a submission draft or report review, approval, publication, or
 live verification yet. The dynamic authorization metadata does not currently

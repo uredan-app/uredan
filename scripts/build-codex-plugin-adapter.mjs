@@ -6,6 +6,7 @@ const repositoryRoot = path.resolve(fileURLToPath(new URL("..", import.meta.url)
 const sourceRoot = path.join(repositoryRoot, "plugins/uredan");
 const outputRoot = path.join(repositoryRoot, "plugins/uredan-codex");
 const files = [
+  [".app.json", ".app.json"],
   [".codex-plugin/plugin.json", ".codex-plugin/plugin.json"],
   ["README.md", "README.md"],
   ["codex-mcp.toml.example", "codex-mcp.toml.example"],

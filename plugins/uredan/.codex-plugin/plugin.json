@@ -1,6 +1,6 @@
 {
   "name": "uredan",
-  "version": "0.4.3",
+  "version": "0.5.0",
   "description": "Capture, plan, review, and track external work in your Uredan planner.",
   "author": {
     "name": "Uredan",
@@ -10,6 +10,7 @@
   "repository": "https://github.com/uredan-app/uredan",
   "keywords": ["planner", "productivity", "tasks", "mcp"],
   "skills": "./skills/",
+  "apps": "./.app.json",
   "interface": {
     "displayName": "Uredan",
     "shortDescription": "Plan and track human and external Uredan work.",

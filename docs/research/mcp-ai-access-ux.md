@@ -819,6 +819,97 @@ under MCP-08 rather than weakening or branching the Uredan server.
   grants after the approved matrix. Public OpenAI submission and publication
   remain a separate AIC-OAI-03 action.
 
+## 2026-08-26 Codex registered-app authorization handoff
+
+Status: Accepted for local and team plugin testing; public publication remains
+blocked by the existing OpenAI release gates
+
+Reviewed: 2026-08-26
+
+### User outcome, frequency, insertion point, and step delta
+
+When a user installs Uredan in Codex or asks Codex to connect or authorize it,
+Codex can resolve the existing registered Uredan app and own the browser OAuth
+handoff. Setup remains an occasional host action. It adds no Uredan Planner
+step, navigation item, modal, duplicate command, recurring prompt, or
+integration inbox, so the standard Uredan journey step delta remains zero.
+
+The plugin continues to distinguish installation, connection, authorization,
+and tool availability. Loading Uredan skills does not prove that the app is
+connected, a grant is current, or tools are available in the active
+conversation. A successful host-owned callback is required before either the
+plugin or the assistant may claim authorization.
+
+### Current-pattern evidence
+
+- The existing private Uredan developer app already identifies the registered
+  OpenAI app used for the successful ChatGPT preconfigured-client read above.
+  Its app ID is a public routing identifier, not a credential; OAuth secrets,
+  codes, tokens, reviewer identities, and owner identifiers remain absent from
+  the plugin package.
+- Current OpenAI plugin manifests associate a Codex plugin with a registered
+  app through a companion `.app.json` file and an `apps` manifest path. The
+  repository marketplace already declares `authentication: ON_INSTALL`, so
+  Codex, rather than a skill or Uredan page, owns the connection prompt and
+  browser handoff.
+- The accepted AI-access research already places authorization in the consuming
+  client and keeps Uredan Settings responsible for inspection and revocation.
+  This is the exact accepted pattern, revalidated for the Codex plugin adapter;
+  it is not a materially new Uredan workflow.
+
+### Options and decision
+
+1. Add only a skill that tells the user to authorize Uredan. Rejected because
+   skills can guide model behavior but cannot register an app dependency or
+   create a host-owned authorization surface. It would repeat setup copy while
+   leaving Codex unable to initiate the correct connection.
+2. Add portable or native URL-only MCP discovery to the Codex plugin. Rejected
+   because the current Codex adapter deliberately avoids that configuration:
+   it overrides the predefined OAuth client binding and recreates the
+   authenticated-startup failure documented above.
+3. Add an anonymous Uredan tool that starts authorization. Rejected because an
+   unauthenticated MCP tool cannot establish the trusted principal, grant, or
+   host callback and would duplicate OAuth authority inside the application.
+4. Reference the existing registered Uredan app from the Codex manifest while
+   retaining the secret-free native MCP template as a CLI fallback. Selected.
+   The app dependency is Codex-specific distribution metadata; browser and MCP
+   capability semantics and the Uredan server remain unchanged.
+
+### States, input modes, security, and rollback
+
+Codex owns the responsive layout, keyboard and touch input, focus restoration,
+loading, cancellation, callback, and retry presentation. There is no new
+Uredan-rendered UI, so Uredan mobile, desktop, reduced-motion, empty, disabled,
+read-only, and destructive-control behavior is unchanged. The relevant host
+states are app available but disconnected, authorization in progress,
+cancelled, callback failed, connected, insufficient scope, expired or revoked
+grant, tools awaiting conversation reload, and MCP feature-off. Every failure
+leaves task data unchanged and must not request a pasted token or secret.
+
+Removing or disabling the plugin stops future plugin loading. Disconnecting the
+registered app and revoking the Uredan grant remain separate host and Uredan
+Settings actions; neither deletes tasks. Rollback removes the manifest app
+binding without changing the native MCP template or server authorization
+contract.
+
+### Whole-journey verification plan
+
+- Assert that the Codex manifest points to one closed `.app.json` mapping for
+  the exact registered Uredan app, that the generated Codex adapter copies it
+  byte-for-byte, and that no MCP URL, OAuth secret, token, code, owner identity,
+  or reviewer credential is added to the app mapping.
+- Validate the plugin and its deterministic adapter from a clean checkout;
+  verify the portable Claude and Cursor distributions still omit Codex app
+  metadata and retain their closed allowlists.
+- From a fresh Codex profile, install Uredan through the local marketplace,
+  observe the host-owned authorization handoff, cancel once, reconnect, and
+  open a fresh conversation. Verify a bounded read only after tools are
+  available; do not infer authorization from skill discovery alone.
+- Revoke the grant and confirm Codex returns to authentication-required without
+  changing Uredan data. Recheck feature-off and plugin removal independently.
+  Keep this local/team evidence separate from public OpenAI submission,
+  approval, publication, and production-host parity.
+
 ## 2026-08-25 OpenAI host interoperability follow-up
 
 Status: Blocked by the MCP-05 authorization-scope contract

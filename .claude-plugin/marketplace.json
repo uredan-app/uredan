@@ -10,7 +10,7 @@
     {
       "name": "uredan",
       "source": "./plugins/uredan",
-      "version": "0.4.3",
+      "version": "0.5.0",
       "description": "Capture, plan, review, and track external work in your Uredan planner.",
       "author": {
         "name": "Uredan",
