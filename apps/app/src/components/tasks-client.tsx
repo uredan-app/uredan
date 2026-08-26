@@ -246,7 +246,8 @@ import {
   moveListAmongSiblings,
   orderedListsByHierarchy,
   previousSiblingId,
-  siblingLists
+  siblingLists,
+  walkListHierarchy
 } from "@/lib/task-list-hierarchy";
 import { taskListIdentityProps } from "@/lib/task-list-presentation";
 import { ListLabelManager, type ListLabelManagerLabel } from "./list-label-manager";
@@ -3313,7 +3314,7 @@ export function TasksClient({
   }
 
   async function persistActiveListHierarchy(nextLists: TaskLibraryList[], message: string) {
-    const ordered = orderedListsByHierarchy(nextLists);
+    const ordered = walkListHierarchy(nextLists);
     const parentByListId = Object.fromEntries(
       ordered.map((list) => [list.id, effectiveParentListId(ordered, list)])
     );

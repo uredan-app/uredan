@@ -172,21 +172,20 @@ async function dragTaskLibraryNavigationItem(
   target: Locator,
   intent: "before" | "after" | "nest" = "after"
 ) {
-  const box = await target.boundingBox();
-  if (!box) throw new Error("Missing drag target box.");
-  const clientX = box.x + box.width / 2;
-  const clientY =
-    intent === "before"
-      ? box.y + Math.min(4, box.height / 8)
-      : intent === "after"
-        ? box.y + box.height - Math.min(4, box.height / 8)
-        : box.y + box.height / 2;
   await source.evaluate(
     (sourceElement, payload) => {
       const targetElement = payload.target;
       if (!(targetElement instanceof HTMLElement)) throw new Error("Missing drag target.");
+      const rect = targetElement.getBoundingClientRect();
+      const clientX = rect.left + rect.width / 2;
+      const clientY =
+        payload.intent === "before"
+          ? rect.top + rect.height * 0.12
+          : payload.intent === "after"
+            ? rect.top + rect.height * 0.88
+            : rect.top + rect.height / 2;
       const transfer = new DataTransfer();
-      const point = { clientX: payload.clientX, clientY: payload.clientY };
+      const point = { clientX, clientY };
       sourceElement.dispatchEvent(
         new DragEvent("dragstart", {
           bubbles: true,
@@ -220,7 +219,7 @@ async function dragTaskLibraryNavigationItem(
         })
       );
     },
-    { target: await target.elementHandle(), clientX, clientY }
+    { target: await target.elementHandle(), intent }
   );
 }
 
@@ -539,20 +538,23 @@ test("nests Lists from the sidebar and includes sublist tasks on demand", async 
   ).toBeVisible();
 
   await selectTaskView(page, "Work");
-  await expect(page.getByText("Call Acme", { exact: true })).toHaveCount(0);
+  const workResults = page.getByRole("region", { name: "Tasks", exact: true }).last();
+  await expect(workResults.getByText("Call Acme", { exact: true })).toHaveCount(0);
   await page.getByRole("button", { name: "Filters" }).click();
   await page.getByRole("combobox", { name: "List scope" }).click();
   await page.getByRole("option", { name: "This List and sublists" }).click();
   await expect(page).toHaveURL(/includeDescendants=1/);
-  await expect(
-    page
-      .getByRole("region", { name: "Tasks", exact: true })
-      .last()
-      .getByText("Call Acme", { exact: true })
-  ).toBeVisible();
+  await expect(workResults.getByText("Call Acme", { exact: true })).toBeVisible();
 
+  await selectTaskView(page, "Clients");
   await openTaskViewActions(page);
   await page.getByRole("menuitem", { name: "Move out" }).click();
+  if (!isCompactLayout(page)) {
+    const navigation = page.getByRole("navigation", { name: "Task views" });
+    await expect(
+      navigation.locator('[data-task-library-reorder-item^="list:"]').filter({ hasText: "Clients" })
+    ).toHaveAttribute("data-depth", "0");
+  }
 });
 
 test("reorders complete List cards without moving tasks between planned days", async ({

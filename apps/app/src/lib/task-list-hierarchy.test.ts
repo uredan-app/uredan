@@ -30,6 +30,14 @@ describe("task list hierarchy", () => {
     expect(expandListIdsWithDescendants(lists, ["home"])).toEqual(["home"]);
   });
 
+  it("walks siblings in array order while persisted sortKey remains a display concern", () => {
+    const inverted = [
+      { id: "second", parentListId: null, sortKey: 2048 },
+      { id: "first", parentListId: null, sortKey: 1024 }
+    ];
+    expect(walkListHierarchy(inverted).map(({ id }) => id)).toEqual(["second", "first"]);
+  });
+
   it("moves a nested List among siblings without changing parents", () => {
     const withSibling = [
       { id: "work", parentListId: null, sortKey: 1024 },
