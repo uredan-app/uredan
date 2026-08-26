@@ -349,48 +349,6 @@ test("reorders completed Plan cards and restacks their Timeline times", async ({
   ).toBeVisible();
 });
 
-  const planList = page.locator("[data-day-plan-task-list]");
-  await planList
-    .locator('[data-task-id="demo-focus"]')
-    .getByRole("button", { name: "Complete: Shape the day before it shapes you" })
-    .click();
-  await planList
-    .locator('[data-task-id="demo-review"]')
-    .getByRole("button", { name: "Complete: Review launch notes" })
-    .click();
-  await expect(
-    planList
-      .locator('[data-task-id="demo-review"]')
-      .getByRole("button", { name: "Reopen: Review launch notes" })
-  ).toBeVisible();
-
-  const taskRows = planList.locator('[data-task-id]:not([aria-hidden="true"])');
-  await expect(taskRows.nth(0)).toHaveAttribute("data-task-id", "demo-review");
-  await expect(taskRows.nth(1)).toHaveAttribute("data-task-id", "demo-focus");
-
-  const laterTask = planList.locator('[data-task-id="demo-focus"]');
-  const moveControl = laterTask.locator("[data-task-keyboard-move-control]");
-  await moveControl.focus();
-  await moveControl.press("Space");
-  await page.keyboard.press("ArrowUp");
-  await page.keyboard.press("Space");
-
-  await expect(taskRows.nth(0)).toHaveAttribute("data-task-id", "demo-focus");
-  await expect(taskRows.nth(1)).toHaveAttribute("data-task-id", "demo-review");
-  await expect(
-    page.getByRole("button", { name: /Shape the day before it shapes you, scheduled at 11:00/ })
-  ).toBeVisible();
-  await expect(
-    page.getByRole("button", { name: /Review launch notes, scheduled at 11:45/ })
-  ).toBeVisible();
-  await expect(
-    planList.locator('[data-task-id="demo-focus"] [data-task-card-start-time="11:00"]')
-  ).toBeVisible();
-  await expect(
-    planList.locator('[data-task-id="demo-review"] [data-task-card-start-time="11:45"]')
-  ).toBeVisible();
-});
-
 test("keeps scheduled task cards in chronological order", async ({ page }, testInfo) => {
   test.skip(
     testInfo.project.name !== "chromium-desktop-1280",
