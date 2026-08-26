@@ -20,6 +20,8 @@ const PRODUCTION_DEPLOYMENT_ENVIRONMENT = "uredan-production";
 const PRODUCTION_DEPLOYMENT_TASK = "uredan-production";
 const PRODUCTION_FUNCTION_REGIONS = Object.freeze(["iad1"]);
 const GITHUB_PAGE_SIZE = 100;
+const CI_MERGE_PROVENANCE_CONTEXT = "Uredan CI tested merge";
+const CI_MERGE_PROVENANCE_PATTERN = /^base=([a-f0-9]{40});tree=([a-f0-9]{40})$/;
 
 export class ReleaseError extends Error {
   constructor(message) {
@@ -246,6 +248,142 @@ function validateGitHubReleaseContext(environment, request) {
     throw new ReleaseError("GitHub release verification requires fetch.");
   }
   return { releaseSha, repository, token };
+}
+
+function githubWorkflowRunUrl(repository, workflowRunId) {
+  return `https://github.com/${repository}/actions/runs/${workflowRunId}`;
+}
+
+function ciMergeProvenanceDescription({ baseSha, treeSha }) {
+  return `base=${baseSha};tree=${treeSha}`;
+}
+
+function parseCiMergeProvenanceDescription(description) {
+  const match = CI_MERGE_PROVENANCE_PATTERN.exec(description ?? "");
+  return match ? { baseSha: match[1], treeSha: match[2] } : null;
+}
+
+async function commitStatuses({ commitSha, repository, request, token, wait }) {
+  const statuses = [];
+  for (let page = 1; page <= 10; page += 1) {
+    const pageStatuses = await githubJson({
+      description: `GitHub commit ${commitSha} status lookup`,
+      request,
+      token,
+      url: `https://api.github.com/repos/${repository}/commits/${commitSha}/statuses?page=${page}&per_page=${GITHUB_PAGE_SIZE}`,
+      wait
+    });
+    if (!Array.isArray(pageStatuses)) {
+      throw new ReleaseError(`GitHub commit ${commitSha} status lookup returned invalid data.`);
+    }
+    statuses.push(...pageStatuses);
+    if (pageStatuses.length < GITHUB_PAGE_SIZE) return statuses;
+  }
+  throw new ReleaseError(`GitHub commit ${commitSha} statuses exceeded the safe page bound.`);
+}
+
+function matchingCiMergeProvenanceStatus(statuses, { repository, workflowRunId }) {
+  const targetUrl = githubWorkflowRunUrl(repository, workflowRunId);
+  return (
+    statuses.find(
+      (status) =>
+        status?.context === CI_MERGE_PROVENANCE_CONTEXT &&
+        status.state === "success" &&
+        status.target_url === targetUrl &&
+        parseCiMergeProvenanceDescription(status.description)
+    ) ?? null
+  );
+}
+
+export async function recordPullRequestCiMergeProvenance(
+  environment = process.env,
+  request = globalThis.fetch,
+  wait = (delayMs) => new Promise((resolveDelay) => setTimeout(resolveDelay, delayMs))
+) {
+  const token = required(environment, "GITHUB_TOKEN");
+  const repository = required(environment, "GITHUB_REPOSITORY");
+  const mergeSha = required(environment, "GITHUB_SHA");
+  const headSha = required(environment, "CI_PULL_REQUEST_HEAD_SHA");
+  const workflowRunId = required(environment, "GITHUB_RUN_ID");
+  if (environment.GITHUB_EVENT_NAME !== "pull_request") {
+    throw new ReleaseError("CI merge provenance may only be recorded for pull-request runs.");
+  }
+  if (!SHA_PATTERN.test(mergeSha) || !SHA_PATTERN.test(headSha)) {
+    throw new ReleaseError("CI merge provenance requires full lowercase merge and head SHAs.");
+  }
+  if (!/^\d+$/.test(workflowRunId)) {
+    throw new ReleaseError("GITHUB_RUN_ID must be numeric for CI merge provenance.");
+  }
+  if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repository)) {
+    throw new ReleaseError("GITHUB_REPOSITORY must be an owner/repository pair.");
+  }
+
+  const mergeCommit = await githubJson({
+    description: `GitHub tested merge commit ${mergeSha} lookup`,
+    request,
+    token,
+    url: `https://api.github.com/repos/${repository}/git/commits/${mergeSha}`,
+    wait
+  });
+  const parents = mergeCommit?.parents;
+  const treeSha = mergeCommit?.tree?.sha;
+  if (
+    !Array.isArray(parents) ||
+    parents.length !== 2 ||
+    parents.some((parent) => !SHA_PATTERN.test(parent?.sha)) ||
+    !SHA_PATTERN.test(treeSha)
+  ) {
+    throw new ReleaseError(`GitHub tested merge commit ${mergeSha} returned invalid metadata.`);
+  }
+  if (parents[1].sha !== headSha) {
+    throw new ReleaseError(`GitHub tested merge commit ${mergeSha} does not contain ${headSha}.`);
+  }
+
+  const description = ciMergeProvenanceDescription({
+    baseSha: parents[0].sha,
+    treeSha
+  });
+  const statusLookup = () =>
+    commitStatuses({ commitSha: headSha, repository, request, token, wait });
+  const existing = matchingCiMergeProvenanceStatus(await statusLookup(), {
+    repository,
+    workflowRunId
+  });
+  if (existing?.description === description) {
+    console.log(`CI run ${workflowRunId} already records tested merge tree ${treeSha}.`);
+    return existing;
+  }
+
+  const targetUrl = githubWorkflowRunUrl(repository, workflowRunId);
+  let lastError;
+  for (let attempt = 1; attempt <= 3; attempt += 1) {
+    const result = await githubMutationAttempt({
+      body: {
+        context: CI_MERGE_PROVENANCE_CONTEXT,
+        description,
+        state: "success",
+        target_url: targetUrl
+      },
+      description: `GitHub CI merge provenance for run ${workflowRunId}`,
+      request,
+      token,
+      url: `https://api.github.com/repos/${repository}/statuses/${headSha}`
+    });
+    if (!result.ambiguous) {
+      console.log(`CI run ${workflowRunId} tested merge tree ${treeSha} on ${parents[0].sha}.`);
+      return result.value;
+    }
+
+    lastError = result.error;
+    if (result.retryDelayMs > 0) await wait(result.retryDelayMs);
+    const reconciled = matchingCiMergeProvenanceStatus(await statusLookup(), {
+      repository,
+      workflowRunId
+    });
+    if (reconciled?.description === description) return reconciled;
+    if (attempt < 3) await wait(attempt * 5_000);
+  }
+  throw lastError;
 }
 
 async function latestDeploymentStatus({ deployment, repository, request, token, wait }) {
@@ -918,7 +1056,7 @@ async function mergeCommitParents({ commitSha, repository, request, token, wait 
   };
 }
 
-async function successfulPullRequestCiRun({
+async function successfulPullRequestCiRuns({
   headSha,
   pullRequestNumber,
   repository,
@@ -926,6 +1064,7 @@ async function successfulPullRequestCiRun({
   token,
   wait
 }) {
+  const matchingRuns = [];
   for (let page = 1; page <= 5; page += 1) {
     const query = new URLSearchParams({
       event: "pull_request",
@@ -945,22 +1084,23 @@ async function successfulPullRequestCiRun({
       throw new ReleaseError("GitHub CI lookup returned invalid data.");
     }
 
-    // The workflow endpoint plus the exact head SHA, event, and repository are
-    // authoritative here. GitHub may omit pull_requests from valid workflow-run
-    // payloads, while the merged PR and identical release tree are proven above.
-    const matchingRun = response.workflow_runs.find(
-      (workflowRun) =>
-        Number.isSafeInteger(workflowRun?.id) &&
-        workflowRun.status === "completed" &&
-        workflowRun.conclusion === "success" &&
-        workflowRun.event === "pull_request" &&
-        workflowRun.head_sha === headSha &&
-        workflowRun.repository?.full_name === repository
+    // GitHub may omit pull_requests from valid workflow-run payloads. The
+    // exact tested merge base and tree are bound to the run by the status that
+    // the successful aggregate job records on this head SHA.
+    matchingRuns.push(
+      ...response.workflow_runs.filter(
+        (workflowRun) =>
+          Number.isSafeInteger(workflowRun?.id) &&
+          workflowRun.status === "completed" &&
+          workflowRun.conclusion === "success" &&
+          workflowRun.event === "pull_request" &&
+          workflowRun.head_sha === headSha &&
+          workflowRun.repository?.full_name === repository
+      )
     );
-    if (matchingRun) return matchingRun;
     if (response.workflow_runs.length < GITHUB_PAGE_SIZE) break;
   }
-  return null;
+  return matchingRuns;
 }
 
 export async function verifySuccessfulPullRequestCi(
@@ -976,34 +1116,47 @@ export async function verifySuccessfulPullRequestCi(
     throw new ReleaseError("The merged pull request has invalid head metadata.");
   }
 
-  const [releaseTreeSha, pullRequestTreeSha] = await Promise.all([
+  const [releaseTreeSha, releaseParents, workflowRuns, statuses] = await Promise.all([
     commitTreeSha({ commitSha: releaseSha, repository, request, token, wait }),
-    commitTreeSha({ commitSha: headSha, repository, request, token, wait })
+    mergeCommitParents({ commitSha: releaseSha, repository, request, token, wait }),
+    successfulPullRequestCiRuns({
+      headSha,
+      pullRequestNumber,
+      repository,
+      request,
+      token,
+      wait
+    }),
+    commitStatuses({ commitSha: headSha, repository, request, token, wait })
   ]);
-  if (releaseTreeSha !== pullRequestTreeSha) {
-    throw new ReleaseError(
-      `release ${releaseSha} does not have the same tree as pull request #${pullRequestNumber} head ${headSha}.`
-    );
-  }
-
-  const workflowRun = await successfulPullRequestCiRun({
-    headSha,
-    pullRequestNumber,
-    repository,
-    request,
-    token,
-    wait
-  });
-  if (!workflowRun) {
+  if (workflowRuns.length === 0) {
     throw new ReleaseError(
       `pull request #${pullRequestNumber} head ${headSha} has no successful exact-head CI run.`
     );
   }
+  if (releaseParents.headSha !== headSha) {
+    throw new ReleaseError(
+      `release ${releaseSha} does not contain pull request #${pullRequestNumber} head ${headSha}.`
+    );
+  }
 
-  console.log(
-    `Pull request #${pullRequestNumber} exact head ${headSha} passed CI run ${workflowRun.id}.`
+  for (const workflowRun of workflowRuns) {
+    const status = matchingCiMergeProvenanceStatus(statuses, {
+      repository,
+      workflowRunId: workflowRun.id
+    });
+    const provenance = parseCiMergeProvenanceDescription(status?.description);
+    if (provenance?.baseSha === releaseParents.baseSha && provenance.treeSha === releaseTreeSha) {
+      console.log(
+        `Pull request #${pullRequestNumber} run ${workflowRun.id} tested release tree ${releaseTreeSha} on ${releaseParents.baseSha}.`
+      );
+      return workflowRun;
+    }
+  }
+
+  throw new ReleaseError(
+    `release ${releaseSha} does not match a successful CI-tested merge of pull request #${pullRequestNumber} head ${headSha}.`
   );
-  return workflowRun;
 }
 
 export async function verifyMergedPullRequest(
@@ -2029,7 +2182,9 @@ export async function releaseProduction(
 const invokedPath = process.argv[1] ? resolve(process.argv[1]) : null;
 if (invokedPath === fileURLToPath(import.meta.url)) {
   try {
-    if (process.argv.includes("--verify-pr-ci")) {
+    if (process.argv.includes("--record-pr-ci-merge")) {
+      await recordPullRequestCiMergeProvenance();
+    } else if (process.argv.includes("--verify-pr-ci")) {
       await verifyReleaseCandidate();
     } else if (process.argv.includes("--verify-pr")) {
       await verifyMergedPullRequest();

@@ -213,7 +213,7 @@ jobs:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
         run: pnpm exec node scripts/release-production.mjs --preflight
 
-      - name: Require successful exact-head PR CI and merged pull-request history
+      - name: Require successful exact-merge PR CI and merged pull-request history
         id: provenance
         if: >-
           steps.freshness.outputs.current == 'true' &&
