@@ -555,6 +555,7 @@ function TaskComposer({
                       icon={selectedList?.icon}
                       colorToken={selectedList?.colorToken}
                       customIconUrl={selectedList?.customIconUrl}
+                      className={!selectedList ? "text-current" : undefined}
                     />
                     {selectedList ? (
                       <span className="max-w-20 truncate text-[0.6875rem]">
@@ -635,6 +636,7 @@ function TaskComposer({
               variant="ghost"
               disabled={readOnly || attachmentsOffline || attachments.length >= 20}
               aria-label="Attach files"
+              className="text-muted-foreground"
               onClick={() => fileInputRef.current?.click()}
             >
               <PaperclipIcon aria-hidden="true" />
@@ -645,7 +647,7 @@ function TaskComposer({
               variant="ghost"
               disabled={readOnly || !title.trim()}
               aria-label={`Add task to ${destinationLabel}`}
-              className="ml-auto"
+              className="ml-auto text-foreground"
             >
               <PlusIcon />
             </Button>

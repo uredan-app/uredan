@@ -1505,3 +1505,83 @@ separate 70% whole-card de-emphasis. Standard-flow step delta: zero.
   focus treatment, and unchanged earlier-day card/composer de-emphasis.
 - Re-run shared UI tests, accessibility, formatting, architecture, MCP parity,
   lint, typecheck, Storybook, the app build, and focused Planner browser checks.
+
+## Narrow follow-up: consistent task-action emphasis
+
+Reviewed: 2026-08-26
+
+### User outcome and frequency
+
+People can scan task-card and task-composer actions without neutral property
+icons appearing to have different importance. Task actions are encountered on
+every Planner, Braindump, Plan, and Tasks visit; contextual creation is frequent.
+Success means neutral property and attachment actions use one muted foreground,
+while Complete and the creation Add action use the full text foreground. Assigned
+semantic states, including priority and label colors, retain their meaning.
+
+### Existing journey and regression surface
+
+The shared `TaskCard`, `TaskComposer`, compact property controls, current stories,
+and static component tests were revalidated. Completing remains activate the
+check control; creating remains type a title and press Enter or activate Add.
+The task-composer action row currently gives most unset property actions muted
+foreground, lets Attachment inherit full foreground, and lets the no-List glyph
+apply its separate Stone token. The task-card Complete control is explicitly
+muted even though it is the row's primary action. Standard-flow step delta is
+zero. The regression surface is active/completed cards, contextual composers,
+light/dark themes, 375 px wrapping, keyboard focus, touch targets, disabled and
+read-only states, and assigned semantic property colors.
+
+### Current pattern evidence
+
+The accepted compact-card decisions in this document already distinguish quiet
+routine property actions from the structurally explicit Complete/Reopen control.
+The shared ghost button defines full `text-foreground`, while compact property
+pickers consistently opt into `text-muted-foreground`. The current discrepancy
+comes from two local overrides inside those exact components, so additional
+external workflow research would not change the insertion point or hierarchy.
+
+### Options and rejected alternatives
+
+1. Make every action full foreground. Rejected because routine property actions
+   would compete with Complete and Add.
+2. Make every action muted. Rejected because it would flatten the primary
+   completion and submission affordances into secondary metadata controls.
+3. Keep neutral property and attachment glyphs muted, explicitly keep Complete
+   and Add at full foreground, and preserve assigned semantic colors. Selected
+   because it restores the existing hierarchy without changing behavior.
+
+### Recommended integration and before/after steps
+
+Attachment adopts the same muted foreground as unset Priority, Planned time,
+List, Due date, and Labels. The neutral List glyph inherits its control's current
+foreground instead of applying an independent Stone token. Complete and Add use
+the full foreground token explicitly so they remain white-equivalent on dark
+themes and dark-equivalent on light themes. Reopen retains its filled success
+treatment, and assigned priority, label, List, due, and status semantics remain
+unchanged. Entry, activation, cancellation, and focus return are unchanged;
+standard-flow step delta is zero.
+
+### State, responsive, accessibility, and data contract
+
+- Desktop, 375 px mobile, pointer, touch, keyboard, focus, disabled, read-only,
+  loading, error, and rollback states retain existing control geometry and
+  behavior. Disabled opacity still composes with the chosen foreground token.
+- Light, dark, and approved themes resolve through semantic foreground tokens;
+  no hard-coded color is added. Icons add no motion, so reduced-motion behavior
+  is unchanged.
+- Accessible names, hover titles, DOM order, touch targets, destructive behavior,
+  task values, ownership, entitlement, persistence, browser routes, schemas, and
+  MCP contracts do not change.
+
+### Verification plan
+
+- Extend shared TaskComposer Storybook coverage to compare computed neutral
+  action colors and confirm Add resolves to full foreground in light and dark
+  themes, including the 375 px layout.
+- Extend shared TaskCard coverage to pin Complete to full foreground while
+  retaining the completed success treatment, accessible names, and disabled
+  behavior.
+- Re-run shared UI tests, Storybook interactions and accessibility, focused
+  Planner browser coverage, formatting, architecture, MCP parity, lint,
+  typecheck, and relevant builds.

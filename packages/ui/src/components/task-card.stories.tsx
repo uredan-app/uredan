@@ -64,7 +64,13 @@ export const Default: Story = {
     await expect(
       canvas.getByRole("button", { name: `View details for ${task.title}` })
     ).toHaveAttribute("aria-keyshortcuts", ". Shift+F10 E T Shift+D Control+C Meta+C");
-    await userEvent.click(canvas.getByRole("button", { name: `Complete: ${task.title}` }));
+    const completion = canvas.getByRole("button", { name: `Complete: ${task.title}` });
+    const completionState = completion.querySelector<HTMLElement>(
+      '[data-task-completion-state="active"]'
+    )!;
+    const title = canvas.getByText(task.title);
+    await expect(getComputedStyle(completionState).color).toBe(getComputedStyle(title).color);
+    await userEvent.click(completion);
     await expect(args.onToggle).toHaveBeenCalledTimes(1);
     await expect(args.onToggle!.mock.calls[0]?.[0]).toEqual(task);
     await expect(args.onToggle!.mock.calls[0]?.[1]?.x).toBeGreaterThan(0);

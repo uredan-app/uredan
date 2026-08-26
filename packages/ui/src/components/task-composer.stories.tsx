@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 
-import { TaskComposer } from "./task-composer";
+import { EMPTY_TASK_COMPOSER_DRAFT, TaskComposer } from "./task-composer";
 
 let resolvePointerSubmit: (() => void) | undefined;
 const pointerSubmit = fn(
@@ -54,6 +54,28 @@ const meta = {
 
 export default meta;
 type Story = StoryObj<typeof meta>;
+
+async function expectActionEmphasis(canvasElement: HTMLElement) {
+  const canvas = within(canvasElement);
+  const input = canvas.getByRole("textbox", { name: "Add task to Tuesday" });
+  const neutralActions = [
+    canvas.getByRole("button", { name: "Priority: No priority" }),
+    canvas.getByRole("button", { name: "Planned time: Not set" }),
+    canvas.getByRole("combobox", { name: "List for new task: No list" }),
+    canvas.getByRole("button", { name: "Due date for new task: Not set" }),
+    canvas.getByRole("button", { name: "Labels for new task: No labels" }),
+    canvas.getByRole("button", { name: "Attach files" })
+  ];
+  const neutralColors = neutralActions.map(
+    (action) => getComputedStyle(action.querySelector("svg")!).color
+  );
+  await expect(new Set(neutralColors)).toEqual(new Set([neutralColors[0]]));
+  const add = canvas.getByRole("button", { name: "Add task to Tuesday" });
+  await expect(getComputedStyle(add.querySelector("svg")!).color).toBe(
+    getComputedStyle(input).color
+  );
+  await expect(getComputedStyle(add).color).not.toBe(neutralColors[0]);
+}
 
 export const Default: Story = {
   play: async ({ canvasElement, args }) => {
@@ -135,6 +157,7 @@ export const DraftProperties: Story = {
     await expect(
       canvas.getByRole("button", { name: "Labels for new task: No labels" })
     ).toBeVisible();
+    await expectActionEmphasis(canvasElement);
 
     await userEvent.click(canvas.getByRole("button", { name: "Priority: No priority" }));
     await userEvent.click(body.getByRole("button", { name: "High priority" }));
@@ -171,6 +194,17 @@ export const DraftProperties: Story = {
     await expect(operationKeys?.labelAssignmentIdempotencyKey).toMatch(/^[0-9a-f-]{36}$/);
     await waitFor(() => expect(input).toHaveValue(""));
   }
+};
+
+export const ActionEmphasisDark: Story = {
+  globals: { colorMode: "dark" },
+  args: {
+    value: { ...EMPTY_TASK_COMPOSER_DRAFT, title: "Prepare review" },
+    dueOptions: [{ value: "2026-08-01", label: "Today" }],
+    listOptions: [{ id: "list-work", name: "Work", icon: "briefcase" }],
+    labelOptions: [{ id: "label-focus", name: "Focus", version: 1, colorToken: "blue" }]
+  },
+  play: async ({ canvasElement }) => expectActionEmphasis(canvasElement)
 };
 
 export const SmartDirectives: Story = {
