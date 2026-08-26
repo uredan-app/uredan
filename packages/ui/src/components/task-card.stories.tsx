@@ -10,6 +10,7 @@ import { TaskLabelPickerPopover } from "./task-label-picker";
 import { TaskDurationPicker, TaskPriorityPicker } from "./task-property-controls";
 import { TaskRecurrencePopover } from "./task-recurrence-control";
 import { TaskScheduledTimePicker } from "./task-scheduled-time-picker";
+import { TaskStatusPicker } from "./task-status-picker";
 import { TaskActionsDropdownMenu, TaskPlanDropdownMenuSubmenu } from "./task-context-menu-actions";
 
 const task = {
@@ -29,6 +30,17 @@ const updateScheduledTime = fn();
 const updatePriority = fn();
 const updateDue = fn();
 const updateLabels = fn();
+const updateStatus = fn();
+const statusOptions = [
+  {
+    id: "status-1",
+    name: "In progress",
+    colorToken: "blue" as const,
+    category: "in_progress" as const,
+    isDefault: false,
+    position: 1
+  }
+];
 const labels = [
   { id: "label-1", name: "Calls", version: 1, colorToken: "rose" as const },
   { id: "label-2", name: "Waiting", version: 1, colorToken: "amber" as const }
@@ -1144,6 +1156,14 @@ export const MobileValueAwareActions: Story = {
 export const UnsetControlsKeepStableOrder: Story = {
   args: {
     task: { ...task, plannedMinutes: null, priority: "none", dueLabel: null },
+    statusControl: (
+      <TaskStatusPicker
+        taskTitle={task.title}
+        value={null}
+        options={statusOptions}
+        onSelect={updateStatus}
+      />
+    ),
     durationControl: (
       <TaskDurationPicker value={null} taskTitle={task.title} onSelect={updateDuration} />
     ),
@@ -1166,6 +1186,7 @@ export const UnsetControlsKeepStableOrder: Story = {
     const card = canvas.getByRole("article");
     const priority = card.querySelector<HTMLElement>('[data-task-priority-trigger="true"]')!;
     const details = canvas.getByRole("button", { name: `View details for ${task.title}` });
+    const status = card.querySelector<HTMLElement>('[data-task-card-property-control="status"]')!;
     const prioritySlot = card.querySelector<HTMLElement>(
       '[data-task-card-optional-control="priority"]'
     )!;
@@ -1173,6 +1194,8 @@ export const UnsetControlsKeepStableOrder: Story = {
       '[data-task-card-optional-control="duration"]'
     )!;
     const due = card.querySelector<HTMLElement>('[data-task-card-optional-control="due"]')!;
+    await expect(getComputedStyle(status).opacity).toBe("0");
+    await expect(status.getBoundingClientRect().width).toBe(0);
     await expect(getComputedStyle(duration).opacity).toBe("0");
     await expect(getComputedStyle(due).opacity).toBe("0");
     await expect(getComputedStyle(prioritySlot).opacity).toBe("0");
@@ -1183,6 +1206,8 @@ export const UnsetControlsKeepStableOrder: Story = {
     await expect(duration.compareDocumentPosition(due)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
     details.focus();
     await waitFor(async () => {
+      await expect(getComputedStyle(status).opacity).toBe("1");
+      await expect(status.getBoundingClientRect().width).toBeGreaterThan(0);
       await expect(getComputedStyle(prioritySlot).opacity).toBe("1");
       await expect(prioritySlot.getBoundingClientRect().width).toBeGreaterThan(0);
       await expect(getComputedStyle(duration).opacity).toBe("1");
@@ -1201,6 +1226,7 @@ export const MobileUnsetControlsStayVisible: Story = {
   parameters: { viewport: { defaultViewport: "mobile1" } },
   play: async ({ canvasElement }) => {
     const card = within(canvasElement).getByRole("article");
+    const status = card.querySelector<HTMLElement>('[data-task-card-property-control="status"]')!;
     const priority = card.querySelector<HTMLElement>(
       '[data-task-card-optional-control="priority"]'
     )!;
@@ -1208,6 +1234,8 @@ export const MobileUnsetControlsStayVisible: Story = {
       '[data-task-card-optional-control="duration"]'
     )!;
     const due = card.querySelector<HTMLElement>('[data-task-card-optional-control="due"]')!;
+    await expect(getComputedStyle(status).opacity).toBe("1");
+    await expect(status.getBoundingClientRect().width).toBeGreaterThan(0);
     await expect(getComputedStyle(priority).opacity).toBe("1");
     await expect(priority.getBoundingClientRect().width).toBeGreaterThan(0);
     await expect(getComputedStyle(duration).opacity).toBe("1");

@@ -765,6 +765,40 @@ describe("shared product components", () => {
     expect(html).toContain('data-assigned="false"');
   });
 
+  it("keeps an unset status control quiet until the card is hovered", () => {
+    const unset = renderToStaticMarkup(
+      <TaskCard task={task} statusControl={<button type="button">Status control</button>} />
+    );
+    const assigned = renderToStaticMarkup(
+      <TaskCard
+        task={{
+          ...task,
+          status: {
+            id: "status-1",
+            name: "In progress",
+            colorToken: "blue",
+            category: "in_progress",
+            isDefault: false,
+            position: 1
+          }
+        }}
+        statusControl={<button type="button">Status control</button>}
+      />
+    );
+
+    const statusSlot = (html: string) =>
+      html.slice(
+        html.indexOf('data-task-card-property-control="status"'),
+        html.indexOf(">Status control<")
+      );
+
+    expect(unset).toContain('data-task-card-property-control="status"');
+    expect(statusSlot(unset)).toContain('data-assigned="false"');
+    expect(statusSlot(unset)).toContain("uredan-task-card-unset-control");
+    expect(statusSlot(assigned)).toContain('data-assigned="true"');
+    expect(statusSlot(assigned)).not.toContain("uredan-task-card-unset-control");
+  });
+
   it("renders assigned label colors to the left of their visible names", () => {
     const html = renderToStaticMarkup(
       <TaskCard
