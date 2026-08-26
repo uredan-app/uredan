@@ -3,9 +3,11 @@ import { describe, expect, it, vi } from "vitest";
 import { copyTaskAssistantHandoff, taskAssistantHandoffPrompt } from "./task-assistant-handoff";
 import { tasksAsMarkdown } from "./task-copy";
 
+const APP_ORIGIN = "https://app.uredan.example";
+
 function stubHandoffFetch(input: {
   checklistItems?: Array<{ title: string; completed: boolean }>;
-  attachments?: Array<{ filename: string }>;
+  attachments?: Array<{ filename: string; contentType?: string; contentUrl?: string }>;
   checklistStatus?: number;
 }) {
   return vi.fn(async (request: RequestInfo) => {
@@ -48,7 +50,13 @@ describe("assistant task handoff", () => {
           id: "task-assistant-handoff",
           title: "Prepare the review",
           completed: false,
-          attachments: [{ filename: "brief.pdf" }]
+          attachments: [
+            {
+              filename: "brief.pdf",
+              contentType: "application/pdf",
+              contentUrl: `${APP_ORIGIN}/api/task-attachments/brief-pdf/content`
+            }
+          ]
         },
         {
           prefix: "Use the product UI guidelines.",
@@ -61,7 +69,7 @@ describe("assistant task handoff", () => {
         "Uredan task ID: task-assistant-handoff\n\n" +
         "- [ ] Prepare the review\n" +
         "    Attachments\n" +
-        "    - brief.pdf\n\n" +
+        `    - [brief.pdf](${APP_ORIGIN}/api/task-attachments/brief-pdf/content)\n\n` +
         "Ask before changing billing."
     );
   });
@@ -80,7 +88,19 @@ describe("assistant task handoff", () => {
       { title: "Draft outline", completed: true },
       { title: "Share preview", completed: false }
     ];
-    const attachments = [{ filename: "agenda.pdf" }];
+    const attachments = [
+      {
+        filename: "agenda.pdf",
+        contentType: "application/pdf",
+        contentUrl: "/api/task-attachments/agenda-pdf/content"
+      },
+      {
+        filename: "whiteboard.png",
+        contentType: "image/png",
+        contentUrl: "/api/task-attachments/whiteboard-png/content"
+      }
+    ];
+    vi.stubGlobal("location", { origin: APP_ORIGIN });
     vi.stubGlobal("fetch", stubHandoffFetch({ checklistItems, attachments }));
 
     try {
@@ -92,7 +112,21 @@ describe("assistant task handoff", () => {
     expect(writeText).toHaveBeenCalledWith(
       "Work on this Uredan task. Use the task ID to reference it through Uredan if needed.\n\n" +
         "Uredan task ID: task-with-checklist\n\n" +
-        tasksAsMarkdown([{ ...task, checklistItems, attachments }])
+        tasksAsMarkdown([
+          {
+            ...task,
+            checklistItems,
+            attachments: attachments.map((attachment) => ({
+              ...attachment,
+              contentUrl: `${APP_ORIGIN}${attachment.contentUrl}`
+            }))
+          }
+        ])
+    );
+    expect(writeText).toHaveBeenCalledWith(
+      expect.stringContaining(
+        `    - ![whiteboard.png](${APP_ORIGIN}/api/task-attachments/whiteboard-png/content)`
+      )
     );
   });
 
