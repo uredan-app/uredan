@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 import {
+  absoluteTaskAttachmentUrl,
   checklistItemsAsMarkdown,
   copyTasksToClipboard,
   tasksAsMarkdown,
@@ -12,9 +13,15 @@ const tasks = [
   { id: "two", title: "Send notes", notes: null, completed: true }
 ];
 
+const APP_ORIGIN = "https://app.uredan.example";
+
+function attachmentContentUrl(attachmentId: string): string {
+  return `/api/task-attachments/${attachmentId}/content`;
+}
+
 function stubCopyFetch(input: {
   checklistItems?: Array<{ title: string; completed: boolean }>;
-  attachments?: Array<{ filename: string }>;
+  attachments?: Array<{ filename: string; contentType?: string; contentUrl?: string }>;
   checklistStatus?: number;
   attachmentsStatus?: number;
 }) {
@@ -94,7 +101,7 @@ describe("task clipboard formatting", () => {
     );
   });
 
-  it("nests attachment filenames after notes and checklist items", () => {
+  it("nests linked attachments after notes and checklist items", () => {
     expect(
       tasksAsMarkdown([
         {
@@ -103,7 +110,18 @@ describe("task clipboard formatting", () => {
           notes: "Confirm the attendees.",
           completed: false,
           checklistItems: [{ title: "Draft outline", completed: true }],
-          attachments: [{ filename: "agenda.pdf" }, { filename: "preview\nsnap.png" }]
+          attachments: [
+            {
+              filename: "agenda.pdf",
+              contentType: "application/pdf",
+              contentUrl: `${APP_ORIGIN}/api/task-attachments/one-pdf/content`
+            },
+            {
+              filename: "preview\nsnap.png",
+              contentType: "image/png",
+              contentUrl: `${APP_ORIGIN}/api/task-attachments/one-png/content`
+            }
+          ]
         }
       ])
     ).toBe(
@@ -111,9 +129,45 @@ describe("task clipboard formatting", () => {
         "    Confirm the attendees.\n" +
         "    - [x] Draft outline\n" +
         "    Attachments\n" +
-        "    - agenda.pdf\n" +
-        "    - preview snap.png"
+        `    - [agenda.pdf](${APP_ORIGIN}/api/task-attachments/one-pdf/content)\n` +
+        `    - ![preview snap.png](${APP_ORIGIN}/api/task-attachments/one-png/content)`
     );
+  });
+
+  it("keeps a bracketed filename and a spaced URL usable inside a Markdown link", () => {
+    expect(
+      tasksAsMarkdown([
+        {
+          id: "one",
+          title: "Prepare agenda",
+          completed: false,
+          attachments: [
+            {
+              filename: "budget [final] (v2).xlsx",
+              contentType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+              contentUrl: `${APP_ORIGIN}/api/task-attachments/budget final/content`
+            }
+          ]
+        }
+      ])
+    ).toBe(
+      "- [ ] Prepare agenda\n" +
+        "    Attachments\n" +
+        `    - [budget \\[final\\] (v2).xlsx](${APP_ORIGIN}/api/task-attachments/budget%20final/content)`
+    );
+  });
+
+  it("falls back to the attachment filename when no content URL is known", () => {
+    expect(
+      tasksAsMarkdown([
+        {
+          id: "one",
+          title: "Prepare agenda",
+          completed: false,
+          attachments: [{ filename: "agenda.pdf", contentType: "application/pdf" }]
+        }
+      ])
+    ).toBe("- [ ] Prepare agenda\n    Attachments\n    - agenda.pdf");
   });
 
   it("omits an empty attachment section", () => {
@@ -127,6 +181,15 @@ describe("task clipboard formatting", () => {
         }
       ])
     ).toBe("- [ ] Prepare agenda");
+  });
+
+  it("resolves attachment content URLs against the app origin", () => {
+    expect(absoluteTaskAttachmentUrl(attachmentContentUrl("one"), APP_ORIGIN)).toBe(
+      `${APP_ORIGIN}/api/task-attachments/one/content`
+    );
+    expect(absoluteTaskAttachmentUrl(attachmentContentUrl("one"), undefined)).toBeNull();
+    expect(absoluteTaskAttachmentUrl("   ", APP_ORIGIN)).toBeNull();
+    expect(absoluteTaskAttachmentUrl("javascript:alert(1)", APP_ORIGIN)).toBeNull();
   });
 
   it("copies a checklist as standalone Markdown", () => {
@@ -145,9 +208,21 @@ describe("task clipboard formatting", () => {
         { title: "Draft outline", completed: true },
         { title: "Share preview", completed: false }
       ],
-      attachments: [{ filename: "agenda.pdf" }]
+      attachments: [
+        {
+          filename: "agenda.pdf",
+          contentType: "application/pdf",
+          contentUrl: attachmentContentUrl("agenda-pdf")
+        },
+        {
+          filename: "whiteboard.png",
+          contentType: "image/png",
+          contentUrl: attachmentContentUrl("whiteboard-png")
+        }
+      ]
     });
     vi.stubGlobal("navigator", { clipboard: { writeText } });
+    vi.stubGlobal("location", { origin: APP_ORIGIN });
     vi.stubGlobal("fetch", fetchCopy);
 
     try {
@@ -182,7 +257,8 @@ describe("task clipboard formatting", () => {
         "    - [x] Draft outline\n" +
         "    - [ ] Share preview\n" +
         "    Attachments\n" +
-        "    - agenda.pdf"
+        `    - [agenda.pdf](${APP_ORIGIN}/api/task-attachments/agenda-pdf/content)\n` +
+        `    - ![whiteboard.png](${APP_ORIGIN}/api/task-attachments/whiteboard-png/content)`
     );
   });
 

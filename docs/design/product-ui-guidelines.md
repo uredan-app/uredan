@@ -473,6 +473,11 @@ submission; the step-count delta is zero.
 
 ## Tasks Braindump padding, navbar count, and assistant copy UX impact
 
+Superseded in part by [Copied attachment links
+UX](#copied-attachment-links-ux-impact): saved attachments now copy as absolute
+authenticated Markdown links instead of bare filenames. The padding, navbar
+count, and prefix/suffix decisions below still stand.
+
 ### User outcome and frequency
 
 People scanning Tasks should see the Braindump rail, local navigation, and
@@ -574,6 +579,123 @@ change these insertion points.
   attachments, plus prefix/suffix wrapping and clipboard/load failure.
 - In Appearance, save prefix/suffix, reload, and confirm Copy for assistant
   includes them.
+
+## Copied attachment links UX impact
+
+### User outcome and frequency
+
+An owner who copies a task as Markdown, copies it for an assistant, or opens it
+in Codex should be able to reach the actual attached file from the copied text,
+not only read its filename. This is an occasional action attached to an existing
+one-activation copy. Success means every saved attachment appears as one
+Markdown link to its absolute authenticated Uredan content route, images use
+image-link syntax so a Markdown preview renders them, and no other copied
+content changes.
+
+This brief records the explicit owner decision that supersedes rejected option 3
+of [Tasks Braindump padding, navbar count, and assistant copy
+UX](#tasks-braindump-padding-navbar-count-and-assistant-copy-ux-impact). That
+option rejected authenticated content URLs as unusable by disconnected
+assistants. The owner's outcome is the opposite one: the copied text is most
+often pasted where the owner's own Uredan session or an owner-authenticated
+client can follow the link, and a bare filename cannot be previewed or opened at
+all. Attachment bytes, storage pathnames, and any pre-authenticated link stay
+excluded.
+
+### Existing journey and regression surface
+
+**Copy as Markdown**, **Copy for assistant**, and **Open in Codex** already load
+saved attachments for the copied task and nest their filenames under
+`Attachments` after notes and checklist items. The attachment list route already
+returns `contentUrl`, the same authenticated route the task-details dialog and
+Files library use for previews and downloads, and it is relative to the app
+origin. Missing attachments are already omitted and a load failure already
+refuses to claim a copy.
+
+Step count is unchanged; no control, destination, or setting moves. Adjacent
+regressions are Markdown copy for tasks without attachments, plain-text copy,
+checklist copy, the Codex deep link, Appearance prefix/suffix wrapping,
+read-only copy, and clipboard/load failure recovery.
+
+### Current pattern evidence
+
+The accepted attachments decision in [ADR
+0024](../adr/0024-task-attachments-and-private-files.md) already makes the
+authenticated Uredan content route the only way to read an attachment, so
+linking it adds no new access path and no new capability. The accepted handoff
+in [ADR 0033](../adr/0033-codex-task-handoff.md) already crosses user-visible
+task content into a reviewed prompt, and [Task integration work sessions
+UX](../research/task-integration-work-sessions-ux.md) already scopes that
+content to what the owner can see. This is an exact extension of those accepted
+patterns rather than a new workflow.
+
+Documented behavior in comparable products points the same way: GitHub renders
+an uploaded issue attachment as `![name](url)` Markdown whose asset URL is still
+authorized per viewer for a private repository, and Linear's copied Markdown
+links attachments to workspace URLs that require the reader's own session.
+Neither product embeds file bytes in copied text.
+
+### Options and rejected alternatives
+
+1. Keep filenames only. Rejected because it is the behavior the owner asked to
+   change; a filename cannot be previewed or opened from the paste target.
+2. Embed attachment bytes as data URLs. Rejected because it copies private file
+   contents into arbitrary paste targets, breaks the 25 MB attachment ceiling
+   against clipboard limits, and is what ADR 0033 continues to exclude.
+3. Mint a signed or public attachment link so a disconnected assistant can
+   fetch the file. Rejected here because it would be a new unauthenticated
+   access path to private files and needs its own product and security decision,
+   not a formatting change.
+4. Copy the relative `contentUrl` unchanged. Rejected because a relative path is
+   meaningless outside the app; the copied text must carry the absolute origin.
+5. Write each saved attachment as one absolute authenticated Markdown link,
+   using image syntax for image content types and plain link syntax otherwise,
+   and keep the bare filename when no content URL is known. Selected.
+
+### Recommended integration and before/after steps
+
+- The `Attachments` block keeps its position after notes and checklist items and
+  its one-line-per-attachment shape. Each line becomes
+  `- [filename](https://<app origin>/api/task-attachments/<id>/content)`, or
+  `- ![filename](...)` when the attachment content type is an image.
+- The absolute origin comes from the running app origin. When no origin is
+  available, the line falls back to the current bare filename rather than
+  copying an unusable relative path.
+- Filenames stay one line and escape Markdown link brackets, so a bracketed or
+  parenthesized filename cannot break the link.
+- Assistant and Codex handoffs inherit the same lines through the shared
+  formatter. Prefix and suffix wrapping, the bounded instruction, and the task
+  ID are unchanged.
+
+### State, responsive, accessibility, and data contract
+
+- Desktop, 375 px, keyboard, touch, and reduced motion reuse the existing copy
+  actions. No new destination, modal, control, or recurring step, so responsive
+  and input-mode behavior is unchanged by construction.
+- Loading/empty/error: attachment preparation still makes only the invoked copy
+  pending, a load failure still refuses to claim a copy and returns focus, and a
+  task with no attachments still copies no `Attachments` block. Read-only copy
+  remains available. There is no destructive path and nothing to roll back
+  because the action only writes the clipboard.
+- The copied link is owner-scoped: `/api/task-attachments/<id>/content` verifies
+  the session owner before streaming bytes, so the link grants no access on its
+  own. Only `http:` and `https:` links are written, so no other scheme can reach
+  a paste target through the copied text. Copy still excludes attachment bytes, storage pathnames, preview blob
+  URLs, owner IDs, and credentials, and the prompt is still never logged.
+
+### Verification plan
+
+- Unit-test Markdown, assistant, and Codex copy for an image attachment, a
+  non-image attachment, a bracketed filename, a task with no attachments, an
+  unknown app origin, and attachment load failure.
+- Confirm plain-text copy, checklist copy, and prefix/suffix wrapping are
+  unchanged.
+- Access limitation: local mock mode seeds no attachment and private uploads
+  need a Vercel Blob token, so an attachment cannot be created in a local run.
+  The running-app check therefore stays a preview/production step: copy a task
+  holding one image and one PDF, paste it into a Markdown preview, and confirm
+  the image renders and the PDF link opens the authenticated content route while
+  a signed-out browser is refused.
 
 ## Settings route hierarchy and shared shell
 
@@ -2225,8 +2347,8 @@ query parameter and its history marker.
 The task-details header keeps **Task details** at the leading edge and groups
 **Copy for assistant** and **Open in Codex** immediately before Close or Back.
 Both actions use the same Markdown task export as **Copy as Markdown**, including
-saved attachment filenames after notes and checklists, and add the explicit
-Uredan task ID. Optional Appearance **Assistant copy** prefix and suffix wrap
+saved attachments as absolute authenticated Markdown links after notes and
+checklists, and add the explicit Uredan task ID. Optional Appearance **Assistant copy** prefix and suffix wrap
 only these assistant and Codex messages. The neutral action copies a reviewable prompt for
 manual submission in a connected client; the Codex action opens the existing
 reviewable unsent local composer through the accepted deep-link handoff in ADR 0033. At narrow widths they may show only labelled copy and external-link icons

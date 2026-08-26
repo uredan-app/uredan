@@ -157,8 +157,10 @@ ChatGPT, Codex, Claude, or Cursor only when the host execution context explicitl
 identifies that active host; otherwise it records **External client**. Display
 identity never replaces the signed OAuth client ID used for mutation ownership.
 From an existing task, **Copy for assistant** prepares the exact task ID,
-bounded user-visible Markdown, and saved attachment filenames for manual review
-and submission in any of these clients. Optional device-local prefix and suffix
+bounded user-visible Markdown, and saved attachments as absolute Markdown links
+to the owner-authenticated Uredan content route, for manual review and
+submission in any of these clients. Those links carry no credentials and resolve
+only for a request that already holds the owner's Uredan session. Optional device-local prefix and suffix
 text may wrap that prompt. A successful copy does not mean the host opened or work began; only a
 server-confirmed work-session start establishes that state.
 The package is prepared for local host testing but does not enable the endpoint

@@ -16,6 +16,8 @@ export type CopyableChecklistItem = {
 
 export type CopyableAttachment = {
   filename: string;
+  contentType?: string | null;
+  contentUrl?: string | null;
 };
 
 export function checklistItemsAsMarkdown(items: readonly CopyableChecklistItem[]): string {
@@ -27,12 +29,31 @@ export function checklistItemsAsMarkdown(items: readonly CopyableChecklistItem[]
     .join("\n");
 }
 
+function markdownLinkLabel(value: string): string {
+  return value.replaceAll(/[\\[\]]/g, "\\$&");
+}
+
+function markdownLinkTarget(url: string): string {
+  return url.replaceAll(" ", "%20").replaceAll("(", "%28").replaceAll(")", "%29");
+}
+
+function isImageAttachment(contentType: string | null | undefined): boolean {
+  return (contentType ?? "").trim().toLowerCase().startsWith("image/");
+}
+
+function attachmentAsMarkdown(attachment: CopyableAttachment): string {
+  const filename = attachment.filename.replaceAll("\n", " ").trim();
+  if (!filename) return "";
+  const url = attachment.contentUrl?.trim();
+  if (!url) return `- ${filename}`;
+  const link = `[${markdownLinkLabel(filename)}](${markdownLinkTarget(url)})`;
+  return isImageAttachment(attachment.contentType) ? `- !${link}` : `- ${link}`;
+}
+
 function attachmentsAsMarkdown(attachments: readonly CopyableAttachment[]): string {
-  const filenames = attachments
-    .map((attachment) => attachment.filename.replaceAll("\n", " ").trim())
-    .filter(Boolean);
-  if (filenames.length === 0) return "";
-  return ["Attachments", ...filenames.map((filename) => `- ${filename}`)].join("\n");
+  const lines = attachments.map(attachmentAsMarkdown).filter(Boolean);
+  if (lines.length === 0) return "";
+  return ["Attachments", ...lines].join("\n");
 }
 
 function taskAsMarkdown(task: CopyableTask): string {
@@ -91,6 +112,20 @@ export async function loadTaskChecklists(tasks: readonly CopyableTask[]): Promis
   );
 }
 
+export function absoluteTaskAttachmentUrl(
+  contentUrl: string,
+  origin = typeof location === "undefined" ? undefined : location.origin
+): string | null {
+  if (contentUrl.trim().length === 0) return null;
+  try {
+    const resolved = new URL(contentUrl, origin);
+    if (resolved.protocol !== "https:" && resolved.protocol !== "http:") return null;
+    return resolved.toString();
+  } catch {
+    return null;
+  }
+}
+
 export async function loadTaskAttachments(tasks: readonly CopyableTask[]): Promise<CopyableTask[]> {
   return Promise.all(
     tasks.map(async (task): Promise<CopyableTask> => {
@@ -115,7 +150,15 @@ export async function loadTaskAttachments(tasks: readonly CopyableTask[]): Promi
         ) {
           throw new Error("The attachments could not be loaded.");
         }
-        return { filename: (attachment as { filename: string }).filename };
+        const { contentType, contentUrl } = attachment as {
+          contentType?: unknown;
+          contentUrl?: unknown;
+        };
+        return {
+          filename: (attachment as { filename: string }).filename,
+          contentType: typeof contentType === "string" ? contentType : null,
+          contentUrl: typeof contentUrl === "string" ? absoluteTaskAttachmentUrl(contentUrl) : null
+        };
       });
       return { ...task, attachments };
     })

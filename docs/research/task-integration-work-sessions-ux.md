@@ -146,11 +146,14 @@ Three integration options were compared:
 **Copy for assistant** prepares the same canonical task Markdown as **Open in
 Codex**, preceded by the bounded **Work on this Uredan task** instruction and
 the explicit task ID. It includes title, completion state, user-visible notes,
-nested checklist titles and completion state, and saved attachment filenames.
+nested checklist titles and completion state, and one absolute Markdown link per
+saved attachment to the owner-authenticated Uredan content route, written as an
+image link for image attachments.
 Optional device-local prefix and suffix text from Settings -> Appearance wrap
 only this assistant/Codex message, not bulk **Copy as Markdown**. It excludes
-credentials, owner IDs, hidden history, attachment bodies and content URLs,
-calendar source URLs, unrelated tasks, OAuth metadata, and work-session history. The action writes only to the
+credentials, owner IDs, hidden history, attachment bodies, storage pathnames,
+pre-authenticated links, calendar source URLs, unrelated tasks, OAuth metadata,
+and work-session history. The action writes only to the
 local clipboard. It never opens a provider, submits a prompt, starts a session,
 changes Status, or records telemetry containing the prompt.
 
@@ -245,9 +248,11 @@ ordinary capture, plan, edit, and complete paths gain no action or modal.
   follows them server-side, never accepts credentials in them, and never infers
   a URL from a provider name.
 - The copied prompt includes only the canonical task ID and user-visible task
-  Markdown already accepted by ADR 0033. It excludes credentials, owner IDs,
-  hidden history, attachment bodies, calendar source URLs, unrelated tasks,
-  and raw conversation content. The workflow neither persists nor logs the
+  Markdown already accepted by ADR 0033, including owner-authenticated
+  attachment links that grant no access on their own. It excludes credentials,
+  owner IDs, hidden history, attachment bodies, storage pathnames,
+  pre-authenticated links, calendar source URLs, unrelated tasks, and raw
+  conversation content. The workflow neither persists nor logs the
   prompt or host messages.
 - Task Trash retains session history with the task. Permanent task deletion
   cascades its sessions. Account deletion cascades all owner-scoped sessions.

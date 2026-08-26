@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-08-14
-- Amended: 2026-08-15, 2026-08-23, 2026-08-25
+- Amended: 2026-08-15, 2026-08-23, 2026-08-25, 2026-08-26
 - Extends:
   [ADR 0012](./0012-mcp-first-application-access.md),
   [ADR 0013](./0013-personal-task-system-and-navigation.md), and
@@ -41,14 +41,21 @@ in ChatGPT, Codex, Claude, Cursor, or another compatible client. It does not
 choose or open a host. Multi-selection does not gain the action.
 
 Activating it prepares the selected task through the same Markdown formatter as
-**Copy as Markdown**, including completion state, notes, and nested checklist
-items. The encoded prompt contains that Markdown, a bounded handoff instruction,
-and the explicit Uredan task ID so Codex can reference the canonical task when
-needed. It opens a `codex://new` URL with the canonical Uredan Git remote through
-Codex's `originUrl` parameter so Codex can match a local checkout without Uredan
-storing or guessing an absolute filesystem path. It does not include
-credentials, owner IDs, attachment contents, calendar source URLs, task
-history, or other hidden metadata.
+**Copy as Markdown**, including completion state, notes, nested checklist items,
+and saved attachments. Each saved attachment is one Markdown link to its
+absolute authenticated Uredan content route, written as an image link when the
+attachment is an image, so the owner and an owner-authenticated client can
+preview or open the exact file instead of guessing from a filename. The encoded
+prompt contains that Markdown, a bounded handoff instruction, and the explicit
+Uredan task ID so Codex can reference the canonical task when needed. It opens a
+`codex://new` URL with the canonical Uredan Git remote through Codex's
+`originUrl` parameter so Codex can match a local checkout without Uredan storing
+or guessing an absolute filesystem path. It does not include credentials, owner
+IDs, attachment bytes, storage pathnames, signed or otherwise
+pre-authenticated links, calendar source URLs, task history, or other hidden
+metadata. An attachment link stays owner-scoped: it resolves only for a request
+that already carries the owner's authenticated Uredan session, and copying it
+grants no access by itself.
 
 Codex presents the prompt in a new local chat composer. The user reviews and
 submits it there. Uredan does not automatically send content, create or track a
@@ -82,9 +89,13 @@ that submission or work began.
 - A user can copy one equivalent reviewed task handoff for another compatible
   client without adding provider-specific commands or implying a portable deep
   link exists.
-- The task ID and task Markdown, including notes and checklist items, cross into
-  the local Codex composer only after the user chooses the action, and they are
-  not submitted automatically.
+- The task ID and task Markdown, including notes, checklist items, and
+  authenticated attachment links, cross into the local Codex composer only after
+  the user chooses the action, and they are not submitted automatically.
+- A pasted attachment link is useful only where the owner's Uredan session
+  exists. A disconnected client sees the filename as link text and no file
+  bytes, so the handoff neither widens attachment access nor depends on the
+  client fetching one.
 - Workspace matching depends on the local Codex app already knowing a checkout
   with the canonical Uredan Git remote. Uredan does not collect a local path or
   claim a match when none exists.
