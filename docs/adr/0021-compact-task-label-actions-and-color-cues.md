@@ -5,8 +5,9 @@
 - Partially supersedes:
   [ADR 0014](./0014-advanced-personal-task-workflows.md)
 - Partially superseded by:
-  [ADR 0026](./0026-list-scoped-task-labels.md) and
-  [ADR 0038](./0038-hover-revealed-task-card-action-names.md)
+  [ADR 0026](./0026-list-scoped-task-labels.md),
+  [ADR 0038](./0038-hover-revealed-task-card-action-names.md), and
+  [ADR 0047](./0047-icon-only-task-card-actions.md)
 - Extends: [ADR 0017](./0017-expanded-completion-and-inline-task-properties.md)
 
 ## Context

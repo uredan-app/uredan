@@ -57,13 +57,13 @@ test("uses native desktop selection and copies the task context as Markdown", as
   const unsetPriority = plannerTask(page, "demo-book", "braindump").locator(
     '[data-task-card-optional-control="priority"][data-assigned="false"]'
   );
-  const namedActionText = firstArticle.getByText("Planning", { exact: true });
+  const iconOnlyListText = firstArticle.getByText("Planning", { exact: true });
   const iconOnlyValueText = firstArticle.getByText("High priority", { exact: true });
   const unsetPriorityText = plannerTask(page, "demo-book", "braindump").getByText("No priority", {
     exact: true
   });
   await expect(firstArticle.getByText("Complete", { exact: true })).toHaveCount(0);
-  await expect(namedActionText).toBeHidden();
+  await expect(iconOnlyListText).toBeHidden();
   await expect(iconOnlyValueText).toBeHidden();
   await expect(unsetPriorityText).toBeHidden();
   await expect(firstUnsetDue).toHaveCSS("opacity", "0");
@@ -72,7 +72,7 @@ test("uses native desktop selection and copies the task context as Markdown", as
   await plannerTask(page, "demo-book", "braindump").hover();
   await expect(unsetPriority).toHaveCSS("opacity", "1");
   await firstArticle.hover();
-  await expect(namedActionText).toBeVisible();
+  await expect(iconOnlyListText).toBeHidden();
   await expect(iconOnlyValueText).toBeHidden();
   await expect(unsetPriorityText).toBeHidden();
   await expect(firstUnsetDue).toHaveCSS("opacity", "1");
@@ -464,9 +464,11 @@ test("uses the same reversible label state in the Planner task menu", async ({
   await page.keyboard.press("Escape");
   await inspector.locator("[data-task-inspector-close]").click();
   await expect(inspector).toBeHidden();
+  const plannerCard = plannerTask(page, "demo-focus", "2026-07-27");
   await expect(
-    plannerTask(page, "demo-focus", "2026-07-27").getByText("Deep work", { exact: true })
+    plannerCard.getByRole("button", { name: `Labels for ${title}: Deep work` })
   ).toBeVisible();
+  await expect(plannerCard.getByText("Deep work", { exact: true })).toBeHidden();
 
   await details.click({ button: "right" });
   const taskMenu = page.getByRole("menu", { name: `Actions for ${title}` });
@@ -1267,6 +1269,7 @@ test("manages checklist, labels, recurrence, and reminder from task details", as
   const parentCard = plannerTask(page, "demo-focus", "2026-07-27");
   const checklistTrigger = parentCard.locator("[data-task-checklist-trigger]");
   await expect(checklistTrigger).toHaveAttribute("aria-expanded", "false");
+  await expect(checklistTrigger).toHaveText(/^\d+\/\d+$/);
   await checklistTrigger.click();
   await expect(checklistTrigger).toHaveAttribute("aria-expanded", "true");
   const expandedChecklist = parentCard.getByRole("region", {
