@@ -694,7 +694,7 @@ function TaskCard({
               <span
                 data-task-card-property-control="status"
                 data-assigned={Boolean(task.status)}
-                className="inline-flex min-w-0"
+                className={cn("inline-flex min-w-0", !task.status && taskCardUnsetControlClassName)}
               >
                 {statusControl}
               </span>
