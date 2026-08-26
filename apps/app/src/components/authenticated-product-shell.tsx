@@ -85,7 +85,6 @@ type AuthenticatedProductShellValue = {
   initializeMobilePlannerView(value: MobilePlannerView): void;
   setMobilePlannerView(value: MobilePlannerView): void;
   setMobileNavigationHidden(value: boolean): void;
-  setBraindumpCount(value: number): void;
   registerQuickAddAction(value: ProductShellQuickAddAction): void;
   registerAccountAction(value: ProductShellAccountAction): void;
 };
@@ -230,7 +229,6 @@ export function AuthenticatedProductShell({ children }: { children: ReactNode })
   const [mobilePlannerView, setMobilePlannerViewValue] = useState<MobilePlannerView>("planner");
   const mobilePlannerViewTouchedRef = useRef(false);
   const [mobileNavigationHidden, setMobileNavigationHidden] = useState(false);
-  const [braindumpCount, setBraindumpCount] = useState(0);
   const [quickAddAction, setQuickAddAction] = useState<ProductShellQuickAddAction | null>(null);
   const [accountAction, setAccountAction] = useState<ProductShellAccountAction | null>(null);
   const braindumpToggleRef = useRef<HTMLButtonElement>(null);
@@ -264,7 +262,6 @@ export function AuthenticatedProductShell({ children }: { children: ReactNode })
       initializeMobilePlannerView,
       setMobilePlannerView,
       setMobileNavigationHidden,
-      setBraindumpCount,
       registerQuickAddAction,
       registerAccountAction
     }),
@@ -328,7 +325,6 @@ export function AuthenticatedProductShell({ children }: { children: ReactNode })
               ) : (
                 <BraindumpToggle
                   ref={braindumpToggleRef}
-                  count={braindumpCount}
                   expanded={!braindumpCollapsed}
                   panelId={tasksPath ? "tasks-desktop-braindump" : "planner-desktop-braindump"}
                   className="hidden md:inline-flex"
@@ -459,14 +455,7 @@ export function AuthenticatedProductShell({ children }: { children: ReactNode })
                   : "text-muted-foreground hover:bg-accent/60 hover:text-foreground"
               )}
             >
-              <span className="relative shrink-0">
-                <InboxIcon className="size-4" aria-hidden="true" />
-                {braindumpCount > 0 ? (
-                  <span className="absolute -right-2.5 -top-2 grid min-w-4 place-content-center rounded-full bg-primary px-1 text-[0.625rem] leading-4 text-primary-foreground">
-                    {braindumpCount}
-                  </span>
-                ) : null}
-              </span>
+              <InboxIcon className="size-4 shrink-0" aria-hidden="true" />
               <span className="truncate">Braindump</span>
             </button>
           )}

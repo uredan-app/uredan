@@ -1,4 +1,8 @@
 import {
+  assistantHandoffMessages,
+  type AssistantHandoffMessages
+} from "./assistant-handoff-preference";
+import {
   prepareTaskAssistantHandoff,
   taskAssistantHandoffPrompt,
   type TaskAssistantHandoff
@@ -8,20 +12,27 @@ const UREDAN_REPOSITORY_ORIGIN_URL = "https://github.com/uredan-app/uredan.git";
 
 export type CodexTaskHandoff = TaskAssistantHandoff;
 
-export function codexTaskPrompt(task: CodexTaskHandoff): string {
-  return taskAssistantHandoffPrompt(task);
+export function codexTaskPrompt(
+  task: CodexTaskHandoff,
+  messages?: AssistantHandoffMessages
+): string {
+  return taskAssistantHandoffPrompt(task, messages);
 }
 
-export function codexTaskDeepLink(task: CodexTaskHandoff): string {
-  const prompt = encodeURIComponent(codexTaskPrompt(task));
+export function codexTaskDeepLink(
+  task: CodexTaskHandoff,
+  messages?: AssistantHandoffMessages
+): string {
+  const prompt = encodeURIComponent(codexTaskPrompt(task, messages));
   const originUrl = encodeURIComponent(UREDAN_REPOSITORY_ORIGIN_URL);
   return `codex://new?prompt=${prompt}&originUrl=${originUrl}`;
 }
 
 export async function openCodexTaskHandoff(
   task: CodexTaskHandoff,
-  navigate: (href: string) => void = (href) => window.location.assign(href)
+  navigate: (href: string) => void = (href) => window.location.assign(href),
+  messages: AssistantHandoffMessages = assistantHandoffMessages()
 ): Promise<void> {
-  const taskWithChecklist = await prepareTaskAssistantHandoff(task);
-  navigate(codexTaskDeepLink(taskWithChecklist));
+  const preparedTask = await prepareTaskAssistantHandoff(task);
+  navigate(codexTaskDeepLink(preparedTask, messages));
 }

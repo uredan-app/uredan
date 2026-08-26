@@ -71,11 +71,18 @@ describe("Codex task handoff", () => {
     ];
     vi.stubGlobal(
       "fetch",
-      vi.fn(async () => Response.json({ items: checklistItems }))
+      vi.fn(async (request: RequestInfo) => {
+        const url = String(request);
+        if (url.includes("/checklist")) return Response.json({ items: checklistItems });
+        if (url.includes("/task-attachments")) {
+          return Response.json({ attachments: [], nextCursor: null, total: 0 });
+        }
+        throw new Error(`Unexpected fetch ${url}`);
+      })
     );
 
     try {
-      await openCodexTaskHandoff(task, navigate);
+      await openCodexTaskHandoff(task, navigate, { prefix: "", suffix: "" });
     } finally {
       vi.unstubAllGlobals();
     }
@@ -86,7 +93,7 @@ describe("Codex task handoff", () => {
     expect(prompt).toBe(
       "Work on this Uredan task. Use the task ID to reference it through Uredan if needed.\n\n" +
         "Uredan task ID: task-with-checklist\n\n" +
-        tasksAsMarkdown([{ ...task, checklistItems }])
+        tasksAsMarkdown([{ ...task, checklistItems, attachments: [] }])
     );
   });
 
@@ -106,7 +113,8 @@ describe("Codex task handoff", () => {
             completed: false,
             checklistProgress: { completed: 0, total: 1 }
           },
-          navigate
+          navigate,
+          { prefix: "", suffix: "" }
         )
       ).rejects.toThrow("The checklist could not be loaded.");
     } finally {

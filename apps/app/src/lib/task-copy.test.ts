@@ -12,6 +12,31 @@ const tasks = [
   { id: "two", title: "Send notes", notes: null, completed: true }
 ];
 
+function stubCopyFetch(input: {
+  checklistItems?: Array<{ title: string; completed: boolean }>;
+  attachments?: Array<{ filename: string }>;
+  checklistStatus?: number;
+  attachmentsStatus?: number;
+}) {
+  return vi.fn(async (request: RequestInfo) => {
+    const url = String(request);
+    if (url.includes("/checklist")) {
+      if (input.checklistStatus && input.checklistStatus !== 200) {
+        return new Response(null, { status: input.checklistStatus });
+      }
+      return Response.json({ items: input.checklistItems ?? [] });
+    }
+    if (url.includes("/task-attachments")) {
+      if (input.attachmentsStatus && input.attachmentsStatus !== 200) {
+        return new Response(null, { status: input.attachmentsStatus });
+      }
+      const attachments = input.attachments ?? [];
+      return Response.json({ attachments, nextCursor: null, total: attachments.length });
+    }
+    throw new Error(`Unexpected fetch ${url}`);
+  });
+}
+
 describe("task clipboard formatting", () => {
   it("copies tasks as an ordered Markdown checklist", () => {
     expect(tasksAsMarkdown(tasks)).toBe(
@@ -69,6 +94,41 @@ describe("task clipboard formatting", () => {
     );
   });
 
+  it("nests attachment filenames after notes and checklist items", () => {
+    expect(
+      tasksAsMarkdown([
+        {
+          id: "one",
+          title: "Prepare agenda",
+          notes: "Confirm the attendees.",
+          completed: false,
+          checklistItems: [{ title: "Draft outline", completed: true }],
+          attachments: [{ filename: "agenda.pdf" }, { filename: "preview\nsnap.png" }]
+        }
+      ])
+    ).toBe(
+      "- [ ] Prepare agenda\n" +
+        "    Confirm the attendees.\n" +
+        "    - [x] Draft outline\n" +
+        "    Attachments\n" +
+        "    - agenda.pdf\n" +
+        "    - preview snap.png"
+    );
+  });
+
+  it("omits an empty attachment section", () => {
+    expect(
+      tasksAsMarkdown([
+        {
+          id: "one",
+          title: "Prepare agenda",
+          completed: false,
+          attachments: []
+        }
+      ])
+    ).toBe("- [ ] Prepare agenda");
+  });
+
   it("copies a checklist as standalone Markdown", () => {
     expect(
       checklistItemsAsMarkdown([
@@ -78,18 +138,17 @@ describe("task clipboard formatting", () => {
     ).toBe("- [x] Draft outline\n- [ ] Share preview");
   });
 
-  it("loads projected checklist contents before copying task Markdown", async () => {
+  it("loads projected checklist contents and attachments before copying task Markdown", async () => {
     const writeText = vi.fn();
-    const fetchChecklist = vi.fn(async () =>
-      Response.json({
-        items: [
-          { title: "Draft outline", completed: true },
-          { title: "Share preview", completed: false }
-        ]
-      })
-    );
+    const fetchCopy = stubCopyFetch({
+      checklistItems: [
+        { title: "Draft outline", completed: true },
+        { title: "Share preview", completed: false }
+      ],
+      attachments: [{ filename: "agenda.pdf" }]
+    });
     vi.stubGlobal("navigator", { clipboard: { writeText } });
-    vi.stubGlobal("fetch", fetchChecklist);
+    vi.stubGlobal("fetch", fetchCopy);
 
     try {
       await copyTasksToClipboard(
@@ -108,15 +167,64 @@ describe("task clipboard formatting", () => {
       vi.unstubAllGlobals();
     }
 
-    expect(fetchChecklist).toHaveBeenCalledWith(
+    expect(fetchCopy).toHaveBeenCalledWith(
       "/api/task-system/tasks/task-with-projected-checklist/checklist",
+      { cache: "no-store" }
+    );
+    expect(fetchCopy).toHaveBeenCalledWith(
+      "/api/task-attachments?taskId=task-with-projected-checklist&limit=100",
       { cache: "no-store" }
     );
     expect(writeText).toHaveBeenCalledWith(
       "- [ ] Prepare agenda\n" +
         "    Confirm the attendees.\n" +
         "    - [x] Draft outline\n" +
-        "    - [ ] Share preview"
+        "    - [ ] Share preview\n" +
+        "    Attachments\n" +
+        "    - agenda.pdf"
     );
+  });
+
+  it("omits attachments when the task has none and the library cannot be loaded", async () => {
+    const writeText = vi.fn();
+    vi.stubGlobal("navigator", { clipboard: { writeText } });
+    vi.stubGlobal("fetch", stubCopyFetch({ attachmentsStatus: 400 }));
+
+    try {
+      await copyTasksToClipboard(
+        [{ id: "demo-review", title: "Prepare agenda", completed: false }],
+        "markdown"
+      );
+    } finally {
+      vi.unstubAllGlobals();
+    }
+
+    expect(writeText).toHaveBeenCalledWith("- [ ] Prepare agenda");
+  });
+
+  it("does not copy Markdown when known attachments cannot be loaded", async () => {
+    const writeText = vi.fn();
+    vi.stubGlobal("navigator", { clipboard: { writeText } });
+    vi.stubGlobal("fetch", stubCopyFetch({ attachmentsStatus: 503 }));
+
+    try {
+      await expect(
+        copyTasksToClipboard(
+          [
+            {
+              id: "task-attachments",
+              title: "Prepare agenda",
+              completed: false,
+              attachmentPreview: { filename: "agenda.pdf" }
+            }
+          ],
+          "markdown"
+        )
+      ).rejects.toThrow("The attachments could not be loaded.");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+
+    expect(writeText).not.toHaveBeenCalled();
   });
 });

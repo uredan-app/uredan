@@ -2,7 +2,7 @@
 
 Status: product design gate
 
-Last updated: 2026-08-24
+Last updated: 2026-08-26
 
 ## Product principle
 
@@ -470,6 +470,110 @@ submission; the step-count delta is zero.
   empty, error, and read-only presentation.
 - Run focused shared UI, Storybook, and Planner layout coverage followed by
   format, architecture, MCP, lint, typecheck, tests, and the relevant build.
+
+## Tasks Braindump padding, navbar count, and assistant copy UX impact
+
+### User outcome and frequency
+
+People scanning Tasks should see the Braindump rail, local navigation, and
+result pane as aligned sibling cards. The header Inbox control and mobile
+Braindump destination should stay quiet identity actions rather than unread
+badges. Copying a task as Markdown or for an assistant should include saved
+attachment filenames, and an owner may optionally wrap each assistant or Codex
+handoff with a short prefix or suffix. These are frequent layout and occasional
+copy/setup actions. Success means the three Tasks cards share 12 px inner
+padding, Planner **Add a thought** stays aligned with day **Add a task**,
+Braindump toggles show no count, and copy includes filenames without attachment
+bodies.
+
+### Existing journey and regression surface
+
+Tasks already renders Braindump, local navigation, and results as sibling
+rounded surfaces with 12 px gutters. Braindump content currently uses 10 px
+padding (`p-2.5`) while the Tasks navigation card uses 12 px (`p-3`), so the
+composer and first list items sit 2 px inside the sibling panels. The desktop
+Inbox toggle and mobile Braindump destination still render a count badge. Copy
+as Markdown and Copy for assistant already load nested checklists and exclude
+attachment bodies. Appearance already owns device-local presentation
+preferences beside theme controls.
+
+Standard capture, rail toggle, and copy remain one activation. Step-count
+delta is zero. Adjacent regressions are Planner composer vertical alignment,
+Available work padding, mobile Braindump destination, accessible Inbox names,
+checklist copy, Codex deep links, read-only copy, Settings Appearance, and
+clipboard failure recovery.
+
+### Current pattern evidence
+
+Accepted Tasks canvas guidance already requires aligned sibling surfaces and
+12 px gutters. The compact Braindump header brief already requires Planner
+**Add a thought** to start within 1 px of the Backlog/day **Add a task**
+composer, so Tasks-only padding must not change Planner vertical rhythm. The
+Inbox toggle already has a complete accessible name without instructional
+count text. Copy for assistant already shares canonical Markdown with Copy as
+Markdown and Open in Codex, and the work-session brief already excludes
+attachment bodies while including user-visible task content. Appearance already
+stores device-local presentation preferences such as confetti and sound.
+Linear, GitHub, and Things keep capture-inbox counts out of persistent app
+navigation; Things Inbox, Todoist, and Notion export named files in Markdown
+without embedding private bytes. Additional live-product research would not
+change these insertion points.
+
+### Options and rejected alternatives
+
+1. Change Braindump padding globally, including Planner. Rejected because it
+   would move **Add a thought** relative to day composers.
+2. Keep the navbar count and only restyle it. Rejected because the requested
+   outcome is to stop displaying the count on desktop and mobile.
+3. Embed attachment bytes or authenticated content URLs in the copied prompt.
+   Rejected because those are private, credential-adjacent, and unused by
+   disconnected assistants; filenames plus the existing task ID are enough for
+   an MCP-connected client to list attachments.
+4. Persist assistant prefix/suffix as a new owner-scoped application
+   capability. Rejected for this slice because the wrapping is presentation of
+   the existing copy action, Appearance already owns device-local copy-adjacent
+   preferences, and default MCP access is off so AI access is often hidden.
+5. Match Tasks Braindump content padding to the 12 px navigation card while
+   keeping Planner Braindump at 10 px vertical padding; remove navbar counts;
+   include attachment filenames in Markdown and assistant/Codex copy; add
+   optional prefix and suffix fields in Appearance. Selected.
+
+### Recommended integration and before/after steps
+
+- Tasks Braindump content uses the same 12 px padding as the Tasks navigation
+  card. Planner Braindump keeps `p-2.5` so **Add a thought** stays aligned with
+  day inputs.
+- Desktop Inbox and mobile Braindump destination show only the Inbox glyph.
+  Accessible names remain **Show Braindump** / **Hide Braindump** without a
+  count.
+- Copy as Markdown, Copy for assistant, and Open in Codex load saved
+  attachment filenames after notes and checklists. Missing attachments stay
+  omitted. Load failure is retryable and does not claim a copy.
+- Appearance adds **Assistant copy** with optional **Before each task** and
+  **After each task** fields. Empty values keep the current prompt. Saved
+  values wrap only assistant and Codex messages, not bulk Markdown copy.
+
+### State, responsive, accessibility, and data contract
+
+- Desktop, 375 px, keyboard, touch, and reduced motion reuse the current rail,
+  copy, and Settings controls. No new destination, modal, or recurring step.
+- Loading/empty/error: attachment preparation can pending the invoked copy
+  action; failure returns focus and keeps the prior clipboard. Empty prefix and
+  suffix are valid. Read-only copy remains available. No destructive path.
+- Device-local assistant messages never enter logs, telemetry, MCP tools, or
+  task records. Attachment copy includes filenames only, never bytes, preview
+  URLs, or storage pathnames.
+
+### Verification plan
+
+- Compare Tasks Braindump and local-navigation content padding at 1280 px, then
+  re-check Planner composer Y alignment within 1 px.
+- Assert desktop and 375 px Braindump controls have no count badge and keep
+  their existing accessible names.
+- Unit-test Markdown and assistant copy with notes, checklists, and
+  attachments, plus prefix/suffix wrapping and clipboard/load failure.
+- In Appearance, save prefix/suffix, reload, and confirm Copy for assistant
+  includes them.
 
 ## Settings route hierarchy and shared shell
 
@@ -2102,8 +2206,10 @@ query parameter and its history marker.
 
 The task-details header keeps **Task details** at the leading edge and groups
 **Copy for assistant** and **Open in Codex** immediately before Close or Back.
-Both actions use the same Markdown task export as **Copy as Markdown** and add
-the explicit Uredan task ID. The neutral action copies a reviewable prompt for
+Both actions use the same Markdown task export as **Copy as Markdown**, including
+saved attachment filenames after notes and checklists, and add the explicit
+Uredan task ID. Optional Appearance **Assistant copy** prefix and suffix wrap
+only these assistant and Codex messages. The neutral action copies a reviewable prompt for
 manual submission in a connected client; the Codex action opens the existing
 reviewable unsent local composer through the accepted deep-link handoff in ADR 0033. At narrow widths they may show only labelled copy and external-link icons
 with the shared hover explanation while retaining 44 px touch targets. The same
@@ -2982,11 +3088,12 @@ state that later rolls back, and a failed completion produce neither effect.
 A batch completion plays the tone once for the confirmed command rather than
 once per task.
 
-Settings exposes **Task completion confetti on this device** and **Sound
-feedback on this device** controls, both enabled by default. These are
+Settings exposes **Task completion confetti on this device**, **Sound
+feedback on this device**, and **Assistant copy** controls. Confetti and sound
+are enabled by default. Assistant prefix and suffix start empty. These are
 device-local presentation preferences rather than task or account data. The
 sound preference governs confirmed task-completion and in-app notification
-tones. `prefers-reduced-motion: reduce` always suppresses confetti even when its
+tones. Assistant copy wraps only **Copy for assistant** and **Open in Codex**. `prefers-reduced-motion: reduce` always suppresses confetti even when its
 device setting remains enabled; it does not silently change the independent
 sound preference. The confetti removes itself after its bounded animation. The
 sound uses accepted short Sonaut recipes through one lazily created Web Audio
@@ -3079,8 +3186,9 @@ Never remove outlines without supplying the shared focus treatment.
 
 ## Planner and task-library refinement controls
 
-- The desktop Braindump control mirrors the mobile count badge; zero is quiet
-  and values above 99 use `99+` while retaining the exact accessible count.
+- The desktop Braindump control and the mobile Braindump destination show the
+  Inbox glyph without a task count. Accessible names remain **Show Braindump**
+  or **Hide Braindump**.
 - Mobile app navigation keeps the word below its icon, and every mobile day
   summary centres date and planned time in both selected and unselected states.
 - Duration uses one forgiving text field with labelled examples and includes a

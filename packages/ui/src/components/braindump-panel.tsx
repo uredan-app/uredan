@@ -44,6 +44,7 @@ export type BraindumpPanelProps = {
   onClose?: () => void;
   readOnly?: boolean;
   className?: string;
+  contentClassName?: string;
 };
 
 function BraindumpPanel({
@@ -74,7 +75,8 @@ function BraindumpPanel({
   composerDraftStorageError,
   onClose,
   readOnly = false,
-  className
+  className,
+  contentClassName
 }: BraindumpPanelProps) {
   const [completedOpen, setCompletedOpen] = useState(false);
   const taskContent =
@@ -115,7 +117,10 @@ function BraindumpPanel({
       className={cn("md:min-w-72", className)}
       headerClassName="min-h-11 py-1.5"
       contentId={id ? `${id}-content` : undefined}
-      contentClassName="scroll-fade gap-2 overflow-y-auto p-2.5"
+      contentClassName={cn(
+        "scroll-fade gap-2 overflow-y-auto",
+        contentClassName ?? "p-2.5"
+      )}
     >
       {onAddTask ? (
         <TaskComposer

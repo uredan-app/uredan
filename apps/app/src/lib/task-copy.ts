@@ -5,11 +5,17 @@ export type CopyableTask = {
   completed: boolean;
   checklistProgress?: { completed: number; total: number } | null;
   checklistItems?: readonly CopyableChecklistItem[];
+  attachments?: readonly CopyableAttachment[];
+  attachmentPreview?: { filename: string } | null;
 };
 
 export type CopyableChecklistItem = {
   title: string;
   completed: boolean;
+};
+
+export type CopyableAttachment = {
+  filename: string;
 };
 
 export function checklistItemsAsMarkdown(items: readonly CopyableChecklistItem[]): string {
@@ -21,6 +27,14 @@ export function checklistItemsAsMarkdown(items: readonly CopyableChecklistItem[]
     .join("\n");
 }
 
+function attachmentsAsMarkdown(attachments: readonly CopyableAttachment[]): string {
+  const filenames = attachments
+    .map((attachment) => attachment.filename.replaceAll("\n", " ").trim())
+    .filter(Boolean);
+  if (filenames.length === 0) return "";
+  return ["Attachments", ...filenames.map((filename) => `- ${filename}`)].join("\n");
+}
+
 function taskAsMarkdown(task: CopyableTask): string {
   const title = task.title.replaceAll("\n", " ").trim();
   const checklistItem = `- [${task.completed ? "x" : " "}] ${title}`;
@@ -29,7 +43,8 @@ function taskAsMarkdown(task: CopyableTask): string {
     ...(notes ? notes.split("\n") : []),
     ...(task.checklistItems?.length
       ? checklistItemsAsMarkdown(task.checklistItems).split("\n")
-      : [])
+      : []),
+    ...(task.attachments?.length ? attachmentsAsMarkdown(task.attachments).split("\n") : [])
   ];
   return context.length === 0
     ? checklistItem
@@ -76,14 +91,50 @@ export async function loadTaskChecklists(tasks: readonly CopyableTask[]): Promis
   );
 }
 
+export async function loadTaskAttachments(tasks: readonly CopyableTask[]): Promise<CopyableTask[]> {
+  return Promise.all(
+    tasks.map(async (task): Promise<CopyableTask> => {
+      if (task.attachments !== undefined) return task;
+      const response = await fetch(
+        `/api/task-attachments?taskId=${encodeURIComponent(task.id)}&limit=100`,
+        { cache: "no-store" }
+      );
+      if (!response.ok) {
+        if (task.attachmentPreview) {
+          throw new Error("The attachments could not be loaded.");
+        }
+        return { ...task, attachments: [] };
+      }
+      const payload = (await response.json()) as { attachments?: unknown };
+      if (!Array.isArray(payload.attachments)) {
+        throw new Error("The attachments could not be loaded.");
+      }
+      const attachments = payload.attachments.map((attachment) => {
+        if (
+          typeof attachment !== "object" ||
+          attachment === null ||
+          typeof (attachment as { filename?: unknown }).filename !== "string"
+        ) {
+          throw new Error("The attachments could not be loaded.");
+        }
+        return { filename: (attachment as { filename: string }).filename };
+      });
+      return { ...task, attachments };
+    })
+  );
+}
+
+export async function loadTaskCopyContext(tasks: readonly CopyableTask[]): Promise<CopyableTask[]> {
+  const tasksWithChecklists = await loadTaskChecklists(tasks);
+  return loadTaskAttachments(tasksWithChecklists);
+}
+
 export async function copyTasksToClipboard(
   tasks: readonly CopyableTask[],
   format: "markdown" | "plain"
 ): Promise<void> {
-  const tasksWithChecklists = format === "markdown" ? await loadTaskChecklists(tasks) : tasks;
+  const tasksWithContext = format === "markdown" ? await loadTaskCopyContext(tasks) : tasks;
   const text =
-    format === "markdown"
-      ? tasksAsMarkdown(tasksWithChecklists)
-      : tasksAsPlainText(tasksWithChecklists);
+    format === "markdown" ? tasksAsMarkdown(tasksWithContext) : tasksAsPlainText(tasksWithContext);
   await navigator.clipboard.writeText(text);
 }
