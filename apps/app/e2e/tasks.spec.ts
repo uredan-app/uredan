@@ -167,25 +167,59 @@ async function clickNonInteractiveTaskCardSpace(page: Page, details: Locator) {
   await page.mouse.click(point.x, point.y);
 }
 
-async function dragTaskLibraryNavigationItem(source: Locator, target: Locator) {
+async function dragTaskLibraryNavigationItem(
+  source: Locator,
+  target: Locator,
+  intent: "before" | "after" | "nest" = "after"
+) {
   await source.evaluate(
-    (sourceElement, targetElement) => {
+    (sourceElement, payload) => {
+      const targetElement = payload.target;
       if (!(targetElement instanceof HTMLElement)) throw new Error("Missing drag target.");
+      const rect = targetElement.getBoundingClientRect();
+      const clientX = rect.left + rect.width / 2;
+      const clientY =
+        payload.intent === "before"
+          ? rect.top + rect.height * 0.12
+          : payload.intent === "after"
+            ? rect.top + rect.height * 0.88
+            : rect.top + rect.height / 2;
       const transfer = new DataTransfer();
+      const point = { clientX, clientY };
       sourceElement.dispatchEvent(
-        new DragEvent("dragstart", { bubbles: true, cancelable: true, dataTransfer: transfer })
+        new DragEvent("dragstart", {
+          bubbles: true,
+          cancelable: true,
+          dataTransfer: transfer,
+          ...point
+        })
       );
       targetElement.dispatchEvent(
-        new DragEvent("dragover", { bubbles: true, cancelable: true, dataTransfer: transfer })
+        new DragEvent("dragover", {
+          bubbles: true,
+          cancelable: true,
+          dataTransfer: transfer,
+          ...point
+        })
       );
       targetElement.dispatchEvent(
-        new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: transfer })
+        new DragEvent("drop", {
+          bubbles: true,
+          cancelable: true,
+          dataTransfer: transfer,
+          ...point
+        })
       );
       sourceElement.dispatchEvent(
-        new DragEvent("dragend", { bubbles: true, cancelable: true, dataTransfer: transfer })
+        new DragEvent("dragend", {
+          bubbles: true,
+          cancelable: true,
+          dataTransfer: transfer,
+          ...point
+        })
       );
     },
-    await target.elementHandle()
+    { target: await target.elementHandle(), intent }
   );
 }
 
@@ -438,9 +472,11 @@ test("reorders Lists and labels by dragging desktop sidebar rows", async ({ page
   await expect(listRows).toHaveCount(2);
   await expect(listRows.nth(0)).toContainText("First List");
   await expect(listRows.nth(0)).toHaveAttribute("draggable", "true");
-  await dragTaskLibraryNavigationItem(listRows.nth(0), listRows.nth(1));
+  await dragTaskLibraryNavigationItem(listRows.nth(0), listRows.nth(1), "after");
   await expect(listRows.nth(0)).toContainText("Second List");
   await expect(listRows.nth(1)).toContainText("First List");
+  await expect(listRows.nth(0)).toHaveAttribute("data-depth", "0");
+  await expect(listRows.nth(1)).toHaveAttribute("data-depth", "0");
 
   for (const name of ["First label", "Second label"]) {
     await page.getByRole("button", { name: "Create a label" }).click();
@@ -454,6 +490,71 @@ test("reorders Lists and labels by dragging desktop sidebar rows", async ({ page
   await dragTaskLibraryNavigationItem(labelRows.nth(0), labelRows.nth(1));
   await expect(labelRows.nth(0)).toContainText("Second label");
   await expect(labelRows.nth(1)).toContainText("First label");
+});
+
+test("nests Lists from the sidebar and includes sublist tasks on demand", async ({
+  page
+}, testInfo) => {
+  test.skip(
+    !["chromium-mobile-375", "chromium-desktop-1280"].includes(testInfo.project.name),
+    "One desktop and one narrow viewport cover nested Lists and List scope."
+  );
+  await gotoTasks(page);
+
+  for (const name of ["Work", "Clients"]) {
+    await page.getByRole("button", { name: "Create a List" }).click();
+    await page.getByRole("textbox", { name: "List name" }).fill(name);
+    await page.getByRole("button", { name: "Create List" }).click();
+  }
+
+  if (!isCompactLayout(page)) {
+    const navigation = page.getByRole("navigation", { name: "Task views" });
+    const listRows = navigation.locator('[data-task-library-reorder-item^="list:"]');
+    await expect(listRows.nth(0)).toContainText("Work");
+    await expect(listRows.nth(1)).toContainText("Clients");
+    await dragTaskLibraryNavigationItem(listRows.nth(1), listRows.nth(0), "nest");
+    await expect(listRows.nth(0)).toContainText("Work");
+    await expect(listRows.nth(1)).toContainText("Clients");
+    await expect(listRows.nth(1)).toHaveAttribute("data-depth", "1");
+  } else {
+    await selectTaskView(page, "Clients");
+    await openTaskViewActions(page);
+    await page.getByRole("menuitem", { name: "Edit List" }).click();
+    const editList = page.getByRole("dialog", { name: "Edit Clients" });
+    await editList.getByRole("combobox", { name: "Parent List" }).click();
+    await page.getByRole("option", { name: "Work" }).click();
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+  }
+
+  await selectTaskView(page, "Clients");
+  const clientsComposer = page.getByRole("textbox", { name: "Add task to Clients" });
+  await clientsComposer.fill("Call Acme");
+  await clientsComposer.press("Enter");
+  await expect(
+    page
+      .getByRole("region", { name: "Tasks", exact: true })
+      .last()
+      .getByText("Call Acme", { exact: true })
+  ).toBeVisible();
+
+  await selectTaskView(page, "Work");
+  const workResults = page.getByRole("region", { name: "Tasks", exact: true }).last();
+  await expect(workResults.getByText("Call Acme", { exact: true })).toHaveCount(0);
+  await page.getByRole("button", { name: "Filters" }).click();
+  await page.getByRole("combobox", { name: "List scope" }).click();
+  await page.getByRole("option", { name: "This List and sublists" }).click();
+  await expect(page).toHaveURL(/includeDescendants=1/);
+  await expect(workResults.getByText("Call Acme", { exact: true })).toBeVisible();
+
+  await selectTaskView(page, "Clients");
+  await openTaskViewActions(page);
+  await page.getByRole("menuitem", { name: "Move out" }).click();
+  if (!isCompactLayout(page)) {
+    const navigation = page.getByRole("navigation", { name: "Task views" });
+    await expect(
+      navigation.locator('[data-task-library-reorder-item^="list:"]').filter({ hasText: "Clients" })
+    ).toHaveAttribute("data-depth", "0");
+  }
 });
 
 test("reorders complete List cards without moving tasks between planned days", async ({

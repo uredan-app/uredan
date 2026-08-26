@@ -1014,4 +1014,66 @@ describePostgres("personal task system foundation with disposable PostgreSQL", (
       trash: 0
     });
   });
+
+  it("nests Lists, persists sibling order, and promotes children on delete", async () => {
+    const listRepository = createTaskListRepository(harness.database);
+    const work = await listRepository.create(ownerId, { name: "Work" });
+    const clients = await listRepository.create(ownerId, {
+      name: "Clients",
+      parentListId: work.id
+    });
+    const admin = await listRepository.create(ownerId, {
+      name: "Admin",
+      parentListId: work.id
+    });
+    const home = await listRepository.create(ownerId, { name: "Home" });
+
+    expect(clients.parentListId).toBe(work.id);
+    expect(admin.parentListId).toBe(work.id);
+    expect(home.parentListId).toBeNull();
+    expect(admin.sortKey).toBeGreaterThan(clients.sortKey);
+
+    const reordered = await listRepository.reorder(
+      ownerId,
+      {
+        listIds: [work.id, admin.id, clients.id, home.id],
+        parentByListId: {
+          [work.id]: null,
+          [admin.id]: work.id,
+          [clients.id]: work.id,
+          [home.id]: null
+        }
+      },
+      {
+        expectedVersions: {
+          [work.id]: work.version,
+          [admin.id]: admin.version,
+          [clients.id]: clients.version,
+          [home.id]: home.version
+        }
+      }
+    );
+    const byName = Object.fromEntries(reordered.map((list) => [list.name, list]));
+    expect(byName.Admin?.sortKey).toBeLessThan(byName.Clients?.sortKey ?? 0);
+
+    await expect(
+      listRepository.rename(
+        ownerId,
+        work.id,
+        { name: "Work", parentListId: clients.id },
+        { expectedVersion: byName.Work?.version }
+      )
+    ).rejects.toMatchObject({ name: "TaskListConflictError" });
+
+    await listRepository.remove(ownerId, work.id, {
+      expectedVersion: byName.Work?.version,
+      unassignTasks: false
+    });
+    const remaining = await listRepository.list(ownerId);
+    expect(remaining.map(({ name, parentListId }) => [name, parentListId])).toEqual([
+      ["Admin", null],
+      ["Clients", null],
+      ["Home", null]
+    ]);
+  });
 });

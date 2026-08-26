@@ -11,7 +11,7 @@ import {
   type TaskApplicationPorts,
   type TaskDue,
   type TaskQueryTask,
-  type TaskListV3 as ApplicationTaskList,
+  type TaskListV4 as ApplicationTaskList,
   type TaskMutationCapabilityId,
   type TaskOrganization,
   type PersonalTaskPlacement as TaskPlacement
@@ -111,6 +111,7 @@ export type BrowserTaskListPayload = {
   name: string;
   icon: ApplicationTaskList["icon"];
   colorToken: ApplicationTaskList["colorToken"];
+  parentListId: string | null;
   sortKey: number;
   archivedAt: string | null;
   version: number;
@@ -295,6 +296,7 @@ function canonicalList(list: TaskList): ApplicationTaskList {
     name: list.name,
     icon: taskListIconSchema.nullable().parse(list.icon),
     colorToken: taskListColorTokenSchema.nullable().parse(list.colorToken),
+    parentListId: list.parentListId,
     version: list.version,
     archivedAt: list.archivedAt?.toISOString() ?? null,
     createdAt: iso(list.createdAt),
@@ -1337,6 +1339,7 @@ export function createBrowserTaskApplication(
             name: input.name,
             ...(input.icon !== undefined ? { icon: input.icon } : {}),
             ...(input.colorToken !== undefined ? { colorToken: input.colorToken } : {}),
+            ...(input.parentListId !== undefined ? { parentListId: input.parentListId } : {}),
             sortKey: input.sortKey
           })
         );
@@ -1350,7 +1353,8 @@ export function createBrowserTaskApplication(
             {
               name: input.name,
               ...(input.icon !== undefined ? { icon: input.icon } : {}),
-              ...(input.colorToken !== undefined ? { colorToken: input.colorToken } : {})
+              ...(input.colorToken !== undefined ? { colorToken: input.colorToken } : {}),
+              ...(input.parentListId !== undefined ? { parentListId: input.parentListId } : {})
             },
             { expectedVersion: input.expectedVersion }
           )
@@ -1377,7 +1381,7 @@ export function createBrowserTaskApplication(
         return (
           await activeRepositories.taskListRepository.reorder(
             ownerId,
-            { listIds: input.listIds },
+            { listIds: input.listIds, parentByListId: input.parentByListId },
             { expectedVersions: input.expectedVersions }
           )
         ).map(cacheList);
@@ -1473,6 +1477,7 @@ export function createBrowserTaskApplication(
         name: list.name,
         icon: list.icon,
         colorToken: list.colorToken,
+        parentListId: list.parentListId,
         sortKey: native.sortKey,
         archivedAt: list.archivedAt,
         version: list.version,

@@ -412,6 +412,7 @@ export const taskLists = pgTable(
     name: text("name").notNull(),
     icon: text("icon"),
     colorToken: text("color_token").$type<AdvancedLabelColorToken>(),
+    parentListId: uuid("parent_list_id"),
     sortKey: doublePrecision("sort_key").notNull().default(1024),
     archivedAt: timestamp("archived_at", {
       withTimezone: true,

@@ -13,7 +13,8 @@ import {
   type TaskCapabilityId,
   type TaskIdempotencyPort,
   type TaskList,
-  type TaskListV2
+  type TaskListV2,
+  type TaskListV4
 } from "@uredan/application";
 
 import { annotationsForCapability, createMcpRouteHandlers, invokeTaskCapability } from "../src";
@@ -61,21 +62,27 @@ const applicationMethodByCapability = {
   "lists.list": "listLists",
   "lists.list_v2": "listListsV2",
   "lists.list_v3": "listListsV3",
+  "lists.list_v4": "listListsV4",
   "lists.create": "createList",
   "lists.create_v2": "createListV2",
   "lists.create_v3": "createListV3",
+  "lists.create_v4": "createListV4",
   "lists.update": "updateList",
   "lists.update_v2": "updateListV2",
   "lists.update_v3": "updateListV3",
+  "lists.update_v4": "updateListV4",
   "lists.archive": "archiveList",
   "lists.archive_v2": "archiveListV2",
   "lists.archive_v3": "archiveListV3",
+  "lists.archive_v4": "archiveListV4",
   "lists.restore": "restoreList",
   "lists.restore_v2": "restoreListV2",
   "lists.restore_v3": "restoreListV3",
+  "lists.restore_v4": "restoreListV4",
   "lists.reorder": "reorderLists",
   "lists.reorder_v2": "reorderListsV2",
   "lists.reorder_v3": "reorderListsV3",
+  "lists.reorder_v4": "reorderListsV4",
   "lists.remove": "removeList",
   "recurrence.get": "getRecurrence",
   "recurrence.create": "createRecurrence",
@@ -166,6 +173,7 @@ const list: TaskList = {
   updatedAt: "2026-07-29T08:00:00.000Z"
 };
 const listV2: TaskListV2 = { ...list, icon: "briefcase" };
+const listV4: TaskListV4 = { ...listV2, colorToken: "blue", parentListId: null };
 
 const executeIdempotently: TaskIdempotencyPort["execute"] = async (_input, mutation) => mutation();
 
@@ -286,16 +294,16 @@ function createPorts(): TaskApplicationPorts {
       delete: vi.fn().mockResolvedValue(true)
     },
     lists: {
-      list: vi.fn().mockResolvedValue([listV2]),
-      create: vi.fn().mockResolvedValue(listV2),
-      update: vi.fn().mockResolvedValue(listV2),
+      list: vi.fn().mockResolvedValue([listV4]),
+      create: vi.fn().mockResolvedValue(listV4),
+      update: vi.fn().mockResolvedValue(listV4),
       archive: vi.fn().mockResolvedValue({
-        ...listV2,
+        ...listV4,
         version: 3,
         archivedAt: "2026-07-29T08:00:00.000Z"
       }),
-      restore: vi.fn().mockResolvedValue(listV2),
-      reorder: vi.fn().mockResolvedValue([listV2]),
+      restore: vi.fn().mockResolvedValue(listV4),
+      reorder: vi.fn().mockResolvedValue([listV4]),
       remove: vi.fn().mockResolvedValue({
         listId,
         removed: true,

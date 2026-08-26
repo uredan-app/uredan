@@ -398,6 +398,7 @@ describe("Tasks saved-view URL adapter", () => {
         query: "launch",
         priorities: ["low", "high"],
         listIds: [firstLabelId],
+        includeDescendants: false,
         placement: "planned",
         due: "today",
         plannedDate: {

@@ -10,7 +10,7 @@ import {
   type PersonalTask as Task,
   type TaskApplicationPorts,
   type TaskIdempotencyPort,
-  type TaskListV3
+  type TaskListV4
 } from "../src";
 
 const ownerId = "11111111-1111-4111-8111-111111111111";
@@ -41,11 +41,12 @@ const task: Task = {
   updatedAt: "2026-07-29T08:00:00.000Z"
 };
 
-const list: TaskListV3 = {
+const list: TaskListV4 = {
   id: listId,
   name: "Launch",
   icon: "briefcase",
   colorToken: "blue",
+  parentListId: null,
   version: 2,
   archivedAt: null,
   createdAt: "2026-07-28T08:00:00.000Z",
@@ -598,6 +599,59 @@ describe("task application service", () => {
     });
   });
 
+  it("expands descendant List IDs only when includeDescendants is requested", async () => {
+    const childListId = "66666666-6666-4666-8666-666666666666";
+    const ports = createPorts();
+    ports.lists.list = vi
+      .fn()
+      .mockImplementation(async (_ownerId: string, input: { archived: boolean }) => {
+        if (input.archived) return [];
+        return [
+          list,
+          {
+            ...list,
+            id: childListId,
+            name: "Clients",
+            parentListId: listId
+          }
+        ];
+      });
+    const application = createTaskApplication(ports);
+
+    await application.query(createBrowserPrincipal(ownerId), {
+      view: "list",
+      listId,
+      includeDescendants: true,
+      limit: 25
+    });
+    expect(ports.tasks.query).toHaveBeenCalledWith(ownerId, {
+      view: "list",
+      listId,
+      query: "",
+      labelMatch: "any",
+      filters: [],
+      sort: "default",
+      limit: 25,
+      localToday: "2026-07-29",
+      membershipListIds: [listId, childListId]
+    });
+
+    await application.query(createBrowserPrincipal(ownerId), {
+      view: "all",
+      filters: [{ field: "list", operator: "is_any_of", ids: [listId], includeDescendants: true }],
+      limit: 25
+    });
+    expect(ports.tasks.query).toHaveBeenLastCalledWith(ownerId, {
+      view: "all",
+      query: "",
+      labelMatch: "any",
+      filters: [{ field: "list", operator: "is_any_of", ids: [listId, childListId] }],
+      sort: "default",
+      limit: 25,
+      localToday: "2026-07-29"
+    });
+  });
+
   it("forwards Status sorting through the provider-neutral task query", async () => {
     const ports = createPorts();
     const application = createTaskApplication(ports);
@@ -975,11 +1029,13 @@ describe("task application service", () => {
     const application = createTaskApplication(ports);
     const principal = createMcpPrincipal(ownerId, ["tasks:read", "tasks:write"], "test-client");
 
-    const { colorToken: _colorToken, ...listV2 } = list;
+    const { parentListId: _parentListId, ...listV3 } = list;
+    const { colorToken: _colorToken, ...listV2 } = listV3;
     const { icon: _icon, ...listV1 } = listV2;
     await expect(application.listLists(principal, {})).resolves.toEqual({ lists: [listV1] });
     await expect(application.listListsV2(principal, {})).resolves.toEqual({ lists: [listV2] });
-    await expect(application.listListsV3(principal, {})).resolves.toEqual({ lists: [list] });
+    await expect(application.listListsV3(principal, {})).resolves.toEqual({ lists: [listV3] });
+    await expect(application.listListsV4(principal, {})).resolves.toEqual({ lists: [list] });
 
     await application.updateListV2(principal, {
       mutationId,

@@ -406,7 +406,8 @@ export const savedTaskViewDefinitionSchema = z
                 .array(advancedEntityIdSchema)
                 .min(1)
                 .max(100)
-                .refine((values) => new Set(values).size === values.length)
+                .refine((values) => new Set(values).size === values.length),
+              includeDescendants: z.boolean().optional()
             })
             .strict(),
           z

@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, isNotNull, isNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, isNotNull, isNull, ne, sql } from "drizzle-orm";
 import type { PgQueryResultHKT } from "drizzle-orm/pg-core";
 import { z } from "zod";
 
@@ -33,6 +33,13 @@ import {
   type TaskListMutationOptions,
   type TaskVersionsOptions
 } from "../task-system-inputs";
+import {
+  assertListParentMove,
+  listDepth,
+  MAX_LIST_NESTING_DEPTH,
+  ListHierarchyError,
+  type ListHierarchyNode
+} from "../list-hierarchy";
 import { bumpOwnedTaskVersion } from "./advanced-task-helpers";
 import {
   activeTaskCondition,
@@ -173,14 +180,66 @@ export function createTaskListRepository<TQueryResult extends PgQueryResultHKT =
     }
   }
 
+  function listSortsBefore(left: TaskList, right: TaskList): boolean {
+    if (left.sortKey !== right.sortKey) return left.sortKey < right.sortKey;
+    const leftCreated = left.createdAt.getTime();
+    const rightCreated = right.createdAt.getTime();
+    if (leftCreated !== rightCreated) return leftCreated < rightCreated;
+    return left.id < right.id;
+  }
+
+  function hierarchyNodes(lists: readonly TaskList[]): ListHierarchyNode[] {
+    return lists.map((list) => ({ id: list.id, parentListId: list.parentListId }));
+  }
+
+  async function requireActiveParent(
+    taskDatabase: TaskRepositoryDatabase<TQueryResult>,
+    ownerId: string,
+    parentListId: string | null,
+    currentLists: readonly TaskList[],
+    movingListId?: string
+  ): Promise<void> {
+    if (parentListId === null) return;
+    const parent = currentLists.find((list) => list.id === parentListId);
+    if (!parent || parent.archivedAt !== null) {
+      await requireList(taskDatabase, ownerId, parentListId, {
+        activeOnly: true,
+        forUpdate: true
+      });
+    }
+    if (movingListId) {
+      try {
+        assertListParentMove(hierarchyNodes(currentLists), movingListId, parentListId);
+      } catch (error) {
+        if (error instanceof ListHierarchyError) {
+          throw new TaskListConflictError(error.message);
+        }
+        throw error;
+      }
+      return;
+    }
+    if (listDepth(hierarchyNodes(currentLists), parentListId) + 1 > MAX_LIST_NESTING_DEPTH) {
+      throw new TaskListConflictError("A List can be nested at most four levels deep.");
+    }
+  }
+
   async function nextListSortKey(
     taskDatabase: TaskRepositoryDatabase<TQueryResult>,
-    ownerId: string
+    ownerId: string,
+    parentListId: string | null
   ): Promise<number> {
     const [lastList] = await taskDatabase
       .select({ sortKey: taskLists.sortKey })
       .from(taskLists)
-      .where(and(eq(taskLists.ownerId, ownerId), isNull(taskLists.archivedAt)))
+      .where(
+        and(
+          eq(taskLists.ownerId, ownerId),
+          isNull(taskLists.archivedAt),
+          parentListId === null
+            ? isNull(taskLists.parentListId)
+            : eq(taskLists.parentListId, parentListId)
+        )
+      )
       .orderBy(desc(taskLists.sortKey))
       .limit(1);
     return (lastList?.sortKey ?? 0) + SORT_KEY_STEP;
@@ -429,7 +488,15 @@ export function createTaskListRepository<TQueryResult extends PgQueryResultHKT =
       const parsed = createTaskListInputSchema.parse(input);
       return runTaskTransaction(database, async (taskDatabase) => {
         await lockTaskOwner(taskDatabase, ownerId);
-        const sortKey = parsed.sortKey ?? (await nextListSortKey(taskDatabase, ownerId));
+        const parentListId = parsed.parentListId ?? null;
+        const current = await taskDatabase
+          .select()
+          .from(taskLists)
+          .where(and(eq(taskLists.ownerId, ownerId), isNull(taskLists.archivedAt)))
+          .for("update");
+        await requireActiveParent(taskDatabase, ownerId, parentListId, current);
+        const sortKey =
+          parsed.sortKey ?? (await nextListSortKey(taskDatabase, ownerId, parentListId));
         const [created] = await taskDatabase
           .insert(taskLists)
           .values({
@@ -438,6 +505,7 @@ export function createTaskListRepository<TQueryResult extends PgQueryResultHKT =
             name: parsed.name,
             icon: parsed.icon,
             colorToken: parsed.colorToken,
+            parentListId,
             sortKey,
             version: 1
           })
@@ -453,6 +521,7 @@ export function createTaskListRepository<TQueryResult extends PgQueryResultHKT =
             existing?.name === parsed.name &&
             existing.icon === parsed.icon &&
             existing.colorToken === parsed.colorToken &&
+            existing.parentListId === parentListId &&
             existing.sortKey === sortKey
           ) {
             return existing;
@@ -480,13 +549,30 @@ export function createTaskListRepository<TQueryResult extends PgQueryResultHKT =
         const nextIcon = parsed.icon === undefined ? current.icon : parsed.icon;
         const nextColorToken =
           parsed.colorToken === undefined ? current.colorToken : parsed.colorToken;
+        const nextParentListId =
+          parsed.parentListId === undefined ? current.parentListId : parsed.parentListId;
         if (
           current.name === parsed.name &&
           current.icon === nextIcon &&
-          current.colorToken === nextColorToken
+          current.colorToken === nextColorToken &&
+          current.parentListId === nextParentListId
         ) {
           return current;
         }
+
+        if (nextParentListId !== current.parentListId) {
+          const siblings = await taskDatabase
+            .select()
+            .from(taskLists)
+            .where(and(eq(taskLists.ownerId, ownerId), isNull(taskLists.archivedAt)))
+            .for("update");
+          await requireActiveParent(taskDatabase, ownerId, nextParentListId, siblings, listId);
+        }
+
+        const nextSortKey =
+          nextParentListId === current.parentListId
+            ? current.sortKey
+            : await nextListSortKey(taskDatabase, ownerId, nextParentListId);
 
         const [updated] = await taskDatabase
           .update(taskLists)
@@ -494,6 +580,8 @@ export function createTaskListRepository<TQueryResult extends PgQueryResultHKT =
             name: parsed.name,
             icon: nextIcon,
             colorToken: nextColorToken,
+            parentListId: nextParentListId,
+            sortKey: nextSortKey,
             version: sql`${taskLists.version} + 1`,
             updatedAt: new Date()
           })
@@ -606,16 +694,43 @@ export function createTaskListRepository<TQueryResult extends PgQueryResultHKT =
             () => new TaskListConflictError("The active Lists changed during reorder.")
           );
           const currentById = new Map(current.map((list) => [list.id, list]));
+          if (parsed.parentByListId) {
+            const proposed = current.map((list) => ({
+              id: list.id,
+              parentListId: parsed.parentByListId?.[list.id] ?? list.parentListId
+            }));
+            for (const listId of parsed.listIds) {
+              const parentListId = parsed.parentByListId[listId] ?? null;
+              if (parentListId !== null && !currentById.has(parentListId)) {
+                throw new TaskListConflictError("The parent List was not found.");
+              }
+              try {
+                assertListParentMove(proposed, listId, parentListId);
+              } catch (error) {
+                if (error instanceof ListHierarchyError) {
+                  throw new TaskListConflictError(error.message);
+                }
+                throw error;
+              }
+            }
+          }
+          const siblingIndex = new Map<string | null, number>();
           const updated: TaskList[] = [];
           const updatedAt = new Date();
-          for (const [index, listId] of parsed.listIds.entries()) {
+          for (const listId of parsed.listIds) {
             const expectedVersion = parsedOptions.expectedVersions?.[listId];
             const existing = currentById.get(listId);
             if (!existing) throw new TaskListConflictError();
             requireListVersion(existing, expectedVersion);
+            const parentListId = parsed.parentByListId
+              ? (parsed.parentByListId[listId] ?? null)
+              : existing.parentListId;
+            const index = siblingIndex.get(parentListId) ?? 0;
+            siblingIndex.set(parentListId, index + 1);
             const [list] = await taskDatabase
               .update(taskLists)
               .set({
+                parentListId,
                 sortKey: (index + 1) * SORT_KEY_STEP,
                 version: sql`${taskLists.version} + 1`,
                 updatedAt
@@ -730,6 +845,50 @@ export function createTaskListRepository<TQueryResult extends PgQueryResultHKT =
           forUpdate: true
         });
         requireListVersion(list, parsed.expectedVersion);
+
+        const children = await taskDatabase
+          .select()
+          .from(taskLists)
+          .where(and(eq(taskLists.ownerId, ownerId), eq(taskLists.parentListId, listId)))
+          .orderBy(asc(taskLists.sortKey), asc(taskLists.createdAt), asc(taskLists.id))
+          .for("update");
+        if (children.length > 0) {
+          const promotedParentId = list.parentListId;
+          const destinationSiblings = await taskDatabase
+            .select()
+            .from(taskLists)
+            .where(
+              and(
+                eq(taskLists.ownerId, ownerId),
+                ne(taskLists.id, listId),
+                promotedParentId === null
+                  ? isNull(taskLists.parentListId)
+                  : eq(taskLists.parentListId, promotedParentId)
+              )
+            )
+            .orderBy(asc(taskLists.sortKey), asc(taskLists.createdAt), asc(taskLists.id))
+            .for("update");
+          const insertionIndex = destinationSiblings.filter((sibling) =>
+            listSortsBefore(sibling, list)
+          ).length;
+          const ordered = [
+            ...destinationSiblings.slice(0, insertionIndex),
+            ...children,
+            ...destinationSiblings.slice(insertionIndex)
+          ];
+          const now = new Date();
+          for (const [index, sibling] of ordered.entries()) {
+            await taskDatabase
+              .update(taskLists)
+              .set({
+                parentListId: promotedParentId,
+                sortKey: (index + 1) * SORT_KEY_STEP,
+                version: sql`${taskLists.version} + 1`,
+                updatedAt: now
+              })
+              .where(and(eq(taskLists.id, sibling.id), eq(taskLists.ownerId, ownerId)));
+          }
+        }
 
         const savedViews = await taskDatabase
           .select({ definition: taskSavedViews.definition })

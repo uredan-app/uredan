@@ -64,6 +64,7 @@ import {
   type TaskLibrarySort,
   type TaskLibraryView
 } from "@/lib/task-library-views";
+import { expandListIdsWithDescendants } from "@/lib/task-list-hierarchy";
 import {
   BraindumpPanel,
   Button,
@@ -208,6 +209,7 @@ export type TaskLibraryUrlState = {
   query: string;
   priorities: TaskLibraryPriority[];
   listIds: string[];
+  includeDescendants?: boolean;
   placement: TaskLibraryPlacementFilter;
   due: TaskLibraryDueFilter;
   plannedDate: TaskLibraryDateCriterion | null;
@@ -285,6 +287,7 @@ export type TaskLibraryList = {
   colorToken: TaskListColorToken | null;
   customIconUrl?: string | null;
   hasCustomIcon?: boolean;
+  parentListId: string | null;
   sortKey: number;
   archivedAt: string | null;
   version: number;
@@ -321,6 +324,7 @@ export type SavedViewFilter =
       field: "list";
       operator: "is_any_of";
       ids: string[];
+      includeDescendants?: boolean;
     }
   | {
       field: "planned_date" | "due_date";
@@ -358,6 +362,7 @@ export type TasksClientProps = {
   initialQuery?: string;
   initialPriorities?: TaskLibraryPriority[];
   initialListIds?: string[];
+  initialIncludeDescendants?: boolean;
   initialPlacement?: TaskLibraryPlacementFilter;
   initialDue?: TaskLibraryDueFilter;
   initialPlannedDate?: TaskLibraryDateCriterion | null;
@@ -729,12 +734,17 @@ export function matchesView(
   today: string,
   trashedTaskIds?: ReadonlySet<string>,
   completionOverride?: "active" | "completed",
-  includeCompletedByDefault = false
+  includeCompletedByDefault = false,
+  viewListIds?: readonly string[]
 ): boolean {
   const trashed = trashedTaskIds?.has(task.id) ?? false;
   if (view === "trash") return trashed;
   if (trashed) return false;
-  if (view.startsWith("list:")) return task.listId === view.slice("list:".length);
+  if (view.startsWith("list:")) {
+    const listId = view.slice("list:".length);
+    const membership = viewListIds && viewListIds.length > 0 ? viewListIds : [listId];
+    return typeof task.listId === "string" && membership.includes(task.listId);
+  }
   if (view === "archived") return false;
   if (view === "files") return false;
   if (view === "completed") return completionOverride === undefined ? task.completed : true;
@@ -763,6 +773,8 @@ export function filterMockTasks(
   filters: {
     priorities: TaskLibraryPriority[];
     listIds: string[];
+    includeDescendants?: boolean;
+    lists?: ReadonlyArray<{ id: string; parentListId: string | null }>;
     placement: TaskLibraryPlacementFilter;
     due: TaskLibraryDueFilter;
     plannedDate: TaskLibraryDateCriterion | null;
@@ -776,6 +788,14 @@ export function filterMockTasks(
 ): PlannerTask[] {
   const normalizedQuery = query.trim().toLocaleLowerCase();
   const priorityRank = { none: 0, low: 1, medium: 2, high: 3 };
+  const viewListIds =
+    view.startsWith("list:") && filters.includeDescendants && filters.lists
+      ? expandListIdsWithDescendants(filters.lists, [view.slice("list:".length)])
+      : undefined;
+  const filterListIds =
+    filters.includeDescendants && filters.lists && filters.listIds.length > 0
+      ? expandListIdsWithDescendants(filters.lists, filters.listIds)
+      : filters.listIds;
   return tasks
     .filter(
       (task) =>
@@ -786,11 +806,12 @@ export function filterMockTasks(
           today,
           trashedTaskIds,
           filters.completion === "any" ? undefined : filters.completion,
-          view === "all" && filters.labelIds.length > 0
+          view === "all" && filters.labelIds.length > 0,
+          viewListIds
         ) &&
         (filters.priorities.length === 0 || filters.priorities.includes(task.priority ?? "none")) &&
-        (filters.listIds.length === 0 ||
-          (typeof task.listId === "string" && filters.listIds.includes(task.listId))) &&
+        (filterListIds.length === 0 ||
+          (typeof task.listId === "string" && filterListIds.includes(task.listId))) &&
         (filters.placement === "any" ||
           (filters.placement === "unscheduled" &&
             task.plannedDate === null &&
@@ -1018,6 +1039,7 @@ export function taskLibraryUrl(
   if (query) parameters.set("query", query);
   for (const priority of state.priorities) parameters.append("priority", priority);
   for (const listId of state.listIds) parameters.append("list", listId);
+  if (state.includeDescendants) parameters.set("includeDescendants", "1");
   if (state.placement !== "any") parameters.set("placement", state.placement);
   if (state.due !== "any") parameters.set("due", state.due);
   if (state.plannedDate) {
@@ -1059,6 +1081,7 @@ export function taskLibraryQueryParameters(
   if (query) parameters.set("query", query);
   for (const priority of state.priorities) parameters.append("priority", priority);
   for (const listId of state.listIds) parameters.append("list", listId);
+  if (state.includeDescendants) parameters.set("includeDescendants", "1");
   if (state.placement !== "any") parameters.set("placement", state.placement);
   if (state.due !== "any") parameters.set("due", state.due);
   if (state.plannedDate) {
@@ -1119,7 +1142,12 @@ export function savedViewDefinition(
     filters.push({ field: "priority", values: state.priorities });
   }
   if (state.listIds.length > 0) {
-    filters.push({ field: "list", operator: "is_any_of", ids: state.listIds });
+    filters.push({
+      field: "list",
+      operator: "is_any_of",
+      ids: state.listIds,
+      ...(state.includeDescendants ? { includeDescendants: true } : {})
+    });
   }
   if (state.placement !== "any") {
     filters.push({ field: "placement", value: state.placement });
@@ -1157,6 +1185,7 @@ export function urlStateFromSavedView(
     query: "",
     priorities: [],
     listIds: [],
+    includeDescendants: false,
     placement: "any",
     due: "any",
     plannedDate: null,
@@ -1175,6 +1204,7 @@ export function urlStateFromSavedView(
       state.priorities = filter.values;
     } else if (filter.field === "list") {
       state.listIds = filter.ids;
+      state.includeDescendants = filter.includeDescendants === true;
     } else if (filter.field === "placement") {
       state.placement = filter.value;
     } else if (filter.field === "due_state") {

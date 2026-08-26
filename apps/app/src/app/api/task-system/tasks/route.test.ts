@@ -90,6 +90,7 @@ describe("task-system task collection route", () => {
       listId: "22222222-2222-4222-8222-222222222222",
       savedViewId: undefined,
       query: "",
+      includeDescendants: false,
       labelMatch: "any",
       filters: [
         { field: "search", query: "launch" },
@@ -124,6 +125,24 @@ describe("task-system task collection route", () => {
       nextCursor: "next",
       total: 3
     });
+  });
+
+  it("forwards List descendant expansion only on the List view", async () => {
+    const response = await GET(
+      new Request(
+        "https://app.uredan.example/api/task-system/tasks?view=list&listId=22222222-2222-4222-8222-222222222222&includeDescendants=1"
+      )
+    );
+
+    expect(response.status).toBe(200);
+    expect(routeMocks.application.query).toHaveBeenCalledWith(
+      principal,
+      expect.objectContaining({
+        view: "list",
+        listId: "22222222-2222-4222-8222-222222222222",
+        includeDescendants: true
+      })
+    );
   });
 
   it("maps one strict atomic Quick Add command to the canonical application", async () => {

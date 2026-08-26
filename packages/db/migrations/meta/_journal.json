@@ -288,6 +288,13 @@
       "when": 1787588334696,
       "tag": "0040_white_imperial_guard",
       "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "7",
+      "when": 1787687904015,
+      "tag": "0041_white_felicia_hardy",
+      "breakpoints": true
     }
   ]
 }
