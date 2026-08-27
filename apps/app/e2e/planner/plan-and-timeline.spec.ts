@@ -761,7 +761,7 @@ test("sorts and persists only the flexible order for one day", async ({ page }, 
   await expect(todayTasks.nth(0)).toHaveAttribute("data-task-id", "demo-review");
   await expect(todayTasks.nth(1)).toHaveAttribute("data-task-id", "demo-focus");
   await expect(plannerActionStatus(page)).toHaveText(
-    "Sorted flexible tasks for Monday, July 27, 2026 by shortest."
+    "Sorted flexible tasks in Monday, July 27, 2026 by shortest."
   );
   await expect(sort).toBeFocused();
 
@@ -806,7 +806,7 @@ test("rolls back a failed day sort as one reorder", async ({ page }, testInfo) =
   await expect(todayTasks.nth(1)).toHaveAttribute("data-task-id", "demo-review");
   const notification = appNotification(page, /Tasks weren’t sorted/);
   await expect(notification).toHaveCount(1);
-  await expect(notification).toContainText("The previous day order was restored. Try again.");
+  await expect(notification).toContainText("The previous task order was restored. Try again.");
 });
 
 test("keeps the desktop Plan action visible when hover is unavailable", async ({
