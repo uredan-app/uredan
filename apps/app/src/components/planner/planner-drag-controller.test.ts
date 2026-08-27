@@ -17,7 +17,11 @@ function plannerTask(overrides: Partial<PlannerTask>): PlannerTask {
   };
 }
 
-function timelineDropEvent(taskId: string, timelineStartMinutes: number) {
+function timelineDropEvent(
+  taskId: string,
+  timelineStartMinutes: number,
+  group: string = PLANNED_DATE
+) {
   return {
     canceled: false,
     operation: {
@@ -26,7 +30,7 @@ function timelineDropEvent(taskId: string, timelineStartMinutes: number) {
           taskId,
           taskIds: [taskId],
           title: "Deliver the vegetables",
-          group: PLANNED_DATE,
+          group,
           dimension: "planning"
         }
       },
@@ -38,7 +42,7 @@ function timelineDropEvent(taskId: string, timelineStartMinutes: number) {
 }
 
 function createHandlers(groups: TaskGroups) {
-  const setTimelineStart = vi.fn(async () => true);
+  const scheduleTaskOnTimeline = vi.fn(async () => true);
   const correctCompletedTimeline = vi.fn(async () => {});
   const persistReorder = vi.fn(async () => true);
   const handlers = createPlannerDragHandlers({
@@ -50,13 +54,13 @@ function createHandlers(groups: TaskGroups) {
     placementPendingRef: { current: false },
     plannerRangePlacementBlocked: false,
     readOnly: false,
+    scheduleTaskOnTimeline,
     setDragAnnouncement: vi.fn(),
     setDragGroups: vi.fn(),
     setKeyboardDragActive: vi.fn(),
-    setTimelineStart,
     correctCompletedTimeline
   });
-  return { correctCompletedTimeline, handlers, persistReorder, setTimelineStart };
+  return { correctCompletedTimeline, handlers, persistReorder, scheduleTaskOnTimeline };
 }
 
 describe("planner Timeline drops", () => {
@@ -68,14 +72,14 @@ describe("planner Timeline drops", () => {
       plannedMinutes: 120,
       plannedStartMinutes: 1120
     });
-    const { correctCompletedTimeline, handlers, setTimelineStart } = createHandlers({
+    const { correctCompletedTimeline, handlers, scheduleTaskOnTimeline } = createHandlers({
       [PLANNED_DATE]: [task]
     });
 
     handlers.handleDragEnd(timelineDropEvent("delivery", 600));
 
     expect(correctCompletedTimeline).toHaveBeenCalledWith("delivery", 600, 120, PLANNED_DATE);
-    expect(setTimelineStart).not.toHaveBeenCalled();
+    expect(scheduleTaskOnTimeline).not.toHaveBeenCalled();
   });
 
   it("keeps the dropped correction inside the planned local day", () => {
@@ -95,13 +99,31 @@ describe("planner Timeline drops", () => {
 
   it("still schedules an active task through the Timeline start patch", () => {
     const task = plannerTask({ id: "prep", completed: false, plannedMinutes: 45 });
-    const { correctCompletedTimeline, handlers, setTimelineStart } = createHandlers({
+    const { correctCompletedTimeline, handlers, scheduleTaskOnTimeline } = createHandlers({
       [PLANNED_DATE]: [task]
     });
 
     handlers.handleDragEnd(timelineDropEvent("prep", 600));
 
-    expect(setTimelineStart).toHaveBeenCalledWith("prep", 600, PLANNED_DATE);
+    expect(scheduleTaskOnTimeline).toHaveBeenCalledWith("prep", PLANNED_DATE, 600);
+    expect(correctCompletedTimeline).not.toHaveBeenCalled();
+  });
+
+  it("schedules a task dropped from another list onto the target day", () => {
+    const task = plannerTask({
+      id: "thought",
+      completed: false,
+      plannedDate: null,
+      plannedMinutes: 30
+    });
+    const { correctCompletedTimeline, handlers, scheduleTaskOnTimeline } = createHandlers({
+      braindump: [task],
+      [PLANNED_DATE]: []
+    });
+
+    handlers.handleDragEnd(timelineDropEvent("thought", 690, "braindump"));
+
+    expect(scheduleTaskOnTimeline).toHaveBeenCalledWith("thought", PLANNED_DATE, 690);
     expect(correctCompletedTimeline).not.toHaveBeenCalled();
   });
 });
