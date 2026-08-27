@@ -1561,17 +1561,17 @@ No action, destination, focus transition, or completion step changes.
   and horizontal overflow, followed by UI tests, Storybook accessibility,
   formatting, lint, typecheck, and relevant builds.
 
-### Value-aware task-card actions UX impact
+### Icon-only task-card actions UX impact
 
 #### User outcome and frequency
 
-People can scan a task's title and the two properties that say where it lives —
-its List and its Labels — without an action row of repeated value strings
-competing for horizontal space. This affects every Planner, Braindump, Tasks,
-Plan, and expanded checklist-card visit. Success means the action row is
-icon-only at rest, an assigned List or Labels action spells out its name while
-the card is hovered, focused, or selected, and every other action keeps its
-value in its accessible name, hover title, and task details.
+People can scan a task's title without an action row of value strings competing
+for horizontal space, and without that row changing width or wrapping when they
+point at a card. This affects every Planner, Braindump, Tasks, Plan, and
+expanded checklist-card visit. Success means the action row is one icon strip
+in every state, at every pointer type and viewport; checklist progress keeps its
+`completed/total` count beside its glyph at all times; and every other action
+keeps its value in its accessible name, hover title, and task details.
 
 #### Existing journey and regression surface
 
@@ -1579,10 +1579,10 @@ The journey remains scan a task, then activate the same completion, Status,
 priority, duration, List, due-date, Labels, repeat, checklist, source, or
 overflow action in the same DOM and focus order. The standard-flow step delta
 is zero. The regression surface is assigned and unset properties; hover,
-keyboard, and selection reveal; completed and read-only cards; nested checklist
-cards; long List and Label names and wrapping; 375 px touch use; 200% zoom;
-passive planned-repeat previews; and card details, selection, and drag
-activation.
+keyboard, and selection state; checklist progress on passive, popover, and
+expandable cards; completed and read-only cards; nested checklist cards; long
+List and Label names and wrapping; 375 px touch use; 200% zoom; passive
+planned-repeat previews; and card details, selection, and drag activation.
 
 #### Current pattern evidence
 
@@ -1593,12 +1593,19 @@ icon reachable. ADR 0021 established the bounded Labels presentation: a colored
 tag glyph, at most two names, then a count. The earlier value-aware correction
 kept every assigned value permanently visible, which restored a dense row of
 **High priority**, Status, due, **Repeating**, reminder, checklist, and source
-strings beside the List and Label names. The user supplied the explicit product
-decision recorded in [ADR 0038](../adr/0038-hover-revealed-task-card-action-names.md):
-reuse the existing reveal for the two recognition names and make every other
-action icon-only. This reuses the accepted reveal rather than introducing a
-control, so additional workflow research would not change its insertion point
-or outcome.
+strings beside the List and Label names.
+[ADR 0038](../adr/0038-hover-revealed-task-card-action-names.md) removed those
+resting strings but kept revealing an assigned List and Labels name on hover,
+`focus-within`, or selection, and kept both names visible on coarse pointers.
+Using that treatment showed two problems: the hovered card widens its controls
+and can wrap while its neighbours stay compact, and the same rule hid checklist
+`completed/total` progress, which is a state readout rather than an action name
+and cannot be recovered from the checklist glyph. The user supplied the explicit
+product decision recorded in
+[ADR 0047](../adr/0047-icon-only-task-card-actions.md): every action is
+icon-only in every state, and checklist progress is always visible. This tightens
+an accepted presentation rather than introducing a control or a step, so
+additional workflow research would not change its insertion point or outcome.
 
 #### Options and rejected alternatives
 
@@ -1606,56 +1613,64 @@ or outcome.
    strings crowd 288 px planner columns and outweigh the title.
 2. Reveal every assigned value on hover. Rejected because a hovered row would
    then expand into the same crowded field dashboard, and priority, Status,
-   due, repeat, reminder, checklist, and source already read from their icons,
-   accessible names, and task-library grouping.
-3. Make every action icon-only with no revealed text. Rejected because List and
-   Label names are the recognition cues people scan for, and their glyphs alone
-   do not distinguish similarly colored Lists or Labels.
-4. Keep every action icon-only at rest and reveal only assigned List and Labels
-   names on card hover, `focus-within`, or selection. Selected because it
-   reuses the accepted reveal, keeps the frequent recognition cue one glance
-   away, and removes the resting value strings without changing controls,
-   order, or activation count.
+   due, repeat, reminder, and source already read from their icons, accessible
+   names, and task-library grouping.
+3. Keep every action icon-only at rest and reveal only assigned List and Labels
+   names on card hover, `focus-within`, or selection, keeping both visible on
+   coarse pointers. Rejected after use: the reveal widens controls and can wrap
+   the row of exactly the card being pointed at, it specifies two divergent
+   presentations, and the recognition it buys is already carried by each List
+   and Label glyph's chosen color and icon.
+4. Hide every action name in every state, and exempt checklist `completed/total`
+   progress from the action-text rule because it is a state readout rather than
+   an action label. Selected because the row keeps one stable width under the
+   pointer, desktop and touch present the same strip, and the one value a glyph
+   genuinely cannot carry stays readable without hover.
 
 #### Recommended integration and before/after steps
 
-Canonical task cards render no action text at rest. Completion, Status,
-priority, duration, due date, repeat, reminder, checklist progress, work
-sessions, and read-only source stay icon-only in every state. An assigned List
-or Labels action reveals its name — for Labels, each colored tag glyph, at most
-two names, then a count — when the card is hovered, contains keyboard focus, or
-is selected, alongside the unset-control reveal that already happens. A truly
-unset Status, priority, duration, List, due-date, or Labels control still stays
-collapsed at desktop fine-pointer rest and reveals only its icon, never **Add**
-or **No value** copy.
+Canonical task cards render no action name in any state. Completion, Status,
+priority, duration, List, due date, Labels, repeat, reminder, work sessions,
+and read-only source stay icon-only when the card is at rest, hovered, focused,
+selected, touched, or narrow. Labels keep colored tag glyphs for at most two
+labels and render neither their names nor the `+n` count. A truly unset Status,
+priority, duration, List, due-date, or Labels control still stays collapsed at
+desktop fine-pointer rest and reveals only its icon, never **Add** or **No
+value** copy.
 
-Every action remains one activation before and after. Revealing a name must not
-reorder controls, move focus, open a surface, or shift the timing metadata
-above the title. Scheduled time and planned duration remain visible above the
-title because they are execution metadata rather than action labels. Passive
+Checklist progress is the one exception, because it is a state readout rather
+than an action label: a card with a checklist always renders `completed/total`
+beside its checklist glyph, on the passive indicator, the popover trigger, and
+the expandable card's disclosure button alike. The count is `aria-hidden`
+because its control already carries the complete accessible name.
+
+Every action remains one activation before and after. Hover, focus, and
+selection must not reorder controls, change a control's width, move focus, open
+a surface, or shift the timing metadata above the title. Scheduled time, planned
+duration, and the checklist duration total remain visible above the title
+because they are execution metadata rather than action labels. Passive
 planned-repeat previews retain their always-readable metadata because they have
 no action row.
 
 #### State, responsive, accessibility, and data contract
 
-- Desktop fine-pointer cards show no action text at rest and reveal assigned
-  List and Labels names on hover, `focus-within`, or selection. Leaving the card
-  and clearing focus or selection collapses them again with the unset icons.
-  The existing 120 ms visual feedback applies; reduced motion makes it
-  immediate, and the reveal itself is a discrete display change rather than an
-  animation.
-- At 375 px and on coarse pointers there is no hover, so assigned List and
-  Labels names stay visible and every applicable action icon keeps at least a
-  44 px effective target. Unset and icon-only actions keep complete accessible
-  names, the visible mobile actions menu, and task details, so touch never
-  depends on hover.
+- Desktop fine-pointer cards show no action name at rest, on hover, on
+  `focus-within`, or when selected; only unset controls change, revealing their
+  icons. The existing 120 ms visual feedback applies to that unset reveal;
+  reduced motion makes it immediate.
+- At 375 px and on coarse pointers the action row matches desktop: names stay
+  hidden, checklist progress stays readable, and every applicable action icon
+  keeps at least a 44 px effective target. Icon-only actions keep complete
+  accessible names, the visible mobile actions menu, and task details, so touch
+  never depends on hover.
 - Every icon-only action keeps its complete accessible name and matching hover
   title, because that is now the only textual affordance for Status, priority,
-  due date, repeat, reminder, checklist progress, and source. Meaning never
-  depends on a revealed string or on color alone.
-- Long List and Label values truncate or wrap inside the card without document
-  overflow when revealed. Nested cards retain independent direct action rows;
-  expansion never reorders child or sibling controls.
+  List, due date, Labels, repeat, reminder, and source. Meaning never depends on
+  a revealed string or on color alone.
+- Checklist progress stays inside its control's existing target and does not
+  push the row into a new line at 288 px or 375 px; long List and Label values
+  no longer widen a control at all. Nested cards retain independent direct
+  action rows; expansion never reorders child or sibling controls.
 - Loading, empty, error, disabled, read-only, offline, rollback, destructive,
   and completed behavior keeps the same icons, accessible names, focus order,
   and mutation authority.
@@ -1664,17 +1679,19 @@ no action row.
 
 #### Verification plan
 
-- Add shared Storybook interaction coverage that keeps priority, Status, due
-  date, recurrence, reminder, checklist, and source text absent in every state;
-  proves assigned List and Labels names are hidden at desktop rest and revealed
-  by `focus-within` and selection without empty copy or changed DOM order; and
-  confirms Complete or Reopen is icon-only.
-- At 375 px, assert assigned List and Labels names stay readable without hover,
-  every applicable action remains visible, named, and at least 44 px, the other
-  value strings stay absent, and the mobile menu still exposes property names.
+- Add shared Storybook interaction coverage that keeps priority, Status, List,
+  due date, Labels, recurrence, reminder, and source text absent at rest, under
+  `focus-within`, and while selected, without empty copy or changed DOM order,
+  and confirms Complete or Reopen is icon-only.
+- Assert checklist `completed/total` is visible and correct at rest on the
+  passive indicator and the expandable card's disclosure button, and that it
+  stays visible through focus and blur.
+- At 375 px, assert the action names stay hidden, checklist progress stays
+  readable, every applicable action remains visible, named, and at least 44 px,
+  and the mobile menu still exposes property names.
 - Cover completed, read-only, nested checklist, long-name, and reduced-motion
   states. Confirm passive planned-repeat metadata is unchanged and no card or
-  document horizontal overflow is introduced.
+  document horizontal overflow is introduced at 288 px or 375 px.
 - Re-run shared UI and Storybook tests, focused desktop/mobile Planner and
   Tasks browser coverage including real pointer hover, refreshed visual
   baselines, formatting, architecture, MCP, lint, typecheck, and relevant

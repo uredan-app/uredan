@@ -1199,3 +1199,98 @@ confirmation, cancellation, focus transition, or persistence step.
   touch, read-only, rollback, and focus coverage.
 - Run format, architecture, MCP, lint, typecheck, app tests, the focused desktop
   Planner journey, and the relevant application build.
+
+## Whole-day zoom floor and context-aware header stepping amendment
+
+Reviewed: 2026-08-26
+
+### User outcome and frequency
+
+A user scanning a plan can zoom the Timeline out until the whole 24-hour day is
+on screen at once, and can step the expanded one-day surface to the previous or
+next day from the header chevrons they already use for the week. Both are
+frequent, reversible presentation actions during daily planning.
+
+### Existing journey and regression surface
+
+The accepted journey is unchanged: Planner -> Plan or the desktop Timeline
+inspector -> optional zoom. Zoom stayed a bounded 0.75x-2x pixels-per-hour scale,
+so a short viewport could not show the whole day, and the header chevrons always
+moved one week even while the expanded Timeline showed a single day. The
+regression surface is the existing zoom boundaries and stable time anchoring,
+drag/keyboard placement math at every scale, hour-label legibility, the
+multi-day rail's week stepping, Today anchoring, weekly backlog state, the
+selected-day loading range, mobile Plan, and read-only rendering.
+
+### Current pattern evidence
+
+The accepted "Desktop timeline inspector, zoom, and card rhythm extension" and
+"Contextual day Plan entry" sections of this document already govern both
+controls, and ADR 0022 keeps display density separate from the
+server-authoritative planning increment. Both were re-read against the current
+code and remain applicable: zoom is still local presentation on a bounded scale,
+and the expanded Plan surface still owns exactly one selected day. This
+amendment only extends the existing scale downward and reuses the existing
+chevrons for the range already on screen, so no new workflow is introduced and
+additional external product research would not change the decision. No live
+competitor UI was inspected for this amendment.
+
+### Options and rejected alternatives
+
+1. Add more fixed levels below 0.75x. Rejected because no fixed pixels-per-hour
+   value fits every viewport, which is the actual request.
+2. Persist a fit preference. Rejected for the accepted reason that zoom is local
+   presentation, not planning data.
+3. Keep 0.5x visible alongside a fit level. Rejected because a viewport that
+   already shows the day at 0.5x makes that level a duplicate of the smallest
+   scale, and offering both reads as two different minimums.
+4. Add a second pair of day chevrons for the expanded Timeline. Rejected because
+   it duplicates an existing control in the same header region.
+5. Offer 0.5x plus a viewport-fitting **min** level that hides any fixed level it
+   already replaces, and let the existing chevrons step by the range the current
+   surface shows. Chosen because it adds no control and no step.
+
+### Recommended integration and before/after steps
+
+- Zoom out now runs 1x -> 0.75x -> 0.5x -> **min**, where **min** sizes an hour to
+  the timeline's measured on-screen height so all 24 hours fit without scrolling.
+  A viewport tall enough to show the day at 0.5x or 0.75x drops that level, so
+  **min** stays the smallest offered scale instead of a second one.
+- Below roughly 22 px per hour the grid keeps every hour line but prints labels
+  every 2, 3, 4, 6, or 12 hours, so a fitted day stays readable at 375 px.
+- Header chevrons keep their week step on the multi-day rail. While the expanded
+  Plan/Timeline surface shows one day they step one day and read "Go to previous
+  day" / "Go to next day"; Done restores the week step. Stepping past a week
+  boundary moves the underlying range, and Return to Today is unchanged.
+
+### State, responsive, accessibility, and data contract
+
+- **Desktop, mobile, and touch:** both behaviors work in the full Plan surface,
+  the desktop inspector, and mobile Plan. Blocks keep their existing minimum
+  target size at every scale, so a fitted day compresses spacing, not hit areas.
+- **Keyboard and focus:** the zoom buttons keep their names, disabled boundary
+  states, and a text scale value that reads "min" with the accessible name
+  "Timeline zoom minimum, whole day visible". The chevrons keep their position,
+  tooltip-from-name behavior, and focus; a day step announces the new date
+  through the existing planner announcement region.
+- **Pointer and reduced motion:** placement math still derives from the current
+  pixels-per-hour value and snaps to the saved planning increment. No animation
+  is added, so reduced motion has no alternate path.
+- **Loading, empty, error, read-only, and rollback:** stepping a day reuses the
+  existing selected-day loading, empty, and read-only states and the same range
+  loading as week stepping. Zoom and stepping are local presentation actions with
+  no destructive state and no rollback path.
+- **Data authority:** no schema, capability, MCP, ownership, entitlement, or
+  persistence change. Zoom stays local to the surface and is not persisted.
+
+### Verification plan
+
+- Unit tests cover the offered zoom levels for unmeasured, short, and tall
+  viewports, the fit scale, and the hour-label step at each density.
+- Storybook covers reaching **min** through 0.75x and 0.5x, a fitted day that does
+  not scroll, thinned hour labels on a short viewport, and zooming back in.
+- Planner end-to-end coverage verifies day stepping and its labels in the
+  expanded Timeline, the restored week stepping after Done, unchanged rail
+  navigation, and the panel reaching a non-scrolling **min**.
+- Re-run format, architecture, MCP, lint, typecheck, unit, Storybook, the
+  application build, and the focused desktop and 375 px Planner journeys.

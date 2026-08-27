@@ -749,7 +749,6 @@ function TaskCard({
             {listControl ? (
               <span
                 data-task-card-optional-control="list"
-                data-task-card-named-action="list"
                 data-assigned={Boolean(task.listName)}
                 className={cn(
                   "inline-flex min-w-0",
@@ -762,7 +761,6 @@ function TaskCard({
               <span
                 role="img"
                 aria-label={`List ${task.listName}`}
-                data-task-card-named-action="list"
                 data-assigned="true"
                 className="inline-flex min-h-11 items-center gap-1 px-2 text-[0.6875rem] text-muted-foreground sm:min-h-8"
               >
@@ -809,7 +807,6 @@ function TaskCard({
             {labelControl ? (
               <span
                 data-task-card-optional-control="labels"
-                data-task-card-named-action="labels"
                 data-assigned={Boolean(task.labels?.length)}
                 className={cn(
                   "inline-flex min-w-0",
@@ -874,7 +871,7 @@ function TaskCard({
                   onClick={() => setChecklistExpanded((current) => !current)}
                 >
                   <ListChecksIcon className="size-3" aria-hidden="true" />
-                  <span className="uredan-task-card-action-text">
+                  <span aria-hidden="true">
                     {task.checklistProgress.completed}/{task.checklistProgress.total}
                   </span>
                 </button>
@@ -895,7 +892,7 @@ function TaskCard({
                 className="inline-flex min-h-11 items-center gap-1 px-2 text-[0.6875rem] text-muted-foreground sm:min-h-8"
               >
                 <ListChecksIcon className="size-3" aria-hidden="true" />
-                <span aria-hidden="true" className="uredan-task-card-action-text">
+                <span aria-hidden="true">
                   {task.checklistProgress.completed}/{task.checklistProgress.total}
                 </span>
               </span>
@@ -907,7 +904,6 @@ function TaskCard({
                     key={label}
                     role="img"
                     aria-label={`Label ${label}`}
-                    data-task-card-named-action="labels"
                     data-assigned="true"
                     className="inline-flex min-h-11 items-center gap-1 px-2 text-[0.6875rem] text-muted-foreground sm:min-h-8"
                   >
@@ -926,7 +922,6 @@ function TaskCard({
               <span
                 role="img"
                 aria-label={`${task.labels!.length - 2} more labels`}
-                data-task-card-named-action="labels"
                 data-assigned="true"
                 className="inline-flex items-center self-center"
               >

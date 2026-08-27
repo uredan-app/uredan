@@ -405,6 +405,42 @@ test("keeps scheduled task cards in chronological order", async ({ page }, testI
   await expect(dayTasks.nth(1)).toHaveAttribute("data-task-id", "demo-focus");
 });
 
+test("steps the expanded Plan timeline by day from the header chevrons", async ({
+  page
+}, testInfo) => {
+  test.skip(!runsInteractionChecks(testInfo), "Runs on the browser/form-factor reference matrix.");
+  await page.clock.install({ time: new Date("2026-07-27T10:02:00.000Z") });
+  await gotoPlanner(page);
+
+  // The multi-day rail keeps its week step.
+  await expect(page.getByRole("button", { name: "Go to previous week" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Go to next day" })).toHaveCount(0);
+
+  await dayPlanButton(page).click();
+  await expect(page.getByRole("heading", { name: "Today timeline" })).toBeVisible();
+  const nextDay = page.getByRole("button", { name: "Go to next day" });
+  await expect(nextDay).toHaveAttribute("title", "Go to next day");
+  await expect(page.getByRole("button", { name: "Go to next week" })).toHaveCount(0);
+
+  await nextDay.click();
+  await expect(page.getByRole("heading", { name: "Tomorrow timeline" })).toBeVisible();
+  await expect(
+    page.locator("[data-timeline-card-header]").getByText("July 28", { exact: true })
+  ).toBeVisible();
+  await expect(plannerActionStatus(page)).toContainText("Showing Tuesday, July 28, 2026.");
+
+  await page.getByRole("button", { name: "Go to previous day" }).click();
+  await expect(page.getByRole("heading", { name: "Today timeline" })).toBeVisible();
+  await expect(
+    page.locator("[data-timeline-card-header]").getByText("July 27", { exact: true })
+  ).toBeVisible();
+
+  // Leaving the one-day surface restores the week step.
+  await page.getByRole("button", { name: "Done", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Go to previous week" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Go to previous day" })).toHaveCount(0);
+});
+
 test("toggles the selected-day timeline beside the desktop planner and preserves focus", async ({
   page
 }, testInfo) => {
@@ -521,9 +557,22 @@ test("toggles the selected-day timeline beside the desktop planner and preserves
   await expect(zoomControls).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
   await expect(zoomControls).toHaveCSS("box-shadow", "none");
   const heightBefore = (await timelineCanvas.boundingBox())!.height;
-  await panel.getByRole("button", { name: "Zoom out timeline" }).click();
+  const zoomOut = panel.getByRole("button", { name: "Zoom out timeline" });
+  await zoomOut.click();
   await expect(panel.getByLabel("Timeline zoom 0.75 times")).toHaveText("0.75×");
   expect((await timelineCanvas.boundingBox())!.height).toBeLessThan(heightBefore);
+
+  // The smallest scale fits the whole day in the panel instead of a fixed pixels-per-hour value.
+  while (await zoomOut.isEnabled()) await zoomOut.click();
+  await expect(panel.getByLabel("Timeline zoom minimum, whole day visible")).toHaveText("min");
+  const timelineViewport = panel.getByRole("region", { name: "24-hour day plan" });
+  const viewportHeight = (await timelineViewport.boundingBox())!.height;
+  expect((await timelineCanvas.boundingBox())!.height).toBeLessThanOrEqual(viewportHeight);
+  expect(
+    await timelineViewport.evaluate((element) => element.scrollHeight - element.clientHeight)
+  ).toBeLessThanOrEqual(1);
+  await panel.getByRole("button", { name: "Zoom in timeline" }).click();
+  await expect(panel.getByLabel("Timeline zoom minimum, whole day visible")).toHaveCount(0);
 
   await collapse.click();
   await expect(panel).toHaveCount(0);
@@ -844,7 +893,7 @@ test("sorts and persists only the flexible order for one day", async ({ page }, 
   await expect(todayTasks.nth(0)).toHaveAttribute("data-task-id", "demo-review");
   await expect(todayTasks.nth(1)).toHaveAttribute("data-task-id", "demo-focus");
   await expect(plannerActionStatus(page)).toHaveText(
-    "Sorted flexible tasks for Monday, July 27, 2026 by shortest."
+    "Sorted flexible tasks in Monday, July 27, 2026 by shortest."
   );
   await expect(sort).toBeFocused();
 
@@ -889,7 +938,7 @@ test("rolls back a failed day sort as one reorder", async ({ page }, testInfo) =
   await expect(todayTasks.nth(1)).toHaveAttribute("data-task-id", "demo-review");
   const notification = appNotification(page, /Tasks weren’t sorted/);
   await expect(notification).toHaveCount(1);
-  await expect(notification).toContainText("The previous day order was restored. Try again.");
+  await expect(notification).toContainText("The previous task order was restored. Try again.");
 });
 
 test("keeps the desktop Plan action visible when hover is unavailable", async ({

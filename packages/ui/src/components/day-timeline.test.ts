@@ -3,6 +3,9 @@ import { describe, expect, it } from "vitest";
 import {
   arrangeDayTimelineTasks,
   calendarBusyIntervals,
+  dayTimelineFitZoom,
+  dayTimelineHourLabelStep,
+  dayTimelineZoomOptions,
   formatTimelineTime,
   layoutDayTimelineIntervals,
   layoutDayTimelineTasks,
@@ -12,6 +15,50 @@ import {
 } from "./day-timeline";
 
 describe("day timeline helpers", () => {
+  it("offers min as the smallest zoom and drops the fixed levels it replaces", () => {
+    // The day needs 2304 px at 1x plus the overhang of the midnight hour label.
+    expect(dayTimelineFitZoom(2314)).toBe(1);
+    expect(dayTimelineZoomOptions(dayTimelineFitZoom(2314))).toEqual(["min", 1, 1.25, 1.5, 2]);
+
+    // A 900 px viewport still leaves 0.5x above the fit scale, so both remain offered.
+    expect(dayTimelineFitZoom(900)).toBeCloseTo(0.386);
+    expect(dayTimelineZoomOptions(dayTimelineFitZoom(900))).toEqual([
+      "min",
+      0.5,
+      0.75,
+      1,
+      1.25,
+      1.5,
+      2
+    ]);
+
+    // A viewport tall enough for a 0.5x day makes that level redundant with min.
+    expect(dayTimelineZoomOptions(dayTimelineFitZoom(1200))).toEqual([
+      "min",
+      0.75,
+      1,
+      1.25,
+      1.5,
+      2
+    ]);
+    expect(dayTimelineZoomOptions(dayTimelineFitZoom(1800))).toEqual(["min", 1, 1.25, 1.5, 2]);
+
+    // An unmeasured timeline cannot fit the day, so only the fixed levels are offered.
+    expect(dayTimelineFitZoom(0)).toBeNull();
+    expect(dayTimelineFitZoom(10)).toBeNull();
+    expect(dayTimelineZoomOptions(null)).toEqual([0.5, 0.75, 1, 1.25, 1.5, 2]);
+  });
+
+  it("prints fewer hour labels once the scale cannot separate them", () => {
+    // Every documented zoom level from 0.5x up keeps an hourly label.
+    expect(dayTimelineHourLabelStep(96)).toBe(1);
+    expect(dayTimelineHourLabelStep(48)).toBe(1);
+    // A short viewport fitting the whole day thins the labels to a divisor of the day.
+    expect(dayTimelineHourLabelStep(15.5)).toBe(2);
+    expect(dayTimelineHourLabelStep(8)).toBe(3);
+    expect(dayTimelineHourLabelStep(1)).toBe(12);
+  });
+
   it("formats day boundaries and snaps starts to the configured increment", () => {
     expect(formatTimelineTime(0)).toBe("00:00");
     expect(formatTimelineTime(1440)).toBe("24:00");

@@ -117,7 +117,8 @@ export const Default: Story = {
     await expect(canvasElement.querySelector("[data-timeline-header-icon]")).toBeVisible();
     const currentTime = canvasElement.querySelector<HTMLElement>("[data-timeline-current-time]")!;
     await expect(currentTime).toBeInTheDocument();
-    await expect(currentTime).toHaveClass("border-destructive");
+    await expect(currentTime).toHaveClass("bg-destructive");
+    await expect(currentTime).toBeEmptyDOMElement();
     block.focus();
     await userEvent.keyboard("{ArrowDown}");
     await expect(onChangeStart).toHaveBeenCalledWith("brief", 545);
@@ -578,4 +579,62 @@ export const Pending: Story = {
 
 export const ReducedMotion: Story = {
   parameters: { reducedMotion: "reduce" }
+};
+
+export const MinimumZoomFitsWholeDay: Story = {
+  decorators: [
+    (Story) => (
+      <div className="h-[40rem] w-[22rem]">
+        <Story />
+      </div>
+    )
+  ],
+  args: { variant: "panel" },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const zoomOut = canvas.getByRole("button", { name: "Zoom out timeline" });
+    await userEvent.click(zoomOut);
+    await expect(canvas.getByLabelText("Timeline zoom 0.75 times")).toHaveTextContent("0.75×");
+    await userEvent.click(zoomOut);
+    await expect(canvas.getByLabelText("Timeline zoom 0.5 times")).toHaveTextContent("0.5×");
+    await userEvent.click(zoomOut);
+    await expect(
+      canvas.getByLabelText("Timeline zoom minimum, whole day visible")
+    ).toHaveTextContent("min");
+
+    // "min" is the smallest scale, so the whole day is on screen without scrolling.
+    const viewport = canvas.getByRole("region", { name: "24-hour day plan" });
+    await expect(zoomOut).toBeDisabled();
+    await expect(viewport.scrollHeight).toBeLessThanOrEqual(viewport.clientHeight);
+    await expect(canvas.getByText("23:00", { exact: true })).toBeVisible();
+
+    await userEvent.click(canvas.getByRole("button", { name: "Zoom in timeline" }));
+    await expect(canvas.getByLabelText("Timeline zoom 0.5 times")).toHaveTextContent("0.5×");
+  }
+};
+
+export const MinimumZoomOnAShortViewport: Story = {
+  globals: { viewport: { value: "mobile1", isRotated: false } },
+  decorators: [
+    (Story) => (
+      <div className="h-[24rem] w-[21rem]">
+        <Story />
+      </div>
+    )
+  ],
+  args: { variant: "panel" },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const zoomOut = canvas.getByRole("button", { name: "Zoom out timeline" });
+    while (!(zoomOut as HTMLButtonElement).disabled) await userEvent.click(zoomOut);
+    await expect(
+      canvas.getByLabelText("Timeline zoom minimum, whole day visible")
+    ).toHaveTextContent("min");
+
+    // Hour labels thin out instead of stacking on each other at the smallest scale.
+    const viewport = canvas.getByRole("region", { name: "24-hour day plan" });
+    await expect(viewport.scrollHeight).toBeLessThanOrEqual(viewport.clientHeight);
+    await expect(canvas.getByText("22:00", { exact: true })).toBeVisible();
+    await expect(canvas.queryByText("23:00", { exact: true })).not.toBeInTheDocument();
+  }
 };

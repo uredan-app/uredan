@@ -80,3 +80,14 @@ export function restackCompletedPlanTiming(
     };
   });
 }
+
+export function completedTimelineDropCorrection(
+  task: PlannerTask,
+  startMinutes: number
+): { plannedStartMinutes: number; plannedMinutes: number } {
+  const plannedMinutes = completedDuration(task);
+  return {
+    plannedMinutes,
+    plannedStartMinutes: Math.max(0, Math.min(DAY_MINUTES - plannedMinutes, startMinutes))
+  };
+}
