@@ -1,7 +1,9 @@
 # ADR 0038: Hover-revealed task-card action names
 
-- Status: Accepted
+- Status: Superseded
 - Date: 2026-08-20
+- Superseded by:
+  [ADR 0047](./0047-icon-only-task-card-actions.md)
 - Partially supersedes:
   [ADR 0021](./0021-compact-task-label-actions-and-color-cues.md)
 - Extends:

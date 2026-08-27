@@ -1060,7 +1060,7 @@ test("provides one-day mobile navigation below the desktop breakpoint", async ({
 
   const mobileTask = plannerTask(page, "demo-focus", "2026-07-27");
   await expect(mobileTask.getByText("Complete", { exact: true })).toHaveCount(0);
-  await expect(mobileTask.getByText("Planning", { exact: true })).toBeVisible();
+  await expect(mobileTask.getByText("Planning", { exact: true })).toBeHidden();
   await expect(mobileTask.getByText("High priority", { exact: true })).toBeHidden();
   await expect(
     mobileTask.getByRole("button", {
