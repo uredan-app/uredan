@@ -5976,6 +5976,159 @@ export function PlannerClient({
   }
 
   const desktopBraindumpCollapsed = braindumpCollapsed && !isNarrowViewport;
+  function renderBraindumpRail(railClassName: string) {
+    if (desktopBraindumpCollapsed) return null;
+    return (
+      <DropZone
+        id={BRAINDUMP_GROUP}
+        label="Braindump"
+        dimension="planning"
+        terminalIndex={braindumpTerminalIndex}
+        leftRail
+        disabled={placementControlsDisabled || (isNarrowViewport && mobileView !== "braindump")}
+        className={cn("md:block", mobileView === "braindump" ? "block" : "hidden", railClassName)}
+      >
+        {activeWorkRailMode === "github" ? (
+          <AvailableWorkPanel
+            id="planner-available-work"
+            className="h-full min-h-0 min-w-72"
+            sourceNavigation={workSourceNavigation}
+            items={availableWork.items}
+            newItemIds={availableWork.newItemIds}
+            destinations={[]}
+            planningOptions={availableWorkPlanningOptions}
+            busyItemId={availableWork.busyItemId}
+            loading={availableWork.loading}
+            loadingMore={availableWork.loadingMore}
+            error={availableWork.error}
+            query={availableWork.query}
+            itemKind={availableWork.itemKind}
+            relationship={availableWork.relationship}
+            organization={availableWork.organization}
+            repository={availableWork.repository}
+            lifecycle={availableWork.lifecycle}
+            updated={availableWork.updated}
+            organizations={availableWork.facets.organizations}
+            repositories={availableWork.facets.repositories}
+            defaultDestinationLabel={availableWorkDefaultDestinationLabel}
+            hasMore={availableWork.hasMore}
+            readOnly={readOnly || quickAddOffline}
+            onClose={
+              isNarrowViewport
+                ? undefined
+                : () => {
+                    setWorkRailMode("braindump");
+                    collapseBraindump();
+                  }
+            }
+            onAdd={availableWork.add}
+            onAddTo={availableWork.addTo}
+            onAddToPlanning={availableWork.addToPlanning}
+            onRetry={availableWork.retry}
+            onQueryChange={availableWork.setQuery}
+            onItemKindChange={availableWork.setItemKind}
+            onRelationshipChange={availableWork.setRelationship}
+            onOrganizationChange={availableWork.setOrganization}
+            onRepositoryChange={availableWork.setRepository}
+            onLifecycleChange={availableWork.setLifecycle}
+            onUpdatedChange={availableWork.setUpdated}
+            onLoadMore={availableWork.loadMore}
+            onItemDragStart={(item, event) => {
+              event.dataTransfer.effectAllowed = "copy";
+              event.dataTransfer.setData("application/x-uredan-work-item", item.id);
+            }}
+          />
+        ) : (
+          <BraindumpPanel
+            id="planner-desktop-braindump"
+            sourceNavigation={workSourceNavigation}
+            destinationId={BRAINDUMP_GROUP}
+            tasks={activeBraindumpTasks.map((task) =>
+              taskCardProjection(task, today, listsById.get(task.listId ?? ""))
+            )}
+            completedTasks={completedBraindumpTasks.map((task) =>
+              taskCardProjection(task, today, listsById.get(task.listId ?? ""))
+            )}
+            completedStatus={completedBraindumpStatus}
+            onLoadCompleted={loadCompletedBraindump}
+            onClose={isNarrowViewport ? undefined : collapseBraindump}
+            headerAction={
+              <DayTaskSortMenu
+                dateLabel="Braindump"
+                iconOnly
+                busy={sortingDay === BRAINDUMP_GROUP}
+                listSortAvailable={listOrderAvailable}
+                disabled={
+                  readOnly ||
+                  (placementControlsDisabled && sortingDay !== BRAINDUMP_GROUP) ||
+                  !canSortUnscheduledDayTasks(braindumpTasks)
+                }
+                onSort={(option) => sortPlannerGroup(BRAINDUMP_GROUP, option)}
+              />
+            }
+            footer={
+              showRangePagination ? (
+                <div className="space-y-3">
+                  {currentRangePagination.exhaustedByUser ? (
+                    <p
+                      ref={loadMoreStatusRef}
+                      role="status"
+                      tabIndex={-1}
+                      className="rounded-md px-3 py-2 text-center text-xs text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      All tasks in this planner range are loaded.
+                    </p>
+                  ) : (
+                    <div className="space-y-2">
+                      <p className="px-2 text-center text-xs leading-5 text-muted-foreground">
+                        Load all planner tasks to move or reorder them.
+                      </p>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        className="w-full"
+                        disabled={currentRangePagination.loading || replicaRangeSyncing}
+                        onClick={() => void loadMoreVisiblePlannerRange()}
+                      >
+                        {replicaRangeSyncing
+                          ? "Syncing tasks…"
+                          : currentRangePagination.loading
+                            ? "Loading more…"
+                            : "Load more tasks"}
+                      </Button>
+                    </div>
+                  )}
+                </div>
+              ) : undefined
+            }
+            readOnly={readOnly}
+            onAddTask={(title, options, operationKeys) =>
+              createContextualTask(BRAINDUMP_GROUP, title, options, operationKeys)
+            }
+            composerDueOptions={quickAddDueOptions}
+            composerValue={taskCreationDrafts.contextualDraft(BRAINDUMP_GROUP).value}
+            onComposerDraftChange={(value) =>
+              taskCreationDrafts.setContextualDraft(BRAINDUMP_GROUP, value)
+            }
+            composerOperation={taskCreationDrafts.contextualDraft(BRAINDUMP_GROUP).operation}
+            onComposerOperationChange={(operation) =>
+              taskCreationDrafts.setContextualOperation(BRAINDUMP_GROUP, operation)
+            }
+            composerDraftStorageError={taskCreationDrafts.storageError}
+            composerListOptions={quickAddLists}
+            composerLabelOptions={allTaskLabels}
+            composerLabelsLoading={quickAddLabelsLoading}
+            composerMetadataOffline={quickAddOffline && !usesReplica}
+            composerListLabelsOffline={quickAddOffline}
+            composerAttachmentsOffline={quickAddOffline}
+            renderTask={renderBraindumpTask}
+            renderCompletedTask={renderBraindumpTask}
+            className="h-full md:min-h-0"
+          />
+        )}
+      </DropZone>
+    );
+  }
   const retainVirtualizedContent = keyboardDragActive || dragGroupsRef.current !== null;
   const dailyPlanningDisabledReason = readOnly
     ? "Daily planning is unavailable while Planner is read-only."
@@ -6195,59 +6348,68 @@ export function PlannerClient({
             planningAction={dailyPlanningAction}
           />
 
-          {plannerMode === "timeline" && mobileView === "planner" && !activeInspectedTask ? (
-            <DayTimeline
-              tasks={selectedTimelineTasks}
-              events={selectedCalendarEvents}
-              eventStatus={selectedCalendarEventStatusMessage}
-              workingHours={workingHours}
-              heading={`${getPlannerDayLabel(selectedDate, today)} timeline`}
-              description={format(parseISO(selectedDate), "MMMM d")}
-              headerAction={
-                <Button
-                  ref={planDoneButtonRef}
-                  type="button"
-                  variant="secondary"
-                  size="sm"
-                  onClick={closeDayPlan}
-                >
-                  <CheckIcon aria-hidden="true" />
-                  Done
-                </Button>
-              }
-              taskList={selectedPlanTaskList}
-              renderTimelineDropTargets={({ hourHeight, planningIncrementMinutes }) => (
-                <TimelineDropTargets
-                  date={selectedDate}
-                  incrementMinutes={planningIncrementMinutes}
-                  hourHeight={hourHeight}
-                  disabled={readOnly || placementControlsDisabled || !selectedPlannerGroupLoaded}
+          {plannerMode === "timeline" && !activeInspectedTask ? (
+            <div className="flex min-h-0 flex-col gap-3 md:flex-1 md:flex-row">
+              {renderBraindumpRail("w-full md:relative md:h-full md:min-h-0 md:w-80 md:shrink-0")}
+              {mobileView === "planner" ? (
+                <DayTimeline
+                  tasks={selectedTimelineTasks}
+                  events={selectedCalendarEvents}
+                  eventStatus={selectedCalendarEventStatusMessage}
+                  workingHours={workingHours}
+                  heading={`${getPlannerDayLabel(selectedDate, today)} timeline`}
+                  description={format(parseISO(selectedDate), "MMMM d")}
+                  headerAction={
+                    <Button
+                      ref={planDoneButtonRef}
+                      type="button"
+                      variant="secondary"
+                      size="sm"
+                      onClick={closeDayPlan}
+                    >
+                      <CheckIcon aria-hidden="true" />
+                      Done
+                    </Button>
+                  }
+                  taskList={selectedPlanTaskList}
+                  renderTimelineDropTargets={({ hourHeight, planningIncrementMinutes }) => (
+                    <TimelineDropTargets
+                      date={selectedDate}
+                      incrementMinutes={planningIncrementMinutes}
+                      hourHeight={hourHeight}
+                      disabled={
+                        readOnly || placementControlsDisabled || !selectedPlannerGroupLoaded
+                      }
+                    />
+                  )}
+                  planningIncrementMinutes={planningIncrementMinutes}
+                  currentMinutes={selectedDate === today ? currentLocalMinutes : null}
+                  readOnly={readOnly}
+                  pendingTaskIds={timelinePendingTaskIds}
+                  pendingEventIds={calendarEventPendingIds}
+                  eventActionsDisabled={
+                    quickAddOffline || !selectedPlannerGroupLoaded || !calendarEventsEnabled
+                  }
+                  onCreateTaskFromEvent={(event) =>
+                    createTaskFromCalendarEvent(event, selectedDate)
+                  }
+                  onChangeStart={async (taskId, startMinutes) => {
+                    await setTimelineStart(taskId, startMinutes);
+                  }}
+                  onChangeDuration={setTimelineDuration}
+                  onCorrectCompletedTiming={correctCompletedTimeline}
+                  onOpenTask={(taskId) => {
+                    const task = (groups[selectedDate] ?? []).find(
+                      (candidate) => candidate.id === taskId
+                    );
+                    if (!task) return;
+                    clearTaskSelection();
+                    openInspectTask(task, selectedDate, "timeline");
+                  }}
+                  className="h-full min-h-0 flex-1"
                 />
-              )}
-              planningIncrementMinutes={planningIncrementMinutes}
-              currentMinutes={selectedDate === today ? currentLocalMinutes : null}
-              readOnly={readOnly}
-              pendingTaskIds={timelinePendingTaskIds}
-              pendingEventIds={calendarEventPendingIds}
-              eventActionsDisabled={
-                quickAddOffline || !selectedPlannerGroupLoaded || !calendarEventsEnabled
-              }
-              onCreateTaskFromEvent={(event) => createTaskFromCalendarEvent(event, selectedDate)}
-              onChangeStart={async (taskId, startMinutes) => {
-                await setTimelineStart(taskId, startMinutes);
-              }}
-              onChangeDuration={setTimelineDuration}
-              onCorrectCompletedTiming={correctCompletedTimeline}
-              onOpenTask={(taskId) => {
-                const task = (groups[selectedDate] ?? []).find(
-                  (candidate) => candidate.id === taskId
-                );
-                if (!task) return;
-                clearTaskSelection();
-                openInspectTask(task, selectedDate, "timeline");
-              }}
-              className="h-full min-h-0 flex-1"
-            />
+              ) : null}
+            </div>
           ) : null}
           <div
             className={cn(
@@ -6285,166 +6447,9 @@ export function PlannerClient({
                       : "md:grid-cols-[20rem_max-content]"
                   )}
                 >
-                  {!desktopBraindumpCollapsed ? (
-                    <DropZone
-                      id={BRAINDUMP_GROUP}
-                      label="Braindump"
-                      dimension="planning"
-                      terminalIndex={braindumpTerminalIndex}
-                      leftRail
-                      disabled={
-                        placementControlsDisabled ||
-                        (isNarrowViewport && mobileView !== "braindump")
-                      }
-                      className={cn(
-                        "md:sticky md:left-0 md:top-[4.75rem] md:z-30 md:block md:h-full md:min-h-0",
-                        mobileView === "braindump" ? "block" : "hidden"
-                      )}
-                    >
-                      {activeWorkRailMode === "github" ? (
-                        <AvailableWorkPanel
-                          id="planner-available-work"
-                          className="h-full min-h-0 min-w-72"
-                          sourceNavigation={workSourceNavigation}
-                          items={availableWork.items}
-                          newItemIds={availableWork.newItemIds}
-                          destinations={[]}
-                          planningOptions={availableWorkPlanningOptions}
-                          busyItemId={availableWork.busyItemId}
-                          loading={availableWork.loading}
-                          loadingMore={availableWork.loadingMore}
-                          error={availableWork.error}
-                          query={availableWork.query}
-                          itemKind={availableWork.itemKind}
-                          relationship={availableWork.relationship}
-                          organization={availableWork.organization}
-                          repository={availableWork.repository}
-                          lifecycle={availableWork.lifecycle}
-                          updated={availableWork.updated}
-                          organizations={availableWork.facets.organizations}
-                          repositories={availableWork.facets.repositories}
-                          defaultDestinationLabel={availableWorkDefaultDestinationLabel}
-                          hasMore={availableWork.hasMore}
-                          readOnly={readOnly || quickAddOffline}
-                          onClose={
-                            isNarrowViewport
-                              ? undefined
-                              : () => {
-                                  setWorkRailMode("braindump");
-                                  collapseBraindump();
-                                }
-                          }
-                          onAdd={availableWork.add}
-                          onAddTo={availableWork.addTo}
-                          onAddToPlanning={availableWork.addToPlanning}
-                          onRetry={availableWork.retry}
-                          onQueryChange={availableWork.setQuery}
-                          onItemKindChange={availableWork.setItemKind}
-                          onRelationshipChange={availableWork.setRelationship}
-                          onOrganizationChange={availableWork.setOrganization}
-                          onRepositoryChange={availableWork.setRepository}
-                          onLifecycleChange={availableWork.setLifecycle}
-                          onUpdatedChange={availableWork.setUpdated}
-                          onLoadMore={availableWork.loadMore}
-                          onItemDragStart={(item, event) => {
-                            event.dataTransfer.effectAllowed = "copy";
-                            event.dataTransfer.setData("application/x-uredan-work-item", item.id);
-                          }}
-                        />
-                      ) : (
-                        <BraindumpPanel
-                          id="planner-desktop-braindump"
-                          sourceNavigation={workSourceNavigation}
-                          destinationId={BRAINDUMP_GROUP}
-                          tasks={activeBraindumpTasks.map((task) =>
-                            taskCardProjection(task, today, listsById.get(task.listId ?? ""))
-                          )}
-                          completedTasks={completedBraindumpTasks.map((task) =>
-                            taskCardProjection(task, today, listsById.get(task.listId ?? ""))
-                          )}
-                          completedStatus={completedBraindumpStatus}
-                          onLoadCompleted={loadCompletedBraindump}
-                          onClose={isNarrowViewport ? undefined : collapseBraindump}
-                          headerAction={
-                            <DayTaskSortMenu
-                              dateLabel="Braindump"
-                              iconOnly
-                              busy={sortingDay === BRAINDUMP_GROUP}
-                              listSortAvailable={listOrderAvailable}
-                              disabled={
-                                readOnly ||
-                                (placementControlsDisabled && sortingDay !== BRAINDUMP_GROUP) ||
-                                !canSortUnscheduledDayTasks(braindumpTasks)
-                              }
-                              onSort={(option) => sortPlannerGroup(BRAINDUMP_GROUP, option)}
-                            />
-                          }
-                          footer={
-                            showRangePagination ? (
-                              <div className="space-y-3">
-                                {currentRangePagination.exhaustedByUser ? (
-                                  <p
-                                    ref={loadMoreStatusRef}
-                                    role="status"
-                                    tabIndex={-1}
-                                    className="rounded-md px-3 py-2 text-center text-xs text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                                  >
-                                    All tasks in this planner range are loaded.
-                                  </p>
-                                ) : (
-                                  <div className="space-y-2">
-                                    <p className="px-2 text-center text-xs leading-5 text-muted-foreground">
-                                      Load all planner tasks to move or reorder them.
-                                    </p>
-                                    <Button
-                                      type="button"
-                                      variant="outline"
-                                      className="w-full"
-                                      disabled={
-                                        currentRangePagination.loading || replicaRangeSyncing
-                                      }
-                                      onClick={() => void loadMoreVisiblePlannerRange()}
-                                    >
-                                      {replicaRangeSyncing
-                                        ? "Syncing tasks…"
-                                        : currentRangePagination.loading
-                                          ? "Loading more…"
-                                          : "Load more tasks"}
-                                    </Button>
-                                  </div>
-                                )}
-                              </div>
-                            ) : undefined
-                          }
-                          readOnly={readOnly}
-                          onAddTask={(title, options, operationKeys) =>
-                            createContextualTask(BRAINDUMP_GROUP, title, options, operationKeys)
-                          }
-                          composerDueOptions={quickAddDueOptions}
-                          composerValue={taskCreationDrafts.contextualDraft(BRAINDUMP_GROUP).value}
-                          onComposerDraftChange={(value) =>
-                            taskCreationDrafts.setContextualDraft(BRAINDUMP_GROUP, value)
-                          }
-                          composerOperation={
-                            taskCreationDrafts.contextualDraft(BRAINDUMP_GROUP).operation
-                          }
-                          onComposerOperationChange={(operation) =>
-                            taskCreationDrafts.setContextualOperation(BRAINDUMP_GROUP, operation)
-                          }
-                          composerDraftStorageError={taskCreationDrafts.storageError}
-                          composerListOptions={quickAddLists}
-                          composerLabelOptions={allTaskLabels}
-                          composerLabelsLoading={quickAddLabelsLoading}
-                          composerMetadataOffline={quickAddOffline && !usesReplica}
-                          composerListLabelsOffline={quickAddOffline}
-                          composerAttachmentsOffline={quickAddOffline}
-                          renderTask={renderBraindumpTask}
-                          renderCompletedTask={renderBraindumpTask}
-                          className="h-full md:min-h-0"
-                        />
-                      )}
-                    </DropZone>
-                  ) : null}
+                  {renderBraindumpRail(
+                    "md:sticky md:left-0 md:top-[4.75rem] md:z-30 md:h-full md:min-h-0"
+                  )}
 
                   <section
                     aria-label="Weekly planner"

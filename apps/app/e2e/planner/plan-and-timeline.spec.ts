@@ -9,6 +9,7 @@ import {
   isCompactLayout,
   openBraindumpOnCompactLayout,
   plannerActionStatus,
+  plannerComposer,
   plannerDragStatus,
   plannerTask,
   plannerTaskInspector,
@@ -538,6 +539,91 @@ test("toggles the selected-day timeline beside the desktop planner and preserves
   await expect(done).toBeFocused();
   await done.click();
   await expect(dayPlanButton(page)).toBeFocused();
+});
+
+test("keeps Braindump beside the expanded Plan view and plans a thought into the day", async ({
+  page
+}, testInfo) => {
+  test.skip(
+    testInfo.project.name !== "chromium-desktop-1280",
+    "One desktop reference covers the Plan view left rail."
+  );
+  await page.clock.install({ time: new Date("2026-07-27T10:02:00.000Z") });
+  await gotoPlanner(page);
+  await dayPlanButton(page).click();
+
+  const braindump = page.getByRole("complementary", { name: "Braindump" });
+  const planSurface = page.locator('[data-day-timeline-variant="full"]');
+  await expect(planSurface).toBeVisible();
+  await expect(braindump).toBeVisible();
+  const braindumpBox = await braindump.boundingBox();
+  const planBox = await planSurface.boundingBox();
+  expect(braindumpBox).not.toBeNull();
+  expect(planBox).not.toBeNull();
+  expect(braindumpBox!.x + braindumpBox!.width).toBeLessThanOrEqual(planBox!.x);
+  await expectNoDocumentOverflow(page);
+
+  const source = plannerTask(page, "demo-book", "braindump");
+  const dayPlanList = page.locator("[data-day-plan-task-list]");
+  const dayPlanBox = await dayPlanList.boundingBox();
+  expect(dayPlanBox).not.toBeNull();
+  const start = await nonInteractiveTaskCardPoint(page, source);
+  await page.mouse.move(start.x, start.y);
+  await page.mouse.down();
+  await page.mouse.move(start.x + 12, start.y + 8, { steps: 3 });
+  await page.mouse.move(
+    dayPlanBox!.x + dayPlanBox!.width * 0.5,
+    dayPlanBox!.y + Math.min(dayPlanBox!.height - 24, 320),
+    { steps: 16 }
+  );
+  await expect(plannerDragStatus(page)).toHaveText(
+    /^Book the dentist appointment, Monday, July 27, 2026, position [123] of 3\.$/
+  );
+  await page.mouse.up();
+
+  await expect(plannerActionStatus(page)).toHaveText(
+    "Moved Book the dentist appointment to Monday, July 27, 2026."
+  );
+  await expect(dayPlanList.locator('[data-task-id="demo-book"]')).toBeVisible();
+  await expect(plannerTask(page, "demo-book", "braindump")).toHaveCount(0);
+
+  await page.getByRole("button", { name: "Hide Braindump" }).click();
+  await expect(page.getByRole("complementary", { name: "Braindump" })).toHaveCount(0);
+  await expect(planSurface).toBeVisible();
+  const restore = page.getByRole("button", { name: "Show Braindump" });
+  await expect(restore).toHaveAttribute("aria-expanded", "false");
+  await restore.click();
+  await expect(page.getByRole("complementary", { name: "Braindump" })).toBeVisible();
+  await expectNoDocumentOverflow(page);
+});
+
+test("reaches Braindump from mobile navigation while the Plan view is open", async ({
+  page
+}, testInfo) => {
+  test.skip(
+    testInfo.project.name !== "chromium-mobile-375",
+    "One compact reference covers the mobile Plan destinations."
+  );
+  await gotoPlanner(page);
+  await dayPlanButton(page).click();
+
+  const timeline = page.getByRole("region", { name: "24-hour day plan" });
+  const braindump = page.getByRole("complementary", { name: "Braindump" });
+  const mobileNavigation = page.getByRole("navigation", { name: "Mobile navigation" });
+  await expect(timeline).toBeVisible();
+  await expect(braindump).toBeHidden();
+
+  await mobileNavigation.getByRole("button", { name: "Braindump" }).click();
+  await expect(braindump).toBeVisible();
+  await expect(timeline).toHaveCount(0);
+  await expect(
+    plannerComposer(page, "braindump").getByRole("textbox", { name: "Add task to Braindump" })
+  ).toBeVisible();
+  await expectNoDocumentOverflow(page);
+
+  await mobileNavigation.getByRole("button", { name: "Planner" }).click();
+  await expect(timeline).toBeVisible();
+  await expect(braindump).toBeHidden();
 });
 
 test("removes desktop side-panel entrance motion when reduced motion is requested", async ({
