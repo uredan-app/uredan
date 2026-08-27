@@ -47,14 +47,14 @@ type CreatePlannerDragHandlersOptions = {
   placementPendingRef: PlannerRef<boolean>;
   plannerRangePlacementBlocked: boolean;
   readOnly: boolean;
+  scheduleTaskOnTimeline: (
+    taskId: string,
+    date: string,
+    plannedStartMinutes: number
+  ) => Promise<boolean>;
   setDragAnnouncement: (message: string) => void;
   setDragGroups: (groups: TaskGroups | null) => void;
   setKeyboardDragActive: (active: boolean) => void;
-  setTimelineStart: (
-    taskId: string,
-    plannedStartMinutes: number | null,
-    date?: string
-  ) => Promise<boolean>;
 };
 
 export function createPlannerDragHandlers({
@@ -66,10 +66,10 @@ export function createPlannerDragHandlers({
   placementPendingRef,
   plannerRangePlacementBlocked,
   readOnly,
+  scheduleTaskOnTimeline,
   setDragAnnouncement,
   setDragGroups,
-  setKeyboardDragActive,
-  setTimelineStart
+  setKeyboardDragActive
 }: CreatePlannerDragHandlersOptions) {
   function handleDragStart(event: DragStartEvent) {
     if (readOnly || plannerRangePlacementBlocked || placementPendingRef.current) return;
@@ -162,10 +162,10 @@ export function createPlannerDragHandlers({
         return;
       }
       setDragAnnouncement("");
-      void setTimelineStart(
+      void scheduleTaskOnTimeline(
         sourceId,
-        timelineTarget.timelineStartMinutes,
-        timelineTarget.timelineDate
+        timelineTarget.timelineDate,
+        timelineTarget.timelineStartMinutes
       );
       return;
     }

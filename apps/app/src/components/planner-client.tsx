@@ -4546,13 +4546,18 @@ export function PlannerClient({
     placementPendingRef,
     plannerRangePlacementBlocked,
     readOnly,
+    scheduleTaskOnTimeline,
     setDragAnnouncement,
     setDragGroups,
-    setKeyboardDragActive,
-    setTimelineStart
+    setKeyboardDragActive
   });
 
-  async function moveTaskToGroup(task: PlannerTask, destination: string | null): Promise<void> {
+  async function moveTaskToGroup(
+    task: PlannerTask,
+    destination: string | null,
+    options: { announce?: boolean } = {}
+  ): Promise<void> {
+    const announce = options.announce ?? true;
     if (!ensureWritable()) throw new Error("The planner is read-only.");
     if (!requireCompletePlannerRangeForPlacement()) {
       throw new Error("Load all planner tasks before moving or reordering them.");
@@ -4613,9 +4618,11 @@ export function PlannerClient({
           })
         }));
         mergeInspectedTaskResult(saved);
-        setActionAnnouncement(
-          `Moved ${selectedTask.title} to ${taskGroupLabel(destinationGroup, "planning")}.`
-        );
+        if (announce) {
+          setActionAnnouncement(
+            `Moved ${selectedTask.title} to ${taskGroupLabel(destinationGroup, "planning")}.`
+          );
+        }
         return;
       }
       const finalGroups = normalizeMovedGroups(
@@ -4629,7 +4636,7 @@ export function PlannerClient({
           lockHeld: true,
           taskId: selectedTask.id,
           taskIds: [selectedTask.id],
-          announceSuccess: true
+          announceSuccess: announce
         }
       );
       if (!moved) throw new Error("The task was not moved.");
@@ -5612,7 +5619,7 @@ export function PlannerClient({
     taskId: string,
     plannedStartMinutes: number | null,
     date = selectedDate,
-    options: { inlineFailure?: boolean } = {}
+    options: { inlineFailure?: boolean; announcement?: string } = {}
   ): Promise<boolean> {
     if (!ensureWritable()) return false;
     const selectedTask = (groupsRef.current[date] ?? []).find((task) => task.id === taskId);
@@ -5651,9 +5658,10 @@ export function PlannerClient({
       if (usesReplica) void syncReplica();
       if (!options.inlineFailure) {
         setActionAnnouncement(
-          plannedStartMinutes === null
-            ? `${selectedTask.title} removed from the timeline.`
-            : `${selectedTask.title} moved to ${String(Math.floor(plannedStartMinutes / 60)).padStart(2, "0")}:${String(plannedStartMinutes % 60).padStart(2, "0")}.`
+          options.announcement ??
+            (plannedStartMinutes === null
+              ? `${selectedTask.title} removed from the timeline.`
+              : `${selectedTask.title} moved to ${String(Math.floor(plannedStartMinutes / 60)).padStart(2, "0")}:${String(plannedStartMinutes % 60).padStart(2, "0")}.`)
         );
       }
       return true;
@@ -5669,6 +5677,35 @@ export function PlannerClient({
         return next;
       });
     }
+  }
+
+  /**
+   * Drops a task onto a timeline slot from anywhere in the planner. A task that
+   * is not already on the target day is moved there first, because
+   * `setTimelineStart` only patches a start time and would otherwise leave the
+   * drop silently unapplied.
+   */
+  async function scheduleTaskOnTimeline(
+    taskId: string,
+    date: string,
+    plannedStartMinutes: number
+  ): Promise<boolean> {
+    const task = flattenTaskGroups(groupsRef.current).find((candidate) => candidate.id === taskId);
+    if (!task) return false;
+    if (taskGroup(task) === date) return setTimelineStart(taskId, plannedStartMinutes, date);
+
+    const time = `${String(Math.floor(plannedStartMinutes / 60)).padStart(2, "0")}:${String(
+      plannedStartMinutes % 60
+    ).padStart(2, "0")}`;
+    try {
+      await moveTaskToGroup(task, date, { announce: false });
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "The task was not moved. Try again.");
+      return false;
+    }
+    return setTimelineStart(taskId, plannedStartMinutes, date, {
+      announcement: `Moved ${task.title} to ${taskGroupLabel(date, "planning")} at ${time}.`
+    });
   }
 
   async function setTimelineDuration(taskId: string, plannedMinutes: number, date = selectedDate) {

@@ -597,6 +597,52 @@ test("keeps Braindump beside the expanded Plan view and plans a thought into the
   await expectNoDocumentOverflow(page);
 });
 
+test("schedules a Braindump thought dropped straight onto the Plan timeline", async ({
+  page
+}, testInfo) => {
+  test.skip(
+    testInfo.project.name !== "chromium-desktop-1280",
+    "One desktop reference covers dropping across lists onto the timeline."
+  );
+  await page.clock.install({ time: new Date("2026-07-27T10:02:00.000Z") });
+  await gotoPlanner(page);
+  await dayPlanButton(page).click();
+
+  const source = plannerTask(page, "demo-book", "braindump");
+  await expect(source).toBeVisible();
+  const start = await nonInteractiveTaskCardPoint(page, source);
+  const target = page.locator('[data-timeline-drop-slot="2026-07-27:750"]');
+  const targetBox = await target.boundingBox();
+  expect(targetBox).not.toBeNull();
+
+  await page.mouse.move(start.x, start.y);
+  await page.mouse.down();
+  await page.mouse.move(start.x + 12, start.y + 8, { steps: 3 });
+  await page.mouse.move(targetBox!.x + targetBox!.width / 2, targetBox!.y + targetBox!.height / 2, {
+    steps: 16
+  });
+  await expect(target).toHaveAttribute("data-drop-target", "true");
+  await expect(plannerDragStatus(page)).toHaveText(
+    "Book the dentist appointment, schedule at 12:30."
+  );
+  await page.mouse.up();
+
+  await expect(plannerActionStatus(page)).toHaveText(
+    "Moved Book the dentist appointment to Monday, July 27, 2026 at 12:30."
+  );
+  await expect(
+    page
+      .getByRole("region", { name: "24-hour day plan" })
+      .getByRole("button", { name: /Book the dentist appointment, scheduled at 12:30/ })
+  ).toBeVisible();
+  await expect(
+    page.locator(
+      '[data-day-plan-task-list] [data-task-id="demo-book"] [data-task-card-start-time="12:30"]'
+    )
+  ).toBeVisible();
+  await expect(plannerTask(page, "demo-book", "braindump")).toHaveCount(0);
+});
+
 test("reaches Braindump from mobile navigation while the Plan view is open", async ({
   page
 }, testInfo) => {
