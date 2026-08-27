@@ -35,14 +35,22 @@ const MINIMUM_VISIBLE_BLOCK_MINUTES = 35;
 const MINIMUM_EVENT_TARGET_SIZE_PX = 44;
 const EMPTY_PENDING_TASK_IDS: ReadonlySet<string> = new Set();
 const EMPTY_PENDING_EVENT_IDS: ReadonlySet<string> = new Set();
-const TIMELINE_ZOOM_LEVELS = [0.75, 1, 1.25, 1.5, 2] as const;
-const DEFAULT_TIMELINE_ZOOM_INDEX = 1;
+const TIMELINE_ZOOM_LEVELS = [0.5, 0.75, 1, 1.25, 1.5, 2] as const;
+const DEFAULT_TIMELINE_ZOOM = 1;
+/** Fits the whole 24-hour day in the viewport, so it is always the smallest available scale. */
+const TIMELINE_FIT_ZOOM = "min";
+/** The final hour label is centred on the midnight line, so it hangs below the day canvas. */
+const TIMELINE_HOUR_LABEL_OVERHANG_PX = 10;
+const TIMELINE_HOUR_LABEL_MIN_SPACING_PX = 22;
+const TIMELINE_HOUR_LABEL_STEPS = [1, 2, 3, 4, 6, 12] as const;
 const timelineFixedSurfaceClassName =
   "border-[color:color-mix(in_oklab,var(--uredan-planning-accent)_52%,var(--border))] bg-[color:color-mix(in_oklab,var(--uredan-planning-accent)_14%,var(--card))]";
 const timelinePlanningTimeClassName =
   "text-[color:color-mix(in_oklab,var(--uredan-planning-accent)_78%,var(--foreground))]";
 
 export type PlanningIncrementMinutes = 5 | 10 | 15 | 30 | 60;
+
+export type DayTimelineZoomLevel = (typeof TIMELINE_ZOOM_LEVELS)[number] | typeof TIMELINE_FIT_ZOOM;
 
 export type DayTimelineTask = {
   id: string;
@@ -138,6 +146,50 @@ export function formatTimelineTime(minutes: number): string {
   if (bounded === DAY_MINUTES) return "24:00";
   const hours = Math.floor(bounded / 60);
   return `${String(hours).padStart(2, "0")}:${String(bounded % 60).padStart(2, "0")}`;
+}
+
+/**
+ * Lists the offered zoom levels from the smallest to the largest. `fitZoom` is the scale that
+ * shows the whole day at once; a fixed level that is no longer a zoom-out from it is dropped so
+ * "min" stays the smallest option on a tall viewport. `null` means the viewport is not measured
+ * yet, so only the fixed levels are offered.
+ */
+export function dayTimelineZoomOptions(fitZoom: number | null): DayTimelineZoomLevel[] {
+  if (fitZoom === null) return [...TIMELINE_ZOOM_LEVELS];
+  return [
+    TIMELINE_FIT_ZOOM,
+    ...TIMELINE_ZOOM_LEVELS.filter((level) => level >= DEFAULT_TIMELINE_ZOOM || level > fitZoom)
+  ];
+}
+
+/**
+ * The scale that shows the whole day at once in `availableHeight` pixels, or `null` when the
+ * timeline has no measured on-screen height to fit into.
+ */
+export function dayTimelineFitZoom(availableHeight: number): number | null {
+  const fittedHeight = availableHeight - TIMELINE_HOUR_LABEL_OVERHANG_PX;
+  return fittedHeight > 0 ? fittedHeight / (BASE_HOUR_HEIGHT * 24) : null;
+}
+
+/**
+ * How many hours separate two printed hour labels. A zoomed-out scale keeps every gridline but
+ * prints fewer labels, so they stay legible instead of stacking on each other.
+ */
+export function dayTimelineHourLabelStep(hourHeight: number): number {
+  return (
+    TIMELINE_HOUR_LABEL_STEPS.find(
+      (step) => step * hourHeight >= TIMELINE_HOUR_LABEL_MIN_SPACING_PX
+    ) ?? TIMELINE_HOUR_LABEL_STEPS[TIMELINE_HOUR_LABEL_STEPS.length - 1]
+  );
+}
+
+function measureTimelineFitHeight(viewport: HTMLElement): number {
+  const view = viewport.ownerDocument.defaultView;
+  if (!view) return viewport.clientHeight;
+  // A viewport that is not height-bounded grows with the day canvas, so the space left on the
+  // screen below its top edge is what "min" can honestly fit into.
+  const onScreenHeight = view.innerHeight - viewport.getBoundingClientRect().top;
+  return Math.max(0, Math.min(viewport.clientHeight, onScreenHeight));
 }
 
 export function snapTimelineMinutes(
@@ -545,7 +597,8 @@ export function DayTimeline({
   const suppressedTaskActivationRef = useRef<string | null>(null);
   const zoomAnchorMinutesRef = useRef<number | null>(null);
   const hourHeightRef = useRef(BASE_HOUR_HEIGHT);
-  const [zoomIndex, setZoomIndex] = useState(DEFAULT_TIMELINE_ZOOM_INDEX);
+  const [zoomLevel, setZoomLevel] = useState<DayTimelineZoomLevel>(DEFAULT_TIMELINE_ZOOM);
+  const [timelineFitHeight, setTimelineFitHeight] = useState(0);
   const [movePreview, setMovePreview] = useState<{
     taskId: string;
     startMinutes: number;
@@ -554,8 +607,17 @@ export function DayTimeline({
     taskId: string;
     durationMinutes: number;
   } | null>(null);
-  const zoom = TIMELINE_ZOOM_LEVELS[zoomIndex] ?? 1;
+  const fitZoom = dayTimelineFitZoom(timelineFitHeight);
+  const zoomOptions = useMemo(() => dayTimelineZoomOptions(fitZoom), [fitZoom]);
+  // A viewport that grew past a fixed level drops it, so the scale falls back to the new smallest.
+  const activeZoomLevel = zoomOptions.includes(zoomLevel)
+    ? zoomLevel
+    : (zoomOptions[0] ?? DEFAULT_TIMELINE_ZOOM);
+  const zoomIndex = Math.max(0, zoomOptions.indexOf(activeZoomLevel));
+  const zoom =
+    activeZoomLevel === TIMELINE_FIT_ZOOM ? (fitZoom ?? TIMELINE_ZOOM_LEVELS[0]) : activeZoomLevel;
   const hourHeight = BASE_HOUR_HEIGHT * zoom;
+  const hourLabelStep = dayTimelineHourLabelStep(hourHeight);
   const arrangedTasks = useMemo(() => {
     const previewedTasks = tasks.map((task) => {
       const completedStart = completedTimelineStartMinutes(task);
@@ -648,6 +710,22 @@ export function DayTimeline({
     );
     viewport.scrollTop = Math.max(0, ((automaticStart - 60) / 60) * hourHeightRef.current);
   }, [currentMinutes, workingHours.startMinutes]);
+
+  useLayoutEffect(() => {
+    const viewport = scrollRef.current;
+    if (!viewport) return;
+    const measure = () => setTimelineFitHeight(measureTimelineFitHeight(viewport));
+    measure();
+    const view = viewport.ownerDocument.defaultView;
+    view?.addEventListener("resize", measure);
+    const observer =
+      typeof ResizeObserver === "undefined" ? null : new ResizeObserver(() => measure());
+    observer?.observe(viewport);
+    return () => {
+      view?.removeEventListener("resize", measure);
+      observer?.disconnect();
+    };
+  }, []);
 
   useLayoutEffect(() => {
     hourHeightRef.current = hourHeight;
@@ -779,11 +857,12 @@ export function DayTimeline({
   }
 
   function changeZoom(nextIndex: number) {
-    const boundedIndex = Math.max(0, Math.min(TIMELINE_ZOOM_LEVELS.length - 1, nextIndex));
-    if (boundedIndex === zoomIndex) return;
+    const boundedIndex = Math.max(0, Math.min(zoomOptions.length - 1, nextIndex));
+    const nextLevel = zoomOptions[boundedIndex];
+    if (nextLevel === undefined || nextLevel === activeZoomLevel) return;
     const viewport = scrollRef.current;
     if (viewport) zoomAnchorMinutesRef.current = (viewport.scrollTop / hourHeight) * 60;
-    setZoomIndex(boundedIndex);
+    setZoomLevel(nextLevel);
   }
 
   return (
@@ -999,16 +1078,21 @@ export function DayTimeline({
                 className="grid size-8 place-items-center rounded-md text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-35"
                 aria-label="Zoom in timeline"
                 title="Zoom in timeline"
-                disabled={zoomIndex === TIMELINE_ZOOM_LEVELS.length - 1}
+                disabled={zoomIndex === zoomOptions.length - 1}
                 onClick={() => changeZoom(zoomIndex + 1)}
               >
                 <PlusIcon className="size-3.5" aria-hidden="true" />
               </button>
               <output
+                data-timeline-zoom-level={activeZoomLevel}
                 className="py-0.5 text-[10px] font-medium tabular-nums text-muted-foreground"
-                aria-label={`Timeline zoom ${zoom} times`}
+                aria-label={
+                  activeZoomLevel === TIMELINE_FIT_ZOOM
+                    ? "Timeline zoom minimum, whole day visible"
+                    : `Timeline zoom ${activeZoomLevel} times`
+                }
               >
-                {zoom}×
+                {activeZoomLevel === TIMELINE_FIT_ZOOM ? TIMELINE_FIT_ZOOM : `${activeZoomLevel}×`}
               </output>
               <button
                 type="button"
@@ -1050,9 +1134,11 @@ export function DayTimeline({
                     style={{ top: hour * hourHeight }}
                     aria-hidden="true"
                   >
-                    <span className="absolute right-full -translate-y-1/2 pr-2 text-[11px] tabular-nums text-muted-foreground">
-                      {formatTimelineTime(hour * 60)}
-                    </span>
+                    {hour % hourLabelStep === 0 ? (
+                      <span className="absolute right-full -translate-y-1/2 pr-2 text-[11px] tabular-nums text-muted-foreground">
+                        {formatTimelineTime(hour * 60)}
+                      </span>
+                    ) : null}
                   </div>
                 ))}
                 {[workingHours.startMinutes, workingHours.endMinutes].map((minute) => (

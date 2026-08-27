@@ -7,14 +7,21 @@ import type { ComponentProps, RefObject } from "react";
 
 import type { PlannerMode } from "./planner-core";
 
+/**
+ * The range the header chevrons move. A surface that shows one day at a time steps by day; the
+ * ordinary multi-day rail keeps its week step.
+ */
+export type PlannerNavigationRange = "week" | "day";
+
 type PlannerShellControlsProps = {
+  navigationRange: PlannerNavigationRange;
   offlineCaptureEnabled: boolean;
   offlineItems: ComponentProps<typeof OfflineCaptureStatus>["items"];
   offlineOnline: boolean;
   onCopyOfflineItem: (title: string) => void;
   onDeleteOfflineItem: (itemId: string) => void;
-  onNextWeek: () => void;
-  onPreviousWeek: () => void;
+  onNavigateNext: () => void;
+  onNavigatePrevious: () => void;
   onRetryOfflineItem: (itemId: string) => void;
   onReturnToToday: () => void;
   onToggleTimeline: () => void;
@@ -24,13 +31,14 @@ type PlannerShellControlsProps = {
 };
 
 export function PlannerShellControls({
+  navigationRange,
   offlineCaptureEnabled,
   offlineItems,
   offlineOnline,
   onCopyOfflineItem,
   onDeleteOfflineItem,
-  onNextWeek,
-  onPreviousWeek,
+  onNavigateNext,
+  onNavigatePrevious,
   onRetryOfflineItem,
   onReturnToToday,
   onToggleTimeline,
@@ -46,8 +54,8 @@ export function PlannerShellControls({
             type="button"
             variant="ghost"
             size="icon-sm"
-            aria-label="Go to previous week"
-            onClick={onPreviousWeek}
+            aria-label={`Go to previous ${navigationRange}`}
+            onClick={onNavigatePrevious}
           >
             <ChevronLeftIcon />
           </Button>
@@ -66,8 +74,8 @@ export function PlannerShellControls({
             type="button"
             variant="ghost"
             size="icon-sm"
-            aria-label="Go to next week"
-            onClick={onNextWeek}
+            aria-label={`Go to next ${navigationRange}`}
+            onClick={onNavigateNext}
           >
             <ChevronRightIcon />
           </Button>

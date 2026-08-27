@@ -303,7 +303,10 @@ import {
   plannerWeekEntryGroup
 } from "./planner/planner-navigation-controller";
 import { PlannerMobileDayNavigation } from "./planner/planner-mobile-day-navigation";
-import { PlannerShellControls } from "./planner/planner-shell-controls";
+import {
+  PlannerShellControls,
+  type PlannerNavigationRange
+} from "./planner/planner-shell-controls";
 import { PlannerVirtualItem } from "./planner/planner-virtual-item";
 import { usePlannerSession } from "./planner/use-planner-session";
 import { usePlannerStore } from "./planner/use-planner-store";
@@ -4820,6 +4823,18 @@ export function PlannerClient({
     today
   });
 
+  // The expanded Timeline shows one day, so its header chevrons step by day instead of by week.
+  const plannerNavigationRange: PlannerNavigationRange =
+    plannerMode === "timeline" ? "day" : "week";
+
+  function shiftPlannerRange(steps: number) {
+    if (plannerNavigationRange === "day") {
+      shiftSelectedDay(steps);
+      return;
+    }
+    shiftWeek(steps);
+  }
+
   async function selectPlan(plan: PricingPlanKey) {
     if (billingMode === "disabled") {
       showPlannerNotification(() => {
@@ -6075,8 +6090,9 @@ export function PlannerClient({
           offlineOnline={offlineQuickAdd.online}
           onCopyOfflineItem={(title) => void copyOfflineCapture(title)}
           onDeleteOfflineItem={(itemId) => void deleteOfflineCapture(itemId)}
-          onNextWeek={() => shiftWeek(1)}
-          onPreviousWeek={() => shiftWeek(-1)}
+          navigationRange={plannerNavigationRange}
+          onNavigateNext={() => shiftPlannerRange(1)}
+          onNavigatePrevious={() => shiftPlannerRange(-1)}
           onRetryOfflineItem={(itemId) => void retryOfflineCapture(itemId)}
           onReturnToToday={returnToToday}
           onToggleTimeline={() => {
