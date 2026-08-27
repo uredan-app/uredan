@@ -117,7 +117,8 @@ export const Default: Story = {
     await expect(canvasElement.querySelector("[data-timeline-header-icon]")).toBeVisible();
     const currentTime = canvasElement.querySelector<HTMLElement>("[data-timeline-current-time]")!;
     await expect(currentTime).toBeInTheDocument();
-    await expect(currentTime).toHaveClass("border-destructive");
+    await expect(currentTime).toHaveClass("bg-destructive");
+    await expect(currentTime).toBeEmptyDOMElement();
     block.focus();
     await userEvent.keyboard("{ArrowDown}");
     await expect(onChangeStart).toHaveBeenCalledWith("brief", 545);

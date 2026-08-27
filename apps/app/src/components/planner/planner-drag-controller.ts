@@ -1,3 +1,4 @@
+import { completedTimelineDropCorrection } from "@/lib/completed-plan-order";
 import { BRAINDUMP_GROUP, taskGroup, type PlannerTask } from "@/lib/planner";
 import type { PlannerReorderList } from "@/lib/planner-mutations";
 import { resetTaskCardInsertionRectangles } from "@/lib/planner-drag-collision";
@@ -55,6 +56,12 @@ type CreatePlannerDragHandlersOptions = {
     plannedStartMinutes: number | null,
     date?: string
   ) => Promise<boolean>;
+  correctCompletedTimeline: (
+    taskId: string,
+    plannedStartMinutes: number,
+    plannedMinutes: number,
+    date?: string
+  ) => Promise<void>;
 };
 
 export function createPlannerDragHandlers({
@@ -69,7 +76,8 @@ export function createPlannerDragHandlers({
   setDragAnnouncement,
   setDragGroups,
   setKeyboardDragActive,
-  setTimelineStart
+  setTimelineStart,
+  correctCompletedTimeline
 }: CreatePlannerDragHandlersOptions) {
   function handleDragStart(event: DragStartEvent) {
     if (readOnly || plannerRangePlacementBlocked || placementPendingRef.current) return;
@@ -162,6 +170,25 @@ export function createPlannerDragHandlers({
         return;
       }
       setDragAnnouncement("");
+      // A completed block is drawn from its completion instant, so moving one needs the
+      // completed-history correction. Patching `plannedStartMinutes` alone would leave the
+      // block at `completedAt` minus its duration instead of the dropped time.
+      const droppedTask = (groupsRef.current[timelineTarget.timelineDate] ?? []).find(
+        (candidate) => candidate.id === sourceId
+      );
+      if (droppedTask?.completed) {
+        const correction = completedTimelineDropCorrection(
+          droppedTask,
+          timelineTarget.timelineStartMinutes
+        );
+        void correctCompletedTimeline(
+          sourceId,
+          correction.plannedStartMinutes,
+          correction.plannedMinutes,
+          timelineTarget.timelineDate
+        );
+        return;
+      }
       void setTimelineStart(
         sourceId,
         timelineTarget.timelineStartMinutes,
