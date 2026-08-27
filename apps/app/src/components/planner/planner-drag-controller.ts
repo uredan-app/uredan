@@ -48,14 +48,14 @@ type CreatePlannerDragHandlersOptions = {
   placementPendingRef: PlannerRef<boolean>;
   plannerRangePlacementBlocked: boolean;
   readOnly: boolean;
+  scheduleTaskOnTimeline: (
+    taskId: string,
+    date: string,
+    plannedStartMinutes: number
+  ) => Promise<boolean>;
   setDragAnnouncement: (message: string) => void;
   setDragGroups: (groups: TaskGroups | null) => void;
   setKeyboardDragActive: (active: boolean) => void;
-  setTimelineStart: (
-    taskId: string,
-    plannedStartMinutes: number | null,
-    date?: string
-  ) => Promise<boolean>;
   correctCompletedTimeline: (
     taskId: string,
     plannedStartMinutes: number,
@@ -73,10 +73,10 @@ export function createPlannerDragHandlers({
   placementPendingRef,
   plannerRangePlacementBlocked,
   readOnly,
+  scheduleTaskOnTimeline,
   setDragAnnouncement,
   setDragGroups,
   setKeyboardDragActive,
-  setTimelineStart,
   correctCompletedTimeline
 }: CreatePlannerDragHandlersOptions) {
   function handleDragStart(event: DragStartEvent) {
@@ -172,7 +172,9 @@ export function createPlannerDragHandlers({
       setDragAnnouncement("");
       // A completed block is drawn from its completion instant, so moving one needs the
       // completed-history correction. Patching `plannedStartMinutes` alone would leave the
-      // block at `completedAt` minus its duration instead of the dropped time.
+      // block at `completedAt` minus its duration instead of the dropped time. Only a task
+      // already on the target day can be completed there; anything else routes through the
+      // cross-list schedule below.
       const droppedTask = (groupsRef.current[timelineTarget.timelineDate] ?? []).find(
         (candidate) => candidate.id === sourceId
       );
@@ -189,10 +191,10 @@ export function createPlannerDragHandlers({
         );
         return;
       }
-      void setTimelineStart(
+      void scheduleTaskOnTimeline(
         sourceId,
-        timelineTarget.timelineStartMinutes,
-        timelineTarget.timelineDate
+        timelineTarget.timelineDate,
+        timelineTarget.timelineStartMinutes
       );
       return;
     }
