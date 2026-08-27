@@ -4549,7 +4549,8 @@ export function PlannerClient({
     setDragAnnouncement,
     setDragGroups,
     setKeyboardDragActive,
-    setTimelineStart
+    setTimelineStart,
+    correctCompletedTimeline
   });
 
   async function moveTaskToGroup(task: PlannerTask, destination: string | null): Promise<void> {

@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 
-import { restackCompletedPlanTiming } from "./completed-plan-order";
+import {
+  completedTimelineDropCorrection,
+  restackCompletedPlanTiming
+} from "./completed-plan-order";
 import { createDemoTasks } from "./planner";
 
 describe("completed Plan timing", () => {
@@ -84,5 +87,37 @@ describe("completed Plan timing", () => {
         completedAt: "2026-07-27T09:28:00.000Z"
       }
     ]);
+  });
+});
+
+describe("completed Timeline drop correction", () => {
+  it("keeps the dropped start and the existing estimate", () => {
+    const base = createDemoTasks("2026-07-27")[0]!;
+    expect(
+      completedTimelineDropCorrection(
+        { ...base, completed: true, plannedDate: "2026-07-27", plannedMinutes: 45 },
+        600
+      )
+    ).toEqual({ plannedStartMinutes: 600, plannedMinutes: 45 });
+  });
+
+  it("falls back to the default estimate when a completed task has none", () => {
+    const base = createDemoTasks("2026-07-27")[0]!;
+    expect(
+      completedTimelineDropCorrection(
+        { ...base, completed: true, plannedDate: "2026-07-27", plannedMinutes: undefined },
+        600
+      )
+    ).toEqual({ plannedStartMinutes: 600, plannedMinutes: 30 });
+  });
+
+  it("keeps the correction inside the planned local day", () => {
+    const base = createDemoTasks("2026-07-27")[0]!;
+    expect(
+      completedTimelineDropCorrection(
+        { ...base, completed: true, plannedDate: "2026-07-27", plannedMinutes: 90 },
+        1425
+      )
+    ).toEqual({ plannedStartMinutes: 1350, plannedMinutes: 90 });
   });
 });
