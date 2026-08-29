@@ -299,3 +299,62 @@ permanent outcomes, and log redaction. The full desktop/mobile interaction
 matrix is not repeated because this repair changes no rendered control or focus
 behavior; the existing sync notice test and an authenticated production
 readback cover the affected recovery journey.
+
+## 2026-08-27 optimistic-concurrency closure addendum
+
+### User outcome, existing journey, and current evidence
+
+Issue #50 closes the remaining proof gap in the accepted sync journey; it does
+not add another task command, destination, setup step, or permanent status. A
+task change made in one open tab becomes visible in another without a reload or
+focus move. Changes made on separate devices continue to converge through the
+server revision and conflict contract above. The standard-flow step delta
+remains zero.
+
+The first-party product evidence was revalidated on 2026-08-27. Todoist still
+documents automatic offline editing and reconnect synchronization, Linear still
+documents durable local retries with a delayed pending-count treatment, and
+Notion still documents explicit offline availability with bounded coverage.
+Those current patterns continue to support quiet healthy sync and visible
+degraded recovery. Uredan retains the earlier decision to avoid Linear's
+documented last-writer overwrite behavior and Notion's manual preparation step.
+
+### Options and rejected alternatives
+
+- **Selected:** keep the existing shared IndexedDB projection and
+  `BroadcastChannel` refresh for tabs, the bounded focus/online/visibility and
+  30-second visible-page sync triggers for devices, and the existing Review
+  dialog for an explicit server conflict. Add browser proof that a peer tab
+  refreshes while retaining focus, and retain server/database tests as the
+  authority for separate-device revision and owner-isolation behavior.
+- **Rejected:** add a persistent “Synced” badge or foreground refresh action.
+  This adds noise and a normal-flow step without improving correctness.
+- **Rejected:** add a mock-only URL that turns the production sync protocol on
+  in browser tests. It would create a second authentication/runtime contract
+  and would not prove the owner-locked PostgreSQL path.
+
+### State, responsive, accessibility, and data contract
+
+Entry, completion, cancellation, keyboard, pointer, touch, reduced-motion,
+loading, empty, disabled, read-only, rollback, destructive, and conflict
+behavior remain as specified above. A peer refresh preserves keyed task-card
+focus. A separate-device stale write returns structured changed fields and both
+recoverable local and authoritative server values; it never accepts an owner ID
+from the client. Healthy peer refresh has no announcement, while the existing
+conflict notification and Review action remain the exceptional recovery entry.
+
+### Verification plan
+
+- Run the focused desktop browser journey with two open tabs. Rename a task in
+  one tab, assert that the peer renders the new title without navigation or
+  reload, and assert that the peer's focused task remains focused.
+- Keep `planner-replica-coordination.test.ts` authoritative for shared-database
+  refresh, owner-scoped Web Lock serialization, and session fences.
+- Keep `planner-replica-sync.test.ts` authoritative for server rebase, local
+  intent preservation, conflict retry, pending durability, and reconnect.
+- Keep the live PostgreSQL sync route suite authoritative for immutable receipt
+  replay, same-field conflict, delete/edit conflict, commit-ordered revisions,
+  atomic multi-row pulls, owner isolation, and read-only pull access.
+- Re-run the sync notice, active-page revalidation, route validation and
+  privacy-safe telemetry tests, then the relevant architecture, MCP, lint,
+  typecheck, and browser gates.
