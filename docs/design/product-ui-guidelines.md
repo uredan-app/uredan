@@ -3083,6 +3083,26 @@ share owner-scoped application semantics under
 [ADR 0040](../adr/0040-bounded-provider-integration-platform.md), with only the
 accepted account-administration and provider-presentation exemptions.
 
+Group the Integrations route by the fixed user outcomes **Calendars**, **Task
+and work sources**, **Capture**, **AI and automation**, and **Import and
+export**, rendering only groups with a registered provider or canonical journey
+relevant to the route. This taxonomy does not relocate MCP client
+administration from `/settings/ai-access` or task import from `/tasks/import`;
+when Integrations exposes either outcome, use one normal link to its canonical
+surface instead of copying its controls. A provider appears once under its
+primary outcome and keeps any secondary capability configuration inside that
+same provider group.
+
+The safe-default first-account path spends one Uredan decision on **Connect**
+beyond provider-owned consent. **Add another account** has the same budget. A
+genuinely ambiguous or least-privilege resource set may add one bounded inline
+submission, for at most two Uredan decisions; a third requires an explicit
+product decision before implementation. Provider cancellation, popup blocking,
+duplicate or replayed callbacks, wrong-account reconnect, administrator
+approval, partial installation, network loss, and account disappearance follow
+the focus and recovery contract in
+[`integrations-setup-flow-ux.md`](../research/integrations-setup-flow-ux.md).
+
 ## AI access in Settings
 
 MCP access is an occasional account integration, not a planner command. Keep it
