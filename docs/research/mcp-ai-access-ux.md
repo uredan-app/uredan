@@ -1601,3 +1601,134 @@ identify canonical merge `79f74fcde3dc300a3c37fe1ddd69374a3a732cec`,
 GitHub identifies both repositories as MIT, and credential-free clones passed
 the exact allowlists. Isolated Claude Code and Cursor Agent checks loaded
 version `0.4.2` without starting OAuth or invoking an MCP tool.
+
+## 2026-08-29 standard OAuth and signed-permission compatibility correction
+
+Status: Accepted implementation brief
+
+Reviewed: 2026-08-29
+
+### User outcome, frequency, and insertion point
+
+An owner can connect ChatGPT, Codex, Claude, Cursor, or another conforming MCP
+host without that host requesting WorkOS-unsupported custom OAuth scopes. Setup
+and reconnect remain occasional, externally initiated actions. Connection
+administration stays in the existing Settings **AI access** section, and the
+Planner, Plan, Timeline, task detail, navigation, and ordinary daily flow gain
+no step or control.
+
+Success means the host requests standard OAuth scopes, the token is still bound
+to the exact Uredan MCP resource and active client grant, and every tool call is
+authorized from signed Uredan permissions plus canonical owner and entitlement
+checks. A successful OAuth connection is not authority for every tool: missing
+permissions produce a bounded domain denial without triggering an OAuth retry
+for a custom scope the provider cannot grant.
+
+### Current-pattern and external evidence
+
+The authenticated production Settings journey was inspected on 2026-08-29. It
+already provides endpoint copy, setup guidance, connection status, and
+revocation without interrupting planning. After an approved ChatGPT reconnect,
+WorkOS completed the browser redirect and the host sent a bearer token for the
+exact `/mcp` audience, but Uredan rejected the provider authorization lookup.
+The same owner then saw no connected AI clients because WorkOS returned an
+active authorization without the exact `oauth_resource` inventory value.
+
+Current WorkOS guidance was revalidated on 2026-08-29:
+
+- [MCP authorization](https://workos.com/docs/authkit/mcp) advertises standard
+  authorization-server scopes and permits minimal protected-resource metadata.
+- [Roles and permissions](https://workos.com/docs/authkit/roles-and-permissions)
+  exposes assigned permissions in a signed token claim for resource-server
+  enforcement.
+- [JWT templates](https://workos.com/docs/authkit/jwt-templates) can add a
+  namespaced signed permission claim when an environment needs an explicit MCP
+  token projection.
+- [JWT templates for Connect](https://workos.com/changelog/jwt-templates-in-connect-for-mcp-and-oauth-apps)
+  confirms that the same template mechanism applies to Connect, MCP, and OAuth
+  applications.
+
+WorkOS support separately confirmed that dynamic DCR/CIMD clients cannot
+currently select custom permissions as OAuth scopes. The supported route is to
+request standard OAuth scopes and enforce tool access from roles and
+permissions at the resource server.
+
+### Options and decision
+
+1. Keep advertising all Uredan permissions as OAuth scopes. Rejected because
+   dynamic hosts fail with `invalid_scope` before Uredan can authorize a tool.
+2. Treat a standard OAuth grant as all Uredan permissions. Rejected because
+   authentication alone would silently become task write and delete authority.
+3. Create a separate preconfigured OAuth application for every host. Retained
+   only when a fixed callback or host policy requires it; rejected as the
+   general solution because it limits compatible integrations and repeats
+   configuration.
+4. Request standard `openid` and `offline_access`, accept only an exact-resource
+   access token and unambiguous active client grant, and derive tool authority
+   from signed WorkOS permissions. Selected because it preserves one canonical
+   server while keeping authentication, permission, entitlement, and application
+   authorization as separate fail-closed checks.
+
+An existing provider grant containing explicit Uredan capability scopes remains
+compatible and acts as an upper bound. A resource-less authorization inventory
+record is accepted only for the signed client ID after exact audience
+verification, when no exact-resource record exists and exactly one such record
+is active. A grant naming a different resource never matches.
+
+### Recommended integration and standard-flow delta
+
+Protected-resource metadata and per-tool OAuth descriptors advertise only
+standard scopes accepted by WorkOS. Uredan capability names remain stable in
+the capability registries and tool-specific Uredan metadata, but are described
+as resource-server permissions rather than OAuth consent scopes. Missing or
+invalid credentials return a standard `openid` authentication challenge;
+insufficient Uredan permission returns a domain error without a reconnect
+challenge.
+
+Settings includes both exact-resource and WorkOS resource-less Uredan grants so
+the existing connected-client row and revoke action recover. No text, layout,
+focus order, route, modal, icon, theme token, shared UI primitive, or Storybook
+surface changes. The browser step delta is zero before and after; the external
+host's previously failing authorization step becomes a successful standard
+OAuth connection when its signed permission configuration is present.
+
+### State, responsive, accessibility, privacy, and safety contract
+
+- Loading, empty, provider-error, and revoke states remain the existing Settings
+  states. A resource-less active grant is displayed and revoked through the same
+  row; ambiguous provider state fails closed and is not presented as connected.
+- Desktop, 375 px narrow layout, keyboard traversal, touch targets, focus,
+  reduced motion, 200% zoom, and screen-reader behavior are unchanged because
+  no component or content changes.
+- Missing, empty, unknown, or conflicting signed permissions fail before local
+  grant creation. An explicit provider capability grant may narrow, never widen,
+  signed permissions.
+- Tool permission denial exposes no task existence or provider detail and does
+  not advertise an unusable custom OAuth scope. Exact issuer, audience,
+  expiration, client, owner, provider-active state, local revocation, rate
+  limits, audit, and entitlement checks remain mandatory.
+- Tokens, claims, permission lists tied to a person, OAuth codes, provider
+  responses, task IDs/content, prompts, arguments/results, and user identity do
+  not enter telemetry, checked-in configuration, screenshots, or fixtures.
+- Runtime feature-off remains the immediate rollback. It disables the endpoint
+  and Settings guidance without deleting grants or user data.
+
+### Whole-journey verification plan
+
+- Unit-test standard protected-resource and per-tool OAuth metadata while
+  retaining every registry permission and application-level requirement.
+- Verify signed generic and namespaced permission claims, their intersection,
+  unknown/empty/missing claims, explicit-scope upper bounds, local grants, and
+  safe authentication versus permission failures.
+- Verify exact-resource preference, the single resource-less fallback,
+  different-resource rejection, ambiguity rejection, Settings listing, and
+  revocation targeting.
+- Run MCP, architecture, environment, plugin, formatting, lint, typecheck,
+  focused app tests, and production-readiness audit coverage on Node 22.
+- After protected deployment, use a freshly confirmed reconnect action in each
+  host, verify discovery and a read, then one controlled non-destructive write.
+  Separately test refresh, revocation, reconnect, insufficient permission,
+  provider outage, feature-off, and content-free production telemetry.
+- Keep merge, deployment, WorkOS permission configuration, live host proof, and
+  public marketplace publication as separate evidence. Publication remains out
+  of scope without explicit approval.

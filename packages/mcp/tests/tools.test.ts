@@ -139,10 +139,11 @@ describe("MCP tool enforcement", () => {
         openWorldHint: false
       },
       _meta: {
-        securitySchemes: [{ type: "oauth2", scopes: ["calendar:read"] }],
+        securitySchemes: [{ type: "oauth2", scopes: ["openid"] }],
         "uredan/capability": "calendar.events.list",
         "uredan/inputSchema": capability.inputSchema,
         "uredan/outputSchema": capability.outputSchema,
+        "uredan/requiredPermission": "calendar:read",
         "uredan/requiredScope": "calendar:read"
       }
     });
@@ -199,11 +200,7 @@ describe("MCP tool enforcement", () => {
       code: "PERMISSION_DENIED",
       message: "This connection does not grant the required calendar permission."
     });
-    expect(result._meta).toEqual({
-      "mcp/www_authenticate": [
-        'Bearer resource_metadata="https://app.uredan.com/.well-known/oauth-protected-resource/mcp", error="insufficient_scope", error_description="This connection does not grant the required calendar permission.", scope="calendar:read"'
-      ]
-    });
+    expect(result._meta).toBeUndefined();
   });
 
   it("returns a bounded authentication challenge when a tool has no bearer principal", async () => {
@@ -225,7 +222,7 @@ describe("MCP tool enforcement", () => {
     });
     expect(result._meta).toEqual({
       "mcp/www_authenticate": [
-        'Bearer resource_metadata="https://app.uredan.com/.well-known/oauth-protected-resource/mcp", error="invalid_token", error_description="A valid OAuth bearer token is required.", scope="preferences:read"'
+        'Bearer resource_metadata="https://app.uredan.com/.well-known/oauth-protected-resource/mcp", error="invalid_token", error_description="A valid OAuth bearer token is required.", scope="openid"'
       ]
     });
   });
@@ -257,8 +254,9 @@ describe("MCP tool enforcement", () => {
     expect(configs.get("calendar_event_create_task")).toMatchObject({
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
       _meta: {
-        securitySchemes: [{ type: "oauth2", scopes: ["tasks:write"] }],
+        securitySchemes: [{ type: "oauth2", scopes: ["openid"] }],
         "uredan/capability": "calendar.events.create_task",
+        "uredan/requiredPermission": "tasks:write",
         "uredan/requiredScope": "tasks:write"
       }
     });
@@ -313,8 +311,10 @@ describe("MCP tool enforcement", () => {
         openWorldHint: true
       },
       _meta: {
-        securitySchemes: [{ type: "oauth2", scopes: ["tasks:write", "work-sources:read"] }],
+        securitySchemes: [{ type: "oauth2", scopes: ["openid"] }],
         "uredan/capability": "work_sources.items.create_task",
+        "uredan/requiredPermission": "tasks:write",
+        "uredan/requiredPermissions": ["tasks:write", "work-sources:read"],
         "uredan/requiredScope": "tasks:write",
         "uredan/requiredScopes": ["tasks:write", "work-sources:read"]
       }
@@ -362,8 +362,9 @@ describe("MCP tool enforcement", () => {
     for (const registration of mcpCapabilityRegistrations) {
       expect(configs.get(registration.name)).toMatchObject({
         _meta: {
-          securitySchemes: [{ type: "oauth2", scopes: [registration.scope] }],
+          securitySchemes: [{ type: "oauth2", scopes: ["openid"] }],
           "uredan/capability": registration.capabilityId,
+          "uredan/requiredPermission": registration.scope,
           "uredan/requiredScope": registration.scope
         }
       });
@@ -380,8 +381,9 @@ describe("MCP tool enforcement", () => {
           openWorldHint: false
         },
         _meta: {
-          securitySchemes: [{ type: "oauth2", scopes: [capability.mcp.scope] }],
+          securitySchemes: [{ type: "oauth2", scopes: ["openid"] }],
           "uredan/capability": id,
+          "uredan/requiredPermission": capability.mcp.scope,
           "uredan/requiredScope": capability.mcp.scope
         }
       });

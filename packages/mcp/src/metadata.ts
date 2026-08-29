@@ -18,7 +18,8 @@ export const uredanMcpScopes = [
   "preferences:write"
 ] as const;
 
-export const uredanMcpAuthorizationScopes = ["offline_access", ...uredanMcpScopes] as const;
+export const uredanMcpAuthorizationScopes = ["openid", "offline_access"] as const;
+export const uredanMcpToolOAuthScopes = ["openid"] as const;
 
 export function protectedResourceMetadata(config: WorkosMcpConfig): ProtectedResourceMetadata {
   return {

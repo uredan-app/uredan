@@ -4,6 +4,7 @@ import type { WorkosMcpConfig } from "../src/config";
 import {
   completeStandaloneConnect,
   deleteStandaloneConnectUser,
+  listAuthorizedMcpApplications,
   resolveStandaloneConnectAuthorization,
   resolveStandaloneConnectOwnerId,
   revokeAuthorizedMcpApplication
@@ -177,6 +178,168 @@ describe("WorkOS Standalone Connect adapter", () => {
         status: 200
       });
     }
+  });
+
+  it("uses one resource-less authorization only when no exact resource match exists", async () => {
+    const request = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        json({
+          id: "user_workos",
+          external_id: "674025ac-5930-46d2-98e1-4fb9f6b61c8d"
+        })
+      )
+      .mockResolvedValueOnce(
+        json({
+          data: [
+            {
+              granted_scopes: ["openid", "offline_access"],
+              oauth_resource: null,
+              application: {
+                id: "conn_app_123",
+                client_id: "client_123",
+                name: "ChatGPT"
+              }
+            },
+            {
+              granted_scopes: ["tasks:delete"],
+              oauth_resource: "https://another-resource.test/mcp",
+              application: {
+                id: "conn_app_other",
+                client_id: "client_123",
+                name: "Other"
+              }
+            }
+          ]
+        })
+      );
+
+    await expect(
+      resolveStandaloneConnectAuthorization(
+        config,
+        { ownerId: "674025ac-5930-46d2-98e1-4fb9f6b61c8d", clientId: "client_123" },
+        request
+      )
+    ).resolves.toEqual({
+      ownerId: "674025ac-5930-46d2-98e1-4fb9f6b61c8d",
+      scopes: ["openid", "offline_access"]
+    });
+  });
+
+  it("prefers one exact resource authorization over a resource-less record", async () => {
+    const request = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        json({
+          id: "user_workos",
+          external_id: "674025ac-5930-46d2-98e1-4fb9f6b61c8d"
+        })
+      )
+      .mockResolvedValueOnce(
+        json({
+          data: [
+            {
+              granted_scopes: ["openid"],
+              oauth_resource: null,
+              application: {
+                id: "conn_app_123",
+                client_id: "client_123",
+                name: "ChatGPT"
+              }
+            },
+            {
+              granted_scopes: ["tasks:read"],
+              oauth_resource: "https://app.uredan.test/mcp",
+              application: {
+                id: "conn_app_123",
+                client_id: "client_123",
+                name: "ChatGPT"
+              }
+            }
+          ]
+        })
+      );
+
+    await expect(
+      resolveStandaloneConnectAuthorization(
+        config,
+        { ownerId: "674025ac-5930-46d2-98e1-4fb9f6b61c8d", clientId: "client_123" },
+        request
+      )
+    ).resolves.toMatchObject({ scopes: ["tasks:read"] });
+  });
+
+  it("rejects ambiguous resource-less authorizations", async () => {
+    const application = {
+      id: "conn_app_123",
+      client_id: "client_123",
+      name: "ChatGPT"
+    };
+    const request = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        json({
+          id: "user_workos",
+          external_id: "674025ac-5930-46d2-98e1-4fb9f6b61c8d"
+        })
+      )
+      .mockResolvedValueOnce(
+        json({
+          data: [
+            { granted_scopes: ["openid"], oauth_resource: null, application },
+            { granted_scopes: ["offline_access"], application }
+          ]
+        })
+      );
+
+    await expect(
+      resolveStandaloneConnectAuthorization(
+        config,
+        { ownerId: "674025ac-5930-46d2-98e1-4fb9f6b61c8d", clientId: "client_123" },
+        request
+      )
+    ).rejects.toMatchObject({ operation: "resolve-authorization-response" });
+  });
+
+  it("lists one exact or resource-less Uredan authorization per application", async () => {
+    const request = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(json({ id: "user_workos" }))
+      .mockResolvedValueOnce(
+        json({
+          data: [
+            {
+              granted_scopes: ["openid"],
+              oauth_resource: null,
+              application: {
+                id: "conn_app_chatgpt",
+                client_id: "client_chatgpt",
+                name: "ChatGPT"
+              }
+            },
+            {
+              granted_scopes: ["tasks:read"],
+              oauth_resource: "https://another-resource.test/mcp",
+              application: {
+                id: "conn_app_other",
+                client_id: "client_other",
+                name: "Other"
+              }
+            }
+          ]
+        })
+      );
+
+    await expect(
+      listAuthorizedMcpApplications(config, "674025ac-5930-46d2-98e1-4fb9f6b61c8d", request)
+    ).resolves.toEqual([
+      {
+        applicationId: "conn_app_chatgpt",
+        clientId: "client_chatgpt",
+        name: "ChatGPT",
+        scopes: ["openid"]
+      }
+    ]);
   });
 
   it("fails closed when the signed owner has no WorkOS external user", async () => {

@@ -22,9 +22,11 @@ const verifiedWorkosTokenSchema = z
     client_id: providerIdSchema,
     exp: z.number().int().positive(),
     sid: providerIdSchema,
+    permissions: scopeClaimSchema.optional(),
     scope: scopeClaimSchema.optional(),
     scopes: scopeClaimSchema.optional(),
-    sub: ownerClaimSchema
+    sub: ownerClaimSchema,
+    "urn:uredan:permissions": scopeClaimSchema.optional()
   })
   .passthrough();
 
@@ -65,7 +67,7 @@ export const mcpAuthenticationFailureReasons = [
   "jwt_rejected",
   "scope_mismatch",
   "provider_authorization_failed",
-  "provider_scope_missing",
+  "provider_permission_missing",
   "owner_resolution_failed",
   "local_grant_failed",
   "local_grant_revoked",
@@ -116,9 +118,7 @@ function opaqueDigest(value: string, secret: string, purpose: string): string {
     .digest("hex");
 }
 
-function parseScopes(payload: object): readonly z.output<typeof scopeSchema>[] {
-  const claims = payload as Record<string, unknown>;
-  const claim = claims.scope ?? claims.scopes;
+function parseScopeClaim(claim: unknown): readonly z.output<typeof scopeSchema>[] {
   const values =
     typeof claim === "string"
       ? claim.split(/\s+/).filter(Boolean)
@@ -133,6 +133,32 @@ function parseScopes(payload: object): readonly z.output<typeof scopeSchema>[] {
       })
     )
   ];
+}
+
+function parseScopes(payload: object): readonly z.output<typeof scopeSchema>[] {
+  const claims = payload as Record<string, unknown>;
+  return parseScopeClaim(claims.scope ?? claims.scopes);
+}
+
+function parsePermissionClaims(payload: object): {
+  readonly present: boolean;
+  readonly scopes: readonly z.output<typeof scopeSchema>[];
+} {
+  const claims = payload as Record<string, unknown>;
+  const names = ["permissions", "urn:uredan:permissions"] as const;
+  const asserted = names.flatMap((name) =>
+    Object.prototype.hasOwnProperty.call(claims, name) ? [parseScopeClaim(claims[name])] : []
+  );
+  if (asserted.length === 0) return { present: false, scopes: [] };
+  return {
+    present: true,
+    scopes: asserted
+      .slice(1)
+      .reduce(
+        (intersection, scopes) => intersection.filter((scope) => scopes.includes(scope)),
+        asserted[0] ?? []
+      )
+  };
 }
 
 function resolveProviderScopes(scopes: readonly string[]): readonly z.output<typeof scopeSchema>[] {
@@ -174,6 +200,7 @@ export async function verifyWorkosMcpToken(
       throw authenticationFailure("jwt_rejected", error);
     }
     const jwtScopes = parseScopes(payload);
+    const permissionClaims = parsePermissionClaims(payload);
 
     let resolved: z.output<typeof resolvedAuthorizationSchema>;
     try {
@@ -188,14 +215,17 @@ export async function verifyWorkosMcpToken(
     }
 
     const providerScopes = resolveProviderScopes(resolved.scopes);
-    if (providerScopes.length === 0) {
-      throw new McpAuthenticationError("provider_scope_missing");
+    if (providerScopes.length === 0 && !permissionClaims.present) {
+      throw new McpAuthenticationError("provider_permission_missing");
     }
-    const scopes =
-      jwtScopes.length === 0
-        ? providerScopes
-        : jwtScopes.filter((scope) => providerScopes.includes(scope));
-    if (jwtScopes.length > 0 && scopes.length === 0) {
+    let scopes = providerScopes.length === 0 ? permissionClaims.scopes : providerScopes;
+    if (providerScopes.length > 0 && permissionClaims.present) {
+      scopes = scopes.filter((scope) => permissionClaims.scopes.includes(scope));
+    }
+    if (jwtScopes.length > 0) {
+      scopes = scopes.filter((scope) => jwtScopes.includes(scope));
+    }
+    if (scopes.length === 0) {
       throw new McpAuthenticationError("scope_mismatch");
     }
 

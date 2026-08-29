@@ -6,17 +6,7 @@ const CANONICAL_MCP_URL = "https://app.uredan.com/mcp";
 const OPENAI_REGISTERED_APP_ID = "asdk_app_6a8e242843088191962eab2e4f863225";
 const CODEX_OAUTH_CLIENT_ID = "client_01KZ135JQ02FNPNV316MGZ9ERC";
 const CODEX_OAUTH_CALLBACK_PORT = 63600;
-const CODEX_OAUTH_SCOPES = [
-  "offline_access",
-  "tasks:read",
-  "tasks:write",
-  "tasks:delete",
-  "calendar:read",
-  "calendar:write",
-  "work-sources:read",
-  "preferences:read",
-  "preferences:write"
-];
+const CODEX_OAUTH_SCOPES = ["openid", "offline_access"];
 const EXPECTED_SKILLS = ["capture-work", "plan-day", "review-work", "work-on-task"];
 const CODEX_ADAPTER_FILES = [
   ".app.json",

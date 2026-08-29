@@ -1,15 +1,8 @@
 [mcp_servers.uredan]
 url = "https://app.uredan.com/mcp"
 scopes = [
+  "openid",
   "offline_access",
-  "tasks:read",
-  "tasks:write",
-  "tasks:delete",
-  "calendar:read",
-  "calendar:write",
-  "work-sources:read",
-  "preferences:read",
-  "preferences:write",
 ]
 
 [mcp_servers.uredan.oauth]

@@ -3,14 +3,17 @@ import { describe, expect, it } from "vitest";
 import {
   protectedResourceMetadata,
   uredanMcpAuthorizationScopes,
-  uredanMcpScopes
+  uredanMcpScopes,
+  uredanMcpToolOAuthScopes
 } from "../src/metadata";
 
 describe("MCP protected-resource metadata", () => {
-  it("advertises the provider-neutral calendar scopes", () => {
+  it("keeps Uredan permissions separate from provider-supported OAuth scopes", () => {
     expect(uredanMcpScopes).toContain("calendar:read");
     expect(uredanMcpScopes).toContain("calendar:write");
     expect(uredanMcpScopes).not.toContain("offline_access");
+    expect(uredanMcpAuthorizationScopes).toEqual(["openid", "offline_access"]);
+    expect(uredanMcpToolOAuthScopes).toEqual(["openid"]);
     expect(uredanMcpAuthorizationScopes).toContain("offline_access");
     const supported = protectedResourceMetadata({
       apiKey: "sk_test",
@@ -23,8 +26,7 @@ describe("MCP protected-resource metadata", () => {
       jwksUrl: "https://auth.uredan.test/oauth2/jwks",
       resourceUrl: "https://app.uredan.test/mcp"
     }).scopes_supported;
-    expect(supported).toContain("calendar:read");
-    expect(supported).toContain("calendar:write");
-    expect(supported).toContain("offline_access");
+    expect(supported).toEqual(["openid", "offline_access"]);
+    expect(supported).not.toContain("calendar:read");
   });
 });

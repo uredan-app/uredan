@@ -231,17 +231,22 @@ export async function resolveStandaloneConnectAuthorization(
     throw new McpProviderError("get-user-response", 200);
   }
   const grants = await getAuthorizedApplicationsForUser(config, user.id, request);
-  const matches = grants.filter(
-    (grant) =>
-      grant.oauth_resource === config.resourceUrl && grant.application.client_id === clientId
-  );
-  if (matches.length !== 1) {
+  const clientGrants = grants.filter((grant) => grant.application.client_id === clientId);
+  const exactMatches = clientGrants.filter((grant) => grant.oauth_resource === config.resourceUrl);
+  const resourceLessMatches = clientGrants.filter((grant) => grant.oauth_resource == null);
+  const match =
+    exactMatches.length === 1
+      ? exactMatches[0]
+      : exactMatches.length === 0 && resourceLessMatches.length === 1
+        ? resourceLessMatches[0]
+        : undefined;
+  if (!match) {
     throw new McpProviderError("resolve-authorization-response", 200);
   }
 
   return {
     ownerId,
-    scopes: matches[0]!.granted_scopes
+    scopes: match.granted_scopes
   };
 }
 
@@ -275,14 +280,38 @@ export async function listAuthorizedMcpApplications(
   const user = await getWorkosUser(config, ownerId, request);
   if (!user) return [];
   const grants = await getAuthorizedApplicationsForUser(config, user.id, request);
-  return grants
-    .filter((grant) => grant.oauth_resource === config.resourceUrl)
-    .map((grant) => ({
-      applicationId: grant.application.id,
-      clientId: grant.application.client_id,
-      name: grant.application.name,
-      scopes: grant.granted_scopes
-    }));
+  const grouped = new Map<
+    string,
+    Array<z.output<typeof authorizedApplicationsSchema>["data"][number]>
+  >();
+  for (const grant of grants) {
+    if (grant.oauth_resource !== config.resourceUrl && grant.oauth_resource != null) continue;
+    const applicationGrants = grouped.get(grant.application.id) ?? [];
+    applicationGrants.push(grant);
+    grouped.set(grant.application.id, applicationGrants);
+  }
+  return [...grouped.values()].flatMap((applicationGrants) => {
+    const exactMatches = applicationGrants.filter(
+      (grant) => grant.oauth_resource === config.resourceUrl
+    );
+    const resourceLessMatches = applicationGrants.filter((grant) => grant.oauth_resource == null);
+    const grant =
+      exactMatches.length === 1
+        ? exactMatches[0]
+        : exactMatches.length === 0 && resourceLessMatches.length === 1
+          ? resourceLessMatches[0]
+          : undefined;
+    return grant
+      ? [
+          {
+            applicationId: grant.application.id,
+            clientId: grant.application.client_id,
+            name: grant.application.name,
+            scopes: grant.granted_scopes
+          }
+        ]
+      : [];
+  });
 }
 
 export async function revokeAuthorizedMcpApplication(

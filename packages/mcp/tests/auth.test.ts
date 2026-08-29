@@ -186,20 +186,80 @@ describe("MCP bearer verification", () => {
     expect(result).toMatchObject({ ownerId, scopes: ["tasks:read"] });
   });
 
-  it("rejects a standard WorkOS identity grant without explicit capabilities", async () => {
+  it("derives capabilities from signed permissions for a standard WorkOS OAuth grant", async () => {
     const store = grantStore();
-    await expect(
-      verifyWorkosMcpToken("signed.jwt.value", workosConfig, {
-        grantStore: store,
-        resolveAuthorization: vi.fn(async () => ({
-          ownerId,
-          scopes: ["openid", "profile", "offline_access", "email"]
-        })),
-        verifyJwt: vi.fn(async () => payload({ scope: "openid profile offline_access email" }))
-      })
-    ).rejects.toMatchObject({ reason: "provider_scope_missing" });
+    const result = await verifyWorkosMcpToken("signed.jwt.value", workosConfig, {
+      grantStore: store,
+      resolveAuthorization: vi.fn(async () => ({
+        ownerId,
+        scopes: ["openid", "profile", "offline_access", "email"]
+      })),
+      verifyJwt: vi.fn(async () =>
+        payload({
+          scope: "openid profile offline_access email",
+          permissions: ["tasks:read", "tasks:write", "unknown:permission"]
+        })
+      )
+    });
 
-    expect(store.authorize).not.toHaveBeenCalled();
+    expect(result.scopes).toEqual(["tasks:read", "tasks:write"]);
+    expect(store.authorize).toHaveBeenCalledWith(
+      expect.objectContaining({ scopes: ["tasks:read", "tasks:write"] })
+    );
+  });
+
+  it("accepts the namespaced signed permission claim", async () => {
+    const result = await verifyWorkosMcpToken("signed.jwt.value", workosConfig, {
+      grantStore: grantStore(),
+      resolveAuthorization: vi.fn(async () => ({
+        ownerId,
+        scopes: ["openid", "offline_access"]
+      })),
+      verifyJwt: vi.fn(async () =>
+        payload({
+          scope: "openid offline_access",
+          "urn:uredan:permissions": "calendar:read preferences:read"
+        })
+      )
+    });
+
+    expect(result.scopes).toEqual(["calendar:read", "preferences:read"]);
+  });
+
+  it("intersects generic and namespaced signed permission claims", async () => {
+    const result = await verifyWorkosMcpToken("signed.jwt.value", workosConfig, {
+      grantStore: grantStore(),
+      resolveAuthorization: vi.fn(async () => ({
+        ownerId,
+        scopes: ["openid", "offline_access"]
+      })),
+      verifyJwt: vi.fn(async () =>
+        payload({
+          scope: "openid offline_access",
+          permissions: ["tasks:read", "tasks:write"],
+          "urn:uredan:permissions": ["tasks:read", "preferences:read"]
+        })
+      )
+    });
+
+    expect(result.scopes).toEqual(["tasks:read"]);
+  });
+
+  it("lets signed permissions narrow an explicit provider capability grant", async () => {
+    const result = await verifyWorkosMcpToken("signed.jwt.value", workosConfig, {
+      grantStore: grantStore(),
+      resolveAuthorization: vi.fn(async () =>
+        authorization({ scopes: ["tasks:read", "tasks:write", "tasks:delete"] })
+      ),
+      verifyJwt: vi.fn(async () =>
+        payload({
+          scope: "openid offline_access",
+          permissions: ["tasks:read", "tasks:write"]
+        })
+      )
+    });
+
+    expect(result.scopes).toEqual(["tasks:read", "tasks:write"]);
   });
 
   it("admits work-source discovery only from an explicit provider capability grant", async () => {
@@ -226,7 +286,7 @@ describe("MCP bearer verification", () => {
         })),
         verifyJwt: vi.fn(async () => payload({ scope: "openid tasks:read offline_access" }))
       })
-    ).rejects.toMatchObject({ reason: "provider_scope_missing" });
+    ).rejects.toMatchObject({ reason: "provider_permission_missing" });
 
     expect(store.authorize).not.toHaveBeenCalled();
   });
@@ -245,9 +305,30 @@ describe("MCP bearer verification", () => {
           resolveAuthorization: vi.fn(async () => ({ ownerId, scopes })),
           verifyJwt: vi.fn(async () => payload({ scope: "openid profile offline_access email" }))
         })
-      ).rejects.toMatchObject({ reason: "provider_scope_missing" });
+      ).rejects.toMatchObject({ reason: "provider_permission_missing" });
     }
   );
+
+  it.each([
+    ["empty", []],
+    ["unknown", ["unknown:permission"]],
+    ["disagreeing", ["tasks:read"]]
+  ])("rejects %s signed permissions for a standard OAuth grant", async (name, permissions) => {
+    const claims =
+      name === "disagreeing"
+        ? { permissions, "urn:uredan:permissions": ["tasks:write"] }
+        : { permissions };
+    await expect(
+      verifyWorkosMcpToken("signed.jwt.value", workosConfig, {
+        grantStore: grantStore(),
+        resolveAuthorization: vi.fn(async () => ({
+          ownerId,
+          scopes: ["openid", "offline_access"]
+        })),
+        verifyJwt: vi.fn(async () => payload({ scope: "openid offline_access", ...claims }))
+      })
+    ).rejects.toMatchObject({ reason: "scope_mismatch" });
+  });
 
   it("rejects a provider authorization that disagrees with the token owner claim", async () => {
     await expect(
