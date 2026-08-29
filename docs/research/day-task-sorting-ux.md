@@ -1,6 +1,6 @@
 # Day task sorting UX impact
 
-Reviewed: 2026-08-15
+Reviewed: 2026-08-30
 
 ## User outcome and frequency
 
@@ -9,7 +9,11 @@ working order by priority, duration, age, or List without disturbing tasks that
 already have a deliberate scheduled time. This is an occasional daily-planning
 action for a single-user Planner. Success means the chosen order is saved as the
 day's canonical manual order, scheduled tasks stay in their existing slots, and
-the user can continue to drag tasks into a different order afterward.
+the user can continue to drag tasks into a different order afterward. The
+frequent desktop Planner scan also stays compact: each day header shows the
+sort glyph without repeating the visible **Sort** label, while the complete
+day-specific action name remains available to assistive technology and on
+hover.
 
 ## Existing journey and regression surface
 
@@ -56,8 +60,10 @@ offline restore, optimistic rollback, focus return, and the 375 px layout.
 3. Sort only the rendered projection. Rejected because reload, another device,
    Plan, and MCP would retain a different canonical order.
 4. Add one anchored **Sort** menu that performs the existing canonical reorder
-   once. Chosen because it stays at the point of use, adds no destination or
-   modal, persists across projections, and leaves later manual drag available.
+   once. Render its day-header trigger as an icon-only action with the complete
+   accessible name and hover title. Chosen because it stays at the point of use,
+   adds no destination or modal, reduces repeated header copy, persists across
+   projections, and leaves later manual drag available.
 
 ## Recommended integration and before/after steps
 
@@ -79,10 +85,11 @@ active Lists. Equal values preserve the prior day order.
 
 ## State, responsive, accessibility, and data contract
 
-- On fine-pointer desktop, Sort and Plan share the existing hidden-at-rest
-  header action region and reveal together on header hover or focus-within.
-  Planned time stays visible and does not shift. Coarse pointers keep the
-  actions visible.
+- On fine-pointer desktop, icon-only Sort and labelled Plan share the existing
+  hidden-at-rest header action region and reveal together on header hover or
+  focus-within. Planned time stays visible and does not shift. Coarse pointers
+  keep the actions visible without restoring the Sort label. Sort keeps its
+  complete accessible name and hover title in every state.
 - On mobile, a 40 px circular Sort trigger sits immediately left of the 40 px
   Plan trigger, with Add remaining the final and strongest action. Sort is
   absent for Backlog, Braindump, and Plan mode because those are not day-list
@@ -113,9 +120,11 @@ active Lists. Equal values preserve the prior day order.
   preservation.
 - Add shared Storybook interaction coverage for header, mobile, disabled,
   keyboard, and reduced-motion states.
-- End-to-end test desktop hover/focus disclosure, keyboard menu selection,
-  actual saved order, scheduled-task preservation, failure rollback, and mobile
-  Sort -> Plan -> Add placement at 375 px.
+- End-to-end test that desktop day headers omit visible **Sort** text while
+  retaining the day-specific accessible name and hover title, plus hover/focus
+  disclosure, keyboard menu selection, actual saved order, scheduled-task
+  preservation, failure rollback, and mobile Sort -> Plan -> Add placement at
+  375 px.
 - Re-run the existing Plan focus-return, drag/reorder, day swipe, scheduled-time,
   read-only, offline, and range-loading coverage plus formatting, architecture,
   MCP parity, lint, typecheck, unit, Storybook, app build, and focused desktop

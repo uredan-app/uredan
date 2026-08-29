@@ -833,6 +833,8 @@ test("reveals the desktop Sort and Plan actions on header hover and keyboard foc
   const plannedTime = dayHeader.locator('[data-slot="day-column-planned-time"]');
   const sort = daySortButton(page);
   const plan = dayPlanButton(page);
+  await expect(sort).toHaveText("");
+  await expect(sort).toHaveAttribute("title", "Sort tasks for Monday, July 27, 2026");
   await expect(planAction).toHaveCSS("opacity", "0");
   const [hiddenPlanBox, restingTimeBox] = await Promise.all([
     planAction.boundingBox(),

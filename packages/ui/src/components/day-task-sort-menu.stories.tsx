@@ -58,6 +58,7 @@ export const HeaderIconOnly: Story = {
     });
     await expect(trigger).toHaveClass("size-8");
     await expect(trigger).not.toHaveTextContent("Sort");
+    await expect(trigger).toHaveAttribute("title", "Sort tasks for Braindump");
   }
 };
 
