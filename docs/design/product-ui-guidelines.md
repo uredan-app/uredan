@@ -41,8 +41,8 @@ splitting beside the duration it acts on, and recover Today at the leading edge
 of an otherwise empty current-week rail. Checklist capture and Today recovery
 are frequent; duration splitting is occasional. Success means the checklist
 always begins with **Add a task**, the split action is an icon in the **Planned
-time** label row, and **Return to Today** aligns a non-empty current Backlog
-first or Today itself when that Backlog has no tasks.
+time** label row, and **Return to Today** aligns the current Backlog first only
+when it has incomplete tasks, or Today itself when it has none.
 
 ### Existing journey and regression surface
 
@@ -106,9 +106,11 @@ hover title **Split task**. Preserve the dialog, values, confirmation,
 cancellation, focus return, and eligibility rules.
 
 On desktop, **Return to Today** keeps Today selected. If the current week's
-Backlog has tasks, align that Backlog at the existing 12 px inset; otherwise
-align Today at that inset. Initial Planner entry and previous/next week arrows
-continue to align a non-empty destination Backlog or an empty week's Monday.
+Backlog has incomplete tasks, align that Backlog at the existing 12 px inset;
+otherwise align Today at that inset. Initial Planner entry and previous/next
+week arrows continue to align a destination Backlog with incomplete tasks or
+that week's Monday. A Backlog containing only completed tasks remains available
+through its completed disclosure but does not anchor or auto-expand the rail.
 Mobile continues to bring Today into the selected-date strip.
 
 ### State, responsive, accessibility, and data contract
@@ -127,8 +129,9 @@ Mobile continues to bring Today into the selected-date strip.
   accessible name, tooltip, focus ring, disabled state, and dialog focus return
   do not depend on the icon.
 - Today alignment moves only the desktop scroll position. Loading waits for the
-  existing entry data boundary; errors, read-only, offline, Backlog expansion,
-  reduced motion, and task placement do not change. No focus is moved.
+  existing entry data boundary; completed task visibility, errors, read-only,
+  offline, Backlog expansion, reduced motion, and task placement do not change.
+  No focus is moved.
 - No task schema, ownership, entitlement, application capability, browser
   route, or MCP contract changes. Checklist creation and duration splitting
   still use their existing server-authoritative capabilities.
@@ -141,10 +144,11 @@ Mobile continues to bring Today into the selected-date strip.
 - In task-inspector tests and desktop/375 px browser coverage, assert the Split
   icon is in the Planned time label row, keeps its accessible name, opens the
   unchanged dialog, and respects disabled rules.
-- Unit-test empty and non-empty Today anchors separately from ordinary week
-  entry. In desktop browser coverage, horizontally displace the rail, activate
-  Return to Today, and assert Backlog-first with work and Today-first without
-  it; retain mobile Today selection and initial/week-arrow coverage.
+- Unit-test empty, completed-only, and incomplete Today anchors separately from
+  ordinary week entry. In desktop browser coverage, horizontally displace the
+  rail, activate Return to Today, and assert Backlog-first with incomplete work
+  and Today-first with only completed work; retain mobile Today selection and
+  initial/week-arrow coverage.
 - Run shared UI, Storybook accessibility, focused Planner browser tests,
   formatting, architecture, MCP, lint, typecheck, tests, and relevant builds.
 

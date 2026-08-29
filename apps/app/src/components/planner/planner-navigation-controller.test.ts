@@ -2,7 +2,7 @@ import { createDemoTasks, getPlannerDates, groupTasks } from "@/lib/planner";
 import { describe, expect, it } from "vitest";
 
 import {
-  plannerWeekBacklogHasTasks,
+  plannerWeekBacklogHasIncompleteTasks,
   plannerWeekBacklogStartsExpanded,
   plannerTodayEntryGroup,
   plannerWeekEntryGroup
@@ -13,7 +13,7 @@ describe("planner week entry", () => {
     const weekStart = "2026-07-27";
     const groups = groupTasks(createDemoTasks(weekStart), getPlannerDates(weekStart, 28));
 
-    expect(plannerWeekBacklogHasTasks(groups, weekStart)).toBe(true);
+    expect(plannerWeekBacklogHasIncompleteTasks(groups, weekStart)).toBe(true);
     expect(plannerWeekEntryGroup(groups, weekStart)).toBe("backlog:2026-07-27");
     expect(plannerWeekBacklogStartsExpanded(groups, weekStart, weekStart)).toBe(true);
     expect(plannerWeekBacklogStartsExpanded(groups, "2026-07-31", weekStart)).toBe(false);
@@ -23,7 +23,7 @@ describe("planner week entry", () => {
     const weekStart = "2026-08-03";
     const groups = groupTasks(createDemoTasks("2026-07-27"), getPlannerDates("2026-07-27", 28));
 
-    expect(plannerWeekBacklogHasTasks(groups, weekStart)).toBe(false);
+    expect(plannerWeekBacklogHasIncompleteTasks(groups, weekStart)).toBe(false);
     expect(plannerWeekEntryGroup(groups, weekStart)).toBe(weekStart);
     expect(plannerWeekBacklogStartsExpanded(groups, weekStart, weekStart)).toBe(false);
   });
@@ -40,5 +40,20 @@ describe("planner week entry", () => {
     const groups = groupTasks(createDemoTasks("2026-07-27"), getPlannerDates("2026-07-27", 28));
 
     expect(plannerTodayEntryGroup(groups, today)).toBe("backlog:2026-07-27");
+  });
+
+  it("treats a completed-only Backlog as empty for entry and expansion", () => {
+    const weekStart = "2026-07-27";
+    const groups = groupTasks(
+      createDemoTasks(weekStart).map((task) =>
+        task.id === "demo-week" ? { ...task, completed: true } : task
+      ),
+      getPlannerDates(weekStart, 28)
+    );
+
+    expect(plannerWeekBacklogHasIncompleteTasks(groups, weekStart)).toBe(false);
+    expect(plannerWeekEntryGroup(groups, weekStart)).toBe(weekStart);
+    expect(plannerTodayEntryGroup(groups, "2026-07-29")).toBe("2026-07-29");
+    expect(plannerWeekBacklogStartsExpanded(groups, weekStart, weekStart)).toBe(false);
   });
 });
