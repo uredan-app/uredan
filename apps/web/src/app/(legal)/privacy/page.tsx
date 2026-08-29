@@ -15,7 +15,7 @@ export default function PrivacyPage() {
       <header>
         <p className="section-kicker">Legal</p>
         <h1>Privacy notice</h1>
-        <p className="legal-updated">Last updated August 25, 2026</p>
+        <p className="legal-updated">Last updated August 29, 2026</p>
       </header>
 
       <div className="legal-summary">
@@ -64,11 +64,12 @@ export default function PrivacyPage() {
           <li>
             <strong>Google Calendar information:</strong> if you connect a Google Calendar account,
             we store its verified email label, readable calendar names, access roles, timezones,
-            your calendar selections, and the minimum event projection needed for Plan and Timeline.
-            That projection can include an event title or <strong>Busy</strong>, dates and times,
-            all-day state, timezone, recurrence identity, update markers, and a validated Google
-            Calendar link. We do not retain event descriptions, attendee identities, organizer
-            addresses, locations, conference details, attachments, or raw Google responses.
+            your calendar selections, and the minimum event projection needed for Planner, Plan, and
+            Timeline. That projection can include an event title or <strong>Busy</strong>, dates and
+            times, all-day state, timezone, recurrence identity, update markers, and a validated
+            Google Calendar link. We do not retain event descriptions, attendee identities,
+            organizer addresses, locations, conference details, attachments, or raw Google
+            responses.
           </li>
         </ul>
       </section>
@@ -99,16 +100,68 @@ export default function PrivacyPage() {
         <h2>4. Google Calendar data</h2>
         <p>
           Connecting Google Calendar is optional and separate from signing in to Uredan. Uredan
-          requests read-only access to your calendar list and events. It uses that information only
-          to let you choose calendars and show their events in Plan and Timeline. Uredan cannot
-          create, edit, delete, accept, or decline Google Calendar events.
+          requests read-only access to your calendar list and events. It uses calendar-list data to
+          let you choose calendars. It uses the selected, privacy-minimized event projections only
+          to show events in Planner, Plan, and Timeline; let you explicitly create a separate Uredan
+          task from an event; let derived automatic task placement avoid timed events that Google
+          marks Busy; and, if you separately authorize Calendar access for an external client,
+          answer your request through Uredan&apos;s MCP access. Uredan cannot create, edit, delete,
+          accept, or decline Google Calendar events.
         </p>
         <p>
-          We do not sell Google Calendar data, use it for advertising or credit decisions, or use it
-          to train general artificial-intelligence models. Service providers process it only as
-          needed to operate, secure, and support the user-facing Calendar feature or where law
-          requires. Human access is prohibited except with your specific permission for support, for
-          security and abuse investigation, or where law requires it.
+          <strong>Who receives Google user data.</strong> Uredan shares, transfers, or otherwise
+          discloses Google account information and Google Calendar data only to the following
+          recipients and only for the purposes stated:
+        </p>
+        <ul>
+          <li>
+            <strong>Google:</strong> Google provides sign-in, Calendar authorization, and the
+            Calendar API from which Uredan requests the data you authorize.
+          </li>
+          <li>
+            <strong>Vercel and Neon:</strong> Vercel hosts Uredan and processes sign-in and Calendar
+            requests and responses. Neon provides database and authentication infrastructure where
+            Google account identifiers, encrypted Calendar credentials, calendar selections, and
+            bounded event projections are stored. They process Google user data on Uredan&apos;s
+            behalf only to host, store, secure, and operate the user-facing sign-in and Calendar
+            features.
+          </li>
+          <li>
+            <strong>WorkOS:</strong> if you authorize an external client to use Uredan through MCP,
+            WorkOS processes your Uredan owner identifier and Google-authenticated email address to
+            complete that authorization. WorkOS does not receive your Calendar credentials or event
+            projection.
+          </li>
+          <li>
+            <strong>An external client you authorize:</strong> if you separately connect an AI
+            assistant or another client through Uredan&apos;s MCP access and explicitly grant it
+            Calendar access, Uredan returns the same bounded event projection to that client only
+            when it acts on your request. Existing client grants receive no Calendar access
+            automatically. The client is chosen by you and its provider&apos;s privacy terms also
+            apply. Uredan permits the client to process the projection only to provide the specific
+            user-facing feature you requested; Uredan does not authorize the client to retain or use
+            it for another purpose.
+          </li>
+          <li>
+            <strong>Security, support, and legal recipients:</strong> authorized Uredan personnel or
+            contractors may access specific data only with your permission for support, when
+            necessary to investigate security or abuse, or when required by law. We may disclose the
+            minimum data required to courts, regulators, law enforcement, or other competent public
+            authorities when legally obligated.
+          </li>
+          <li>
+            <strong>A business successor:</strong> a transfer as part of a merger, acquisition, or
+            sale of assets would occur only after obtaining your explicit prior consent.
+          </li>
+        </ul>
+        <p>
+          Outside the recipients and limited circumstances listed above, Uredan does not disclose
+          Google user data to Stripe, browser push services, unrelated integration providers,
+          advertisers, data brokers, information resellers, or credit and lending providers. We do
+          not sell it or use or transfer it for advertising, credit decisions, or lending. We do not
+          use or transfer Google user data to develop, improve, or train generalized or
+          non-personalized artificial-intelligence or machine-learning models, and Uredan does not
+          permit an authorized external client to do so.
         </p>
         <p>
           Uredan&apos;s use and transfer of information received from Google Workspace APIs adheres
@@ -129,11 +182,16 @@ export default function PrivacyPage() {
         <p>
           Uredan uses carefully selected infrastructure and service providers. These currently
           include Neon for database and authentication, Vercel for application hosting, Google for
-          sign-in and optional Google Calendar authorization and data access, and Stripe Managed
-          Payments for checkout, subscriptions, payment processing, tax, and merchant-of-record
-          services. If you enable browser reminders, your browser&apos;s push service also processes
-          the subscription endpoint and delivery request. They process information under their own
-          terms or our instructions, depending on their role.
+          sign-in and optional Google Calendar authorization and data access, WorkOS for optional
+          external-client authorization, and Stripe Managed Payments for checkout, subscriptions,
+          payment processing, tax, and merchant-of-record services. If you enable browser reminders,
+          your browser&apos;s push service also processes the subscription endpoint and delivery
+          request. They process information under their own terms or our instructions, depending on
+          their role.
+        </p>
+        <p>
+          Only the recipients and limited circumstances identified in section 4 receive Google user
+          data. Stripe and browser push services do not receive Google user data.
         </p>
       </section>
 
