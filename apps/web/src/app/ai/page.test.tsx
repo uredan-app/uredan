@@ -1,40 +1,31 @@
 import { renderToStaticMarkup } from "react-dom/server";
-import { afterEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import AiAccessPage, { metadata } from "./page";
 
-const previousAppUrl = process.env.NEXT_PUBLIC_APP_URL;
-
-afterEach(() => {
-  if (previousAppUrl === undefined) {
-    delete process.env.NEXT_PUBLIC_APP_URL;
-  } else {
-    process.env.NEXT_PUBLIC_APP_URL = previousAppUrl;
-  }
-});
-
 describe("public AI access page", () => {
-  it("explains outcomes, connection steps, and the permission boundary", () => {
-    process.env.NEXT_PUBLIC_APP_URL = "https://app.uredan.test";
+  it("publishes the current fail-closed pause without setup actions", () => {
     const html = renderToStaticMarkup(AiAccessPage());
 
     expect(html.match(/<h1/g)).toHaveLength(1);
     expect(html).toContain('id="main-content" tabindex="-1"');
-    expect(html).toContain("Plan with AI. Keep Uredan in control.");
-    expect(html).toContain("Make today realistic");
-    expect(html).toContain("Capture without switching");
-    expect(html).toContain("Add Uredan");
-    expect(html).toContain("Review access");
-    expect(html).toContain("Plan naturally");
-    expect(html).toContain("Delete permanently");
-    expect(html).toContain("https://app.uredan.test/settings");
-    expect(html).toContain("https://developers.openai.com/codex/mcp/");
+    expect(html).toContain("External AI connections are temporarily unavailable");
+    expect(html).toContain("No external client can connect");
+    expect(html).toContain("Existing authorizations cannot reach Uredan data");
+    expect(html).toContain("Read-only Calendar stays available in Uredan");
+    expect(html).toContain("Copy for assistant and Open in Codex are absent");
+    expect(html).toContain("Per-client consent");
+    expect(html).toContain('href="/privacy"');
+    expect(html).toContain('href="/support"');
+    expect(html).not.toContain("/settings");
+    expect(html).not.toContain("Open official guide");
     expect(html).not.toMatch(/sk_(?:live|test)_|client_secret=|Bearer ey|owner_id=/i);
   });
 
-  it("publishes canonical, outcome-oriented metadata", () => {
+  it("publishes canonical metadata for the temporary status", () => {
     expect(metadata.alternates).toEqual({ canonical: "/ai" });
-    expect(metadata.description).toContain("Codex");
+    expect(metadata.title).toBe("AI access temporarily unavailable");
+    expect(metadata.description).toContain("temporarily unavailable");
     expect(metadata.openGraph).toMatchObject({ url: "/ai" });
   });
 });

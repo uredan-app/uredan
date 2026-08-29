@@ -82,7 +82,7 @@ describe("Codex task handoff", () => {
     );
 
     try {
-      await openCodexTaskHandoff(task, navigate, { prefix: "", suffix: "" });
+      await openCodexTaskHandoff(task, navigate, { prefix: "", suffix: "" }, true);
     } finally {
       vi.unstubAllGlobals();
     }
@@ -114,13 +114,35 @@ describe("Codex task handoff", () => {
             checklistProgress: { completed: 0, total: 1 }
           },
           navigate,
-          { prefix: "", suffix: "" }
+          { prefix: "", suffix: "" },
+          true
         )
       ).rejects.toThrow("The checklist could not be loaded.");
     } finally {
       vi.unstubAllGlobals();
     }
 
+    expect(navigate).not.toHaveBeenCalled();
+  });
+
+  it("fails closed without preparing or navigating while external AI handoffs are paused", async () => {
+    const navigate = vi.fn();
+    const fetch = vi.fn();
+    vi.stubGlobal("fetch", fetch);
+
+    try {
+      await expect(
+        openCodexTaskHandoff(
+          { id: "paused-handoff", title: "Calendar-derived task", completed: false },
+          navigate,
+          { prefix: "", suffix: "" }
+        )
+      ).rejects.toThrow("External AI handoffs are temporarily unavailable.");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+
+    expect(fetch).not.toHaveBeenCalled();
     expect(navigate).not.toHaveBeenCalled();
   });
 });

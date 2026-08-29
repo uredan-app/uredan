@@ -138,32 +138,20 @@ describe("TaskInspector AI suggestions", () => {
     expect(html).toContain(`maxLength="4000"`);
   });
 
-  it("places the neutral and Codex handoffs in the header before the close action", () => {
+  it("omits external assistant handoffs from the header during verification", () => {
     const html = renderInspector(false);
     const header = html.match(/<header[^>]*>[\s\S]*?<\/header>/)?.[0] ?? "";
-    const copyIndex = header.indexOf("data-task-inspector-copy-assistant");
-    const codexIndex = header.indexOf("data-task-inspector-open-codex");
-    const closeIndex = header.indexOf("data-task-inspector-close");
-
-    expect(copyIndex).toBeGreaterThan(-1);
-    expect(copyIndex).toBeLessThan(codexIndex);
-    expect(codexIndex).toBeGreaterThan(-1);
-    expect(codexIndex).toBeLessThan(closeIndex);
-    expect(header).toContain('aria-label="Copy for assistant"');
-    expect(header).toContain("Copy for assistant");
-    expect(header).toContain('aria-label="Open in Codex"');
-    expect(header).toContain("Open in Codex");
+    expect(header).not.toContain("data-task-inspector-copy-assistant");
+    expect(header).not.toContain("data-task-inspector-open-codex");
+    expect(header).not.toContain("Copy for assistant");
+    expect(header).not.toContain("Open in Codex");
+    expect(header).toContain("data-task-inspector-close");
   });
 
-  it("keeps both presentation-only handoffs available when task details are read only", () => {
+  it("keeps external assistant handoffs absent when task details are read only", () => {
     const html = renderInspector(false, task, true);
-    const copyButton = html.match(/<button[^>]*data-task-inspector-copy-assistant[^>]*>/)?.[0];
-    const codexButton = html.match(/<button[^>]*data-task-inspector-open-codex[^>]*>/)?.[0];
-
-    expect(copyButton).toBeDefined();
-    expect(copyButton).not.toMatch(/\sdisabled(?:=|\s|>)/);
-    expect(codexButton).toBeDefined();
-    expect(codexButton).not.toMatch(/\sdisabled(?:=|\s|>)/);
+    expect(html).not.toContain("data-task-inspector-copy-assistant");
+    expect(html).not.toContain("data-task-inspector-open-codex");
   });
 
   it("keeps the owner primary and lets them cancel an active external work session", async () => {

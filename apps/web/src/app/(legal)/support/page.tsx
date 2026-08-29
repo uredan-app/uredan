@@ -49,9 +49,10 @@ export default function SupportPage() {
       <section>
         <h2>AI access and connected clients</h2>
         <p>
-          For setup, permissions, reconnection, and deletion guidance for ChatGPT, Codex, Claude,
-          and Cursor, start with <Link href="/ai">AI access</Link>. If the documented steps do not
-          resolve the issue, email support and name the client you are using.
+          External-client setup, reconnection, and Uredan&apos;s separate assistant handoffs are
+          temporarily unavailable during Google OAuth verification. Read the current{" "}
+          <Link href="/ai">AI access status</Link>. For help with an earlier ChatGPT, Codex, Claude,
+          or Cursor authorization, email support and name the client you used.
         </p>
       </section>
 

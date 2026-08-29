@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-08-08
-- Amended: 2026-08-16 and 2026-08-20
+- Amended: 2026-08-16, 2026-08-20, and 2026-08-29
 - Partially supersedes:
   [ADR 0013](./0013-personal-task-system-and-navigation.md) and
   [ADR 0014](./0014-advanced-personal-task-workflows.md)
@@ -162,16 +162,46 @@ the provider's default API no-training policy instead of leaving suggestions
 disabled or changing model families. This permits task-suggestion context to
 be retained under the provider's standard abuse-monitoring terms, currently up
 to 30 days unless longer retention is legally required. It does not permit an
-opt-in to training, application or Gateway prompt-content logging, broader task
-context, or content-bearing telemetry. Adding a verified Gateway no-training
-or ZDR route later remains a compatible privacy hardening change.
+opt-in to training, application prompt-content logging, broader task context,
+or content-bearing telemetry. Vercel AI Gateway does not store prompt content
+in the team's request-detail logs; those logs retain only content-free routing,
+usage, latency, tag, and pseudonymous-user metadata. Adding a verified Gateway
+no-training or ZDR route later remains a compatible privacy hardening change.
+
+#### Google-derived task-data amendment (2026-08-29)
+
+A Google OAuth verification audit established that an explicitly created
+Calendar task can carry a copied event title and derived planned-duration
+minutes into the suggestion surface. Its title may be sent in a later manual
+duration, label, or grouping-title request, and its title and planned-minute
+value may be selected as one of the bounded recent-duration examples for a
+later manual or automatic duration request. The current Calendar origin is not
+a durable classification because unlinking deliberately clears it.
+
+The built-in provider chain is Vercel AI Gateway to OpenAI only, using
+`openai/gpt-5.6-luna`. No other gateway, downstream model provider,
+self-hosted model, or offline model is part of this capability. The no-training
+and retention boundary remains the one above: Uredan's team data-sharing
+preference is off, Vercel AI Gateway request-detail logs do not store prompt
+content, OpenAI's default API policy does not use inputs or outputs for training
+unless the API customer explicitly opts in, and standard OpenAI abuse-monitoring
+retention of up to 30 days may apply. This amendment does not claim Zero Data
+Retention or either unavailable Gateway privacy filter.
+
+Production suggestions remain disabled during Google OAuth verification. They
+may be re-enabled only after the public notice names this provider chain,
+purpose, fields, exclusions, retention, and no-training position and Google has
+accepted the disclosure and any consent requirement, or after a separately
+accepted fail-closed design durably excludes Google-derived data through
+unlinking and every copy or derivation path. This is an operational pause using
+the existing rollback state, not a new interface or capability.
 
 The model receives only the minimum context for the selected kind:
 
 - duration and labels receive the task title plus a bounded prefix of notes;
-- automatic duration may additionally receive at most four bounded titles and
-  planned-minute values selected from the owner's recent non-trashed task
-  history as described above;
+- every duration request, manual or automatic, may additionally receive at most
+  four bounded titles and planned-minute values selected from the owner's recent
+  non-trashed task history as described above;
 - labels additionally receive active label names represented by request-local
   opaque references rather than database IDs; and
 - grouping receives only the ordered source titles.
@@ -187,8 +217,9 @@ server-only `UREDAN_TASK_SUGGESTIONS_AI_GATEWAY_API_KEY` environment variable.
 It must not reuse a future chat key. Development, Preview, and Production
 credentials remain independently scoped, and the key is never exposed through
 `NEXT_PUBLIC_`, logs, API responses, source, or MCP output. Gateway account
-settings keep prompt logging disabled, restrict providers to OpenAI for this
-model, and apply a bounded project budget.
+request-detail readback must contain no prompt or response content and only
+content-free operational metadata. Each request restricts providers to OpenAI
+for this model, and the dedicated Gateway key has a bounded budget.
 
 Existing Postgres-backed owner rate limiting runs before Gateway work. Inputs,
 outputs, and generations are bounded; calls time out; HTTP 402, 429, provider
@@ -203,10 +234,18 @@ content.
 `UREDAN_AI_TASK_SUGGESTIONS_ENABLED` gates browser entry points and the
 production adapter. The MCP capability remains schema-registered for parity
 and returns the same stable unavailable result while the adapter is disabled.
-Partial configuration fails closed.
-The initial rollout remains off until the dedicated Gateway key, no-content-log
-setting, provider restriction, budget, preview smoke, rate-limit behavior, and
-production environment isolation are verified.
+Partial configuration fails closed. The initial rollout remains off until the
+dedicated Gateway key, content-free request-detail readback, provider
+restriction, budget, preview smoke, rate-limit behavior, and production
+environment isolation are verified.
+
+The 2026-08-29 Google OAuth verification pause is an additional rollout gate.
+The shared Production flag stays off until the published disclosure and review
+condition in the Google-derived task-data amendment is satisfied, or a durable
+exclusion replaces that path. A configuration update alone is not release
+evidence: the protected release must deploy the exact reviewed commit, and the
+authenticated Production payload must report the capability disabled before a
+reviewer is told remediation is complete.
 
 Rollback disables the shared flag, which also removes the fallback duration and
 the progress indicator. Owners may independently disable automatic

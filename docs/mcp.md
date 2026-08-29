@@ -1,6 +1,6 @@
 # Uredan MCP
 
-Status: protected-production validation enabled; public client release blocked
+Status: protected-production verification pause; public client release blocked
 
 Uredan exposes provider-neutral AI access through a stateless Streamable HTTP MCP
 server at the exact environment-specific `POST /mcp` URL. The bounded
@@ -158,13 +158,16 @@ thin host distribution adapters. Its `work-on-task` workflow can display
 ChatGPT, Codex, Claude, or Cursor only when the host execution context explicitly
 identifies that active host; otherwise it records **External client**. Display
 identity never replaces the signed OAuth client ID used for mutation ownership.
-From an existing task, **Copy for assistant** prepares the exact task ID,
-bounded user-visible Markdown, and saved attachments as absolute Markdown links
-to the owner-authenticated Uredan content route, for manual review and
-submission in any of these clients. Those links carry no credentials and resolve
-only for a request that already holds the owner's Uredan session. Optional device-local prefix and suffix
-text may wrap that prompt. A successful copy does not mean the host opened or work began; only a
-server-confirmed work-session start establishes that state.
+When external assistant handoffs are available, **Copy for assistant** prepares
+the exact task ID, bounded user-visible Markdown, and saved attachments as
+absolute Markdown links to the owner-authenticated Uredan content route, for
+manual review and submission in any of these clients. Those links carry no
+credentials and resolve only for a request that already holds the owner's
+Uredan session. Optional device-local prefix and suffix text may wrap that
+prompt. A successful copy does not mean the host opened or work began; only a
+server-confirmed work-session start establishes that state. Under the current
+Google OAuth verification pause, this action, **Open in Codex**, and their
+Settings controls are absent and their side-effect helpers fail closed.
 The package is prepared for local host testing but does not enable the endpoint
 or prove a public release. Follow
 [`plugin-marketplaces.md`](./plugin-marketplaces.md) for package validation,
@@ -203,6 +206,18 @@ permission policy and projected into the signed MCP token. Creating a task
 requires `tasks:write`. `work_item_create_task` requires both
 `work-sources:read` and `tasks:write`; source listing never confers task-write
 authority.
+
+Signed role permission is technical authorization, not by itself proof that an
+owner consented to share Google-derived data with that exact client or that the
+client's provider plan prohibits generalized-model training. A task created
+from Calendar also exposes its copied title and planned-duration minutes through
+ordinary task reads, independently of Calendar permissions. During the Google
+OAuth verification pause, `UREDAN_MCP_ENABLED=false` therefore closes the
+entire external-client endpoint. The separate **Copy for assistant** and **Open
+in Codex** presentation handoffs are also paused under ADR 0033 because they can
+prepare the same derived ordinary task fields. Re-enable requires the consent,
+durable-lineage, provider-policy, and production-readback gates in ADR 0027;
+changing a WorkOS role alone is insufficient.
 
 Native clients may omit `Origin`; a present origin must exactly match the app
 origin. Only an Authorization-header bearer token is accepted. Production and
@@ -305,7 +320,10 @@ Preview or Development. Environment changes take effect only through a new
 protected production release; changing Vercel configuration alone does not
 activate the runtime.
 
-Production is currently enabled for protected host validation. Keep public
+Production was enabled for protected host validation but is paused as of August
+29, 2026 for Google OAuth verification. Keep `UREDAN_MCP_ENABLED=false` until a
+protected release proves the endpoint and Settings onboarding unavailable and
+the consent and provider-policy gates above are satisfied. Keep public
 marketplace release blocked until the complete root validation, disposable
 database contract suite, protected-resource discovery, OAuth failure paths,
 content-free telemetry, provider/rate-limit/audit outage behavior, and the same

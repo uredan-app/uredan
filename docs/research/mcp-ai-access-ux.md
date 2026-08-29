@@ -1732,3 +1732,109 @@ OAuth connection when its signed permission configuration is present.
 - Keep merge, deployment, WorkOS permission configuration, live host proof, and
   public marketplace publication as separate evidence. Publication remains out
   of scope without explicit approval.
+
+## 2026-08-29 Google-data consent and external-client verification pause
+
+Status: Accepted fail-closed rollout correction
+
+Reviewed: 2026-08-29
+
+### User outcome, current journey, and evidence
+
+Google Calendar data does not leave Uredan through an external AI client while
+its exact client-level consent and provider data-use boundary are unproven. The
+ordinary Planner, Plan, Timeline, Calendar connection, and explicit
+event-to-task journeys remain available and gain no step. The existing MCP
+feature-off state removes **AI access** guidance from Settings and makes the
+remote endpoint unavailable; it is an occasional integration pause, not a new
+daily-planning interaction.
+
+The signed-permission correction above was re-audited against the deployed
+authorization shape. Dynamic clients request only standard identity scopes,
+while Uredan capabilities come from WorkOS role permissions projected into the
+token. Those role permissions are owner-wide, not a separate consent decision
+for each client. The current Settings sentence saying that each client asks for
+the listed Uredan permissions during OAuth is therefore not proven. An enabled
+client could also use an account tier or privacy setting that permits provider
+training, and Uredan neither selects nor observes that tier. A policy sentence
+cannot enforce a third party's model-training behavior.
+
+This is a narrow rollback of the exact existing MCP journey, so the current
+external-client research above remains the relevant product evidence. No new
+competitive workflow study would change the safest insertion point: the
+existing fail-closed `UREDAN_MCP_ENABLED` boundary.
+
+### Options and decision
+
+1. Leave MCP Calendar access enabled and rely on policy text prohibiting client
+   retention or training. Rejected because Uredan cannot enforce that promise
+   for an arbitrary user-selected host, plan, workspace policy, or model.
+2. Remove only Calendar permissions from the current WorkOS role. Rejected as
+   the immediate recovery because it still would not establish per-client
+   consent, would depend on mutable dashboard state, and has no repository-owned
+   Calendar-specific rollout/readback contract.
+3. Add a new Calendar-only MCP gate in this disclosure release. Rejected because
+   it adds a second authorization configuration surface under time-sensitive
+   review when the accepted global rollback already closes every external data
+   path.
+4. Set `UREDAN_MCP_ENABLED=false` in Production and keep every external client
+   unavailable through Google verification, and pause the separate explicit
+   assistant handoff actions under ADR 0033. Selected as the smallest complete,
+   reversible, fail-closed control. Re-enabling requires a separately accepted
+   per-client consent authority covering both Calendar projections and
+   Google-derived fields copied into ordinary tasks, a durable lineage or
+   exclusion rule through unlink/copy/derivation, and provider-plan controls
+   that prove Google-derived data cannot train or improve a generalized or
+   non-personalized model.
+
+### State, responsive, accessibility, privacy, and rollback
+
+Feature-off behavior is implemented and tested: Settings renders no AI access
+or assistant-copy section, task menus/details omit **Copy for assistant** and
+**Open in Codex**, their side-effect helpers fail before preparation or
+transfer, and `/mcp` exposes no tools. Existing WorkOS authorizations and local
+grant records are not deleted by the pause, so restoring or revoking a corrected
+design remains possible; none can reach Uredan data while the endpoint is off.
+Browser Calendar authorization, projections, dismissal, task capture,
+reconnect, disconnect, cleanup, and ordinary provider-neutral task copy remain
+separate and available.
+
+The global pause is required rather than a Calendar-tool-only pause because a
+task created from an event contains the copied title and planned date and, for a
+timed event, planned start and duration in ordinary task fields. A client holding
+`tasks:read` could otherwise receive those Google-derived values even without
+`calendar:read`. Unlinking clears origin/source/event association without
+clearing copied fields; disconnecting Calendar leaves the task and its
+origin/source link intact; and duplicating it keeps ordinary copied
+title/date/duration fields while dropping origin and planned start.
+
+No new component, copy surface, focus transition, layout, touch target, motion,
+empty state, error state, or destructive action is introduced. At 375 px,
+desktop widths, keyboard, touch, screen reader, reduced motion, read-only, and
+offline states, the already-tested MCP-disabled Settings result remains the
+authority. The rollback is a protected release with the same global flag; a
+configuration update without deployment is not live evidence.
+
+### Whole-journey verification plan
+
+- update the public privacy notice so it does not claim current external-client
+  Calendar transfer or per-client Calendar consent;
+- run MCP, architecture, environment, plugin, formatting, lint, typecheck,
+  focused app/web tests, and production builds on Node 22;
+- promote the exact reviewed commit through the protected release after both
+  `UREDAN_MCP_ENABLED=false` and the separate built-in-suggestion flag are in
+  the Production environment;
+- verify anonymous production `/mcp` and protected-resource discovery are
+  unavailable, authenticated Settings omits AI access, and existing clients
+  cannot list or call tools;
+- verify authenticated task menus/details omit **Copy for assistant** and
+  **Open in Codex**, assistant-copy Settings are absent, side-effect helpers fail
+  closed, and ordinary task copy remains available;
+- verify public **/ai** and Support present the unavailable state without a
+  Settings setup action or active connection instructions;
+- verify the authenticated Production payload still reports Calendar enabled,
+  Calendar remains usable inside Uredan, and built-in suggestions report
+  disabled; and
+- keep the Google reply, MCP reconnection, permission-role changes, and any
+  future re-enable action separate until their exact evidence and confirmation
+  gates pass.

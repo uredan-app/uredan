@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, fn, userEvent, within } from "storybook/test";
+import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 
 import { DailyPlanningRitual } from "./daily-planning-ritual";
 
@@ -54,7 +54,7 @@ export const Review: Story = {
     const canvas = within(canvasElement.ownerDocument.body);
     const heading = canvas.getByRole("heading", { name: "Start with what carried forward" });
     await expect(heading).toBeVisible();
-    await expect(heading).toHaveFocus();
+    await waitFor(() => expect(heading).toHaveFocus());
     await userEvent.tab();
     await expect(canvas.getByRole("button", { name: "Exit" })).toHaveFocus();
     await userEvent.click(canvas.getByRole("button", { name: "Continue" }));

@@ -13,6 +13,17 @@ describe("Privacy notice", () => {
     expect(html).toContain("generalized or non-personalized artificial-intelligence");
     expect(html).toContain("Limited Use requirements");
     expect(html).toContain("not been confirmed for 30 days is removed");
+    expect(html).toContain("A task you explicitly create from a Calendar event is separate");
+    expect(html).toContain("chosen planned date");
+    expect(html).toContain("planned start and planned-duration minutes");
+    expect(html).toContain("Moving the task to Trash does not erase these fields");
+    expect(html).toContain("Unlink");
+    expect(html).toContain("current Calendar origin, source link, and event association");
+    expect(html).toContain("does not erase the copied task fields");
+    expect(html).toContain("does not alter a task already created from an event");
+    expect(html).toContain("Calendar origin and source link");
+    expect(html).toContain("Duplicating it creates a separate unlinked task");
+    expect(html).toContain("but not its Calendar source link or planned start");
     expect(html).toContain("disconnect a Google Calendar account in Integrations");
     expect(html).toContain("Google Calendar refresh credentials are encrypted at rest");
   });
@@ -30,19 +41,68 @@ describe("Privacy notice", () => {
     );
     expect(googleSection).toContain("Neon provides database and authentication infrastructure");
     expect(googleSection).toContain("encrypted Calendar credentials");
+    expect(googleSection).toContain("Vercel AI Gateway");
+    expect(googleSection).toContain("routes requests only to OpenAI");
+    expect(googleSection).toContain("openai/gpt-5.6-luna");
+    expect(googleSection).toContain("A manual or automatic duration request");
+    expect(googleSection).toContain("up to four relevant prior task titles");
+    expect(googleSection).toContain("Automatic new-task duration is on by default");
+    expect(googleSection).toContain("copied event title and planned date");
+    expect(googleSection).toContain("a timed event can also supply planned start");
+    expect(googleSection).toContain("title and duration, when present");
+    expect(googleSection).toContain("manual duration, label, or grouping-title suggestion");
+    expect(googleSection).toContain(
+      "Calendar credentials, calendar-list data, raw event responses"
+    );
+    expect(googleSection).toContain("attendee identities, descriptions, organizer addresses");
+    expect(googleSection).toContain(
+      "locations, conference details, attachments, and Google event links are excluded"
+    );
+    expect(googleSection).toContain("one-way owner pseudonym");
+    expect(googleSection).toContain(
+      "does not send your email address or Google account identifier"
+    );
+    expect(googleSection).toContain("does not store prompt content");
+    expect(googleSection).toContain(
+      "not enabled optional data sharing for model training or improvement"
+    );
+    expect(googleSection).toContain("not used to train or improve its models by default");
+    expect(googleSection).toContain("does not claim Zero Data Retention");
+    expect(googleSection).toContain("up to 30 days");
+    expect(googleSection).toContain("No other downstream model provider");
     expect(googleSection).toContain("WorkOS processes your Uredan owner identifier");
     expect(googleSection).toContain(
       "WorkOS does not receive your Calendar credentials or event projection"
     );
-    expect(googleSection).toContain("An external client you authorize");
     expect(googleSection).toContain(
-      "Existing client grants receive no Calendar access automatically"
+      "External AI clients do not currently receive Google user data"
     );
+    expect(googleSection).toContain("ChatGPT");
+    expect(googleSection).toContain("Codex from OpenAI");
+    expect(googleSection).toContain("Claude from Anthropic");
+    expect(googleSection).toContain("Cursor from Anysphere");
+    expect(googleSection).toContain("external-client MCP endpoint is disabled");
+    expect(googleSection).toContain(
+      "Calendar access and ordinary task access are both unavailable"
+    );
+    expect(googleSection).toContain("direct and derived Google data");
+    expect(googleSection).toContain("provider data-use protections");
+    expect(googleSection).toContain("Copy for assistant");
+    expect(googleSection).toContain("Open in Codex");
+    expect(googleSection).toContain("actions and their Settings controls are also unavailable");
+    expect(googleSection).toContain("ordinary provider-neutral copy remains available");
+    expect(googleSection).toContain(
+      "Pausing external-client access does not itself delete an earlier WorkOS authorization record"
+    );
+    expect(googleSection).toContain("account deletion revokes provider access");
     expect(googleSection).toContain("courts, regulators, law enforcement");
     expect(googleSection).toContain("only after obtaining your explicit prior consent");
-    expect(googleSection).toContain("Uredan does not disclose Google user data to Stripe");
+    expect(googleSection).toContain(
+      "Uredan does not disclose Google user data to external AI clients, Stripe"
+    );
     expect(googleSection).toContain(
       "develop, improve, or train generalized or non-personalized artificial-intelligence"
     );
+    expect(html).toContain("does not prefill Stripe Checkout");
   });
 });

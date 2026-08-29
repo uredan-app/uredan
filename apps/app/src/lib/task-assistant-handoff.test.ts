@@ -104,7 +104,7 @@ describe("assistant task handoff", () => {
     vi.stubGlobal("fetch", stubHandoffFetch({ checklistItems, attachments }));
 
     try {
-      await copyTaskAssistantHandoff(task, writeText, { prefix: "", suffix: "" });
+      await copyTaskAssistantHandoff(task, writeText, { prefix: "", suffix: "" }, true);
     } finally {
       vi.unstubAllGlobals();
     }
@@ -142,7 +142,7 @@ describe("assistant task handoff", () => {
     };
 
     await expect(
-      copyTaskAssistantHandoff(task, writeText, { prefix: "", suffix: "" })
+      copyTaskAssistantHandoff(task, writeText, { prefix: "", suffix: "" }, true)
     ).rejects.toThrow("clipboard unavailable");
     expect(writeText).toHaveBeenCalledOnce();
 
@@ -153,12 +153,34 @@ describe("assistant task handoff", () => {
         copyTaskAssistantHandoff(
           { ...task, attachments: undefined, checklistProgress: { completed: 0, total: 1 } },
           writeText,
-          { prefix: "", suffix: "" }
+          { prefix: "", suffix: "" },
+          true
         )
       ).rejects.toThrow("The checklist could not be loaded.");
     } finally {
       vi.unstubAllGlobals();
     }
+    expect(writeText).not.toHaveBeenCalled();
+  });
+
+  it("fails closed before preparing or copying while external AI handoffs are paused", async () => {
+    const writeText = vi.fn(async () => undefined);
+    const fetch = vi.fn();
+    vi.stubGlobal("fetch", fetch);
+
+    try {
+      await expect(
+        copyTaskAssistantHandoff(
+          { id: "paused-handoff", title: "Calendar-derived task", completed: false },
+          writeText,
+          { prefix: "", suffix: "" }
+        )
+      ).rejects.toThrow("External AI handoffs are temporarily unavailable.");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+
+    expect(fetch).not.toHaveBeenCalled();
     expect(writeText).not.toHaveBeenCalled();
   });
 });

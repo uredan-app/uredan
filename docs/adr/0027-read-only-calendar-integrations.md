@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-08-09
+- Amended: 2026-08-29 (external-client Google-data verification pause)
 - Amended: 2026-08-25 (consolidated account and calendar preferences)
 - Amended: 2026-08-16 (explicit task-origin unlinking and projection recovery)
 - Amended: 2026-08-12 (Planner projection, explicit task creation, Busy time, task provenance, and linked-task recovery)
@@ -448,7 +449,37 @@ owner predicates, date window, redaction, stale state, and stable errors. MCP
 requires `calendar:read` for projections and `calendar:write` for the
 owner-scoped Planner visibility preference; the latter never grants Google
 Calendar writes. Explicit event-to-task creation additionally requires
-`tasks:write`. Existing AI grants receive no calendar access implicitly.
+`tasks:write`. Signed scope and permission claims remain technical
+resource-server authority; they do not by themselves prove a separate
+per-client consent decision for Calendar or Google-derived task data.
+
+#### External-client Google-data verification pause (2026-08-29)
+
+Signed WorkOS role permissions are technical resource-server authority, not a
+proven separate consent decision for each external client. They also do not
+bound a client provider's model, account tier, workspace policy, retention, or
+training setting. In addition, a Calendar-created task carries the copied event
+title and planned date and, for a timed event, planned start and duration in
+ordinary task fields. `tasks:read` could therefore expose Google-derived data
+even when a client lacks `calendar:read`; unlinking clears the current origin,
+source link, and event association without clearing copied task content. A
+Calendar-account disconnect removes connection data and event projections but
+does not alter an already-created task or its current origin/source link, while
+task duplication keeps ordinary copied title/date/duration fields but drops the
+Calendar origin and planned start.
+
+Production MCP therefore remains globally disabled during Google OAuth
+verification. The separate **Copy for assistant** and **Open in Codex**
+presentation handoffs and assistant-copy Settings controls are paused as well.
+This keeps both Calendar projections and Google-derived ordinary task fields
+unavailable to ChatGPT, Codex, Claude, Cursor, and every other external AI
+client through a Uredan integration while the browser Calendar experience and
+ordinary provider-neutral copy remain available. Re-enabling requires a
+separately accepted per-client consent authority covering both data paths,
+durable lineage or exclusion through unlinking and derivation, and verified
+provider-plan controls that prevent generalized or non-personalized model
+training or improvement. Registry and application parity remain checked while
+the transport and handoff helpers return their feature-off results.
 
 Read-only entitlement preserves known event visibility and always permits safe
 disconnect/revocation. When billing is live and an entitlement becomes

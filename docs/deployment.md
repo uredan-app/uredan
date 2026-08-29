@@ -643,20 +643,48 @@ Generation remains absent unless both
 keys separately for Production and nonproduction; never reuse them for chat or
 another AI complexity tier.
 
+As of August 29, 2026, Production is in the Google OAuth verification pause.
+Keep `UREDAN_AI_TASK_SUGGESTIONS_ENABLED=false` through that review. The pause
+does not disable Calendar projections, event-to-task capture, or manual
+task-property controls. Keep the separate `UREDAN_MCP_ENABLED=false` gate in
+Production as well: current role-derived MCP permissions do not prove a
+per-client Google-data consent decision, and ordinary task reads can expose a
+copied Calendar title and planned-duration minutes without a Calendar
+permission. Publish the reviewed privacy notice and run the protected release
+before treating either environment-variable update as effective; read back the
+authenticated Production payload, require `aiTaskSuggestionsEnabled: false`,
+prove the MCP endpoint unavailable, and verify task menus, task details, and
+Settings omit every explicit assistant handoff before telling the reviewer that
+remediation is complete. Verify public **/ai** and Support also show the pause
+and offer no connection setup action. The repository-owned
+`EXTERNAL_AI_HANDOFFS_ENABLED=false` pause also makes the clipboard and Codex
+side-effect helpers fail before preparing task context. The Assistant copy
+Settings controls are removed rather than controlled by that constant, so the
+full feature cannot return through one local switch. Ordinary provider-neutral
+task copy remains available.
+
 Before enabling either environment:
 
-1. disable Gateway prompt logging for the project;
+1. confirm a synthetic Gateway request-detail readback contains only
+   content-free operational metadata and no prompt or response content;
 2. confirm the selected route remains OpenAI and the relevant provider account
-   has not opted in to API data sharing. Per the accepted ADR 0023 amendment,
-   task-suggestion requests rely on the provider's default API no-training
-   policy and do not send Gateway ZDR or no-training routing filters. Standard
-   abuse-monitoring retention, currently up to 30 days unless legally required
-   longer, may apply;
-3. verify the manual-suggestion 20-request-per-owner-per-minute browser limit,
+   and the Uredan team have not opted in to data sharing for model training. Per
+   the accepted ADR 0023 amendment, task-suggestion requests rely on the
+   provider's default API no-training policy and do not send Gateway ZDR or
+   no-training routing filters. Standard abuse-monitoring retention, currently
+   up to 30 days unless legally required longer, may apply;
+3. confirm the published privacy notice names Vercel AI Gateway, OpenAI, the
+   exact model and bounded purpose, the possible Google-derived title and
+   planned-duration path, excluded Calendar fields, no-training position, and
+   retention boundary. Re-enable Production only after Google accepts that
+   disclosure and any required consent surface, or after a separately accepted
+   durable classification excludes Google-derived data through unlinking and
+   every copy or derivation path;
+4. verify the manual-suggestion 20-request-per-owner-per-minute browser limit,
    the task-mutation and MCP limits, the general eight-second timeout and
    128-output-token budget, the automatic-duration 2.5-second timeout with no
    retry and a 24-output-token ceiling, and content-free telemetry;
-4. run a structured-output smoke with synthetic task text only, then test
+5. run a structured-output smoke with synthetic task text only, then test
    duration review-and-save, automatic duration with similar synthetic history,
    explicit-duration and owner-preference bypass, manual label application,
    grouping-title edit protection, offline/read-only behavior, version

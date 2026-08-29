@@ -720,6 +720,8 @@ test("disables every planner mutation in the read-only fixture", async ({ page }
       name: "Actions for Shape the day before it shapes you"
     });
     await expect(readOnlyMenu.getByRole("menuitem", { name: "Open details" })).toBeEnabled();
+    await expect(readOnlyMenu.getByRole("menuitem", { name: "Copy for assistant" })).toHaveCount(0);
+    await expect(readOnlyMenu.getByRole("menuitem", { name: "Open in Codex" })).toHaveCount(0);
     await expect(readOnlyMenu.getByRole("menuitem", { name: "Copy as Markdown" })).toBeEnabled();
     await expect(readOnlyMenu.getByRole("menuitem", { name: "Mark complete" })).toHaveAttribute(
       "data-disabled"
@@ -745,7 +747,12 @@ test("disables every planner mutation in the read-only fixture", async ({ page }
   );
   await expect(inspector.getByText("Read only", { exact: true })).toBeVisible();
   await expect(inspector.getByRole("textbox", { name: "Task", exact: true })).toBeDisabled();
-  await expect(inspector.getByRole("textbox", { name: /^Notes/ })).toBeDisabled();
+  await expect(
+    inspector.getByText("Choose the one outcome that would make today feel complete.", {
+      exact: true
+    })
+  ).toBeVisible();
+  await expect(inspector.getByRole("textbox", { name: /^Notes/ })).toHaveCount(0);
   await expect(
     inspector.getByRole("button", {
       name: "Planned time for Shape the day before it shapes you: 45 minutes"
@@ -769,4 +776,6 @@ test("disables every planner mutation in the read-only fixture", async ({ page }
   await expect(inspector.getByRole("button", { name: "Add reminder" })).toBeDisabled();
   await expect(inspector.getByRole("button", { name: "Move to Trash" })).toBeDisabled();
   await expect(inspector.getByRole("button", { name: "Save changes" })).toHaveCount(0);
+  await expect(inspector.getByRole("button", { name: "Copy for assistant" })).toHaveCount(0);
+  await expect(inspector.getByRole("button", { name: "Open in Codex" })).toHaveCount(0);
 });

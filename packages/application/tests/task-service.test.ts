@@ -412,13 +412,26 @@ describe("task application service", () => {
       })
       .mockResolvedValueOnce({ kind: "grouping_title", title: "Review and publish the plan" });
     const ports = createPorts({
+      profiles: {
+        ensure: vi.fn().mockResolvedValue({
+          timezone: "Europe/Zagreb",
+          automaticDurationEnabled: false
+        })
+      },
       tasks: {
         ...createPorts().tasks,
         get: vi.fn(async (_ownerId, requestedTaskId) =>
           requestedTaskId === secondTaskId
             ? { ...task, id: secondTaskId, title: "Publish the plan", version: 4 }
             : task
-        )
+        ),
+        listRecentDurationExamples: vi.fn().mockResolvedValue([
+          { title: "Review the day", plannedMinutes: 25 },
+          { title: "Review the week", plannedMinutes: 45 },
+          { title: "Review daily notes", plannedMinutes: 15 },
+          { title: "Review the launch", plannedMinutes: 35 },
+          { title: "Review the quarter", plannedMinutes: 60 }
+        ])
       },
       suggestions: {
         listActiveLabels: vi.fn().mockResolvedValue([
@@ -435,6 +448,16 @@ describe("task application service", () => {
       application.suggest(principal, { kind: "duration", taskId, expectedVersion: 3 })
     ).resolves.toEqual({
       suggestion: { kind: "duration", taskId, taskVersion: 3, minutes: 35 }
+    });
+    expect(generate.mock.calls[0]?.[1]).toEqual({
+      kind: "duration",
+      task: { title: "Review the day", notes: null },
+      previousDurations: [
+        { title: "Review the day", minutes: 25 },
+        { title: "Review the week", minutes: 45 },
+        { title: "Review the launch", minutes: 35 },
+        { title: "Review the quarter", minutes: 60 }
+      ]
     });
     await expect(
       application.suggest(principal, { kind: "labels", taskId, expectedVersion: 3 })

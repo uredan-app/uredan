@@ -22,8 +22,8 @@ export default function PrivacyPage() {
         <strong>In plain language</strong>
         <p>
           We use the information needed to run Uredan, protect your account, show Google Calendar
-          events you explicitly connect, and manage a subscription. We do not sell your task or
-          Google Calendar content.
+          events you explicitly connect, provide optional bounded task suggestions when available,
+          and manage a subscription. We do not sell your task or Google Calendar content.
         </p>
       </div>
 
@@ -81,6 +81,10 @@ export default function PrivacyPage() {
           <li>Authenticate you and provide the planner.</li>
           <li>Save, synchronize, and roll forward your tasks.</li>
           <li>
+            Provide optional task-property suggestions and automatic new-task duration when those
+            features are available and enabled.
+          </li>
+          <li>
             Show selected Google Calendar events read-only beside your tasks and keep that view
             synchronized across your signed-in devices.
           </li>
@@ -104,9 +108,7 @@ export default function PrivacyPage() {
           let you choose calendars. It uses the selected, privacy-minimized event projections only
           to show events in Planner, Plan, and Timeline; let you explicitly create a separate Uredan
           task from an event; let derived automatic task placement avoid timed events that Google
-          marks Busy; and, if you separately authorize Calendar access for an external client,
-          answer your request through Uredan&apos;s MCP access. Uredan cannot create, edit, delete,
-          accept, or decline Google Calendar events.
+          marks Busy. Uredan cannot create, edit, delete, accept, or decline Google Calendar events.
         </p>
         <p>
           <strong>Who receives Google user data.</strong> Uredan shares, transfers, or otherwise
@@ -127,20 +129,42 @@ export default function PrivacyPage() {
             features.
           </li>
           <li>
-            <strong>WorkOS:</strong> if you authorize an external client to use Uredan through MCP,
-            WorkOS processes your Uredan owner identifier and Google-authenticated email address to
-            complete that authorization. WorkOS does not receive your Calendar credentials or event
-            projection.
+            <strong>Vercel AI Gateway and OpenAI:</strong> when optional built-in task suggestions
+            are enabled, Vercel AI Gateway is Uredan&apos;s only AI gateway and routes requests only
+            to OpenAI&apos;s <code>openai/gpt-5.6-luna</code> model. Manual-suggestion content is
+            limited to the bounded task title and limited notes, applicable active label names
+            represented by request-local references, or the selected task titles needed for the
+            requested result. A manual or automatic duration request can also include up to four
+            relevant prior task titles and planned-duration-minute values. Automatic new-task
+            duration is on by default when this feature is available, and you can disable it in
+            Planning settings; its request uses the new task&apos;s bounded title and limited notes.
+            A task you explicitly create from a Calendar event keeps the copied event title and
+            planned date; a timed event can also supply planned start and planned-duration minutes.
+            Of those copied values, its title may later be included in a manual duration, label, or
+            grouping-title suggestion, and its title and duration, when present, may be included in
+            a relevant history example for a later manual or automatic duration request. Calendar
+            credentials, calendar-list data, raw event responses, attendee identities, descriptions,
+            organizer addresses, locations, conference details, attachments, and Google event links
+            are excluded. Each request also carries a one-way owner pseudonym and content-free
+            environment, feature, and suggestion-kind tags for abuse controls and routing; Uredan
+            does not send your email address or Google account identifier for this purpose. Vercel
+            AI Gateway does not store prompt content in Uredan&apos;s request logs, and Uredan has
+            not enabled optional data sharing for model training or improvement. OpenAI states that
+            API inputs and outputs are not used to train or improve its models by default unless the
+            API customer explicitly opts in. No other downstream model provider, self-hosted model,
+            or offline model is used for this feature. Uredan does not claim Zero Data Retention:
+            OpenAI may retain API inputs and outputs in its default abuse-monitoring logs for up to
+            30 days unless longer retention is legally required.
           </li>
           <li>
-            <strong>An external client you authorize:</strong> if you separately connect an AI
-            assistant or another client through Uredan&apos;s MCP access and explicitly grant it
-            Calendar access, Uredan returns the same bounded event projection to that client only
-            when it acts on your request. Existing client grants receive no Calendar access
-            automatically. The client is chosen by you and its provider&apos;s privacy terms also
-            apply. Uredan permits the client to process the projection only to provide the specific
-            user-facing feature you requested; Uredan does not authorize the client to retain or use
-            it for another purpose.
+            <strong>WorkOS:</strong> when external-client access is available and you authorize a
+            client to use Uredan through MCP, WorkOS processes your Uredan owner identifier and
+            Google-authenticated email address to complete that authorization. WorkOS does not
+            receive your Calendar credentials or event projection. Pausing external-client access
+            does not itself delete an earlier WorkOS authorization record, but the disabled endpoint
+            cannot use it to reach Uredan data. Connected-client revocation is available when the
+            administration surface is enabled, and account deletion revokes provider access before
+            deleting the Uredan identity or stops if that cleanup cannot be confirmed.
           </li>
           <li>
             <strong>Security, support, and legal recipients:</strong> authorized Uredan personnel or
@@ -155,13 +179,28 @@ export default function PrivacyPage() {
           </li>
         </ul>
         <p>
+          <strong>External AI clients do not currently receive Google user data.</strong>{" "}
+          Uredan&apos;s entire external-client MCP endpoint is disabled during Google OAuth
+          verification. This includes ChatGPT and Codex from OpenAI, Claude from Anthropic, Cursor
+          from Anysphere, and any other compatible client. Uredan does not receive or control the
+          model, account or service tier, workspace policy, or provider data-use setting for those
+          clients. Calendar access and ordinary task access are both unavailable, so a client also
+          cannot read a task title or planned-duration minutes copied from a Calendar event.
+          Uredan&apos;s separate <strong>Copy for assistant</strong> and{" "}
+          <strong>Open in Codex</strong>
+          actions and their Settings controls are also unavailable; ordinary provider-neutral copy
+          remains available for the owner&apos;s own use. External-client access and assistant
+          handoffs will not be enabled unless Uredan first provides a separate per-client consent
+          control for direct and derived Google data and verifies provider data-use protections that
+          prevent generalized or non-personalized model training or improvement.
+        </p>
+        <p>
           Outside the recipients and limited circumstances listed above, Uredan does not disclose
-          Google user data to Stripe, browser push services, unrelated integration providers,
-          advertisers, data brokers, information resellers, or credit and lending providers. We do
-          not sell it or use or transfer it for advertising, credit decisions, or lending. We do not
-          use or transfer Google user data to develop, improve, or train generalized or
-          non-personalized artificial-intelligence or machine-learning models, and Uredan does not
-          permit an authorized external client to do so.
+          Google user data to external AI clients, Stripe, browser push services, unrelated
+          integration providers, advertisers, data brokers, information resellers, or credit and
+          lending providers. We do not sell it or use or transfer it for advertising, credit
+          decisions, or lending. We do not use or transfer Google user data to develop, improve, or
+          train generalized or non-personalized artificial-intelligence or machine-learning models.
         </p>
         <p>
           Uredan&apos;s use and transfer of information received from Google Workspace APIs adheres
@@ -183,15 +222,22 @@ export default function PrivacyPage() {
           Uredan uses carefully selected infrastructure and service providers. These currently
           include Neon for database and authentication, Vercel for application hosting, Google for
           sign-in and optional Google Calendar authorization and data access, WorkOS for optional
-          external-client authorization, and Stripe Managed Payments for checkout, subscriptions,
-          payment processing, tax, and merchant-of-record services. If you enable browser reminders,
-          your browser&apos;s push service also processes the subscription endpoint and delivery
-          request. They process information under their own terms or our instructions, depending on
-          their role.
+          external-client authorization, Vercel AI Gateway and OpenAI for the optional bounded task
+          suggestions described in section 4, and Stripe Managed Payments for checkout,
+          subscriptions, payment processing, tax, and merchant-of-record services. A separately
+          authorized ChatGPT, Codex, Claude, Cursor, or other compatible client would operate under
+          its provider&apos;s terms when external-client access is available; that endpoint and the
+          separate assistant handoff actions are currently disabled, and those clients do not
+          receive Google user data through Uredan. If you enable browser reminders, your
+          browser&apos;s push service also processes the subscription endpoint and delivery request.
+          They process information under their own terms or our instructions, depending on their
+          role.
         </p>
         <p>
           Only the recipients and limited circumstances identified in section 4 receive Google user
-          data. Stripe and browser push services do not receive Google user data.
+          data. Stripe and browser push services do not receive Google user data from Uredan. Uredan
+          does not prefill Stripe Checkout with your Google-authenticated account email; you provide
+          purchase contact and payment details directly to Stripe.
         </p>
       </section>
 
@@ -210,6 +256,32 @@ export default function PrivacyPage() {
           or disconnecting an account removes the affected local choices, credentials, and event
           projections after the server confirms the change. An exact shared event may remain if
           another connected account still provides selected access to it.
+        </p>
+        <p>
+          A task you explicitly create from a Calendar event is separate ordinary planner data. It
+          keeps the copied event title and chosen planned date; a timed event also supplies a
+          planned start and planned-duration minutes. Each copied task field remains until you
+          change that field, permanently delete the task, or delete your Uredan account. Moving the
+          task to Trash does not erase these fields; Trash retains it until permanent deletion.
+        </p>
+        <p>
+          Choosing <strong>Unlink</strong> removes the task&apos;s current Calendar origin, source
+          link, and event association, but it does not erase the copied task fields. Disconnecting a
+          Calendar account removes that connection&apos;s credentials, selections, and event
+          projections, but it does not alter a task already created from an event or remove that
+          task&apos;s Calendar origin and source link. You can separately Unlink, edit, move to
+          Trash, or permanently delete that task. Duplicating it creates a separate unlinked task
+          that keeps ordinary copied fields including its title, planned date, and duration when
+          present, but not its Calendar source link or planned start. Those duplicated fields follow
+          the same edit, permanent-deletion, and account-deletion retention rules.
+        </p>
+        <p>
+          When optional built-in task suggestions are enabled, application and Vercel AI Gateway
+          request logs do not store prompt content. Uredan may retain content-free operational
+          records such as a request identifier, model, token counts, latency, outcome, and a one-way
+          owner pseudonym. As described in section 4, Uredan does not claim Zero Data Retention:
+          OpenAI may retain API inputs and outputs in its default abuse-monitoring logs for up to 30
+          days unless longer retention is legally required.
         </p>
       </section>
 
@@ -230,9 +302,11 @@ export default function PrivacyPage() {
           data-protection authority. You can change planner information directly and delete your
           account from account settings. You can choose individual calendars, disconnect a Google
           Calendar account in Integrations, and also revoke Uredan in your Google Account access
-          controls. You can disable browser reminders in Uredan settings and in your browser or
-          operating system. Use <Link href="/support">Uredan support</Link> for another privacy
-          request.
+          controls. When built-in task suggestions are available, you choose whether to request a
+          manual suggestion; automatic new-task duration is on by default and can be disabled in
+          Planning settings. You can disable browser reminders in Uredan settings and in your
+          browser or operating system. Use <Link href="/support">Uredan support</Link> for another
+          privacy request.
         </p>
       </section>
 

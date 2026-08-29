@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-07-27
+- Amended: 2026-08-29
 - Superseded in part by:
   [ADR 0015](./0015-unlimited-alpha-access.md)
 
@@ -21,6 +22,13 @@ Use Stripe Managed Payments and hosted Checkout. Offer:
 The server maps these public plan keys to Stripe price IDs. Prices are presented
 tax-inclusive where supported, and Checkout always discloses the actual charge
 and cadence.
+
+Uredan does not send the Google-authenticated session email to Stripe for
+Checkout prefill. When no Stripe customer already exists, hosted Checkout
+collects purchase contact and payment details directly from the customer. When
+one exists, Uredan sends only the persisted Stripe customer identifier. The
+internal Uredan owner reference and plan metadata remain necessary for signed
+webhook reconciliation and do not contain a Google account identifier.
 
 The app creates a full-access 72-hour trial at the first authenticated product
 request without Checkout or a payment method. After expiry, data stays readable

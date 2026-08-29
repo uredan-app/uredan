@@ -1,7 +1,37 @@
 import type Stripe from "stripe";
 import { describe, expect, it, vi } from "vitest";
 
-import { migrateSubscriptionMetadata, subscriptionPlanFromMetadata } from "../src/server";
+import {
+  createCheckoutSession,
+  migrateSubscriptionMetadata,
+  subscriptionPlanFromMetadata
+} from "../src/server";
+
+describe("Stripe checkout data minimization", () => {
+  it("does not transfer the Uredan account email when Stripe has no existing customer", async () => {
+    const create = vi.fn(async (_params: Stripe.Checkout.SessionCreateParams) => ({
+      id: "cs_123",
+      url: "https://checkout.stripe.test"
+    }));
+    const stripe = { checkout: { sessions: { create } } } as unknown as Stripe;
+
+    await createCheckoutSession(
+      {
+        ownerId: "owner-1",
+        plan: "weekly_eur",
+        successUrl: "https://app.uredan.test/planner?checkout=success",
+        cancelUrl: "https://app.uredan.test/planner?checkout=canceled",
+        priceIds: { weekly_eur: "price_weekly", annual_eur: "price_annual" }
+      },
+      stripe
+    );
+
+    expect(create).toHaveBeenCalledOnce();
+    const params = create.mock.calls[0]?.[0];
+    expect(params).not.toHaveProperty("customer_email");
+    expect(params).not.toHaveProperty("customer");
+  });
+});
 
 describe("Stripe subscription metadata migration", () => {
   it("reads the transitional plan and canonicalizes provider metadata", async () => {
