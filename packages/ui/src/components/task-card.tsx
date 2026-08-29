@@ -1087,7 +1087,7 @@ function PlannedRepeatTaskCard({
               type="button"
               variant="ghost"
               size="icon-sm"
-              className="text-muted-foreground"
+              className="uredan-planned-repeat-dismiss-action text-muted-foreground transition-opacity motion-reduce:transition-none"
               disabled={dismissDisabled || dismissPending}
               data-planned-repeat-action="dismiss"
               aria-label={dismissLabel}

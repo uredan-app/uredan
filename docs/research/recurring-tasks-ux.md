@@ -862,6 +862,92 @@ template, current canonical task, and standard completion flow do not change.
   migration, formatting, architecture, MCP, lint, typecheck, Storybook, and app
   build gates.
 
+### Planned-repeat Dismiss visibility refinement (2026-08-29)
+
+#### User outcome and frequency
+
+A person scanning future repeat projections sees the routine and its planning
+metadata without a permanent trailing removal control competing for attention.
+Dismiss remains an occasional one-action correction at the exact projection.
+Success means the action is hidden only at fine-pointer rest, appears on hover
+or keyboard focus, and stays visible when hover is unavailable or the mutation
+is pending.
+
+#### Existing journey and regression surface
+
+The user-supplied production screenshot and current shared story were reviewed
+on 2026-08-29. Both show the icon-only Dismiss action permanently at the
+projection's trailing edge. The journey remains scan the projection, reveal the
+contextual action when needed, then activate Dismiss; activation, acknowledgement,
+Undo, and focus return do not gain a step. The scan path remains zero actions and
+the Dismiss path remains one activation.
+
+The regression surface is desktop pointer discovery, keyboard tab order and
+focus reveal, 375 px and coarse-pointer reachability, disabled read-only/offline
+reasons, pending feedback, reduced motion, metadata wrapping, projection width,
+Dismiss/Undo focus restoration, and the existing server-authoritative exception
+contract.
+
+#### Current pattern evidence
+
+Planner day-header actions already stay mounted, use opacity for a stable layout,
+and reveal on fine-pointer hover or `focus-within`, while coarse pointers keep
+them visible. Canonical task cards likewise reveal contextual unset actions from
+the card's hover and focus state. This is an exact extension of accepted Uredan
+patterns at the same task-card-shaped surface, so additional external-product
+research would not change the insertion point or interaction choice.
+
+#### Options and rejected alternatives
+
+1. Keep Dismiss permanently visible. Rejected because it is the visual noise the
+   owner explicitly asked to remove from ordinary projection scanning.
+2. Remove it from layout and the tab order until pointer hover. Rejected because
+   keyboard users could not discover or focus the projection's only action.
+3. Keep the action mounted, hide it by opacity only at fine-pointer rest, reveal
+   it on hover or `focus-within`, keep pending feedback visible, and leave it
+   visible for coarse pointers. Selected because it preserves layout, tab order,
+   touch access, and the existing one-action mutation.
+
+#### Recommended integration and before/after steps
+
+Apply the existing responsive contextual-action media conditions to the trailing
+Dismiss button. At desktop fine-pointer rest it has zero opacity and ignores
+pointer hits; hovering the planned-repeat projection or moving keyboard focus to
+the button restores full opacity and pointer behavior. The button retains its
+complete accessible name and hover title. At 375 px or with a coarse pointer it
+is visible without a preparatory gesture. A pending spinner remains visible even
+if the pointer leaves. Scan remains zero steps; Dismiss and Undo remain one
+activation each.
+
+#### State, responsive, accessibility, and data contract
+
+- Desktop fine-pointer, 375 px, touch, and keyboard presentations use the same
+  mounted control. The projection itself remains `role="note"` and outside the
+  tab order; its one button remains the only focus stop.
+- Focus reveal is immediate and uses no positional motion. The existing 120 ms
+  opacity transition is removed under reduced motion. Hiding by opacity keeps
+  metadata and card width stable.
+- Pending keeps its spinner visible. Failure preserves the projection. Disabled,
+  read-only, and offline states retain the existing title reason and stay visible
+  on coarse pointers; there is no new loading, empty, rollback, destructive, or
+  permission state.
+- Dismissal, Undo, focus fallback, owner validation, entitlement, idempotency,
+  recurrence versions, projected totals, browser/MCP parity, and persistence are
+  unchanged.
+
+#### Verification plan
+
+- Extend the planned-repeat shared story to assert zero opacity at fine-pointer
+  rest, focus reveal, stable card width, and visible pending feedback; retain
+  disabled-reason and narrow stories. Cover real pointer hover in the Planner
+  browser journey.
+- Extend the existing Planner recurrence journey to assert hidden-at-rest and
+  hover/focus reveal on desktop, always-visible behavior at 375 px, Dismiss,
+  total recalculation, Undo, and restored-button focus.
+- Re-run shared UI and Storybook tests, the focused desktop/mobile Planner
+  journey, formatting, architecture, environment, MCP, recovery, lint,
+  typecheck, and relevant builds.
+
 ## Options and rejected alternatives
 
 1. **Reset the same task after completion.** Rejected because completion

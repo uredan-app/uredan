@@ -2433,12 +2433,16 @@ and mobile day-strip planned-time totals, and suppress the empty-day illustratio
 It is not a canonical task card: give it no task ID, completion or property
 controls, card-level focus stop, drag, selection, context menu, or Timeline
 block. Give it one trailing icon-only **Dismiss** action for that exact local
-date, with the full task title and date in its accessible name. Dismissal records
-a server-authoritative series exception, removes the projected capacity only
-after acknowledgement, and offers Undo without changing the rule or creating
-occurrence history. It is online-only; read-only or offline forecasts stay
-visible with the action unavailable. Do not infer due date, planned start,
-completion, attachment, or rollover.
+date, with the full task title and date in its accessible name. On desktop fine
+pointers, keep that action visually hidden at rest and reveal it on projection
+hover or `focus-within`; keep it mounted so keyboard focus reveals it, and keep
+it visible on touch and coarse-pointer layouts where hover is unavailable. A
+pending dismissal remains visible. Dismissal records a server-authoritative
+series exception, removes the projected capacity only after acknowledgement,
+and offers Undo without changing the rule or creating occurrence history. It is
+online-only; read-only or offline forecasts stay visible with the action
+unavailable. Do not infer due date, planned start, completion, attachment, or
+rollover.
 Omit previews for past or unavailable days and for
 paused, stopped, due-date-anchored, or after-completion rules. Do not imply that
 a preview is already materialized or that the current one-task-at-a-time rule
