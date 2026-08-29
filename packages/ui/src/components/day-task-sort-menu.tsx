@@ -71,6 +71,7 @@ function DayTaskSortMenu({
         data-day-task-sort-trigger
         aria-label={accessibleLabel}
         aria-disabled={busy || undefined}
+        title={mobile || iconOnly ? accessibleLabel : undefined}
         disabled={disabled}
         className={cn(
           buttonVariants({

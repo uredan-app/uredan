@@ -6694,6 +6694,7 @@ export function PlannerClient({
                                   <div className="flex items-center gap-1">
                                     <DayTaskSortMenu
                                       dateLabel={dateLabels[date] ?? date}
+                                      iconOnly
                                       busy={sortingDay === date}
                                       listSortAvailable={listOrderAvailable}
                                       disabled={
