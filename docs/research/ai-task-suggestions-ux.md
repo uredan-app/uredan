@@ -148,10 +148,10 @@ Production. This removes Suggest time, Suggest labels, grouping-title prefill,
 automatic new-task duration, and its progress indicator through the existing
 rollout-disabled state. Manual duration, label, and grouping flows remain
 complete; Calendar read-only projections and explicit event-to-task capture
-remain available. The entire external-client MCP endpoint is separately paused
-because its current signed role permissions are not proven per-client consent
-and ordinary task reads can expose Google-derived task fields even without a
-Calendar permission. **Copy for assistant**, **Open in Codex**, and their
+remain available. MCP is separately limited to the protected ChatGPT/Codex
+owner cohort with the approved host account's model-improvement control off;
+that narrow validation does not re-enable built-in suggestions. **Copy for
+assistant**, **Open in Codex**, and their
 device-local Settings controls are paused too because they can prepare the same
 Google-derived task fields for a user-selected provider whose data-use settings
 Uredan cannot enforce. Ordinary provider-neutral copy remains available. The
@@ -197,9 +197,8 @@ Whole-journey verification for this follow-up must:
 - release through the protected workflow and prove the exact deployed commit;
 - verify the live privacy page and authenticated Production payload report
   `aiTaskSuggestionsEnabled: false` while Calendar remains enabled;
-- verify the production MCP endpoint and Settings onboarding are unavailable,
-  so neither Calendar projections nor Google-derived task fields can reach an
-  external client;
+- verify production MCP and Settings authorize only the protected owner cohort,
+  while public setup and every other host remain unavailable;
 - verify task menus and task details omit **Copy for assistant** and **Open in
   Codex**, their side-effect helpers fail before preparation or transfer, the
   assistant-copy Settings controls are absent, and ordinary provider-neutral

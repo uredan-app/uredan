@@ -21,6 +21,7 @@ const workosConfig: WorkosMcpConfig = {
   grantHashSecret: "g".repeat(32),
   issuer: "https://auth.uredan.test",
   jwksUrl: "https://auth.uredan.test/oauth2/jwks",
+  rolloutOwnerIds: null,
   resourceUrl: "https://app.uredan.test/mcp"
 };
 const mockConfig: MockMcpConfig = {
@@ -28,6 +29,7 @@ const mockConfig: MockMcpConfig = {
   authMode: "mock",
   enabled: true,
   grantHashSecret: "g".repeat(32),
+  rolloutOwnerIds: null,
   resourceUrl: "http://localhost:3000/mcp"
 };
 
@@ -58,6 +60,25 @@ function authorization(overrides: { ownerId?: string; scopes?: string[] } = {}) 
 }
 
 describe("MCP bearer verification", () => {
+  it("rejects a valid token before provider lookup when its owner is outside the rollout", async () => {
+    const resolveAuthorization = vi.fn(async () => authorization());
+    await expect(
+      verifyWorkosMcpToken(
+        "signed.jwt.value",
+        {
+          ...workosConfig,
+          rolloutOwnerIds: ["7ba1c3bf-4ef5-4398-9d7f-5176cbce3fb6"]
+        },
+        {
+          grantStore: grantStore(),
+          resolveAuthorization,
+          verifyJwt: vi.fn(async () => payload())
+        }
+      )
+    ).rejects.toMatchObject({ reason: "rollout_denied" });
+    expect(resolveAuthorization).not.toHaveBeenCalled();
+  });
+
   it("derives the principal only after JWT, exact provider authorization, and local grant checks", async () => {
     const store = grantStore();
     const resolveAuthorization = vi.fn(async () => authorization());

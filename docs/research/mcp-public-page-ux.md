@@ -177,3 +177,21 @@ logos, AI gradient, illustration, or new design token.
 - Treat live enablement separately: verify the complete WorkOS production
   configuration and the protected rollout smoke suite before changing the
   production flag. A green page/build is not production MCP evidence.
+
+## 2026-08-30 protected-validation status amendment
+
+The August 29 unavailable page is superseded by a protected ChatGPT/Codex owner-
+cohort validation. The public page remains static and gains no setup link,
+endpoint, account state, host control, modal, or new navigation destination. It
+now explains three distinct facts: the approved cohort can validate ChatGPT and
+Codex with account-wide model improvement off; every other owner and host stays
+closed; and Google approval, public setup, assistant handoffs, and marketplace
+publication remain separate gates.
+
+This changes page copy only. The existing desktop/mobile shell, 375 px stacking,
+keyboard order, skip link, focus treatment, light/dark themes, reduced motion,
+loading/empty/error non-applicability, and no-user-data contract remain
+unchanged. Tests must assert the cohort, host-account control, all-eight-
+permission disclosure, lack of a Settings/setup action, and absence of secrets.
+Live endpoint, OAuth, release, and connection evidence remains outside the page
+test and must be read back independently.

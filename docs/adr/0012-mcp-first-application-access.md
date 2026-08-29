@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-07-29
-- Amended: 2026-07-31, 2026-08-23, 2026-08-26, 2026-08-29
+- Amended: 2026-07-31, 2026-08-23, 2026-08-26, 2026-08-29, 2026-08-30
 - Extends: [ADR 0003](./0003-neon-auth-environment-isolation.md),
   [ADR 0004](./0004-stripe-managed-payments-and-entitlements.md),
   [ADR 0006](./0006-postgres-backed-rate-limits.md),
@@ -210,7 +210,7 @@ a published support window, and a staged rollback boundary. The exact inventory,
 table, evidence thresholds, owner, and review triggers are recorded in
 [`application-capability-lifecycle.md`](../application-capability-lifecycle.md).
 
-### Google-data external-client pause amendment (2026-08-29)
+### Google-data protected-validation amendment (supersedes the global pause, 2026-08-30)
 
 The standard OAuth and signed-permission correction establishes technical tool
 authority, but WorkOS role permissions are not a separate consent choice for
@@ -220,20 +220,28 @@ derived content can reach MCP through both Calendar projections and ordinary
 task reads after an event is explicitly copied into a task; the latter path does
 not require a Calendar permission and survives origin unlinking.
 
-Production MCP is therefore disabled with the existing global rollout flag
-during Google OAuth verification. The separate **Copy for assistant** and
-**Open in Codex** presentation handoffs are also paused under ADR 0033 because
-they can prepare the same Google-derived ordinary task fields. Browser task and
-Calendar capabilities and registry parity remain intact, while Settings
-onboarding, assistant-copy settings, handoff actions, and the endpoint are
-unavailable and existing grants cannot reach Uredan data. The public AI access
-page shows this unavailable state and offers no setup action while the pause is
-in force. Re-enabling requires
-a separately accepted per-client consent design covering direct and derived
-Google data, durable lineage or exclusion across task derivation, verified
-provider-plan no-training-or-improvement controls, and protected-production
-readback. A signed role permission or privacy-policy promise alone cannot
-satisfy that gate.
+The August 29 global pause remains the default. A protected-production owner
+cohort may enable MCP solely for ChatGPT/Codex validation while Google review is
+pending when the approved host account's account-wide model-improvement control
+has been verified off. Production configuration requires an explicit MCP cohort
+or the existing Google verification cohort; when both exist, the resource
+server uses their intersection. OAuth completion, bearer verification, and the
+authenticated Settings surface all fail closed for non-cohort owners.
+
+WorkOS still assigns the eight canonical Uredan permissions through the owner
+role because dynamic DCR/CIMD clients cannot selectively request custom
+permissions. The owner must explicitly accept that full set for each protected
+validation connection. Standard OAuth scopes never become tool authority, and
+the signed permission, exact audience, active client grant, owner, entitlement,
+rate-limit, audit, and cohort checks remain mandatory. A client label is not a
+trusted host restriction.
+
+The public AI page offers no setup action, marketplace publication remains
+blocked, and Claude, Cursor, generic hosts, other owners, assistant handoffs,
+and built-in suggestions remain outside this exception. Broader release still
+requires the separate consent, lineage, provider-policy, and production proof
+described by ADR 0027. Rollback sets `UREDAN_MCP_ENABLED=false`; removing both
+cohort sources also fails Production configuration closed.
 
 ## Rollout
 
@@ -249,9 +257,8 @@ satisfy that gate.
 4. Configure production and verify metadata, OAuth, resource binding, rate
    limits, audit telemetry, provider failure, and the kill switch.
 5. Enable production only after the protected release gate is approved. During
-   Google OAuth verification, keep the shared flag off until the consent,
-   derived-data, provider-policy, and live-readback amendment above is
-   satisfied.
+   Google OAuth verification, require the protected owner cohort and approved
+   ChatGPT/Codex account controls above; keep every broader release blocked.
 
 Rollback disables the shared feature flag. Additive database records remain for
 a forward fix; production migrations are not reversed. Public MCP Registry

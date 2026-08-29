@@ -26,6 +26,8 @@ export const mcpScopes = [
   "tasks:write",
   "tasks:delete",
   "calendar:read",
+  "calendar:write",
+  "work-sources:read",
   "preferences:read",
   "preferences:write"
 ] as const;
@@ -49,12 +51,12 @@ export type McpClientDocumentationLink = {
 
 export const defaultMcpClientDocumentationLinks: McpClientDocumentationLink[] = [
   {
-    label: "Codex setup",
-    href: "https://learn.chatgpt.com/docs/extend/mcp?surface=cli"
+    label: "ChatGPT setup",
+    href: "https://developers.openai.com/plugins/deploy/connect-chatgpt"
   },
   {
-    label: "Claude custom connectors",
-    href: "https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp"
+    label: "Codex setup",
+    href: "https://learn.chatgpt.com/docs/extend/mcp?surface=cli"
   },
   {
     label: "MCP OAuth guide",
@@ -67,6 +69,8 @@ const scopeLabels: Record<McpScope, string> = {
   "tasks:write": "Create and change tasks",
   "tasks:delete": "Permanently delete tasks",
   "calendar:read": "Read calendar events",
+  "calendar:write": "Hide or restore events in Planner",
+  "work-sources:read": "Read available external work",
   "preferences:read": "Read planner preferences",
   "preferences:write": "Change planner preferences"
 };
@@ -286,10 +290,11 @@ export function McpAccessSection({
           </div>
 
           <div className="mt-5 border-t pt-5">
-            <h3 className="text-sm font-medium">Access you can grant</h3>
+            <h3 className="text-sm font-medium">Permissions for this validation</h3>
             <p className="mt-1 max-w-2xl text-sm leading-6 text-muted-foreground">
-              Your client asks for permission during OAuth. Grant only the access you want it to
-              use.
+              WorkOS assigns these Uredan permissions from your account role. Dynamic clients ask
+              only for standard sign-in and offline-access scopes and cannot currently select a
+              smaller Uredan subset.
             </p>
             <ul className="mt-3 grid gap-2 text-sm sm:grid-cols-2">
               {mcpScopes.map((scope) => (
@@ -310,6 +315,11 @@ export function McpAccessSection({
                 </li>
               ))}
             </ul>
+            <p className="mt-3 rounded-lg border bg-muted/55 p-3 text-sm leading-6">
+              <strong className="font-medium">Protected validation only.</strong> Connect the
+              approved ChatGPT or Codex account with model improvement disabled. Other hosts and
+              public setup remain unavailable until their data-use controls are verified.
+            </p>
             <p className="mt-3 max-w-2xl text-sm leading-6 text-muted-foreground">
               <strong className="font-medium text-foreground">Permanent delete is separate.</strong>{" "}
               A client needs <code className="font-mono text-xs">tasks:delete</code> to permanently

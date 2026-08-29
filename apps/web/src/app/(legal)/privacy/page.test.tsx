@@ -74,26 +74,23 @@ describe("Privacy notice", () => {
     expect(googleSection).toContain(
       "WorkOS does not receive your Calendar credentials or event projection"
     );
-    expect(googleSection).toContain(
-      "External AI clients do not currently receive Google user data"
-    );
-    expect(googleSection).toContain("ChatGPT");
-    expect(googleSection).toContain("Codex from OpenAI");
+    expect(googleSection).toContain("Protected ChatGPT and Codex access from OpenAI");
+    expect(googleSection).toContain("approved production owner cohort");
+    expect(googleSection).toContain("only the Uredan tool results you request");
+    expect(googleSection).toContain("selected read-only Calendar projections");
+    expect(googleSection).toContain("account-wide model-improvement control to remain off");
+    expect(googleSection).toContain("all eight canonical Uredan permissions");
+    expect(googleSection).toContain("cannot select a smaller custom-permission subset");
+    expect(googleSection).toContain("External AI access is limited to protected validation");
+    expect(googleSection).toContain("OAuth completion, bearer use, and Settings reject");
     expect(googleSection).toContain("Claude from Anthropic");
     expect(googleSection).toContain("Cursor from Anysphere");
-    expect(googleSection).toContain("external-client MCP endpoint is disabled");
-    expect(googleSection).toContain(
-      "Calendar access and ordinary task access are both unavailable"
-    );
-    expect(googleSection).toContain("direct and derived Google data");
-    expect(googleSection).toContain("provider data-use protections");
+    expect(googleSection).toContain("other compatible clients remain unavailable");
     expect(googleSection).toContain("Copy for assistant");
     expect(googleSection).toContain("Open in Codex");
     expect(googleSection).toContain("actions and their Settings controls are also unavailable");
     expect(googleSection).toContain("ordinary provider-neutral copy remains available");
-    expect(googleSection).toContain(
-      "Pausing external-client access does not itself delete an earlier WorkOS authorization record"
-    );
+    expect(googleSection).toContain("Connected-client revocation is available");
     expect(googleSection).toContain("account deletion revokes provider access");
     expect(googleSection).toContain("courts, regulators, law enforcement");
     expect(googleSection).toContain("only after obtaining your explicit prior consent");

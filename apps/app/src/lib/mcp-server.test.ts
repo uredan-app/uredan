@@ -113,6 +113,7 @@ const config = {
   authMode: "mock" as const,
   enabled: true as const,
   grantHashSecret: "g".repeat(32),
+  rolloutOwnerIds: null,
   resourceUrl: "https://app.uredan.test/mcp"
 };
 const workosConfig = {

@@ -13,6 +13,7 @@ import { createGithubWorkSourceService } from "@/lib/github-work-source-service"
 import { resolveWorkSourceRolloutState } from "@/lib/work-source-config";
 import {
   listSettingsMcpConnections,
+  isSettingsMcpOwnerAllowed,
   resolveSettingsMcpConfiguration
 } from "@/lib/mcp-settings-server";
 import {
@@ -97,6 +98,7 @@ async function settingsMcpAccess(input: {
   if (!state.enabled) return undefined;
 
   const config = state.available ? state.config : null;
+  if (config && !isSettingsMcpOwnerAllowed(config, input.ownerId)) return undefined;
   let available = config !== null && (!input.mockAuth || config.authMode === "mock");
   let initialConnections: Awaited<ReturnType<typeof listSettingsMcpConnections>> = [];
   if (config && available && input.loadConnections && !input.mockAuth && !input.resumeMcp) {

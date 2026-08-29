@@ -7,6 +7,7 @@ import {
 } from "@uredan/db";
 import {
   deleteStandaloneConnectUser,
+  isMcpOwnerInRollout,
   listAuthorizedMcpApplications,
   uredanMcpScopes,
   resolveMcpConfig,
@@ -203,16 +204,21 @@ export async function listSettingsMcpConnections(
   }
 
   return [...applications.entries()].flatMap(([clientId, application]) => {
+    const grant = grantsByClient.get(clientId) ?? null;
     const connection = settingsConnection({
       clientId,
-      grant: grantsByClient.get(clientId) ?? null,
+      grant,
       name: application.name,
       ownerId,
-      scopes: application.scopes,
+      scopes: grant?.scopes ?? application.scopes,
       secret: config.grantHashSecret
     });
     return connection ? [connection] : [];
   });
+}
+
+export function isSettingsMcpOwnerAllowed(config: EnabledMcpConfig, ownerId: string): boolean {
+  return isMcpOwnerInRollout(config, ownerId);
 }
 
 export async function resolveSettingsMcpRevocationTarget(
@@ -278,10 +284,13 @@ export function resolveMcpCleanupConfig(
   }
 
   try {
-    const config = resolveMcpConfig({
-      ...environment,
-      UREDAN_MCP_ENABLED: "true"
-    });
+    const config = resolveMcpConfig(
+      {
+        ...environment,
+        UREDAN_MCP_ENABLED: "true"
+      },
+      { requireProductionRolloutCohort: false }
+    );
     if (!config.enabled) throw new McpSettingsUnavailableError();
     return config;
   } catch {

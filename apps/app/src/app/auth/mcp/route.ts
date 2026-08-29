@@ -1,6 +1,7 @@
 import {
   completeStandaloneConnect,
   externalAuthIdSchema,
+  isMcpOwnerInRollout,
   McpProviderError,
   type WorkosMcpConfig
 } from "@uredan/mcp/server";
@@ -167,6 +168,12 @@ export async function GET(request: Request): Promise<Response> {
         : existingResumeState;
     if (!state) return invalidResumeResponse(config);
     return signInRedirect(config, mcpResumeCookie(state, config));
+  }
+
+  if (!isMcpOwnerInRollout(config, session.user.id)) {
+    const response = mcpNotFoundResponse();
+    response.headers.append("Set-Cookie", clearMcpResumeCookie(config));
+    return response;
   }
 
   try {

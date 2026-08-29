@@ -19,6 +19,7 @@ const config: WorkosMcpConfig = {
   grantHashSecret: "g".repeat(32),
   issuer: "https://auth.uredan.test",
   jwksUrl: "https://auth.uredan.test/oauth2/jwks",
+  rolloutOwnerIds: null,
   resourceUrl: "https://app.uredan.test/mcp"
 };
 

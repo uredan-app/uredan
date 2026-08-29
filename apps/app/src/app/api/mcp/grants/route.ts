@@ -3,6 +3,7 @@ import { McpProviderError } from "@uredan/mcp";
 import { routeError } from "@/lib/http";
 import {
   listSettingsMcpConnections,
+  isSettingsMcpOwnerAllowed,
   McpSettingsUnavailableError,
   resolveSettingsMcpConfiguration
 } from "@/lib/mcp-settings-server";
@@ -36,6 +37,9 @@ export async function GET(request: Request): Promise<Response> {
 
     const session = await getViewerSession(request.headers);
     if (!session) throw new PlannerAuthenticationError();
+    if (!isSettingsMcpOwnerAllowed(mcp.config, session.user.id)) {
+      return unavailableResponse(404);
+    }
     if (isMockAuthMode()) {
       return Response.json({ connections: [] }, { headers: { "Cache-Control": "no-store" } });
     }

@@ -58,6 +58,7 @@ const workosConfig = {
   grantHashSecret: "s".repeat(32),
   issuer: "https://auth.uredan.example",
   jwksUrl: "https://auth.uredan.example/oauth2/jwks",
+  rolloutOwnerIds: null,
   resourceUrl: "https://app.uredan.example/mcp"
 };
 const activeTarget = {
@@ -171,6 +172,28 @@ describe("MCP Settings grant routes", () => {
     expect(response.headers.get("cache-control")).toBe("no-store");
     expect(grantRouteMocks.enforceRateLimit).not.toHaveBeenCalled();
     expect(grantRouteMocks.listSettingsMcpConnections).not.toHaveBeenCalled();
+  });
+
+  it("hides connection administration from an owner outside the protected cohort", async () => {
+    grantRouteMocks.resolveSettingsMcpConfiguration.mockReturnValue({
+      enabled: true,
+      available: true,
+      endpoint: workosConfig.resourceUrl,
+      config: {
+        ...workosConfig,
+        rolloutOwnerIds: ["7ba1c3bf-4ef5-4398-9d7f-5176cbce3fb6"]
+      }
+    });
+
+    const listResponse = await GET(listRequest());
+    const deleteResponse = await DELETE(deleteRequest(), {
+      params: Promise.resolve({ grantId })
+    });
+
+    expect(listResponse.status).toBe(404);
+    expect(deleteResponse.status).toBe(404);
+    expect(grantRouteMocks.listSettingsMcpConnections).not.toHaveBeenCalled();
+    expect(grantRouteMocks.revokeSettingsMcpConnection).not.toHaveBeenCalled();
   });
 
   it("keeps feature-off independent from auth and provider configuration", async () => {

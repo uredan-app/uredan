@@ -160,6 +160,11 @@ const APP_VARIABLES = Object.freeze([
     }
   }),
   variable("UREDAN_MCP_RESOURCE_URL", { format: "mcp-resource-url" }),
+  variable("UREDAN_MCP_ROLLOUT_OWNER_IDS", {
+    isolation: "environment-specific",
+    format: "owner-ids",
+    secret: true
+  }),
   variable("UREDAN_CALENDAR_PLATFORM_ENABLED", { format: "flag" }),
   variable("UREDAN_GOOGLE_CALENDAR_ENABLED", { format: "flag" }),
   variable("UREDAN_GOOGLE_CALENDAR_MODE", {
@@ -555,10 +560,6 @@ const CROSS_RULES = Object.freeze([
   function mcpConfiguration(target, get, report) {
     const enabled = get("UREDAN_MCP_ENABLED");
     if (!enabled.available || enabled.value !== "true") return;
-    if (target === "production") {
-      report("UREDAN_MCP_ENABLED must stay false in production during Google OAuth verification.");
-      return;
-    }
     for (const name of [
       "UREDAN_MCP_AUTH_MODE",
       "UREDAN_MCP_RESOURCE_URL",
@@ -574,6 +575,15 @@ const CROSS_RULES = Object.freeze([
     const mode = get("UREDAN_MCP_AUTH_MODE");
     if (mode.available && mode.value !== "workos") {
       report(`UREDAN_MCP_AUTH_MODE must be workos in ${target} while UREDAN_MCP_ENABLED is true.`);
+    }
+    if (
+      target === "production" &&
+      !get("UREDAN_MCP_ROLLOUT_OWNER_IDS").present &&
+      !get("UREDAN_GOOGLE_CALENDAR_ROLLOUT_OWNER_IDS").present
+    ) {
+      report(
+        "Production MCP requires UREDAN_MCP_ROLLOUT_OWNER_IDS or the existing Google verification owner cohort."
+      );
     }
   },
   function calendarRollout(target, get, report) {

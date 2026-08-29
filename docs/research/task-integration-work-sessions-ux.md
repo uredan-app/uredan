@@ -4,13 +4,12 @@ Status: accepted product direction and implementation brief
 
 Last reviewed: 2026-08-29
 
-Current operational exception: ADR 0033's 2026-08-29 Google-data verification
-pause disables the MCP endpoint, **Copy for assistant**, **Open in Codex**, and
-their Settings controls. The present-tense interaction descriptions below are
-the accepted contract when that separately reviewed capability is available;
-they do not describe current production availability. Existing work-session
-history may remain visible, while no external client can list, start, or update
-sessions through the disabled endpoint.
+Current operational exception: ADR 0033's Google-data verification pause keeps
+**Copy for assistant**, **Open in Codex**, and their Settings controls disabled.
+MCP may expose the existing work-session tools only to the separately approved
+ChatGPT/Codex production owner cohort. The present-tense interaction
+descriptions below are the accepted contract for that protected lane and any
+later broader release; they do not imply public host availability.
 
 ## User outcome and frequency
 

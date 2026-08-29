@@ -13,7 +13,7 @@ import {
 import { buildSeoMetadata } from "@/lib/seo";
 
 const description =
-  "External AI connections are temporarily unavailable while Uredan completes Google OAuth verification.";
+  "Uredan AI access is in protected ChatGPT and Codex owner-cohort validation while public setup remains unavailable.";
 
 const availableOutcomes = [
   {
@@ -37,7 +37,7 @@ const availableOutcomes = [
 ] as const;
 
 export const metadata: Metadata = buildSeoMetadata({
-  title: "AI access temporarily unavailable",
+  title: "AI access in protected validation",
   description,
   pathname: "/ai"
 });
@@ -50,11 +50,11 @@ export default function AiAccessPage() {
           <p className="eyebrow">
             <span className="eyebrow__mark" /> AI access through MCP
           </p>
-          <h1>External AI connections are temporarily unavailable.</h1>
+          <h1>AI access is in protected validation.</h1>
           <p className="ai-hero__lede">
-            Uredan has paused ChatGPT, Codex, Claude, Cursor, and other external-client connections
-            while Google OAuth verification is in progress. The MCP endpoint, its Settings setup,
-            and Uredan&apos;s separate assistant handoff actions are unavailable.
+            Uredan is validating ChatGPT and Codex with one approved production owner cohort while
+            Google OAuth verification is in progress. Public connection setup, other client
+            providers, and Uredan&apos;s separate assistant handoff actions remain unavailable.
           </p>
           <div className="hero__actions">
             <Link className="button button--primary" href="/privacy">
@@ -67,15 +67,13 @@ export default function AiAccessPage() {
           </div>
           <ul className="ai-hero__assurances" aria-label="Current AI access status">
             <li>
-              <LockKeyhole aria-hidden="true" size={15} /> No external client can connect
+              <LockKeyhole aria-hidden="true" size={15} /> Approved production owner cohort only
             </li>
             <li>
-              <ShieldCheck aria-hidden="true" size={15} /> Existing authorizations cannot reach
-              Uredan data
+              <ShieldCheck aria-hidden="true" size={15} /> Host account model improvement is off
             </li>
             <li>
-              <CalendarCheck2 aria-hidden="true" size={15} /> Read-only Calendar stays available in
-              Uredan
+              <CalendarCheck2 aria-hidden="true" size={15} /> Public setup remains unavailable
             </li>
           </ul>
         </div>
@@ -85,10 +83,10 @@ export default function AiAccessPage() {
         <div className="site-shell">
           <div className="ai-section-heading ai-section-heading--center">
             <p className="section-kicker">The planner remains available</p>
-            <h2>What you can still use during the pause</h2>
+            <h2>What remains unchanged during validation</h2>
             <p>
-              This pause closes Uredan-to-assistant transfer paths. It does not disable ordinary
-              planning or the bounded read-only Calendar experience inside Uredan.
+              The protected MCP pilot does not change ordinary planning or the bounded read-only
+              Calendar experience inside Uredan.
             </p>
           </div>
 
@@ -111,12 +109,12 @@ export default function AiAccessPage() {
       <section className="ai-section">
         <div className="site-shell ai-contract-layout">
           <div className="ai-section-heading">
-            <p className="section-kicker">Why access is paused</p>
-            <h2>The current authorization boundary is not sufficient for Google-derived data.</h2>
+            <p className="section-kicker">Why access is protected</p>
+            <h2>One account control does not justify a global release.</h2>
             <p>
               A task created from a Calendar event can keep its copied title and planned duration.
-              Uredan is treating that derived content as Google user data even after it becomes an
-              ordinary task field.
+              The approved owner has explicitly accepted transfer of that direct and derived data to
+              the validated ChatGPT/Codex account, with account-wide model improvement off.
             </p>
           </div>
 
@@ -124,22 +122,22 @@ export default function AiAccessPage() {
             <li>
               <CheckCircle2 aria-hidden="true" size={19} />
               <span>
-                <strong>Direct and derived paths are closed.</strong> External clients cannot read
-                Calendar projections or ordinary tasks through MCP.
+                <strong>The owner boundary is enforced.</strong> OAuth completion, bearer use, and
+                Settings reject every owner outside the protected cohort.
               </span>
             </li>
             <li>
               <CheckCircle2 aria-hidden="true" size={19} />
               <span>
-                <strong>Explicit handoffs are closed too.</strong> Copy for assistant and Open in
-                Codex are absent from task surfaces and Settings.
+                <strong>All eight permissions are disclosed.</strong> WorkOS role permissions
+                authorize tools because dynamic clients cannot select a smaller custom subset.
               </span>
             </li>
             <li>
               <CheckCircle2 aria-hidden="true" size={19} />
               <span>
-                <strong>The pause is fail-closed.</strong> A retained authorization cannot reach the
-                disabled Uredan endpoint or its tools.
+                <strong>Other transfer paths stay closed.</strong> Copy for assistant, Open in
+                Codex, built-in suggestions, other hosts, and public setup remain unavailable.
               </span>
             </li>
           </ul>
@@ -149,31 +147,31 @@ export default function AiAccessPage() {
       <section className="ai-section section--tinted">
         <div className="site-shell">
           <div className="ai-section-heading ai-section-heading--center">
-            <p className="section-kicker">Before access can return</p>
-            <h2>Re-enablement requires a separately reviewed privacy boundary.</h2>
+            <p className="section-kicker">Before broader access</p>
+            <h2>Each wider release still needs its own proof.</h2>
             <p>
-              Uredan will not restore external-client setup or assistant handoffs merely because the
-              verification review ends.
+              This protected validation does not approve another owner, host provider, public
+              marketplace, or Google verification.
             </p>
           </div>
 
           <ol className="ai-steps">
             <li>
               <span>1</span>
-              <h3>Per-client consent</h3>
-              <p>Each client needs a separate, understandable Google-data consent decision.</p>
+              <h3>Provider controls</h3>
+              <p>Each additional provider plan needs verified data-use and training controls.</p>
             </li>
             <li>
               <span>2</span>
-              <h3>Derived-data coverage</h3>
-              <p>Controls must cover both Calendar projections and content copied into tasks.</p>
+              <h3>Consent and lineage</h3>
+              <p>Broader controls must cover Calendar projections and content copied into tasks.</p>
             </li>
             <li>
               <span>3</span>
-              <h3>Provider protections</h3>
+              <h3>Complete host evidence</h3>
               <p>
-                Uredan must verify data-use protections and the complete production behavior before
-                reopening access.
+                OAuth, discovery, tools, refresh, revocation, recovery, and rollback must pass for
+                each exact host build.
               </p>
             </li>
           </ol>
@@ -185,8 +183,8 @@ export default function AiAccessPage() {
           <ShieldCheck aria-hidden="true" size={38} />
           <h2>Need help with an earlier connection?</h2>
           <p>
-            Read the current privacy notice or contact Uredan support. There are no active setup
-            steps to complete while access is paused.
+            Read the current privacy notice or contact Uredan support. There are no public setup
+            steps while protected validation is in progress.
           </p>
           <Link className="button button--primary" href="/support">
             Contact support
