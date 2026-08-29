@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-07-29
-- Amended: 2026-07-31, 2026-08-23, 2026-08-26
+- Amended: 2026-07-31, 2026-08-23, 2026-08-26, 2026-08-29
 - Extends: [ADR 0003](./0003-neon-auth-environment-isolation.md),
   [ADR 0004](./0004-stripe-managed-payments-and-entitlements.md),
   [ADR 0006](./0006-postgres-backed-rate-limits.md),
@@ -105,18 +105,30 @@ authorization-metadata compatibility proxy support standards-based discovery,
 CIMD with DCR fallback, preconfigured OAuth clients, PKCE S256, and
 refresh-token revocation.
 
-Dynamic registration remains the provider-neutral default. When the
-authorization provider cannot accept Uredan capability scopes from a
-dynamically registered client, a supported host may use a separately registered
-OAuth client with the same canonical resource and explicit scope contract. The
-host adapter may carry a public client ID and callback configuration, but it
-must not contain a client secret, token, owner ID, or host-specific application
-semantics. Public clients use PKCE S256; confidential-client secrets live only
-in the external host's secret store. The registered application may make all
-current Uredan capability scopes available so the integration is not
-artificially limited, while each authorization request and resulting grant
-still contain only the scopes needed by the enabled tools. Standard identity
-scopes never stand in for a Uredan capability scope.
+Dynamic registration remains the provider-neutral default. WorkOS dynamic
+clients request only the standard OAuth scopes `openid` and `offline_access`;
+Uredan capability permissions are not advertised or requested as OAuth scopes.
+Every tool still declares and enforces its exact Uredan permission at the
+resource server. The server derives those permissions only from a signed
+WorkOS `permissions` or `urn:uredan:permissions` access-token claim. When both
+claims are present, their recognized permissions are intersected. Unknown,
+missing, empty, or disagreeing permission claims fail closed.
+
+Existing preconfigured grants that contain explicit Uredan capability scopes
+remain compatible. Their provider grant is an additional upper bound: a
+signed token claim may narrow but never widen it. A provider authorization
+record without `oauth_resource` is accepted only as the fallback for the exact
+signed client ID after the access token has passed exact `/mcp` audience
+verification, and only when the isolated WorkOS environment yields one
+unambiguous active record. A record naming another resource never matches.
+
+A supported host may still use a separately registered OAuth client for a
+fixed callback or host policy. Its adapter may carry a public client ID and
+callback configuration, but it must not contain a client secret, token, owner
+ID, permission list, or host-specific application semantics. Public clients
+use PKCE S256; confidential-client secrets live only in the external host's
+secret store. Standard OAuth scopes establish and refresh the connection;
+signed permissions and canonical entitlements authorize each use case.
 
 Local MCP grants are owner-scoped and additive to provider state. WorkOS is the
 source of truth for the applications shown in Settings, including authorized
@@ -204,11 +216,11 @@ table, evidence thresholds, owner, and review triggers are recorded in
    mock adapters while the feature flag is off.
 2. Ship the stateless transport, OAuth completion, metadata, security,
    auditing, Settings guidance, and automated contract coverage.
-3. Configure an isolated non-production WorkOS environment, including any
-   required preconfigured host clients, and run Inspector, ChatGPT, Codex,
-   Claude, Cursor, and generic OAuth client smoke tests against identical server
-   behavior. Keep the dynamic-client audit and each preconfigured-client smoke
-   as separate results.
+3. Configure isolated non-production WorkOS permission assignments and token
+   claims, including any required preconfigured host clients, and run Inspector,
+   ChatGPT, Codex, Claude, Cursor, and generic OAuth client smoke tests against
+   identical server behavior. Keep the dynamic-client audit and each
+   preconfigured-client smoke as separate results.
 4. Configure production and verify metadata, OAuth, resource binding, rate
    limits, audit telemetry, provider failure, and the kill switch.
 5. Enable production only after the protected release gate is approved.

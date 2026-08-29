@@ -83,8 +83,9 @@ cursor-agent --plugin-dir "$PWD/plugins/uredan" --mode ask
 The Codex app uses the registered-app mapping; the native template remains the
 CLI fallback while the separately recorded native bearer-startup defect is
 open. The template contains only public configuration: the canonical MCP URL,
-the public WorkOS client ID, callback port `63600`, and the explicit
-`offline_access` plus eight Uredan capability scopes. Do not point Codex at the
+the public WorkOS client ID, callback port `63600`, and the standard `openid`
+plus `offline_access` OAuth scopes. Uredan permissions remain signed-token and
+resource-server concerns. Do not point Codex at the
 portable `plugins/uredan` source or add its `mcp.json` or Claude's
 `.claude-mcp.json` as a Codex MCP declaration. A URL-only plugin declaration
 would override the native entry that owns the predefined client binding and

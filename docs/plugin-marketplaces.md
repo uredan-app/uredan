@@ -131,8 +131,8 @@ files are deliberately additive:
   marketplace's `authentication: ON_INSTALL` policy lets Codex own the
   connection prompt and browser OAuth handoff;
 - `codex-mcp.toml.example` is the public, secret-free native Codex configuration
-  for the canonical URL, explicit scopes, fixed callback, and predefined OAuth
-  client;
+  for the canonical URL, standard OAuth scopes, fixed callback, and predefined
+  OAuth client; signed Uredan permissions remain resource-server authority;
 - the Claude marketplace entry is authoritative for Claude metadata and points
   to the shared skills and `.claude-mcp.json` without a duplicate plugin
   manifest;
@@ -219,9 +219,9 @@ Do not submit any public marketplace listing until all of these are true:
    authenticated non-production smokes, followed by protected production smokes.
 3. `https://app.uredan.com/mcp` is publicly reachable over HTTPS and production
    remains enabled through the protected release controller. Every submitted
-   host must have a passing explicit-scope preconfigured-client smoke; the
-   generic CIMD/DCR scope mismatch stays recorded until WorkOS resolves it. A
-   reachable or enabled endpoint alone is not sufficient.
+   host must have a passing standard-OAuth and signed-permission smoke. The
+   historical CIMD/DCR custom-scope mismatch remains recorded as superseded
+   evidence; a reachable or enabled endpoint alone is not sufficient.
 4. **Satisfied 2026-08-25:** `https://uredan.com/support` is public, appears in
    the production sitemap, and exposes the active `support@uredan.com` route.
    [PR #523](https://github.com/uredan-app/uredan/pull/523) and its
@@ -257,16 +257,15 @@ authorization handoff plus the required read, write, unsupported, work-session,
 follow-up, independent-session, removal, and revoked-grant cases.
 
 Do not create a submission draft or report review, approval, publication, or
-live verification yet. The dynamic authorization metadata does not currently
-advertise Uredan's least-privilege MCP scopes. The preconfigured ChatGPT read is
-not the complete host matrix: the deployed server still lacks the new per-tool
-OpenAI security descriptors, ChatGPT has not exposed a write tool, and Codex
-0.149.0 does not deliver an effective bearer header during native MCP startup
-after its successful login. Isolated non-production OAuth, synthetic reviewer
-access, and the portal scan/evaluation/review flow are also outstanding. The
-public support URL and exact deployed-server evidence now meet the evidence
-contract recorded in blocker 4 above. Track
-the scope mismatch and production-readiness gate in [#40](https://github.com/uredan-app/uredan/issues/40#issuecomment-5408333079),
+live verification yet. The 2026-08-29 standard-OAuth correction still requires
+merge, protected deployment, WorkOS signed-permission configuration, and the
+complete host matrix. The previous preconfigured ChatGPT read did not expose a
+write tool, and Codex 0.149.0 did not deliver an effective bearer header during
+native MCP startup after its successful login. Isolated non-production OAuth,
+synthetic reviewer access, and the portal scan/evaluation/review flow are also
+outstanding. The public support URL and exact deployed-server evidence meet the
+evidence contract recorded in blocker 4 above. Track the authorization and
+production-readiness gate in [#40](https://github.com/uredan-app/uredan/issues/40#issuecomment-5408333079),
 the fresh-host discovery evidence in [#475](https://github.com/uredan-app/uredan/issues/475#issuecomment-5408335343),
 and complete every public-release blocker above before starting the following
 submission procedure.

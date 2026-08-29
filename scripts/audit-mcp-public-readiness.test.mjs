@@ -39,7 +39,7 @@ function authorizationMetadata(overrides = {}) {
     jwks_uri: `${authorizationServer}/oauth2/jwks`,
     registration_endpoint: `${authorizationServer}/oauth2/register`,
     response_types_supported: ["code"],
-    scopes_supported: ["openid", "profile", "email", ...REQUIRED_MCP_AUTHORIZATION_SCOPES],
+    scopes_supported: ["openid", "profile", "email", "offline_access"],
     token_endpoint: `${authorizationServer}/oauth2/token`,
     token_endpoint_auth_methods_supported: ["none", "client_secret_post"],
     ...overrides
@@ -98,7 +98,7 @@ describe("public MCP readiness audit", () => {
     });
   });
 
-  it("fails on the current class of authorization-server scope mismatch", async () => {
+  it("accepts authorization-server standard-scope supersets", async () => {
     const request = readinessRequest({
       authorization: authorizationMetadata({
         scopes_supported: ["openid", "profile", "email", "offline_access"]
@@ -107,10 +107,18 @@ describe("public MCP readiness audit", () => {
 
     await expect(
       auditPublicMcpReadiness({ request, requestTimeoutMs: 100, resourceUrl })
-    ).rejects.toThrow(
-      "Authorization server scopes missing required values: tasks:read, tasks:write, tasks:delete, calendar:read, calendar:write, work-sources:read, preferences:read, preferences:write."
-    );
-    expect(request).toHaveBeenCalledTimes(2);
+    ).resolves.toMatchObject({ scopes: ["openid", "offline_access"] });
+    expect(request).toHaveBeenCalledTimes(3);
+  });
+
+  it("fails when the authorization server omits refresh access", async () => {
+    const request = readinessRequest({
+      authorization: authorizationMetadata({ scopes_supported: ["openid", "profile", "email"] })
+    });
+
+    await expect(
+      auditPublicMcpReadiness({ request, requestTimeoutMs: 100, resourceUrl })
+    ).rejects.toThrow("Authorization server scopes missing required values: offline_access.");
   });
 
   it("fails when protected-resource metadata points at a different MCP URL", async () => {

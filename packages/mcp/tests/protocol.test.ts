@@ -425,10 +425,11 @@ describe("MCP protocol transport", () => {
       expect(tool?.annotations).toEqual(annotationsForCapability(id));
       expect(tool?._meta).toEqual(
         expect.objectContaining({
-          securitySchemes: [{ type: "oauth2", scopes: [capability.mcp?.scope] }],
+          securitySchemes: [{ type: "oauth2", scopes: ["openid"] }],
           "uredan/capability": id,
           "uredan/inputSchema": capability.inputSchema,
           "uredan/outputSchema": capability.outputSchema,
+          "uredan/requiredPermission": capability.mcp?.scope,
           "uredan/requiredScope": capability.mcp?.scope
         })
       );

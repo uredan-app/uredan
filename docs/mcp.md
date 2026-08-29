@@ -117,7 +117,7 @@ host. A client ID is public configuration; a client secret is not.
 - Codex: install the plugin for its shared skills and merge
   `plugins/uredan-codex/codex-mcp.toml.example` into `~/.codex/config.toml`. The
   native MCP entry owns the canonical URL, public OAuth client ID, fixed
-  callback port, and explicit `offline_access` plus eight capability scopes;
+  callback port, and standard `openid` plus `offline_access` OAuth scopes;
   then run `codex mcp login uredan` and complete browser authorization with
   PKCE. Protected-resource discovery supplies the exact resource once. Do not
   also set `oauth_resource` in current Codex builds because that duplicates the
@@ -142,14 +142,16 @@ Client product labels and availability can change. These instructions describe
 the interoperable server contract; Uredan does not branch server behavior by
 client.
 
-Every registered tool advertises its exact OAuth requirement through the
-OpenAI-compatible `_meta.securitySchemes` descriptor mirror. When a valid token
-is missing or lacks a required capability, the tool result also returns a
-privacy-safe `_meta["mcp/www_authenticate"]` bearer challenge with the exact
-protected-resource metadata URL, error class, and required scope. These
-descriptors do not grant authority: the resource server still verifies the
-signed token, exact resource, active provider authorization, owner-scoped local
-grant, and capability scope before invoking the application use case.
+Every registered tool advertises the standard `openid` OAuth requirement
+through the OpenAI-compatible `_meta.securitySchemes` descriptor mirror and
+separately records its exact Uredan permission in resource-server metadata. A
+missing valid token returns a privacy-safe `_meta["mcp/www_authenticate"]`
+challenge with the exact protected-resource metadata URL and standard scope. A
+permission denial is a bounded tool-domain error, not a reconnect challenge for
+a custom OAuth scope WorkOS cannot grant. These descriptors do not grant
+authority: the resource server still verifies the signed token, exact resource,
+active provider authorization, owner-scoped local grant, signed permission,
+and canonical entitlement before invoking the application use case.
 
 The repository also contains a shared portable package at `plugins/uredan` with
 thin host distribution adapters. Its `work-on-task` workflow can display
@@ -172,31 +174,33 @@ vendor submission, later updates, and the additional release blockers.
 
 Neon Auth remains the Uredan login authority. WorkOS Standalone Connect handles
 third-party OAuth. The server validates token signature, exact issuer and
-resource audience, expiry, client identity, scopes, and provider-active state.
+resource audience, expiry, client identity, signed permissions, and
+provider-active state.
 After JWT verification, the server parses the Standalone Connect subject as the
 Uredan owner ID supplied from the validated Neon session during completion. It
-resolves the corresponding WorkOS user by that external ID, then requires
-exactly one active authorized application for the signed client ID and exact
-resource. It admits only the intersection of allowlisted token scopes and that
-active grant, or the grant's allowlisted scopes when WorkOS omits capability
-scopes from the JWT. Standard identity scopes such as `openid`, `profile`,
-`email`, and `offline_access` never become Uredan capabilities. An active
-provider authorization without at least one explicit allowlisted Uredan scope
-fails closed before local-grant authorization, even when the token itself
-claims a capability. A namespaced owner claim, when present, must agree with the
-signed subject and provider mapping. A valid owner-scoped local grant is still
-required before constructing an application principal.
+resolves the corresponding WorkOS user by that external ID, then requires one
+unambiguous active authorization for the signed client ID. An exact-resource
+record is preferred; one resource-less record is accepted only after exact JWT
+audience verification, while a different-resource record never matches. For a
+standard OAuth grant, allowlisted Uredan capabilities come only from the signed
+`permissions` or `urn:uredan:permissions` claim. When both exist, Uredan uses
+their intersection. Missing, empty, unknown, or disagreeing permissions fail
+closed. An existing provider grant with explicit Uredan capability scopes
+remains compatible and is an additional upper bound. Standard OAuth scopes
+such as `openid`, `profile`, `email`, and `offline_access` never become Uredan
+capabilities. A namespaced owner claim, when present, must agree with the signed
+subject and provider mapping. A valid owner-scoped local grant is still required
+before constructing an application principal.
 
-Protected-resource metadata includes `offline_access` so compatible clients can
-receive and store a refresh token. This standard OAuth scope never becomes an
-Uredan capability or application permission.
+Protected-resource metadata advertises `openid` and `offline_access`, matching
+the WorkOS standard-scope contract. `offline_access` lets compatible clients
+receive and store a refresh token. Neither scope becomes a Uredan capability or
+application permission.
 
-`calendar:read` and `calendar:write` must be added to the isolated WorkOS
-resource before Calendar MCP rollout. Existing grants do not receive them
-implicitly; a client must request and the user must approve each required scope
-through a new authorization grant. Creating a task requires `tasks:write`.
-`work-sources:read` must likewise be added before GitHub MCP rollout. Existing
-grants do not receive it implicitly. `work_item_create_task` requires both
+`calendar:read`, `calendar:write`, `work-sources:read`, and every task or
+preference permission must be assigned through the isolated WorkOS role and
+permission policy and projected into the signed MCP token. Creating a task
+requires `tasks:write`. `work_item_create_task` requires both
 `work-sources:read` and `tasks:write`; source listing never confers task-write
 authority.
 
@@ -252,7 +256,7 @@ the MCP tool tests enforce this for stable, task, and calendar registrations.
 `pnpm mcp:audit:public -- --resource-url <exact-https-mcp-url>` is a secret-free,
 fail-closed check for the public part of an MCP rollout. It requires the exact
 `/mcp` resource, protected-resource metadata with no-store caching and the
-canonical Uredan scopes, one HTTPS authorization-server origin, same-origin
+canonical standard OAuth scopes, one HTTPS authorization-server origin, same-origin
 OAuth endpoints, PKCE S256, dynamic registration and Client ID Metadata
 Document support, authorization-code and refresh grants, public-client token
 authentication, authorization-server coverage of every advertised resource
@@ -265,10 +269,10 @@ clients. A green result is necessary before generic CIMD/DCR interoperability
 can be claimed, but it does not prove WorkOS credentials, grant persistence,
 owner isolation, authenticated tools, database-backed rate limits, the audit
 sink, telemetry alerts, client interoperability, or protected production smoke.
-Those remain separate #43 gates. In the 2026-08-25 production snapshot, this
-command is expected to fail on authorization-server scope alignment until
-WorkOS exposes every Uredan capability scope. A passing preconfigured-client
-smoke does not suppress or override that failure.
+Those remain separate #43 gates. The 2026-08-25 production snapshot failed
+because Uredan advertised custom capability scopes that WorkOS dynamic clients
+could not request. The 2026-08-29 correction aligns discovery on standard OAuth
+scopes; its audit result remains a separate post-deployment gate.
 
 ## Rollout and rollback
 
@@ -280,11 +284,19 @@ external sign-in URI. Its AuthKit issuer origin is
 `https://comfortable-music-86.authkit.app`. Dynamic Client Registration and
 Client ID Metadata Document discovery are both enabled so standards-based MCP
 clients can negotiate OAuth without a Uredan-specific registration path.
-Separately registered public or confidential host clients may be used when the
-host supports preconfigured OAuth and WorkOS cannot accept custom scopes for a
-dynamic client. They use the same resource and explicit scopes and do not alter
-server behavior. Public client IDs and callbacks may appear in host packages;
+Separately registered public or confidential host clients may be used when a
+host requires a fixed callback or policy. They use the same resource, standard
+OAuth scopes, and signed permission contract and do not alter server behavior.
+Public client IDs and callbacks may appear in host packages;
 confidential secrets remain only in the host's secret store.
+
+The isolated WorkOS environment must assign the eight Uredan permissions to the
+applicable AuthKit owner role and include them in the signed access token's
+`permissions` claim. An environment using a JWT template may instead project
+the same server-managed values to `urn:uredan:permissions`. Do not configure a
+client-supplied permission claim or put permissions in host files. The resource
+server recognizes only the canonical allowlist and intersects both signed
+claims when both are present.
 
 The `uredan-app` Vercel project keeps `WORKOS_API_KEY`,
 `WORKOS_AUTHKIT_DOMAIN`, `UREDAN_MCP_AUTH_MODE`, `UREDAN_MCP_RESOURCE_URL`, and
@@ -299,9 +311,9 @@ database contract suite, protected-resource discovery, OAuth failure paths,
 content-free telemetry, provider/rate-limit/audit outage behavior, and the same
 smoke suite in MCP Inspector, ChatGPT, Codex, Claude, Cursor, and one generic
 client pass in an isolated nonproduction environment and protected production.
-The 2026-08-26 OpenAI and 2026-08-25 Claude and Cursor host snapshots, their
-unresolved dynamic-client WorkOS scope mismatch, and the accepted
-preconfigured-client route are recorded in
+The 2026-08-26 OpenAI and 2026-08-25 Claude and Cursor host snapshots, the
+historical dynamic-client WorkOS scope mismatch, and the 2026-08-29 signed-
+permission correction are recorded in
 [`research/mcp-ai-access-ux.md`](./research/mcp-ai-access-ux.md#2026-08-26-openai-preconfigured-client-validation-follow-up)
 and the adjacent host follow-ups. A host is not ready until its exact configured
 client independently passes the authenticated matrix.
