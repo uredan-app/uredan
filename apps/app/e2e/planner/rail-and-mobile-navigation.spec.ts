@@ -350,17 +350,17 @@ test("uses task presence to anchor explicit desktop week navigation", async ({
   }
 });
 
-test("returns to Today first when the current Backlog is empty", async ({ page }) => {
+test("returns to Today first when the current Backlog has only completed tasks", async ({
+  page
+}) => {
   test.skip(isCompactLayout(page), "Desktop Today recovery owns the continuous rail alignment.");
   await gotoPlanner(page);
 
-  await openPlannerTaskPlanning(page, "demo-week", "Outline next week", "backlog:2026-07-27");
-  await plannerTaskDayOption(page, "Today").click();
-  if (await plannerTaskInspector(page).isVisible()) {
-    await plannerTaskInspector(page).getByRole("button", { name: "Close" }).click();
-  }
-  await expect(plannerTask(page, "demo-week", "backlog:2026-07-27")).toHaveCount(0);
-  await expect(plannerTask(page, "demo-week", "2026-07-27")).toBeVisible();
+  const backlogTask = plannerTask(page, "demo-week", "backlog:2026-07-27");
+  await backlogTask.getByRole("button", { name: "Complete: Outline next week" }).click();
+  await expect(
+    backlogTask.getByRole("button", { name: "Reopen: Outline next week" })
+  ).toBeVisible();
 
   await page.getByRole("button", { name: "Go to next week" }).click();
   await expect.poll(() => plannerGroupInset(page, "2026-08-03")).toBeGreaterThanOrEqual(10);

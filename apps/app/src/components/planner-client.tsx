@@ -297,7 +297,7 @@ import { usePlannerCalendar } from "./planner/use-planner-calendar";
 import { createPlannerDragHandlers } from "./planner/planner-drag-controller";
 import {
   createPlannerNavigationHandlers,
-  plannerWeekBacklogHasTasks,
+  plannerWeekBacklogHasIncompleteTasks,
   plannerWeekBacklogStartsExpanded,
   plannerTodayEntryGroup,
   plannerWeekEntryGroup
@@ -1224,12 +1224,12 @@ export function PlannerClient({
     } else {
       const targetWeek = scrollTargetWeekRef.current;
       if (targetWeek) {
-        const backlogHasTasks = plannerWeekBacklogHasTasks(groups, targetWeek);
+        const backlogHasIncompleteTasks = plannerWeekBacklogHasIncompleteTasks(groups, targetWeek);
         const entryDataReady =
           mode !== "live" ||
           !usesReplica ||
           offlineRestore ||
-          backlogHasTasks ||
+          backlogHasIncompleteTasks ||
           (replicaSnapshot?.phase === "idle" && replicaSnapshot.lastSyncedAt !== null);
         if (!entryDataReady) return;
         scrollTargetWeekRef.current = null;
@@ -1278,12 +1278,12 @@ export function PlannerClient({
     }
     if (startDate !== todayWeekStart) return;
 
-    const hasTasks = plannerWeekBacklogHasTasks(groups, todayWeekStart);
+    const hasIncompleteTasks = plannerWeekBacklogHasIncompleteTasks(groups, todayWeekStart);
     const entryDataReady =
       mode !== "live" ||
       !usesReplica ||
       offlineRestore ||
-      hasTasks ||
+      hasIncompleteTasks ||
       (replicaSnapshot?.phase === "idle" && replicaSnapshot.lastSyncedAt !== null);
     if (!entryDataReady) return;
 

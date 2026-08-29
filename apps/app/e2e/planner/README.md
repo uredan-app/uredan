@@ -85,7 +85,7 @@ new responsibility-based spec. The original test title remains unchanged.
 2. keeps the week Backlog first in the continuous dated rail
 3. mounts Planner columns only as they approach the visible rail
 4. uses task presence to anchor explicit desktop week navigation
-5. returns to Today first when the current Backlog is empty
+5. returns to Today first when the current Backlog has only completed tasks
 6. keeps an empty following-week Backlog compact until it has a task
 7. keeps Backlog before Monday when Today is late in the week
 8. pans the continuous desktop rail by dragging empty board space

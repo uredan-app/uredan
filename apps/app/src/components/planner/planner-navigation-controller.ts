@@ -17,17 +17,24 @@ import {
 
 type PlannerRef<T> = { current: T };
 
-export function plannerWeekBacklogHasTasks(groups: TaskGroups, weekStart: string): boolean {
-  return (groups[weeklyBacklogGroup(weekStart)]?.length ?? 0) > 0;
+export function plannerWeekBacklogHasIncompleteTasks(
+  groups: TaskGroups,
+  weekStart: string
+): boolean {
+  return (groups[weeklyBacklogGroup(weekStart)] ?? []).some((task) => !task.completed);
 }
 
 export function plannerWeekEntryGroup(groups: TaskGroups, weekStart: string): string {
-  return plannerWeekBacklogHasTasks(groups, weekStart) ? weeklyBacklogGroup(weekStart) : weekStart;
+  return plannerWeekBacklogHasIncompleteTasks(groups, weekStart)
+    ? weeklyBacklogGroup(weekStart)
+    : weekStart;
 }
 
 export function plannerTodayEntryGroup(groups: TaskGroups, today: string): string {
   const weekStart = getPlannerWeekStart(today);
-  return plannerWeekBacklogHasTasks(groups, weekStart) ? weeklyBacklogGroup(weekStart) : today;
+  return plannerWeekBacklogHasIncompleteTasks(groups, weekStart)
+    ? weeklyBacklogGroup(weekStart)
+    : today;
 }
 
 export function plannerWeekBacklogStartsExpanded(
@@ -35,7 +42,7 @@ export function plannerWeekBacklogStartsExpanded(
   today: string,
   weekStart: string
 ): boolean {
-  return today === weekStart && plannerWeekBacklogHasTasks(groups, weekStart);
+  return today === weekStart && plannerWeekBacklogHasIncompleteTasks(groups, weekStart);
 }
 
 type CreatePlannerNavigationHandlersOptions = {

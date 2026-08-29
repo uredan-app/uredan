@@ -951,15 +951,18 @@ fixed selected-week Backlog segment and complete creation surface.
 - Run formatting, architecture, MCP parity, lint, typecheck, focused tests,
   app build, and the relevant desktop/mobile Planner browser matrix.
 
-## Narrow follow-up: Today recovery in an empty current week
+## Narrow follow-up: Today recovery without incomplete current-Backlog work
 
 Reviewed: 2026-08-20
+Clarified: 2026-08-30
 
 ### User outcome and frequency
 
 Activating **Return to Today** makes Today the leading desktop day when the
-current Backlog has no tasks, while preserving Backlog-first recovery when it
-contains work. The selected date remains Today in both cases.
+current Backlog has no incomplete tasks, while preserving Backlog-first recovery
+when it contains incomplete work. A Backlog containing only completed tasks is
+therefore non-empty for history but empty for navigation. The selected date
+remains Today in both cases.
 
 ### Existing journey and regression surface
 
@@ -993,9 +996,11 @@ integration.
 
 Return to Today continues to set the selected date to saved-local Today and
 mobile continues to bring that date into view. On desktop, wait for the current
-entry data boundary, then align `backlog:<week-start>` when it has tasks or the
-Today group when it does not. Keep the same 12 px inset, immediate scroll,
-focus, announcements, and bounded range.
+entry data boundary, then align `backlog:<week-start>` when it has incomplete
+tasks or the Today group when it does not. Completed tasks remain reachable
+through the existing completed disclosure and do not trigger Backlog
+auto-expansion. Keep the same 12 px inset, immediate scroll, focus,
+announcements, and bounded range.
 
 ### State, responsive, accessibility, and data contract
 
@@ -1007,9 +1012,9 @@ browser, or MCP contract.
 
 ### Verification plan
 
-- Unit-test ordinary empty-week entry at Monday, non-empty entry at Backlog,
-  empty current-week Today recovery at Today, and non-empty recovery at
-  Backlog.
+- Unit-test ordinary empty-week entry at Monday, incomplete entry at Backlog,
+  empty and completed-only current-week Today recovery at Today, and incomplete
+  recovery at Backlog.
 - In desktop browser coverage, displace the rail before Return to Today and
   assert the 12 px target for both Backlog states with Braindump expanded and
   collapsed. Retain mobile Today selection and week-arrow coverage.
