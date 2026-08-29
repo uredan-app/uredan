@@ -52,7 +52,11 @@ describe("website sitemap", () => {
       priority: 0.5
     });
 
-    for (const path of ["/terms", "/privacy", "/refunds"]) {
+    expect(entries.find(({ url }) => url.endsWith("/privacy"))).toMatchObject({
+      lastModified: new Date("2026-08-29T00:00:00.000Z")
+    });
+
+    for (const path of ["/terms", "/refunds"]) {
       expect(entries.find(({ url }) => url.endsWith(path))).toMatchObject({
         lastModified: new Date("2026-08-25T00:00:00.000Z")
       });
