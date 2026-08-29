@@ -360,6 +360,8 @@ builds. For a protected rollout flag, reconcile the hosted value before the
 release-candidate merge. If the value changes afterward, land another reviewed
 `main` merge to create fresh Git-integration artifacts; CLI redeploys and
 API-triggered builds intentionally do not satisfy the release provenance gate.
+Refresh that release-candidate branch against the current `main` before its
+final CI run so the recorded tested-merge base and tree match the actual merge.
 Do not promote a deployment built before the reconciliation.
 
 ### Secret rotation ownership
