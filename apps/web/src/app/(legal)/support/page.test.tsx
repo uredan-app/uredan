@@ -13,8 +13,9 @@ describe("public support page", () => {
     expect(html.match(/<h1/g)).toHaveLength(1);
     expect(html).toContain("Uredan support");
     expect(html).toContain('href="mailto:support@uredan.com?subject=Uredan%20support%20request"');
-    expect(html).toContain("ChatGPT, Codex, Claude, and Cursor");
+    expect(html).toContain("ChatGPT, Codex, Claude, or Cursor");
     expect(html).toContain('href="/ai"');
+    expect(html).toContain("temporarily unavailable during Google OAuth verification");
     expect(html).toContain('href="/subscription-cancellation"');
     expect(html).toContain('href="/refunds"');
     expect(html).toContain('href="/privacy"');

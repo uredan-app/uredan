@@ -65,7 +65,7 @@ export const Compact: Story = {
     const body = within(canvasElement.ownerDocument.body);
     await userEvent.click(canvas.getByRole("button", { name: /Status for Prepare weekly review/ }));
     const doing = body.getByRole("button", { name: "Doing" });
-    await expect(doing.getBoundingClientRect().height).toBe(32);
+    await waitFor(() => expect(doing.getBoundingClientRect().height).toBe(32));
     await userEvent.click(doing);
     await expect(args.onSelect).toHaveBeenCalledWith(statuses[2]);
   }

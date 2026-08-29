@@ -1,89 +1,48 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import {
   ArrowRight,
-  Brain,
   CalendarCheck2,
   CheckCircle2,
-  ExternalLink,
-  KeyRound,
+  ClipboardCheck,
   ListChecks,
   LockKeyhole,
-  RefreshCw,
-  ShieldCheck,
-  SlidersHorizontal
+  ShieldCheck
 } from "lucide-react";
 
 import { buildSeoMetadata } from "@/lib/seo";
-import { getAppUrl } from "@/lib/site-url";
 
 const description =
-  "Connect Uredan to Codex, Claude, and other MCP-compatible AI clients to plan, capture, organize, and update tasks through your own account.";
+  "External AI connections are temporarily unavailable while Uredan completes Google OAuth verification.";
 
-const documentationLinks = [
-  {
-    label: "Codex MCP setup",
-    href: "https://developers.openai.com/codex/mcp/",
-    description: "Add a remote Streamable HTTP server and complete OAuth from Codex."
-  },
-  {
-    label: "Claude custom connectors",
-    href: "https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp",
-    description: "Add Uredan as a custom connector, then review and authorize access."
-  },
-  {
-    label: "MCP authorization",
-    href: "https://modelcontextprotocol.io/docs/tutorials/security/authorization",
-    description: "Read how compatible clients discover and authorize a protected MCP server."
-  }
-] as const;
-
-const outcomes = [
-  {
-    icon: CalendarCheck2,
-    title: "Make today realistic",
-    description:
-      "Ask an AI client to review today's work, compare planned time, and move lower-priority tasks before the day becomes crowded.",
-    example: "What can realistically fit today? Move the rest to this week's Backlog."
-  },
-  {
-    icon: Brain,
-    title: "Capture without switching",
-    description:
-      "Turn meeting notes or a passing thought into tasks in Braindump, a List, the Weekly Backlog, or a particular day.",
-    example: "Capture these four follow-ups in Braindump and label the client actions."
-  },
+const availableOutcomes = [
   {
     icon: ListChecks,
-    title: "Keep plans organized",
+    title: "Plan normally in Uredan",
     description:
-      "Search, group, move, reorder, and update task details while organization, planned dates, and due dates remain independent.",
-    example: "Show work due this week, then plan the three highest-priority tasks."
+      "Capture, organize, schedule, and complete tasks in the browser without adding an external AI client."
   },
   {
-    icon: RefreshCw,
-    title: "Maintain the plan",
+    icon: CalendarCheck2,
+    title: "Keep Calendar inside Uredan",
     description:
-      "Complete tasks, manage checklists, recurrence, and reminders, or refine saved views through the same rules as the browser.",
-    example: "Complete the current occurrence and remind me before the next one is due."
+      "Connected Google Calendar events remain available read-only in Planner, Plan, and Timeline."
+  },
+  {
+    icon: ClipboardCheck,
+    title: "Use ordinary copy",
+    description:
+      "Provider-neutral Markdown and plain-text copy remain available for your own deliberate use."
   }
 ] as const;
 
 export const metadata: Metadata = buildSeoMetadata({
-  title: "Plan with AI through MCP",
+  title: "AI access temporarily unavailable",
   description,
-  pathname: "/ai",
-  keywords: [
-    "AI planner",
-    "MCP task manager",
-    "Codex MCP",
-    "Claude MCP connector",
-    "AI task planning"
-  ]
+  pathname: "/ai"
 });
 
 export default function AiAccessPage() {
-  const settingsUrl = `${getAppUrl()}/settings`;
-
   return (
     <main className="ai-main" id="main-content" tabIndex={-1}>
       <section className="ai-hero">
@@ -91,47 +50,50 @@ export default function AiAccessPage() {
           <p className="eyebrow">
             <span className="eyebrow__mark" /> AI access through MCP
           </p>
-          <h1>Plan with AI. Keep Uredan in control.</h1>
+          <h1>External AI connections are temporarily unavailable.</h1>
           <p className="ai-hero__lede">
-            Connect Codex, Claude, or another compatible AI client to the planner you already use.
-            Your client can help shape the day while Uredan keeps the tasks, permissions, and rules.
+            Uredan has paused ChatGPT, Codex, Claude, Cursor, and other external-client connections
+            while Google OAuth verification is in progress. The MCP endpoint, its Settings setup,
+            and Uredan&apos;s separate assistant handoff actions are unavailable.
           </p>
           <div className="hero__actions">
-            <a className="button button--primary" href={settingsUrl}>
-              Open AI access in Uredan
+            <Link className="button button--primary" href="/privacy">
+              Read the privacy notice
               <ArrowRight aria-hidden="true" size={17} />
-            </a>
-            <a className="button button--secondary" href="#examples">
-              See what it can do
-            </a>
+            </Link>
+            <Link className="button button--secondary" href="/support">
+              Contact support
+            </Link>
           </div>
-          <ul className="ai-hero__assurances" aria-label="Connection summary">
+          <ul className="ai-hero__assurances" aria-label="Current AI access status">
             <li>
-              <LockKeyhole aria-hidden="true" size={15} /> OAuth, not pasted tokens
+              <LockKeyhole aria-hidden="true" size={15} /> No external client can connect
             </li>
             <li>
-              <SlidersHorizontal aria-hidden="true" size={15} /> Scoped permissions
+              <ShieldCheck aria-hidden="true" size={15} /> Existing authorizations cannot reach
+              Uredan data
             </li>
             <li>
-              <ShieldCheck aria-hidden="true" size={15} /> Revoke access in Settings
+              <CalendarCheck2 aria-hidden="true" size={15} /> Read-only Calendar stays available in
+              Uredan
             </li>
           </ul>
         </div>
       </section>
 
-      <section className="ai-section section--tinted" id="examples">
+      <section className="ai-section section--tinted">
         <div className="site-shell">
-          <div className="ai-section-heading">
-            <p className="section-kicker">Useful in the flow of a real day</p>
-            <h2>Use conversation to change the plan—not just talk about it.</h2>
+          <div className="ai-section-heading ai-section-heading--center">
+            <p className="section-kicker">The planner remains available</p>
+            <h2>What you can still use during the pause</h2>
             <p>
-              Uredan gives a compatible AI client focused planner tools. The client supplies the
-              intelligence; Uredan remains the source of truth.
+              This pause closes Uredan-to-assistant transfer paths. It does not disable ordinary
+              planning or the bounded read-only Calendar experience inside Uredan.
             </p>
           </div>
 
           <div className="ai-outcome-grid">
-            {outcomes.map((outcome) => {
+            {availableOutcomes.map((outcome) => {
               const Icon = outcome.icon;
 
               return (
@@ -139,7 +101,6 @@ export default function AiAccessPage() {
                   <Icon aria-hidden="true" size={20} />
                   <h3>{outcome.title}</h3>
                   <p>{outcome.description}</p>
-                  <blockquote>{outcome.example}</blockquote>
                 </article>
               );
             })}
@@ -150,11 +111,12 @@ export default function AiAccessPage() {
       <section className="ai-section">
         <div className="site-shell ai-contract-layout">
           <div className="ai-section-heading">
-            <p className="section-kicker">One planner, whichever way you enter</p>
-            <h2>Your AI client follows the same rules as the browser.</h2>
+            <p className="section-kicker">Why access is paused</p>
+            <h2>The current authorization boundary is not sufficient for Google-derived data.</h2>
             <p>
-              MCP is a direct application connection, not a script clicking through web pages. AI
-              changes reach the same canonical task system and appear in your planner.
+              A task created from a Calendar event can keep its copied title and planned duration.
+              Uredan is treating that derived content as Google user data even after it becomes an
+              ordinary task field.
             </p>
           </div>
 
@@ -162,29 +124,22 @@ export default function AiAccessPage() {
             <li>
               <CheckCircle2 aria-hidden="true" size={19} />
               <span>
-                <strong>Your account owns every request.</strong> Uredan derives identity from
-                validated sign-in and never accepts an owner ID from the client.
+                <strong>Direct and derived paths are closed.</strong> External clients cannot read
+                Calendar projections or ordinary tasks through MCP.
               </span>
             </li>
             <li>
               <CheckCircle2 aria-hidden="true" size={19} />
               <span>
-                <strong>Dates stay local and predictable.</strong> Today, rollover, due dates, and
-                reminders use your saved timezone.
+                <strong>Explicit handoffs are closed too.</strong> Copy for assistant and Open in
+                Codex are absent from task surfaces and Settings.
               </span>
             </li>
             <li>
               <CheckCircle2 aria-hidden="true" size={19} />
               <span>
-                <strong>Ordering and changes stay authoritative.</strong> Browser and AI updates use
-                the same application transactions and synchronization history.
-              </span>
-            </li>
-            <li>
-              <CheckCircle2 aria-hidden="true" size={19} />
-              <span>
-                <strong>Read-only means read-only everywhere.</strong> If task editing is
-                unavailable, the server rejects AI mutations while keeping your data readable.
+                <strong>The pause is fail-closed.</strong> A retained authorization cannot reach the
+                disabled Uredan endpoint or its tools.
               </span>
             </li>
           </ul>
@@ -194,119 +149,49 @@ export default function AiAccessPage() {
       <section className="ai-section section--tinted">
         <div className="site-shell">
           <div className="ai-section-heading ai-section-heading--center">
-            <p className="section-kicker">Connect once</p>
-            <h2>Start in the AI client you already use.</h2>
-            <p>No API key or personal access token needs to move through your clipboard.</p>
+            <p className="section-kicker">Before access can return</p>
+            <h2>Re-enablement requires a separately reviewed privacy boundary.</h2>
+            <p>
+              Uredan will not restore external-client setup or assistant handoffs merely because the
+              verification review ends.
+            </p>
           </div>
 
           <ol className="ai-steps">
             <li>
               <span>1</span>
-              <h3>Add Uredan</h3>
-              <p>
-                Open AI access in Uredan Settings, copy the canonical endpoint, and add it as a
-                remote MCP server in your client.
-              </p>
+              <h3>Per-client consent</h3>
+              <p>Each client needs a separate, understandable Google-data consent decision.</p>
             </li>
             <li>
               <span>2</span>
-              <h3>Review access</h3>
-              <p>
-                Complete Google sign-in in the browser and approve only the task and preference
-                permissions you want that client to use.
-              </p>
+              <h3>Derived-data coverage</h3>
+              <p>Controls must cover both Calendar projections and content copied into tasks.</p>
             </li>
             <li>
               <span>3</span>
-              <h3>Plan naturally</h3>
+              <h3>Provider protections</h3>
               <p>
-                Ask the client to read or change your plan. Return to Uredan Settings whenever you
-                want to review or disconnect it.
+                Uredan must verify data-use protections and the complete production behavior before
+                reopening access.
               </p>
             </li>
           </ol>
         </div>
       </section>
 
-      <section className="ai-section">
-        <div className="site-shell ai-permissions-layout">
-          <div className="ai-section-heading">
-            <p className="section-kicker">You decide the boundary</p>
-            <h2>Clear access, with permanent deletion kept separate.</h2>
-            <p>
-              OAuth permissions describe what a client may ask Uredan to do. Your AI client may also
-              show its own tool approvals before acting.
-            </p>
-          </div>
-
-          <div className="ai-permission-grid">
-            <article>
-              <KeyRound aria-hidden="true" size={19} />
-              <h3>Read tasks</h3>
-              <p>Review planner, Braindump, Lists, search results, and task details.</p>
-            </article>
-            <article>
-              <KeyRound aria-hidden="true" size={19} />
-              <h3>Change tasks</h3>
-              <p>Create, edit, complete, move, reorder, organize, and restore work.</p>
-            </article>
-            <article>
-              <KeyRound aria-hidden="true" size={19} />
-              <h3>Delete permanently</h3>
-              <p>A separate scope is required to permanently delete a task from Trash.</p>
-            </article>
-            <article>
-              <KeyRound aria-hidden="true" size={19} />
-              <h3>Planner preferences</h3>
-              <p>Read or change the saved timezone, appearance mode, and visual theme.</p>
-            </article>
-          </div>
-        </div>
-      </section>
-
-      <section className="ai-section section--tinted">
-        <div className="site-shell">
-          <div className="ai-section-heading">
-            <p className="section-kicker">Compatible by design</p>
-            <h2>One standard connection, not a vendor-specific integration.</h2>
-            <p>
-              Client labels and availability can change. These current guides explain where to add a
-              remote MCP server and complete authorization.
-            </p>
-          </div>
-
-          <div className="ai-documentation-grid">
-            {documentationLinks.map((link) => (
-              <article key={link.label}>
-                <h3>{link.label}</h3>
-                <p>{link.description}</p>
-                <a
-                  aria-label={`${link.label} (opens in a new tab)`}
-                  href={link.href}
-                  rel="noreferrer"
-                  target="_blank"
-                >
-                  Open official guide
-                  <ExternalLink aria-hidden="true" size={15} />
-                </a>
-              </article>
-            ))}
-          </div>
-        </div>
-      </section>
-
       <section className="final-cta ai-final-cta">
         <div className="site-shell final-cta__inner">
           <ShieldCheck aria-hidden="true" size={38} />
-          <h2>Let AI help with the plan you own.</h2>
+          <h2>Need help with an earlier connection?</h2>
           <p>
-            Open Uredan Settings to review the endpoint, permissions, and connected clients in one
-            place.
+            Read the current privacy notice or contact Uredan support. There are no active setup
+            steps to complete while access is paused.
           </p>
-          <a className="button button--primary" href={settingsUrl}>
-            Open AI access
+          <Link className="button button--primary" href="/support">
+            Contact support
             <ArrowRight aria-hidden="true" size={17} />
-          </a>
+          </Link>
         </div>
       </section>
     </main>

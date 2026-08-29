@@ -2,7 +2,7 @@
 
 Status: product design gate
 
-Last updated: 2026-08-26
+Last updated: 2026-08-29
 
 ## Product principle
 
@@ -2361,17 +2361,22 @@ creates a local base entry before showing details so its first Back dismisses
 the dialog instead of leaving Uredan. A stale or deleted task removes both the
 query parameter and its history marker.
 
-The task-details header keeps **Task details** at the leading edge and groups
-**Copy for assistant** and **Open in Codex** immediately before Close or Back.
-Both actions use the same Markdown task export as **Copy as Markdown**, including
-saved attachments as absolute authenticated Markdown links after notes and
-checklists, and add the explicit Uredan task ID. Optional Appearance **Assistant copy** prefix and suffix wrap
-only these assistant and Codex messages. The neutral action copies a reviewable prompt for
-manual submission in a connected client; the Codex action opens the existing
-reviewable unsent local composer through the accepted deep-link handoff in ADR 0033. At narrow widths they may show only labelled copy and external-link icons
-with the shared hover explanation while retaining 44 px touch targets. The same
-actions are available from the visible mobile task ellipsis as part of
-single-task desktop/mobile action parity.
+When external assistant handoffs are available, the task-details header keeps
+**Task details** at the leading edge and groups **Copy for assistant** and **Open
+in Codex** immediately before Close or Back. Both actions use the same Markdown
+task export as **Copy as Markdown**, including saved attachments as absolute
+authenticated Markdown links after notes and checklists, and add the explicit
+Uredan task ID. Optional Appearance **Assistant copy** prefix and suffix wrap
+only these assistant and Codex messages. The neutral action copies a reviewable
+prompt for manual submission in a connected client; the Codex action opens the
+existing reviewable unsent local composer through the accepted deep-link
+handoff in ADR 0033. At narrow widths they may show only labelled copy and
+external-link icons with the shared hover explanation while retaining 44 px
+touch targets. The same actions are available from the visible mobile task
+ellipsis as part of single-task desktop/mobile action parity. During ADR 0033's
+Google OAuth verification pause, both actions and their feedback are omitted
+from all these locations; Close/Back becomes the next header action, and
+ordinary **Copy as Markdown** and **Copy as plain text** remain available.
 Preparing checklist content may make only the invoked action pending; failure
 keeps the dialog open, returns focus to that action, and reports one inline
 retryable error. **Assistant handoff copied** confirms only the local clipboard
@@ -3185,6 +3190,13 @@ responsive, privacy, state, and regression contract is recorded in
 
 ## Public AI access explanation
 
+During ADR 0033's Google OAuth verification pause, **/ai** is a current-status
+page rather than a setup page. Lead with the unavailable state, identify the
+disabled MCP, Settings, and explicit handoff surfaces, link to Privacy and
+Support, and remove every Settings setup action and external-client setup
+instruction. It may explain what remains available and the gates for a future
+return, but it must not imply that a client can connect now.
+
 The public website may explain Uredan's provider-neutral AI access at `/ai`.
 Lead with planning outcomes and concrete examples before protocol terminology.
 Keep setup, endpoint copy, active connections, and revocation in authenticated
@@ -3371,18 +3383,21 @@ state that later rolls back, and a failed completion produce neither effect.
 A batch completion plays the tone once for the confirmed command rather than
 once per task.
 
-Settings exposes **Task completion confetti on this device**, **Sound
-feedback on this device**, and **Assistant copy** controls. Confetti and sound
-are enabled by default. Assistant prefix and suffix start empty. These are
-device-local presentation preferences rather than task or account data. The
-sound preference governs confirmed task-completion and in-app notification
-tones. Assistant copy wraps only **Copy for assistant** and **Open in Codex**. `prefers-reduced-motion: reduce` always suppresses confetti even when its
-device setting remains enabled; it does not silently change the independent
-sound preference. The confetti removes itself after its bounded animation. The
-sound uses accepted short Sonaut recipes through one lazily created Web Audio
-player, tolerates unavailable or blocked audio without changing task success or
-notification feedback, and never introduces scores, streaks, or a recurring
-prompt.
+Settings exposes **Task completion confetti on this device**, **Sound feedback
+on this device**, and, when external assistant handoffs are available,
+**Assistant copy** controls. Confetti and sound are enabled by default.
+Assistant prefix and suffix start empty. These are device-local presentation
+preferences rather than task or account data. The sound preference governs
+confirmed task-completion and in-app notification tones. Assistant copy wraps
+only **Copy for assistant** and **Open in Codex**. During the Google OAuth
+verification pause in ADR 0033, both actions and Assistant copy settings are
+absent while ordinary copy remains available. `prefers-reduced-motion: reduce`
+always suppresses confetti even when its device setting remains enabled; it
+does not silently change the independent sound preference. The confetti removes
+itself after its bounded animation. The sound uses accepted short Sonaut recipes
+through one lazily created Web Audio player, tolerates unavailable or blocked
+audio without changing task success or notification feedback, and never
+introduces scores, streaks, or a recurring prompt.
 
 ### Offline and synchronization
 

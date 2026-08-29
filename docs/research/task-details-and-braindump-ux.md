@@ -2,7 +2,14 @@
 
 Status: accepted implementation brief
 
-Reviewed: 2026-08-03
+Reviewed: 2026-08-29
+
+Current operational exception: ADR 0033's 2026-08-29 Google-data verification
+pause omits **Copy for assistant** and **Open in Codex** from task details in
+every responsive, read-only, and offline state. The historical header guidance
+below applies only when that separately reviewed handoff capability is
+available; Close/Back remains and ordinary task copy remains available from the
+task menu.
 
 Decision:
 [ADR 0018](../adr/0018-task-details-dialog-and-braindump-disclosure.md)

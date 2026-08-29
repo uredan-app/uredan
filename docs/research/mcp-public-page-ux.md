@@ -2,7 +2,21 @@
 
 Status: Accepted implementation brief
 
-Reviewed: 2026-07-31
+Reviewed: 2026-08-29
+
+## 2026-08-29 Google verification pause
+
+The public page is temporarily a status surface, not a setup funnel. Its
+standard journey becomes **open AI access -> see unavailable state -> read
+Privacy or contact Support**, with no Settings or vendor-documentation setup
+action. It states that MCP, its Settings setup, and the separate assistant
+handoffs are unavailable; existing authorizations cannot reach Uredan data;
+ordinary planning, read-only Calendar inside Uredan, and provider-neutral copy
+remain. At 375 px and desktop widths, the existing static cards and semantic
+links preserve the same wrapping, touch, keyboard, reduced-motion, empty/error,
+and no-overflow contract. The original accepted setup content below remains the
+design for a future separately reviewed re-enable, not current production
+availability.
 
 ## User outcome and frequency
 

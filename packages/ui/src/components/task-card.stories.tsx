@@ -1263,6 +1263,7 @@ export const MobileActionsMenu: Story = {
         taskTitle={task.title}
         completed={false}
         mutationDisabled={false}
+        assistantHandoffsEnabled={false}
         duplicate={{ onSelect: fn() }}
         onCopyForAssistant={fn()}
         onOpenInCodex={fn()}
@@ -1286,8 +1287,12 @@ export const MobileActionsMenu: Story = {
     const trigger = canvas.getByRole("button", { name: `More actions for ${task.title}` });
     trigger.focus();
     await userEvent.keyboard("{Enter}");
-    const menu = await body.findByRole("menu", { name: `Actions for ${task.title}` });
-    await waitFor(() => expect(menu).toBeVisible());
+    const menuElement = await body.findByRole("menu", { name: `Actions for ${task.title}` });
+    const menu = within(menuElement);
+    await waitFor(() => expect(menuElement).toBeVisible());
+    await expect(menu.queryByRole("menuitem", { name: "Copy for assistant" })).toBeNull();
+    await expect(menu.queryByRole("menuitem", { name: "Open in Codex" })).toBeNull();
+    await expect(menu.getByRole("menuitem", { name: "Copy as Markdown" })).toBeEnabled();
     await userEvent.keyboard("{Escape}");
     await waitFor(() => expect(body.queryByRole("menu")).not.toBeInTheDocument());
   }

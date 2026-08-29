@@ -342,17 +342,37 @@ describe("URL and mode formats", () => {
     ]);
   });
 
-  it("requires the full WorkOS set once MCP is enabled", () => {
+  it("keeps external-client and built-in AI transfer paths off during production verification", () => {
     const inventory = compliantApp();
     inventory.production.UREDAN_MCP_ENABLED = "true";
-    inventory.production.UREDAN_MCP_RESOURCE_URL = "https://app.uredan.com/mcp";
+    inventory.production.UREDAN_AI_TASK_SUGGESTIONS_ENABLED = "true";
 
     expect(evaluateApp(inventory).violations).toEqual([
-      "UREDAN_MCP_AUTH_MODE is required in production while UREDAN_MCP_ENABLED is true.",
-      "WORKOS_API_KEY is required in production while UREDAN_MCP_ENABLED is true.",
-      "WORKOS_AUTHKIT_DOMAIN is required in production while UREDAN_MCP_ENABLED is true.",
-      "WORKOS_MCP_INTROSPECTION_CLIENT_ID is required in production while UREDAN_MCP_ENABLED is true.",
-      "WORKOS_MCP_INTROSPECTION_CLIENT_SECRET is required in production while UREDAN_MCP_ENABLED is true."
+      "UREDAN_MCP_ENABLED must stay false in production during Google OAuth verification.",
+      "UREDAN_AI_TASK_SUGGESTIONS_ENABLED must stay false in production during Google OAuth verification."
+    ]);
+  });
+
+  it("requires the full WorkOS set once MCP is enabled outside production", () => {
+    const inventory = compliantApp();
+    inventory.preview.UREDAN_MCP_ENABLED = "true";
+
+    expect(evaluateApp(inventory).violations).toEqual([
+      "UREDAN_MCP_AUTH_MODE is required in preview while UREDAN_MCP_ENABLED is true.",
+      "UREDAN_MCP_RESOURCE_URL is required in preview while UREDAN_MCP_ENABLED is true.",
+      "WORKOS_API_KEY is required in preview while UREDAN_MCP_ENABLED is true.",
+      "WORKOS_AUTHKIT_DOMAIN is required in preview while UREDAN_MCP_ENABLED is true.",
+      "WORKOS_MCP_INTROSPECTION_CLIENT_ID is required in preview while UREDAN_MCP_ENABLED is true.",
+      "WORKOS_MCP_INTROSPECTION_CLIENT_SECRET is required in preview while UREDAN_MCP_ENABLED is true."
+    ]);
+  });
+
+  it("requires an AI Gateway key once task suggestions are enabled outside production", () => {
+    const inventory = compliantApp();
+    inventory.preview.UREDAN_AI_TASK_SUGGESTIONS_ENABLED = "true";
+
+    expect(evaluateApp(inventory).violations).toEqual([
+      "UREDAN_TASK_SUGGESTIONS_AI_GATEWAY_API_KEY is required in preview while UREDAN_AI_TASK_SUGGESTIONS_ENABLED is true."
     ]);
   });
 

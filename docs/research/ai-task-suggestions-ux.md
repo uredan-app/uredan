@@ -112,8 +112,9 @@ Three integration options were reconsidered:
    quality, latency, cost, and output-contract review.
 3. Keep Luna and OpenAI-only routing, rely on the OpenAI API Platform default
    that inputs and outputs are not used for training unless explicitly opted
-   in, retain no-content logging and bounded context, and omit both Gateway
-   privacy filters. Chosen by the product owner as the least disruptive option.
+   in, retain content-free application and Gateway request-detail logging and
+   bounded context, and omit both Gateway privacy filters. Chosen by the product
+   owner as the least disruptive option.
 
 The before/after step count remains zero for users who ignore suggestions and
 unchanged for grouping. No visual, keyboard, touch, loading, empty, error,
@@ -121,9 +122,93 @@ read-only, destructive, or focus state changes. The data contract now states
 explicitly that bounded task context may follow the provider's standard abuse-
 monitoring retention terms, currently up to 30 days unless legally required
 longer, but is not used for training by default. The relevant provider account
-must not opt in to data sharing. Gateway and application prompt-content logging
-remain disabled, telemetry remains content-free, and the rollout flag remains
-the immediate rollback.
+and the Uredan team must not opt in to data sharing. Application logs remain
+content-free, and Gateway request-detail logs must continue to omit prompt and
+response content while retaining only content-free operational metadata. The
+rollout flag remains the immediate rollback.
+
+### Google-origin disclosure and verification pause follow-up (2026-08-29)
+
+Google's OAuth review required a second data-flow audit after the public notice
+was expanded to identify recipients of Google user data. That audit found a
+narrow but real derived-data path: an owner may explicitly create a Uredan task
+from a Calendar event, copying the event title and planned date and, for a timed
+event, planned start and duration. A later manual task suggestion can include
+that title, and a later manual or automatic duration request can include the
+copied title and planned-minute value, when present, among at most four relevant
+history examples. Unlinking clears the current origin/source/event association
+without clearing copied fields; disconnecting Calendar leaves the task and its
+origin/source link intact; and duplicating it retains ordinary copied
+title/date/duration fields while dropping origin and planned start. Checking
+only a task's present origin would therefore not be a durable exclusion.
+
+The user outcome is an accurate privacy boundary with no hidden transfer while
+Google reviews it. Built-in task suggestions are therefore paused in
+Production. This removes Suggest time, Suggest labels, grouping-title prefill,
+automatic new-task duration, and its progress indicator through the existing
+rollout-disabled state. Manual duration, label, and grouping flows remain
+complete; Calendar read-only projections and explicit event-to-task capture
+remain available. The entire external-client MCP endpoint is separately paused
+because its current signed role permissions are not proven per-client consent
+and ordinary task reads can expose Google-derived task fields even without a
+Calendar permission. **Copy for assistant**, **Open in Codex**, and their
+device-local Settings controls are paused too because they can prepare the same
+Google-derived task fields for a user-selected provider whose data-use settings
+Uredan cannot enforce. Ordinary provider-neutral copy remains available. The
+ordinary manual journey gains no step before or after these pauses.
+
+The accepted Uredan research above was revalidated because this is an exact
+rollback and disclosure extension of the existing property-level suggestion
+pattern, not a materially new workflow. Its anchored controls, manual fallback,
+absence while disabled, browser/MCP parity, and flag rollback behavior remain
+the applicable current-product evidence. No recurring step, modal, destination,
+command, or relocated capability is introduced.
+
+Three options were reconsidered:
+
+1. Tell the reviewer that Google-derived data does not reach AI providers.
+   Rejected because the current manual and duration-history paths do not prove
+   that claim.
+2. Add a guard for tasks whose current origin is Google Calendar. Rejected as
+   incomplete because unlinking clears that marker and copied or derived tasks
+   would require a durable lineage rule.
+3. Publish the bounded Vercel AI Gateway and OpenAI processing disclosure, keep
+   the shared Production flag off, and fail closed every explicit external AI
+   handoff during review. Chosen as the only immediately truthful, reversible
+   option. Re-enabling requires either an accepted reviewer-visible disclosure
+   and consent boundary for this bounded processing or a separately designed,
+   fail-closed lineage exclusion that survives unlinking and propagation.
+
+The pause adds no UI state. At 375 px through desktop widths, suggestion actions
+and progress remain absent under the existing disabled state while the same
+manual controls, touch targets, keyboard order, focus return, reduced-motion
+behavior, empty/error handling, and read-only/offline behavior continue to
+apply. No data is deleted and rollback is the same reversible environment flag.
+The privacy notice names the gateway, sole downstream provider and model,
+bounded fields and purposes, no-training position, logging boundary, and
+possible abuse-monitoring retention without claiming Zero Data Retention.
+
+Whole-journey verification for this follow-up must:
+
+- test the public notice's named recipients, purposes, model, exclusions,
+  no-training statement, and retention language;
+- run the web format, type, test, and production-build gates plus architecture
+  and MCP registry checks;
+- release through the protected workflow and prove the exact deployed commit;
+- verify the live privacy page and authenticated Production payload report
+  `aiTaskSuggestionsEnabled: false` while Calendar remains enabled;
+- verify the production MCP endpoint and Settings onboarding are unavailable,
+  so neither Calendar projections nor Google-derived task fields can reach an
+  external client;
+- verify task menus and task details omit **Copy for assistant** and **Open in
+  Codex**, their side-effect helpers fail before preparation or transfer, the
+  assistant-copy Settings controls are absent, and ordinary provider-neutral
+  copy remains usable;
+- confirm suggestion controls and automatic-duration progress are absent and
+  ordinary manual task properties remain usable at narrow and desktop widths;
+  and
+- hold the Google reviewer reply until the public notice and disabled live
+  state have both been read back from Production.
 
 ## Recommended integration and before/after steps
 
@@ -232,11 +317,12 @@ user-entered title intact and does not add an error that blocks grouping.
   768, 1280, and 1440 px.
 - Verify the current Gateway model list still contains
   `openai/gpt-5.6-luna`, the dedicated key and budgets are isolated, prompt
-  content logging is disabled, the provider remains under its default API
-  no-training policy without a data-sharing opt-in, and deployment scopes do
-  not cross Production, Preview, and Development. Before enabling Production,
-  run a structured-output smoke with synthetic task text only; if the OpenAI-
-  only Luna route is unavailable, leave the flag off.
+  and response content are absent from synthetic request-detail readback, the
+  provider remains under its default API no-training policy without a
+  data-sharing opt-in, and deployment scopes do not cross Production, Preview,
+  and Development. Before enabling Production, run a structured-output smoke
+  with synthetic task text only; if the OpenAI-only Luna route is unavailable,
+  leave the flag off.
 - Re-run existing duration, label, grouping, selection, task-details,
   drag/swipe, Trash, offline, Tasks, Planner, MCP parity, accessibility,
   architecture, format, lint, typecheck, unit, Storybook, build, and critical

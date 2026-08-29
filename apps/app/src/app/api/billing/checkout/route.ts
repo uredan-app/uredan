@@ -34,7 +34,6 @@ export async function POST(request: Request): Promise<Response> {
     const context = await getReadablePlannerContext(request.headers);
     const checkout = await createCheckoutSession({
       ownerId: context.session.user.id,
-      email: context.session.user.email,
       stripeCustomerId: context.subscription?.stripeCustomerId ?? undefined,
       plan: planKey,
       successUrl: `${applicationUrl}/planner?checkout=success`,

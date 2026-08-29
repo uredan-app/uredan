@@ -317,25 +317,10 @@ test("persists device opt-outs for confetti and sound feedback", async ({ page }
   await page.reload();
   await expect(soundPreference).not.toBeChecked();
 
-  const assistantPrefix = page.getByRole("textbox", { name: "Before each task" });
-  const assistantSuffix = page.getByRole("textbox", { name: "After each task" });
-  await expect(assistantPrefix).toHaveValue("");
-  await expect(assistantSuffix).toHaveValue("");
-  await assistantPrefix.fill("Use the product UI guidelines.");
-  await assistantSuffix.fill("Ask before changing billing.");
-  await page.getByRole("button", { name: "Save assistant copy" }).click();
-  await expect(page.getByText("Assistant copy messages saved on this device.")).toBeVisible();
-  await page.reload();
-  await expect(page.getByRole("textbox", { name: "Before each task" })).toHaveValue(
-    "Use the product UI guidelines."
-  );
-  await expect(page.getByRole("textbox", { name: "After each task" })).toHaveValue(
-    "Ask before changing billing."
-  );
-  await page.getByRole("textbox", { name: "Before each task" }).fill("");
-  await page.getByRole("textbox", { name: "After each task" }).fill("");
-  await page.getByRole("button", { name: "Save assistant copy" }).click();
-  await expect(page.getByText("Assistant copy messages cleared on this device.")).toBeVisible();
+  await expect(page.getByRole("textbox", { name: "Before each task" })).toHaveCount(0);
+  await expect(page.getByRole("textbox", { name: "After each task" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Save assistant copy" })).toHaveCount(0);
+  await expect(page.getByText("Assistant copy", { exact: true })).toHaveCount(0);
 
   await gotoPlanner(page);
   const celebration = page.locator('[data-slot="task-completion-celebration"]');

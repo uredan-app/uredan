@@ -210,6 +210,31 @@ a published support window, and a staged rollback boundary. The exact inventory,
 table, evidence thresholds, owner, and review triggers are recorded in
 [`application-capability-lifecycle.md`](../application-capability-lifecycle.md).
 
+### Google-data external-client pause amendment (2026-08-29)
+
+The standard OAuth and signed-permission correction establishes technical tool
+authority, but WorkOS role permissions are not a separate consent choice for
+each external client. Uredan also cannot observe or enforce a client provider's
+model, account tier, workspace policy, retention, or training setting. Google-
+derived content can reach MCP through both Calendar projections and ordinary
+task reads after an event is explicitly copied into a task; the latter path does
+not require a Calendar permission and survives origin unlinking.
+
+Production MCP is therefore disabled with the existing global rollout flag
+during Google OAuth verification. The separate **Copy for assistant** and
+**Open in Codex** presentation handoffs are also paused under ADR 0033 because
+they can prepare the same Google-derived ordinary task fields. Browser task and
+Calendar capabilities and registry parity remain intact, while Settings
+onboarding, assistant-copy settings, handoff actions, and the endpoint are
+unavailable and existing grants cannot reach Uredan data. The public AI access
+page shows this unavailable state and offers no setup action while the pause is
+in force. Re-enabling requires
+a separately accepted per-client consent design covering direct and derived
+Google data, durable lineage or exclusion across task derivation, verified
+provider-plan no-training-or-improvement controls, and protected-production
+readback. A signed role permission or privacy-policy promise alone cannot
+satisfy that gate.
+
 ## Rollout
 
 1. Ship the application layer, registry, parity checks, additive schema, and
@@ -223,7 +248,10 @@ table, evidence thresholds, owner, and review triggers are recorded in
    preconfigured-client smoke as separate results.
 4. Configure production and verify metadata, OAuth, resource binding, rate
    limits, audit telemetry, provider failure, and the kill switch.
-5. Enable production only after the protected release gate is approved.
+5. Enable production only after the protected release gate is approved. During
+   Google OAuth verification, keep the shared flag off until the consent,
+   derived-data, provider-policy, and live-readback amendment above is
+   satisfied.
 
 Rollback disables the shared feature flag. Additive database records remain for
 a forward fix; production migrations are not reversed. Public MCP Registry

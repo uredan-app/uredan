@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-08-14
-- Amended: 2026-08-15, 2026-08-23, 2026-08-25, 2026-08-26
+- Amended: 2026-08-15, 2026-08-23, 2026-08-25, 2026-08-26, 2026-08-29
 - Extends:
   [ADR 0012](./0012-mcp-first-application-access.md),
   [ADR 0013](./0013-personal-task-system-and-navigation.md), and
@@ -74,6 +74,34 @@ user-data or workflow capability. It therefore adds no application schema,
 browser route, MCP tool, scope, database state, entitlement rule, server call,
 or audit event. Existing provider-neutral MCP access remains the only boundary
 through which an AI client may read or mutate canonical Uredan data.
+
+### Google-data verification pause amendment (2026-08-29)
+
+A Calendar-created task can contain a copied Google event title and planned date
+and, for a timed event, planned start and duration. Unlinking deliberately clears
+its current origin, source link, and event association without clearing that
+user-visible task content; disconnecting Calendar does not alter the task or its
+origin/source link, and duplicating the task keeps ordinary copied
+title/date/duration fields while dropping origin and planned start. **Copy for assistant**
+and **Open in Codex** can therefore prepare Google-derived task content for an
+external provider even while MCP is disabled. A user-selected provider model,
+plan, workspace policy, retention, and training setting are not visible to or
+enforceable by Uredan.
+
+Both assistant handoff actions and their device-local Settings controls are
+unavailable during Google OAuth verification. The side-effect helpers fail
+closed before checklist or attachment preparation, clipboard writes, or Codex
+navigation; single-task menus and task-details headers omit the actions. The
+ordinary provider-neutral **Copy as Markdown** and **Copy as plain text**
+actions remain available for the owner's own use. No stored task, attachment,
+preference, thread, work session, or provider authorization is deleted.
+
+Re-enabling either handoff requires the same accepted per-client consent,
+direct-and-derived Google-data coverage, durable lineage or exclusion, verified
+provider no-training-or-improvement protection, updated disclosure, and
+protected-production readback required by ADRs 0012 and 0027. This temporary
+fail-closed amendment supersedes the normal availability consequences below
+until that gate is satisfied.
 
 [ADR 0037](./0037-task-integration-work-sessions.md) separately allows an
 installed ChatGPT, Codex, Claude, Cursor, or other compatible client to register

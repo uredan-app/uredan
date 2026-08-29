@@ -13,7 +13,6 @@ export type StripeSubscription = Stripe.Subscription;
 
 const checkoutInputSchema = z.object({
   ownerId: z.string().min(1),
-  email: z.email().optional(),
   stripeCustomerId: z.string().min(1).optional(),
   plan: billingPlanKeySchema,
   successUrl: z.url(),
@@ -39,10 +38,10 @@ export async function createCheckoutSession(
 ): Promise<Stripe.Checkout.Session> {
   const parsed = checkoutInputSchema.parse(input);
   const priceId = getStripePriceId(parsed.plan, input.priceIds);
+  // Checkout collects its own payment contact details. Do not transfer the
+  // Uredan session email, which may be Google-authenticated, for prefill.
   const customer =
-    parsed.stripeCustomerId !== undefined
-      ? { customer: parsed.stripeCustomerId }
-      : { customer_email: parsed.email };
+    parsed.stripeCustomerId !== undefined ? { customer: parsed.stripeCustomerId } : {};
   const params: ManagedCheckoutSessionCreateParams = {
     ...customer,
     mode: "subscription",

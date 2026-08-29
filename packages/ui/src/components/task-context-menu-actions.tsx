@@ -110,6 +110,7 @@ export type TaskActionsContextMenuContentProps = {
   selectionCount: number;
   allCompleted: boolean;
   mutationDisabled: boolean;
+  assistantHandoffsEnabled: boolean;
   duplicate: TaskMenuAction;
   group: TaskMenuAction;
   onCopyForAssistant: () => void | Promise<void>;
@@ -125,6 +126,7 @@ export function TaskActionsContextMenuContent({
   selectionCount,
   allCompleted,
   mutationDisabled,
+  assistantHandoffsEnabled,
   duplicate,
   group,
   onCopyForAssistant,
@@ -155,12 +157,19 @@ export function TaskActionsContextMenuContent({
               Duplicate task
               <ContextMenuShortcut keys={["shift", "D"]} />
             </ContextMenuItem>
-            <ContextMenuItem icon={<ClipboardCopyIcon />} onClick={() => void onCopyForAssistant()}>
-              Copy for assistant
-            </ContextMenuItem>
-            <ContextMenuItem icon={<ExternalLinkIcon />} onClick={() => void onOpenInCodex()}>
-              Open in Codex
-            </ContextMenuItem>
+            {assistantHandoffsEnabled ? (
+              <>
+                <ContextMenuItem
+                  icon={<ClipboardCopyIcon />}
+                  onClick={() => void onCopyForAssistant()}
+                >
+                  Copy for assistant
+                </ContextMenuItem>
+                <ContextMenuItem icon={<ExternalLinkIcon />} onClick={() => void onOpenInCodex()}>
+                  Open in Codex
+                </ContextMenuItem>
+              </>
+            ) : null}
           </>
         ) : (
           <ContextMenuItem
@@ -198,6 +207,7 @@ export type TaskActionsDropdownMenuProps = {
   taskTitle: string;
   completed: boolean;
   mutationDisabled: boolean;
+  assistantHandoffsEnabled: boolean;
   duplicate: TaskMenuAction;
   onCopyForAssistant: () => void | Promise<void>;
   onOpenInCodex: () => void | Promise<void>;
@@ -213,6 +223,7 @@ export function TaskActionsDropdownMenu({
   taskTitle,
   completed,
   mutationDisabled,
+  assistantHandoffsEnabled,
   duplicate,
   onCopyForAssistant,
   onOpenInCodex,
@@ -249,18 +260,22 @@ export function TaskActionsDropdownMenu({
           >
             Duplicate task
           </DropdownMenuItem>
-          <DropdownMenuItem
-            icon={<ClipboardCopyIcon />}
-            onClick={() => runTaskMenuAction(onCopyForAssistant)}
-          >
-            Copy for assistant
-          </DropdownMenuItem>
-          <DropdownMenuItem
-            icon={<ExternalLinkIcon />}
-            onClick={() => runTaskMenuAction(onOpenInCodex)}
-          >
-            Open in Codex
-          </DropdownMenuItem>
+          {assistantHandoffsEnabled ? (
+            <>
+              <DropdownMenuItem
+                icon={<ClipboardCopyIcon />}
+                onClick={() => runTaskMenuAction(onCopyForAssistant)}
+              >
+                Copy for assistant
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                icon={<ExternalLinkIcon />}
+                onClick={() => runTaskMenuAction(onOpenInCodex)}
+              >
+                Open in Codex
+              </DropdownMenuItem>
+            </>
+          ) : null}
           <DropdownMenuItem
             icon={<CheckIcon />}
             disabled={mutationDisabled}

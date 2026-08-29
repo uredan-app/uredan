@@ -42,13 +42,13 @@ describe("website sitemap", () => {
 
     expect(urls.filter((url) => url === "https://uredan.example/ai")).toHaveLength(1);
     expect(entries.find(({ url }) => url.endsWith("/ai"))).toMatchObject({
-      lastModified: new Date("2026-07-31T00:00:00.000Z"),
+      lastModified: new Date("2026-08-29T00:00:00.000Z"),
       priority: 0.8
     });
 
     expect(urls.filter((url) => url === "https://uredan.example/support")).toHaveLength(1);
     expect(entries.find(({ url }) => url.endsWith("/support"))).toMatchObject({
-      lastModified: new Date("2026-08-25T00:00:00.000Z"),
+      lastModified: new Date("2026-08-29T00:00:00.000Z"),
       priority: 0.5
     });
 

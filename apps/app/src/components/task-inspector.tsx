@@ -1,6 +1,7 @@
 "use client";
 
 import { errorMessage } from "@/lib/error-message";
+import { EXTERNAL_AI_HANDOFFS_ENABLED } from "@/lib/external-ai-handoff-rollout";
 import { openCodexTaskHandoff } from "@/lib/codex-task-deep-link";
 import { copyTaskAssistantHandoff } from "@/lib/task-assistant-handoff";
 import {
@@ -1021,50 +1022,54 @@ function TaskInspector({
             Task details
           </h2>
           <div className="flex items-center gap-1">
-            <Button
-              data-task-inspector-copy-assistant
-              type="button"
-              size="sm"
-              variant="ghost"
-              aria-label="Copy for assistant"
-              aria-busy={assistantCopyPending || undefined}
-              disabled={assistantCopyPending}
-              onClick={() => void copyForAssistant()}
-            >
-              {assistantCopyPending ? (
-                <LoaderCircleIcon
-                  className="animate-spin motion-reduce:animate-none"
-                  aria-hidden="true"
-                />
-              ) : (
-                <ClipboardCopyIcon aria-hidden="true" />
-              )}
-              <span className="hidden sm:inline">
-                {assistantCopyPending ? "Preparing…" : "Copy for assistant"}
-              </span>
-            </Button>
-            <Button
-              data-task-inspector-open-codex
-              type="button"
-              size="sm"
-              variant="ghost"
-              aria-label="Open in Codex"
-              aria-busy={codexPending || undefined}
-              disabled={codexPending}
-              onClick={() => void openInCodex()}
-            >
-              {codexPending ? (
-                <LoaderCircleIcon
-                  className="animate-spin motion-reduce:animate-none"
-                  aria-hidden="true"
-                />
-              ) : (
-                <ExternalLinkIcon aria-hidden="true" />
-              )}
-              <span className="hidden sm:inline">
-                {codexPending ? "Preparing…" : "Open in Codex"}
-              </span>
-            </Button>
+            {EXTERNAL_AI_HANDOFFS_ENABLED ? (
+              <>
+                <Button
+                  data-task-inspector-copy-assistant
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  aria-label="Copy for assistant"
+                  aria-busy={assistantCopyPending || undefined}
+                  disabled={assistantCopyPending}
+                  onClick={() => void copyForAssistant()}
+                >
+                  {assistantCopyPending ? (
+                    <LoaderCircleIcon
+                      className="animate-spin motion-reduce:animate-none"
+                      aria-hidden="true"
+                    />
+                  ) : (
+                    <ClipboardCopyIcon aria-hidden="true" />
+                  )}
+                  <span className="hidden sm:inline">
+                    {assistantCopyPending ? "Preparing…" : "Copy for assistant"}
+                  </span>
+                </Button>
+                <Button
+                  data-task-inspector-open-codex
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  aria-label="Open in Codex"
+                  aria-busy={codexPending || undefined}
+                  disabled={codexPending}
+                  onClick={() => void openInCodex()}
+                >
+                  {codexPending ? (
+                    <LoaderCircleIcon
+                      className="animate-spin motion-reduce:animate-none"
+                      aria-hidden="true"
+                    />
+                  ) : (
+                    <ExternalLinkIcon aria-hidden="true" />
+                  )}
+                  <span className="hidden sm:inline">
+                    {codexPending ? "Preparing…" : "Open in Codex"}
+                  </span>
+                </Button>
+              </>
+            ) : null}
             <Button
               data-task-inspector-close
               type="button"
@@ -1079,17 +1084,17 @@ function TaskInspector({
             </Button>
           </div>
         </header>
-        {assistantCopyFeedback?.kind === "success" ? (
+        {EXTERNAL_AI_HANDOFFS_ENABLED && assistantCopyFeedback?.kind === "success" ? (
           <p className="px-4 pb-3 text-xs text-muted-foreground" role="status">
             {assistantCopyFeedback.message}
           </p>
         ) : null}
-        {assistantCopyFeedback?.kind === "error" ? (
+        {EXTERNAL_AI_HANDOFFS_ENABLED && assistantCopyFeedback?.kind === "error" ? (
           <div className="px-4 pb-3">
             <InlineError className="text-xs">{assistantCopyFeedback.message}</InlineError>
           </div>
         ) : null}
-        {codexError ? (
+        {EXTERNAL_AI_HANDOFFS_ENABLED && codexError ? (
           <div className="px-4 pb-3">
             <InlineError className="text-xs">{codexError}</InlineError>
           </div>
