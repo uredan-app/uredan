@@ -638,6 +638,7 @@ export type SortableTaskProps = {
   index: number;
   group: string;
   readOnly: boolean;
+  reorderDisabled?: boolean;
   deemphasized?: boolean;
   selected: boolean;
   bulkSelected: boolean;
@@ -705,6 +706,7 @@ export function SortableTask({
   index,
   group,
   readOnly,
+  reorderDisabled = false,
   deemphasized = false,
   selected,
   bulkSelected,
@@ -753,7 +755,8 @@ export function SortableTask({
   renderChecklistControl
 }: SortableTaskProps) {
   const dimension = taskDragDimension(group);
-  const dragDisabled = readOnly || placementPending || (selected && !bulkSelected);
+  const dragDisabled =
+    readOnly || reorderDisabled || placementPending || (selected && !bulkSelected);
   const inlinePropertiesDisabled = readOnly || selected;
   const dueLabel = task.dueDate ? format(parseISO(task.dueDate), "MMM d") : null;
   const dueState = task.dueDate
