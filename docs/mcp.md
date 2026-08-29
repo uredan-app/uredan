@@ -314,8 +314,8 @@ client pass in an isolated nonproduction environment and protected production.
 The 2026-08-26 OpenAI and 2026-08-25 Claude and Cursor host snapshots, the
 historical dynamic-client WorkOS scope mismatch, and the 2026-08-29 signed-
 permission correction are recorded in
-[`research/mcp-ai-access-ux.md`](./research/mcp-ai-access-ux.md#2026-08-26-openai-preconfigured-client-validation-follow-up)
-and the adjacent host follow-ups. A host is not ready until its exact configured
+[`research/mcp-ai-access-ux.md`](./research/mcp-ai-access-ux.md#2026-08-29-standard-oauth-and-signed-permission-compatibility-correction)
+and the preceding host snapshots. A host is not ready until its exact configured
 client independently passes the authenticated matrix.
 
 Production enablement follows the protected release workflow. Rollback sets
