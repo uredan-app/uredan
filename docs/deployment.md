@@ -946,6 +946,18 @@ one-time override is accepted only for `workflow_dispatch`; the current release
 must still be newer than the override, reach it through an unbroken merged-PR
 chain, and match the repair PR's tested merge base and tree. Automatic status
 releases and later releases continue to use the successful deployment ledger.
+Record the failed automatic run and repair PR, then dispatch the guarded repair
+from current `main` with:
+
+```sh
+gh workflow run release-production.yml --ref main \
+  -f provenance_base_override_sha=<affected-merge-sha>
+```
+
+Treat the repair as complete only when the manually dispatched run reports the
+current SHA, the **Migrate, verify, and promote** job succeeds, the **Verify and
+promote both staged Vercel projects** step succeeds without a superseded-release
+notice, and the `uredan-production` GitHub Deployment is successful.
 
 Configure the `production-database` GitHub Environment as a secret boundary
 without required reviewers or a wait timer:
