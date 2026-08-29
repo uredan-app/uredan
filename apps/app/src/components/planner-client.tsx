@@ -124,6 +124,11 @@ import { millisecondsUntilNextDateInTimeZone } from "@/lib/zoned-date";
 import { useAutomaticDurationProgress } from "@/lib/automatic-duration-progress";
 import { useCompletionCelebrationPreference } from "@/lib/completion-celebration-preference";
 import { playTaskCompletionSound, prepareTaskCompletionSound } from "@/lib/task-completion-sound";
+import {
+  plannerQuickLinkMatchesTask,
+  type PlannerQuickLinkSourceId,
+  type PlannerQuickLinkTaskFilterId
+} from "@/lib/planner-quick-links";
 import { move } from "@dnd-kit/helpers";
 import {
   DragDropProvider,
@@ -263,6 +268,7 @@ import {
   useRef,
   useState
 } from "react";
+import { PlannerQuickLinksSidebar } from "./planner/planner-quick-links-sidebar";
 
 import { PRICING_DIALOG_NOTIFICATION_TOASTER_ID, PricingDialog } from "./pricing-dialog";
 import type { CreateTaskInput, PlannerClientProps, UpdateTaskInput } from "./planner-types";
@@ -515,6 +521,8 @@ export function PlannerClient({
     initialToday !== getPlannerWeekStart(initialToday)
   );
   const [plannerMode, setPlannerMode] = useState<PlannerMode>("tasks");
+  const [plannerQuickLinkFilter, setPlannerQuickLinkFilter] =
+    useState<PlannerQuickLinkTaskFilterId | null>(null);
   const [timelinePanelOpen, setTimelinePanelOpen] = useState(false);
   const [timelinePendingTaskIds, setTimelinePendingTaskIds] = useState<Set<string>>(new Set());
   const [plannedRepeatPendingKeys, setPlannedRepeatPendingKeys] = useState<Set<string>>(new Set());
@@ -5120,9 +5128,23 @@ export function PlannerClient({
     onSignOut: () => void signOut()
   });
   const braindumpTasks = groups[BRAINDUMP_GROUP] ?? [];
+  const displayedPlannerGroups = useMemo(() => {
+    if (isNarrowViewport || plannerQuickLinkFilter === null) return groups;
+    return Object.fromEntries(
+      Object.entries(groups).map(([group, tasks]) => [
+        group,
+        tasks.filter((task) => plannerQuickLinkMatchesTask(task, plannerQuickLinkFilter, today))
+      ])
+    ) as PlannerTaskGroups;
+  }, [groups, isNarrowViewport, plannerQuickLinkFilter, today]);
+  const displayedBraindumpTasks = displayedPlannerGroups[BRAINDUMP_GROUP] ?? [];
   const activeBraindumpTasks = braindumpTasks.filter((task) => !task.completed);
-  const completedBraindumpTasks =
-    completedBraindumpStatus === "loaded" ? braindumpTasks.filter((task) => task.completed) : [];
+  const displayedActiveBraindumpTasks = displayedBraindumpTasks.filter((task) => !task.completed);
+  const displayedCompletedBraindumpTasks =
+    completedBraindumpStatus === "loaded"
+      ? displayedBraindumpTasks.filter((task) => task.completed)
+      : [];
+  const plannerQuickLinkFilterActive = !isNarrowViewport && plannerQuickLinkFilter !== null;
   useLayoutEffect(() => {
     if (mobileViewInitializedRef.current) return;
     mobileViewInitializedRef.current = true;
@@ -5152,7 +5174,7 @@ export function PlannerClient({
   const backlogTasks = groups[backlogGroup] ?? [];
   const plannedRepeatPreviewsByDate = useMemo(() => {
     const previews: Record<string, PlannedRepeatPreview[]> = {};
-    for (const task of flattenTaskGroups(groups)) {
+    for (const task of flattenTaskGroups(displayedPlannerGroups)) {
       if (task.completed || task.recurrenceStatus !== "active") continue;
       const template = task.recurrencePreviewTemplate ?? {
         title: task.title,
@@ -5206,6 +5228,7 @@ export function PlannerClient({
       }
     }
     for (const override of plannedRepeatVisibilityOverrides.values()) {
+      if (plannerQuickLinkFilterActive) continue;
       if (!override.visible || override.preview.date <= today) continue;
       const dayPreviews = previews[override.preview.date] ?? [];
       if (!dayPreviews.some((preview) => preview.key === override.preview.key)) {
@@ -5214,14 +5237,22 @@ export function PlannerClient({
       }
     }
     return previews;
-  }, [allTaskLabelsById, dateLabels, groups, listsById, plannedRepeatVisibilityOverrides, today]);
+  }, [
+    allTaskLabelsById,
+    dateLabels,
+    displayedPlannerGroups,
+    listsById,
+    plannerQuickLinkFilterActive,
+    plannedRepeatVisibilityOverrides,
+    today
+  ]);
   const dayTimeBreakdownItemsByDate = useMemo(
     () =>
       Object.fromEntries(
         dates.map((date) => [
           date,
           [
-            ...(groups[date] ?? []).map((task) =>
+            ...(displayedPlannerGroups[date] ?? []).map((task) =>
               dayTimeBreakdownItemProjection(
                 task,
                 listsById.get(task.listId ?? ""),
@@ -5232,7 +5263,7 @@ export function PlannerClient({
           ]
         ])
       ) as Record<string, DayTimeBreakdownItem[]>,
-    [allTaskLabelsById, dates, groups, listsById, plannedRepeatPreviewsByDate]
+    [allTaskLabelsById, dates, displayedPlannerGroups, listsById, plannedRepeatPreviewsByDate]
   );
   const selectedTimelineTasks = useMemo(
     () =>
@@ -5312,6 +5343,7 @@ export function PlannerClient({
       index,
       group,
       readOnly: options.readOnly,
+      reorderDisabled: plannerQuickLinkFilterActive,
       deemphasized: options.deemphasized,
       selected: activeInspectedTask?.id === task.id || selectedTaskIds.has(task.id),
       bulkSelected: selectedTaskIds.has(task.id),
@@ -5820,7 +5852,7 @@ export function PlannerClient({
         key={task.id}
         group={BRAINDUMP_GROUP}
         index={taskIndex}
-        disabled={placementControlsDisabled}
+        disabled={placementControlsDisabled || plannerQuickLinkFilterActive}
         terminalIndex={
           !plannerTask.completed && plannerTask.id === activeBraindumpTasks.at(-1)?.id
             ? taskIndex + 1
@@ -5858,7 +5890,8 @@ export function PlannerClient({
 
   function renderWeeklyBacklogColumn(weekStart: string) {
     const group = weeklyBacklogGroup(weekStart);
-    const tasks = groups[group] ?? [];
+    const canonicalTasks = groups[group] ?? [];
+    const tasks = displayedPlannerGroups[group] ?? [];
     const loaded = usesReplica ? storageReady : mode !== "live" || loadedDates.has(weekStart);
     const failed = !loaded && failedDates.has(weekStart);
     const loading = !loaded && (loadingDates.has(weekStart) || !failed);
@@ -5929,6 +5962,7 @@ export function PlannerClient({
         busy={loading}
         disabled={
           placementControlsDisabled ||
+          plannerQuickLinkFilterActive ||
           !loaded ||
           (mobilePrimaryBacklog &&
             (Boolean(activeInspectedTask) || mobileView !== "planner" || !showWeeklyBacklog))
@@ -5951,6 +5985,7 @@ export function PlannerClient({
                 disabled={
                   readOnly ||
                   !loaded ||
+                  plannerQuickLinkFilterActive ||
                   (placementControlsDisabled && sortingDay !== group) ||
                   !canSortUnscheduledDayTasks(tasks)
                 }
@@ -5997,21 +6032,31 @@ export function PlannerClient({
           composerMetadataOffline={quickAddOffline && !usesReplica}
           composerListLabelsOffline={quickAddOffline}
           composerAttachmentsOffline={quickAddOffline}
-          renderTask={(task, index) => (
-            <PlanningTaskRow
-              key={task.id}
-              group={group}
-              index={index}
-              disabled={placementControlsDisabled || !loaded}
-              terminalIndex={index === tasks.length - 1 ? tasks.length : undefined}
-            >
-              <SortableTask
-                {...sortableTaskProps(task as PlannerTask, group, index, {
-                  readOnly: readOnly || !loaded
-                })}
-              />
-            </PlanningTaskRow>
-          )}
+          renderTask={(task, index) => {
+            const canonicalIndex = canonicalTasks.findIndex(
+              (candidate) => candidate.id === task.id
+            );
+            const resolvedIndex = canonicalIndex >= 0 ? canonicalIndex : index;
+            return (
+              <PlanningTaskRow
+                key={task.id}
+                group={group}
+                index={resolvedIndex}
+                disabled={placementControlsDisabled || plannerQuickLinkFilterActive || !loaded}
+                terminalIndex={
+                  !plannerQuickLinkFilterActive && index === tasks.length - 1
+                    ? canonicalTasks.length
+                    : undefined
+                }
+              >
+                <SortableTask
+                  {...sortableTaskProps(task as PlannerTask, group, resolvedIndex, {
+                    readOnly: readOnly || !loaded
+                  })}
+                />
+              </PlanningTaskRow>
+            );
+          }}
           className="h-full md:min-h-0"
         >
           {failureMessage && tasks.length === 0 ? (
@@ -6029,6 +6074,32 @@ export function PlannerClient({
   }
 
   const desktopBraindumpCollapsed = braindumpCollapsed && !isNarrowViewport;
+  const activePlannerQuickLinkSource: PlannerQuickLinkSourceId | null = desktopBraindumpCollapsed
+    ? null
+    : activeWorkRailMode === "github"
+      ? "source:github"
+      : "source:braindump";
+
+  function applyPlannerQuickLinkFilter(filter: PlannerQuickLinkTaskFilterId | null) {
+    setPlannerQuickLinkFilter(filter);
+    clearTaskSelection();
+    setActionAnnouncement(
+      filter ? "Planner quick link filter applied." : "Showing all Planner tasks."
+    );
+  }
+
+  function openPlannerQuickLinkSource(source: PlannerQuickLinkSourceId) {
+    const nextMode = source === "source:github" ? "github" : "braindump";
+    setWorkRailMode(nextMode);
+    setBraindumpCollapsed(false);
+    setActionAnnouncement(
+      nextMode === "github" ? "Opened GitHub available work." : "Opened Braindump."
+    );
+    requestAnimationFrame(() => {
+      document.querySelector<HTMLElement>(`[data-work-source-tab="${nextMode}"]`)?.focus();
+    });
+  }
+
   function renderBraindumpRail(railClassName: string) {
     if (desktopBraindumpCollapsed) return null;
     return (
@@ -6038,7 +6109,11 @@ export function PlannerClient({
         dimension="planning"
         terminalIndex={braindumpTerminalIndex}
         leftRail
-        disabled={placementControlsDisabled || (isNarrowViewport && mobileView !== "braindump")}
+        disabled={
+          placementControlsDisabled ||
+          plannerQuickLinkFilterActive ||
+          (isNarrowViewport && mobileView !== "braindump")
+        }
         className={cn("md:block", mobileView === "braindump" ? "block" : "hidden", railClassName)}
       >
         {activeWorkRailMode === "github" ? (
@@ -6096,10 +6171,10 @@ export function PlannerClient({
             id="planner-desktop-braindump"
             sourceNavigation={workSourceNavigation}
             destinationId={BRAINDUMP_GROUP}
-            tasks={activeBraindumpTasks.map((task) =>
+            tasks={displayedActiveBraindumpTasks.map((task) =>
               taskCardProjection(task, today, listsById.get(task.listId ?? ""))
             )}
-            completedTasks={completedBraindumpTasks.map((task) =>
+            completedTasks={displayedCompletedBraindumpTasks.map((task) =>
               taskCardProjection(task, today, listsById.get(task.listId ?? ""))
             )}
             completedStatus={completedBraindumpStatus}
@@ -6113,6 +6188,7 @@ export function PlannerClient({
                 listSortAvailable={listOrderAvailable}
                 disabled={
                   readOnly ||
+                  plannerQuickLinkFilterActive ||
                   (placementControlsDisabled && sortingDay !== BRAINDUMP_GROUP) ||
                   !canSortUnscheduledDayTasks(braindumpTasks)
                 }
@@ -6467,10 +6543,18 @@ export function PlannerClient({
           ) : null}
           <div
             className={cn(
-              "min-h-0 min-w-0 md:relative md:flex-1",
+              "min-h-0 min-w-0 md:relative md:flex-1 md:gap-3",
               plannerMode === "timeline" ? "hidden" : "block md:flex"
             )}
           >
+            <PlannerQuickLinksSidebar
+              activeFilter={plannerQuickLinkFilter}
+              activeSource={activePlannerQuickLinkSource}
+              githubAvailable={workSourcesEnabled && availableWork.sourcesConfigured}
+              lists={quickAddLists}
+              onFilterChange={applyPlannerQuickLinkFilter}
+              onOpenSource={openPlannerQuickLinkSource}
+            />
             <div
               data-planner-scroll-container
               data-planner-pan-enabled={desktopFinePointer || undefined}
@@ -6485,7 +6569,7 @@ export function PlannerClient({
               }
               onScroll={handlePlannerScroll}
               className={cn(
-                "-mx-2 overflow-x-auto overscroll-x-contain px-2 pb-2 sm:-mx-4 sm:px-4 md:min-h-0 md:min-w-0 md:flex-1 md:flex-col",
+                "-mx-2 overflow-x-auto overscroll-x-contain px-2 pb-2 sm:-mx-4 sm:px-4 md:mx-0 md:min-h-0 md:min-w-0 md:flex-1 md:flex-col md:px-0",
                 desktopFinePointer &&
                   "data-[planner-panning]:cursor-grabbing data-[planner-panning]:select-none data-[planner-panning]:[&_*]:cursor-grabbing",
                 "md:flex"
@@ -6515,7 +6599,8 @@ export function PlannerClient({
                   >
                     <div className="flex min-w-0 gap-3 md:h-full md:min-h-0 md:w-max md:snap-x">
                       {dates.flatMap((date) => {
-                        const dayTasks = groups[date] ?? [];
+                        const canonicalDayTasks = groups[date] ?? [];
+                        const dayTasks = displayedPlannerGroups[date] ?? [];
                         const dayColumnClass = cn(
                           "min-h-0 w-full max-w-full shrink-0 md:h-full md:w-[18rem] md:snap-start 2xl:w-[19.5rem]",
                           !showWeeklyBacklog && date === selectedDate ? "block" : "hidden md:block"
@@ -6644,6 +6729,7 @@ export function PlannerClient({
                               busy={dateLoading}
                               disabled={
                                 placementControlsDisabled ||
+                                plannerQuickLinkFilterActive ||
                                 !dateLoaded ||
                                 (isNarrowViewport &&
                                   (Boolean(activeInspectedTask) ||
@@ -6699,6 +6785,7 @@ export function PlannerClient({
                                       listSortAvailable={listOrderAvailable}
                                       disabled={
                                         readOnly ||
+                                        plannerQuickLinkFilterActive ||
                                         (placementControlsDisabled && sortingDay !== date) ||
                                         !dateLoaded ||
                                         !canSortUnscheduledDayTasks(dayTasks)
@@ -6754,25 +6841,44 @@ export function PlannerClient({
                                 composerMetadataOffline={quickAddOffline && !usesReplica}
                                 composerListLabelsOffline={quickAddOffline}
                                 composerAttachmentsOffline={quickAddOffline}
-                                renderTask={(task, index) => (
-                                  <PlanningTaskRow
-                                    key={task.id}
-                                    group={date}
-                                    index={index}
-                                    disabled={placementControlsDisabled || !dateLoaded}
-                                    terminalIndex={
-                                      index === dayTasks.length - 1 ? dayTasks.length : undefined
-                                    }
-                                  >
-                                    <SortableTask
-                                      {...sortableTaskProps(task as PlannerTask, date, index, {
-                                        readOnly: readOnly || !dateLoaded,
-                                        deemphasized: date < today,
-                                        scheduledTime: true
-                                      })}
-                                    />
-                                  </PlanningTaskRow>
-                                )}
+                                renderTask={(task, index) => {
+                                  const canonicalIndex = canonicalDayTasks.findIndex(
+                                    (candidate) => candidate.id === task.id
+                                  );
+                                  const resolvedIndex =
+                                    canonicalIndex >= 0 ? canonicalIndex : index;
+                                  return (
+                                    <PlanningTaskRow
+                                      key={task.id}
+                                      group={date}
+                                      index={resolvedIndex}
+                                      disabled={
+                                        placementControlsDisabled ||
+                                        plannerQuickLinkFilterActive ||
+                                        !dateLoaded
+                                      }
+                                      terminalIndex={
+                                        !plannerQuickLinkFilterActive &&
+                                        index === dayTasks.length - 1
+                                          ? canonicalDayTasks.length
+                                          : undefined
+                                      }
+                                    >
+                                      <SortableTask
+                                        {...sortableTaskProps(
+                                          task as PlannerTask,
+                                          date,
+                                          resolvedIndex,
+                                          {
+                                            readOnly: readOnly || !dateLoaded,
+                                            deemphasized: date < today,
+                                            scheduledTime: true
+                                          }
+                                        )}
+                                      />
+                                    </PlanningTaskRow>
+                                  );
+                                }}
                                 className="h-full md:min-h-0"
                               >
                                 {dateFailureMessage && dayTasks.length === 0 ? (

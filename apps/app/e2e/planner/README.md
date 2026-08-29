@@ -79,25 +79,26 @@ new responsibility-based spec. The original test title remains unchanged.
 12. configures planning time and automatic duration
 13. keeps assigned duration and scheduled time in one leading row
 
-### `rail-and-mobile-navigation.spec.ts` (17)
+### `rail-and-mobile-navigation.spec.ts` (18)
 
-1. enters the recycled desktop rail at its leading visible day without repagination
-2. keeps the week Backlog first in the continuous dated rail
-3. mounts Planner columns only as they approach the visible rail
-4. uses task presence to anchor explicit desktop week navigation
-5. returns to Today first when the current Backlog has only completed tasks
-6. keeps an empty following-week Backlog compact until it has a task
-7. keeps Backlog before Monday when Today is late in the week
-8. pans the continuous desktop rail by dragging empty board space
-9. swipes empty mobile day space across days and week boundaries
-10. keeps mobile Today visible while Backlog stays outside weekday scrolling
-11. reveals each day's task progress from the selected mobile date
-12. connects the sticky mobile planning strip directly to the app header
-13. keeps the scrolled desktop Planner day in the URL through refresh and one Back step
-14. keeps the selected mobile Planner day in the URL and returns to Today with one Back step
-15. keeps an arbitrary date-only task across navigation and reload
-16. keeps each weekly backlog isolated while preserving it across navigation
-17. provides one-day mobile navigation below the desktop breakpoint
+1. configures, filters, dismisses, and restores desktop Planner quick links
+2. enters the recycled desktop rail at its leading visible day without repagination
+3. keeps the week Backlog first in the continuous dated rail
+4. mounts Planner columns only as they approach the visible rail
+5. uses task presence to anchor explicit desktop week navigation
+6. returns to Today first when the current Backlog has only completed tasks
+7. keeps an empty following-week Backlog compact until it has a task
+8. keeps Backlog before Monday when Today is late in the week
+9. pans the continuous desktop rail by dragging empty board space
+10. swipes empty mobile day space across days and week boundaries
+11. keeps mobile Today visible while Backlog stays outside weekday scrolling
+12. reveals each day's task progress from the selected mobile date
+13. connects the sticky mobile planning strip directly to the app header
+14. keeps the scrolled desktop Planner day in the URL through refresh and one Back step
+15. keeps the selected mobile Planner day in the URL and returns to Today with one Back step
+16. keeps an arbitrary date-only task across navigation and reload
+17. keeps each weekly backlog isolated while preserving it across navigation
+18. provides one-day mobile navigation below the desktop breakpoint
 
 ### `braindump-and-quick-add.spec.ts` (9)
 

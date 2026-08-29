@@ -1413,6 +1413,18 @@ Authenticated navigation and Tasks:
   desktop Braindump rail available on both Planner and Tasks, using one
   canonical no-placement projection and the same capture/card anatomy. Do not
   add another planning rail, task store, or top-level destination.
+- Planner may place one narrow, device-local **Quick links** sidebar before its
+  scrollable work surface on desktop. It curates shortcuts to existing smart
+  views, one-property List/priority filters, and configured work-source panels;
+  it is not a task library, saved-view editor, provider surface, or top-level
+  destination. Task shortcuts filter only the already-loaded Planner range and
+  disable ambiguous partial-list drag/reorder, while source shortcuts expand
+  and select the canonical Braindump/Available work rail. Put the quiet `+`
+  after the configured items, reveal it on hover or keyboard focus, and use an
+  anchored grouped popover. Keep a reversible Dismiss action at the bottom and
+  a device-local recovery toggle in Settings -> Appearance. Do not render this
+  sidebar or add a fourth destination below 768 px. The complete contract is in
+  [the Planner quick links UX impact brief](../research/planner-quick-links-sidebar-ux.md).
 - Tasks is the single library destination for Today, Upcoming, All, Important,
   Overdue, Completed, saved views, Lists, labels, search, filters, Import,
   task attachments, Archived items, and Trash. Attachments use one secondary

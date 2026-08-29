@@ -90,6 +90,10 @@ import {
   setSoundFeedbackEnabled,
   useSoundFeedbackPreference
 } from "@/lib/sound-feedback-preference";
+import {
+  setPlannerQuickLinksVisible,
+  usePlannerQuickLinksVisible
+} from "@/lib/planner-quick-links";
 import { NotificationSettings } from "./notification-settings";
 import {
   StatusSettingsSection,
@@ -290,6 +294,7 @@ export function SettingsClient({
   const themeRuntime = useThemeRuntime();
   const completionCelebration = useCompletionCelebrationPreference();
   const soundFeedback = useSoundFeedbackPreference();
+  const plannerQuickLinksVisible = usePlannerQuickLinksVisible();
   const [checkoutPlan, setCheckoutPlan] = useState<PricingPlanKey | null>(null);
   const [portalPending, setPortalPending] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -1324,6 +1329,29 @@ export function SettingsClient({
                 );
               })}
             </div>
+          </fieldset>
+
+          <fieldset className="mt-6 border-t pt-5">
+            <legend className="text-sm font-medium">Planner sidebar</legend>
+            <label className="mt-3 flex max-w-xl cursor-pointer items-start gap-3 rounded-lg border bg-background/85 px-4 py-3 outline-none transition-colors hover:bg-accent has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring has-[:focus-visible]:ring-offset-2 has-[:focus-visible]:ring-offset-background motion-reduce:transition-none">
+              <Checkbox
+                checked={plannerQuickLinksVisible}
+                onCheckedChange={(checked) => setPlannerQuickLinksVisible(checked)}
+                aria-describedby="planner-quick-links-description"
+              />
+              <span className="min-w-0">
+                <span className="block text-sm font-medium">
+                  Planner quick links on this device
+                </span>
+                <span
+                  id="planner-quick-links-description"
+                  className="mt-0.5 block text-xs leading-5 text-muted-foreground"
+                >
+                  Show the configurable quick-links sidebar in desktop Planner. Mobile navigation is
+                  unchanged.
+                </span>
+              </span>
+            </label>
           </fieldset>
 
           <fieldset className="mt-6 border-t pt-5">

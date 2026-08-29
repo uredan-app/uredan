@@ -22,6 +22,98 @@ import { emptyDesktopPlannerPoint, swipe } from "./helpers";
 
 test.use({ serviceWorkers: "block" });
 
+test("configures, filters, dismisses, and restores desktop Planner quick links", async ({
+  page
+}, testInfo) => {
+  test.skip(
+    !testInfo.project.name.endsWith("desktop-1280"),
+    "The configurable quick-links rail is desktop-only."
+  );
+  await gotoPlanner(page);
+
+  const sidebar = page.getByRole("complementary", { name: "Planner quick links" });
+  await expect(sidebar).toBeVisible();
+  await expect(sidebar.getByRole("button", { name: "All tasks" })).toHaveAttribute(
+    "aria-pressed",
+    "true"
+  );
+
+  const addQuickLink = sidebar.getByRole("button", {
+    name: "Add or remove Planner quick links"
+  });
+  const addQuickLinkItem = sidebar.locator("[data-planner-quick-links-add-item]");
+  await expect(addQuickLinkItem).toHaveCSS("opacity", "0");
+  await addQuickLink.focus();
+  await expect(addQuickLinkItem).toHaveCSS("opacity", "1");
+  await addQuickLink.press("Enter");
+
+  const configuration = page.getByRole("dialog", { name: "Configure quick links" });
+  await expect(configuration).toBeVisible();
+  await expect(configuration.getByRole("region", { name: "Smart views" })).toBeVisible();
+  await expect(configuration.getByRole("region", { name: "Priority filters" })).toBeVisible();
+  await expect(configuration.getByRole("region", { name: "List filters" })).toBeVisible();
+  await expect(configuration.getByRole("region", { name: "Sources" })).toBeVisible();
+  await configuration
+    .getByRole("region", { name: "List filters" })
+    .getByRole("button", { name: "Planning" })
+    .click();
+  await page.keyboard.press("Escape");
+  await expect(addQuickLink).toBeFocused();
+
+  const planning = sidebar.getByRole("button", { name: "Planning" });
+  await planning.click();
+  await expect(planning).toHaveAttribute("aria-pressed", "true");
+  await expect(plannerTask(page, "demo-focus", "2026-07-27")).toBeVisible();
+  await expect(plannerTask(page, "demo-review", "2026-07-27")).toBeVisible();
+  await expect(plannerTask(page, "demo-book")).toHaveCount(0);
+  await expect(plannerTask(page, "demo-idea")).toHaveCount(0);
+  await expect(
+    plannerTask(page, "demo-focus", "2026-07-27").getByRole("button", {
+      name: /Move Shape the day before it shapes you/
+    })
+  ).toBeDisabled();
+
+  await sidebar.getByRole("button", { name: "Important" }).click();
+  await expect(plannerTask(page, "demo-focus", "2026-07-27")).toBeVisible();
+  await expect(plannerTask(page, "demo-review", "2026-07-27")).toHaveCount(0);
+
+  await sidebar.getByRole("button", { name: "All tasks" }).click();
+  await expect(plannerTask(page, "demo-review", "2026-07-27")).toBeVisible();
+  await expect(plannerTask(page, "demo-book")).toBeVisible();
+
+  await page.getByRole("button", { name: "Hide Braindump" }).click();
+  await expect(page.getByRole("complementary", { name: "Braindump" })).toHaveCount(0);
+  await sidebar.getByRole("button", { name: "Braindump" }).click();
+  const braindump = page.getByRole("complementary", { name: "Braindump" });
+  await expect(braindump).toBeVisible();
+  await expect(braindump.getByRole("tab", { name: "Braindump" })).toBeFocused();
+
+  const scroller = page.locator("[data-planner-scroll-container]");
+  const widthBeforeDismissal = (await scroller.boundingBox())!.width;
+  await sidebar.getByRole("button", { name: "Dismiss quick links" }).click();
+  await expect(sidebar).toHaveCount(0);
+  await expect
+    .poll(async () => (await scroller.boundingBox())!.width)
+    .toBeGreaterThan(widthBeforeDismissal + 180);
+
+  await page.goto(`${APP_URL}/settings/appearance`);
+  const visibility = page.getByRole("checkbox", {
+    name: /Planner quick links on this device/
+  });
+  await expect(visibility).not.toBeChecked();
+  await visibility.check();
+  await page.goto(`${APP_URL}/planner?start=2026-07-27`);
+  await expect(page.locator('[data-planner-ready="true"]')).toBeVisible();
+  await expect(page.getByRole("complementary", { name: "Planner quick links" })).toBeVisible();
+  await expect(
+    page
+      .getByRole("complementary", { name: "Planner quick links" })
+      .getByRole("button", { name: "Planning" })
+  ).toBeVisible();
+  await expectNoAxeViolations(page);
+  await expectNoDocumentOverflow(page);
+});
+
 async function plannerGroupInset(page: Page, group: string): Promise<number> {
   return page.evaluate((targetGroup) => {
     const column = document.querySelector<HTMLElement>(
@@ -1057,6 +1149,7 @@ test("provides one-day mobile navigation below the desktop breakpoint", async ({
 }, testInfo) => {
   test.skip(!isCompactLayout(page), "Compact-layout behavior is below 768 CSS pixels.");
   await gotoPlanner(page);
+  await expect(page.getByRole("complementary", { name: "Planner quick links" })).toHaveCount(0);
 
   const mobileTask = plannerTask(page, "demo-focus", "2026-07-27");
   await expect(mobileTask.getByText("Complete", { exact: true })).toHaveCount(0);
