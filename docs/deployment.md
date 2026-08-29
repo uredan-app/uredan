@@ -356,7 +356,11 @@ A successful hosted audit validates configuration state, not a running
 deployment. Because Vercel environment changes apply only to deployments
 created afterward, land a reviewed `main` merge after reconciliation and let
 the protected release verify and promote the resulting exact-SHA Production
-builds. Do not promote a deployment built before the reconciliation.
+builds. For a protected rollout flag, reconcile the hosted value before the
+release-candidate merge. If the value changes afterward, land another reviewed
+`main` merge to create fresh Git-integration artifacts; CLI redeploys and
+API-triggered builds intentionally do not satisfy the release provenance gate.
+Do not promote a deployment built before the reconciliation.
 
 ### Secret rotation ownership
 
