@@ -103,6 +103,11 @@ test("plans a day from its contextual header with full-height cards, movement, r
   await block.click();
   const taskDetails = plannerTaskInspector(page);
   await expect(taskDetails).toBeVisible();
+  await expect(page.locator('[data-day-timeline-variant="full"]')).toBeVisible();
+  await expect(page.locator('[data-slot="dialog-overlay"]')).toBeVisible();
+  if (!isCompactLayout(page)) {
+    await expect(page.getByRole("complementary", { name: "Braindump" })).toBeVisible();
+  }
   await taskDetails.getByRole("button", { name: isCompactLayout(page) ? "Back" : "Close" }).click();
   await expect(taskDetails).toBeHidden();
   await expect(block).toBeFocused();

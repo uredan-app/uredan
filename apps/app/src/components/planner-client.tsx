@@ -6402,7 +6402,7 @@ export function PlannerClient({
             planningAction={dailyPlanningAction}
           />
 
-          {plannerMode === "timeline" && !activeInspectedTask ? (
+          {plannerMode === "timeline" ? (
             <div className="flex min-h-0 flex-col gap-3 md:flex-1 md:flex-row">
               {renderBraindumpRail("w-full md:relative md:h-full md:min-h-0 md:w-80 md:shrink-0")}
               {mobileView === "planner" ? (

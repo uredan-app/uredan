@@ -170,6 +170,81 @@ active Braindump sequence immediately.
   parity, lint, typecheck, unit tests, Storybook tests/build, application build,
   and cross-browser planner/task-library E2E.
 
+## 2026-08-30 expanded Plan backdrop continuity
+
+### User outcome and frequency
+
+A user who opens task details from the full-screen Plan timeline keeps the
+selected day's Plan surface visible beneath the modal backdrop. Inspecting a
+planned task is frequent within Plan; success means details opens and closes
+without the Plan, Braindump, selected day, timeline position, or task-list
+context disappearing or being recreated. The standard flow remains **open
+Plan -> open task details -> close details**, with a step-count delta of zero.
+
+### Existing journey and regression surface
+
+The accepted dialog contract keeps Planner geometry mounted beneath an inert
+backdrop, and the accepted Plan contract keeps the selected day in one
+in-Planner focus surface. The task-list Planner already follows that contract.
+Full Plan instead conditionally removes its complete surface while a task is
+inspected, leaving only the backdrop and dialog until details closes. This is a
+narrow lifecycle regression in an accepted pattern, so the Todoist, Asana, and
+Uredan evidence above remains applicable and additional external research
+would not change the insertion point or hierarchy.
+
+Adjacent regressions are desktop and mobile Plan rendering, modal focus and
+inertness, Escape/outside/Close dismissal, focus return to the originating
+timeline block or task card, selected-day and scroll continuity, Braindump
+visibility, loading and calendar projections, read-only details, reduced
+motion, and ordinary Planner task details.
+
+### Options and rejected alternatives
+
+1. Make the modal backdrop opaque. Rejected because it would conceal rather
+   than preserve context and would weaken the shared dialog treatment.
+2. Recreate a decorative Plan background inside the dialog portal. Rejected
+   because it would duplicate state and could drift from the authoritative
+   selected day.
+3. Keep the existing Plan surface mounted while details is open. Selected
+   because the dialog already supplies focus containment, inertness, dismissal,
+   and backdrop presentation without changing either workflow.
+
+### Recommended integration and before/after steps
+
+Remove task-inspector activity from the condition that mounts full Plan. The
+dialog remains the only active focus surface while open; the unchanged Plan
+and optional desktop Braindump remain rendered underneath. Closing details
+returns focus through the existing origin contract and reveals the same Plan
+instance. No new control, destination, overlay, motion, or data request is
+introduced.
+
+### State, responsive, accessibility, and data contract
+
+- Desktop and 375 px layouts retain their current centered and full-screen
+  dialog geometry. The backdrop shows stable Plan context on desktop; mobile
+  retains the mounted Plan underneath its viewport-filling dialog.
+- Keyboard, pointer, touch, Escape, outside dismissal, browser history, focus
+  trapping, and focus return keep the existing task-details behavior. The
+  background remains inert and cannot be manipulated through the dialog.
+- Loading, empty, error, disabled, read-only, calendar-event, offline rollback,
+  destructive, and reduced-motion behavior do not change because no task or
+  planning state is copied or mutated. The mounted surface continues to render
+  its current authoritative projection.
+- No schema, ownership, entitlement, route, application capability, browser
+  contract, or MCP contract changes.
+
+### Verification plan
+
+- Add desktop browser coverage that opens full Plan, opens details from a
+  timeline block, asserts the same full Plan and Braindump remain visible
+  beneath the modal backdrop, then closes details and verifies focus returns to
+  that block.
+- Retain the existing 375 px task-details, Plan navigation, modal dismissal,
+  ordinary Planner context, reduced-motion, accessibility, and no-overflow
+  coverage.
+- Run formatting, architecture, MCP, lint, typecheck, focused Planner browser
+  tests, application tests, and the relevant build.
+
 ## 2026-08-15 URL-backed task-details navigation
 
 ### User outcome and frequency
