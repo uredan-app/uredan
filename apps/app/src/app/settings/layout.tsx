@@ -1,20 +1,36 @@
 import type { ReactNode } from "react";
+import { headers } from "next/headers";
 
 import { resolveCalendarIntegrationRolloutState } from "@/lib/calendar-integration-config";
-import { resolveSettingsMcpConfiguration } from "@/lib/mcp-settings-server";
+import {
+  isSettingsMcpOwnerAllowed,
+  resolveSettingsMcpConfiguration
+} from "@/lib/mcp-settings-server";
 import { resolveWorkSourceRolloutState } from "@/lib/work-source-config";
+import { getViewerSession } from "@/lib/runtime";
 
 import { SettingsLayout } from "./settings-layout";
 
-export default function SettingsRouteLayout({ children }: { children: ReactNode }) {
+export default async function SettingsRouteLayout({ children }: { children: ReactNode }) {
   const calendarAccess = resolveCalendarIntegrationRolloutState();
   const githubAccess = resolveWorkSourceRolloutState();
   const mcpAccess = resolveSettingsMcpConfiguration();
+  let hasMcpAccess = mcpAccess.enabled;
+  if (mcpAccess.available && mcpAccess.config.rolloutOwnerIds !== null) {
+    try {
+      const session = await getViewerSession(await headers());
+      hasMcpAccess = Boolean(
+        session && isSettingsMcpOwnerAllowed(mcpAccess.config, session.user.id)
+      );
+    } catch {
+      hasMcpAccess = false;
+    }
+  }
 
   return (
     <SettingsLayout
       hasIntegrationAccess={calendarAccess.enabled || githubAccess.enabled}
-      hasMcpAccess={mcpAccess.enabled}
+      hasMcpAccess={hasMcpAccess}
     >
       {children}
     </SettingsLayout>

@@ -231,7 +231,8 @@ teardown, so no standing production-restore access exists between drills.
 | `BLOB_READ_WRITE_TOKEN`                      | private production store | separate private nonproduction store  |
 | `UREDAN_AUTH_MODE`                           | `live`                   | `live` for hosted previews            |
 | `UREDAN_BILLING_MODE`                        | `disabled` until Stripe  | `disabled`                            |
-| `UREDAN_MCP_ENABLED`                         | `false`                  | `false`                               |
+| `UREDAN_MCP_ENABLED`                         | protected cohort only    | `false` unless isolated smoke enabled |
+| `UREDAN_MCP_ROLLOUT_OWNER_IDS`               | protected owner IDs      | isolated owner IDs only               |
 | `UREDAN_CALENDAR_PLATFORM_ENABLED`           | `false` until rollout    | `false` unless isolated smoke enabled |
 | `UREDAN_GOOGLE_CALENDAR_ENABLED`             | `false` until rollout    | `false` unless isolated smoke enabled |
 | `UREDAN_GOOGLE_CALENDAR_ROLLOUT_OWNER_IDS`   | omit after verification  | isolated owner IDs only               |
@@ -276,10 +277,15 @@ rotate it while device-local captures may be pending without a reviewed
 dual-key migration and recovery plan; a replacement token cannot enumerate
 items bound by the prior key.
 
-Keep `UREDAN_MCP_ENABLED=false` in every environment until the accepted OAuth
-verifier and production task-application composition are present and the
-interoperability, rate-limit, and rollout gates in `docs/mcp.md` pass. The
-transport has no runtime test principal or browser-session fallback.
+Keep `UREDAN_MCP_ENABLED=false` unless the accepted OAuth verifier,
+production task-application composition, and applicable interoperability,
+rate-limit, privacy, and rollout gates in `docs/mcp.md` pass. While Google
+verification is pending, Production additionally requires the sensitive
+`UREDAN_MCP_ROLLOUT_OWNER_IDS` cohort or the existing narrower
+`UREDAN_GOOGLE_CALENDAR_ROLLOUT_OWNER_IDS` cohort. If both exist, runtime
+authorization uses their intersection. Non-cohort OAuth completion, bearer use,
+and Settings access fail closed. The transport has no runtime test principal or
+browser-session fallback.
 
 ### Environment contract checks
 
@@ -643,20 +649,21 @@ Generation remains absent unless both
 keys separately for Production and nonproduction; never reuse them for chat or
 another AI complexity tier.
 
-As of August 29, 2026, Production is in the Google OAuth verification pause.
+As of August 30, 2026, Production remains in Google OAuth verification.
 Keep `UREDAN_AI_TASK_SUGGESTIONS_ENABLED=false` through that review. The pause
 does not disable Calendar projections, event-to-task capture, or manual
-task-property controls. Keep the separate `UREDAN_MCP_ENABLED=false` gate in
-Production as well: current role-derived MCP permissions do not prove a
-per-client Google-data consent decision, and ordinary task reads can expose a
-copied Calendar title and planned-duration minutes without a Calendar
-permission. Publish the reviewed privacy notice and run the protected release
-before treating either environment-variable update as effective; read back the
-authenticated Production payload, require `aiTaskSuggestionsEnabled: false`,
-prove the MCP endpoint unavailable, and verify task menus, task details, and
-Settings omit every explicit assistant handoff before telling the reviewer that
-remediation is complete. Verify public **/ai** and Support also show the pause
-and offer no connection setup action. The repository-owned
+task-property controls. MCP may be enabled only for the protected ChatGPT/Codex
+owner cohort after the host account's account-wide model-improvement setting is
+verified off and the owner explicitly accepts all eight WorkOS role-derived
+permissions. Public setup, other hosts, built-in suggestions, and explicit
+assistant handoffs remain paused. Publish the reviewed privacy notice and run
+the protected release before treating the environment-variable update as
+effective; read back the authenticated Production payload, require
+`aiTaskSuggestionsEnabled: false`, prove the MCP endpoint and owner-cohort
+boundary, and verify task menus, task details, and Settings still omit every
+explicit assistant handoff. Verify public **/ai** and Support present the
+protected-validation boundary without a public connection action. The
+repository-owned
 `EXTERNAL_AI_HANDOFFS_ENABLED=false` pause also makes the clipboard and Codex
 side-effect helpers fail before preparing task context. The Assistant copy
 Settings controls are removed rather than controlled by that constant, so the

@@ -46,6 +46,7 @@ const config = {
   grantHashSecret: "g".repeat(32),
   issuer: "https://auth.uredan.test",
   jwksUrl: "https://auth.uredan.test/oauth2/jwks",
+  rolloutOwnerIds: null,
   resourceUrl: "https://app.uredan.test/mcp"
 };
 
@@ -124,6 +125,33 @@ describe("WorkOS MCP completion route", () => {
       expect.any(Request),
       ownerId
     );
+  });
+
+  it("rejects an authenticated owner outside the protected rollout without calling WorkOS", async () => {
+    authMcpMocks.getWorkosAvailability.mockReturnValue({
+      status: "enabled",
+      config: {
+        ...config,
+        rolloutOwnerIds: ["7ba1c3bf-4ef5-4398-9d7f-5176cbce3fb6"]
+      }
+    });
+    authMcpMocks.getViewerSession.mockResolvedValue({
+      user: {
+        id: ownerId,
+        email: "person@example.com",
+        name: "Person",
+        image: null
+      },
+      session: { id: "session-1", expiresAt: null }
+    });
+
+    const response = await GET(
+      new Request("https://app.uredan.test/auth/mcp?external_auth_id=ext_auth_123")
+    );
+
+    expect(response.status).toBe(404);
+    expect(response.headers.get("set-cookie")).toContain("Max-Age=0");
+    expect(authMcpMocks.completeStandaloneConnect).not.toHaveBeenCalled();
   });
 
   it("rejects tampered, expired, duplicated, and external-host resume requests", async () => {

@@ -9,6 +9,8 @@ export interface McpEnvironment {
   readonly UREDAN_MCP_AUTH_MODE?: string;
   readonly UREDAN_MCP_ENABLED?: string;
   readonly UREDAN_MCP_RESOURCE_URL?: string;
+  readonly UREDAN_MCP_ROLLOUT_OWNER_IDS?: string;
+  readonly UREDAN_GOOGLE_CALENDAR_ROLLOUT_OWNER_IDS?: string;
   readonly RATE_LIMIT_SECRET?: string;
   readonly VERCEL_ENV?: string;
   readonly WORKOS_API_KEY?: string;
@@ -30,6 +32,7 @@ export interface MockMcpConfig extends McpConfigBase {
   readonly authMode: "mock";
   readonly enabled: true;
   readonly grantHashSecret: string;
+  readonly rolloutOwnerIds: readonly string[] | null;
 }
 
 export interface WorkosMcpConfig extends McpConfigBase {
@@ -40,6 +43,7 @@ export interface WorkosMcpConfig extends McpConfigBase {
   readonly grantHashSecret: string;
   readonly issuer: string;
   readonly jwksUrl: string;
+  readonly rolloutOwnerIds: readonly string[] | null;
 }
 
 export type EnabledMcpConfig = MockMcpConfig | WorkosMcpConfig;
@@ -103,7 +107,54 @@ function requiredSecret(value: string | undefined, name: string, minimum = 1): s
   return secret;
 }
 
-export function resolveMcpConfig(environment: McpEnvironment = process.env): McpConfig {
+const rolloutOwnerIdSchema = z.uuid();
+
+function parseRolloutOwnerIds(value: string | undefined, name: string): readonly string[] | null {
+  const candidate = value?.trim();
+  if (!candidate) return null;
+  const ownerIds = candidate
+    .split(",")
+    .map((ownerId) => rolloutOwnerIdSchema.parse(ownerId.trim()));
+  if (ownerIds.length > 25 || new Set(ownerIds).size !== ownerIds.length) {
+    throw new Error(`${name} must contain at most 25 unique owner IDs.`);
+  }
+  return ownerIds;
+}
+
+function rolloutOwnerIds(
+  environment: McpEnvironment,
+  production: boolean
+): readonly string[] | null {
+  const mcpOwners = parseRolloutOwnerIds(
+    environment.UREDAN_MCP_ROLLOUT_OWNER_IDS,
+    "UREDAN_MCP_ROLLOUT_OWNER_IDS"
+  );
+  const googleOwners = parseRolloutOwnerIds(
+    environment.UREDAN_GOOGLE_CALENDAR_ROLLOUT_OWNER_IDS,
+    "UREDAN_GOOGLE_CALENDAR_ROLLOUT_OWNER_IDS"
+  );
+  const owners =
+    mcpOwners && googleOwners
+      ? mcpOwners.filter((ownerId) => googleOwners.includes(ownerId))
+      : (mcpOwners ?? googleOwners);
+  if (production && (!owners || owners.length === 0)) {
+    throw new Error("Production MCP requires an explicit protected owner rollout cohort.");
+  }
+  return owners;
+}
+
+export function isMcpOwnerInRollout(config: EnabledMcpConfig, ownerId: string): boolean {
+  const parsedOwnerId = rolloutOwnerIdSchema.safeParse(ownerId);
+  return (
+    parsedOwnerId.success &&
+    (config.rolloutOwnerIds === null || config.rolloutOwnerIds.includes(parsedOwnerId.data))
+  );
+}
+
+export function resolveMcpConfig(
+  environment: McpEnvironment = process.env,
+  options: { readonly requireProductionRolloutCohort?: boolean } = {}
+): McpConfig {
   const enabledFlag = booleanFlagSchema.parse(environment.UREDAN_MCP_ENABLED);
   const enabled = enabledFlag === "true";
   const appOrigin = exactOrigin(
@@ -141,12 +192,17 @@ export function resolveMcpConfig(environment: McpEnvironment = process.env): Mcp
   }
 
   const grantHashSecret = requiredSecret(environment.RATE_LIMIT_SECRET, "RATE_LIMIT_SECRET", 32);
+  const protectedOwnerIds = rolloutOwnerIds(
+    environment,
+    production && options.requireProductionRolloutCohort !== false
+  );
   if (authMode === "mock") {
     return {
       appOrigin,
       authMode,
       enabled: true,
       grantHashSecret,
+      rolloutOwnerIds: protectedOwnerIds,
       resourceUrl: canonicalResourceUrl
     };
   }
@@ -165,6 +221,7 @@ export function resolveMcpConfig(environment: McpEnvironment = process.env): Mcp
     grantHashSecret,
     issuer: authKitDomain,
     jwksUrl: new URL("/oauth2/jwks", authKitDomain).toString(),
+    rolloutOwnerIds: protectedOwnerIds,
     resourceUrl: canonicalResourceUrl
   };
 }

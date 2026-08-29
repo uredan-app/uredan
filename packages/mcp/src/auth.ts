@@ -4,7 +4,7 @@ import type { AuthInfo } from "@modelcontextprotocol/sdk/server/auth/types.js";
 import { createRemoteJWKSet, jwtVerify, type JWTPayload } from "jose";
 import { z } from "zod";
 
-import type { EnabledMcpConfig, WorkosMcpConfig } from "./config";
+import { isMcpOwnerInRollout, type EnabledMcpConfig, type WorkosMcpConfig } from "./config";
 import { uredanMcpScopes } from "./metadata";
 import { McpProviderError, resolveStandaloneConnectAuthorization } from "./workos";
 
@@ -68,6 +68,7 @@ export const mcpAuthenticationFailureReasons = [
   "scope_mismatch",
   "provider_authorization_failed",
   "provider_permission_missing",
+  "rollout_denied",
   "owner_resolution_failed",
   "local_grant_failed",
   "local_grant_revoked",
@@ -201,6 +202,9 @@ export async function verifyWorkosMcpToken(
     }
     const jwtScopes = parseScopes(payload);
     const permissionClaims = parsePermissionClaims(payload);
+    if (!isMcpOwnerInRollout(config, payload.sub)) {
+      throw new McpAuthenticationError("rollout_denied");
+    }
 
     let resolved: z.output<typeof resolvedAuthorizationSchema>;
     try {
@@ -321,6 +325,7 @@ export async function verifyMockMcpToken(
       JSON.parse(Buffer.from(encoded, "base64url").toString("utf8"))
     );
     if (payload.exp <= Math.floor(Date.now() / 1000)) throw new McpAuthenticationError();
+    if (!isMcpOwnerInRollout(config, payload.ownerId)) throw new McpAuthenticationError();
     const sessionIdHash = opaqueDigest(payload.sessionId, config.grantHashSecret, "session");
     const tokenSubjectHash = opaqueDigest(payload.ownerId, config.grantHashSecret, "subject");
     const grant = await grantStore.authorize({

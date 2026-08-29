@@ -49,10 +49,11 @@ export default function SupportPage() {
       <section>
         <h2>AI access and connected clients</h2>
         <p>
-          External-client setup, reconnection, and Uredan&apos;s separate assistant handoffs are
-          temporarily unavailable during Google OAuth verification. Read the current{" "}
-          <Link href="/ai">AI access status</Link>. For help with an earlier ChatGPT, Codex, Claude,
-          or Cursor authorization, email support and name the client you used.
+          ChatGPT and Codex reconnection is available only to the approved protected-production
+          owner cohort during Google OAuth verification. Public setup, Claude, Cursor, generic
+          clients, and Uredan&apos;s separate assistant handoffs remain unavailable. Read the
+          current <Link href="/ai">AI access status</Link>. For help with an earlier authorization,
+          email support and name the client you used.
         </p>
       </section>
 

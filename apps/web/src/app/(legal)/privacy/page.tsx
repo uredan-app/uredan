@@ -157,14 +157,27 @@ export default function PrivacyPage() {
             30 days unless longer retention is legally required.
           </li>
           <li>
+            <strong>Protected ChatGPT and Codex access from OpenAI:</strong> for the approved
+            production owner cohort, after you deliberately complete OAuth, the connected client
+            receives only the Uredan tool results you request. Those results may include selected
+            read-only Calendar projections and ordinary task fields, including a copied event title,
+            planned date, planned start, or planned-duration minutes that remain in a task after
+            Unlink, Calendar disconnect, or duplication as described above. The purpose is to let
+            you view and manage your own Uredan planner in that client. Uredan does not send Google
+            credentials, raw Google responses, unselected calendars, attendee identities,
+            descriptions, organizer addresses, locations, conference details, attachments, or Google
+            event links through MCP. This protected validation requires the approved host
+            account&apos;s account-wide model-improvement control to remain off.
+          </li>
+          <li>
             <strong>WorkOS:</strong> when external-client access is available and you authorize a
             client to use Uredan through MCP, WorkOS processes your Uredan owner identifier and
             Google-authenticated email address to complete that authorization. WorkOS does not
-            receive your Calendar credentials or event projection. Pausing external-client access
-            does not itself delete an earlier WorkOS authorization record, but the disabled endpoint
-            cannot use it to reach Uredan data. Connected-client revocation is available when the
-            administration surface is enabled, and account deletion revokes provider access before
-            deleting the Uredan identity or stops if that cleanup cannot be confirmed.
+            receive your Calendar credentials or event projection. During protected validation,
+            WorkOS assigns all eight canonical Uredan permissions from your account role because
+            dynamic clients cannot select a smaller custom-permission subset. Connected-client
+            revocation is available in authenticated Settings, and account deletion revokes provider
+            access before deleting the Uredan identity or stops if that cleanup cannot be confirmed.
           </li>
           <li>
             <strong>Security, support, and legal recipients:</strong> authorized Uredan personnel or
@@ -179,28 +192,26 @@ export default function PrivacyPage() {
           </li>
         </ul>
         <p>
-          <strong>External AI clients do not currently receive Google user data.</strong>{" "}
-          Uredan&apos;s entire external-client MCP endpoint is disabled during Google OAuth
-          verification. This includes ChatGPT and Codex from OpenAI, Claude from Anthropic, Cursor
-          from Anysphere, and any other compatible client. Uredan does not receive or control the
-          model, account or service tier, workspace policy, or provider data-use setting for those
-          clients. Calendar access and ordinary task access are both unavailable, so a client also
-          cannot read a task title or planned-duration minutes copied from a Calendar event.
-          Uredan&apos;s separate <strong>Copy for assistant</strong> and{" "}
-          <strong>Open in Codex</strong>
+          <strong>External AI access is limited to protected validation.</strong> Only the approved
+          production owner cohort may authorize the validated ChatGPT or Codex account described
+          above. OAuth completion, bearer use, and Settings reject non-cohort owners. Public setup,
+          Claude from Anthropic, Cursor from Anysphere, and other compatible clients remain
+          unavailable because Uredan cannot infer their model, account or service tier, workspace
+          policy, or provider data-use setting from a client name. Uredan&apos;s separate{" "}
+          <strong>Copy for assistant</strong> and <strong>Open in Codex</strong>
           actions and their Settings controls are also unavailable; ordinary provider-neutral copy
-          remains available for the owner&apos;s own use. External-client access and assistant
-          handoffs will not be enabled unless Uredan first provides a separate per-client consent
-          control for direct and derived Google data and verifies provider data-use protections that
-          prevent generalized or non-personalized model training or improvement.
+          remains available for the owner&apos;s own use. This validation does not approve Google
+          verification, another owner, another provider plan, public marketplace access, built-in
+          suggestions, or assistant handoffs.
         </p>
         <p>
-          Outside the recipients and limited circumstances listed above, Uredan does not disclose
-          Google user data to external AI clients, Stripe, browser push services, unrelated
-          integration providers, advertisers, data brokers, information resellers, or credit and
-          lending providers. We do not sell it or use or transfer it for advertising, credit
-          decisions, or lending. We do not use or transfer Google user data to develop, improve, or
-          train generalized or non-personalized artificial-intelligence or machine-learning models.
+          Outside the protected OpenAI client and other recipients and limited circumstances listed
+          above, Uredan does not disclose Google user data to external AI clients, Stripe, browser
+          push services, unrelated integration providers, advertisers, data brokers, information
+          resellers, or credit and lending providers. We do not sell it or use or transfer it for
+          advertising, credit decisions, or lending. We do not use or transfer Google user data to
+          develop, improve, or train generalized or non-personalized artificial-intelligence or
+          machine-learning models.
         </p>
         <p>
           Uredan&apos;s use and transfer of information received from Google Workspace APIs adheres
@@ -225,13 +236,12 @@ export default function PrivacyPage() {
           external-client authorization, Vercel AI Gateway and OpenAI for the optional bounded task
           suggestions described in section 4, and Stripe Managed Payments for checkout,
           subscriptions, payment processing, tax, and merchant-of-record services. A separately
-          authorized ChatGPT, Codex, Claude, Cursor, or other compatible client would operate under
-          its provider&apos;s terms when external-client access is available; that endpoint and the
-          separate assistant handoff actions are currently disabled, and those clients do not
-          receive Google user data through Uredan. If you enable browser reminders, your
-          browser&apos;s push service also processes the subscription endpoint and delivery request.
-          They process information under their own terms or our instructions, depending on their
-          role.
+          authorized ChatGPT or Codex client operates under OpenAI&apos;s terms during the protected
+          owner-cohort validation described in section 4. Claude, Cursor, other compatible clients,
+          public setup, and the separate assistant handoff actions remain unavailable. If you enable
+          browser reminders, your browser&apos;s push service also processes the subscription
+          endpoint and delivery request. They process information under their own terms or our
+          instructions, depending on their role.
         </p>
         <p>
           Only the recipients and limited circumstances identified in section 4 receive Google user

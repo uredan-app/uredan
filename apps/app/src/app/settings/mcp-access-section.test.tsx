@@ -44,10 +44,14 @@ describe("McpAccessSection", () => {
     expect(html).toContain("https://app.uredan.example/mcp");
     expect(html).toContain("Copy endpoint");
     expect(html).toContain("tasks:delete");
+    expect(html).toContain("calendar:write");
+    expect(html).toContain("work-sources:read");
+    expect(html).toContain("cannot currently select a smaller Uredan subset");
+    expect(html).toContain("model improvement disabled");
     expect(html).toContain("currently read-only");
     expect(html).toContain("No AI clients are connected");
     expect(html).toContain("Codex setup");
-    expect(html).toContain("Claude custom connectors");
+    expect(html).toContain("ChatGPT setup");
     expect(html).toContain("MCP OAuth guide");
     expect(html).toContain("break-all");
   });

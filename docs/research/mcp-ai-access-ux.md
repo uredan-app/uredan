@@ -1838,3 +1838,102 @@ configuration update without deployment is not live evidence.
 - keep the Google reply, MCP reconnection, permission-role changes, and any
   future re-enable action separate until their exact evidence and confirmation
   gates pass.
+
+## 2026-08-30 protected ChatGPT/Codex owner-cohort validation
+
+Status: Accepted narrow superseding rollout brief
+
+Reviewed: 2026-08-30
+
+### Outcome, frequency, and insertion point
+
+The approved production owner can reconnect ChatGPT and later validate Codex
+without reopening MCP to every Uredan owner or every client provider. Connection
+setup remains an occasional, externally initiated action. The only browser
+insertion point is the existing Settings **AI access** section; Planner, Plan,
+Timeline, task detail, navigation, and the standard daily flow gain no step.
+
+The protected ChatGPT account's **Improve the model for everyone** control was
+inspected in current Data Controls and verified off account-wide before this
+implementation. The production WorkOS Member role was separately read back with
+the eight canonical Uredan permissions. Those are distinct controls: the first
+bounds the approved host account's training setting, while the second supplies
+signed resource-server authority.
+
+### Current pattern and external evidence
+
+The exact Uredan Settings journey, feature-off state, WorkOS standard-scope
+limitation, signed-permission fallback, and ChatGPT/Codex OAuth path were already
+traced in the preceding August 25-29 briefs. WorkOS support confirmed that
+dynamic DCR/CIMD clients cannot selectively request custom permissions as OAuth
+scopes and recommended standard scopes plus role/permission enforcement at the
+resource server. The current ChatGPT account exposes one account-wide model-
+improvement control rather than a per-plugin control. Revalidation therefore
+does not justify a global or label-based host allowlist.
+
+### Options and decision
+
+1. Restore MCP globally after turning off one ChatGPT account control. Rejected
+   because other owners and providers would not inherit that account setting.
+2. Trust the client display name as a ChatGPT/Codex allowlist. Rejected because
+   DCR client labels are display metadata, not a trustworthy authorization
+   boundary.
+3. Add a new recurring consent modal to ordinary planning. Rejected because the
+   flow is occasional and already starts in the client and authenticated
+   Settings; a recurring Planner step would not compensate for WorkOS's scope
+   limitation.
+4. Re-enable the existing transport only for a protected owner cohort, reuse
+   the narrower Google verification cohort until a dedicated MCP cohort is
+   configured, and require both cohorts when both exist. Selected because it
+   preserves host-neutral server behavior while failing OAuth completion,
+   bearer use, and Settings access closed for every non-cohort owner.
+
+The selected owner explicitly accepts the complete role-derived permission set
+for this validation. Settings names all eight permissions and explains that a
+dynamic client cannot select a smaller subset. Only the approved ChatGPT/Codex
+account is in scope. Claude, Cursor, generic hosts, public setup, marketplace
+publication, built-in suggestions, **Copy for assistant**, and **Open in Codex**
+remain unavailable.
+
+### Responsive, accessibility, state, privacy, and rollback contract
+
+- The existing responsive card, focus order, endpoint copy, loading, empty,
+  error, read-only, disconnect confirmation, touch targets, and narrow layout
+  remain unchanged. The permission grid adds two missing entries and continues
+  to wrap at the existing breakpoint.
+- Available cohort owners see the endpoint, eight permissions, the protected-
+  validation notice, and connected clients. Non-cohort owners see no AI access
+  navigation or section and receive a content-free not-found response from
+  connection administration.
+- A malformed, missing, duplicate, oversized, or disjoint Production cohort
+  makes MCP configuration unavailable. A valid non-cohort token is rejected
+  before provider authorization lookup, and the bounded telemetry reason
+  contains no owner, email, client, grant, token, or task content.
+- Settings derives displayed effective permissions from the verified local
+  grant after a standard-scope client initializes. Before first use, a provider
+  authorization with only standard scopes does not fabricate Uredan authority.
+- Disconnect remains the destructive boundary for a client grant and retains
+  its existing confirmation and focus restoration. This change adds no new
+  destructive action.
+- Rollback sets `UREDAN_MCP_ENABLED=false`. Removing both accepted cohort
+  sources while the flag is on also fails Production closed. Existing grant and
+  audit rows remain for revocation or a forward fix.
+
+### Whole-journey verification plan
+
+- Cover cohort parsing, Google-cohort bridge, intersection, missing/disjoint
+  fail-closed behavior, OAuth-completion denial, bearer denial before provider
+  lookup, Settings visibility, standard-scope connection display, and all eight
+  permission labels in automated tests.
+- Run formatting, architecture, environment, MCP, recovery, lint, typecheck,
+  focused app/web/package tests, plugin checks, and product builds on Node 22.
+- Promote the exact tested merge through the protected release after the
+  sensitive existing Google cohort is present and `UREDAN_MCP_ENABLED=true` is
+  configured. Verify public metadata and unauthenticated challenge behavior,
+  exact deployment SHA, the protected authenticated Settings state, and
+  content-free logs.
+- Reconnect ChatGPT only after live readback is green. Record connection and
+  tool discovery separately from any later read, write, refresh, revocation, or
+  Codex proof. Do not close #475 until its complete host matrix passes.
+- Keep Google approval, nonproduction proof, other-host validation, public
+  publication, and cohort removal as separate gates.

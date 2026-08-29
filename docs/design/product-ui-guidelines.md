@@ -3190,12 +3190,14 @@ responsive, privacy, state, and regression contract is recorded in
 
 ## Public AI access explanation
 
-During ADR 0033's Google OAuth verification pause, **/ai** is a current-status
-page rather than a setup page. Lead with the unavailable state, identify the
-disabled MCP, Settings, and explicit handoff surfaces, link to Privacy and
-Support, and remove every Settings setup action and external-client setup
-instruction. It may explain what remains available and the gates for a future
-return, but it must not imply that a client can connect now.
+During Google OAuth verification, **/ai** is a current-status page rather than
+a setup page. Lead with the protected ChatGPT/Codex owner-cohort validation,
+identify that public setup, other providers, built-in suggestions, and explicit
+handoffs remain unavailable, link to Privacy and Support, and expose no Settings
+setup action, endpoint, or external-client instructions. It may explain the
+account-wide model-improvement control, eight role-derived permissions, and
+broader-release gates without implying that a non-cohort owner or another host
+can connect.
 
 The public website may explain Uredan's provider-neutral AI access at `/ai`.
 Lead with planning outcomes and concrete examples before protocol terminology.

@@ -342,14 +342,36 @@ describe("URL and mode formats", () => {
     ]);
   });
 
-  it("keeps external-client and built-in AI transfer paths off during production verification", () => {
+  it("allows only an owner-cohort MCP pilot while built-in AI stays off during verification", () => {
     const inventory = compliantApp();
     inventory.production.UREDAN_MCP_ENABLED = "true";
+    inventory.production.UREDAN_MCP_AUTH_MODE = "workos";
+    inventory.production.UREDAN_MCP_RESOURCE_URL = "https://app.uredan.com/mcp";
+    inventory.production.WORKOS_API_KEY = "sk_protected_value";
+    inventory.production.WORKOS_AUTHKIT_DOMAIN = "https://auth.uredan.com";
+    inventory.production.WORKOS_MCP_INTROSPECTION_CLIENT_ID = "client_protected";
+    inventory.production.WORKOS_MCP_INTROSPECTION_CLIENT_SECRET = "secret_protected";
+    inventory.production.UREDAN_GOOGLE_CALENDAR_ROLLOUT_OWNER_IDS =
+      "7ba1c3bf-4ef5-4398-9d7f-5176cbce3fb6";
     inventory.production.UREDAN_AI_TASK_SUGGESTIONS_ENABLED = "true";
 
     expect(evaluateApp(inventory).violations).toEqual([
-      "UREDAN_MCP_ENABLED must stay false in production during Google OAuth verification.",
       "UREDAN_AI_TASK_SUGGESTIONS_ENABLED must stay false in production during Google OAuth verification."
+    ]);
+  });
+
+  it("rejects production MCP without an explicit protected owner cohort", () => {
+    const inventory = compliantApp();
+    inventory.production.UREDAN_MCP_ENABLED = "true";
+    inventory.production.UREDAN_MCP_AUTH_MODE = "workos";
+    inventory.production.UREDAN_MCP_RESOURCE_URL = "https://app.uredan.com/mcp";
+    inventory.production.WORKOS_API_KEY = "sk_protected_value";
+    inventory.production.WORKOS_AUTHKIT_DOMAIN = "https://auth.uredan.com";
+    inventory.production.WORKOS_MCP_INTROSPECTION_CLIENT_ID = "client_protected";
+    inventory.production.WORKOS_MCP_INTROSPECTION_CLIENT_SECRET = "secret_protected";
+
+    expect(evaluateApp(inventory).violations).toEqual([
+      "Production MCP requires UREDAN_MCP_ROLLOUT_OWNER_IDS or the existing Google verification owner cohort."
     ]);
   });
 

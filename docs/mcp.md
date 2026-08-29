@@ -1,6 +1,6 @@
 # Uredan MCP
 
-Status: protected-production verification pause; public client release blocked
+Status: protected ChatGPT/Codex owner-cohort validation; public client release blocked
 
 Uredan exposes provider-neutral AI access through a stateless Streamable HTTP MCP
 server at the exact environment-specific `POST /mcp` URL. The bounded
@@ -110,9 +110,15 @@ inventory and evidence gates.
 The canonical URL is the `UREDAN_MCP_RESOURCE_URL` shown in authenticated
 Settings. Begin setup in the external client and complete the standards-based
 OAuth flow in the browser; never create or paste a personal access token. Use
-dynamic discovery when the authorization provider accepts every requested
-Uredan scope. Otherwise use the documented preconfigured client ID for that
-host. A client ID is public configuration; a client secret is not.
+dynamic discovery with the standard `openid` and `offline_access` scopes, or
+the documented preconfigured client ID when a host requires one. A client ID is
+public configuration; a client secret is not. Uredan tool authority still comes
+only from signed WorkOS permissions.
+
+During the Google verification review, Production setup is limited to the
+approved owner cohort and the approved ChatGPT/Codex account with account-wide
+model improvement disabled. The other host instructions below remain
+nonproduction/future interoperability guidance, not current approval.
 
 - Codex: install the plugin for its shared skills and merge
   `plugins/uredan-codex/codex-mcp.toml.example` into `~/.codex/config.toml`. The
@@ -211,11 +217,17 @@ Signed role permission is technical authorization, not by itself proof that an
 owner consented to share Google-derived data with that exact client or that the
 client's provider plan prohibits generalized-model training. A task created
 from Calendar also exposes its copied title and planned-duration minutes through
-ordinary task reads, independently of Calendar permissions. During the Google
-OAuth verification pause, `UREDAN_MCP_ENABLED=false` therefore closes the
-entire external-client endpoint. The separate **Copy for assistant** and **Open
-in Codex** presentation handoffs are also paused under ADR 0033 because they can
-prepare the same derived ordinary task fields. Re-enable requires the consent,
+ordinary task reads, independently of Calendar permissions. During Google
+review, Production therefore requires a protected owner cohort. OAuth
+completion, bearer use, and Settings reject non-cohort owners. The approved
+ChatGPT/Codex validation account must have account-wide model improvement off,
+and the owner must explicitly accept all eight role-derived permissions because
+WorkOS dynamic clients cannot select a smaller custom-permission subset.
+
+This is not a general host allowlist: client labels are untrusted display text.
+Claude, Cursor, generic hosts, public setup, and marketplace publication remain
+unapproved. The separate **Copy for assistant** and **Open in Codex** handoffs
+remain paused under ADR 0033. Broader release still requires the consent,
 durable-lineage, provider-policy, and production-readback gates in ADR 0027;
 changing a WorkOS role alone is insufficient.
 
@@ -314,17 +326,19 @@ server recognizes only the canonical allowlist and intersects both signed
 claims when both are present.
 
 The `uredan-app` Vercel project keeps `WORKOS_API_KEY`,
-`WORKOS_AUTHKIT_DOMAIN`, `UREDAN_MCP_AUTH_MODE`, `UREDAN_MCP_RESOURCE_URL`, and
-`UREDAN_MCP_ENABLED` scoped to Production. WorkOS secrets are never shared with
-Preview or Development. Environment changes take effect only through a new
-protected production release; changing Vercel configuration alone does not
-activate the runtime.
+`WORKOS_AUTHKIT_DOMAIN`, `UREDAN_MCP_AUTH_MODE`, `UREDAN_MCP_RESOURCE_URL`,
+`UREDAN_MCP_ENABLED`, and the sensitive `UREDAN_MCP_ROLLOUT_OWNER_IDS` cohort
+scoped to Production. During the Google review, Production may reuse the
+existing sensitive `UREDAN_GOOGLE_CALENDAR_ROLLOUT_OWNER_IDS` cohort; when both
+are configured, Uredan uses their intersection. Removing both while MCP is on
+fails configuration closed. WorkOS secrets are never shared with Preview or
+Development. Environment changes take effect only through a new protected
+production release; changing Vercel configuration alone does not activate the
+runtime.
 
-Production was enabled for protected host validation but is paused as of August
-29, 2026 for Google OAuth verification. Keep `UREDAN_MCP_ENABLED=false` until a
-protected release proves the endpoint and Settings onboarding unavailable and
-the consent and provider-policy gates above are satisfied. Keep public
-marketplace release blocked until the complete root validation, disposable
+As of August 30, 2026, Production may be enabled only for the protected
+ChatGPT/Codex owner cohort described above. Keep public marketplace release
+blocked until the complete root validation, disposable
 database contract suite, protected-resource discovery, OAuth failure paths,
 content-free telemetry, provider/rate-limit/audit outage behavior, and the same
 smoke suite in MCP Inspector, ChatGPT, Codex, Claude, Cursor, and one generic
@@ -336,7 +350,10 @@ permission correction are recorded in
 and the preceding host snapshots. A host is not ready until its exact configured
 client independently passes the authenticated matrix.
 
-Production enablement follows the protected release workflow. Rollback sets
-`UREDAN_MCP_ENABLED=false`, which disables both the endpoint and Settings
-onboarding. Additive grant/audit tables remain for a forward fix. Public MCP
-Registry and plugin marketplace publication are separate gated releases.
+Production enablement follows the protected release workflow. Before promotion,
+verify the cohort is present and the WorkOS owner role contains exactly the
+eight canonical permissions. Rollback sets `UREDAN_MCP_ENABLED=false`, which
+disables both the endpoint and Settings onboarding. Removing both cohort
+variables also fails Production closed. Additive grant/audit tables remain for
+a forward fix. Public MCP Registry and plugin marketplace publication are
+separate gated releases.

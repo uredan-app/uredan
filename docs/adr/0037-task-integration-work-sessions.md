@@ -71,15 +71,15 @@ enables Status, guesses among several candidates, reopens completed work, or
 turns session completion into task completion. Partial session/Status outcomes
 are reported separately.
 
-Outside the temporary Google-data verification pause in ADR 0033, the browser
-handoff remains presentation-only. **Open in Codex** opens one reviewable local
+The browser handoff remains presentation-only. **Open in Codex** opens one reviewable local
 composer, while **Copy for assistant** copies the same bounded instruction,
 exact task ID, and user-visible Markdown for manual review and submission in
-another client. During the pause, both actions, the MCP endpoint, and
-external-client work-session access are unavailable; presentational session
-history may remain visible in Uredan. Neither action creates a work session. A
-client may claim that work began only after its own provider-neutral start call
-returns the authoritative session.
+another client. During Google verification, both actions remain unavailable;
+MCP work-session access is limited to the separately approved ChatGPT/Codex
+production owner cohort, while presentational session history may remain visible
+in Uredan. Neither action creates a work session. A client may claim that work
+began only after its own provider-neutral start call returns the authoritative
+session.
 
 One invocation keeps one generated session ID and idempotency key across
 retries. A follow-up with the current server-returned session ID and version

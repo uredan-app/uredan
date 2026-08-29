@@ -3,6 +3,7 @@ import type { MockMcpConfig, WorkosMcpConfig } from "@uredan/mcp";
 import { describe, expect, it, vi } from "vitest";
 
 import {
+  isSettingsMcpOwnerAllowed,
   listSettingsMcpConnections,
   providerSafeClientName,
   resolveSettingsMcpRevocationTarget,
@@ -31,6 +32,7 @@ const mockConfig: MockMcpConfig = {
   authMode: "mock",
   enabled: true,
   grantHashSecret: "s".repeat(32),
+  rolloutOwnerIds: null,
   resourceUrl: "http://localhost:3000/mcp"
 };
 const workosConfig: WorkosMcpConfig = {
@@ -42,6 +44,7 @@ const workosConfig: WorkosMcpConfig = {
   grantHashSecret: "s".repeat(32),
   issuer: "https://auth.uredan.example",
   jwksUrl: "https://auth.uredan.example/oauth2/jwks",
+  rolloutOwnerIds: null,
   resourceUrl: "https://app.uredan.example/mcp"
 };
 
@@ -54,6 +57,18 @@ function repository(grants: McpOAuthGrant[] = [grant]) {
 }
 
 describe("Settings MCP configuration", () => {
+  it("limits the Settings surface to the protected owner cohort", () => {
+    expect(
+      isSettingsMcpOwnerAllowed({ ...workosConfig, rolloutOwnerIds: [ownerId] }, ownerId)
+    ).toBe(true);
+    expect(
+      isSettingsMcpOwnerAllowed(
+        { ...workosConfig, rolloutOwnerIds: [ownerId] },
+        "7ba1c3bf-4ef5-4398-9d7f-5176cbce3fb6"
+      )
+    ).toBe(false);
+  });
+
   it("keeps feature-off Settings independent from partial MCP configuration", () => {
     expect(
       resolveSettingsMcpConfiguration({
@@ -96,7 +111,7 @@ describe("Settings MCP configuration", () => {
 });
 
 describe("Settings MCP connection projection", () => {
-  it("uses provider grants as authority and local grants only for usage timestamps", async () => {
+  it("uses the verified local grant for effective permission display and usage timestamps", async () => {
     const store = repository([
       grant,
       {
@@ -121,13 +136,47 @@ describe("Settings MCP connection projection", () => {
       {
         id: settingsMcpConnectionId(ownerId, grant.clientId, workosConfig.grantHashSecret),
         name: "Planning assistant",
-        scopes: ["tasks:read", "preferences:read"],
+        scopes: ["tasks:read"],
         connectedAt: now.toISOString(),
         lastUsedAt: now.toISOString()
       }
     ]);
     expect(JSON.stringify(connections)).not.toContain(grant.clientId);
     expect(JSON.stringify(connections)).not.toContain("provider-application-id");
+  });
+
+  it("shows role-derived permissions after a standard-scope client initializes", async () => {
+    const roleGrant = {
+      ...grant,
+      scopes: [
+        "tasks:read",
+        "tasks:write",
+        "tasks:delete",
+        "calendar:read",
+        "calendar:write",
+        "work-sources:read",
+        "preferences:read",
+        "preferences:write"
+      ]
+    };
+    const connections = await listSettingsMcpConnections(ownerId, workosConfig, {
+      repository: repository([roleGrant]),
+      listAuthorized: vi.fn().mockResolvedValue([
+        {
+          applicationId: "provider-application-id",
+          clientId: grant.clientId,
+          name: "ChatGPT",
+          scopes: ["openid", "offline_access"]
+        }
+      ])
+    });
+
+    expect(connections).toEqual([
+      expect.objectContaining({
+        name: "ChatGPT",
+        scopes: roleGrant.scopes
+      })
+    ]);
   });
 
   it("shows and resolves a provider-authorized client before its first MCP request", async () => {
@@ -163,6 +212,22 @@ describe("Settings MCP connection projection", () => {
       applicationId: "provider-application-id",
       clientId: grant.clientId
     });
+  });
+
+  it("does not fabricate Uredan authority for a standard-scope grant before first use", async () => {
+    await expect(
+      listSettingsMcpConnections(ownerId, workosConfig, {
+        repository: repository([]),
+        listAuthorized: vi.fn().mockResolvedValue([
+          {
+            applicationId: "provider-application-id",
+            clientId: grant.clientId,
+            name: "Fresh standard client",
+            scopes: ["openid", "offline_access"]
+          }
+        ])
+      })
+    ).resolves.toEqual([]);
   });
 
   it("uses a generic name for unsafe provider display text", () => {

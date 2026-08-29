@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-08-09
+- Amended: 2026-08-30 (protected external-client validation superseding the global pause)
 - Amended: 2026-08-29 (external-client Google-data verification pause)
 - Amended: 2026-08-25 (consolidated account and calendar preferences)
 - Amended: 2026-08-16 (explicit task-origin unlinking and projection recovery)
@@ -453,7 +454,7 @@ Calendar writes. Explicit event-to-task creation additionally requires
 resource-server authority; they do not by themselves prove a separate
 per-client consent decision for Calendar or Google-derived task data.
 
-#### External-client Google-data verification pause (2026-08-29)
+#### External-client Google-data protected validation (supersedes the global pause, 2026-08-30)
 
 Signed WorkOS role permissions are technical resource-server authority, not a
 proven separate consent decision for each external client. They also do not
@@ -468,18 +469,29 @@ does not alter an already-created task or its current origin/source link, while
 task duplication keeps ordinary copied title/date/duration fields but drops the
 Calendar origin and planned start.
 
-Production MCP therefore remains globally disabled during Google OAuth
-verification. The separate **Copy for assistant** and **Open in Codex**
-presentation handoffs and assistant-copy Settings controls are paused as well.
-This keeps both Calendar projections and Google-derived ordinary task fields
-unavailable to ChatGPT, Codex, Claude, Cursor, and every other external AI
-client through a Uredan integration while the browser Calendar experience and
-ordinary provider-neutral copy remain available. Re-enabling requires a
-separately accepted per-client consent authority covering both data paths,
-durable lineage or exclusion through unlinking and derivation, and verified
-provider-plan controls that prevent generalized or non-personalized model
-training or improvement. Registry and application parity remain checked while
-the transport and handoff helpers return their feature-off results.
+The August 29 global MCP pause remains the default, but a protected-production
+validation cohort may use MCP while Google review is pending. Production
+configuration must contain an explicit MCP owner cohort or reuse the narrower
+existing Google verification cohort. When both cohorts exist, Uredan uses their
+intersection. OAuth completion, bearer authorization, and authenticated
+Settings all reject non-cohort owners without logging their identity.
+
+This exception is limited to the approved ChatGPT/Codex account after its
+account-wide model-improvement control is verified off. The owner explicitly
+accepts that WorkOS assigns all eight Uredan permissions through the account
+role because dynamic DCR/CIMD clients cannot select a smaller custom-permission
+subset. The public setup surface and every other host remain unapproved; a host
+name is display metadata and cannot expand the cohort or authorization. The
+separate **Copy for assistant**, **Open in Codex**, assistant-copy Settings, and
+built-in suggestions remain paused.
+
+This protected pilot covers Calendar projections and Google-derived ordinary
+task fields under the same explicit owner decision. It does not approve Google
+verification, public availability, marketplace publication, another owner, or
+another provider plan. Broader release still requires a separately accepted
+consent authority, durable lineage or exclusion through derivation, and
+verified provider-plan controls that prevent generalized or non-personalized
+model training or improvement.
 
 Read-only entitlement preserves known event visibility and always permits safe
 disconnect/revocation. When billing is live and an entitlement becomes

@@ -3,6 +3,7 @@ import { z } from "zod";
 
 import { routeError } from "@/lib/http";
 import {
+  isSettingsMcpOwnerAllowed,
   McpSettingsUnavailableError,
   resolveSettingsMcpRevocationTarget,
   resolveSettingsMcpConfiguration,
@@ -55,6 +56,9 @@ export async function DELETE(request: Request, routeContext: RouteContext): Prom
 
     const session = await getViewerSession(request.headers);
     if (!session) throw new PlannerAuthenticationError();
+    if (!isSettingsMcpOwnerAllowed(mcp.config, session.user.id)) {
+      return unavailableResponse(404);
+    }
     if (isMockAuthMode()) return missingResponse();
 
     const { grantId: rawConnectionId } = await routeContext.params;
