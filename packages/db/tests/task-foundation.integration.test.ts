@@ -622,7 +622,7 @@ describePostgres("personal task system foundation with disposable PostgreSQL", (
     await expect(listRepository.list(ownerId)).resolves.toHaveLength(1);
   });
 
-  it("filters and paginates a dense task library inside PostgreSQL", async () => {
+  it("filters and paginates a large task library inside PostgreSQL within the regression budget", async () => {
     await harness.queryRows(
       `insert into tasks (
          owner_id, title, notes, priority, created_at, updated_at
@@ -634,10 +634,12 @@ describePostgres("personal task system foundation with disposable PostgreSQL", (
          (case when item % 2 = 0 then 'high' else 'none' end)::task_priority,
          '2026-08-10T08:00:00.000Z'::timestamptz + item * interval '1 second',
          '2026-08-10T08:00:00.000Z'::timestamptz + item * interval '1 second'
-       from generate_series(1, 600) as item`,
+       from generate_series(1, 20000) as item`,
       [ownerId]
     );
+    await harness.queryRows("analyze tasks");
     const taskRepository = createTaskRepository(harness.database);
+    const startedAt = performance.now();
     const first = await taskRepository.queryLibraryPage(ownerId, {
       view: "all",
       query: "needle",
@@ -647,10 +649,12 @@ describePostgres("personal task system foundation with disposable PostgreSQL", (
       today: "2026-08-10",
       limit: 25
     });
+    const firstPageDurationMs = performance.now() - startedAt;
 
     expect(first.tasks).toHaveLength(25);
-    expect(first.total).toBe(100);
+    expect(first.total).toBe(3333);
     expect(first.nextOffset).toBe(25);
+    expect(firstPageDurationMs).toBeLessThan(1500);
 
     const last = first.tasks.at(-1)!;
     const second = await taskRepository.queryLibraryPage(ownerId, {
@@ -669,7 +673,82 @@ describePostgres("personal task system foundation with disposable PostgreSQL", (
     });
     expect(second.tasks).toHaveLength(25);
     expect(second.tasks.map(({ id }) => id)).not.toContain(last.id);
-    expect(second.total).toBe(100);
+    expect(second.total).toBe(3333);
+  }, 20_000);
+
+  it("searches List, label, and checklist metadata without crossing the owner boundary", async () => {
+    await harness.seedAuthUsers([otherOwnerId]);
+    await createProfileRepository(harness.database).ensureWithTrial({
+      userId: otherOwnerId,
+      now: new Date("2026-08-10T08:00:00.000Z")
+    });
+    const taskRepository = createTaskRepository(harness.database);
+    const listRepository = createTaskListRepository(harness.database);
+    const labelRepository = createTaskLabelRepository(harness.database);
+    const checklistRepository = createTaskChecklistRepository(harness.database);
+
+    const listTask = await taskRepository.create(ownerId, {
+      title: "Prepare the announcement",
+      plannedDate: null
+    });
+    const list = await listRepository.create(ownerId, { name: "Release signal List" });
+    await listRepository.assignTasks(
+      ownerId,
+      { taskIds: [listTask.id], listId: list.id },
+      { expectedVersions: { [listTask.id]: listTask.version } }
+    );
+
+    const labelTask = await taskRepository.create(ownerId, {
+      title: "Coordinate reviewers",
+      plannedDate: null
+    });
+    const label = await labelRepository.create(ownerId, {
+      id: "65000000-0000-4000-8000-000000000047",
+      name: "Release signal label",
+      expectedCount: 0
+    });
+    await labelRepository.setTaskLabels(ownerId, labelTask.id, {
+      expectedTaskVersion: labelTask.version,
+      labelIds: [label.id]
+    });
+
+    const checklistTask = await taskRepository.create(ownerId, {
+      title: "Complete launch preparation",
+      plannedDate: null
+    });
+    await checklistRepository.replace(ownerId, checklistTask.id, {
+      expectedTaskVersion: checklistTask.version,
+      expectedItemVersions: {},
+      items: [
+        {
+          id: "66000000-0000-4000-8000-000000000047",
+          linkedTaskId: null,
+          title: "Release signal checklist",
+          completed: false,
+          version: 1
+        }
+      ]
+    });
+
+    await taskRepository.create(otherOwnerId, {
+      title: "Release signal from another owner",
+      plannedDate: null
+    });
+
+    const result = await taskRepository.queryLibraryPage(ownerId, {
+      view: "all",
+      query: "release signal",
+      labelMatch: "any",
+      sort: "title_asc",
+      today: "2026-08-10",
+      limit: 50
+    });
+
+    expect(result.total).toBe(3);
+    expect(new Set(result.tasks.map(({ id }) => id))).toEqual(
+      new Set([listTask.id, labelTask.id, checklistTask.id])
+    );
+    expect(result.tasks.every(({ ownerId: taskOwnerId }) => taskOwnerId === ownerId)).toBe(true);
   });
 
   it("pages a dense owner-scoped Braindump range inside PostgreSQL with a stable checkpoint", async () => {

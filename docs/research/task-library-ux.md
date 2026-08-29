@@ -246,9 +246,10 @@ database query. Its opaque cursor records the preceding row's ID, version, and
 offset; loading the next page rejects a changed checkpoint rather than
 silently skipping or duplicating rows. This is a bounded response and stable
 checkpoint contract, not keyset pagination: PostgreSQL still advances through
-deep offsets. The disposable-database suite covers a 600-row mixed search and
-filter fixture; production-scale `EXPLAIN (ANALYZE, BUFFERS)` evidence remains
-a rollout performance check before describing deep-page access as keyset-fast.
+deep offsets. The disposable-database suite covers a 20,000-row mixed search
+and filter fixture with a conservative first-page regression ceiling. The
+2026-08-27 rollout audit below records larger `EXPLAIN (ANALYZE, BUFFERS)`
+evidence; neither result changes the contract into keyset pagination.
 
 Provider-neutral application operations must cover listing and managing Lists,
 querying the same smart views and search filters, assigning tasks, completing
@@ -908,3 +909,97 @@ prominence because Lists remain quiet single-user organization.
 - Run migration-chain checks, format, architecture, MCP parity, lint, typecheck,
   unit tests, Storybook interactions/accessibility, production builds, and the
   focused responsive browser journeys.
+
+## Narrow completion: issue 47 query and rollout evidence
+
+Reviewed: 2026-08-27
+
+### Outcome, insertion point, and UX impact
+
+This closes the evidence gap for the accepted task-library journey rather than
+adding another control or step. Search, filter disclosure, result counts,
+sorting, URL restoration, clear-all, empty/error states, and explicit **Load
+more** retain the behavior specified above. The standard-flow step delta is
+zero. Brand guidance, the shared task-library primitive, its Storybook states,
+and the desktop/375 px Playwright journey were revalidated; no token, copy,
+navigation, responsive, focus, touch, loading, empty, error, disabled,
+read-only, rollback, destructive, or reduced-motion contract changes.
+
+The review used current code, stories, focused automated browser coverage, and
+an isolated PostgreSQL fixture. It did not use production customer data, an
+authenticated production account, or a physical touch device. The accepted
+Linear, Things, Todoist, and Sunsama evidence above remains the exact pattern,
+so no materially new workflow research is needed.
+
+### Database and privacy evidence
+
+The repository derives the owner before constructing the query and repeats the
+owner predicate in the base task query and every List, label, checklist, due,
+Trash, and cursor relationship. Boundary schemas cap search text, filter count,
+cursor size, sort values, and page size. Database integration coverage now
+searches List names, label names, and checklist text directly and proves that a
+matching task owned by another user is absent.
+
+The application telemetry contract records a stable route template and bounded
+machine fields only. It never records the request URL, query string, search
+text, task title, notes, List name, label name, or checklist text. The task
+route logs unexpected failures by bounded error type only. Shareable URL state
+therefore remains available to the browser without copying task content into
+Uredan analytics or application logs.
+
+The following existing indexes were reviewed against the generated query
+shapes:
+
+| Query shape                         | Supporting index or constraint                                            | Review result                                 |
+| ----------------------------------- | ------------------------------------------------------------------------- | --------------------------------------------- |
+| Planner date range/manual order     | `tasks_owner_date_order_idx`                                              | Used by the synthetic range plan.             |
+| Completed history                   | `tasks_owner_completion_idx`                                              | Used backward with incremental sort.          |
+| List membership/manual order        | `task_organization_owner_list_order_idx`                                  | Used for owner/List membership and order.     |
+| Due filters and due-first sort      | `task_due_owner_date_idx`                                                 | Matches the owner/date/time/task access path. |
+| Label filtering/search relationship | assignment primary key plus `task_label_assignments_owner_label_task_idx` | Covers owner/task and owner/label directions. |
+| Checklist search relationship       | `task_checklist_items_owner_task_order_idx`                               | Covers the owner/task correlation.            |
+
+Broad case-insensitive substring search across title, notes, List, label, and
+checklist text cannot use those B-tree indexes. A new index is not justified by
+the measured result, and adding one would create migration and write costs
+without current evidence of user benefit. If production observation exceeds
+the budget below, a separate online-index decision should evaluate a bounded
+PostgreSQL text-search or trigram strategy.
+
+### Synthetic performance audit
+
+PostgreSQL 17 ran in an isolated local Docker container with warmed buffers.
+The fixture contained one owner with 100,000 tasks, 20 Lists, 100 labels,
+100,000 label assignments, and 200,000 checklist items. It contained no user
+or production data. `EXPLAIN (ANALYZE, BUFFERS, TIMING OFF, SUMMARY ON)`
+reported:
+
+| Query                                     | Execution time |
+| ----------------------------------------- | -------------: |
+| Broad metadata-search count               |     113.269 ms |
+| Broad metadata-search first page, 51 rows |      53.455 ms |
+| Completed-history first page, 51 rows     |       0.128 ms |
+| One 5,000-task List first page, 51 rows   |       8.162 ms |
+| Planner-range first page                  |       4.054 ms |
+
+Count and page statements execute concurrently, so their times are not added
+to predict repository latency. The automated disposable-database test uses a
+20,000-task title/notes fixture, asserts the exact filtered total and stable
+second page, and keeps the first page under a deliberately conservative 1.5 s
+CI ceiling. The observed 100,000-task audit is comfortably inside that ceiling,
+while leaving headroom for shared runners. Deep OFFSET cost remains an explicit
+limitation; the checkpoint protects consistency, not constant-time traversal.
+
+### Completion verification
+
+- Keep unit coverage for schema validation, cursor scope/staleness, sort and
+  filter semantics, URL parsing, Uredan telemetry redaction, and MCP/browser
+  parity.
+- Run the disposable PostgreSQL integration test for large paging, metadata
+  search, owner isolation, Planner range paging, and changed checkpoints.
+- Re-run the responsive task-library Playwright journey and shared Storybook
+  interaction/accessibility states for filters, clear-all, counts, empty,
+  error, loading, narrow width, keyboard focus, and explicit loading of later
+  pages.
+- Run format, architecture, environment, MCP, recovery, lint, typecheck,
+  database, test, Storybook, build, and focused end-to-end gates before release.
