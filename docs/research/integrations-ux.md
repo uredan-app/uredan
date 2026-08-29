@@ -4,6 +4,10 @@ Status: accepted product direction and implementation gate
 
 Last reviewed: 2026-08-23
 
+Minimum-step setup, account-management, state, accessibility, and tested
+prototype details are specified in
+[Minimum-step Integrations setup flow](./integrations-setup-flow-ux.md).
+
 ## User outcome and frequency
 
 An authenticated Uredan owner can connect the external accounts and resources
