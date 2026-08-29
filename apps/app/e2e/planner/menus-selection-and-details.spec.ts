@@ -1064,7 +1064,17 @@ test("presents clear repeat defaults and explicit boundaries", async ({ page }, 
   const dismissPlannedRepeat = plannedRepeat.getByRole("button", {
     name: "Dismiss Shape the day before it shapes you on Tuesday, July 28, 2026"
   });
-  await expect(dismissPlannedRepeat).toBeVisible();
+  if (isCompactLayout(page)) {
+    await expect(dismissPlannedRepeat).toHaveCSS("opacity", "1");
+  } else {
+    await expect(dismissPlannedRepeat).toHaveCSS("opacity", "0");
+    await plannedRepeat.hover();
+    await expect(dismissPlannedRepeat).toHaveCSS("opacity", "1");
+    await page.mouse.move(0, 0);
+    await dismissPlannedRepeat.focus();
+    await expect(dismissPlannedRepeat).toBeFocused();
+    await expect(dismissPlannedRepeat).toHaveCSS("opacity", "1");
+  }
   await dismissPlannedRepeat.click();
   await expect(plannedRepeat).toHaveCount(0);
   const dismissedRepeatNotification = appNotification(

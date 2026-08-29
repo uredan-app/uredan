@@ -554,6 +554,18 @@ html[data-alpha-notice-dismissed="true"] [data-slot="alpha-banner"] {
     opacity: 1;
   }
 
+  [data-slot="planned-repeat-preview"] .uredan-planned-repeat-dismiss-action {
+    pointer-events: none;
+    opacity: 0;
+  }
+
+  [data-slot="planned-repeat-preview"]:hover .uredan-planned-repeat-dismiss-action,
+  [data-slot="planned-repeat-preview"]:focus-within .uredan-planned-repeat-dismiss-action,
+  [data-slot="planned-repeat-preview"] .uredan-planned-repeat-dismiss-action[aria-busy="true"] {
+    pointer-events: auto;
+    opacity: 1;
+  }
+
   .uredan-task-card-unset-control {
     visibility: hidden;
     width: 0;

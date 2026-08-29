@@ -6,7 +6,8 @@
   (completion after moving a recurring occurrence); 2026-08-13
   (planned-start reminders and recurring reminder defaults); 2026-08-17
   (single-date planned-repeat exceptions); 2026-08-21
-  (reopening the immediately previous completed occurrence)
+  (reopening the immediately previous completed occurrence); 2026-08-29
+  (contextual planned-repeat dismissal visibility)
 - Partially supersedes:
   [ADR 0013](./0013-personal-task-system-and-navigation.md)
 - Partially superseded by:
@@ -102,6 +103,15 @@ limit. The exception mutation is online-only, idempotent, versioned with the
 series, and shared by browser and MCP adapters. A dismissed date can be restored
 without a confirmation; read-only and offline projections remain visible but
 cannot be changed.
+
+On a desktop fine pointer, that trailing Dismiss action is visually hidden at
+rest and revealed when its projection is hovered or contains keyboard focus,
+matching Uredan's contextual Planner-action treatment. The action remains
+mounted and in the normal tab order so keyboard focus reveals it before use;
+touch and coarse-pointer layouts keep it visible because hover is unavailable.
+A pending dismissal also stays visible so progress is not hidden. This is a
+presentation-only refinement: accessible naming, focus return, disabled
+reasons, Undo, server authority, and browser/MCP semantics do not change.
 
 Supported schedules are:
 

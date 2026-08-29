@@ -172,7 +172,12 @@ export const PlannedRepeatPreviews: Story = {
       name: "Dismiss Prepare the weekly review with a deliberately long title that wraps on Tuesday, July 28, 2026"
     });
     await expect(preview.querySelector("[data-task-id]")).toBeNull();
-    await expect(dismiss).toBeVisible();
+    const previewWidth = preview.getBoundingClientRect().width;
+    await waitFor(() => expect(getComputedStyle(dismiss).opacity).toBe("0"));
+    dismiss.focus();
+    await expect(dismiss).toHaveFocus();
+    await waitFor(() => expect(getComputedStyle(dismiss).opacity).toBe("1"));
+    await expect(preview.getBoundingClientRect().width).toBe(previewWidth);
     await userEvent.click(dismiss);
     await expect(args.onDismissPlannedRepeat).toHaveBeenCalledWith(
       expect.objectContaining({ date: "2026-07-28" })
@@ -217,6 +222,7 @@ export const PlannedRepeatDismissPending: Story = {
     });
     await expect(dismiss).toBeDisabled();
     await expect(dismiss).toHaveAttribute("aria-busy", "true");
+    await waitFor(() => expect(getComputedStyle(dismiss).opacity).toBe("1"));
   }
 };
 
