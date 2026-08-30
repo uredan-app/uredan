@@ -4,7 +4,8 @@ import { useMemo, useSyncExternalStore } from "react";
 
 import type { PlannerTask } from "./planner";
 
-export const PLANNER_QUICK_LINKS_STORAGE_KEY = "uredan:planner:quick-links:v1";
+export const PLANNER_QUICK_LINKS_STORAGE_KEY = "uredan:planner:quick-links:v2";
+export const LEGACY_PLANNER_QUICK_LINKS_STORAGE_KEY = "uredan:planner:quick-links:v1";
 export const PLANNER_QUICK_LINKS_VISIBILITY_STORAGE_KEY = "uredan:planner:quick-links-visible:v1";
 
 const PLANNER_QUICK_LINKS_EVENT = "uredan:planner-quick-links-preference";
@@ -38,12 +39,25 @@ export type PlannerQuickLinkId =
   | PlannerQuickLinkListId;
 export type PlannerQuickLinkTaskFilterId = Exclude<PlannerQuickLinkId, PlannerQuickLinkSourceId>;
 
+export type PlannerQuickLinkItem = {
+  id: PlannerQuickLinkId;
+  dividerAbove: boolean;
+  displayEmptyDays: boolean;
+};
+
 export const DEFAULT_PLANNER_QUICK_LINK_IDS: readonly PlannerQuickLinkId[] = [
   "smart:all",
   "smart:today",
   "smart:important",
   "source:braindump"
 ];
+
+export const DEFAULT_PLANNER_QUICK_LINK_ITEMS: readonly PlannerQuickLinkItem[] =
+  DEFAULT_PLANNER_QUICK_LINK_IDS.map((id) => ({
+    id,
+    dividerAbove: false,
+    displayEmptyDays: true
+  }));
 
 const knownQuickLinkIds = new Set<string>([
   ...PLANNER_QUICK_LINK_SMART_VIEW_IDS,
@@ -59,46 +73,68 @@ function isPlannerQuickLinkId(value: unknown): value is PlannerQuickLinkId {
   );
 }
 
-export function parsePlannerQuickLinkIds(value: string | null): PlannerQuickLinkId[] {
-  if (!value) return [...DEFAULT_PLANNER_QUICK_LINK_IDS];
+function normalizePlannerQuickLinkItems(values: readonly unknown[]): PlannerQuickLinkItem[] {
+  const seen = new Set<PlannerQuickLinkId>();
+  const items: PlannerQuickLinkItem[] = [];
+  for (const value of values) {
+    const raw = typeof value === "string" ? { id: value } : value;
+    if (!raw || typeof raw !== "object" || !("id" in raw) || !isPlannerQuickLinkId(raw.id)) {
+      continue;
+    }
+    const id = raw.id;
+    if (seen.has(id)) continue;
+    seen.add(id);
+    items.push({
+      id,
+      dividerAbove: "dividerAbove" in raw && raw.dividerAbove === true,
+      displayEmptyDays: !("displayEmptyDays" in raw) || raw.displayEmptyDays !== false
+    });
+    if (items.length === 32) break;
+  }
+  return items;
+}
+
+export function parsePlannerQuickLinkItems(value: string | null): PlannerQuickLinkItem[] {
+  if (!value) return DEFAULT_PLANNER_QUICK_LINK_ITEMS.map((item) => ({ ...item }));
   try {
-    const parsed = JSON.parse(value) as { version?: unknown; ids?: unknown };
-    if (parsed.version !== 1 || !Array.isArray(parsed.ids)) {
-      return [...DEFAULT_PLANNER_QUICK_LINK_IDS];
+    const parsed = JSON.parse(value) as {
+      version?: unknown;
+      ids?: unknown;
+      items?: unknown;
+    };
+    if (parsed.version === 1 && Array.isArray(parsed.ids)) {
+      return normalizePlannerQuickLinkItems(parsed.ids);
     }
-    const seen = new Set<PlannerQuickLinkId>();
-    const ids: PlannerQuickLinkId[] = [];
-    for (const id of parsed.ids) {
-      if (!isPlannerQuickLinkId(id) || seen.has(id)) continue;
-      seen.add(id);
-      ids.push(id);
-      if (ids.length === 32) break;
+    if (parsed.version === 2 && Array.isArray(parsed.items)) {
+      return normalizePlannerQuickLinkItems(parsed.items);
     }
-    return ids;
+    return DEFAULT_PLANNER_QUICK_LINK_ITEMS.map((item) => ({ ...item }));
   } catch {
-    return [...DEFAULT_PLANNER_QUICK_LINK_IDS];
+    return DEFAULT_PLANNER_QUICK_LINK_ITEMS.map((item) => ({ ...item }));
   }
 }
 
-export function serializePlannerQuickLinkIds(ids: readonly PlannerQuickLinkId[]): string {
+export function serializePlannerQuickLinkItems(items: readonly PlannerQuickLinkItem[]): string {
   return JSON.stringify({
-    version: 1,
-    ids: parsePlannerQuickLinkIds(JSON.stringify({ version: 1, ids }))
+    version: 2,
+    items: normalizePlannerQuickLinkItems(items)
   });
 }
 
-let memoryQuickLinkIds = serializePlannerQuickLinkIds(DEFAULT_PLANNER_QUICK_LINK_IDS);
+let memoryQuickLinkItems = serializePlannerQuickLinkItems(DEFAULT_PLANNER_QUICK_LINK_ITEMS);
 let memoryQuickLinksVisibility = "on";
 
-function plannerQuickLinkIdsSnapshot(): string {
-  if (typeof window === "undefined") return memoryQuickLinkIds;
+function plannerQuickLinkItemsSnapshot(): string {
+  if (typeof window === "undefined") return memoryQuickLinkItems;
   try {
     const stored = window.localStorage.getItem(PLANNER_QUICK_LINKS_STORAGE_KEY);
-    return stored
-      ? serializePlannerQuickLinkIds(parsePlannerQuickLinkIds(stored))
-      : memoryQuickLinkIds;
+    if (stored) return serializePlannerQuickLinkItems(parsePlannerQuickLinkItems(stored));
+    const legacy = window.localStorage.getItem(LEGACY_PLANNER_QUICK_LINKS_STORAGE_KEY);
+    return legacy
+      ? serializePlannerQuickLinkItems(parsePlannerQuickLinkItems(legacy))
+      : memoryQuickLinkItems;
   } catch {
-    return memoryQuickLinkIds;
+    return memoryQuickLinkItems;
   }
 }
 
@@ -112,9 +148,14 @@ function plannerQuickLinksVisibilitySnapshot(): string {
   }
 }
 
-function subscribeToPlannerQuickLinkIds(onStoreChange: () => void): () => void {
+function subscribeToPlannerQuickLinkItems(onStoreChange: () => void): () => void {
   const handleStorage = (event: StorageEvent) => {
-    if (event.key === PLANNER_QUICK_LINKS_STORAGE_KEY) onStoreChange();
+    if (
+      event.key === PLANNER_QUICK_LINKS_STORAGE_KEY ||
+      event.key === LEGACY_PLANNER_QUICK_LINKS_STORAGE_KEY
+    ) {
+      onStoreChange();
+    }
   };
   window.addEventListener("storage", handleStorage);
   window.addEventListener(PLANNER_QUICK_LINKS_EVENT, onStoreChange);
@@ -136,11 +177,11 @@ function subscribeToPlannerQuickLinksVisibility(onStoreChange: () => void): () =
   };
 }
 
-export function setPlannerQuickLinkIds(ids: readonly PlannerQuickLinkId[]): void {
+export function setPlannerQuickLinkItems(items: readonly PlannerQuickLinkItem[]): void {
   if (typeof window === "undefined") return;
-  memoryQuickLinkIds = serializePlannerQuickLinkIds(ids);
+  memoryQuickLinkItems = serializePlannerQuickLinkItems(items);
   try {
-    window.localStorage.setItem(PLANNER_QUICK_LINKS_STORAGE_KEY, memoryQuickLinkIds);
+    window.localStorage.setItem(PLANNER_QUICK_LINKS_STORAGE_KEY, memoryQuickLinkItems);
   } catch {
     // Keep the in-memory session value when durable device storage is unavailable.
   }
@@ -161,13 +202,13 @@ export function setPlannerQuickLinksVisible(visible: boolean): void {
   window.dispatchEvent(new Event(PLANNER_QUICK_LINKS_VISIBILITY_EVENT));
 }
 
-export function usePlannerQuickLinkIds(): PlannerQuickLinkId[] {
+export function usePlannerQuickLinkItems(): PlannerQuickLinkItem[] {
   const snapshot = useSyncExternalStore(
-    subscribeToPlannerQuickLinkIds,
-    plannerQuickLinkIdsSnapshot,
-    () => memoryQuickLinkIds
+    subscribeToPlannerQuickLinkItems,
+    plannerQuickLinkItemsSnapshot,
+    () => memoryQuickLinkItems
   );
-  return useMemo(() => parsePlannerQuickLinkIds(snapshot), [snapshot]);
+  return useMemo(() => parsePlannerQuickLinkItems(snapshot), [snapshot]);
 }
 
 export function usePlannerQuickLinksVisible(): boolean {

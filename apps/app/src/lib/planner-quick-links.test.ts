@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  DEFAULT_PLANNER_QUICK_LINK_IDS,
-  parsePlannerQuickLinkIds,
+  DEFAULT_PLANNER_QUICK_LINK_ITEMS,
+  parsePlannerQuickLinkItems,
   plannerQuickLinkMatchesTask,
-  serializePlannerQuickLinkIds
+  serializePlannerQuickLinkItems
 } from "./planner-quick-links";
 
 const task = {
@@ -17,20 +17,47 @@ const task = {
 
 describe("Planner quick links", () => {
   it("uses defaults for invalid storage and preserves an intentional empty selection", () => {
-    expect(parsePlannerQuickLinkIds(null)).toEqual(DEFAULT_PLANNER_QUICK_LINK_IDS);
-    expect(parsePlannerQuickLinkIds("not-json")).toEqual(DEFAULT_PLANNER_QUICK_LINK_IDS);
-    expect(parsePlannerQuickLinkIds('{"version":1,"ids":[]}')).toEqual([]);
+    expect(parsePlannerQuickLinkItems(null)).toEqual(DEFAULT_PLANNER_QUICK_LINK_ITEMS);
+    expect(parsePlannerQuickLinkItems("not-json")).toEqual(DEFAULT_PLANNER_QUICK_LINK_ITEMS);
+    expect(parsePlannerQuickLinkItems('{"version":2,"items":[]}')).toEqual([]);
   });
 
-  it("deduplicates and bounds valid configured IDs", () => {
-    const ids = Array.from({ length: 40 }, (_, index) => `list:${index}`);
-    const parsed = parsePlannerQuickLinkIds(
-      JSON.stringify({ version: 1, ids: ["smart:today", "smart:today", "unknown", ...ids] })
+  it("migrates the v1 ID list with safe item option defaults", () => {
+    expect(
+      parsePlannerQuickLinkItems(
+        JSON.stringify({ version: 1, ids: ["smart:today", "source:braindump"] })
+      )
+    ).toEqual([
+      { id: "smart:today", dividerAbove: false, displayEmptyDays: true },
+      { id: "source:braindump", dividerAbove: false, displayEmptyDays: true }
+    ]);
+  });
+
+  it("deduplicates, bounds, and round-trips valid item options", () => {
+    const items = Array.from({ length: 40 }, (_, index) => ({
+      id: `list:${index}`,
+      dividerAbove: index === 0,
+      displayEmptyDays: index !== 0
+    }));
+    const parsed = parsePlannerQuickLinkItems(
+      JSON.stringify({
+        version: 2,
+        items: [
+          { id: "smart:today", dividerAbove: true, displayEmptyDays: false },
+          { id: "smart:today", dividerAbove: false, displayEmptyDays: true },
+          { id: "unknown" },
+          ...items
+        ]
+      })
     );
 
-    expect(parsed[0]).toBe("smart:today");
+    expect(parsed[0]).toEqual({
+      id: "smart:today",
+      dividerAbove: true,
+      displayEmptyDays: false
+    });
     expect(parsed).toHaveLength(32);
-    expect(parsePlannerQuickLinkIds(serializePlannerQuickLinkIds(parsed))).toEqual(parsed);
+    expect(parsePlannerQuickLinkItems(serializePlannerQuickLinkItems(parsed))).toEqual(parsed);
   });
 
   it("matches smart views, priorities, and exact Lists without changing task data", () => {

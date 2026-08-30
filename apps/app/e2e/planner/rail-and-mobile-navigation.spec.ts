@@ -29,32 +29,54 @@ test("configures, filters, dismisses, and restores desktop Planner quick links",
     !testInfo.project.name.endsWith("desktop-1280"),
     "The configurable quick-links rail is desktop-only."
   );
+  await page.route("**/api/calendar/events/v3?**", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        projectionEpoch: "0:00000000-0000-4000-8000-000000000000",
+        events: []
+      })
+    });
+  });
   await gotoPlanner(page);
 
   const sidebar = page.getByRole("complementary", { name: "Planner quick links" });
   await expect(sidebar).toBeVisible();
-  await expect(sidebar.getByRole("button", { name: "All tasks" })).toHaveAttribute(
-    "aria-pressed",
-    "true"
-  );
+  const allTasks = sidebar.getByRole("button", { name: "All tasks" });
+  await expect(allTasks).toHaveAttribute("aria-current", "true");
+  await expect(sidebar.getByText("Quick links", { exact: true })).toHaveCount(0);
+  await expect(allTasks.getByText("All tasks", { exact: true })).toHaveCount(0);
+  await expect
+    .poll(async () => (await sidebar.boundingBox())?.width ?? 0)
+    .toBeGreaterThanOrEqual(47);
+  await expect.poll(async () => (await sidebar.boundingBox())?.width ?? 0).toBeLessThanOrEqual(49);
+  await expect.poll(async () => (await sidebar.boundingBox())?.x ?? 99).toBeLessThanOrEqual(1);
+  await expect
+    .poll(async () => (await allTasks.boundingBox())?.width ?? 0)
+    .toBeGreaterThanOrEqual(31);
+  await expect.poll(async () => (await allTasks.boundingBox())?.width ?? 0).toBeLessThanOrEqual(33);
 
   const addQuickLink = sidebar.getByRole("button", {
     name: "Add or remove Planner quick links"
   });
-  const addQuickLinkItem = sidebar.locator("[data-planner-quick-links-add-item]");
-  await expect(addQuickLinkItem).toHaveCSS("opacity", "0");
+  await expect(addQuickLink).toHaveCSS("opacity", "0");
+  await sidebar.hover();
+  await expect(addQuickLink).toHaveCSS("opacity", "1");
+  await page.mouse.move(640, 80);
+  await expect(addQuickLink).toHaveCSS("opacity", "0");
   await addQuickLink.focus();
-  await expect(addQuickLinkItem).toHaveCSS("opacity", "1");
+  await expect(addQuickLink).toHaveCSS("opacity", "1");
   await addQuickLink.press("Enter");
 
   const configuration = page.getByRole("dialog", { name: "Configure quick links" });
   await expect(configuration).toBeVisible();
   await expect(configuration.getByRole("region", { name: "Smart views" })).toBeVisible();
-  await expect(configuration.getByRole("region", { name: "Priority filters" })).toBeVisible();
-  await expect(configuration.getByRole("region", { name: "List filters" })).toBeVisible();
+  await expect(configuration.getByRole("region", { name: "Priorities" })).toBeVisible();
+  await expect(configuration.getByRole("region", { name: "Lists" })).toBeVisible();
   await expect(configuration.getByRole("region", { name: "Sources" })).toBeVisible();
   await configuration
-    .getByRole("region", { name: "List filters" })
+    .getByRole("region", { name: "Lists" })
     .getByRole("button", { name: "Planning" })
     .click();
   await page.keyboard.press("Escape");
@@ -62,7 +84,7 @@ test("configures, filters, dismisses, and restores desktop Planner quick links",
 
   const planning = sidebar.getByRole("button", { name: "Planning" });
   await planning.click();
-  await expect(planning).toHaveAttribute("aria-pressed", "true");
+  await expect(planning).toHaveAttribute("aria-current", "true");
   await expect(plannerTask(page, "demo-focus", "2026-07-27")).toBeVisible();
   await expect(plannerTask(page, "demo-review", "2026-07-27")).toBeVisible();
   await expect(plannerTask(page, "demo-book")).toHaveCount(0);
@@ -73,11 +95,71 @@ test("configures, filters, dismisses, and restores desktop Planner quick links",
     })
   ).toBeDisabled();
 
+  await planning.click({ button: "right" });
+  const options = page.getByRole("menu");
+  await expect(options.getByText("Planner", { exact: true })).toBeVisible();
+  const displayEmptyDays = options.getByRole("menuitemcheckbox", {
+    name: "Display empty days"
+  });
+  await expect(displayEmptyDays).toHaveAttribute("aria-checked", "true");
+  await displayEmptyDays.click();
+  await expect(page.locator('[data-planner-virtual-item="2026-07-29"]')).toHaveCount(0);
+  await expect(page.locator('[data-planner-virtual-item="2026-07-27"]')).toBeVisible();
+
+  await options.getByRole("menuitemcheckbox", { name: "Add divider above" }).click();
+  await expect(
+    sidebar.locator('[data-planner-quick-link-item="list:demo-planning"]')
+  ).toHaveAttribute("data-planner-quick-link-item", "list:demo-planning");
+  await expect(
+    sidebar
+      .locator('[data-planner-quick-link-item="list:demo-planning"]')
+      .locator('[data-planner-quick-link-divider="true"]')
+  ).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(options).toBeHidden();
+
+  const planningItem = sidebar.locator('[data-planner-quick-link-item="list:demo-planning"]');
+  const allTasksItem = sidebar.locator('[data-planner-quick-link-item="smart:all"]');
+  const planningBox = await planning.boundingBox();
+  const allTasksBox = await allTasks.boundingBox();
+  if (!planningBox || !allTasksBox) throw new Error("Quick-link drag targets are not visible.");
+  await page.mouse.move(
+    planningBox.x + planningBox.width / 2,
+    planningBox.y + planningBox.height / 2
+  );
+  await page.mouse.down();
+  await page.mouse.move(planningBox.x + planningBox.width / 2, planningBox.y - 8, { steps: 4 });
+  await page.mouse.move(
+    allTasksBox.x + allTasksBox.width / 2,
+    allTasksBox.y + allTasksBox.height / 2,
+    {
+      steps: 12
+    }
+  );
+  await page.mouse.up();
+  await expect
+    .poll(async () =>
+      sidebar
+        .locator("[data-planner-quick-link-item]")
+        .evaluateAll((items) =>
+          items.map((item) => item.getAttribute("data-planner-quick-link-item"))
+        )
+    )
+    .toEqual([
+      "list:demo-planning",
+      "smart:all",
+      "smart:today",
+      "smart:important",
+      "source:braindump"
+    ]);
+  await expect(planningItem).toBeVisible();
+  await expect(allTasksItem).toBeVisible();
+
   await sidebar.getByRole("button", { name: "Important" }).click();
   await expect(plannerTask(page, "demo-focus", "2026-07-27")).toBeVisible();
   await expect(plannerTask(page, "demo-review", "2026-07-27")).toHaveCount(0);
 
-  await sidebar.getByRole("button", { name: "All tasks" }).click();
+  await allTasks.click();
   await expect(plannerTask(page, "demo-review", "2026-07-27")).toBeVisible();
   await expect(plannerTask(page, "demo-book")).toBeVisible();
 
@@ -94,7 +176,7 @@ test("configures, filters, dismisses, and restores desktop Planner quick links",
   await expect(sidebar).toHaveCount(0);
   await expect
     .poll(async () => (await scroller.boundingBox())!.width)
-    .toBeGreaterThan(widthBeforeDismissal + 180);
+    .toBeGreaterThan(widthBeforeDismissal + 36);
 
   await page.goto(`${APP_URL}/settings/appearance`);
   const visibility = page.getByRole("checkbox", {
@@ -109,6 +191,18 @@ test("configures, filters, dismisses, and restores desktop Planner quick links",
     page
       .getByRole("complementary", { name: "Planner quick links" })
       .getByRole("button", { name: "Planning" })
+  ).toBeVisible();
+  await expect(
+    page
+      .getByRole("complementary", { name: "Planner quick links" })
+      .locator("[data-planner-quick-link-item]")
+      .first()
+  ).toHaveAttribute("data-planner-quick-link-item", "list:demo-planning");
+  await expect(
+    page
+      .getByRole("complementary", { name: "Planner quick links" })
+      .locator('[data-planner-quick-link-item="list:demo-planning"]')
+      .locator('[data-planner-quick-link-divider="true"]')
   ).toBeVisible();
   await expectNoAxeViolations(page);
   await expectNoDocumentOverflow(page);

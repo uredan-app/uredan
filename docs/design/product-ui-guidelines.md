@@ -1413,18 +1413,27 @@ Authenticated navigation and Tasks:
   desktop Braindump rail available on both Planner and Tasks, using one
   canonical no-placement projection and the same capture/card anatomy. Do not
   add another planning rail, task store, or top-level destination.
-- Planner may place one narrow, device-local **Quick links** sidebar before its
-  scrollable work surface on desktop. It curates shortcuts to existing smart
+- Planner may place one 48 px, device-local quick-links rail before its
+  scrollable work surface on desktop. Keep it flush with the physical left
+  content edge with one quiet right divider; do not render a heading, outer
+  rounded card, visible item labels, or an inward page gutter. Every shortcut,
+  `+`, and Dismiss control is a 32 px icon-only button with a complete accessible
+  name, hover title, and focus ring. It curates shortcuts to existing smart
   views, one-property List/priority filters, and configured work-source panels;
   it is not a task library, saved-view editor, provider surface, or top-level
   destination. Task shortcuts filter only the already-loaded Planner range and
   disable ambiguous partial-list drag/reorder, while source shortcuts expand
-  and select the canonical Braindump/Available work rail. Put the quiet `+`
-  after the configured items, reveal it on hover or keyboard focus, and use an
-  anchored grouped popover. Keep a reversible Dismiss action at the bottom and
-  a device-local recovery toggle in Settings -> Appearance. Do not render this
-  sidebar or add a fourth destination below 768 px. The complete contract is in
-  [the Planner quick links UX impact brief](../research/planner-quick-links-sidebar-ux.md).
+  and select the canonical Braindump/Available work rail. The configured icons
+  reorder directly by pointer or keyboard drag, with named Move up/down item
+  actions as the non-drag path. Right-click or Shift+F10 opens per-item options:
+  task views may toggle **Display empty days**, every item may add a short
+  divider immediately above itself, and order/removal remain available. Put the
+  quiet `+` after the configured items, reveal it on hover or keyboard focus,
+  and use an anchored grouped add popover. Keep a reversible icon-only Dismiss
+  action at the bottom and a device-local recovery toggle in Settings ->
+  Appearance. Do not render this rail or add a fourth destination below 768 px.
+  The complete contract is in [the Planner quick links UX impact
+  brief](../research/planner-quick-links-sidebar-ux.md).
 - Tasks is the single library destination for Today, Upcoming, All, Important,
   Overdue, Completed, saved views, Lists, labels, search, filters, Import,
   task attachments, Archived items, and Trash. Attachments use one secondary
