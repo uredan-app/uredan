@@ -1,11 +1,12 @@
 import type { Entitlement } from "@uredan/billing";
-import { TASK_TITLE_MAX_LENGTH } from "@uredan/application";
+import { instantForLocalDateMinutes, TASK_TITLE_MAX_LENGTH } from "@uredan/application";
 import { positionKeyFromLegacySortKey, type Task } from "@uredan/db";
 import { describe, expect, it, vi } from "vitest";
 
 import { serializeSyncEntitlement, serializeSyncTask } from "./planner-server";
 import type { SyncMutation } from "./planner-sync-protocol";
 import {
+  canonicalSyncTaskProfile,
   canonicalSyncCreateInput,
   PlannerSyncExecutionError,
   syncPlanner,
@@ -37,6 +38,15 @@ function mutation(
 }
 
 describe("planner sync server", () => {
+  it("keeps the saved timezone for canonical reconnect mutations", () => {
+    const profile = canonicalSyncTaskProfile("Europe/Zagreb");
+
+    expect(profile.timezone).toBe("Europe/Zagreb");
+    expect(instantForLocalDateMinutes("2026-08-30", 12 * 60, profile.timezone).toISOString()).toBe(
+      "2026-08-30T10:00:00.000Z"
+    );
+  });
+
   it("validates reconnect creates through the canonical task policy with a stable ID", () => {
     const create: Extract<SyncMutation, { kind: "create" }> = {
       schemaVersion: 1,

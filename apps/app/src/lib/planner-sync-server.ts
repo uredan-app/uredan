@@ -190,7 +190,8 @@ export function canonicalSyncCreateInput(mutation: CreateMutation) {
 function createCanonicalSyncApplication(
   database: TaskRepositoryDatabase,
   ownerId: string,
-  now: Date
+  now: Date,
+  timezone: string
 ) {
   const repositoriesFor = (taskDatabase: TaskRepositoryDatabase) => ({
     taskRepository: createTaskRepository(taskDatabase),
@@ -223,14 +224,37 @@ function createCanonicalSyncApplication(
       };
     }
   } as TaskSystemContext["mutationReceiptRepository"];
-  return createBrowserTaskApplication({
-    ownerId,
-    today: now.toISOString().slice(0, 10),
-    now,
-    ...repositories,
-    mutationReceiptRepository,
-    repositoriesFor
-  });
+  return createBrowserTaskApplication(
+    {
+      ownerId,
+      today: now.toISOString().slice(0, 10),
+      now,
+      ...repositories,
+      mutationReceiptRepository,
+      repositoriesFor
+    },
+    {
+      profiles: {
+        async ensure({ ownerId: requestedOwnerId }) {
+          if (requestedOwnerId !== ownerId) {
+            throw new ApplicationError("NOT_FOUND", "The requested item was not found.");
+          }
+          return canonicalSyncTaskProfile(timezone);
+        }
+      }
+    }
+  );
+}
+
+export function canonicalSyncTaskProfile(timezone: string) {
+  return {
+    timezone,
+    workingHoursStartMinutes: 540,
+    workingHoursEndMinutes: 1020,
+    planningIncrementMinutes: 5,
+    dailyCapacityMinutes: 360,
+    automaticDurationEnabled: true
+  };
 }
 
 function createCanonicalAdvancedSyncApplication(
@@ -478,7 +502,12 @@ function createPostgresSyncPersistence(database: Database = getDb()): PlannerSyn
           return storeResult(rejectedResult(mutation.mutationId, "read-only"));
         }
 
-        const canonical = createCanonicalSyncApplication(transaction, ownerId, now);
+        const canonical = createCanonicalSyncApplication(
+          transaction,
+          ownerId,
+          now,
+          profile.timezone
+        );
         const advanced = createCanonicalAdvancedSyncApplication(
           transaction,
           ownerId,

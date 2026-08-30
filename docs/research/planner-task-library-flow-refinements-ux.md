@@ -408,6 +408,48 @@ planning.
   the task and confirm the corrected fixed start and duration remain ordinary
   active planning metadata.
 
+## 2026-08-30 follow-up: completed Timeline sync timezone repair
+
+### User outcome and frequency
+
+An owner who moves or resizes a completed Timeline block sees it remain at the
+chosen local wall-clock time after local-first synchronization. This repairs the
+existing occasional correction journey; entry, completion, cancellation, focus
+return, and the standard-flow step count do not change.
+
+### Existing journey and regression surface
+
+The completed Timeline correction already sends local start minutes and duration
+through the same owner-scoped capability for direct browser writes and offline
+replay. Direct writes resolve the completion instant with the saved profile
+timezone, while replay currently constructs that capability with its UTC
+fallback. Reconciliation can therefore move a summer Zagreb correction two
+hours later. The regression surface is completed move/resize replay, DST and
+midnight bounds, direct-write parity, conflict rollback, and active Timeline
+placement; layout, controls, responsive behavior, and task lifecycle are
+unchanged.
+
+### Current pattern evidence and decision
+
+The accepted completed-correction amendment above remains the exact interaction
+and data-authority pattern, so additional external workflow research would not
+change the insertion point. Trusting the client-projected completion timestamp
+was rejected because the saved server profile is authoritative. Persisting UTC
+wall-clock minutes was rejected because Timeline positions are saved-local. The
+sync adapter will instead provide the saved profile timezone to the same
+canonical application capability already used by direct writes.
+
+### State, accessibility, and verification
+
+Pointer, touch, keyboard, narrow viewport, focus, reduced motion, loading,
+read-only, pending, error, rollback, and destructive behavior have no delta.
+The existing optimistic block remains in place while pending, and authoritative
+reconciliation must preserve that position. Focused coverage will prove that a
+completed correction replayed for `Europe/Zagreb` resolves the expected UTC
+instant without a two-hour visual shift, while UTC, ownership, versioning,
+same-local-day bounds, browser/MCP parity, and active-task Timeline behavior
+remain unchanged.
+
 ## 2026-08-20 follow-up: direct List-card reordering
 
 ### User outcome and frequency
