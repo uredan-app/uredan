@@ -3122,6 +3122,83 @@ verification contract is recorded in
 [`gmail-integration-ux.md`](../research/gmail-integration-ux.md) and
 [ADR 0048](../adr/0048-gmail-explicit-message-capture-and-reviewed-draft-handoff.md).
 
+## Slack message capture and reviewed posting
+
+Slack is Uredan's first messaging provider, not a communication inbox inside
+the Planner. Keep workspace installation, individual Slack-user authorization,
+permission, health, reconnect, and disconnect controls on canonical
+`/settings/integrations` under **Capture**. Lead with **Turn selected Slack
+messages into tasks. Uredan reads a message only when you choose Add to
+Uredan.** Do not add Slack navigation, onboarding, a Planner-header command,
+permanent source rail, channel browser, ambient history, search, mirroring,
+automatic import, or recurring planning step.
+
+Treat the shared workspace installation and each person's Uredan authorization
+as different layers. One provider heading contains repeated workspace/user
+bindings owned by the authenticated Uredan owner. Installing the app never
+authorizes coworkers, maps them to the installer, or exposes the installer's
+tasks. An unbound user who invokes the shortcut receives a private **Connect
+Uredan** modal, completes an authenticated browser handoff, returns to Slack,
+and explicitly invokes the shortcut again; retain no selected-message content
+through that authorization.
+
+The first capture path is the selected message's **Add to Uredan** shortcut.
+After acknowledging Slack within its provider deadline, open one native private
+modal with visible workspace/channel/thread context, a required editable task
+title, deterministic Destination defaulting to Braindump, **Add task**, and
+**Cancel**. Use bounded plain text rather than Slack markup and never include
+the author profile, surrounding messages, files, reactions, or attachments.
+Obtain and validate the exact provider permalink before enabling submission;
+do not construct a guessed link or request history as a fallback.
+
+Submit creates the task, exact source link, and deterministic placement in one
+server-authoritative action. Pending disables only modal submission. Success
+closes the modal and returns one private task action. Empty or invalid input
+keeps the modal open and focuses the field; provider or server failure
+preserves edits and focuses Retry. Duplicate or replayed capture returns the
+existing active linked task. Slack controls focus restoration to the selected
+message, so Uredan does not force a browser redirect.
+
+A Slack link is capture-time provenance, not ongoing observation. Message edits
+never rewrite Uredan task content. Inaccessible message, channel, workspace, or
+app state preserves bounded provenance and local task work and uses **Slack
+source unavailable** unless Slack proves a more exact state. Completion,
+movement, recoverable Trash, restore, reconnect, and disconnect do not change
+the task/source relationship. Unlink, task deletion, one owner's disconnect,
+shared workspace uninstall, and Uredan-account deletion remain distinct.
+
+App mentions are a later default-off source capability, not part of initial
+capture. They may consider only explicit mentions by a Slack user already bound
+to that same Uredan owner and never create a task automatically. Reviewed
+posting is also separate: keep the draft in Uredan, request `chat:write` just in
+time, require the app to belong to the destination, and show the exact source
+workspace, bot identity, channel, parent thread when supported, and complete
+text immediately before **Post to Slack**. Do not add a hidden channel
+directory; another destination needs a later accepted provider-owned chooser or
+permission contract. Do not request
+`chat:write.public`, impersonate the owner, post on task lifecycle changes, or
+claim delivery/read status beyond Slack API acceptance. Slack Lists remain
+separately gated and do not appear with message capture.
+
+Slack's native modal owns its desktop/mobile layout and standard keyboard,
+touch, focus, screen-reader, high-contrast, and reduced-motion semantics. In
+Uredan Settings at 375 px and 200% zoom, workspace/user labels, permission
+copy, state, and actions wrap without document overflow; sections stack and
+controls retain 44 px targets. Loading, administrator approval, unbound user,
+empty title, unavailable permalink, duplicate, offline, read-only, revoked,
+rate-limited, failed capture, rollback, disconnect, and uninstall states each
+keep one scoped explanation and recovery action without interrupting ordinary
+Planner work.
+
+The Slack provider transport, browser route, and MCP tool call the same
+owner-scoped capture/link or reviewed-publish application use case. Browser and
+MCP receive only a server-minted owner-bound pending-capture or draft handle;
+no adapter accepts raw Slack identifiers or payloads as authority. OAuth,
+installation, user-binding administration, and Slack-owned modal presentation
+may use the accepted narrow exemptions. The complete contract is recorded in
+[`slack-integration-ux.md`](../research/slack-integration-ux.md) and
+[ADR 0049](../adr/0049-slack-message-capture-and-reviewed-posting.md).
+
 ## Provider-neutral integrations platform
 
 General integrations reuse the accepted Calendar, GitHub, MCP, and work-session
