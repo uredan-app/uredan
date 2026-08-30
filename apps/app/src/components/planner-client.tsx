@@ -6441,9 +6441,11 @@ export function PlannerClient({
         </Dialog>
 
         <main
+          data-planner-main
           className={cn(
             "mx-auto flex w-full max-w-[192rem] flex-col gap-3 pb-[var(--uredan-mobile-navigation-clearance)] pl-[max(0.5rem,env(safe-area-inset-left))] pr-[max(0.5rem,env(safe-area-inset-right))] pt-0 sm:pl-[max(1rem,env(safe-area-inset-left))] sm:pr-[max(1rem,env(safe-area-inset-right))] md:min-h-0 md:flex-1 md:pb-4 md:pt-3",
-            plannerMode === "tasks" && plannerQuickLinksVisible && "md:pl-0"
+            plannerMode === "tasks" &&
+              "md:max-w-none md:pb-[env(safe-area-inset-bottom)] md:pl-[env(safe-area-inset-left)] md:pr-[env(safe-area-inset-right)] md:pt-0"
           )}
         >
           {billingMode === "live" && entitlement.state !== "active" ? (
@@ -6556,7 +6558,7 @@ export function PlannerClient({
           ) : null}
           <div
             className={cn(
-              "min-h-0 min-w-0 md:relative md:flex-1 md:gap-3",
+              "min-h-0 min-w-0 md:relative md:flex-1 md:gap-0",
               plannerMode === "timeline" ? "hidden" : "block md:flex"
             )}
           >
@@ -6584,7 +6586,7 @@ export function PlannerClient({
               }
               onScroll={handlePlannerScroll}
               className={cn(
-                "-mx-2 overflow-x-auto overscroll-x-contain px-2 pb-2 sm:-mx-4 sm:px-4 md:mx-0 md:min-h-0 md:min-w-0 md:flex-1 md:flex-col md:px-0",
+                "-mx-2 overflow-x-auto overscroll-x-contain px-2 pb-2 sm:-mx-4 sm:px-4 md:mx-0 md:min-h-0 md:min-w-0 md:flex-1 md:flex-col md:px-0 md:pb-0",
                 desktopFinePointer &&
                   "data-[planner-panning]:cursor-grabbing data-[planner-panning]:select-none data-[planner-panning]:[&_*]:cursor-grabbing",
                 "md:flex"
