@@ -115,6 +115,25 @@ authenticated channel-token hints. Browser/MCP parity, independent connection
 recovery, default-off rollout, and provider-specific conformance remain gates
 before Azure can enter the runtime registry.
 
+[ADR 0048](./docs/adr/0048-gmail-explicit-message-capture-and-reviewed-draft-handoff.md)
+accepts one bounded Gmail expansion: a Google Workspace add-on may explicitly
+capture the message currently in view into one linked canonical Uredan task
+only when a documented, live-verified provider-supported mechanism yields a
+validated, account-aware Gmail backlink, and a separately enabled capability
+may create one fully reviewed Gmail-owned draft from a task. Until that link
+mechanism and validator pass provider conformance, capture remains unavailable;
+an unavailable or unsafe backlink never creates an unlinked fallback task.
+**Source link unavailable** is a later retained-source state after client,
+account, disconnect, or access loss. Gmail connections remain separate from
+Google sign-in and Calendar; metadata capture excludes message bodies, quoted
+history, and attachments, while draft creation requests the restricted `gmail.compose`
+scope just in time. Uredan never scans a mailbox or sends, archives, marks,
+labels, or deletes Gmail content. Current-message capture has a narrow accepted
+provider-presentation exemption because only the add-on receives temporary
+message authority; task/source behavior and draft preparation otherwise retain
+the provider-neutral application boundary, browser/MCP parity, idempotency,
+independent account recovery, and default-off rollout gates.
+
 ## Repository shape
 
 Use pnpm workspaces and Turborepo. The intended dependency direction is:

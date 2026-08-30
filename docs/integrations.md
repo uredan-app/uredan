@@ -32,6 +32,33 @@ have passed provider-specific conformance. Documentation acceptance alone must
 not widen a provider enum, database check, feature flag, Settings response, or
 Available work schema.
 
+[ADR 0048](./adr/0048-gmail-explicit-message-capture-and-reviewed-draft-handoff.md)
+accepts Gmail current-message capture and separately enabled reviewed draft
+creation, but it does not register or enable Gmail. Gmail remains absent from
+the production registry until its exact manifest, validated Workspace add-on
+transport, metadata field and endpoint allowlists, independently authorized
+accounts, a documented and live-verified provider-supported account-aware link
+mechanism plus its exact validator, provider-neutral source-link persistence and
+receipts, draft browser/MCP capability, Google review, and independent
+default-off rollout have passed provider-specific conformance. No Gmail URL
+shape is accepted by assumption, and capture remains unavailable until this
+link gate passes. Initial `capture_link` then requires that validated backlink
+in the same atomic commit; a missing or unsafe link creates no task and never
+falls back to unlinked capture. **Source link unavailable** is only a later
+retained-source state after client, account, disconnect, or access loss. The
+accepted provider-presentation exemption applies only to the current-message
+trigger; it does not let browser or MCP input supply trusted Gmail identifiers,
+content, or URLs, and it does not exempt draft preparation from browser/MCP
+parity.
+
+The accepted Gmail base scopes are `gmail.addons.execute`,
+`gmail.addons.current.message.metadata`, and `userinfo.email`. Message body,
+thread, and mailbox read scopes are excluded. Draft creation requests the
+restricted `gmail.compose` permission just in time and the adapter may expose
+only `users.drafts.create`; Google describes that provider grant as managing
+drafts and sending email, so endpoint allowlisting must never be presented as
+narrower consent. Capture and draft rollout gates remain independent.
+
 The source tree contains an inert Azure DevOps v1 manifest plus pure request,
 response-projection, identity, URL, pagination, rate-limit, and Microsoft Entra
 OAuth transport contracts. The transport fixes the organization-only v2
