@@ -221,6 +221,14 @@ export function usePlannerQuickLinksVisible(): boolean {
   );
 }
 
+export function isPlannerQuickLinkTodayOnly(
+  filterId: PlannerQuickLinkTaskFilterId | null,
+  displayEmptyDays: boolean,
+  isNarrowViewport: boolean
+): boolean {
+  return !isNarrowViewport && filterId === "smart:today" && !displayEmptyDays;
+}
+
 export function plannerQuickLinkMatchesTask(
   task: Pick<PlannerTask, "completed" | "dueDate" | "listId" | "plannedDate" | "priority">,
   filterId: PlannerQuickLinkTaskFilterId | null,

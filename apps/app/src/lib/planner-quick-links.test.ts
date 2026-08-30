@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   DEFAULT_PLANNER_QUICK_LINK_ITEMS,
+  isPlannerQuickLinkTodayOnly,
   parsePlannerQuickLinkItems,
   plannerQuickLinkMatchesTask,
   serializePlannerQuickLinkItems
@@ -77,5 +78,13 @@ describe("Planner quick links", () => {
     expect(plannerQuickLinkMatchesTask(completed, "smart:completed", "2026-08-30")).toBe(true);
     expect(plannerQuickLinkMatchesTask(completed, "smart:important", "2026-08-30")).toBe(false);
     expect(plannerQuickLinkMatchesTask(completed, "priority:high", "2026-08-30")).toBe(true);
+  });
+
+  it("uses a strict Today-only date scope only on desktop when empty days are hidden", () => {
+    expect(isPlannerQuickLinkTodayOnly("smart:today", false, false)).toBe(true);
+    expect(isPlannerQuickLinkTodayOnly("smart:today", true, false)).toBe(false);
+    expect(isPlannerQuickLinkTodayOnly("smart:today", false, true)).toBe(false);
+    expect(isPlannerQuickLinkTodayOnly("smart:important", false, false)).toBe(false);
+    expect(isPlannerQuickLinkTodayOnly(null, false, false)).toBe(false);
   });
 });

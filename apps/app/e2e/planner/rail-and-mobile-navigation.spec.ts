@@ -34,8 +34,32 @@ test("configures, filters, dismisses, and restores desktop Planner quick links",
       status: 200,
       contentType: "application/json",
       body: JSON.stringify({
-        projectionEpoch: "0:00000000-0000-4000-8000-000000000000",
-        events: []
+        projectionEpoch: "1:00000000-0000-4000-8000-000000000401",
+        events: [
+          {
+            id: "00000000-0000-4000-8000-000000000402",
+            provider: "google",
+            title: "Future planning call",
+            visibility: "details",
+            availability: "busy",
+            plannerDisposition: "visible",
+            interval: {
+              kind: "timed",
+              startsAt: "2026-07-28T10:00:00.000Z",
+              endsAt: "2026-07-28T11:00:00.000Z",
+              sourceTimezone: "UTC"
+            },
+            source: {
+              calendarLabel: "Work",
+              calendarColor: "#0B8043",
+              accountLabel: "work@example.com",
+              availableViaAccounts: 1,
+              externalUrl: null
+            },
+            stale: false,
+            lastConfirmedAt: "2026-07-27T09:55:00.000Z"
+          }
+        ]
       })
     });
   });
@@ -56,6 +80,15 @@ test("configures, filters, dismisses, and restores desktop Planner quick links",
     .poll(async () => (await allTasks.boundingBox())?.width ?? 0)
     .toBeGreaterThanOrEqual(31);
   await expect.poll(async () => (await allTasks.boundingBox())?.width ?? 0).toBeLessThanOrEqual(33);
+
+  for (const label of ["All tasks", "Today", "Important", "Braindump"]) {
+    await sidebar.getByRole("button", { name: label }).hover();
+    await expect(page.locator('[data-slot="tooltip-content"][data-open]')).toHaveText(label);
+  }
+  await sidebar.getByRole("button", { name: "Today" }).focus();
+  await expect(page.locator('[data-slot="tooltip-content"][data-open]')).toHaveText("Today");
+  await page.getByRole("button", { name: "Return to Today" }).focus();
+  await page.mouse.move(640, 80);
 
   const plannerMain = page.locator("[data-planner-main]");
   const plannerScroller = page.locator("[data-planner-scroll-container]");
@@ -95,6 +128,10 @@ test("configures, filters, dismisses, and restores desktop Planner quick links",
   await expect(addQuickLink).toHaveCSS("opacity", "0");
   await sidebar.hover();
   await expect(addQuickLink).toHaveCSS("opacity", "1");
+  await addQuickLink.hover();
+  await expect(page.locator('[data-slot="tooltip-content"][data-open]')).toHaveText(
+    "Add or remove quick links"
+  );
   await page.mouse.move(640, 80);
   await expect(addQuickLink).toHaveCSS("opacity", "0");
   await addQuickLink.focus();
@@ -115,6 +152,8 @@ test("configures, filters, dismisses, and restores desktop Planner quick links",
   await expect(addQuickLink).toBeFocused();
 
   const planning = sidebar.getByRole("button", { name: "Planning" });
+  await planning.hover();
+  await expect(page.locator('[data-slot="tooltip-content"][data-open]')).toHaveText("Planning");
   await planning.click();
   await expect(planning).toHaveAttribute("aria-current", "true");
   await expect(plannerTask(page, "demo-focus", "2026-07-27")).toBeVisible();
@@ -137,6 +176,7 @@ test("configures, filters, dismisses, and restores desktop Planner quick links",
   await displayEmptyDays.click();
   await expect(page.locator('[data-planner-virtual-item="2026-07-29"]')).toHaveCount(0);
   await expect(page.locator('[data-planner-virtual-item="2026-07-27"]')).toBeVisible();
+  await expect(page.getByText("Future planning call", { exact: true })).toBeVisible();
 
   await options.getByRole("menuitemcheckbox", { name: "Add divider above" }).click();
   await expect(
@@ -187,6 +227,21 @@ test("configures, filters, dismisses, and restores desktop Planner quick links",
   await expect(planningItem).toBeVisible();
   await expect(allTasksItem).toBeVisible();
 
+  const today = sidebar.getByRole("button", { name: "Today" });
+  await today.click();
+  await expect(today).toHaveAttribute("aria-current", "true");
+  await today.click({ button: "right" });
+  const todayOptions = page.getByRole("menu");
+  await todayOptions.getByRole("menuitemcheckbox", { name: "Display empty days" }).click();
+  await page.keyboard.press("Escape");
+  await expect(todayOptions).toBeHidden();
+  await expect(page.locator('[data-planner-virtual-item="2026-07-27"]')).toBeVisible();
+  await expect(page.locator("[data-planner-virtual-item]")).toHaveCount(1);
+  await expect(page.locator('[data-planner-virtual-item^="backlog:"]')).toHaveCount(0);
+  await expect(page.getByText("Future planning call", { exact: true })).toHaveCount(0);
+  await today.click();
+  await expect(allTasks).toHaveAttribute("aria-current", "true");
+
   await sidebar.getByRole("button", { name: "Important" }).click();
   await expect(plannerTask(page, "demo-focus", "2026-07-27")).toBeVisible();
   await expect(plannerTask(page, "demo-review", "2026-07-27")).toHaveCount(0);
@@ -203,7 +258,12 @@ test("configures, filters, dismisses, and restores desktop Planner quick links",
   await expect(braindump.getByRole("tab", { name: "Braindump" })).toBeFocused();
 
   const widthBeforeDismissal = (await plannerScroller.boundingBox())!.width;
-  await sidebar.getByRole("button", { name: "Dismiss quick links" }).click();
+  const dismissQuickLinks = sidebar.getByRole("button", { name: "Dismiss quick links" });
+  await dismissQuickLinks.hover();
+  await expect(page.locator('[data-slot="tooltip-content"][data-open]')).toHaveText(
+    "Dismiss quick links"
+  );
+  await dismissQuickLinks.click();
   await expect(sidebar).toHaveCount(0);
   await expect
     .poll(async () => (await plannerScroller.boundingBox())!.width)

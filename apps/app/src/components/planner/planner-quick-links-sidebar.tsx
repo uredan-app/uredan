@@ -48,6 +48,9 @@ import {
   SidebarMenuButton,
   SidebarMenuItem,
   TaskListIcon,
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
   cn,
   type QuickAddListOption
 } from "@uredan/ui";
@@ -137,84 +140,88 @@ function ConfiguredQuickLink({
           data-planner-quick-link-divider="true"
         />
       ) : null}
-      <ContextMenu>
-        <ContextMenuTrigger
-          render={
-            <SidebarMenuButton
-              ref={handleRef}
-              aria-controls={
-                item.id === "source:braindump"
-                  ? "planner-desktop-braindump-content"
-                  : item.id === "source:github"
-                    ? "planner-available-work-content"
-                    : undefined
+      <Tooltip>
+        <TooltipTrigger render={<span className="inline-flex" />}>
+          <ContextMenu>
+            <ContextMenuTrigger
+              render={
+                <SidebarMenuButton
+                  ref={handleRef}
+                  aria-controls={
+                    item.id === "source:braindump"
+                      ? "planner-desktop-braindump-content"
+                      : item.id === "source:github"
+                        ? "planner-available-work-content"
+                        : undefined
+                  }
+                  aria-current={active ? "true" : undefined}
+                  aria-details="planner-quick-links-instructions"
+                  aria-expanded={isSource ? active : undefined}
+                  aria-label={option.label}
+                  className="size-8 min-h-0 w-8 cursor-grab touch-none justify-center gap-0 p-0 active:cursor-grabbing"
+                  data-planner-quick-link={item.id}
+                  isActive={active}
+                  onClick={onActivate}
+                />
               }
-              aria-current={active ? "true" : undefined}
-              aria-details="planner-quick-links-instructions"
-              aria-expanded={isSource ? active : undefined}
-              aria-label={option.label}
-              className="size-8 min-h-0 w-8 cursor-grab touch-none justify-center gap-0 p-0 active:cursor-grabbing"
-              data-planner-quick-link={item.id}
-              isActive={active}
-              onClick={onActivate}
-              title={option.label}
-            />
-          }
-        >
-          <span
-            aria-hidden="true"
-            className="grid size-4 shrink-0 place-items-center [&_svg]:size-4"
-          >
-            {option.icon}
-          </span>
-        </ContextMenuTrigger>
-        <ContextMenuContent side="right" sideOffset={6}>
-          <ContextMenuLabel>{option.label}</ContextMenuLabel>
-          {!isSource ? (
-            <>
-              <ContextMenuLabel>Planner</ContextMenuLabel>
-              <ContextMenuCheckboxItem
-                checked={item.displayEmptyDays}
-                icon={<CalendarDaysIcon aria-hidden="true" />}
-                onCheckedChange={(checked) => onUpdate({ displayEmptyDays: checked === true })}
+            >
+              <span
+                aria-hidden="true"
+                className="grid size-4 shrink-0 place-items-center [&_svg]:size-4"
               >
-                Display empty days
+                {option.icon}
+              </span>
+            </ContextMenuTrigger>
+            <ContextMenuContent side="right" sideOffset={6}>
+              <ContextMenuLabel>{option.label}</ContextMenuLabel>
+              {!isSource ? (
+                <>
+                  <ContextMenuLabel>Planner</ContextMenuLabel>
+                  <ContextMenuCheckboxItem
+                    checked={item.displayEmptyDays}
+                    icon={<CalendarDaysIcon aria-hidden="true" />}
+                    onCheckedChange={(checked) => onUpdate({ displayEmptyDays: checked === true })}
+                  >
+                    Display empty days
+                  </ContextMenuCheckboxItem>
+                  <ContextMenuSeparator />
+                </>
+              ) : null}
+              <ContextMenuCheckboxItem
+                checked={item.dividerAbove}
+                icon={<MinusIcon aria-hidden="true" />}
+                onCheckedChange={(checked) => onUpdate({ dividerAbove: checked === true })}
+              >
+                Add divider above
               </ContextMenuCheckboxItem>
               <ContextMenuSeparator />
-            </>
-          ) : null}
-          <ContextMenuCheckboxItem
-            checked={item.dividerAbove}
-            icon={<MinusIcon aria-hidden="true" />}
-            onCheckedChange={(checked) => onUpdate({ dividerAbove: checked === true })}
-          >
-            Add divider above
-          </ContextMenuCheckboxItem>
-          <ContextMenuSeparator />
-          <ContextMenuItem
-            disabled={index === 0}
-            icon={<ArrowUpIcon aria-hidden="true" />}
-            onClick={() => onMove(-1)}
-          >
-            Move up
-          </ContextMenuItem>
-          <ContextMenuItem
-            disabled={index === total - 1}
-            icon={<ArrowDownIcon aria-hidden="true" />}
-            onClick={() => onMove(1)}
-          >
-            Move down
-          </ContextMenuItem>
-          <ContextMenuSeparator />
-          <ContextMenuItem
-            icon={<XIcon aria-hidden="true" />}
-            onClick={onRemove}
-            variant="destructive"
-          >
-            Remove quick link
-          </ContextMenuItem>
-        </ContextMenuContent>
-      </ContextMenu>
+              <ContextMenuItem
+                disabled={index === 0}
+                icon={<ArrowUpIcon aria-hidden="true" />}
+                onClick={() => onMove(-1)}
+              >
+                Move up
+              </ContextMenuItem>
+              <ContextMenuItem
+                disabled={index === total - 1}
+                icon={<ArrowDownIcon aria-hidden="true" />}
+                onClick={() => onMove(1)}
+              >
+                Move down
+              </ContextMenuItem>
+              <ContextMenuSeparator />
+              <ContextMenuItem
+                icon={<XIcon aria-hidden="true" />}
+                onClick={onRemove}
+                variant="destructive"
+              >
+                Remove quick link
+              </ContextMenuItem>
+            </ContextMenuContent>
+          </ContextMenu>
+        </TooltipTrigger>
+        <TooltipContent side="right">{option.label}</TooltipContent>
+      </Tooltip>
     </SidebarMenuItem>
   );
 }
@@ -519,57 +526,69 @@ export function PlannerQuickLinksSidebar({
                 className="flex w-10 justify-center"
                 data-planner-quick-links-add-item
               >
-                <Popover>
-                  <PopoverTrigger
-                    render={
-                      <SidebarMenuButton
-                        aria-label="Add or remove Planner quick links"
-                        className="pointer-events-none size-8 min-h-0 w-8 justify-center gap-0 p-0 opacity-0 transition-opacity group-focus-within/quick-links:pointer-events-auto group-focus-within/quick-links:opacity-100 group-hover/quick-links:pointer-events-auto group-hover/quick-links:opacity-100 focus-visible:opacity-100 motion-reduce:transition-none [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100"
-                        title="Add or remove quick links"
-                      />
-                    }
-                  >
-                    <PlusIcon aria-hidden="true" className="size-4" />
-                  </PopoverTrigger>
-                  <PopoverContent
-                    align="start"
-                    className="max-h-[min(34rem,calc(100vh-6rem))] w-72 overflow-y-auto"
-                    side="right"
-                  >
-                    <PopoverHeader>
-                      <PopoverTitle>Configure quick links</PopoverTitle>
-                      <PopoverDescription>
-                        Choose shortcuts for this device. Drag the rail icons to reorder them.
-                      </PopoverDescription>
-                    </PopoverHeader>
-                    {(["Smart views", "Priorities", "Lists", "Sources"] as const).map((group) => (
-                      <ConfigurationGroup
-                        configuredIds={configuredIds}
-                        group={group}
-                        key={group}
-                        onToggle={toggleConfiguredItem}
-                        options={options}
-                      />
-                    ))}
-                  </PopoverContent>
-                </Popover>
+                <Tooltip>
+                  <TooltipTrigger render={<span className="inline-flex" />}>
+                    <Popover>
+                      <PopoverTrigger
+                        render={
+                          <SidebarMenuButton
+                            aria-label="Add or remove Planner quick links"
+                            className="pointer-events-none size-8 min-h-0 w-8 justify-center gap-0 p-0 opacity-0 transition-opacity group-focus-within/quick-links:pointer-events-auto group-focus-within/quick-links:opacity-100 group-hover/quick-links:pointer-events-auto group-hover/quick-links:opacity-100 focus-visible:opacity-100 motion-reduce:transition-none [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100"
+                          />
+                        }
+                      >
+                        <PlusIcon aria-hidden="true" className="size-4" />
+                      </PopoverTrigger>
+                      <PopoverContent
+                        align="start"
+                        className="max-h-[min(34rem,calc(100vh-6rem))] w-72 overflow-y-auto"
+                        side="right"
+                      >
+                        <PopoverHeader>
+                          <PopoverTitle>Configure quick links</PopoverTitle>
+                          <PopoverDescription>
+                            Choose shortcuts for this device. Drag the rail icons to reorder them.
+                          </PopoverDescription>
+                        </PopoverHeader>
+                        {(["Smart views", "Priorities", "Lists", "Sources"] as const).map(
+                          (group) => (
+                            <ConfigurationGroup
+                              configuredIds={configuredIds}
+                              group={group}
+                              key={group}
+                              onToggle={toggleConfiguredItem}
+                              options={options}
+                            />
+                          )
+                        )}
+                      </PopoverContent>
+                    </Popover>
+                  </TooltipTrigger>
+                  <TooltipContent side="right">Add or remove quick links</TooltipContent>
+                </Tooltip>
               </SidebarMenuItem>
             </SidebarMenu>
           </DragDropProvider>
         </SidebarGroup>
       </SidebarContent>
       <div className="mt-auto flex items-center justify-center border-t p-1 pt-2">
-        <SidebarMenuButton
-          aria-label="Dismiss quick links"
-          className="size-8 min-h-0 w-8 justify-center gap-0 p-0 text-muted-foreground"
-          onClick={() => {
-            setPlannerQuickLinksVisible(false);
-            onFilterChange(null, true);
-          }}
-          title="Dismiss quick links"
-        >
-          <XIcon aria-hidden="true" className="size-4" />
-        </SidebarMenuButton>
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <SidebarMenuButton
+                aria-label="Dismiss quick links"
+                className="size-8 min-h-0 w-8 justify-center gap-0 p-0 text-muted-foreground"
+                onClick={() => {
+                  setPlannerQuickLinksVisible(false);
+                  onFilterChange(null, true);
+                }}
+              />
+            }
+          >
+            <XIcon aria-hidden="true" className="size-4" />
+          </TooltipTrigger>
+          <TooltipContent side="right">Dismiss quick links</TooltipContent>
+        </Tooltip>
       </div>
     </Sidebar>
   );

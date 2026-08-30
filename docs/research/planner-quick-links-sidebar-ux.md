@@ -57,6 +57,16 @@ data was inspected. The accepted Uredan viewport-height shell and this brief's
 existing physical-edge decision already define the correction, so additional
 external-product research would not change it.
 
+A third supplied production capture on 2026-08-30 confirms that the compact
+rail now reaches the viewport edges and its item options work, while exposing
+two narrow usability gaps. Icon-only controls rely on native hover titles, so
+they do not provide the same intentional label on keyboard focus. The **Today**
+shortcut with **Display empty days** off also keeps future columns alive when
+they contain planned-repeat projections or Calendar events. The requested view
+is a date scope, not merely a task-property filter: in this mode the expected
+result is exactly the saved-local Today column, even when other dates contain
+recoverable or non-task content.
+
 The standard Planner entry remains zero extra steps. Opening a configured view
 or source changes from navigating or opening the work rail and choosing its tab
 to one shortcut activation. Adding or removing a shortcut is **hover/focus the
@@ -95,6 +105,11 @@ and device-local preference failure.
   right-click and Shift+F10 for secondary options. The compact rail reuses
   those accepted interactions without moving management out of Tasks or
   cloning provider panels.
+- [shadcn/ui Tooltip](https://ui.shadcn.com/docs/components/base/tooltip),
+  reviewed 2026-08-30, documents the Base UI provider/trigger/content pattern
+  and presents tooltips on both pointer hover and keyboard focus. Uredan's
+  existing shared Tooltip primitive already implements this pattern, so the
+  rail can reuse it without introducing another component or interaction.
 
 ## Options and rejected alternatives
 
@@ -123,7 +138,8 @@ Planner/work-rail surface. Remove the visible **Quick links** heading, outer
 rounding, left border, and page inset; retain a quiet right divider so the rail
 is structural rather than a floating card. It contains only the owner's
 selected items. Every visible control is a 32 px icon-only button with a
-complete accessible name and matching hover title. The default selection is
+complete accessible name and a right-side shared Tooltip on hover or keyboard
+focus. The default selection is
 **All tasks**, **Today**, **Important**, and **Braindump**, so the surface is
 understandable without configuration. Task shortcuts expose their selected/current
 semantics; **All tasks** clears a property filter, and activating the selected
@@ -147,6 +163,13 @@ not show this inapplicable option. Every item exposes **Add divider above**, a
 presentation-only checkbox that renders one short Stone divider immediately
 above that icon, plus Move up/down and Remove. Escape closes the menu and
 returns focus to the same icon.
+
+**Today** is the one date-scoped exception. With **Display empty days** off,
+render exactly the saved-local Today column and suppress weekly Backlogs and
+every non-Today column regardless of matching tasks, planned repeats, Calendar
+events, loading, or error state. Keep the Today column itself mounted when it
+is empty or recovering so capture and recovery remain available. With
+**Display empty days** on, retain the existing continuous date rail.
 
 Place the icon-only `+` after the last configured item. It remains visually hidden at
 fine-pointer rest and appears when the sidebar is hovered or contains keyboard
@@ -196,14 +219,18 @@ items, order, dividers, or view options.
   state for task filters and an instruction describing activation, reorder,
   and options. `+` is reachable while visually quiet, sortable keyboard
   movement and context-menu alternatives preserve a complete no-pointer path,
-  popovers/menus return focus, Escape cancels without mutation, and dismissal
-  has a complete accessible name.
+  each icon exposes its label in the shared right-side Tooltip on focus and
+  hover, popovers/menus return focus, Escape cancels without mutation, and
+  dismissal has a complete accessible name.
 - **Loading/empty/error:** shortcut definitions remain usable while Planner
   ranges load. With **Display empty days** on, a filter can legitimately leave a
   column empty and its composer remains mounted. Turning it off removes only
   successfully loaded empty desktop days; loading/error recovery columns stay
-  mounted. Work-source shortcuts keep the existing loading, empty, stale,
-  retry, read-only, and pagination states.
+  mounted for property filters. The Today exception keeps its own column
+  mounted but suppresses every non-Today date and Backlog regardless of
+  planned-repeat, Calendar, loading, or error content. Work-source shortcuts
+  keep the existing loading, empty, stale, retry, read-only, and pagination
+  states.
 - **Disabled/read-only:** filtering and source viewing remain available in
   read-only Planner. Filtered task reordering and cross-destination drag are
   disabled because partial-list indices are ambiguous; named task property and
@@ -232,12 +259,16 @@ items, order, dividers, or view options.
 - In desktop browser coverage, assert the 48 px flush edge geometry, absent
   heading/visible labels, shared rail/scroller top and bottom edges, zero gap
   between them, a scroller that reaches the right and bottom content edges,
-  named icon titles, small `+`/Dismiss controls, add a
+  named hover/focus tooltips, small `+`/Dismiss controls, add a
   List shortcut, reorder it by pointer drag and verify persistence, use the
   context menu to add a divider and turn off empty days, verify only genuinely
   empty successful desktop days disappear, verify unrelated cards and filtered
   drag targets remain absent/disabled, then clear the filter and open
   Braindump/Available work from a source shortcut.
+- Seed future Calendar content and a planned-repeat projection, apply **Today**
+  with empty days off, and assert that only the saved-local Today date item
+  remains with no weekly Backlog. Keep separate coverage proving property
+  filters still preserve Calendar, repeat, loading, and error columns.
 - In Settings browser coverage, restore the dismissed rail and verify the
   configured items remain. At 375 px assert the Planner and Settings do not add
   a fourth navigation item, rail, or horizontal overflow.

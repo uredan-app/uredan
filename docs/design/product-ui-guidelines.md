@@ -1422,7 +1422,8 @@ Authenticated navigation and Tasks:
   render a heading, outer rounded card, visible item labels, or an inward page
   gutter, including when the quick-links rail is dismissed. Every shortcut,
   `+`, and Dismiss control is a 32 px icon-only button with a complete accessible
-  name, hover title, and focus ring. It curates shortcuts to existing smart
+  name, shared right-side Tooltip on hover and keyboard focus, and focus ring.
+  It curates shortcuts to existing smart
   views, one-property List/priority filters, and configured work-source panels;
   it is not a task library, saved-view editor, provider surface, or top-level
   destination. Task shortcuts filter only the already-loaded Planner range and
@@ -1431,7 +1432,12 @@ Authenticated navigation and Tasks:
   reorder directly by pointer or keyboard drag, with named Move up/down item
   actions as the non-drag path. Right-click or Shift+F10 opens per-item options:
   task views may toggle **Display empty days**, every item may add a short
-  divider immediately above itself, and order/removal remain available. Put the
+  divider immediately above itself, and order/removal remain available. The
+  **Today** shortcut with empty days off is a strict saved-local date scope:
+  render only the Today column, keep it mounted while empty or recovering, and
+  suppress every weekly Backlog and non-Today column even when it contains
+  tasks, repeat projections, Calendar events, loading, or errors. Other task
+  filters continue preserving nonempty and recoverable dates. Put the
   quiet `+` after the configured items, reveal it on hover or keyboard focus,
   and use an anchored grouped add popover. Keep a reversible icon-only Dismiss
   action at the bottom and a device-local recovery toggle in Settings ->
