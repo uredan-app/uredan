@@ -4,10 +4,11 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import {
   createIntegrationConnectionRepository,
-  createIntegrationResourceRepository,
+  createIntegrationResourceRepository as createRawIntegrationResourceRepository,
   createProfileRepository,
   type AzureDevOpsResourceObservationInput,
   type ConfirmIntegrationConnectionInput,
+  type IntegrationResourceRepository,
   type IntegrationProviderIdentityHash
 } from "../src";
 import { createPostgresTestHarness, type PostgresTestHarness } from "../src/testing";
@@ -35,6 +36,47 @@ const secret = {
 };
 
 let harness: PostgresTestHarness;
+
+type TestResourceConfirmation = Omit<
+  Parameters<IntegrationResourceRepository["confirmResources"]>[2],
+  "expectedDiscoveryClaimToken"
+>;
+
+function createIntegrationResourceRepository(database = harness.database) {
+  const connections = createIntegrationConnectionRepository(database);
+  const repository = createRawIntegrationResourceRepository(database);
+  return {
+    ...repository,
+    async confirmResources(owner: string, connectionId: string, input: TestResourceConfirmation) {
+      let claimToken = "00000000-0000-4000-8000-000000000000";
+      try {
+        const claim = await connections.claimConnectionDiscovery(owner, connectionId, {
+          expectedGrantRevision: input.expectedGrantRevision,
+          now: input.confirmedAt,
+          leaseMilliseconds: 10 * 60_000
+        });
+        if (claim.kind !== "claimed") throw new Error("Expected a test discovery claim.");
+        claimToken = claim.claim.claimToken;
+      } catch {
+        return repository.confirmResources(owner, connectionId, {
+          ...input,
+          expectedDiscoveryClaimToken: claimToken
+        });
+      }
+      try {
+        return await repository.confirmResources(owner, connectionId, {
+          ...input,
+          expectedDiscoveryClaimToken: claimToken
+        });
+      } finally {
+        await connections.releaseConnectionDiscoveryClaim(owner, connectionId, {
+          claimToken,
+          now: input.confirmedAt
+        });
+      }
+    }
+  };
+}
 
 function digest(value: string): string {
   return createHash("sha256").update(value).digest("hex");
@@ -174,6 +216,25 @@ async function tableCount(table: string, owner = ownerId): Promise<number> {
     [owner]
   );
   return row?.count ?? 0;
+}
+
+async function waitUntilBlockedBy(
+  blockerPid: number,
+  label: string,
+  timeoutMilliseconds = 2_000
+): Promise<void> {
+  const deadline = Date.now() + timeoutMilliseconds;
+  while (Date.now() < deadline) {
+    const [result] = await harness.queryRows<{ blocked: number }>(
+      `select count(*)::integer as blocked
+         from pg_stat_activity
+        where $1::integer = any(pg_blocking_pids(pid))`,
+      [blockerPid]
+    );
+    if ((result?.blocked ?? 0) >= 1) return;
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  throw new Error(`${label} did not block within ${timeoutMilliseconds}ms.`);
 }
 
 describePostgres("provider-neutral integration resource persistence", () => {
@@ -337,6 +398,263 @@ describePostgres("provider-neutral integration resource persistence", () => {
     ).rejects.toMatchObject({ code: "conflict" });
   });
 
+  it("marks resources omitted from a complete discovery unavailable and restores them later", async () => {
+    const { firstSubjectId } = await seedConnections();
+    const resources = createIntegrationResourceRepository(harness.database);
+    await resources.confirmResources(ownerId, firstConnectionId, {
+      expectedProviderSubjectId: firstSubjectId,
+      expectedGrantRevision: 1,
+      resources: resourceGraph(),
+      confirmedAt: now
+    });
+
+    const omissionTime = new Date(later.getTime() + 1_000);
+    const omitted = await resources.confirmResources(ownerId, firstConnectionId, {
+      expectedProviderSubjectId: firstSubjectId,
+      expectedGrantRevision: 1,
+      resources: resourceGraph().slice(0, 2),
+      confirmedAt: omissionTime
+    });
+    expect(omitted.resources).toHaveLength(3);
+    expect(
+      omitted.resources.find(({ resourceType }) => resourceType === "repository")
+    ).toMatchObject({
+      providerAvailable: false,
+      health: "degraded",
+      state: "paused",
+      statusReason: "provider_unavailable",
+      version: 2,
+      lastConfirmedAt: omissionTime
+    });
+
+    const restoredTime = new Date(omissionTime.getTime() + 1_000);
+    const restored = await resources.confirmResources(ownerId, firstConnectionId, {
+      expectedProviderSubjectId: firstSubjectId,
+      expectedGrantRevision: 1,
+      resources: resourceGraph(),
+      confirmedAt: restoredTime
+    });
+    expect(
+      restored.resources.find(({ resourceType }) => resourceType === "repository")
+    ).toMatchObject({
+      providerAvailable: true,
+      health: "healthy",
+      state: null,
+      statusReason: null,
+      version: 3,
+      lastConfirmedAt: restoredTime
+    });
+  });
+
+  it("retains resource-scoped permission loss distinctly from provider unavailability", async () => {
+    const { firstSubjectId } = await seedConnections();
+    const resources = createIntegrationResourceRepository(harness.database);
+    const graph = resourceGraph();
+    await resources.confirmResources(ownerId, firstConnectionId, {
+      expectedProviderSubjectId: firstSubjectId,
+      expectedGrantRevision: 1,
+      resources: graph,
+      confirmedAt: now
+    });
+    const confirmed = await resources.confirmResources(ownerId, firstConnectionId, {
+      expectedProviderSubjectId: firstSubjectId,
+      expectedGrantRevision: 1,
+      resources: graph.slice(0, 2),
+      omissionScopes: [
+        {
+          parentIdentity: graph[1]!.identity,
+          omittedResourceType: "repository",
+          statusReason: "permission_required"
+        }
+      ],
+      confirmedAt: later
+    });
+
+    expect(
+      confirmed.resources.find(({ resourceType }) => resourceType === "repository")
+    ).toMatchObject({
+      providerAvailable: false,
+      health: "reauthorization_required",
+      state: "permission_required",
+      statusReason: "permission_required"
+    });
+  });
+
+  it("fences resource snapshots by discovery token and atomically persists and recovers first-time repository omissions", async () => {
+    const { firstSubjectId } = await seedConnections();
+    const connections = createIntegrationConnectionRepository(harness.database);
+    const resources = createRawIntegrationResourceRepository(harness.database);
+    const degradedAt = new Date(now.getTime() + 1_000);
+    await expect(
+      connections.updateConnectionHealth(ownerId, firstConnectionId, {
+        expectedGrantRevision: 1,
+        health: "degraded",
+        state: "stale",
+        statusReason: "provider_unavailable",
+        consecutiveFailures: 1,
+        retryNotBefore: null,
+        now: degradedAt
+      })
+    ).resolves.toMatchObject({ health: "degraded", state: "stale" });
+
+    const staleClaim = await connections.claimConnectionDiscovery(ownerId, firstConnectionId, {
+      expectedGrantRevision: 1,
+      now: degradedAt,
+      leaseMilliseconds: 10_000
+    });
+    if (staleClaim.kind !== "claimed") throw new Error("Expected the initial discovery claim.");
+    await harness.queryRows(
+      `update integration_connection_discovery_claims
+          set updated_at = clock_timestamp() - interval '2 seconds',
+              claim_expires_at = clock_timestamp() - interval '1 second'
+        where owner_id = $1::uuid and connection_id = $2::uuid`,
+      [ownerId, firstConnectionId]
+    );
+    const reclaimedAt = new Date(degradedAt.getTime() + 10_000);
+    const currentClaim = await connections.claimConnectionDiscovery(ownerId, firstConnectionId, {
+      expectedGrantRevision: 1,
+      now: reclaimedAt,
+      leaseMilliseconds: 60_000
+    });
+    if (currentClaim.kind !== "claimed") throw new Error("Expected an expired-lease takeover.");
+    expect(currentClaim.claim.claimToken).not.toBe(staleClaim.claim.claimToken);
+
+    const graph = resourceGraph();
+    await expect(
+      resources.confirmResources(ownerId, firstConnectionId, {
+        expectedProviderSubjectId: firstSubjectId,
+        expectedGrantRevision: 1,
+        expectedDiscoveryClaimToken: staleClaim.claim.claimToken,
+        resources: graph.slice(0, 2),
+        confirmedAt: reclaimedAt
+      })
+    ).rejects.toMatchObject({ code: "conflict" });
+    expect(await tableCount("integration_source_resources")).toBe(0);
+    await expect(connections.getConnection(ownerId, firstConnectionId)).resolves.toMatchObject({
+      health: "degraded",
+      state: "stale",
+      discoveryClaimToken: currentClaim.claim.claimToken
+    });
+
+    await harness.queryRows(
+      `update integration_connection_discovery_claims
+          set updated_at = clock_timestamp() - interval '2 seconds',
+              claim_expires_at = clock_timestamp() - interval '1 second'
+        where owner_id = $1::uuid and connection_id = $2::uuid`,
+      [ownerId, firstConnectionId]
+    );
+    await expect(
+      resources.confirmResources(ownerId, firstConnectionId, {
+        expectedProviderSubjectId: firstSubjectId,
+        expectedGrantRevision: 1,
+        expectedDiscoveryClaimToken: currentClaim.claim.claimToken,
+        resources: graph.slice(0, 2),
+        confirmedAt: reclaimedAt
+      })
+    ).rejects.toMatchObject({ code: "conflict" });
+    expect(await tableCount("integration_source_resources")).toBe(0);
+    await expect(connections.getConnection(ownerId, firstConnectionId)).resolves.toMatchObject({
+      health: "degraded",
+      state: "stale"
+    });
+    const publishClaim = await connections.claimConnectionDiscovery(ownerId, firstConnectionId, {
+      expectedGrantRevision: 1,
+      now: reclaimedAt,
+      leaseMilliseconds: 60_000
+    });
+    if (publishClaim.kind !== "claimed") throw new Error("Expected the publishing claim.");
+
+    const omittedAt = new Date(reclaimedAt.getTime() + 1_000);
+    const omitted = await resources.confirmResources(ownerId, firstConnectionId, {
+      expectedProviderSubjectId: firstSubjectId,
+      expectedGrantRevision: 1,
+      expectedDiscoveryClaimToken: publishClaim.claim.claimToken,
+      resources: graph.slice(0, 2),
+      omissionScopes: [
+        {
+          parentIdentity: graph[0]!.identity,
+          omittedResourceType: "repository",
+          statusReason: "permission_required"
+        },
+        {
+          parentIdentity: graph[1]!.identity,
+          omittedResourceType: "repository",
+          statusReason: "permission_required"
+        }
+      ],
+      confirmedAt: omittedAt
+    });
+    expect(omitted.resources).toHaveLength(2);
+    expect(
+      omitted.resources.every(
+        (resource) =>
+          resource.providerAvailable &&
+          resource.health === "healthy" &&
+          resource.state === null &&
+          resource.statusReason === null
+      )
+    ).toBe(true);
+    const firstOmissions = await resources.listResourceOmissions(ownerId, firstConnectionId);
+    expect(firstOmissions).toHaveLength(2);
+    expect(firstOmissions.map(({ omittedResourceType }) => omittedResourceType)).toEqual([
+      "repository",
+      "repository"
+    ]);
+    expect(firstOmissions.map(({ statusReason }) => statusReason)).toEqual([
+      "permission_required",
+      "permission_required"
+    ]);
+    expect(new Set(firstOmissions.map(({ parentResourceId }) => parentResourceId))).toEqual(
+      new Set(omitted.resources.map(({ resourceId }) => resourceId))
+    );
+    await expect(connections.getConnection(ownerId, firstConnectionId)).resolves.toMatchObject({
+      health: "healthy",
+      state: null,
+      statusReason: null,
+      consecutiveFailures: 0,
+      lastConfirmedAt: omittedAt,
+      discoveryClaimToken: null,
+      discoveryClaimExpiresAt: null
+    });
+    expect(await tableCount("integration_connection_discovery_claims")).toBe(0);
+
+    const recoveryAt = new Date(omittedAt.getTime() + 1_000);
+    const recoveryClaim = await connections.claimConnectionDiscovery(ownerId, firstConnectionId, {
+      expectedGrantRevision: 1,
+      now: recoveryAt,
+      leaseMilliseconds: 60_000
+    });
+    if (recoveryClaim.kind !== "claimed") throw new Error("Expected the recovery discovery claim.");
+    const recovered = await resources.confirmResources(ownerId, firstConnectionId, {
+      expectedProviderSubjectId: firstSubjectId,
+      expectedGrantRevision: 1,
+      expectedDiscoveryClaimToken: recoveryClaim.claim.claimToken,
+      resources: graph,
+      confirmedAt: recoveryAt
+    });
+
+    expect(recovered.resources).toHaveLength(3);
+    expect(
+      recovered.resources.every(
+        (resource) =>
+          resource.providerAvailable &&
+          resource.health === "healthy" &&
+          resource.state === null &&
+          resource.statusReason === null
+      )
+    ).toBe(true);
+    await expect(resources.listResourceOmissions(ownerId, firstConnectionId)).resolves.toEqual([]);
+    await expect(connections.getConnection(ownerId, firstConnectionId)).resolves.toMatchObject({
+      health: "healthy",
+      state: null,
+      statusReason: null,
+      lastConfirmedAt: recoveryAt,
+      discoveryClaimToken: null,
+      discoveryClaimExpiresAt: null
+    });
+    expect(await tableCount("integration_connection_discovery_claims")).toBe(0);
+  });
+
   it("enforces parent selection, monotonic selection CAS, cascade deselection, and availability", async () => {
     const { firstSubjectId } = await seedConnections();
     const resources = createIntegrationResourceRepository(harness.database);
@@ -359,6 +677,7 @@ describePostgres("provider-neutral integration resource persistence", () => {
         resourceId: project.resourceId,
         expectedVersion: 1,
         selected: true,
+        enabledDirections: ["boards", "repos"],
         now: later
       })
     ).rejects.toMatchObject({ code: "parent_not_selected" });
@@ -367,6 +686,7 @@ describePostgres("provider-neutral integration resource persistence", () => {
         resourceId: repository.resourceId,
         expectedVersion: 1,
         selected: true,
+        enabledDirections: ["boards", "repos"],
         now: later
       })
     ).rejects.toMatchObject({ code: "resource_unavailable" });
@@ -375,6 +695,7 @@ describePostgres("provider-neutral integration resource persistence", () => {
       resourceId: organization.resourceId,
       expectedVersion: 1,
       selected: true,
+      enabledDirections: ["boards", "repos"],
       now: later
     });
     expect(selectedOrganization).toMatchObject({ selected: true, version: 2 });
@@ -382,6 +703,7 @@ describePostgres("provider-neutral integration resource persistence", () => {
       resourceId: project.resourceId,
       expectedVersion: 1,
       selected: true,
+      enabledDirections: ["boards", "repos"],
       now: later
     });
     expect(selectedProject).toMatchObject({ selected: true, version: 2 });
@@ -390,6 +712,7 @@ describePostgres("provider-neutral integration resource persistence", () => {
       resourceId: project.resourceId,
       expectedVersion: 2,
       selected: true,
+      enabledDirections: ["boards", "repos"],
       now: later
     });
     expect(unchanged.version).toBe(2);
@@ -398,6 +721,7 @@ describePostgres("provider-neutral integration resource persistence", () => {
         resourceId: project.resourceId,
         expectedVersion: 1,
         selected: false,
+        enabledDirections: [],
         now: later
       })
     ).rejects.toMatchObject({ code: "conflict" });
@@ -406,6 +730,7 @@ describePostgres("provider-neutral integration resource persistence", () => {
       resourceId: organization.resourceId,
       expectedVersion: 2,
       selected: false,
+      enabledDirections: [],
       now: new Date(later.getTime() + 1_000)
     });
     expect(deselected).toMatchObject({ selected: false, version: 3 });
@@ -420,12 +745,14 @@ describePostgres("provider-neutral integration resource persistence", () => {
         resourceId: organization.resourceId,
         expectedVersion: 3,
         selected: true,
+        enabledDirections: ["boards", "repos"],
         now: new Date(later.getTime() + 2_000)
       }),
       resources.setResourceSelected(ownerId, firstConnectionId, {
         resourceId: organization.resourceId,
         expectedVersion: 3,
         selected: true,
+        enabledDirections: ["boards", "repos"],
         now: new Date(later.getTime() + 2_000)
       })
     ]);
@@ -434,6 +761,323 @@ describePostgres("provider-neutral integration resource persistence", () => {
     expect(contenders.find(({ status }) => status === "rejected")).toMatchObject({
       reason: { code: "conflict" }
     });
+  });
+
+  it("authorizes selection directions and omission ancestry inside the owner-locked transaction", async () => {
+    const { firstSubjectId } = await seedConnections();
+    const connections = createIntegrationConnectionRepository(harness.database);
+    const resources = createIntegrationResourceRepository(harness.database);
+    const graph = resourceGraph().slice(0, 2);
+    const organizationIdentity = graph[0]!.identity;
+    const projectIdentity = graph[1]!.identity;
+    const siblingProjectIdentity = resourceIdentity(
+      ownerId,
+      organizationId,
+      "project",
+      "55555555-5555-4555-8555-555555555555"
+    );
+    const confirmed = await resources.confirmResources(ownerId, firstConnectionId, {
+      expectedProviderSubjectId: firstSubjectId,
+      expectedGrantRevision: 1,
+      resources: [
+        ...graph,
+        {
+          identity: siblingProjectIdentity,
+          parentIdentity: organizationIdentity,
+          label: "Sibling project",
+          providerAvailable: true
+        }
+      ],
+      omissionScopes: [
+        {
+          parentIdentity: projectIdentity,
+          omittedResourceType: "repository",
+          statusReason: "permission_required"
+        }
+      ],
+      confirmedAt: now
+    });
+    const organization = confirmed.resources.find(
+      ({ immutableResourceId }) => immutableResourceId === organizationId
+    )!;
+    const project = confirmed.resources.find(
+      ({ immutableResourceId }) => immutableResourceId === projectId
+    )!;
+    const siblingProject = confirmed.resources.find(
+      ({ immutableResourceId }) =>
+        immutableResourceId === siblingProjectIdentity.immutableResourceId
+    )!;
+
+    await expect(
+      resources.setResourceSelected(ownerId, firstConnectionId, {
+        resourceId: organization.resourceId,
+        expectedVersion: 1,
+        selected: true,
+        enabledDirections: [],
+        now: later
+      })
+    ).rejects.toMatchObject({ code: "resource_unavailable" });
+    await expect(
+      resources.setResourceSelected(ownerId, firstConnectionId, {
+        resourceId: organization.resourceId,
+        expectedVersion: 1,
+        selected: true,
+        enabledDirections: ["repos"],
+        now: later
+      })
+    ).resolves.toMatchObject({ selected: true, version: 2 });
+    await expect(
+      resources.setResourceSelected(ownerId, firstConnectionId, {
+        resourceId: project.resourceId,
+        expectedVersion: 1,
+        selected: true,
+        enabledDirections: ["repos"],
+        now: later
+      })
+    ).rejects.toMatchObject({ code: "resource_unavailable" });
+    await expect(
+      resources.setResourceSelected(ownerId, firstConnectionId, {
+        resourceId: siblingProject.resourceId,
+        expectedVersion: 1,
+        selected: true,
+        enabledDirections: ["repos"],
+        now: later
+      })
+    ).resolves.toMatchObject({ selected: true, version: 2 });
+    await expect(
+      resources.setResourceSelected(ownerId, firstConnectionId, {
+        resourceId: project.resourceId,
+        expectedVersion: 1,
+        selected: true,
+        enabledDirections: ["boards", "repos"],
+        now: later
+      })
+    ).resolves.toMatchObject({ selected: true, version: 2 });
+    await expect(
+      resources.setResourceSelected(ownerId, firstConnectionId, {
+        resourceId: project.resourceId,
+        expectedVersion: 2,
+        selected: false,
+        enabledDirections: [],
+        now: later
+      })
+    ).resolves.toMatchObject({ selected: false, version: 3 });
+
+    await harness.queryRows(
+      `update integration_resource_discovery_omissions
+          set confirmed_grant_revision = 2,
+              updated_at = $3
+        where owner_id = $1::uuid and connection_id = $2::uuid`,
+      [ownerId, firstConnectionId, later]
+    );
+    await expect(
+      resources.setResourceSelected(ownerId, firstConnectionId, {
+        resourceId: project.resourceId,
+        expectedVersion: 3,
+        selected: true,
+        enabledDirections: ["repos"],
+        now: later
+      })
+    ).resolves.toMatchObject({ selected: true, version: 4 });
+    await expect(
+      resources.setResourceSelected(ownerId, firstConnectionId, {
+        resourceId: project.resourceId,
+        expectedVersion: 4,
+        selected: false,
+        enabledDirections: [],
+        now: later
+      })
+    ).resolves.toMatchObject({ selected: false, version: 5 });
+
+    const activeClaim = await connections.claimConnectionDiscovery(ownerId, firstConnectionId, {
+      expectedGrantRevision: 1,
+      now: later,
+      leaseMilliseconds: 60_000
+    });
+    if (activeClaim.kind !== "claimed") throw new Error("Expected the active discovery claim.");
+    await expect(
+      resources.setResourceSelected(ownerId, firstConnectionId, {
+        resourceId: project.resourceId,
+        expectedVersion: 5,
+        selected: true,
+        enabledDirections: ["repos"],
+        now: later
+      })
+    ).rejects.toMatchObject({ code: "connection_unavailable" });
+    await expect(
+      resources.setResourceSelected(ownerId, firstConnectionId, {
+        resourceId: project.resourceId,
+        expectedVersion: 5,
+        selected: false,
+        enabledDirections: [],
+        now: later
+      })
+    ).resolves.toMatchObject({ selected: false, version: 5 });
+    await connections.releaseConnectionDiscoveryClaim(ownerId, firstConnectionId, {
+      claimToken: activeClaim.claim.claimToken,
+      now: later
+    });
+
+    const selectedBeforeReconnect = await resources.setResourceSelected(
+      ownerId,
+      firstConnectionId,
+      {
+        resourceId: project.resourceId,
+        expectedVersion: 5,
+        selected: true,
+        enabledDirections: ["repos"],
+        now: later
+      }
+    );
+    await connections.confirmConnection(ownerId, {
+      ...connectionConfirmation(firstConnectionId, "entra-a", "profile-a", "Primary account"),
+      reconnectConnectionId: firstConnectionId,
+      expectedGrantRevision: 1,
+      secret: { ...secret, ciphertext: "D".repeat(32) },
+      accessTokenExpiresAt: new Date(later.getTime() + 60 * 60_000),
+      now: later
+    });
+    await expect(
+      resources.setResourceSelected(ownerId, firstConnectionId, {
+        resourceId: project.resourceId,
+        expectedVersion: selectedBeforeReconnect.version,
+        selected: false,
+        enabledDirections: [],
+        now: new Date(later.getTime() + 1_000)
+      })
+    ).resolves.toMatchObject({ selected: false });
+  });
+
+  it("rolls back a resource publication when its claim expires after the locked fence", async () => {
+    const { firstSubjectId } = await seedConnections();
+    const connections = createIntegrationConnectionRepository(harness.database);
+    const resources = createIntegrationResourceRepository(harness.database);
+    const rawResources = createRawIntegrationResourceRepository(harness.database);
+    await resources.confirmResources(ownerId, firstConnectionId, {
+      expectedProviderSubjectId: firstSubjectId,
+      expectedGrantRevision: 1,
+      resources: resourceGraph(),
+      confirmedAt: now
+    });
+    const claim = await connections.claimConnectionDiscovery(ownerId, firstConnectionId, {
+      expectedGrantRevision: 1,
+      now: later,
+      leaseMilliseconds: 10_000
+    });
+    if (claim.kind !== "claimed") throw new Error("Expected the publication discovery claim.");
+    await harness.queryRows(
+      `update integration_connection_discovery_claims
+          set updated_at = clock_timestamp(),
+              claim_expires_at = clock_timestamp() + interval '2 seconds'
+        where owner_id = $1::uuid and connection_id = $2::uuid`,
+      [ownerId, firstConnectionId]
+    );
+
+    const blocker = await harness.connect();
+    try {
+      await blocker.queryRows("begin");
+      const [backend] = await blocker.queryRows<{ pid: number }>("select pg_backend_pid() as pid");
+      if (!backend) throw new Error("Expected a PostgreSQL blocker backend.");
+      await blocker.queryRows(
+        `select id
+           from integration_resource_observations
+          where owner_id = $1::uuid and connection_id = $2::uuid
+          for update`,
+        [ownerId, firstConnectionId]
+      );
+      const publication = rawResources
+        .confirmResources(ownerId, firstConnectionId, {
+          expectedProviderSubjectId: firstSubjectId,
+          expectedGrantRevision: 1,
+          expectedDiscoveryClaimToken: claim.claim.claimToken,
+          resources: resourceGraph(ownerId, { projectLabel: "Late project label" }),
+          confirmedAt: later
+        })
+        .then(
+          (value) => ({ status: "fulfilled" as const, value }),
+          (reason: unknown) => ({ status: "rejected" as const, reason })
+        );
+      await waitUntilBlockedBy(backend.pid, "resource publication");
+      await new Promise((resolve) => setTimeout(resolve, 2_200));
+      await blocker.queryRows("commit");
+
+      await expect(publication).resolves.toMatchObject({
+        status: "rejected",
+        reason: { name: "IntegrationResourceError", code: "conflict" }
+      });
+      await expect(resources.listResources(ownerId, firstConnectionId)).resolves.toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            resourceType: "project",
+            label: "Planner project",
+            lastConfirmedAt: now
+          })
+        ])
+      );
+      await expect(connections.getConnection(ownerId, firstConnectionId)).resolves.toMatchObject({
+        health: "healthy",
+        lastConfirmedAt: now,
+        discoveryClaimToken: claim.claim.claimToken
+      });
+    } finally {
+      await blocker.queryRows("rollback").catch(() => undefined);
+      await blocker.close();
+      await connections.releaseConnectionDiscoveryClaim(ownerId, firstConnectionId, {
+        claimToken: claim.claim.claimToken,
+        now: later
+      });
+    }
+  });
+
+  it("fences new selection by usable connection health while allowing deselection", async () => {
+    const { firstSubjectId } = await seedConnections();
+    const connections = createIntegrationConnectionRepository(harness.database);
+    const resources = createIntegrationResourceRepository(harness.database);
+    const confirmed = await resources.confirmResources(ownerId, firstConnectionId, {
+      expectedProviderSubjectId: firstSubjectId,
+      expectedGrantRevision: 1,
+      resources: resourceGraph(),
+      confirmedAt: now
+    });
+    const organization = confirmed.resources.find(
+      ({ resourceType }) => resourceType === "organization"
+    )!;
+    const selected = await resources.setResourceSelected(ownerId, firstConnectionId, {
+      resourceId: organization.resourceId,
+      expectedVersion: 1,
+      selected: true,
+      enabledDirections: ["boards", "repos"],
+      now: later
+    });
+    const degradedAt = new Date(later.getTime() + 1_000);
+    await connections.updateConnectionHealth(ownerId, firstConnectionId, {
+      expectedGrantRevision: 1,
+      health: "reauthorization_required",
+      state: "permission_required",
+      statusReason: "permission_required",
+      consecutiveFailures: 1,
+      retryNotBefore: null,
+      now: degradedAt
+    });
+
+    await expect(
+      resources.setResourceSelected(ownerId, firstConnectionId, {
+        resourceId: organization.resourceId,
+        expectedVersion: selected.version,
+        selected: true,
+        enabledDirections: ["boards", "repos"],
+        now: new Date(degradedAt.getTime() + 1_000)
+      })
+    ).rejects.toMatchObject({ code: "connection_unavailable" });
+    await expect(
+      resources.setResourceSelected(ownerId, firstConnectionId, {
+        resourceId: organization.resourceId,
+        expectedVersion: selected.version,
+        selected: false,
+        enabledDirections: [],
+        now: new Date(degradedAt.getTime() + 1_000)
+      })
+    ).resolves.toMatchObject({ selected: false });
   });
 
   it("rejects selection when the canonical resource is tombstoned", async () => {
@@ -465,6 +1109,7 @@ describePostgres("provider-neutral integration resource persistence", () => {
         resourceId: organization.resourceId,
         expectedVersion: 1,
         selected: true,
+        enabledDirections: ["boards", "repos"],
         now: new Date(later.getTime() + 1_000)
       })
     ).rejects.toMatchObject({ code: "resource_tombstoned" });

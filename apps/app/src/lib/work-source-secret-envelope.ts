@@ -143,6 +143,12 @@ export type WorkSourceProviderIdentityHash = Readonly<{
   keyVersion: string;
 }>;
 
+export type WorkSourceScopedIdentity = Readonly<{
+  provider: "azure_devops";
+  kind: "oauth_session" | "provider_account" | "provider_subject";
+  value: string;
+}>;
+
 function providerIdentityHash(
   providerUserId: string,
   keyVersion: string,
@@ -185,4 +191,48 @@ export function workSourceIdentityHash(
   const identity = workSourceIdentityHashes(providerUserId, keyring)[0];
   if (!identity) throw new Error("The work-source identity key is unavailable.");
   return identity;
+}
+
+function scopedIdentityHash(
+  identity: WorkSourceScopedIdentity,
+  keyVersion: string,
+  key: Buffer
+): WorkSourceProviderIdentityHash {
+  return {
+    hash: createHmac("sha256", key)
+      .update("uredan-work-source-scoped-identity-v1")
+      .update(`\0${identity.provider}\0${identity.kind}\0`)
+      .update(identity.value)
+      .digest("hex"),
+    keyVersion
+  };
+}
+
+export function workSourceScopedIdentityHashes(
+  identity: WorkSourceScopedIdentity,
+  keyring: WorkSourceSecretKeyring
+): readonly WorkSourceProviderIdentityHash[] {
+  if (!identity.value || identity.value.length > 512) {
+    throw new Error("Work-source scoped identity is invalid.");
+  }
+  const versions = [
+    keyring.activeKeyVersion,
+    ...[...keyring.keys.keys()]
+      .filter((version) => version !== keyring.activeKeyVersion)
+      .sort((left, right) => left.localeCompare(right))
+  ];
+  return versions.map((version) => {
+    const key = keyring.keys.get(version);
+    if (!key) throw new Error("The work-source identity key is unavailable.");
+    return scopedIdentityHash(identity, version, key);
+  });
+}
+
+export function workSourceScopedIdentityHash(
+  identity: WorkSourceScopedIdentity,
+  keyring: WorkSourceSecretKeyring
+): WorkSourceProviderIdentityHash {
+  const first = workSourceScopedIdentityHashes(identity, keyring)[0];
+  if (!first) throw new Error("The work-source identity key is unavailable.");
+  return first;
 }

@@ -152,6 +152,94 @@ preparation for the already accepted inline Settings flow, not a reachable
 substitute for its responsive, keyboard, touch, focus, loading, empty, error,
 disabled, recovery, and confirmation behavior.
 
+### AZDO-03 Settings server-vertical revalidation
+
+The default-off account-administration server vertical was revalidated on
+2026-08-30 against the accepted Settings sequence above, the live Google
+Calendar and GitHub account-administration patterns, the existing Entra/read
+transports, and the additive connection/resource repositories. Its future user
+outcome remains occasional setup and recovery in **Settings -> Integrations**:
+connect one work or school account, return to the same provider group, inspect
+and select an organization/project/repository hierarchy, refresh or reconnect
+one account, and disconnect locally. It adds no top-level destination,
+onboarding step, Planner prompt, recurring action, automatic import, or source
+mutation.
+
+This slice intentionally stops before production Settings composition. The
+normal journey therefore still gains zero visible steps, focus moves, touch
+targets, loading states, dialogs, or narrow-viewport layout changes. It does
+add the authenticated, owner-scoped HTTP boundary needed by that later
+controller. ADR 0043's account-administration exemption applies: no MCP tool is
+required for Connect, callback, account/resource readback, reconnect, refresh,
+versioned selection, or Disconnect. Azure remains absent from the provider
+registry, Available work, capture/link capabilities, workers, and MCP. The
+accepted responsive, keyboard, focus, loading, empty, error, disabled,
+read-only, rollback, destructive-confirmation, and broad-`vso.code` disclosure
+states remain implementation gates for the future controller; this server
+vertical alone does not complete the Settings issue.
+
+OAuth authorization is a same-origin POST backed by a one-time durable state,
+session HMAC, encrypted PKCE verifier/nonce, and exact callback. Callback
+consumption rechecks the owner's rollout cohort so removing the owner or
+disabling the provider cannot be bypassed by an in-flight authorization. A
+fresh callback also rechecks writable entitlement after consuming its
+transaction; read-only access terminalizes that transaction as an error before
+any authorization-code exchange, while Disconnect stays available for cleanup.
+A partial first grant can restart Connect with the explicit
+`repair_permissions` intent, which uses Entra's forced-consent prompt without
+pretending an unpersisted account can Reconnect. Duplicate-account completion
+returns the existing account without using or persisting the new grant and
+without rediscovering or marking the old account healthy. An omitted Entra
+display name falls back only to the validated Azure DevOps profile label.
+Creation opportunistically removes expired Azure transactions under the owner
+lock and caps retained transactions at 20 per owner, so abandoned attempts are
+bounded before a separate cleanup scheduler exists.
+
+Discovery persists Degraded/Syncing before its first provider resource call;
+only a complete confirmation transitions the connection to Healthy. Callback,
+reconnect discovery, and manual refresh first acquire one database-backed,
+short-lived claim for the exact connection. The leader renews that claim during
+bounded enumeration; a concurrent manual follower returns HTTP 202 as
+coalesced without refreshing a token or calling Azure. Grant refresh, failure
+health, cleanup, and resource confirmation are fenced by the claim token,
+expiry, and current grant revision. The complete resource snapshot, omission
+set, Healthy transition, and claim deletion commit atomically, so an expired
+worker cannot publish or degrade its successor. A future retry hint on either a successful or failed Azure response
+stops the pass, persists the deadline, and makes manual refresh return HTTP 429
+with bounded `Retry-After` until the deadline. An unavailable organization is
+retained as the smallest degraded resource while unrelated organizations and
+the usable connection remain healthy. An unavailable repository area or one
+project's repository list omits only the affected repositories from the
+complete snapshot. A durable organization/project omission child retains
+`permission_required` separately from provider unavailability, including when
+no repository observation exists yet. That makes first-connect Repos recovery
+different from a verified empty repository list without making Boards
+unavailable. The next complete pass atomically replaces or clears omissions;
+known omitted repository observations never remain falsely healthy. Connection-wide
+token, provider, and rate-limit failures remain connection health.
+
+Selection is server-gated independently from consent. Repository selection
+requires Repos; organization and project ancestors require Boards or Repos so
+a Repos-only hierarchy remains configurable without enabling Boards. A disabled
+direction blocks new selection but not deselection cleanup. Mutations retain
+same-origin checks, entitlement enforcement where applicable, owner/resource
+predicates, and observation-version CAS. Disconnect remains available for
+read-only/disabled cleanup, purges the local encrypted grant and observations,
+preserves Uredan tasks, and reports Microsoft remote revocation as unconfirmed.
+
+Whole-journey verification for this slice covers default-off configuration,
+owner cohort removal, callback writable-entitlement loss, exact callback and
+forced-consent intent, unsupported and duplicate accounts, fallback labels,
+encrypted/hashed persistence, complete
+organization hierarchy, resource-scoped and connection-scoped failures,
+retry deferral, omitted-resource recovery, Boards-only and Repos-only gates,
+same-origin/read-only route behavior, no-store/static errors, local disconnect,
+database owner/CAS invariants, and architecture/environment contracts. Live
+Entra consent, provider-console permission inventory, rendered Settings states,
+375 px/touch/keyboard/focus behavior, Storybook accessibility, Available work,
+capture, browser/MCP parity, and production rollout remain explicit later
+evidence.
+
 ### AZDO-04/AZDO-05 item-persistence revalidation
 
 The next inert slice adds complete item-observation persistence without making
@@ -780,7 +868,7 @@ rendering.
 
 | Source                          | Retained fields                                                                                                                                                                                                                                                                                             | Transient comparison only                                            | Never retained                                                                                                                                                                             |
 | ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Connection                      | opaque local ID; encrypted token envelope/version; issuer, tenant, object and Azure profile identity hashes; confirmed scopes; health; selected resource IDs; cursor/retry metadata                                                                                                                         | raw token claims during validation                                   | access/refresh token outside encrypted envelope, authorization code, ID token, email as identity, raw consent/provider response                                                            |
+| Connection                      | opaque local ID; encrypted token envelope/version with minimal issuer/object/profile revalidation values; issuer, object and Azure profile identity hashes; confirmed scopes; health; selected resource IDs; cursor/retry metadata                                                                          | tenant, subject, and display-name token claims during validation     | access/refresh token outside encrypted envelope, authorization code, ID token body, unused identity claims, email as identity, raw consent/provider response                               |
 | Organization/project/repository | immutable IDs; bounded current names; selected flag; last confirmation; stale/health                                                                                                                                                                                                                        | provider URLs used to resolve validated service locations            | descriptions, avatars, remote URLs, permissions dump, teams, members, repository contents                                                                                                  |
 | Work item                       | provider `azure_devops`; kind `work_item`; organization ID/label; project GUID/name; positive item ID; bounded title/type/state name; normalized state category; owner relationship; revision or watermark; provider-updated and last-confirmed times; validated backlink; stale flag                       | assigned/created identity IDs solely to calculate owner relationship | description, repro steps, acceptance criteria, comments, history, relations, links, attachments, tags, iterations, areas, custom fields, identity names/emails/avatars, raw fields/payload |
 | Pull request                    | provider `azure_devops`; kind `pull_request`; organization ID/label; artifact ID; project and repository GUID/name; positive PR ID; bounded title; Active lifecycle; draft flag; owner author/reviewer relationship; creation and optional closed time; last-confirmed time; validated backlink; stale flag | creator/reviewer IDs solely to calculate owner relationship          | description, branches, commits, diffs, files, reviewers/votes, comments/threads, policies, statuses, builds, merge options, identities/emails/avatars, raw payload                         |
@@ -991,31 +1079,31 @@ production migration, deletes a task, or attempts an external mutation.
 
 ### State matrix
 
-| State                                                 | Settings behavior                                                                                                            | Available work / linked-task behavior                                                                              | Focus and recovery                                                                              |
-| ----------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------- |
-| Feature off before any connection                     | Azure group absent; direct integration URL redirects to Profile                                                              | No provider filter or trigger                                                                                      | Redirect focuses Profile heading                                                                |
-| Provider kill switch with retained data               | Group remains; Connect and affected refresh disabled; Disconnect enabled; plain unavailable copy                             | Last-confirmed provenance remains; new discovery/capture disabled and stale                                        | Focus remains on initiating control; cleanup stays reachable                                    |
-| Connecting/callback                                   | Stable account-section placeholder, no page replacement spinner                                                              | Existing tasks unaffected                                                                                          | Cancel/error returns to Connect; success focuses new/existing account heading                   |
-| Unsupported MSA/Server/PAT expectation                | Explain Services + work/school account boundary; never show secret input                                                     | No source projection                                                                                               | Focus Connect Azure DevOps; retain Settings context                                             |
-| Loading resources                                     | Preserve provider/account geometry; disable only dependent selector                                                          | Existing rows remain if confirmed; first load uses stable panel status                                             | No automatic focus move; status announced once                                                  |
-| No organizations/projects/repos                       | Explain what the verified identity can access and link to provider access guidance; Disconnect remains                       | Empty state distinguishes no configured source from no matching work                                               | Next action is Manage connection; no false `Nothing available`                                  |
-| Empty available result                                | Confirm selected scope and active-unlinked meaning                                                                           | `Nothing available` with Manage connections; linked items stay with tasks                                          | Panel remains focused and closable                                                              |
-| Search/filter empty                                   | Preserve query/filter controls                                                                                               | `No available work matches these filters`                                                                          | Focus stays in the changed control                                                              |
-| Refreshing                                            | Quiet account/resource syncing text only if visible                                                                          | Keep last-confirmed rows interactive until they become stale; never replace list with spinner                      | No focus move                                                                                   |
-| Rate limited/provider outage                          | Mark smallest scope Degraded/Stale; show last confirmation and Retry when useful                                             | Keep bounded last-confirmed rows readable; stale rows cannot create tasks; local tasks fully usable                | Retry returns to same scope; unrelated accounts remain usable                                   |
-| Offline                                               | Connection changes disabled; selected resource/cleanup consequences remain readable from cache                               | Cached linked provenance and local task work remain; discovery/Add/Add to... disabled with reconnect reason        | Close/Back and local task focus remain available                                                |
-| Read-only entitlement                                 | Keep connection and Disconnect; pause refresh and new selection mutation                                                     | Last-confirmed provenance readable; task/source creation and unlink disabled consistently                          | Subscription action does not replace cleanup; ordinary reads preserve focus                     |
-| Missing Boards permission                             | Connection is Degraded; Boards says Permission required while Repos may stay usable; Reconnect requests the fixed bundle     | Boards rows stale/unavailable; Repos rows follow their own runtime state                                           | Reconnect returns to Boards control; denial keeps last-confirmed state                          |
-| Missing Repos permission                              | Connection is Degraded; Repos says Permission required while Boards may stay usable; Reconnect repeats broad-code disclosure | Repos rows stale/unavailable; Boards follows its own runtime state                                                 | Reconnect returns to Repos control; cancellation does not disable Boards                        |
-| Selected resource removed/inaccessible                | Keep row with Removed/Permission required state and edit selection/retry                                                     | Unlinked rows expire; linked provenance says Source unavailable without changing task                              | Focus stays in affected resource; removing a disappearing row uses next/previous/group fallback |
-| Item deleted/completed/abandoned                      | Last-confirmed source state or unavailable state at link scope                                                               | Item leaves Available work; linked task remains unchanged and source action is hidden if URL cannot be revalidated | No task focus move; details keeps its Close path                                                |
-| Add pending                                           | Disable only exact source row and prevent duplicate gesture                                                                  | No task/link claim until authoritative transaction returns                                                         | Focus stays on row action                                                                       |
-| Add failure                                           | Keep item and inline retry; no partial task or link                                                                          | Existing task list/order unchanged or exact optimistic change rolled back                                          | Focus Retry/exact action; do not publish duplicate notification                                 |
-| Add conflict/already linked                           | Return existing owned link/task without duplicate                                                                            | Item leaves Available work and existing task becomes viewable                                                      | Focus next row, then previous/empty; offer View task                                            |
-| Disconnect confirmation                               | Name exact account and selected scope; explain credentials/config removed and tasks preserved                                | Linked tasks keep bounded provenance; other connections unaffected                                                 | Cancel returns to Disconnect trigger                                                            |
-| Disconnect local failure                              | Preserve confirmed connection; dialog remains open with inline error                                                         | No projection falsely purged                                                                                       | Focus Retry                                                                                     |
-| Disconnect local success, remote revocation uncertain | Purge local credential/config and disclose unconfirmed remote revocation with validated Microsoft access-management path     | Unreferenced observations purge; linked provenance stays                                                           | Focus next account, previous, Add another, Connect, then provider heading                       |
-| Rollback                                              | Provider disabled but cleanup route retained                                                                                 | Additive records/provenance remain readable; no external or task mutation                                          | Existing route and focus order remain stable                                                    |
+| State                                                 | Settings behavior                                                                                                        | Available work / linked-task behavior                                                                              | Focus and recovery                                                                              |
+| ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------- |
+| Feature off before any connection                     | Azure group absent; direct integration URL redirects to Profile                                                          | No provider filter or trigger                                                                                      | Redirect focuses Profile heading                                                                |
+| Provider kill switch with retained data               | Group remains; Connect and affected refresh disabled; Disconnect enabled; plain unavailable copy                         | Last-confirmed provenance remains; new discovery/capture disabled and stale                                        | Focus remains on initiating control; cleanup stays reachable                                    |
+| Connecting/callback                                   | Stable account-section placeholder, no page replacement spinner                                                          | Existing tasks unaffected                                                                                          | Cancel/error returns to Connect; success focuses new/existing account heading                   |
+| Unsupported MSA/Server/PAT expectation                | Explain Services + work/school account boundary; never show secret input                                                 | No source projection                                                                                               | Focus Connect Azure DevOps; retain Settings context                                             |
+| Loading resources                                     | Preserve provider/account geometry; disable only dependent selector                                                      | Existing rows remain if confirmed; first load uses stable panel status                                             | No automatic focus move; status announced once                                                  |
+| No organizations/projects/repos                       | Explain what the verified identity can access and link to provider access guidance; Disconnect remains                   | Empty state distinguishes no configured source from no matching work                                               | Next action is Manage connection; no false `Nothing available`                                  |
+| Empty available result                                | Confirm selected scope and active-unlinked meaning                                                                       | `Nothing available` with Manage connections; linked items stay with tasks                                          | Panel remains focused and closable                                                              |
+| Search/filter empty                                   | Preserve query/filter controls                                                                                           | `No available work matches these filters`                                                                          | Focus stays in the changed control                                                              |
+| Refreshing                                            | Quiet account/resource syncing text only if visible                                                                      | Keep last-confirmed rows interactive until they become stale; never replace list with spinner                      | No focus move                                                                                   |
+| Rate limited/provider outage                          | Mark smallest scope Degraded/Stale; show last confirmation and Retry when useful                                         | Keep bounded last-confirmed rows readable; stale rows cannot create tasks; local tasks fully usable                | Retry returns to same scope; unrelated accounts remain usable                                   |
+| Offline                                               | Connection changes disabled; selected resource/cleanup consequences remain readable from cache                           | Cached linked provenance and local task work remain; discovery/Add/Add to... disabled with reconnect reason        | Close/Back and local task focus remain available                                                |
+| Read-only entitlement                                 | Keep connection and Disconnect; pause refresh and new selection mutation                                                 | Last-confirmed provenance readable; task/source creation and unlink disabled consistently                          | Subscription action does not replace cleanup; ordinary reads preserve focus                     |
+| Missing Boards permission                             | Connection is Degraded; Boards says Permission required while Repos may stay usable; Reconnect requests the fixed bundle | Boards rows stale/unavailable; Repos rows follow their own runtime state                                           | Reconnect returns to Boards control; denial keeps last-confirmed state                          |
+| Missing Repos permission                              | Repos says Permission required while the account and Boards may remain usable; Reconnect repeats broad-code disclosure   | Repos rows stale/unavailable; a durable scoped omission distinguishes first-connect failure from verified empty    | Reconnect returns to Repos control; cancellation does not disable Boards                        |
+| Selected resource removed/inaccessible                | Keep row with Removed/Permission required state and edit selection/retry                                                 | Unlinked rows expire; linked provenance says Source unavailable without changing task                              | Focus stays in affected resource; removing a disappearing row uses next/previous/group fallback |
+| Item deleted/completed/abandoned                      | Last-confirmed source state or unavailable state at link scope                                                           | Item leaves Available work; linked task remains unchanged and source action is hidden if URL cannot be revalidated | No task focus move; details keeps its Close path                                                |
+| Add pending                                           | Disable only exact source row and prevent duplicate gesture                                                              | No task/link claim until authoritative transaction returns                                                         | Focus stays on row action                                                                       |
+| Add failure                                           | Keep item and inline retry; no partial task or link                                                                      | Existing task list/order unchanged or exact optimistic change rolled back                                          | Focus Retry/exact action; do not publish duplicate notification                                 |
+| Add conflict/already linked                           | Return existing owned link/task without duplicate                                                                        | Item leaves Available work and existing task becomes viewable                                                      | Focus next row, then previous/empty; offer View task                                            |
+| Disconnect confirmation                               | Name exact account and selected scope; explain credentials/config removed and tasks preserved                            | Linked tasks keep bounded provenance; other connections unaffected                                                 | Cancel returns to Disconnect trigger                                                            |
+| Disconnect local failure                              | Preserve confirmed connection; dialog remains open with inline error                                                     | No projection falsely purged                                                                                       | Focus Retry                                                                                     |
+| Disconnect local success, remote revocation uncertain | Purge local credential/config and disclose unconfirmed remote revocation with validated Microsoft access-management path | Unreferenced observations purge; linked provenance stays                                                           | Focus next account, previous, Add another, Connect, then provider heading                       |
+| Rollback                                              | Provider disabled but cleanup route retained                                                                             | Additive records/provenance remain readable; no external or task mutation                                          | Existing route and focus order remain stable                                                    |
 
 ### Destructive boundaries
 

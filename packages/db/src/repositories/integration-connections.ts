@@ -1,9 +1,12 @@
+import { randomUUID } from "node:crypto";
+
 import {
   and,
   asc,
   desc,
   eq,
   getTableColumns,
+  gt,
   inArray,
   isNull,
   lt,
@@ -15,6 +18,7 @@ import { z } from "zod";
 
 import { getDb, type Database } from "../client";
 import {
+  integrationConnectionDiscoveryClaims,
   integrationConnections,
   integrationOAuthTransactions,
   integrationProviderSubjects,
@@ -23,7 +27,9 @@ import {
 } from "../schema";
 
 export const INTEGRATION_CONNECTION_LIMIT_PER_PROVIDER = 25;
+export const INTEGRATION_OAUTH_TRANSACTION_LIMIT_PER_OWNER = 20;
 export const INTEGRATION_OAUTH_TRANSACTION_TTL_MILLISECONDS = 15 * 60_000;
+export const INTEGRATION_DISCOVERY_CLAIM_LEASE_MILLISECONDS = 5 * 60_000;
 
 const AZURE_DEVOPS_PROVIDER = "azure_devops" as const;
 const AZURE_DEVOPS_GRANTED_SCOPES = ["vso.profile", "vso.work", "vso.code"] as const;
@@ -48,6 +54,22 @@ const oauthPayloadEnvelopeSchema = secretEnvelopeSchema.extend({
 const providerIdentityHashSchema = z
   .object({ hash: digestSchema, keyVersion: keyVersionSchema })
   .strict();
+const connectionHealthSchema = z.enum([
+  "healthy",
+  "degraded",
+  "reauthorization_required",
+  "revoked"
+]);
+const connectionStateSchema = z.enum([
+  "connecting",
+  "syncing",
+  "stale",
+  "paused",
+  "needs_attention",
+  "permission_required",
+  "disconnected"
+]);
+const statusReasonSchema = z.string().regex(/^[a-z0-9][a-z0-9._-]{0,79}$/);
 export type IntegrationSecretEnvelope = Readonly<z.infer<typeof secretEnvelopeSchema>>;
 export type IntegrationProviderIdentityHash = Readonly<z.infer<typeof providerIdentityHashSchema>>;
 
@@ -57,12 +79,25 @@ export type IntegrationConnectionProjection = IntegrationConnection &
     providerInstance: string;
     providerSubjectHash: string;
     providerSubjectKeyVersion: string;
+    discoveryClaimToken: string | null;
+    discoveryClaimExpiresAt: Date | null;
   }>;
 
 export type IntegrationConnectionIdentityClaim = Readonly<{
   connectionId: string | null;
   ownership: "same_owner" | "other_owner";
 }>;
+
+export type IntegrationConnectionDiscoveryClaim = Readonly<{
+  connection: IntegrationConnectionProjection;
+  claimToken: string;
+  claimExpiresAt: Date;
+}>;
+
+export type IntegrationConnectionDiscoveryClaimResult =
+  | Readonly<{ kind: "claimed"; claim: IntegrationConnectionDiscoveryClaim }>
+  | Readonly<{ kind: "coalesced"; retryAt: Date }>
+  | Readonly<{ kind: "deferred"; retryAt: Date }>;
 
 export type ConfirmIntegrationConnectionInput = Readonly<{
   id: string;
@@ -79,8 +114,14 @@ export type ConfirmIntegrationConnectionInput = Readonly<{
   secret: IntegrationSecretEnvelope;
   accessTokenExpiresAt: Date;
   refreshTokenExpiresAt: Date | null;
+  initialStatus?: Readonly<{
+    health: IntegrationConnectionProjection["health"];
+    state: IntegrationConnectionProjection["state"];
+    statusReason: string | null;
+  }>;
   reconnectConnectionId?: string;
   expectedGrantRevision?: number;
+  discoveryClaimToken?: string;
   now?: Date;
 }>;
 
@@ -105,6 +146,7 @@ export type IntegrationConnectionErrorCode =
   | "conflict"
   | "connection_limit"
   | "identity_ownership_conflict"
+  | "oauth_transaction_limit"
   | "provider_account_mismatch"
   | "wrong_account";
 
@@ -164,6 +206,27 @@ function normalizeGrantedScopes(scopes: readonly string[]): string[] {
   return [...AZURE_DEVOPS_GRANTED_SCOPES];
 }
 
+function queryResultRows<T>(result: unknown): T[] {
+  if (Array.isArray(result)) return result as T[];
+  if (
+    typeof result === "object" &&
+    result !== null &&
+    "rows" in result &&
+    Array.isArray((result as { rows: unknown }).rows)
+  ) {
+    return (result as { rows: T[] }).rows;
+  }
+  return [];
+}
+
+async function readDatabaseClock(database: Database): Promise<Date> {
+  const [clock] = queryResultRows<{ value: Date }>(
+    await database.execute(sql`select clock_timestamp() as value`)
+  );
+  if (!clock) throw new IntegrationConnectionError("conflict");
+  return z.coerce.date().parse(clock.value);
+}
+
 function parseConfirmation(input: ConfirmIntegrationConnectionInput): ParsedConfirmation {
   if (input.provider !== AZURE_DEVOPS_PROVIDER) {
     throw new RangeError("The integration provider is invalid.");
@@ -208,6 +271,9 @@ function parseConfirmation(input: ConfirmIntegrationConnectionInput): ParsedConf
     input.expectedGrantRevision === undefined
       ? undefined
       : z.number().int().min(1).parse(input.expectedGrantRevision);
+  const discoveryClaimToken = input.discoveryClaimToken
+    ? z.uuid().parse(input.discoveryClaimToken)
+    : undefined;
   const id = z.uuid().parse(input.id);
   if (reconnectConnectionId && reconnectConnectionId !== id) {
     throw new RangeError("A reconnect must retain the exact connection identity.");
@@ -215,6 +281,19 @@ function parseConfirmation(input: ConfirmIntegrationConnectionInput): ParsedConf
   if ((reconnectConnectionId === undefined) !== (expectedGrantRevision === undefined)) {
     throw new RangeError("A reconnect must name the expected grant revision.");
   }
+  if (discoveryClaimToken && !reconnectConnectionId) {
+    throw new RangeError("Only a claimed grant refresh may retain a discovery claim.");
+  }
+  const initialStatus = input.initialStatus
+    ? z
+        .object({
+          health: connectionHealthSchema,
+          state: connectionStateSchema.nullable(),
+          statusReason: statusReasonSchema.nullable()
+        })
+        .strict()
+        .parse(input.initialStatus)
+    : undefined;
   return {
     ...input,
     id,
@@ -232,6 +311,8 @@ function parseConfirmation(input: ConfirmIntegrationConnectionInput): ParsedConf
     refreshTokenExpiresAt,
     reconnectConnectionId,
     expectedGrantRevision,
+    discoveryClaimToken,
+    initialStatus,
     now
   };
 }
@@ -242,7 +323,9 @@ function projectionColumns() {
     provider: integrationProviderSubjects.provider,
     providerInstance: integrationProviderSubjects.providerInstance,
     providerSubjectHash: integrationProviderSubjects.providerSubjectHash,
-    providerSubjectKeyVersion: integrationProviderSubjects.providerSubjectKeyVersion
+    providerSubjectKeyVersion: integrationProviderSubjects.providerSubjectKeyVersion,
+    discoveryClaimToken: integrationConnectionDiscoveryClaims.claimToken,
+    discoveryClaimExpiresAt: integrationConnectionDiscoveryClaims.claimExpiresAt
   };
 }
 
@@ -261,6 +344,13 @@ async function readConnection(
         eq(integrationProviderSubjects.id, integrationConnections.providerSubjectId)
       )
     )
+    .leftJoin(
+      integrationConnectionDiscoveryClaims,
+      and(
+        eq(integrationConnectionDiscoveryClaims.ownerId, integrationConnections.ownerId),
+        eq(integrationConnectionDiscoveryClaims.connectionId, integrationConnections.id)
+      )
+    )
     .where(
       and(
         eq(integrationConnections.ownerId, ownerId),
@@ -270,6 +360,40 @@ async function readConnection(
     )
     .limit(1);
   return (connection as IntegrationConnectionProjection | undefined) ?? null;
+}
+
+async function lockAzureConnection(
+  database: Database,
+  ownerId: string,
+  connectionId: string,
+  expectedGrantRevision?: number
+): Promise<IntegrationConnection> {
+  const [connection] = await database
+    .select(getTableColumns(integrationConnections))
+    .from(integrationConnections)
+    .innerJoin(
+      integrationProviderSubjects,
+      and(
+        eq(integrationProviderSubjects.ownerId, integrationConnections.ownerId),
+        eq(integrationProviderSubjects.id, integrationConnections.providerSubjectId)
+      )
+    )
+    .where(
+      and(
+        eq(integrationConnections.ownerId, ownerId),
+        eq(integrationConnections.id, connectionId),
+        eq(integrationProviderSubjects.provider, AZURE_DEVOPS_PROVIDER)
+      )
+    )
+    .for("update")
+    .limit(1);
+  if (
+    !connection ||
+    (expectedGrantRevision !== undefined && connection.grantRevision !== expectedGrantRevision)
+  ) {
+    throw new IntegrationConnectionError("conflict");
+  }
+  return connection;
 }
 
 async function saveConnection(
@@ -426,6 +550,37 @@ async function saveConnection(
     subject = updatedSubject;
   }
 
+  const [discoveryClaim] = existing
+    ? await database
+        .select()
+        .from(integrationConnectionDiscoveryClaims)
+        .where(
+          and(
+            eq(integrationConnectionDiscoveryClaims.ownerId, ownerId),
+            eq(integrationConnectionDiscoveryClaims.connectionId, existing.id)
+          )
+        )
+        .for("update")
+        .limit(1)
+    : [];
+  const discoveryClaimCheckedAt = input.discoveryClaimToken
+    ? await readDatabaseClock(database)
+    : null;
+  if (
+    input.discoveryClaimToken &&
+    (!discoveryClaim ||
+      discoveryClaim.claimToken !== input.discoveryClaimToken ||
+      !discoveryClaimCheckedAt ||
+      discoveryClaim.claimExpiresAt <= discoveryClaimCheckedAt)
+  ) {
+    throw new IntegrationConnectionError("conflict");
+  }
+
+  const initialStatus = input.initialStatus ?? {
+    health: "healthy" as const,
+    state: null,
+    statusReason: null
+  };
   const values = {
     providerAccountHash: input.providerAccountHash,
     providerAccountKeyVersion: input.providerAccountKeyVersion,
@@ -437,9 +592,9 @@ async function saveConnection(
     secretKeyVersion: input.secret.keyVersion,
     accessTokenExpiresAt: input.accessTokenExpiresAt,
     refreshTokenExpiresAt: input.refreshTokenExpiresAt,
-    health: "healthy" as const,
-    state: null,
-    statusReason: null,
+    health: initialStatus.health,
+    state: initialStatus.state,
+    statusReason: initialStatus.statusReason,
     consecutiveFailures: 0,
     retryNotBefore: null,
     lastConfirmedAt: input.now,
@@ -460,11 +615,32 @@ async function saveConnection(
           eq(integrationConnections.ownerId, ownerId),
           eq(integrationConnections.id, existing.id),
           eq(integrationConnections.providerSubjectId, subject.id),
-          eq(integrationConnections.grantRevision, input.expectedGrantRevision)
+          eq(integrationConnections.grantRevision, input.expectedGrantRevision),
+          input.discoveryClaimToken
+            ? sql`exists (
+                select 1
+                  from ${integrationConnectionDiscoveryClaims} discovery_claim
+                 where discovery_claim.owner_id = ${ownerId}
+                   and discovery_claim.connection_id = ${existing.id}
+                   and discovery_claim.claim_token = ${input.discoveryClaimToken}
+                   and discovery_claim.claim_expires_at > clock_timestamp()
+              )`
+            : undefined
         )
       )
       .returning({ id: integrationConnections.id });
     if (!updated) throw new IntegrationConnectionError("conflict");
+    if (!input.discoveryClaimToken && discoveryClaim) {
+      await database
+        .delete(integrationConnectionDiscoveryClaims)
+        .where(
+          and(
+            eq(integrationConnectionDiscoveryClaims.ownerId, ownerId),
+            eq(integrationConnectionDiscoveryClaims.connectionId, existing.id),
+            eq(integrationConnectionDiscoveryClaims.claimToken, discoveryClaim.claimToken)
+          )
+        );
+    }
   } else {
     const [count] = await database
       .select({ count: sql<number>`count(*)::integer` })
@@ -518,6 +694,13 @@ export function createIntegrationConnectionRepository(database: Database = getDb
             eq(integrationProviderSubjects.id, integrationConnections.providerSubjectId)
           )
         )
+        .leftJoin(
+          integrationConnectionDiscoveryClaims,
+          and(
+            eq(integrationConnectionDiscoveryClaims.ownerId, integrationConnections.ownerId),
+            eq(integrationConnectionDiscoveryClaims.connectionId, integrationConnections.id)
+          )
+        )
         .where(
           and(
             eq(integrationConnections.ownerId, ownerId),
@@ -539,6 +722,358 @@ export function createIntegrationConnectionRepository(database: Database = getDb
         z.uuid().parse(ownerIdValue),
         z.uuid().parse(connectionIdValue)
       );
+    },
+
+    async claimConnectionDiscovery(
+      ownerIdValue: string,
+      connectionIdValue: string,
+      input: {
+        expectedGrantRevision: number;
+        now?: Date;
+        leaseMilliseconds?: number;
+      }
+    ): Promise<IntegrationConnectionDiscoveryClaimResult> {
+      const ownerId = z.uuid().parse(ownerIdValue);
+      const connectionId = z.uuid().parse(connectionIdValue);
+      const expectedGrantRevision = z.number().int().min(1).parse(input.expectedGrantRevision);
+      z.date().parse(input.now ?? new Date());
+      const leaseMilliseconds = z
+        .number()
+        .int()
+        .min(10_000)
+        .max(10 * 60_000)
+        .parse(input.leaseMilliseconds ?? INTEGRATION_DISCOVERY_CLAIM_LEASE_MILLISECONDS);
+      return database.transaction(async (transaction) => {
+        const scoped = transaction as unknown as Database;
+        await scoped.execute(
+          sql`select pg_advisory_xact_lock(hashtextextended(${ownerId}::text, 31))`
+        );
+        const current = await lockAzureConnection(scoped, ownerId, connectionId);
+        const [currentClaim] = await scoped
+          .select()
+          .from(integrationConnectionDiscoveryClaims)
+          .where(
+            and(
+              eq(integrationConnectionDiscoveryClaims.ownerId, ownerId),
+              eq(integrationConnectionDiscoveryClaims.connectionId, connectionId)
+            )
+          )
+          .for("update")
+          .limit(1);
+        const claimedAt = await readDatabaseClock(scoped);
+        if (currentClaim && currentClaim.claimExpiresAt > claimedAt) {
+          return { kind: "coalesced", retryAt: currentClaim.claimExpiresAt };
+        }
+        if (current.grantRevision !== expectedGrantRevision) {
+          throw new IntegrationConnectionError("conflict");
+        }
+        if (current.retryNotBefore && current.retryNotBefore > claimedAt) {
+          return { kind: "deferred", retryAt: current.retryNotBefore };
+        }
+        const claimToken = randomUUID();
+        const claimExpiresAt = new Date(claimedAt.getTime() + leaseMilliseconds);
+        const [claimed] = currentClaim
+          ? await scoped
+              .update(integrationConnectionDiscoveryClaims)
+              .set({
+                claimToken,
+                claimExpiresAt,
+                updatedAt: claimedAt
+              })
+              .where(
+                and(
+                  eq(integrationConnectionDiscoveryClaims.ownerId, ownerId),
+                  eq(integrationConnectionDiscoveryClaims.connectionId, connectionId),
+                  eq(integrationConnectionDiscoveryClaims.claimToken, currentClaim.claimToken)
+                )
+              )
+              .returning({
+                connectionId: integrationConnectionDiscoveryClaims.connectionId,
+                claimExpiresAt: integrationConnectionDiscoveryClaims.claimExpiresAt
+              })
+          : await scoped
+              .insert(integrationConnectionDiscoveryClaims)
+              .values({
+                ownerId,
+                connectionId,
+                claimToken,
+                claimExpiresAt,
+                createdAt: claimedAt,
+                updatedAt: claimedAt
+              })
+              .returning({
+                connectionId: integrationConnectionDiscoveryClaims.connectionId,
+                claimExpiresAt: integrationConnectionDiscoveryClaims.claimExpiresAt
+              });
+        if (!claimed) throw new IntegrationConnectionError("conflict");
+        const connection = await readConnection(scoped, ownerId, connectionId);
+        if (!connection) throw new IntegrationConnectionError("conflict");
+        return {
+          kind: "claimed",
+          claim: { connection, claimToken, claimExpiresAt: claimed.claimExpiresAt }
+        };
+      });
+    },
+
+    async completeConnectionDiscoveryClaim(
+      ownerIdValue: string,
+      connectionIdValue: string,
+      input: {
+        claimToken: string;
+        expectedGrantRevision: number;
+        health: IntegrationConnectionProjection["health"];
+        state: IntegrationConnectionProjection["state"];
+        statusReason: string | null;
+        consecutiveFailures: number;
+        retryNotBefore: Date | null;
+        confirmedAt?: Date;
+        now?: Date;
+      }
+    ): Promise<IntegrationConnectionProjection | null> {
+      const ownerId = z.uuid().parse(ownerIdValue);
+      const connectionId = z.uuid().parse(connectionIdValue);
+      const claimToken = z.uuid().parse(input.claimToken);
+      const expectedGrantRevision = z.number().int().min(1).parse(input.expectedGrantRevision);
+      const health = connectionHealthSchema.parse(input.health);
+      const state = input.state === null ? null : connectionStateSchema.parse(input.state);
+      const statusReason =
+        input.statusReason === null ? null : statusReasonSchema.parse(input.statusReason);
+      const consecutiveFailures = z
+        .number()
+        .int()
+        .min(0)
+        .max(1_000)
+        .parse(input.consecutiveFailures);
+      const retryNotBefore = input.retryNotBefore ? z.date().parse(input.retryNotBefore) : null;
+      const confirmedAt = input.confirmedAt ? z.date().parse(input.confirmedAt) : undefined;
+      const now = z.date().parse(input.now ?? new Date());
+      if (retryNotBefore && retryNotBefore <= now) {
+        throw new RangeError("An integration retry time must be in the future.");
+      }
+      if (confirmedAt && confirmedAt > now) {
+        throw new RangeError("An integration confirmation cannot be in the future.");
+      }
+      return database.transaction(async (transaction) => {
+        const scoped = transaction as unknown as Database;
+        await scoped.execute(
+          sql`select pg_advisory_xact_lock(hashtextextended(${ownerId}::text, 31))`
+        );
+        await lockAzureConnection(scoped, ownerId, connectionId, expectedGrantRevision);
+        const [claim] = await scoped
+          .select()
+          .from(integrationConnectionDiscoveryClaims)
+          .where(
+            and(
+              eq(integrationConnectionDiscoveryClaims.ownerId, ownerId),
+              eq(integrationConnectionDiscoveryClaims.connectionId, connectionId),
+              eq(integrationConnectionDiscoveryClaims.claimToken, claimToken)
+            )
+          )
+          .for("update")
+          .limit(1);
+        const claimCheckedAt = await readDatabaseClock(scoped);
+        if (!claim || claim.claimExpiresAt <= claimCheckedAt) return null;
+        const [updated] = await scoped
+          .update(integrationConnections)
+          .set({
+            health,
+            state,
+            statusReason,
+            consecutiveFailures,
+            retryNotBefore,
+            ...(confirmedAt ? { lastConfirmedAt: confirmedAt } : {}),
+            updatedAt: now
+          })
+          .where(
+            and(
+              eq(integrationConnections.ownerId, ownerId),
+              eq(integrationConnections.id, connectionId),
+              eq(integrationConnections.grantRevision, expectedGrantRevision),
+              sql`exists (
+                select 1 from ${integrationProviderSubjects} subject
+                 where subject.owner_id = ${ownerId}
+                   and subject.id = ${integrationConnections.providerSubjectId}
+                   and subject.provider = ${AZURE_DEVOPS_PROVIDER}
+              )`
+            )
+          )
+          .returning({ id: integrationConnections.id });
+        if (!updated) return null;
+        const [released] = await scoped
+          .delete(integrationConnectionDiscoveryClaims)
+          .where(
+            and(
+              eq(integrationConnectionDiscoveryClaims.ownerId, ownerId),
+              eq(integrationConnectionDiscoveryClaims.connectionId, connectionId),
+              eq(integrationConnectionDiscoveryClaims.claimToken, claimToken),
+              gt(integrationConnectionDiscoveryClaims.claimExpiresAt, sql`clock_timestamp()`)
+            )
+          )
+          .returning({ connectionId: integrationConnectionDiscoveryClaims.connectionId });
+        if (!released) throw new IntegrationConnectionError("conflict");
+        return readConnection(scoped, ownerId, connectionId);
+      });
+    },
+
+    async renewConnectionDiscoveryClaim(
+      ownerIdValue: string,
+      connectionIdValue: string,
+      input: {
+        claimToken: string;
+        expectedGrantRevision: number;
+        now?: Date;
+        leaseMilliseconds?: number;
+      }
+    ): Promise<Date | null> {
+      const ownerId = z.uuid().parse(ownerIdValue);
+      const connectionId = z.uuid().parse(connectionIdValue);
+      const claimToken = z.uuid().parse(input.claimToken);
+      const expectedGrantRevision = z.number().int().min(1).parse(input.expectedGrantRevision);
+      z.date().parse(input.now ?? new Date());
+      const leaseMilliseconds = z
+        .number()
+        .int()
+        .min(10_000)
+        .max(10 * 60_000)
+        .parse(input.leaseMilliseconds ?? INTEGRATION_DISCOVERY_CLAIM_LEASE_MILLISECONDS);
+      return database.transaction(async (transaction) => {
+        const scoped = transaction as unknown as Database;
+        await scoped.execute(
+          sql`select pg_advisory_xact_lock(hashtextextended(${ownerId}::text, 31))`
+        );
+        await lockAzureConnection(scoped, ownerId, connectionId, expectedGrantRevision);
+        const [claim] = await scoped
+          .select()
+          .from(integrationConnectionDiscoveryClaims)
+          .where(
+            and(
+              eq(integrationConnectionDiscoveryClaims.ownerId, ownerId),
+              eq(integrationConnectionDiscoveryClaims.connectionId, connectionId),
+              eq(integrationConnectionDiscoveryClaims.claimToken, claimToken)
+            )
+          )
+          .for("update")
+          .limit(1);
+        const renewedAt = await readDatabaseClock(scoped);
+        if (!claim || claim.claimExpiresAt <= renewedAt) return null;
+        const claimExpiresAt = new Date(renewedAt.getTime() + leaseMilliseconds);
+        const [renewed] = await scoped
+          .update(integrationConnectionDiscoveryClaims)
+          .set({
+            claimExpiresAt,
+            updatedAt: renewedAt
+          })
+          .where(
+            and(
+              eq(integrationConnectionDiscoveryClaims.ownerId, ownerId),
+              eq(integrationConnectionDiscoveryClaims.connectionId, connectionId),
+              eq(integrationConnectionDiscoveryClaims.claimToken, claimToken),
+              gt(integrationConnectionDiscoveryClaims.claimExpiresAt, sql`clock_timestamp()`)
+            )
+          )
+          .returning({ claimExpiresAt: integrationConnectionDiscoveryClaims.claimExpiresAt });
+        return renewed?.claimExpiresAt ?? null;
+      });
+    },
+
+    async releaseConnectionDiscoveryClaim(
+      ownerIdValue: string,
+      connectionIdValue: string,
+      input: { claimToken: string; now?: Date }
+    ): Promise<boolean> {
+      const ownerId = z.uuid().parse(ownerIdValue);
+      const connectionId = z.uuid().parse(connectionIdValue);
+      const claimToken = z.uuid().parse(input.claimToken);
+      z.date().parse(input.now ?? new Date());
+      return database.transaction(async (transaction) => {
+        const scoped = transaction as unknown as Database;
+        await scoped.execute(
+          sql`select pg_advisory_xact_lock(hashtextextended(${ownerId}::text, 31))`
+        );
+        try {
+          await lockAzureConnection(scoped, ownerId, connectionId);
+        } catch (error) {
+          if (error instanceof IntegrationConnectionError && error.code === "conflict")
+            return false;
+          throw error;
+        }
+        const [released] = await scoped
+          .delete(integrationConnectionDiscoveryClaims)
+          .where(
+            and(
+              eq(integrationConnectionDiscoveryClaims.ownerId, ownerId),
+              eq(integrationConnectionDiscoveryClaims.connectionId, connectionId),
+              eq(integrationConnectionDiscoveryClaims.claimToken, claimToken)
+            )
+          )
+          .returning({ connectionId: integrationConnectionDiscoveryClaims.connectionId });
+        return Boolean(released);
+      });
+    },
+
+    async updateConnectionHealth(
+      ownerIdValue: string,
+      connectionIdValue: string,
+      input: {
+        expectedGrantRevision: number;
+        health: IntegrationConnectionProjection["health"];
+        state: IntegrationConnectionProjection["state"];
+        statusReason: string | null;
+        consecutiveFailures: number;
+        retryNotBefore: Date | null;
+        confirmedAt?: Date;
+        now?: Date;
+      }
+    ): Promise<IntegrationConnectionProjection | null> {
+      const ownerId = z.uuid().parse(ownerIdValue);
+      const connectionId = z.uuid().parse(connectionIdValue);
+      const expectedGrantRevision = z.number().int().min(1).parse(input.expectedGrantRevision);
+      const health = connectionHealthSchema.parse(input.health);
+      const state = input.state === null ? null : connectionStateSchema.parse(input.state);
+      const statusReason =
+        input.statusReason === null ? null : statusReasonSchema.parse(input.statusReason);
+      const consecutiveFailures = z
+        .number()
+        .int()
+        .min(0)
+        .max(1_000)
+        .parse(input.consecutiveFailures);
+      const retryNotBefore = input.retryNotBefore ? z.date().parse(input.retryNotBefore) : null;
+      const confirmedAt = input.confirmedAt ? z.date().parse(input.confirmedAt) : undefined;
+      const now = z.date().parse(input.now ?? new Date());
+      if (retryNotBefore && retryNotBefore <= now) {
+        throw new RangeError("An integration retry time must be in the future.");
+      }
+      if (confirmedAt && confirmedAt > now) {
+        throw new RangeError("An integration confirmation cannot be in the future.");
+      }
+      const [updated] = await database
+        .update(integrationConnections)
+        .set({
+          health,
+          state,
+          statusReason,
+          consecutiveFailures,
+          retryNotBefore,
+          ...(confirmedAt ? { lastConfirmedAt: confirmedAt } : {}),
+          updatedAt: now
+        })
+        .where(
+          and(
+            eq(integrationConnections.ownerId, ownerId),
+            eq(integrationConnections.id, connectionId),
+            eq(integrationConnections.grantRevision, expectedGrantRevision),
+            sql`exists (
+              select 1 from ${integrationProviderSubjects} subject
+               where subject.owner_id = ${ownerId}
+                 and subject.id = ${integrationConnections.providerSubjectId}
+                 and subject.provider = ${AZURE_DEVOPS_PROVIDER}
+            )`
+          )
+        )
+        .returning({ id: integrationConnections.id });
+      if (!updated) return null;
+      return readConnection(database, ownerId, connectionId);
     },
 
     async findConnectionByProviderSubjectHashes(input: {
@@ -627,6 +1162,27 @@ export function createIntegrationConnectionRepository(database: Database = getDb
         await scoped.execute(
           sql`select pg_advisory_xact_lock(hashtextextended(${ownerId}::text, 31))`
         );
+        await scoped
+          .delete(integrationOAuthTransactions)
+          .where(
+            and(
+              eq(integrationOAuthTransactions.ownerId, ownerId),
+              eq(integrationOAuthTransactions.provider, AZURE_DEVOPS_PROVIDER),
+              sql`${integrationOAuthTransactions.expiresAt} <= ${now}`
+            )
+          );
+        const [transactionCount] = await scoped
+          .select({ count: sql<number>`count(*)::integer` })
+          .from(integrationOAuthTransactions)
+          .where(
+            and(
+              eq(integrationOAuthTransactions.ownerId, ownerId),
+              eq(integrationOAuthTransactions.provider, AZURE_DEVOPS_PROVIDER)
+            )
+          );
+        if ((transactionCount?.count ?? 0) >= INTEGRATION_OAUTH_TRANSACTION_LIMIT_PER_OWNER) {
+          throw new IntegrationConnectionError("oauth_transaction_limit");
+        }
         const expected = expectedConnectionId
           ? await readConnection(scoped, ownerId, expectedConnectionId)
           : null;

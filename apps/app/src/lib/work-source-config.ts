@@ -58,6 +58,12 @@ export type WorkSourceConfig = Readonly<{
   };
 }>;
 
+export type WorkSourcePlatformConfig = Readonly<{
+  appOrigin: string;
+  platformEnabled: boolean;
+  secrets: WorkSourceConfig["secrets"];
+}>;
+
 const flag = z.enum(["true", "false"]).optional();
 const rolloutOwnerId = z.uuid();
 
@@ -76,7 +82,7 @@ function appOrigin(environment: WorkSourceEnvironment): string {
   }
   const deployed = Boolean(environment.VERCEL_ENV) || environment.NODE_ENV === "production";
   if (deployed && url.protocol !== "https:") {
-    throw new Error("Deployed GitHub integrations require an HTTPS application origin.");
+    throw new Error("Deployed work-source integrations require an HTTPS application origin.");
   }
   return url.origin;
 }
@@ -97,18 +103,15 @@ function ownerAllowlist(environment: WorkSourceEnvironment): ReadonlySet<string>
   return new Set(ids);
 }
 
-export function resolveWorkSourceConfig(
+export function resolveWorkSourcePlatformConfig(
   environment: WorkSourceEnvironment = process.env
-): WorkSourceConfig {
+): WorkSourcePlatformConfig {
   const origin = appOrigin(environment);
   const platformEnabled = flag.parse(environment.UREDAN_WORK_SOURCES_ENABLED) === "true";
-  const githubEnabled = platformEnabled && flag.parse(environment.UREDAN_GITHUB_ENABLED) === "true";
   if (!platformEnabled) {
     return {
       appOrigin: origin,
       platformEnabled: false,
-      githubEnabled: false,
-      github: null,
       secrets: null
     };
   }
@@ -126,27 +129,39 @@ export function resolveWorkSourceConfig(
       keysName: "UREDAN_WORK_SOURCES_IDENTITY_KEYS"
     })
   };
+  return { appOrigin: origin, platformEnabled: true, secrets };
+}
+
+export function resolveWorkSourceConfig(
+  environment: WorkSourceEnvironment = process.env
+): WorkSourceConfig {
+  const platform = resolveWorkSourcePlatformConfig(environment);
+  const githubEnabled =
+    platform.platformEnabled && flag.parse(environment.UREDAN_GITHUB_ENABLED) === "true";
+  if (!platform.platformEnabled) {
+    return {
+      ...platform,
+      githubEnabled: false,
+      github: null
+    };
+  }
   if (!githubEnabled) {
     return {
-      appOrigin: origin,
-      platformEnabled: true,
+      ...platform,
       githubEnabled: false,
-      github: null,
-      secrets
+      github: null
     };
   }
   const mode = z.enum(["mock", "live"]).parse(environment.UREDAN_GITHUB_MODE);
-  const callbackUrl = new URL(GITHUB_CALLBACK_PATH, origin).toString();
-  const webhookUrl = new URL(GITHUB_WEBHOOK_PATH, origin).toString();
+  const callbackUrl = new URL(GITHUB_CALLBACK_PATH, platform.appOrigin).toString();
+  const webhookUrl = new URL(GITHUB_WEBHOOK_PATH, platform.appOrigin).toString();
   const deployed = Boolean(environment.VERCEL_ENV) || environment.NODE_ENV === "production";
   if (mode === "mock") {
     if (deployed)
       throw new Error("Mock GitHub integration is not allowed in deployed environments.");
     return {
-      appOrigin: origin,
-      platformEnabled: true,
+      ...platform,
       githubEnabled: true,
-      secrets,
       github: { mode, appSlug: "uredan-local", callbackUrl, webhookUrl }
     };
   }
@@ -159,10 +174,8 @@ export function resolveWorkSourceConfig(
     throw new Error("GITHUB_APP_PRIVATE_KEY must be a PEM private key.");
   }
   return {
-    appOrigin: origin,
-    platformEnabled: true,
+    ...platform,
     githubEnabled: true,
-    secrets,
     github: {
       mode,
       appId: z

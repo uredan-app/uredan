@@ -1993,6 +1993,36 @@ export const integrationConnections = pgTable(
   ]
 );
 
+export const integrationConnectionDiscoveryClaims = pgTable(
+  "integration_connection_discovery_claims",
+  {
+    connectionId: uuid("connection_id").primaryKey(),
+    ownerId: uuid("owner_id")
+      .notNull()
+      .references(() => profiles.userId, { onDelete: "cascade" }),
+    claimToken: uuid("claim_token").notNull().unique(),
+    claimExpiresAt: timestamp("claim_expires_at", { withTimezone: true, mode: "date" }).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" }).notNull().defaultNow()
+  },
+  (table) => [
+    foreignKey({
+      columns: [table.ownerId, table.connectionId],
+      foreignColumns: [integrationConnections.ownerId, integrationConnections.id],
+      name: "integration_connection_discovery_claims_connection_fk"
+    }).onDelete("cascade"),
+    index("integration_connection_discovery_claims_expiry_idx").on(
+      table.claimExpiresAt,
+      table.ownerId,
+      table.connectionId
+    ),
+    check(
+      "integration_connection_discovery_claims_lease_valid",
+      sql`${table.claimExpiresAt} > ${table.updatedAt}`
+    )
+  ]
+);
+
 export const integrationOAuthTransactions = pgTable(
   "integration_oauth_transactions",
   {
@@ -2296,6 +2326,71 @@ export const integrationResourceObservations = pgTable(
       sql`${table.consecutiveFailures} between 0 and 1000`
     ),
     check("integration_resource_observations_version_valid", sql`${table.version} >= 1`)
+  ]
+);
+
+export const integrationResourceDiscoveryOmissions = pgTable(
+  "integration_resource_discovery_omissions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ownerId: uuid("owner_id")
+      .notNull()
+      .references(() => profiles.userId, { onDelete: "cascade" }),
+    connectionId: uuid("connection_id").notNull(),
+    provider: text("provider").notNull(),
+    parentResourceId: uuid("parent_resource_id").notNull(),
+    omittedResourceType: text("omitted_resource_type").$type<"repository">().notNull(),
+    confirmedGrantRevision: integer("confirmed_grant_revision").notNull(),
+    statusReason: text("status_reason")
+      .$type<"permission_required" | "provider_unavailable">()
+      .notNull(),
+    lastConfirmedAt: timestamp("last_confirmed_at", {
+      withTimezone: true,
+      mode: "date"
+    }).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" }).notNull().defaultNow()
+  },
+  (table) => [
+    unique("integration_resource_discovery_omissions_scope_uq").on(
+      table.ownerId,
+      table.connectionId,
+      table.provider,
+      table.parentResourceId,
+      table.omittedResourceType
+    ),
+    foreignKey({
+      columns: [table.ownerId, table.connectionId, table.provider, table.parentResourceId],
+      foreignColumns: [
+        integrationResourceObservations.ownerId,
+        integrationResourceObservations.connectionId,
+        integrationResourceObservations.provider,
+        integrationResourceObservations.resourceId
+      ],
+      name: "integration_resource_discovery_omissions_parent_fk"
+    }).onDelete("cascade"),
+    index("integration_resource_discovery_omissions_connection_idx").on(
+      table.ownerId,
+      table.connectionId,
+      table.provider,
+      table.parentResourceId
+    ),
+    check(
+      "integration_resource_discovery_omissions_provider_valid",
+      sql`${table.provider} = 'azure_devops'`
+    ),
+    check(
+      "integration_resource_discovery_omissions_type_valid",
+      sql`${table.omittedResourceType} = 'repository'`
+    ),
+    check(
+      "integration_resource_discovery_omissions_revision_valid",
+      sql`${table.confirmedGrantRevision} >= 1`
+    ),
+    check(
+      "integration_resource_discovery_omissions_reason_valid",
+      sql`${table.statusReason} in ('permission_required', 'provider_unavailable')`
+    )
   ]
 );
 
@@ -3642,9 +3737,13 @@ export type McpAuditEvent = typeof mcpAuditEvents.$inferSelect;
 export type NewMcpAuditEvent = typeof mcpAuditEvents.$inferInsert;
 export type WorkSourceConnection = typeof workSourceConnections.$inferSelect;
 export type IntegrationConnection = typeof integrationConnections.$inferSelect;
+export type IntegrationConnectionDiscoveryClaimRow =
+  typeof integrationConnectionDiscoveryClaims.$inferSelect;
 export type IntegrationOAuthTransaction = typeof integrationOAuthTransactions.$inferSelect;
 export type IntegrationSourceResource = typeof integrationSourceResources.$inferSelect;
 export type IntegrationResourceObservation = typeof integrationResourceObservations.$inferSelect;
+export type IntegrationResourceDiscoveryOmission =
+  typeof integrationResourceDiscoveryOmissions.$inferSelect;
 export type IntegrationItemCollection = typeof integrationItemCollections.$inferSelect;
 export type IntegrationItemObservation = typeof integrationItemObservations.$inferSelect;
 export type GithubInstallationObservation = typeof githubInstallationObservations.$inferSelect;

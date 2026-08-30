@@ -422,6 +422,46 @@ describe("URL and mode formats", () => {
       "GITHUB_APP_WEBHOOK_SECRET is required in production while UREDAN_GITHUB_ENABLED is true."
     ]);
   });
+
+  it("keeps Azure directions dependent on the default-off provider and exact Entra credentials", () => {
+    const inventory = compliantApp();
+    inventory.production.UREDAN_AZURE_DEVOPS_BOARDS_ENABLED = "true";
+    inventory.production.UREDAN_AZURE_DEVOPS_PREPARE_ENABLED = "true";
+
+    expect(evaluateApp(inventory).violations).toEqual([
+      "UREDAN_AZURE_DEVOPS_ENABLED must be true in production while UREDAN_AZURE_DEVOPS_BOARDS_ENABLED is true.",
+      "UREDAN_AZURE_DEVOPS_ENABLED must be true in production while UREDAN_AZURE_DEVOPS_PREPARE_ENABLED is true.",
+      "UREDAN_AZURE_DEVOPS_PREPARE_ENABLED must stay false in production until the reviewed prepare handoff ships."
+    ]);
+
+    inventory.production.UREDAN_WORK_SOURCES_ENABLED = "true";
+    inventory.production.UREDAN_AZURE_DEVOPS_ENABLED = "true";
+    inventory.production.UREDAN_AZURE_DEVOPS_BOARDS_ENABLED = "false";
+    inventory.production.UREDAN_AZURE_DEVOPS_PREPARE_ENABLED = "false";
+    expect(evaluateApp(inventory).violations).toEqual([
+      "AZURE_DEVOPS_ENTRA_CLIENT_ID is required in production while UREDAN_AZURE_DEVOPS_ENABLED is true.",
+      "AZURE_DEVOPS_ENTRA_CLIENT_SECRET is required in production while UREDAN_AZURE_DEVOPS_ENABLED is true.",
+      "UREDAN_WORK_SOURCES_CREDENTIAL_ACTIVE_KEY is required in production while UREDAN_WORK_SOURCES_ENABLED is true.",
+      "UREDAN_WORK_SOURCES_CREDENTIAL_KEYS is required in production while UREDAN_WORK_SOURCES_ENABLED is true.",
+      "UREDAN_WORK_SOURCES_IDENTITY_ACTIVE_KEY is required in production while UREDAN_WORK_SOURCES_ENABLED is true.",
+      "UREDAN_WORK_SOURCES_IDENTITY_KEYS is required in production while UREDAN_WORK_SOURCES_ENABLED is true."
+    ]);
+  });
+
+  it("aligns the hosted Azure client-secret boundary with the Entra transport", () => {
+    const oversized = compliantApp();
+    oversized.production.AZURE_DEVOPS_ENTRA_CLIENT_SECRET = "s".repeat(513);
+    expect(evaluateApp(oversized).violations).toEqual([
+      "AZURE_DEVOPS_ENTRA_CLIENT_SECRET must contain at most 512 characters in production."
+    ]);
+
+    const whitespace = compliantApp();
+    whitespace.production.AZURE_DEVOPS_ENTRA_CLIENT_SECRET =
+      "client-secret-with internal-whitespace";
+    expect(evaluateApp(whitespace).violations).toEqual([
+      "AZURE_DEVOPS_ENTRA_CLIENT_SECRET must not contain whitespace in production."
+    ]);
+  });
 });
 
 describe("reminder delivery combinations", () => {
