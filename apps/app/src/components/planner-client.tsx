@@ -6327,7 +6327,7 @@ export function PlannerClient({
     >
       <div
         ref={plannerSelectionScopeRef}
-        className="uredan-app-canvas flex min-h-[calc(100dvh-3rem-env(safe-area-inset-top))] flex-col text-foreground md:h-[calc(100dvh-3rem-env(safe-area-inset-top))] md:min-h-0 md:overflow-hidden"
+        className="uredan-app-canvas flex min-h-[calc(100dvh-3rem-env(safe-area-inset-top))] flex-col text-foreground md:h-[calc(100dvh-3rem-env(safe-area-inset-top)-1px)] md:min-h-0 md:overflow-hidden"
         data-task-selection-scope="planner"
         data-uredan-theme-scope
         data-color-mode={plannerAppearance.colorMode}
@@ -6605,10 +6605,10 @@ export function PlannerClient({
                 <div
                   data-planner-layout
                   className={cn(
-                    "grid min-h-0 min-w-0 flex-1 grid-cols-[minmax(0,1fr)] gap-3 md:h-full md:w-max",
+                    "grid min-h-0 min-w-0 flex-1 grid-cols-[minmax(0,1fr)] gap-3 md:h-full md:w-max md:py-3",
                     desktopBraindumpCollapsed
                       ? "md:grid-cols-[max-content]"
-                      : "md:grid-cols-[20rem_max-content]"
+                      : "md:grid-cols-[20rem_max-content] md:px-3"
                   )}
                 >
                   {renderBraindumpRail(

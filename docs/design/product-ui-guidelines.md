@@ -1312,9 +1312,11 @@ Desktop planner:
   a safe-area-aware full-screen surface below 768 px.
 - One full-width planner scroller owns desktop horizontal overflow across the
   rail and weekly columns. Do not add a nested week-only scrollbar beside the
-  rail. Keep the desktop planner shell at a definite viewport height so this
-  scrollbar stays at the bottom inset; when a day is dense, scroll that day's
-  content vertically inside its column instead of growing the document.
+  rail. Keep the desktop planner shell at a definite viewport height that
+  subtracts the complete authenticated header, including its divider, so this
+  scrollbar stays at the bottom edge without giving the document an idle
+  vertical scroll range. When a day is dense, scroll that day's content
+  vertically inside its column instead of growing the document.
 - On fine-pointer desktops, render themed app scrollbars with a thin neutral
   thumb, transparent track, rounded ends, and the existing paired semantic
   border tokens so they remain quiet in both light and dark modes. Reveal only
@@ -1418,7 +1420,10 @@ Authenticated navigation and Tasks:
   content edge with one quiet right divider; the rail and Planner scroller fill
   the remaining shell height, meet without an outer gutter, and let the
   scroller reach the physical right and bottom content edges. Keep spacing
-  inside the Planner between its work rail, Backlog, and day columns. Do not
+  inside the Planner: its inner work layout uses a 12 px top/bottom inset, and
+  an expanded Braindump/work panel also uses a 12 px leading inset plus the
+  existing 12 px gap before Backlog/day columns. Remove that horizontal inset
+  when the work panel is collapsed so no empty page gutter remains. Do not
   render a heading, outer rounded card, visible item labels, or an inward page
   gutter, including when the quick-links rail is dismissed. Every shortcut,
   `+`, and Dismiss control is a 32 px icon-only button with a complete accessible

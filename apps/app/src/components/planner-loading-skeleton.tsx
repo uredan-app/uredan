@@ -45,7 +45,7 @@ function PlannerColumnSkeleton({ braindump = false }: { braindump?: boolean }) {
 export function PlannerLoadingSkeleton() {
   return (
     <main
-      className="uredan-app-canvas min-h-[calc(100dvh-3rem-env(safe-area-inset-top))] overflow-hidden p-2 text-foreground sm:p-4 md:h-[calc(100dvh-3rem-env(safe-area-inset-top))] md:min-h-0"
+      className="uredan-app-canvas min-h-[calc(100dvh-3rem-env(safe-area-inset-top))] overflow-hidden p-2 text-foreground sm:p-4 md:h-[calc(100dvh-3rem-env(safe-area-inset-top)-1px)] md:min-h-0"
       data-uredan-theme-scope
       aria-label="Loading Planner"
     >

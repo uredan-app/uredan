@@ -67,6 +67,17 @@ is a date scope, not merely a task-property filter: in this mode the expected
 result is exactly the saved-local Today column, even when other dates contain
 recoverable or non-task content.
 
+A fourth supplied production capture on 2026-08-30 confirms that removing the
+outer Planner insets overcorrected the work surface. The quick-links rail and
+horizontal scroller now reach the intended edges, but the expanded Braindump
+panel has no breathing room inside that scroller and Backlog/day columns begin
+at its top edge. A local 1280 x 800 measurement reproduced the separate page
+scrollbar: the authenticated header occupies 48 px plus its 1 px divider while
+the desktop Planner canvas subtracts only 48 px, making the document exactly
+801 px tall in an 800 px viewport. This is a geometry correction to the same
+accepted edge-rail pattern; it adds no workflow and additional external-product
+research would not change the placement decision.
+
 The standard Planner entry remains zero extra steps. Opening a configured view
 or source changes from navigating or opening the work rail and choosing its tab
 to one shortcut activation. Adding or removing a shortcut is **hover/focus the
@@ -130,6 +141,14 @@ and device-local preference failure.
    context-menu interaction, and let the icons reorder directly. Selected
    because it preserves Planner context and source authority while returning
    most of the width to planning.
+7. Restore padding on the outer main or horizontal scroller. Rejected because
+   it would again shorten or inset the quick-links rail and move the scroller
+   away from the physical right and bottom edges.
+8. Keep the rail/scroller shell flush, inset only their inner work content by
+   12 px vertically, add the same horizontal inset while the Braindump/work
+   panel is expanded, and account for the authenticated-header divider in the
+   fixed desktop canvas height. Selected because it restores panel and column
+   breathing room without recreating the reported outer gutter.
 
 ## Recommended integration and before/after steps
 
@@ -187,6 +206,15 @@ the task-list Planner remains edge to edge without introducing a page inset.
 quick links on this device** restores or hides it without changing configured
 items, order, dividers, or view options.
 
+Inside the edge-to-edge horizontal scroller, keep 12 px of top and bottom
+breathing room around the complete work layout. While Braindump or another work
+source is expanded, also inset that panel 12 px from the scroller's leading
+edge and retain the existing 12 px panel-to-Planner gap. When the work rail is
+collapsed, do not add a replacement left or right page gutter: the first
+Backlog/day column keeps only the vertical inset. The desktop Planner canvas
+subtracts both the authenticated header's 48 px content block and its 1 px
+divider so the document itself has no idle vertical scroll range.
+
 | Journey                             | Before | After | Delta |
 | ----------------------------------- | -----: | ----: | ----: |
 | Open Planner with no shortcut       |      0 |     0 |     0 |
@@ -205,9 +233,14 @@ items, order, dividers, or view options.
   The rail and scroller share the same top and bottom edges, fill the remaining
   authenticated shell height, and leave no outer desktop page padding or gap
   between them. The scroller reaches the physical right and bottom content
-  edges; existing gaps remain inside the Planner between Braindump, Backlog,
-  and day columns. Dismissal removes the full quick-links width without adding
-  another inset. Platform safe-area insets still protect interactive content.
+  edges. Its inner work layout keeps a 12 px vertical inset; the expanded
+  Braindump/work panel also keeps a 12 px leading inset and its 12 px gap before
+  Backlog/day columns. Collapsing the work panel removes that horizontal inset
+  rather than leaving an empty page gutter. Dismissal removes the full
+  quick-links width without changing these inner-content rules. The fixed
+  desktop canvas includes the authenticated-header divider in its height
+  calculation, so sparse content does not create document-level vertical
+  scrolling. Platform safe-area insets still protect interactive content.
   The rail is also available while Planner's right-side Timeline panel is open,
   but not in the full-day Plan surface where cards are arranged by time rather
   than filtered.
@@ -259,6 +292,9 @@ items, order, dividers, or view options.
 - In desktop browser coverage, assert the 48 px flush edge geometry, absent
   heading/visible labels, shared rail/scroller top and bottom edges, zero gap
   between them, a scroller that reaches the right and bottom content edges,
+  no document-level vertical overflow, a 12 px top/bottom content inset, and a
+  12 px leading inset around the expanded Braindump/work panel that disappears
+  when the panel is collapsed,
   named hover/focus tooltips, small `+`/Dismiss controls, add a
   List shortcut, reorder it by pointer drag and verify persistence, use the
   context menu to add a divider and turn off empty days, verify only genuinely
