@@ -10,6 +10,7 @@ import {
   type AzureDevOpsItemObservationInput,
   type AzureDevOpsResourceObservationInput,
   type ConfirmIntegrationConnectionInput,
+  type IntegrationResourceRepository,
   type IntegrationProviderIdentityHash
 } from "../src";
 import { createPostgresTestHarness, type PostgresTestHarness } from "../src/testing";
@@ -282,6 +283,35 @@ async function seedConnection(
   return result.connection.providerSubjectId;
 }
 
+async function confirmResourceSnapshot(
+  owner: string,
+  connectionId: string,
+  input: Omit<
+    Parameters<IntegrationResourceRepository["confirmResources"]>[2],
+    "expectedDiscoveryClaimToken"
+  >
+) {
+  const connections = createIntegrationConnectionRepository(harness.database);
+  const repository = createIntegrationResourceRepository(harness.database);
+  const claim = await connections.claimConnectionDiscovery(owner, connectionId, {
+    expectedGrantRevision: input.expectedGrantRevision,
+    now: input.confirmedAt,
+    leaseMilliseconds: 10 * 60_000
+  });
+  if (claim.kind !== "claimed") throw new Error("Expected a test discovery claim.");
+  try {
+    return await repository.confirmResources(owner, connectionId, {
+      ...input,
+      expectedDiscoveryClaimToken: claim.claim.claimToken
+    });
+  } finally {
+    await connections.releaseConnectionDiscoveryClaim(owner, connectionId, {
+      claimToken: claim.claim.claimToken,
+      now: input.confirmedAt
+    });
+  }
+}
+
 async function seedScope(input: {
   owner: string;
   connectionId: string;
@@ -291,7 +321,7 @@ async function seedScope(input: {
   selectRepository?: boolean;
 }) {
   const repository = createIntegrationResourceRepository(harness.database);
-  const result = await repository.confirmResources(input.owner, input.connectionId, {
+  const result = await confirmResourceSnapshot(input.owner, input.connectionId, {
     expectedProviderSubjectId: input.providerSubjectId,
     expectedGrantRevision: 1,
     resources: resourceGraph(input.owner, { projectAvailable: input.projectAvailable }),
@@ -310,6 +340,7 @@ async function seedScope(input: {
     resourceId: organization.resourceId,
     expectedVersion: organization.version,
     selected: true,
+    enabledDirections: ["boards", "repos"],
     now
   });
   if (input.selectProject !== false && input.projectAvailable !== false) {
@@ -317,6 +348,7 @@ async function seedScope(input: {
       resourceId: project.resourceId,
       expectedVersion: project.version,
       selected: true,
+      enabledDirections: ["boards", "repos"],
       now
     });
   }
@@ -325,6 +357,7 @@ async function seedScope(input: {
       resourceId: repositoryResource.resourceId,
       expectedVersion: repositoryResource.version,
       selected: true,
+      enabledDirections: ["boards", "repos"],
       now
     });
   }
@@ -662,7 +695,6 @@ describePostgres("provider-neutral integration item persistence", () => {
       connectionId: firstConnectionId,
       providerSubjectId: subjectId
     });
-    const resources = createIntegrationResourceRepository(harness.database);
     const items = createIntegrationItemRepository(harness.database);
 
     await items.replaceItems(
@@ -670,7 +702,7 @@ describePostgres("provider-neutral integration item persistence", () => {
       firstConnectionId,
       replacementInput(subjectId, [workItem(101, now)], now)
     );
-    await resources.confirmResources(ownerId, firstConnectionId, {
+    await confirmResourceSnapshot(ownerId, firstConnectionId, {
       expectedProviderSubjectId: subjectId,
       expectedGrantRevision: 1,
       resources: resourceGraph(ownerId, { projectLabel: "Renamed project" }),
@@ -805,6 +837,7 @@ describePostgres("provider-neutral integration item persistence", () => {
         resourceId: current.resourceId,
         expectedVersion: current.version,
         selected,
+        enabledDirections: ["boards", "repos"],
         now: at
       });
     };

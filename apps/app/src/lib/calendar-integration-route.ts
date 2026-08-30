@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { BoundedRequestBodyError, boundedRequestText } from "./bounded-request-body";
 import { routeError } from "./http";
 import {
   CalendarIntegrationServiceError,
@@ -79,43 +80,11 @@ export function calendarOutcomeRedirect(outcome: CalendarOAuthOutcome): Response
   );
 }
 
-async function boundedRequestText(request: Request, maximumBytes = 4_096): Promise<string> {
-  const declaredLength = request.headers.get("content-length");
-  if (
-    declaredLength !== null &&
-    (!/^\d+$/.test(declaredLength) || Number(declaredLength) > maximumBytes)
-  ) {
-    throw new CalendarIntegrationServiceError("invalid_request", "Invalid request body.");
-  }
-  if (!request.body) {
-    throw new CalendarIntegrationServiceError("invalid_request", "Invalid request body.");
-  }
-
-  const reader = request.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let total = 0;
-  while (true) {
-    const result = await reader.read();
-    if (result.done) break;
-    total += result.value.byteLength;
-    if (total > maximumBytes) {
-      await reader.cancel();
-      throw new CalendarIntegrationServiceError("invalid_request", "Invalid request body.");
-    }
-    chunks.push(result.value);
-  }
-  if (total === 0) {
-    throw new CalendarIntegrationServiceError("invalid_request", "Invalid request body.");
-  }
-  const bytes = new Uint8Array(total);
-  let offset = 0;
-  for (const chunk of chunks) {
-    bytes.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
+async function boundedCalendarRequestText(request: Request): Promise<string> {
   try {
-    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
-  } catch {
+    return await boundedRequestText(request);
+  } catch (error) {
+    if (!(error instanceof BoundedRequestBodyError)) throw error;
     throw new CalendarIntegrationServiceError("invalid_request", "Invalid request body.");
   }
 }
@@ -130,7 +99,7 @@ export async function calendarAuthorizationForm(request: Request): Promise<{
   if (requestMediaType(request) !== "application/x-www-form-urlencoded") {
     throw new CalendarIntegrationServiceError("invalid_request", "Invalid form.");
   }
-  const form = new URLSearchParams(await boundedRequestText(request));
+  const form = new URLSearchParams(await boundedCalendarRequestText(request));
   if ([...form.keys()].some((key) => key !== "returnTo") || form.getAll("returnTo").length !== 1) {
     throw new CalendarIntegrationServiceError("invalid_request", "Invalid form.");
   }
@@ -146,7 +115,7 @@ export async function calendarJsonBody(request: Request): Promise<unknown> {
     throw new CalendarIntegrationServiceError("invalid_request", "Invalid JSON body.");
   }
   try {
-    return JSON.parse(await boundedRequestText(request));
+    return JSON.parse(await boundedCalendarRequestText(request));
   } catch (error) {
     if (error instanceof CalendarIntegrationServiceError) throw error;
     throw new CalendarIntegrationServiceError("invalid_request", "Invalid JSON body.");

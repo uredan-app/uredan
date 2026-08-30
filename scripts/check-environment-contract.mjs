@@ -231,6 +231,26 @@ const APP_VARIABLES = Object.freeze([
     minimumLength: 24,
     secret: true
   }),
+  variable("UREDAN_AZURE_DEVOPS_ENABLED", { format: "flag" }),
+  variable("UREDAN_AZURE_DEVOPS_BOARDS_ENABLED", { format: "flag" }),
+  variable("UREDAN_AZURE_DEVOPS_REPOS_ENABLED", { format: "flag" }),
+  variable("UREDAN_AZURE_DEVOPS_PREPARE_ENABLED", { format: "flag" }),
+  variable("UREDAN_AZURE_DEVOPS_ROLLOUT_OWNER_IDS", {
+    isolation: "environment-specific",
+    format: "owner-ids",
+    secret: true
+  }),
+  variable("AZURE_DEVOPS_ENTRA_CLIENT_ID", {
+    isolation: "environment-specific",
+    format: "uuid"
+  }),
+  variable("AZURE_DEVOPS_ENTRA_CLIENT_SECRET", {
+    isolation: "environment-specific",
+    minimumLength: 16,
+    maximumLength: 512,
+    forbidWhitespace: true,
+    secret: true
+  }),
   variable("UREDAN_WORK_SOURCES_CREDENTIAL_ACTIVE_KEY", {
     isolation: "environment-specific",
     format: "key-id"
@@ -308,6 +328,9 @@ const FORMATS = Object.freeze({
   flag(value, { name, target }) {
     if (value === "true" || value === "false") return null;
     return `${name} must be exactly "true" or "false" in ${target}.`;
+  },
+  uuid(value, { name, target }) {
+    return UUID_PATTERN.test(value) ? null : `${name} must be a UUID in ${target}.`;
   },
   enum(value, { name, target, descriptor }) {
     const allowed = descriptor.allowed?.[target];
@@ -627,6 +650,7 @@ const CROSS_RULES = Object.freeze([
   function workSourceRollout(target, get, report) {
     const platform = get("UREDAN_WORK_SOURCES_ENABLED");
     const github = get("UREDAN_GITHUB_ENABLED");
+    const azure = get("UREDAN_AZURE_DEVOPS_ENABLED");
     if (github.available && github.value === "true") {
       if (!platform.available || platform.value !== "true") {
         report(
@@ -646,6 +670,36 @@ const CROSS_RULES = Object.freeze([
           report(`${name} is required in ${target} while UREDAN_GITHUB_ENABLED is true.`);
         }
       }
+    }
+    if (azure.available && azure.value === "true") {
+      if (!platform.available || platform.value !== "true") {
+        report(
+          `UREDAN_WORK_SOURCES_ENABLED must be true in ${target} while UREDAN_AZURE_DEVOPS_ENABLED is true.`
+        );
+      }
+      for (const name of ["AZURE_DEVOPS_ENTRA_CLIENT_ID", "AZURE_DEVOPS_ENTRA_CLIENT_SECRET"]) {
+        if (!get(name).present) {
+          report(`${name} is required in ${target} while UREDAN_AZURE_DEVOPS_ENABLED is true.`);
+        }
+      }
+    }
+    for (const capability of [
+      "UREDAN_AZURE_DEVOPS_BOARDS_ENABLED",
+      "UREDAN_AZURE_DEVOPS_REPOS_ENABLED",
+      "UREDAN_AZURE_DEVOPS_PREPARE_ENABLED"
+    ]) {
+      const gate = get(capability);
+      if (gate.available && gate.value === "true" && (!azure.available || azure.value !== "true")) {
+        report(
+          `UREDAN_AZURE_DEVOPS_ENABLED must be true in ${target} while ${capability} is true.`
+        );
+      }
+    }
+    const prepare = get("UREDAN_AZURE_DEVOPS_PREPARE_ENABLED");
+    if (prepare.available && prepare.value === "true") {
+      report(
+        `UREDAN_AZURE_DEVOPS_PREPARE_ENABLED must stay false in ${target} until the reviewed prepare handoff ships.`
+      );
     }
     if (!platform.available || platform.value !== "true") return;
     for (const name of [
@@ -857,6 +911,14 @@ export function evaluateEnvironmentInventory({
         violations.push(
           `${name} must contain at least ${descriptor.minimumLength} characters in ${target}.`
         );
+      }
+      if (descriptor.maximumLength && value.length > descriptor.maximumLength) {
+        violations.push(
+          `${name} must contain at most ${descriptor.maximumLength} characters in ${target}.`
+        );
+      }
+      if (descriptor.forbidWhitespace && /\s/.test(value)) {
+        violations.push(`${name} must not contain whitespace in ${target}.`);
       }
       const pinned = descriptor.pinned?.[target];
       if (pinned && value !== pinned) {

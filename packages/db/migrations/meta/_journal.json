@@ -295,6 +295,13 @@
       "when": 1787687904015,
       "tag": "0041_white_felicia_hardy",
       "breakpoints": true
+    },
+    {
+      "idx": 42,
+      "version": "7",
+      "when": 1788055345297,
+      "tag": "0042_tidy_sleeper",
+      "breakpoints": true
     }
   ]
 }

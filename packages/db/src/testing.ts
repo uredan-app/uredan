@@ -103,11 +103,13 @@ export async function createPostgresTestHarness(): Promise<PostgresTestHarness> 
         calendarProjectionStates: string | null;
         calendarWatchChannels: string | null;
         integrationConnections: string | null;
+        integrationConnectionDiscoveryClaims: string | null;
         integrationItemCollections: string | null;
         integrationItemObservations: string | null;
         integrationOAuthTransactions: string | null;
         integrationProviderSubjects: string | null;
         integrationResourceObservations: string | null;
+        integrationResourceDiscoveryOmissions: string | null;
         integrationSourceResources: string | null;
         mcpAuditEvents: string | null;
         mcpOAuthGrants: string | null;
@@ -143,11 +145,13 @@ export async function createPostgresTestHarness(): Promise<PostgresTestHarness> 
            to_regclass('public.calendar_provider_subject_quarantines')::text as "calendarProviderSubjectQuarantines",
            to_regclass('public.calendar_projection_states')::text as "calendarProjectionStates",
            to_regclass('public.integration_connections')::text as "integrationConnections",
+           to_regclass('public.integration_connection_discovery_claims')::text as "integrationConnectionDiscoveryClaims",
            to_regclass('public.integration_item_collections')::text as "integrationItemCollections",
            to_regclass('public.integration_item_observations')::text as "integrationItemObservations",
            to_regclass('public.integration_oauth_transactions')::text as "integrationOAuthTransactions",
            to_regclass('public.integration_provider_subjects')::text as "integrationProviderSubjects",
            to_regclass('public.integration_resource_observations')::text as "integrationResourceObservations",
+           to_regclass('public.integration_resource_discovery_omissions')::text as "integrationResourceDiscoveryOmissions",
            to_regclass('public.integration_source_resources')::text as "integrationSourceResources",
            to_regclass('public.mcp_oauth_grants')::text as "mcpOAuthGrants",
            to_regclass('public.mcp_audit_events')::text as "mcpAuditEvents",
@@ -184,11 +188,13 @@ export async function createPostgresTestHarness(): Promise<PostgresTestHarness> 
         !tables.calendarProviderSubjectQuarantines ||
         !tables.calendarProjectionStates ||
         !tables.integrationConnections ||
+        !tables.integrationConnectionDiscoveryClaims ||
         !tables.integrationItemCollections ||
         !tables.integrationItemObservations ||
         !tables.integrationOAuthTransactions ||
         !tables.integrationProviderSubjects ||
         !tables.integrationResourceObservations ||
+        !tables.integrationResourceDiscoveryOmissions ||
         !tables.integrationSourceResources ||
         !tables.mcpOAuthGrants ||
         !tables.mcpAuditEvents ||
@@ -254,7 +260,9 @@ export async function createPostgresTestHarness(): Promise<PostgresTestHarness> 
            integration_item_observations,
            integration_item_collections,
            integration_resource_observations,
+           integration_resource_discovery_omissions,
            integration_source_resources,
+           integration_connection_discovery_claims,
            integration_connections,
            integration_provider_subjects,
            calendar_oauth_transactions,

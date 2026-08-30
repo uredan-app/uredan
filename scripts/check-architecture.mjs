@@ -175,14 +175,27 @@ for (const path of files) {
         );
       }
     }
+    if (name === "apps/app/src/lib/azure-devops-integration-service.ts") {
+      if (!/from\s+["'][^"']*azure-devops-read-provider["']/.test(source)) {
+        violations.push(
+          `${name}: the reviewed Azure Settings coordinator must retain the allowlisted Azure read provider boundary.`
+        );
+      }
+      if (/from\s+["'](?:@uredan\/mcp|@uredan\/ui|next(?:\/|["'])|react(?:\/|["']))/.test(source)) {
+        violations.push(
+          `${name}: the Azure Settings coordinator must remain server-only and independent from MCP, Next.js, React, and UI composition.`
+        );
+      }
+    }
     if (
       name !== "apps/app/src/lib/azure-devops-read-provider.ts" &&
+      name !== "apps/app/src/lib/azure-devops-integration-service.ts" &&
       name !== "scripts/check-architecture.mjs" &&
       !/\.(?:test|spec)\.[cm]?[jt]sx?$/.test(name) &&
       /["'][^"']*azure-devops-read-provider[^"']*["']/.test(source)
     ) {
       violations.push(
-        `${name}: the inert Azure read provider must not have a production importer before its separately gated runtime-coordinator slice.`
+        `${name}: only the reviewed, default-off Azure Settings coordinator may import the read provider before runtime registry, discovery, capture, and MCP conformance ship.`
       );
     }
   }

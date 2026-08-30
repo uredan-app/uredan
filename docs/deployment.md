@@ -245,6 +245,12 @@ teardown, so no standing production-restore access exists between drills.
 | `UREDAN_GITHUB_ROLLOUT_OWNER_IDS`            | omit after verification  | isolated owner IDs only               |
 | `UREDAN_GITHUB_MODE`                         | `live`                   | `live` in hosted environments         |
 | GitHub App credentials                       | production-only app      | separate nonproduction app            |
+| `UREDAN_AZURE_DEVOPS_ENABLED`                | `false` until rollout    | `false` unless isolated smoke enabled |
+| `UREDAN_AZURE_DEVOPS_BOARDS_ENABLED`         | `false` until runtime    | `false` until runtime parity ships    |
+| `UREDAN_AZURE_DEVOPS_REPOS_ENABLED`          | `false` until runtime    | `false` until runtime parity ships    |
+| `UREDAN_AZURE_DEVOPS_PREPARE_ENABLED`        | `false`                  | `false`                               |
+| `UREDAN_AZURE_DEVOPS_ROLLOUT_OWNER_IDS`      | protected owner IDs      | isolated owner IDs only               |
+| Azure DevOps Entra client ID and secret      | production-only app      | separate nonproduction app            |
 | Work-source credential keyring               | production-only keys     | separate nonproduction keys           |
 | Work-source provider-identity keyring        | production-only keys     | separate nonproduction keys           |
 | `UREDAN_AI_TASK_SUGGESTIONS_ENABLED`         | `false` until AI gate    | `false` unless isolated test enabled  |
@@ -644,6 +650,98 @@ fully removed, disconnect each account so local credentials are deleted, then
 set `UREDAN_WORK_SOURCES_ENABLED=false`. The additive tables and task-link
 snapshots remain available for a forward fix; existing Uredan tasks and their
 content are not deleted.
+
+### Azure DevOps Settings account-administration rollout gate
+
+Azure DevOps is independently disabled by default. The current slice exposes
+only authenticated Settings account administration: connect, callback,
+account/resource readback, reconnect, manual resource refresh, versioned
+resource selection, and local disconnect. Azure remains absent from the
+production provider registry, Available work, background polling, task
+capture/linking, and MCP. Keep Boards, Repos, and Prepare `false` until those
+separate browser/MCP and conformance slices ship; Prepare is rejected by the
+environment contract even if configured `true`.
+
+Before an isolated Settings smoke, provide all of the following:
+
+1. a canonical HTTPS `NEXT_PUBLIC_APP_URL` and the exact derived
+   `/api/integrations/azure-devops/callback` redirect URI;
+2. a separate multi-tenant Microsoft Entra application for the environment,
+   restricted to organization-backed work or school accounts accepted by the
+   Azure DevOps resource;
+3. exactly the Azure DevOps delegated permissions `vso.profile`, `vso.work`,
+   and `vso.code`, requested through the Azure DevOps resource `/.default`.
+   Do not add Microsoft Graph, write/manage permissions, client credentials,
+   PATs, legacy Azure DevOps OAuth, or Azure DevOps Server support;
+4. the environment-specific work-source credential and provider-identity
+   keyrings, with separate active 32-byte keys and any still-required historical
+   keys; and
+5. synthetic or isolated real-account evidence for first connect, partial
+   consent followed by forced-consent repair, unsupported MSA return, duplicate
+   callback, duplicate account, organization/project/repository selection,
+   provider delay, resource disappearance, reconnect, read-only cleanup, and
+   disconnect.
+
+Enable `UREDAN_WORK_SOURCES_ENABLED=true` first, then
+`UREDAN_AZURE_DEVOPS_ENABLED=true` only for the smallest comma-separated
+`UREDAN_AZURE_DEVOPS_ROLLOUT_OWNER_IDS` cohort. A callback rechecks that cohort
+before consuming its owner/session-bound transaction. Removing an owner or
+turning off the provider therefore blocks callback, refresh, reconnect, and new
+selection without making the callback a rollout bypass. After consuming a
+fresh callback, the coordinator also rechecks writable entitlement and records
+an error without exchanging the authorization code when access became
+read-only. Disconnect remains an owner-scoped local cleanup route while the
+provider gate is off or the planner is read-only.
+
+Every connection receives the full fixed permission bundle. The Settings copy
+must disclose that `vso.code` can read repository source even though Uredan's
+adapter calls only its reviewed metadata endpoint and field allowlists and does
+not retain source or diffs. Boards/Repos flags constrain only which allowlisted
+resource calls and selections Uredan performs; they do not narrow the token.
+Repos-only configuration still retains organization and project ancestors
+because repository selection requires that hierarchy.
+Every new selection revalidates the enabled direction, the complete healthy
+selected ancestor chain, and current-revision repository omissions inside the
+owner-locked database transaction. Deselect remains available when directions
+are off, a claim is active, or a reconnect made the retained observation
+revision stale.
+
+OAuth credentials and PKCE/nonce payloads use the shared work-source
+credential keyring. Entra object and Azure DevOps profile identities plus OAuth
+session bindings use provider- and purpose-separated HMAC domains. Provider
+labels, raw identifiers, authorization parameters, tokens, URLs, and provider
+errors never enter telemetry. OAuth creation prunes expired Azure transactions
+under the owner lock and rejects more than 20 retained transactions per owner;
+the 15-minute expiry therefore remains bounded without depending on a cleanup
+scheduler. Discovery begins in a persisted
+Degraded/Syncing state; only a complete pass marks the connection Healthy.
+Resource-scoped permission/unavailable failures stay on the smallest retained
+resource. A repository-enumeration failure also retains a direction-scoped
+organization/project omission, so a first-time Repos failure is not reported as
+an empty healthy repository list and does not disable Boards. Connection-wide
+permission, provider, and rate-limit failures remain connection health. A
+future provider retry hint is persisted and manual refresh returns HTTP 429
+with a bounded `Retry-After` until it expires. Callback, reconnect discovery,
+and refresh acquire one database-backed connection claim before token or
+provider work. A concurrent refresh returns HTTP 202 as coalesced without an
+outbound request. Claim renewal, grant refresh, failure health, snapshot
+confirmation, and cleanup are token-, expiry-, and revision-fenced; the
+complete snapshot, omission replacement, Healthy transition, and claim
+deletion commit atomically. Lease validity is decided from a fresh database
+`clock_timestamp()` after the owner, connection, and claim locks are acquired,
+not from a caller-captured time. Project enumeration stops before an eleventh
+page for one organization and before the 500-resource connection cap can be
+accumulated. Stored account labels use only the read adapter's validated Azure
+profile label, never the broader Entra ID-token display name.
+
+Rollback sets `UREDAN_AZURE_DEVOPS_ENABLED=false` first and leaves the shared
+platform on while any Azure or GitHub account still needs Settings cleanup.
+Disconnect purges the local encrypted grant and resource observations. Microsoft
+Entra exposes no token-specific revocation endpoint for this flow, so the
+response truthfully reports remote revocation as unconfirmed; operators and
+owners must not interpret local cleanup as proof that tenant consent was
+removed. Additive records remain available for a forward fix, and no Uredan
+task or Azure DevOps resource is mutated.
 
 ### AI task-suggestion rollout gate
 

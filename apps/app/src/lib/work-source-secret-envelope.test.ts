@@ -7,7 +7,9 @@ import {
   encryptWorkSourceSecret,
   parseWorkSourceKeyring,
   workSourceIdentityHash,
-  workSourceIdentityHashes
+  workSourceIdentityHashes,
+  workSourceScopedIdentityHash,
+  workSourceScopedIdentityHashes
 } from "./work-source-secret-envelope";
 
 const ownerId = "11111111-1111-4111-8111-111111111111";
@@ -92,5 +94,28 @@ describe("work-source secret envelopes", () => {
       new Set(keys.keys.keys())
     );
     expect(new Set(candidates.map(({ hash }) => hash)).size).toBe(3);
+  });
+
+  it("isolates Azure subject, account, and session hashes without changing GitHub hashes", () => {
+    const keys = rotatingKeyring(3, [1, 3, 2]);
+    const githubBefore = workSourceIdentityHash("123456", keys);
+    const subject = workSourceScopedIdentityHash(
+      { provider: "azure_devops", kind: "provider_subject", value: "123456" },
+      keys
+    );
+    const account = workSourceScopedIdentityHash(
+      { provider: "azure_devops", kind: "provider_account", value: "123456" },
+      keys
+    );
+    const sessions = workSourceScopedIdentityHashes(
+      { provider: "azure_devops", kind: "oauth_session", value: "123456" },
+      keys
+    );
+
+    expect(subject.hash).not.toBe(account.hash);
+    expect(subject.hash).not.toBe(githubBefore.hash);
+    expect(sessions).toHaveLength(3);
+    expect(sessions[0]?.keyVersion).toBe(keys.activeKeyVersion);
+    expect(workSourceIdentityHash("123456", keys)).toEqual(githubBefore);
   });
 });

@@ -6,6 +6,7 @@ import {
   createIntegrationConnectionRepository,
   createProfileRepository,
   createWorkSourceRepository,
+  INTEGRATION_OAUTH_TRANSACTION_LIMIT_PER_OWNER,
   type ConfirmIntegrationConnectionInput,
   type IntegrationProviderIdentityHash
 } from "../src";
@@ -288,6 +289,370 @@ describePostgres("provider-neutral integration connection persistence", () => {
         [ownerId]
       )
     ).resolves.toEqual([{ connectionCount: 2, subjectCount: 2 }]);
+  });
+
+  it("coalesces concurrent discovery claims and fences renewal, release, and expired-lease takeover by token", async () => {
+    const repository = createIntegrationConnectionRepository(harness.database);
+    await repository.confirmConnection(ownerId, confirmation());
+
+    const [firstClaimResult, secondClaimResult] = await Promise.all([
+      repository.claimConnectionDiscovery(ownerId, firstConnectionId, {
+        expectedGrantRevision: 1,
+        now,
+        leaseMilliseconds: 10_000
+      }),
+      repository.claimConnectionDiscovery(ownerId, firstConnectionId, {
+        expectedGrantRevision: 1,
+        now,
+        leaseMilliseconds: 10_000
+      })
+    ]);
+    expect([firstClaimResult.kind, secondClaimResult.kind].sort()).toEqual([
+      "claimed",
+      "coalesced"
+    ]);
+    const claimedResult = [firstClaimResult, secondClaimResult].find(
+      (result) => result.kind === "claimed"
+    );
+    if (!claimedResult || claimedResult.kind !== "claimed") {
+      throw new Error("Expected exactly one discovery claimant.");
+    }
+    const originalToken = claimedResult.claim.claimToken;
+    const wrongToken = "a5000000-0000-4000-8000-000000000001";
+
+    await expect(
+      repository.releaseConnectionDiscoveryClaim(ownerId, firstConnectionId, {
+        claimToken: wrongToken,
+        now: new Date(now.getTime() + 1_000)
+      })
+    ).resolves.toBe(false);
+
+    const renewedAt = new Date(now.getTime() + 5_000);
+    const renewedExpiry = await repository.renewConnectionDiscoveryClaim(
+      ownerId,
+      firstConnectionId,
+      {
+        claimToken: originalToken,
+        expectedGrantRevision: 1,
+        now: renewedAt,
+        leaseMilliseconds: 10_000
+      }
+    );
+    expect(renewedExpiry).toBeInstanceOf(Date);
+    await expect(repository.getConnection(ownerId, firstConnectionId)).resolves.toMatchObject({
+      discoveryClaimToken: originalToken,
+      discoveryClaimExpiresAt: renewedExpiry
+    });
+
+    await harness.queryRows(
+      `update integration_connection_discovery_claims
+          set updated_at = clock_timestamp() - interval '2 seconds',
+              claim_expires_at = clock_timestamp() - interval '1 second'
+        where owner_id = $1::uuid and connection_id = $2::uuid`,
+      [ownerId, firstConnectionId]
+    );
+    await expect(
+      repository.renewConnectionDiscoveryClaim(ownerId, firstConnectionId, {
+        claimToken: originalToken,
+        expectedGrantRevision: 1,
+        now: renewedAt,
+        leaseMilliseconds: 10_000
+      })
+    ).resolves.toBeNull();
+    await expect(
+      repository.completeConnectionDiscoveryClaim(ownerId, firstConnectionId, {
+        claimToken: originalToken,
+        expectedGrantRevision: 1,
+        health: "degraded",
+        state: "needs_attention",
+        statusReason: "provider_unavailable",
+        consecutiveFailures: 1,
+        retryNotBefore: null,
+        now: renewedAt
+      })
+    ).resolves.toBeNull();
+    await expect(repository.getConnection(ownerId, firstConnectionId)).resolves.toMatchObject({
+      health: "healthy",
+      state: null
+    });
+
+    const reclaimed = await repository.claimConnectionDiscovery(ownerId, firstConnectionId, {
+      expectedGrantRevision: 1,
+      now: renewedAt,
+      leaseMilliseconds: 10_000
+    });
+    expect(reclaimed.kind).toBe("claimed");
+    if (reclaimed.kind !== "claimed")
+      throw new Error("Expected the expired lease to be reclaimed.");
+    expect(reclaimed.claim.claimToken).not.toBe(originalToken);
+    await expect(
+      repository.renewConnectionDiscoveryClaim(ownerId, firstConnectionId, {
+        claimToken: originalToken,
+        expectedGrantRevision: 1,
+        now: renewedAt,
+        leaseMilliseconds: 10_000
+      })
+    ).resolves.toBeNull();
+    await expect(
+      repository.releaseConnectionDiscoveryClaim(ownerId, firstConnectionId, {
+        claimToken: originalToken,
+        now: renewedAt
+      })
+    ).resolves.toBe(false);
+    await expect(
+      repository.releaseConnectionDiscoveryClaim(ownerId, firstConnectionId, {
+        claimToken: reclaimed.claim.claimToken,
+        now: renewedAt
+      })
+    ).resolves.toBe(true);
+    await expect(repository.getConnection(ownerId, firstConnectionId)).resolves.toMatchObject({
+      discoveryClaimToken: null,
+      discoveryClaimExpiresAt: null
+    });
+  });
+
+  it("preserves an active discovery claim while a claimed token grant is refreshed", async () => {
+    const repository = createIntegrationConnectionRepository(harness.database);
+    await repository.confirmConnection(ownerId, confirmation());
+    const claim = await repository.claimConnectionDiscovery(ownerId, firstConnectionId, {
+      expectedGrantRevision: 1,
+      now,
+      leaseMilliseconds: 60_000
+    });
+    if (claim.kind !== "claimed") throw new Error("Expected the discovery claim.");
+
+    const refreshTime = new Date(now.getTime() + 1_000);
+    const refreshedSecret = {
+      ciphertext: "D".repeat(32),
+      nonce: "E".repeat(16),
+      authTag: "F".repeat(22),
+      keyVersion: "v2"
+    };
+    const refreshed = await repository.confirmConnection(
+      ownerId,
+      confirmation({
+        reconnectConnectionId: firstConnectionId,
+        expectedGrantRevision: 1,
+        discoveryClaimToken: claim.claim.claimToken,
+        secret: refreshedSecret,
+        accessTokenExpiresAt: new Date(refreshTime.getTime() + 60 * 60_000),
+        now: refreshTime
+      })
+    );
+
+    expect(refreshed).toMatchObject({
+      replayed: false,
+      connection: {
+        id: firstConnectionId,
+        grantRevision: 2,
+        secretCiphertext: refreshedSecret.ciphertext,
+        discoveryClaimToken: claim.claim.claimToken,
+        discoveryClaimExpiresAt: claim.claim.claimExpiresAt
+      }
+    });
+    await expect(
+      repository.claimConnectionDiscovery(ownerId, firstConnectionId, {
+        expectedGrantRevision: 1,
+        now: refreshTime,
+        leaseMilliseconds: 60_000
+      })
+    ).resolves.toEqual({
+      kind: "coalesced",
+      retryAt: claim.claim.claimExpiresAt
+    });
+    await expect(
+      repository.renewConnectionDiscoveryClaim(ownerId, firstConnectionId, {
+        claimToken: claim.claim.claimToken,
+        expectedGrantRevision: 2,
+        now: refreshTime,
+        leaseMilliseconds: 60_000
+      })
+    ).resolves.toBeInstanceOf(Date);
+
+    await harness.queryRows(
+      `update integration_connection_discovery_claims
+          set updated_at = clock_timestamp() - interval '2 seconds',
+              claim_expires_at = clock_timestamp() - interval '1 second'
+        where owner_id = $1::uuid and connection_id = $2::uuid`,
+      [ownerId, firstConnectionId]
+    );
+    await expect(
+      repository.confirmConnection(
+        ownerId,
+        confirmation({
+          reconnectConnectionId: firstConnectionId,
+          expectedGrantRevision: 2,
+          discoveryClaimToken: claim.claim.claimToken,
+          secret: { ...refreshedSecret, ciphertext: "G".repeat(32) },
+          accessTokenExpiresAt: new Date(refreshTime.getTime() + 2 * 60 * 60_000),
+          now: refreshTime
+        })
+      )
+    ).rejects.toMatchObject({ code: "conflict" });
+    await expect(repository.getConnection(ownerId, firstConnectionId)).resolves.toMatchObject({
+      grantRevision: 2,
+      secretCiphertext: refreshedSecret.ciphertext
+    });
+  });
+
+  it("decides expired-lease takeover from the database clock after an owner-lock wait", async () => {
+    const repository = createIntegrationConnectionRepository(harness.database);
+    await repository.confirmConnection(ownerId, confirmation());
+    const firstClaim = await repository.claimConnectionDiscovery(ownerId, firstConnectionId, {
+      expectedGrantRevision: 1,
+      now,
+      leaseMilliseconds: 10_000
+    });
+    if (firstClaim.kind !== "claimed") throw new Error("Expected the initial discovery claim.");
+    await harness.queryRows(
+      `update integration_connection_discovery_claims
+          set updated_at = clock_timestamp(),
+              claim_expires_at = clock_timestamp() + interval '1500 milliseconds'
+        where owner_id = $1::uuid and connection_id = $2::uuid`,
+      [ownerId, firstConnectionId]
+    );
+
+    const blocker = await harness.connect();
+    try {
+      await blocker.queryRows("begin");
+      const [backend] = await blocker.queryRows<{ pid: number }>("select pg_backend_pid() as pid");
+      if (!backend) throw new Error("Expected a PostgreSQL blocker backend.");
+      await blocker.queryRows("select pg_advisory_xact_lock(hashtextextended($1::text, 31))", [
+        ownerId
+      ]);
+      const takeover = repository.claimConnectionDiscovery(ownerId, firstConnectionId, {
+        expectedGrantRevision: 1,
+        now,
+        leaseMilliseconds: 10_000
+      });
+      await waitUntilBlockedBy(backend.pid, 1, "queued discovery claimant");
+      await new Promise((resolve) => setTimeout(resolve, 1_700));
+      await blocker.queryRows("commit");
+
+      const result = await settleWithin(takeover, "expired discovery takeover");
+      expect(result.kind).toBe("claimed");
+      if (result.kind !== "claimed") throw new Error("Expected an expired-lease takeover.");
+      expect(result.claim.claimToken).not.toBe(firstClaim.claim.claimToken);
+    } finally {
+      await blocker.queryRows("rollback").catch(() => undefined);
+      await blocker.close();
+    }
+  });
+
+  it("does not renew a lease that expires while its atomic update is waiting", async () => {
+    const repository = createIntegrationConnectionRepository(harness.database);
+    await repository.confirmConnection(ownerId, confirmation());
+    const claim = await repository.claimConnectionDiscovery(ownerId, firstConnectionId, {
+      expectedGrantRevision: 1,
+      now,
+      leaseMilliseconds: 10_000
+    });
+    if (claim.kind !== "claimed") throw new Error("Expected the discovery claim.");
+    await harness.queryRows(
+      `update integration_connection_discovery_claims
+          set updated_at = clock_timestamp(),
+              claim_expires_at = clock_timestamp() + interval '2 seconds'
+        where owner_id = $1::uuid and connection_id = $2::uuid`,
+      [ownerId, firstConnectionId]
+    );
+
+    const blocker = await harness.connect();
+    try {
+      await blocker.queryRows("begin");
+      const [backend] = await blocker.queryRows<{ pid: number }>("select pg_backend_pid() as pid");
+      if (!backend) throw new Error("Expected a PostgreSQL blocker backend.");
+      await blocker.queryRows("lock table integration_connection_discovery_claims in share mode");
+      const renewal = repository.renewConnectionDiscoveryClaim(ownerId, firstConnectionId, {
+        claimToken: claim.claim.claimToken,
+        expectedGrantRevision: 1,
+        now,
+        leaseMilliseconds: 10_000
+      });
+      await waitUntilBlockedBy(backend.pid, 1, "queued discovery renewal");
+      await new Promise((resolve) => setTimeout(resolve, 2_200));
+      await blocker.queryRows("commit");
+
+      await expect(settleWithin(renewal, "expired discovery renewal")).resolves.toBeNull();
+      await expect(
+        harness.queryRows<{ active: boolean; claimToken: string }>(
+          `select claim_token as "claimToken",
+                  claim_expires_at > clock_timestamp() as active
+             from integration_connection_discovery_claims
+            where owner_id = $1::uuid and connection_id = $2::uuid`,
+          [ownerId, firstConnectionId]
+        )
+      ).resolves.toEqual([{ active: false, claimToken: claim.claim.claimToken }]);
+    } finally {
+      await blocker.queryRows("rollback").catch(() => undefined);
+      await blocker.close();
+      await repository.releaseConnectionDiscoveryClaim(ownerId, firstConnectionId, {
+        claimToken: claim.claim.claimToken,
+        now
+      });
+    }
+  });
+
+  it("persists discovery-pending and owner-scoped connection health transitions", async () => {
+    const repository = createIntegrationConnectionRepository(harness.database);
+    const confirmed = await repository.confirmConnection(
+      ownerId,
+      confirmation({
+        initialStatus: {
+          health: "degraded",
+          state: "syncing",
+          statusReason: "resource_discovery_pending"
+        }
+      })
+    );
+    expect(confirmed.connection).toMatchObject({
+      health: "degraded",
+      state: "syncing",
+      statusReason: "resource_discovery_pending",
+      consecutiveFailures: 0
+    });
+
+    const confirmedAt = new Date(now.getTime() + 60_000);
+    await expect(
+      repository.updateConnectionHealth(ownerId, firstConnectionId, {
+        expectedGrantRevision: confirmed.connection.grantRevision,
+        health: "healthy",
+        state: null,
+        statusReason: null,
+        consecutiveFailures: 0,
+        retryNotBefore: null,
+        confirmedAt,
+        now: confirmedAt
+      })
+    ).resolves.toMatchObject({
+      id: firstConnectionId,
+      ownerId,
+      health: "healthy",
+      state: null,
+      statusReason: null,
+      lastConfirmedAt: confirmedAt
+    });
+    await expect(
+      repository.updateConnectionHealth(otherOwnerId, firstConnectionId, {
+        expectedGrantRevision: confirmed.connection.grantRevision,
+        health: "degraded",
+        state: "needs_attention",
+        statusReason: "resource_discovery_failed",
+        consecutiveFailures: 1,
+        retryNotBefore: null,
+        now: new Date(confirmedAt.getTime() + 60_000)
+      })
+    ).resolves.toBeNull();
+    await expect(
+      repository.updateConnectionHealth(ownerId, firstConnectionId, {
+        expectedGrantRevision: confirmed.connection.grantRevision + 1,
+        health: "degraded",
+        state: "needs_attention",
+        statusReason: "resource_discovery_failed",
+        consecutiveFailures: 1,
+        retryNotBefore: null,
+        now: new Date(confirmedAt.getTime() + 60_000)
+      })
+    ).resolves.toBeNull();
   });
 
   it("survives GitHub work-source maintenance while its provider subject is still referenced", async () => {
@@ -822,6 +1187,64 @@ describePostgres("provider-neutral integration connection persistence", () => {
         [ownerId]
       )
     ).resolves.toEqual([{ id: firstTransactionId, outcome: "cancelled" }]);
+  });
+
+  it("bounds owner OAuth transactions and prunes expired rows before accepting another", async () => {
+    const repository = createIntegrationConnectionRepository(harness.database);
+    for (let index = 0; index < INTEGRATION_OAUTH_TRANSACTION_LIMIT_PER_OWNER; index += 1) {
+      const sessionIdentity = session(`bounded-session-${index}`);
+      await repository.createOAuthTransaction(ownerId, {
+        id: `c3${String(index).padStart(6, "0")}-0000-4000-8000-${String(index + 1).padStart(12, "0")}`,
+        provider: "azure_devops",
+        stateHash: digest(`bounded-state-${index}`),
+        sessionIdHash: sessionIdentity.hash,
+        sessionIdKeyVersion: sessionIdentity.keyVersion,
+        mode: "connect",
+        authorizationIntent: "connect",
+        payload: secret,
+        expiresAt: new Date(now.getTime() + 60_000),
+        now
+      });
+    }
+    const overflowSession = session("bounded-session-overflow");
+    await expect(
+      repository.createOAuthTransaction(ownerId, {
+        id: "c3999999-0000-4000-8000-000000000999",
+        provider: "azure_devops",
+        stateHash: digest("bounded-state-overflow"),
+        sessionIdHash: overflowSession.hash,
+        sessionIdKeyVersion: overflowSession.keyVersion,
+        mode: "connect",
+        authorizationIntent: "connect",
+        payload: secret,
+        expiresAt: new Date(now.getTime() + 60_000),
+        now
+      })
+    ).rejects.toMatchObject({ code: "oauth_transaction_limit" });
+
+    const afterExpiry = new Date(now.getTime() + 60_001);
+    await expect(
+      repository.createOAuthTransaction(ownerId, {
+        id: "c3999999-0000-4000-8000-000000001000",
+        provider: "azure_devops",
+        stateHash: digest("bounded-state-after-expiry"),
+        sessionIdHash: overflowSession.hash,
+        sessionIdKeyVersion: overflowSession.keyVersion,
+        mode: "connect",
+        authorizationIntent: "connect",
+        payload: secret,
+        expiresAt: new Date(afterExpiry.getTime() + 60_000),
+        now: afterExpiry
+      })
+    ).resolves.toMatchObject({ id: "c3999999-0000-4000-8000-000000001000" });
+    await expect(
+      harness.queryRows(
+        `select count(*)::integer as count
+           from integration_oauth_transactions
+          where owner_id = $1::uuid`,
+        [ownerId]
+      )
+    ).resolves.toEqual([{ count: 1 }]);
   });
 
   it("cascades an account deletion without weakening the shared-subject restriction", async () => {

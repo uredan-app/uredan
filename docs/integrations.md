@@ -80,31 +80,45 @@ separate capabilities and rollout gates. Reviewed posting does not authorize
 `chat:write.public` or impersonation, and Slack Lists remain unimplemented
 until their separate accepted decision.
 
-The source tree contains an inert Azure DevOps v1 manifest plus pure request,
-response-projection, identity, URL, pagination, rate-limit, and Microsoft Entra
-OAuth transport contracts. The transport fixes the organization-only v2
-authority, code-only PKCE request, Azure DevOps resource `/.default` scope,
-server-side token exchange, exact granted-permission verification, forced
-consent repair for a partial prior grant, tenant-specific signing keys, and
-tenant-bound ID-token verification, but has no route or runtime caller.
-Retryable provider failures stay distinct from reconnect-required grants. These
-contracts are exported or directly testable for deterministic conformance work
-but intentionally omitted from the production registry and immutable
-manifest-history ledger.
+The source tree contains an unregistered Azure DevOps v1 manifest plus pure
+request, response-projection, identity, URL, pagination, rate-limit, and
+Microsoft Entra OAuth transport contracts. Its only production caller is the
+default-off Settings account-administration coordinator; it cannot discover
+Available work, capture/link tasks, poll in the background, or serve MCP. The
+transport fixes the organization-only v2 authority, code-only PKCE request,
+Azure DevOps resource `/.default` scope, server-side token exchange, exact
+granted-permission verification, forced-consent repair for a partial prior
+grant, tenant-specific signing keys, and tenant-bound ID-token verification.
+Retryable provider failures stay distinct from reconnect-required grants. The
+provider remains omitted from the production registry and immutable
+manifest-history ledger until runtime and browser/MCP conformance ship.
 
-The database package also contains an inert, additive connection anchor and
-durable OAuth transaction boundary. `integration_connections` resolves its
+The database package contains an additive connection anchor and durable OAuth
+transaction boundary. `integration_connections` resolves its
 provider through the owner-scoped `integration_provider_subjects` row rather
 than widening the deployed GitHub connection table. It retains only versioned
 identity hashes, a bounded display label, the exact confirmed permission names,
 an encrypted credential envelope, expiry, and manifest-aligned health state.
+The envelope retains only the tokens plus minimal issuer/object/profile IDs
+needed to revalidate refreshed grants and rotate HMAC keys; unused tenant,
+subject, and display-name ID-token claims are discarded after callback.
+`integration_connection_discovery_claims` adds one short-lived, owner- and
+connection-scoped token lease for Azure provider work. A claimant installs or
+reclaims the row while holding the same owner and connection locks used by
+grant persistence; a concurrent follower observes the live expiry and makes no
+token or provider request. Grant refresh preserves only the exact active claim,
+while reconnect replaces the grant and clears an older claim. Every lease
+decision locks the claim row before reading a fresh database
+`clock_timestamp()`; caller timestamps cannot keep an expired worker alive.
 `integration_oauth_transactions` stores only hashed state/session bindings and
 an encrypted PKCE/nonce payload that is valid for at most 15 minutes and then
-eligible for bounded cleanup. No cleanup scheduler is wired in this inert
-slice. Consumption is one-time, and successful connection confirmation plus
-the terminal callback result commit in one database transaction. Duplicate
-callbacks return the retained terminal result; wrong-account or stale
-reconnects cannot mutate the connection.
+eligible for bounded cleanup. Creation holds the owner lock, deletes that
+owner's expired Azure transactions, and enforces at most 20 retained
+transactions per owner, so abandoned Connect attempts cannot grow without
+bound even without a scheduler. Consumption is one-time, and successful
+connection confirmation plus the terminal callback result commit in one
+database transaction. Duplicate callbacks return the retained terminal result;
+wrong-account or stale reconnects cannot mutate the connection.
 
 The isolated connection repository currently accepts only the exact Azure
 DevOps issuer shape and `vso.profile`, `vso.work`, and `vso.code` bundle. A
@@ -124,26 +138,76 @@ predicates. The parent uniqueness/FK path also carries provider and requires
 the complete hierarchy to be observed through that same connection. Two
 accounts can therefore observe one canonical resource without merging their
 presentation or health.
+`integration_resource_discovery_omissions` retains a current-revision,
+direction-scoped reason when repository enumeration fails beneath an otherwise
+available organization or project. It is an observation child, not connection
+health and not a fabricated repository row, so a first-time Repos permission
+failure remains distinguishable from a verified empty repository list while
+Boards stays usable.
 
 Resource confirmation locks and verifies the exact Azure connection,
-provider-subject anchor, and current grant revision before writing. Exact
+provider-subject anchor, current grant revision, and live discovery token
+before writing. The complete resource snapshot, replacement omission set,
+Healthy connection transition, and exact claim deletion commit atomically, so
+an expired or replaced worker cannot publish resources or health. Exact
 replay creates no row and advances no version; older or same-time conflicting
 confirmation, a stale reconnect revision, digest collision, cross-owner
 reference, cross-provider graft, wrong hierarchy, unavailable or tombstoned
 selection, and stale selection CAS fail closed with static errors. Deselecting
-a parent also deselects its retained descendants atomically. A later healthy
-confirmation may advance freshness without churning the selection CAS version
-when no semantic observation field changed. The 500-resource connection limit
-is enforced before a write can partially commit.
+a parent also deselects its retained descendants atomically. New selection
+rechecks the enabled Boards/Repos directions, the full healthy selected
+ancestor chain, the current grant revision, and current-revision repository
+omissions inside the same owner-locked transaction; deselection bypasses those
+availability gates so cleanup remains possible after reconnect or disablement.
+A later healthy confirmation may advance freshness without churning the
+selection CAS version when no semantic observation field changed. Enumeration
+stops before an eleventh project page for one organization, and the
+500-resource connection limit is enforced during accumulation and again before
+a write can partially commit.
 
-The connection and selectable-resource repositories have no app route,
-configuration reader, background claimant, Settings caller, or provider HTTP
-caller. Reconnect confirmation uses a monotonic grant revision and
+The authenticated Settings adapter owns these account-administration routes:
+
+- `POST /api/integrations/azure-devops/connect`;
+- `GET /api/integrations/azure-devops/callback`;
+- `GET /api/integrations/azure-devops/accounts`;
+- `DELETE /api/integrations/azure-devops/accounts/[accountId]`;
+- `POST /api/integrations/azure-devops/accounts/[accountId]/reconnect`;
+- `POST /api/integrations/azure-devops/accounts/[accountId]/refresh`; and
+- `PATCH /api/integrations/azure-devops/accounts/[accountId]/resources/[resourceId]`.
+
+The routes derive owner and session identity from validated authentication,
+enforce same-origin mutation, owner rollout, entitlement, rate-limit, bounded
+input, and no-store response contracts, and call one server-only coordinator.
+After consuming a fresh callback transaction, the coordinator rechecks the
+session's writable entitlement and records an error without exchanging the
+authorization code if access became read-only; Disconnect remains available
+for local cleanup.
+This Settings surface uses ADR 0043's account-administration exemption and adds
+no MCP tool. Reconnect confirmation uses a monotonic grant revision and
 compare-and-swap; stale overlapping reconnects and resource writes fail closed.
-Token refresh and provider-derived health updates remain deferred. The local
-purge method is deliberately not a complete Disconnect operation; a later
-owner-scoped service must first fence new work and attempt the accepted
-best-effort remote cleanup before invoking it.
+New and refreshed grants are persisted as Degraded/Syncing before discovery;
+only a complete resource confirmation makes the connection Healthy. A
+provider-requested future retry time is persisted and blocks an immediate
+manual retry. Resource-scoped unavailable or permission failures remain on the
+smallest resource instead of degrading every connection, and a complete
+discovery marks omitted resources unavailable rather than leaving stale scope
+healthy. Repository-subtree omission scopes retain permission loss separately
+from provider disappearance. Callback, reconnect discovery, and manual refresh
+all acquire the same database-backed per-connection discovery claim before
+token refresh or provider work and renew it during bounded enumeration. A
+concurrent manual follower returns HTTP 202 with `coalesced: true` and makes no
+outbound request. Success atomically releases the exact claim with the snapshot;
+failure health and cleanup are token-, expiry-, and refreshed-grant-revision
+fenced, so an expired worker cannot overwrite its successor. Persisted account
+labels come only from the provider adapter's validated Azure profile response;
+the broader Entra ID-token display name is not retained.
+
+Disconnect is deliberately local-authoritative: it purges the encrypted grant
+and connection-scoped resource observations, returns remote revocation as
+unconfirmed, and never claims Microsoft tenant consent was removed. The Entra
+flow has no token-specific revocation endpoint. Provider disablement still
+retains this cleanup path, while every authorization callback rechecks its
+owner's rollout membership before consuming the durable transaction.
 
 An additional inert Azure-only item repository now accepts one complete
 zero-or-more replacement set for one selected project and Boards work-item kind,
@@ -225,10 +289,12 @@ Work-item responses must also return `System.TeamProject` equal to the current
 selected-project label. That field is used only to reject moved or mismatched
 work items and is discarded from the retained projection.
 
-Azure remains unregistered. No production code constructs this provider or
-makes an Azure request, and there is still no polling coordinator, route,
-Settings UI, browser capability, MCP tool, task link, task-capture mutation,
-cleanup scheduler, or provider payload retention. This work does not alter
+Azure remains unregistered. The default-off Settings account-administration
+coordinator is the provider's only production caller and may make the bounded
+profile/resource calls needed for explicit Connect or Refresh. There is still
+no polling coordinator, Settings UI composition, Available work/browser
+capability, MCP tool, task link, task-capture mutation, or provider payload
+retention. This work does not alter
 GitHub or Calendar storage, widen the GitHub v1 browser/MCP DTO, or activate
 product behavior. Durable policy scopes, source-link cutover, provider-neutral
 application capabilities, browser/MCP adapters, runtime gates, and rollout
@@ -261,6 +327,14 @@ legacy GitHub item/link tables nor makes Azure discovery or capture reachable.
 Rollback disables any future item writer and keeps the additive tables for a
 forward fix; it does not delete retained observations or down-migrate shared
 data.
+
+Migration 0042 adds only `integration_connection_discovery_claims` and
+`integration_resource_discovery_omissions` plus their owner-scoped foreign
+keys, checks, and indexes. It alters or backfills no deployed row. Rollback
+disables Azure Connect/Refresh and promotes a compatible application while
+leaving both additive tables in place; a forward fix may reclaim expired claim
+rows or replace omission projections, but must not down-migrate shared data or
+publish a resource snapshot without the exact live claim.
 
 Before a second provider receives a resource writer, the connection foundation
 needs its separately reviewed online preparer for a provider-bearing subject
