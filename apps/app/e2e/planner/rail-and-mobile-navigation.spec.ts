@@ -6,6 +6,7 @@ import {
   appNotification,
   expectNoAxeViolations,
   expectNoDocumentOverflow,
+  expectNoDocumentVerticalOverflow,
   gotoPlanner,
   isCompactLayout,
   openPlannerTaskPlanning,
@@ -92,21 +93,31 @@ test("configures, filters, dismisses, and restores desktop Planner quick links",
 
   const plannerMain = page.locator("[data-planner-main]");
   const plannerScroller = page.locator("[data-planner-scroll-container]");
+  const plannerLayout = page.locator("[data-planner-layout]");
+  const braindumpPanel = page.locator("[data-planner-left-rail]");
+  const weeklyPlanner = page.getByRole("region", { name: "Weekly planner" });
   await expect(plannerMain).toHaveCSS("padding-top", "0px");
   await expect(plannerMain).toHaveCSS("padding-right", "0px");
   await expect(plannerMain).toHaveCSS("padding-bottom", "0px");
   await expect(plannerMain).toHaveCSS("padding-left", "0px");
   await expect(plannerScroller).toHaveCSS("padding-bottom", "0px");
 
-  const [mainBox, sidebarBox, scrollerBox] = await Promise.all([
-    plannerMain.boundingBox(),
-    sidebar.boundingBox(),
-    plannerScroller.boundingBox()
-  ]);
+  const [mainBox, sidebarBox, scrollerBox, layoutBox, braindumpBox, weeklyPlannerBox] =
+    await Promise.all([
+      plannerMain.boundingBox(),
+      sidebar.boundingBox(),
+      plannerScroller.boundingBox(),
+      plannerLayout.boundingBox(),
+      braindumpPanel.boundingBox(),
+      weeklyPlanner.boundingBox()
+    ]);
   const viewport = page.viewportSize();
   expect(mainBox).not.toBeNull();
   expect(sidebarBox).not.toBeNull();
   expect(scrollerBox).not.toBeNull();
+  expect(layoutBox).not.toBeNull();
+  expect(braindumpBox).not.toBeNull();
+  expect(weeklyPlannerBox).not.toBeNull();
   expect(viewport).not.toBeNull();
   expect(Math.abs(mainBox!.x)).toBeLessThanOrEqual(1);
   expect(Math.abs(mainBox!.x + mainBox!.width - viewport!.width)).toBeLessThanOrEqual(1);
@@ -121,6 +132,17 @@ test("configures, filters, dismisses, and restores desktop Planner quick links",
   expect(
     Math.abs(scrollerBox!.y + scrollerBox!.height - (mainBox!.y + mainBox!.height))
   ).toBeLessThanOrEqual(1);
+  expect(Math.abs(braindumpBox!.x - scrollerBox!.x - 12)).toBeLessThanOrEqual(1);
+  expect(Math.abs(braindumpBox!.y - scrollerBox!.y - 12)).toBeLessThanOrEqual(1);
+  expect(
+    Math.abs(scrollerBox!.y + scrollerBox!.height - braindumpBox!.y - braindumpBox!.height - 12)
+  ).toBeLessThanOrEqual(1);
+  expect(
+    Math.abs(weeklyPlannerBox!.x - braindumpBox!.x - braindumpBox!.width - 12)
+  ).toBeLessThanOrEqual(1);
+  expect(Math.abs(weeklyPlannerBox!.y - scrollerBox!.y - 12)).toBeLessThanOrEqual(1);
+  expect(Math.abs(layoutBox!.y - scrollerBox!.y)).toBeLessThanOrEqual(1);
+  await expectNoDocumentVerticalOverflow(page);
 
   const addQuickLink = sidebar.getByRole("button", {
     name: "Add or remove Planner quick links"
@@ -252,6 +274,18 @@ test("configures, filters, dismisses, and restores desktop Planner quick links",
 
   await page.getByRole("button", { name: "Hide Braindump" }).click();
   await expect(page.getByRole("complementary", { name: "Braindump" })).toHaveCount(0);
+  await expect(plannerLayout).toHaveCSS("padding-left", "0px");
+  await expect(plannerLayout).toHaveCSS("padding-right", "0px");
+  const [collapsedScrollerBox, collapsedWeeklyPlannerBox] = await Promise.all([
+    plannerScroller.boundingBox(),
+    weeklyPlanner.boundingBox()
+  ]);
+  expect(collapsedScrollerBox).not.toBeNull();
+  expect(collapsedWeeklyPlannerBox).not.toBeNull();
+  expect(Math.abs(collapsedWeeklyPlannerBox!.x - collapsedScrollerBox!.x)).toBeLessThanOrEqual(1);
+  expect(Math.abs(collapsedWeeklyPlannerBox!.y - collapsedScrollerBox!.y - 12)).toBeLessThanOrEqual(
+    1
+  );
   await sidebar.getByRole("button", { name: "Braindump" }).click();
   const braindump = page.getByRole("complementary", { name: "Braindump" });
   await expect(braindump).toBeVisible();
