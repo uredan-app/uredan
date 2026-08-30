@@ -1415,8 +1415,12 @@ Authenticated navigation and Tasks:
   add another planning rail, task store, or top-level destination.
 - Planner may place one 48 px, device-local quick-links rail before its
   scrollable work surface on desktop. Keep it flush with the physical left
-  content edge with one quiet right divider; do not render a heading, outer
-  rounded card, visible item labels, or an inward page gutter. Every shortcut,
+  content edge with one quiet right divider; the rail and Planner scroller fill
+  the remaining shell height, meet without an outer gutter, and let the
+  scroller reach the physical right and bottom content edges. Keep spacing
+  inside the Planner between its work rail, Backlog, and day columns. Do not
+  render a heading, outer rounded card, visible item labels, or an inward page
+  gutter, including when the quick-links rail is dismissed. Every shortcut,
   `+`, and Dismiss control is a 32 px icon-only button with a complete accessible
   name, hover title, and focus ring. It curates shortcuts to existing smart
   views, one-property List/priority filters, and configured work-source panels;

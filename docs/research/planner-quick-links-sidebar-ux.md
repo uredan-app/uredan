@@ -45,6 +45,18 @@ carried by the rail's accessible name. No additional pre-change development
 server was needed; the live capture, committed visual baseline, current code,
 and tests establish the affected geometry and interaction state.
 
+A second supplied production capture on 2026-08-30 confirms the compact rail
+and item behavior are present, but also exposes an outer-shell regression. The
+task-list Planner still inherits 12 px of desktop top padding, 16 px of right
+and bottom padding, a 12 px gap between the quick-links rail and the horizontal
+Planner scroller, and 8 px of scroller bottom padding. Those insets make the
+rail stop short of the available top and bottom edges and make the continuous
+Planner surface appear clipped before the right and bottom viewport edges.
+This is presentation-only evidence from the supplied live capture; no account
+data was inspected. The accepted Uredan viewport-height shell and this brief's
+existing physical-edge decision already define the correction, so additional
+external-product research would not change it.
+
 The standard Planner entry remains zero extra steps. Opening a configured view
 or source changes from navigating or opening the work rail and choosing its tab
 to one shortcut activation. Adding or removing a shortcut is **hover/focus the
@@ -146,8 +158,9 @@ source unless the active shortcut itself is removed. Escape/outside dismissal
 closes the popover and returns focus to `+`.
 
 Keep an icon-only **Dismiss quick links** control at the bottom of the rail.
-Dismissal clears any active presentation filter, removes the edge rail, and
-restores the ordinary desktop page inset. **Settings -> Appearance -> Planner
+Dismissal clears any active presentation filter and removes only the edge rail;
+the task-list Planner remains edge to edge without introducing a page inset.
+**Settings -> Appearance -> Planner
 quick links on this device** restores or hides it without changing configured
 items, order, dividers, or view options.
 
@@ -166,10 +179,15 @@ items, order, dividers, or view options.
 - **Desktop:** the quick-links rail is a 48 px fixed-width sibling of the
   Planner scroller and reaches the physical left content edge. The existing
   Braindump rail remains sticky inside the continuous horizontal work surface.
-  Dismissal removes the full quick-links width and restores the normal page
-  inset. The rail is also available while Planner's right-side Timeline panel
-  is open, but not in the full-day Plan surface where cards are arranged by
-  time rather than filtered.
+  The rail and scroller share the same top and bottom edges, fill the remaining
+  authenticated shell height, and leave no outer desktop page padding or gap
+  between them. The scroller reaches the physical right and bottom content
+  edges; existing gaps remain inside the Planner between Braindump, Backlog,
+  and day columns. Dismissal removes the full quick-links width without adding
+  another inset. Platform safe-area insets still protect interactive content.
+  The rail is also available while Planner's right-side Timeline panel is open,
+  but not in the full-day Plan surface where cards are arranged by time rather
+  than filtered.
 - **Mobile/touch:** no quick-links rail or extra navigation item renders below
   768 px. Existing mobile Planner, Braindump, Tasks, swipes, and safe-area
   behavior remain unchanged. Settings describes the preference as desktop and
@@ -212,7 +230,9 @@ items, order, dividers, or view options.
   and focus reveal, active-filter clearing, source callbacks, dismissal, and
   focus return.
 - In desktop browser coverage, assert the 48 px flush edge geometry, absent
-  heading/visible labels, named icon titles, small `+`/Dismiss controls, add a
+  heading/visible labels, shared rail/scroller top and bottom edges, zero gap
+  between them, a scroller that reaches the right and bottom content edges,
+  named icon titles, small `+`/Dismiss controls, add a
   List shortcut, reorder it by pointer drag and verify persistence, use the
   context menu to add a divider and turn off empty days, verify only genuinely
   empty successful desktop days disappear, verify unrelated cards and filtered

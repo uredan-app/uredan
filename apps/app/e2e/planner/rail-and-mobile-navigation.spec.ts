@@ -57,6 +57,38 @@ test("configures, filters, dismisses, and restores desktop Planner quick links",
     .toBeGreaterThanOrEqual(31);
   await expect.poll(async () => (await allTasks.boundingBox())?.width ?? 0).toBeLessThanOrEqual(33);
 
+  const plannerMain = page.locator("[data-planner-main]");
+  const plannerScroller = page.locator("[data-planner-scroll-container]");
+  await expect(plannerMain).toHaveCSS("padding-top", "0px");
+  await expect(plannerMain).toHaveCSS("padding-right", "0px");
+  await expect(plannerMain).toHaveCSS("padding-bottom", "0px");
+  await expect(plannerMain).toHaveCSS("padding-left", "0px");
+  await expect(plannerScroller).toHaveCSS("padding-bottom", "0px");
+
+  const [mainBox, sidebarBox, scrollerBox] = await Promise.all([
+    plannerMain.boundingBox(),
+    sidebar.boundingBox(),
+    plannerScroller.boundingBox()
+  ]);
+  const viewport = page.viewportSize();
+  expect(mainBox).not.toBeNull();
+  expect(sidebarBox).not.toBeNull();
+  expect(scrollerBox).not.toBeNull();
+  expect(viewport).not.toBeNull();
+  expect(Math.abs(mainBox!.x)).toBeLessThanOrEqual(1);
+  expect(Math.abs(mainBox!.x + mainBox!.width - viewport!.width)).toBeLessThanOrEqual(1);
+  expect(Math.abs(mainBox!.y + mainBox!.height - viewport!.height)).toBeLessThanOrEqual(1);
+  expect(Math.abs(sidebarBox!.y - mainBox!.y)).toBeLessThanOrEqual(1);
+  expect(
+    Math.abs(sidebarBox!.y + sidebarBox!.height - (mainBox!.y + mainBox!.height))
+  ).toBeLessThanOrEqual(1);
+  expect(Math.abs(scrollerBox!.x - (sidebarBox!.x + sidebarBox!.width))).toBeLessThanOrEqual(1);
+  expect(Math.abs(scrollerBox!.y - mainBox!.y)).toBeLessThanOrEqual(1);
+  expect(Math.abs(scrollerBox!.x + scrollerBox!.width - viewport!.width)).toBeLessThanOrEqual(1);
+  expect(
+    Math.abs(scrollerBox!.y + scrollerBox!.height - (mainBox!.y + mainBox!.height))
+  ).toBeLessThanOrEqual(1);
+
   const addQuickLink = sidebar.getByRole("button", {
     name: "Add or remove Planner quick links"
   });
@@ -170,12 +202,11 @@ test("configures, filters, dismisses, and restores desktop Planner quick links",
   await expect(braindump).toBeVisible();
   await expect(braindump.getByRole("tab", { name: "Braindump" })).toBeFocused();
 
-  const scroller = page.locator("[data-planner-scroll-container]");
-  const widthBeforeDismissal = (await scroller.boundingBox())!.width;
+  const widthBeforeDismissal = (await plannerScroller.boundingBox())!.width;
   await sidebar.getByRole("button", { name: "Dismiss quick links" }).click();
   await expect(sidebar).toHaveCount(0);
   await expect
-    .poll(async () => (await scroller.boundingBox())!.width)
+    .poll(async () => (await plannerScroller.boundingBox())!.width)
     .toBeGreaterThan(widthBeforeDismissal + 36);
 
   await page.goto(`${APP_URL}/settings/appearance`);
