@@ -3064,6 +3064,64 @@ contract is recorded in
 [`azure-devops-work-sources-ux.md`](../research/azure-devops-work-sources-ux.md)
 and [ADR 0043](../adr/0043-read-only-azure-devops-work-sources.md).
 
+## Gmail capture and reviewed drafts
+
+Gmail extends the provider-neutral **Capture** outcome; it does not add an
+inbox, destination, Planner-header action, task-card command, onboarding step,
+or recurring planning step. Keep independently authorized Gmail accounts in
+canonical `/settings/integrations`, separate from Google sign-in and Google
+Calendar. One provider group contains separate **Current-message capture** and
+**Gmail draft creation** capability states. Draft permission may be absent,
+denied, revoked, or disabled without degrading capture.
+
+Capture lives in the provider-owned Google Workspace add-on on the message
+already in view. Its card names the verified account, exposes one editable task
+title and canonical placement, and offers **Add** or **Add to...**. **Add**
+creates a linked Braindump task; **Add to...** reuses the existing deterministic
+destination interaction. Both actions remain blocked until the provider adapter
+has used a documented, live-verified provider-supported mechanism to validate a
+safe, account-aware Gmail backlink for the verified account and exact current
+message. Until that conformance gate passes, capture remains unavailable; this
+guide assumes no Gmail URL shape. A missing or unsafe backlink commits no task,
+link, or receipt and never falls back to an unlinked task. The card does not
+reproduce Quick Add properties, show a message body or excerpt, copy quoted
+history or attachments, browse the mailbox, or depend on drag. Exact duplicate
+capture renders **Already added** with the available task action instead of
+creating another task.
+
+Task provenance names Gmail, retained account state, capture time, and **Last
+confirmed at capture** in text. Never label this source **Synced** or **Up to
+date**. A newly captured source begins with the validated, account-aware **Open
+in Gmail** action required by the atomic capture. Show **Source link
+unavailable** only after later client incompatibility, account or consent loss,
+disconnect, or provider rejection; it is never an initial-capture fallback and
+does not block local task work. Gmail read, archive, label, thread, message, and
+draft lifecycle never change task state. **Remove Gmail link** is Uredan-only
+and uses the shared Undo contract.
+
+Place **Prepare Gmail draft** inside existing Task details. It expands an inline
+review section rather than a nested modal. Show labelled, editable account, To,
+Cc, Bcc, subject, and body fields plus the external consequence before **Create
+Gmail draft**. Task notes, checklists, labels, dates, attachments, and quoted
+message content are not copied automatically. After provider acknowledgement,
+show **Draft created in Gmail** and an available provider action; never claim
+sent, delivered, read, replied, synchronized, or task completion. An ambiguous
+provider timeout renders **Creation uncertain**, disables automatic retry for
+that idempotency key, and makes any possible duplicate a new warned action.
+
+The Gmail card uses provider-owned semantic card widgets and adds no Uredan
+animation, sound, or provider-colored status system. Uredan Task details and
+Settings retain 375 px, 200% zoom, 44 px touch-target, keyboard, screen-reader,
+high-contrast, and reduced-motion behavior. Account, recipient, permission,
+source state, and action remain explicit without hover or color-only meaning.
+Google owns host-card focus; Settings callbacks and Uredan surfaces retain the
+existing deterministic focus-return contract.
+
+The full field, permission, privacy, identity, idempotency, state, parity, and
+verification contract is recorded in
+[`gmail-integration-ux.md`](../research/gmail-integration-ux.md) and
+[ADR 0048](../adr/0048-gmail-explicit-message-capture-and-reviewed-draft-handoff.md).
+
 ## Provider-neutral integrations platform
 
 General integrations reuse the accepted Calendar, GitHub, MCP, and work-session

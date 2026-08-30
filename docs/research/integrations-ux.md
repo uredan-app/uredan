@@ -2,11 +2,15 @@
 
 Status: accepted product direction and implementation gate
 
-Last reviewed: 2026-08-23
+Last reviewed: 2026-08-30
 
 Minimum-step setup, account-management, state, accessibility, and tested
 prototype details are specified in
 [Minimum-step Integrations setup flow](./integrations-setup-flow-ux.md).
+
+The accepted Gmail-specific current-message capture, reviewed draft, privacy,
+permission, and provider-presentation contract is specified in
+[Gmail explicit message capture and reviewed draft handoff](./gmail-integration-ux.md).
 
 ## User outcome and frequency
 
@@ -126,6 +130,12 @@ The exact interaction decisions already have accepted, recent research:
 - [MCP AI access UX](./mcp-ai-access-ux.md) accepts provider-neutral client
   setup and revocation in Settings, with no Planner destination or copied
   bearer secret.
+- [Gmail explicit message capture and reviewed draft handoff](./gmail-integration-ux.md),
+  reviewed 2026-08-30, accepts current-message metadata capture through a
+  Workspace add-on, no message body in v1, durable exact provenance, and a
+  separately permissioned reviewed Gmail draft with no send method. Its current
+  product comparison covers Todoist's selected-message Workspace add-on and
+  rejects Akiflow's star/label import and automatic completion coupling.
 
 The updated #193 roadmap was reviewed on 2026-08-23 against these accepted
 patterns. Its additional current official evidence from Todoist, Akiflow,
@@ -204,6 +214,14 @@ context. Do not add a permanent Planner lane or generic inbox.
 drag use the same atomic capability for deterministic Planner, Backlog, List,
 or compatible Tasks destinations. Touch and keyboard never depend on drag.
 Source rows remain distinct from tasks until authoritative creation succeeds.
+A `capture_link` commit always includes a provider-adapter-validated safe
+backlink. If an exact account-aware backlink cannot be constructed and
+validated, the provider action fails without a task or link; it never falls
+back to ordinary unlinked capture. **Source link unavailable** describes only a
+later retained-source state after an initially valid action becomes unusable.
+Each provider must document and live-verify its provider-supported link
+mechanism before implementation encodes a validator; the platform contract does
+not authorize a guessed URL shape.
 A duplicate exact source returns the existing task instead of creating a
 second one. Success focuses the next available row or the panel's empty state;
 failure preserves the source row and initiating focus. Escape cancels drag or
