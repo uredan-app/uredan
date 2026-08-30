@@ -125,6 +125,7 @@ import { useAutomaticDurationProgress } from "@/lib/automatic-duration-progress"
 import { useCompletionCelebrationPreference } from "@/lib/completion-celebration-preference";
 import { playTaskCompletionSound, prepareTaskCompletionSound } from "@/lib/task-completion-sound";
 import {
+  isPlannerQuickLinkTodayOnly,
   plannerQuickLinkMatchesTask,
   type PlannerQuickLinkSourceId,
   type PlannerQuickLinkTaskFilterId,
@@ -204,6 +205,7 @@ import {
   TaskScheduledTimePicker,
   TaskStatusContextMenu,
   TaskStatusPicker,
+  TooltipProvider,
   TrialBanner,
   WorkSourceTabs,
   buttonVariants,
@@ -5149,6 +5151,11 @@ export function PlannerClient({
       : [];
   const plannerQuickLinkFilterActive =
     !isNarrowViewport && plannerQuickLinkFilter !== null && plannerQuickLinkFilter !== "smart:all";
+  const plannerQuickLinkTodayOnly = isPlannerQuickLinkTodayOnly(
+    plannerQuickLinkFilter,
+    plannerQuickLinkDisplayEmptyDays,
+    isNarrowViewport
+  );
   useLayoutEffect(() => {
     if (mobileViewInitializedRef.current) return;
     mobileViewInitializedRef.current = true;
@@ -6563,14 +6570,16 @@ export function PlannerClient({
             )}
           >
             {plannerQuickLinksVisible ? (
-              <PlannerQuickLinksSidebar
-                activeFilter={plannerQuickLinkFilter}
-                activeSource={activePlannerQuickLinkSource}
-                githubAvailable={workSourcesEnabled && availableWork.sourcesConfigured}
-                lists={quickAddLists}
-                onFilterChange={applyPlannerQuickLinkFilter}
-                onOpenSource={openPlannerQuickLinkSource}
-              />
+              <TooltipProvider>
+                <PlannerQuickLinksSidebar
+                  activeFilter={plannerQuickLinkFilter}
+                  activeSource={activePlannerQuickLinkSource}
+                  githubAvailable={workSourcesEnabled && availableWork.sourcesConfigured}
+                  lists={quickAddLists}
+                  onFilterChange={applyPlannerQuickLinkFilter}
+                  onOpenSource={openPlannerQuickLinkSource}
+                />
+              </TooltipProvider>
             ) : null}
             <div
               data-planner-scroll-container
@@ -6616,6 +6625,7 @@ export function PlannerClient({
                   >
                     <div className="flex min-w-0 gap-3 md:h-full md:min-h-0 md:w-max md:snap-x">
                       {dates.flatMap((date) => {
+                        if (plannerQuickLinkTodayOnly && date !== today) return [];
                         const canonicalDayTasks = groups[date] ?? [];
                         const dayTasks = displayedPlannerGroups[date] ?? [];
                         const dayColumnClass = cn(
@@ -6682,6 +6692,7 @@ export function PlannerClient({
                             </>
                           ) : undefined;
                         const hideEmptyPlannerDay =
+                          !plannerQuickLinkTodayOnly &&
                           !isNarrowViewport &&
                           plannerQuickLinkFilter !== null &&
                           !plannerQuickLinkDisplayEmptyDays &&
@@ -6695,38 +6706,39 @@ export function PlannerClient({
                         const backlogExpanded = expandedDesktopBacklogWeeks.has(date);
                         const backlogContentExpanded =
                           (isNarrowViewport && date === startDate) || backlogExpanded;
-                        const backlogItem = weekStart ? (
-                          <PlannerVirtualItem
-                            key={`backlog:${date}`}
-                            alignmentGroup={weeklyBacklogGroup(date)}
-                            rootRef={plannerScrollRef}
-                            itemKey={`backlog:${date}`}
-                            layoutKey={desktopBraindumpCollapsed}
-                            placeholderGroup={
-                              backlogContentExpanded ? weeklyBacklogGroup(date) : undefined
-                            }
-                            initiallyRendered={
-                              date === startDate && showWeeklyBacklog && mobileView === "planner"
-                            }
-                            eager={
-                              isNarrowViewport &&
-                              date === startDate &&
-                              showWeeklyBacklog &&
-                              mobileView === "planner" &&
-                              !activeInspectedTask
-                            }
-                            exclusive={isNarrowViewport}
-                            retainContent={
-                              retainVirtualizedContent ||
-                              inspectedTaskViewGroup === weeklyBacklogGroup(date)
-                            }
-                            weekBacklogBoundary={date}
-                            weekBacklogExpanded={backlogContentExpanded}
-                            className={weeklyBacklogColumnClass(date)}
-                          >
-                            {renderWeeklyBacklogColumn(date)}
-                          </PlannerVirtualItem>
-                        ) : null;
+                        const backlogItem =
+                          weekStart && !plannerQuickLinkTodayOnly ? (
+                            <PlannerVirtualItem
+                              key={`backlog:${date}`}
+                              alignmentGroup={weeklyBacklogGroup(date)}
+                              rootRef={plannerScrollRef}
+                              itemKey={`backlog:${date}`}
+                              layoutKey={desktopBraindumpCollapsed}
+                              placeholderGroup={
+                                backlogContentExpanded ? weeklyBacklogGroup(date) : undefined
+                              }
+                              initiallyRendered={
+                                date === startDate && showWeeklyBacklog && mobileView === "planner"
+                              }
+                              eager={
+                                isNarrowViewport &&
+                                date === startDate &&
+                                showWeeklyBacklog &&
+                                mobileView === "planner" &&
+                                !activeInspectedTask
+                              }
+                              exclusive={isNarrowViewport}
+                              retainContent={
+                                retainVirtualizedContent ||
+                                inspectedTaskViewGroup === weeklyBacklogGroup(date)
+                              }
+                              weekBacklogBoundary={date}
+                              weekBacklogExpanded={backlogContentExpanded}
+                              className={weeklyBacklogColumnClass(date)}
+                            >
+                              {renderWeeklyBacklogColumn(date)}
+                            </PlannerVirtualItem>
+                          ) : null;
                         if (hideEmptyPlannerDay) return [backlogItem];
                         return [
                           backlogItem,
