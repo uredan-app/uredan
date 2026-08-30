@@ -59,6 +59,27 @@ only `users.drafts.create`; Google describes that provider grant as managing
 drafts and sending email, so endpoint allowlisting must never be presented as
 narrower consent. Capture and draft rollout gates remain independent.
 
+[ADR 0049](./adr/0049-slack-message-capture-and-reviewed-posting.md) accepts
+Slack as Uredan's first messaging provider, with the complete interaction and
+privacy gate in
+[Slack messaging integration UX](./research/slack-integration-ux.md). It does
+not register or enable Slack. No provider ID, manifest, credential, schema,
+route, capability, Settings response, shortcut, event subscription, permission,
+or feature flag may be added merely because the documentation is accepted.
+Slack remains absent from the production registry until an exact manifest,
+shared workspace-install and per-Slack-user/Uredan-owner authorization model,
+raw-request verifier, selected-message projector, exact-source/permalink policy,
+browser/provider/MCP application capability, deterministic conformance, and
+default-off staged rollout have passed review.
+
+Slack implementations must not store one workspace bot token in each owner's
+connection or treat an installer as authority for every workspace member. The
+initial capture grant is exactly `commands` and carries no message-history or
+write scope. `app_mentions:read`, `chat:write`, and `lists:write` belong to
+separate capabilities and rollout gates. Reviewed posting does not authorize
+`chat:write.public` or impersonation, and Slack Lists remain unimplemented
+until their separate accepted decision.
+
 The source tree contains an inert Azure DevOps v1 manifest plus pure request,
 response-projection, identity, URL, pagination, rate-limit, and Microsoft Entra
 OAuth transport contracts. The transport fixes the organization-only v2

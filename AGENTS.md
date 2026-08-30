@@ -134,6 +134,21 @@ message authority; task/source behavior and draft preparation otherwise retain
 the provider-neutral application boundary, browser/MCP parity, idempotency,
 independent account recovery, and default-off rollout gates.
 
+[ADR 0049](./docs/adr/0049-slack-message-capture-and-reviewed-posting.md)
+accepts Slack as Uredan's first messaging provider. The first capability is an
+explicit message shortcut that reads only the selected message context, opens a
+private editable confirmation, and atomically creates one linked canonical
+task for the individually authorized Uredan owner. A workspace installation
+and bot credential never authorize every Slack member or expose the installer's
+tasks; each invoking Slack user binds separately to their own Uredan owner.
+Ambient history, search, mirroring, automatic import, and task-lifecycle
+coupling remain excluded. App mentions, reviewed `chat:write` publication, and
+paid-workspace Slack Lists are independent default-off capabilities; capture
+uses `commands` without history or write scopes. Browser/provider/MCP parity,
+signed-request verification, exact-source deduplication, default-off rollout,
+and provider-specific conformance remain gates before Slack can enter the
+runtime registry.
+
 ## Repository shape
 
 Use pnpm workspaces and Turborepo. The intended dependency direction is:

@@ -47,15 +47,19 @@ Success means:
 - browser and MCP adapters expose the same owner-scoped workflow semantics.
 
 This brief generalizes accepted Calendar, GitHub, MCP, and work-session
-precedents. It does not approve a specific new provider, generic multi-source
-task merging, passive inbox mirroring, provider write-back, signed outbound
-events, or a user-authored automation builder.
+precedents. It does not by itself approve a specific new provider, generic
+multi-source task merging, passive inbox mirroring, provider write-back, signed
+outbound events, or a user-authored automation builder. Slack is separately
+accepted as the first messaging provider by
+[ADR 0049](../adr/0049-slack-message-capture-and-reviewed-posting.md) and its
+[provider-specific UX brief](./slack-integration-ux.md).
 
 ## Existing journey and regression surface
 
 The current Settings route order already places **Integrations** after
 Notifications and before Subscription. Google Calendar and GitHub render as
-provider sections on that route. Calendar proves independently authorized
+provider sections on that route; Gmail and Slack have no runtime surface yet.
+Calendar proves independently authorized
 accounts, optional resource selection, connection-scoped recovery, exact
 resource deduplication across accounts, and read-only event projection. GitHub
 proves a provider-neutral **Available work** panel, explicit **Add**, **Add
@@ -136,6 +140,14 @@ The exact interaction decisions already have accepted, recent research:
   separately permissioned reviewed Gmail draft with no send method. Its current
   product comparison covers Todoist's selected-message Workspace add-on and
   rejects Akiflow's star/label import and automatic completion coupling.
+- [Slack messaging integration UX](./slack-integration-ux.md), reviewed
+  2026-08-30, accepts Slack as the first messaging provider through one
+  selected-message shortcut, private editable confirmation, separate
+  workspace-install and Slack-user/Uredan-owner authority, capture-time
+  provenance, and independently gated mentions and reviewed publication. Its
+  current official and product evidence covers Slack, Todoist, Akiflow, and
+  Sunsama and records the lack of authenticated workspace, Slack Connect,
+  Marketplace, physical-mobile, and live assistive-technology access.
 
 The updated #193 roadmap was reviewed on 2026-08-23 against these accepted
 patterns. Its additional current official evidence from Todoist, Akiflow,
