@@ -1,6 +1,7 @@
 "use client";
 
-import { useMemo, useSyncExternalStore } from "react";
+import { notifications } from "@uredan/ui";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
 import type { PlannerTask } from "./planner";
 
@@ -45,6 +46,17 @@ export type PlannerQuickLinkItem = {
   displayEmptyDays: boolean;
 };
 
+export type PlannerQuickLinksPreference = {
+  version: 1;
+  items: PlannerQuickLinkItem[];
+  visible: boolean;
+};
+
+export type PlannerQuickLinksAccountState = {
+  configured: boolean;
+  preference: PlannerQuickLinksPreference;
+};
+
 export const DEFAULT_PLANNER_QUICK_LINK_IDS: readonly PlannerQuickLinkId[] = [
   "smart:all",
   "smart:today",
@@ -58,6 +70,12 @@ export const DEFAULT_PLANNER_QUICK_LINK_ITEMS: readonly PlannerQuickLinkItem[] =
     dividerAbove: false,
     displayEmptyDays: true
   }));
+
+export const DEFAULT_PLANNER_QUICK_LINKS_PREFERENCE: PlannerQuickLinksPreference = {
+  version: 1,
+  items: DEFAULT_PLANNER_QUICK_LINK_ITEMS.map((item) => ({ ...item })),
+  visible: true
+};
 
 const knownQuickLinkIds = new Set<string>([
   ...PLANNER_QUICK_LINK_SMART_VIEW_IDS,
@@ -119,6 +137,33 @@ export function serializePlannerQuickLinkItems(items: readonly PlannerQuickLinkI
     version: 2,
     items: normalizePlannerQuickLinkItems(items)
   });
+}
+
+export function normalizePlannerQuickLinksPreference(
+  value: unknown
+): PlannerQuickLinksPreference | null {
+  if (!value || typeof value !== "object") return null;
+  const candidate = value as { version?: unknown; items?: unknown; visible?: unknown };
+  if (
+    candidate.version !== 1 ||
+    !Array.isArray(candidate.items) ||
+    typeof candidate.visible !== "boolean"
+  ) {
+    return null;
+  }
+  const items = normalizePlannerQuickLinkItems(candidate.items);
+  if (items.length !== candidate.items.length) return null;
+  return { version: 1, items, visible: candidate.visible };
+}
+
+export function normalizePlannerQuickLinksAccountState(
+  value: unknown
+): PlannerQuickLinksAccountState | null {
+  if (!value || typeof value !== "object") return null;
+  const candidate = value as { configured?: unknown; preference?: unknown };
+  const preference = normalizePlannerQuickLinksPreference(candidate.preference);
+  if (typeof candidate.configured !== "boolean" || !preference) return null;
+  return { configured: candidate.configured, preference };
 }
 
 let memoryQuickLinkItems = serializePlannerQuickLinkItems(DEFAULT_PLANNER_QUICK_LINK_ITEMS);
@@ -219,6 +264,229 @@ export function usePlannerQuickLinksVisible(): boolean {
       () => memoryQuickLinksVisibility
     ) !== "off"
   );
+}
+
+export function plannerQuickLinksOwnerStorageKey(ownerId: string): string {
+  return `uredan:planner:quick-links:owner:${encodeURIComponent(ownerId)}:v1`;
+}
+
+function readOwnerPreference(ownerId: string): PlannerQuickLinksPreference | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const stored = window.localStorage.getItem(plannerQuickLinksOwnerStorageKey(ownerId));
+    return stored ? normalizePlannerQuickLinksPreference(JSON.parse(stored)) : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeOwnerPreference(ownerId: string, preference: PlannerQuickLinksPreference): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(
+      plannerQuickLinksOwnerStorageKey(ownerId),
+      JSON.stringify(preference)
+    );
+  } catch {
+    // The server remains authoritative when local cache storage is unavailable.
+  }
+}
+
+async function requestPlannerQuickLinks(
+  init?: RequestInit
+): Promise<PlannerQuickLinksAccountState> {
+  const response = await fetch("/api/preferences/planner-quick-links", {
+    cache: "no-store",
+    ...init,
+    headers: { accept: "application/json", ...(init?.headers ?? {}) }
+  });
+  const body = await response.json().catch(() => undefined);
+  const state = normalizePlannerQuickLinksAccountState(body);
+  if (!response.ok || !state) {
+    throw new Error("Planner quick links could not be synchronized.");
+  }
+  return state;
+}
+
+export function usePlannerQuickLinksPreference({
+  configurationEnabled = true,
+  initialAccountState = null,
+  mode,
+  ownerId
+}: {
+  configurationEnabled?: boolean;
+  initialAccountState?: PlannerQuickLinksAccountState | null;
+  mode: "mock" | "live";
+  ownerId: string;
+}): {
+  canConfigure: boolean;
+  items: PlannerQuickLinkItem[];
+  pending: boolean;
+  setItems(items: PlannerQuickLinkItem[]): Promise<boolean>;
+  setVisible(visible: boolean): Promise<boolean>;
+  visible: boolean;
+} {
+  const deviceItems = usePlannerQuickLinkItems();
+  const deviceVisible = usePlannerQuickLinksVisible();
+  const initialPreference =
+    normalizePlannerQuickLinksAccountState(initialAccountState)?.preference ??
+    DEFAULT_PLANNER_QUICK_LINKS_PREFERENCE;
+  const [preference, setPreference] = useState<PlannerQuickLinksPreference>(() => ({
+    ...initialPreference,
+    items: initialPreference.items.map((item) => ({ ...item }))
+  }));
+  const [pending, setPending] = useState(false);
+  const pendingRef = useRef(false);
+  const preferenceRef = useRef(preference);
+  const initializedRef = useRef(false);
+
+  useEffect(() => {
+    preferenceRef.current = preference;
+  }, [preference]);
+
+  const acceptAccountState = useCallback(
+    (state: PlannerQuickLinksAccountState) => {
+      const next = {
+        ...state.preference,
+        items: state.preference.items.map((item) => ({ ...item }))
+      };
+      preferenceRef.current = next;
+      setPreference(next);
+      writeOwnerPreference(ownerId, next);
+    },
+    [ownerId]
+  );
+
+  const saveAccountPreference = useCallback(
+    async (next: PlannerQuickLinksPreference, initializeOnly = false): Promise<boolean> => {
+      if (!configurationEnabled || pendingRef.current) return false;
+      pendingRef.current = true;
+      setPending(true);
+      try {
+        const state = await requestPlannerQuickLinks({
+          method: "PATCH",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ preference: next, initializeOnly })
+        });
+        acceptAccountState(state);
+        return true;
+      } catch {
+        notifications.error("Quick links weren’t saved", {
+          description: "Your last confirmed setup is still active. Try again when you’re online."
+        });
+        return false;
+      } finally {
+        pendingRef.current = false;
+        setPending(false);
+      }
+    },
+    [acceptAccountState, configurationEnabled]
+  );
+
+  useEffect(() => {
+    if (mode !== "live" || initializedRef.current) return;
+    initializedRef.current = true;
+    const initialState = normalizePlannerQuickLinksAccountState(initialAccountState);
+    if (initialState?.configured) {
+      writeOwnerPreference(ownerId, initialState.preference);
+      return;
+    }
+    if (!configurationEnabled) {
+      const cached = readOwnerPreference(ownerId);
+      if (cached) {
+        preferenceRef.current = cached;
+        setPreference(cached);
+      }
+      return;
+    }
+    const cached = readOwnerPreference(ownerId);
+    const migrated: PlannerQuickLinksPreference = cached ?? {
+      version: 1,
+      items: deviceItems,
+      visible: deviceVisible
+    };
+    void saveAccountPreference(migrated, true);
+  }, [
+    configurationEnabled,
+    deviceItems,
+    deviceVisible,
+    initialAccountState,
+    mode,
+    ownerId,
+    saveAccountPreference
+  ]);
+
+  useEffect(() => {
+    if (mode !== "live" || !configurationEnabled) return;
+    const refresh = async () => {
+      if (pendingRef.current) return;
+      try {
+        const state = await requestPlannerQuickLinks();
+        if (state.configured) acceptAccountState(state);
+      } catch {
+        // Keep the last confirmed snapshot during transient focus refresh failures.
+      }
+    };
+    const handleFocus = () => void refresh();
+    const handleVisibility = () => {
+      if (document.visibilityState === "visible") void refresh();
+    };
+    const ownerStorageKey = plannerQuickLinksOwnerStorageKey(ownerId);
+    const handleStorage = (event: StorageEvent) => {
+      if (event.key === ownerStorageKey) void refresh();
+    };
+    window.addEventListener("focus", handleFocus);
+    window.addEventListener("storage", handleStorage);
+    document.addEventListener("visibilitychange", handleVisibility);
+    return () => {
+      window.removeEventListener("focus", handleFocus);
+      window.removeEventListener("storage", handleStorage);
+      document.removeEventListener("visibilitychange", handleVisibility);
+    };
+  }, [acceptAccountState, configurationEnabled, mode, ownerId]);
+
+  const setItems = useCallback(
+    async (items: PlannerQuickLinkItem[]): Promise<boolean> => {
+      if (mode === "mock") {
+        setPlannerQuickLinkItems(items);
+        return true;
+      }
+      return saveAccountPreference({
+        ...preferenceRef.current,
+        items: normalizePlannerQuickLinkItems(items)
+      });
+    },
+    [mode, saveAccountPreference]
+  );
+
+  const setVisible = useCallback(
+    async (visible: boolean): Promise<boolean> => {
+      if (mode === "mock") {
+        setPlannerQuickLinksVisible(visible);
+        return true;
+      }
+      return saveAccountPreference({ ...preferenceRef.current, visible });
+    },
+    [mode, saveAccountPreference]
+  );
+
+  return mode === "mock"
+    ? {
+        canConfigure: configurationEnabled,
+        items: deviceItems,
+        pending: false,
+        setItems,
+        setVisible,
+        visible: deviceVisible
+      }
+    : {
+        canConfigure: configurationEnabled && !pending,
+        items: preference.items,
+        pending,
+        setItems,
+        setVisible,
+        visible: preference.visible
+      };
 }
 
 export function isPlannerQuickLinkTodayOnly(

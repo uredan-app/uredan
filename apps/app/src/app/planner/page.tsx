@@ -10,6 +10,7 @@ import { resolveCalendarIntegrationRolloutState } from "@/lib/calendar-integrati
 import { resolveWorkSourceRolloutState } from "@/lib/work-source-config";
 import { loadPlannerShell, PlannerAuthenticationError } from "@/lib/planner-server";
 import { createPlannerSyncScopeToken } from "@/lib/planner-sync-scope";
+import { getPlannerQuickLinksForBrowser } from "@/lib/planner-quick-links-application";
 import { isAiTaskSuggestionsEnabled } from "@/lib/task-ai-suggestions";
 import { getBillingMode } from "@/lib/runtime";
 import {
@@ -105,6 +106,10 @@ async function PlannerPageContent({ searchParams }: PlannerPageProps) {
       : null;
   const calendarConfig = resolveCalendarIntegrationRolloutState();
   const workSourceConfig = resolveWorkSourceRolloutState(process.env, payload.user.id);
+  const initialPlannerQuickLinks =
+    payload.mode === "live"
+      ? await getPlannerQuickLinksForBrowser(requestHeaders).catch(() => null)
+      : null;
 
   return (
     <PlannerClient
@@ -119,6 +124,7 @@ async function PlannerPageContent({ searchParams }: PlannerPageProps) {
       initialSelectedDate={selectedDate}
       initialToday={payload.today}
       initialWeeklyReview={initialWeeklyReview}
+      initialPlannerQuickLinks={initialPlannerQuickLinks}
       appearance={payload.appearance}
       offlineAccessEndsAt={payload.offlineAccessEndsAt}
       syncScopeToken={

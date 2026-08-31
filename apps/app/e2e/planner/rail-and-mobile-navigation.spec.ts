@@ -305,7 +305,7 @@ test("configures, filters, dismisses, and restores desktop Planner quick links",
 
   await page.goto(`${APP_URL}/settings/appearance`);
   const visibility = page.getByRole("checkbox", {
-    name: /Planner quick links on this device/
+    name: /Desktop quick-links rail/
   });
   await expect(visibility).not.toBeChecked();
   await visibility.check();
@@ -1370,6 +1370,10 @@ test("provides one-day mobile navigation below the desktop breakpoint", async ({
   await gotoPlanner(page);
   await expect(page.getByRole("complementary", { name: "Planner quick links" })).toHaveCount(0);
 
+  const viewsTrigger = page.getByRole("button", { name: "Open Planner views" });
+  await expect(viewsTrigger).toBeVisible();
+  await expect(viewsTrigger).toHaveCSS("border-top-width", "0px");
+
   const mobileTask = plannerTask(page, "demo-focus", "2026-07-27");
   await expect(mobileTask.getByText("Complete", { exact: true })).toHaveCount(0);
   await expect(mobileTask.getByText("Planning", { exact: true })).toBeHidden();
@@ -1411,6 +1415,41 @@ test("provides one-day mobile navigation below the desktop breakpoint", async ({
   await expect(page.getByRole("button", { name: /Open account menu for/ })).toBeVisible();
   await expect(plannerItem).toHaveAttribute("aria-current", "page");
   await expect(plannerItem).toHaveClass(/bg-accent/);
+
+  await viewsTrigger.click();
+  const viewsSheet = page.getByRole("dialog", { name: "Views" });
+  await expect(viewsSheet).toBeVisible();
+  await expect(viewsSheet.getByRole("button", { name: "Important" })).toBeVisible();
+  await viewsSheet.getByRole("button", { name: "Important" }).click();
+  await expect(viewsSheet).toBeHidden();
+  await expect(viewsTrigger).toBeFocused();
+  await expect(page.locator("[data-planner-mobile-active-view]")).toContainText("Important");
+  await expect(plannerTask(page, "demo-focus", "2026-07-27")).toBeVisible();
+  await expect(plannerTask(page, "demo-review", "2026-07-27")).toHaveCount(0);
+
+  await page
+    .getByRole("navigation", { name: "Choose a planning list" })
+    .getByRole("button", { name: "Tuesday, July 28, 2026" })
+    .click();
+  await expect(plannerTask(page, "demo-book", "2026-07-28")).toHaveCount(0);
+  await viewsTrigger.click();
+  await page.getByRole("dialog", { name: "Views" }).getByRole("button", { name: "Today" }).click();
+  await expect(page.locator('[data-task-group="2026-07-27"]')).toBeVisible();
+  await expect(page.locator('[data-task-group="2026-07-28"]')).toBeHidden();
+
+  await viewsTrigger.click();
+  await page.getByRole("dialog", { name: "Views" }).getByRole("button", { name: "Manage" }).click();
+  const manageSheet = page.getByRole("dialog", { name: "Manage quick links" });
+  await expect(manageSheet.getByRole("button", { name: "Move Today" })).toBeVisible();
+  await manageSheet.getByRole("button", { name: "Show options for Today" }).click();
+  await expect(
+    manageSheet.getByRole("checkbox", { name: /Display empty days on desktop/ })
+  ).toBeVisible();
+  await expect(manageSheet.getByText("Mobile always shows one selected day.")).toBeVisible();
+  await expect(manageSheet.getByRole("button", { name: "Add quick link" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(manageSheet).toBeHidden();
+  await expect(viewsTrigger).toBeFocused();
 
   await braindumpItem.click();
   await expect(page.getByRole("complementary", { name: "Braindump" })).toBeVisible();

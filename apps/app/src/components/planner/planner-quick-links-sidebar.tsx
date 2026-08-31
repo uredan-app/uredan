@@ -13,17 +13,12 @@ import {
   ArrowDownIcon,
   ArrowUpIcon,
   CalendarDaysIcon,
-  CheckCircleIcon,
   CheckIcon,
-  CircleAlertIcon,
-  FlagIcon,
-  InboxIcon,
-  ListChecksIcon,
   MinusIcon,
   PlusIcon,
   XIcon
 } from "lucide-react";
-import { useMemo, useState, type ReactNode } from "react";
+import { useMemo, useState } from "react";
 
 import {
   Button,
@@ -34,7 +29,6 @@ import {
   ContextMenuLabel,
   ContextMenuSeparator,
   ContextMenuTrigger,
-  GitHubIcon,
   Popover,
   PopoverContent,
   PopoverDescription,
@@ -47,7 +41,6 @@ import {
   SidebarMenu,
   SidebarMenuButton,
   SidebarMenuItem,
-  TaskListIcon,
   Tooltip,
   TooltipContent,
   TooltipTrigger,
@@ -57,44 +50,40 @@ import {
 
 import {
   DEFAULT_PLANNER_QUICK_LINK_ITEMS,
-  setPlannerQuickLinkItems,
-  setPlannerQuickLinksVisible,
   type PlannerQuickLinkId,
   type PlannerQuickLinkItem,
   type PlannerQuickLinkSourceId,
-  type PlannerQuickLinkTaskFilterId,
-  usePlannerQuickLinkItems
+  type PlannerQuickLinkTaskFilterId
 } from "@/lib/planner-quick-links";
-
-type QuickLinkOption = {
-  id: PlannerQuickLinkId;
-  label: string;
-  icon: ReactNode;
-  group: "Smart views" | "Priorities" | "Lists" | "Sources";
-};
+import {
+  isPlannerQuickLinkSourceId,
+  usePlannerQuickLinkOptions,
+  type PlannerQuickLinkOption
+} from "./planner-quick-link-options";
 
 type PlannerQuickLinksSidebarProps = {
   activeFilter: PlannerQuickLinkTaskFilterId | null;
   activeSource: PlannerQuickLinkSourceId | null;
+  canConfigure: boolean;
+  configuredItems: PlannerQuickLinkItem[];
   githubAvailable: boolean;
   lists: readonly QuickAddListOption[];
+  onDismiss: () => Promise<boolean>;
   onFilterChange: (filter: PlannerQuickLinkTaskFilterId | null, displayEmptyDays?: boolean) => void;
+  onItemsChange: (items: PlannerQuickLinkItem[]) => Promise<boolean>;
   onOpenSource: (source: PlannerQuickLinkSourceId) => void;
 };
 
-function isSourceId(id: PlannerQuickLinkId): id is PlannerQuickLinkSourceId {
-  return id === "source:braindump" || id === "source:github";
-}
-
 function getItemLabel(
   id: PlannerQuickLinkId,
-  optionsById: Map<PlannerQuickLinkId, QuickLinkOption>
+  optionsById: Map<PlannerQuickLinkId, PlannerQuickLinkOption>
 ) {
   return optionsById.get(id)?.label ?? id;
 }
 
 function ConfiguredQuickLink({
   active,
+  canConfigure,
   index,
   item,
   onActivate,
@@ -105,6 +94,7 @@ function ConfiguredQuickLink({
   total
 }: {
   active: boolean;
+  canConfigure: boolean;
   index: number;
   item: PlannerQuickLinkItem;
   onActivate: () => void;
@@ -113,7 +103,7 @@ function ConfiguredQuickLink({
   onUpdate: (
     patch: Partial<Pick<PlannerQuickLinkItem, "displayEmptyDays" | "dividerAbove">>
   ) => void;
-  option: QuickLinkOption;
+  option: PlannerQuickLinkOption;
   total: number;
 }) {
   const { handleRef, isDragging, ref } = useSortable({
@@ -122,10 +112,10 @@ function ConfiguredQuickLink({
     group: "planner-quick-links",
     type: "planner-quick-link",
     accept: "planner-quick-link",
-    disabled: total < 2,
+    disabled: !canConfigure || total < 2,
     plugins: [SortableKeyboardPlugin]
   });
-  const isSource = isSourceId(item.id);
+  const isSource = isPlannerQuickLinkSourceId(item.id);
 
   return (
     <SidebarMenuItem
@@ -179,6 +169,7 @@ function ConfiguredQuickLink({
                   <ContextMenuLabel>Planner</ContextMenuLabel>
                   <ContextMenuCheckboxItem
                     checked={item.displayEmptyDays}
+                    disabled={!canConfigure}
                     icon={<CalendarDaysIcon aria-hidden="true" />}
                     onCheckedChange={(checked) => onUpdate({ displayEmptyDays: checked === true })}
                   >
@@ -189,6 +180,7 @@ function ConfiguredQuickLink({
               ) : null}
               <ContextMenuCheckboxItem
                 checked={item.dividerAbove}
+                disabled={!canConfigure}
                 icon={<MinusIcon aria-hidden="true" />}
                 onCheckedChange={(checked) => onUpdate({ dividerAbove: checked === true })}
               >
@@ -196,14 +188,14 @@ function ConfiguredQuickLink({
               </ContextMenuCheckboxItem>
               <ContextMenuSeparator />
               <ContextMenuItem
-                disabled={index === 0}
+                disabled={!canConfigure || index === 0}
                 icon={<ArrowUpIcon aria-hidden="true" />}
                 onClick={() => onMove(-1)}
               >
                 Move up
               </ContextMenuItem>
               <ContextMenuItem
-                disabled={index === total - 1}
+                disabled={!canConfigure || index === total - 1}
                 icon={<ArrowDownIcon aria-hidden="true" />}
                 onClick={() => onMove(1)}
               >
@@ -212,6 +204,7 @@ function ConfiguredQuickLink({
               <ContextMenuSeparator />
               <ContextMenuItem
                 icon={<XIcon aria-hidden="true" />}
+                disabled={!canConfigure}
                 onClick={onRemove}
                 variant="destructive"
               >
@@ -228,14 +221,16 @@ function ConfiguredQuickLink({
 
 function ConfigurationGroup({
   configuredIds,
+  disabled,
   group,
   onToggle,
   options
 }: {
   configuredIds: Set<PlannerQuickLinkId>;
-  group: QuickLinkOption["group"];
+  disabled: boolean;
+  group: PlannerQuickLinkOption["group"];
   onToggle: (id: PlannerQuickLinkId) => void;
-  options: QuickLinkOption[];
+  options: PlannerQuickLinkOption[];
 }) {
   const groupOptions = options.filter((option) => option.group === group);
 
@@ -259,6 +254,7 @@ function ConfigurationGroup({
             <Button
               aria-pressed={selected}
               className="h-8 justify-start px-2"
+              disabled={disabled}
               key={option.id}
               onClick={() => onToggle(option.id)}
               size="sm"
@@ -284,55 +280,17 @@ function ConfigurationGroup({
 export function PlannerQuickLinksSidebar({
   activeFilter,
   activeSource,
+  canConfigure,
+  configuredItems,
   githubAvailable,
   lists,
+  onDismiss,
   onFilterChange,
+  onItemsChange,
   onOpenSource
 }: PlannerQuickLinksSidebarProps) {
-  const configuredItems = usePlannerQuickLinkItems();
   const [announcement, setAnnouncement] = useState("");
-  const options = useMemo<QuickLinkOption[]>(
-    () => [
-      { id: "smart:all", label: "All tasks", icon: <ListChecksIcon />, group: "Smart views" },
-      { id: "smart:today", label: "Today", icon: <CalendarDaysIcon />, group: "Smart views" },
-      { id: "smart:upcoming", label: "Upcoming", icon: <CalendarDaysIcon />, group: "Smart views" },
-      { id: "smart:important", label: "Important", icon: <FlagIcon />, group: "Smart views" },
-      { id: "smart:overdue", label: "Overdue", icon: <CircleAlertIcon />, group: "Smart views" },
-      {
-        id: "smart:completed",
-        label: "Completed",
-        icon: <CheckCircleIcon />,
-        group: "Smart views"
-      },
-      { id: "priority:high", label: "High priority", icon: <FlagIcon />, group: "Priorities" },
-      { id: "priority:medium", label: "Medium priority", icon: <FlagIcon />, group: "Priorities" },
-      { id: "priority:low", label: "Low priority", icon: <FlagIcon />, group: "Priorities" },
-      ...lists.map((list) => ({
-        id: `list:${list.id}` as PlannerQuickLinkId,
-        label: list.name,
-        icon: (
-          <TaskListIcon
-            colorToken={list.colorToken}
-            customIconUrl={list.customIconUrl}
-            icon={list.icon}
-          />
-        ),
-        group: "Lists" as const
-      })),
-      { id: "source:braindump", label: "Braindump", icon: <InboxIcon />, group: "Sources" },
-      ...(githubAvailable
-        ? [
-            {
-              id: "source:github" as const,
-              label: "GitHub",
-              icon: <GitHubIcon />,
-              group: "Sources" as const
-            }
-          ]
-        : [])
-    ],
-    [githubAvailable, lists]
-  );
+  const options = usePlannerQuickLinkOptions(githubAvailable, lists);
   const optionsById = useMemo(
     () => new Map(options.map((option) => [option.id, option])),
     [options]
@@ -342,44 +300,43 @@ export function PlannerQuickLinksSidebar({
     [configuredItems]
   );
 
-  const persistItems = (items: PlannerQuickLinkItem[]) => {
-    setPlannerQuickLinkItems(items);
-  };
+  const persistItems = (items: PlannerQuickLinkItem[]) => onItemsChange(items);
 
-  const removeItem = (id: PlannerQuickLinkId) => {
-    persistItems(configuredItems.filter((item) => item.id !== id));
+  const removeItem = async (id: PlannerQuickLinkId) => {
+    if (!(await persistItems(configuredItems.filter((item) => item.id !== id)))) return;
     if (activeFilter === id) {
       onFilterChange(null, true);
     }
     setAnnouncement(`${getItemLabel(id, optionsById)} removed from Planner quick links.`);
   };
 
-  const toggleConfiguredItem = (id: PlannerQuickLinkId) => {
+  const toggleConfiguredItem = async (id: PlannerQuickLinkId) => {
     if (configuredIds.has(id)) {
-      removeItem(id);
+      await removeItem(id);
       return;
     }
 
     const defaultItem = DEFAULT_PLANNER_QUICK_LINK_ITEMS.find((item) => item.id === id);
-    persistItems([
+    const saved = await persistItems([
       ...configuredItems,
       defaultItem ? { ...defaultItem } : { id, displayEmptyDays: true, dividerAbove: false }
     ]);
+    if (!saved) return;
     setAnnouncement(`${getItemLabel(id, optionsById)} added to Planner quick links.`);
   };
 
-  const updateItem = (
+  const updateItem = async (
     id: PlannerQuickLinkId,
     patch: Partial<Pick<PlannerQuickLinkItem, "displayEmptyDays" | "dividerAbove">>
   ) => {
     const nextItems = configuredItems.map((item) =>
       item.id === id ? { ...item, ...patch } : item
     );
-    persistItems(nextItems);
+    if (!(await persistItems(nextItems))) return;
     const nextItem = nextItems.find((item) => item.id === id);
     if (
       nextItem &&
-      !isSourceId(id) &&
+      !isPlannerQuickLinkSourceId(id) &&
       (activeFilter === id || (id === "smart:all" && activeFilter === null)) &&
       patch.displayEmptyDays !== undefined
     ) {
@@ -388,7 +345,7 @@ export function PlannerQuickLinksSidebar({
     setAnnouncement(`${getItemLabel(id, optionsById)} options updated.`);
   };
 
-  const moveItem = (id: PlannerQuickLinkId, direction: -1 | 1) => {
+  const moveItem = async (id: PlannerQuickLinkId, direction: -1 | 1) => {
     const sourceIndex = configuredItems.findIndex((item) => item.id === id);
     const targetIndex = sourceIndex + direction;
     if (sourceIndex < 0 || targetIndex < 0 || targetIndex >= configuredItems.length) {
@@ -400,7 +357,7 @@ export function PlannerQuickLinksSidebar({
       return;
     }
     nextItems.splice(targetIndex, 0, movedItem);
-    persistItems(nextItems);
+    if (!(await persistItems(nextItems))) return;
     setAnnouncement(
       `${getItemLabel(id, optionsById)} moved to position ${targetIndex + 1} of ${nextItems.length}.`
     );
@@ -424,7 +381,7 @@ export function PlannerQuickLinksSidebar({
     }
   };
 
-  const handleDragEnd = (event: DragEndEvent) => {
+  const handleDragEnd = async (event: DragEndEvent) => {
     const sourceId = String(event.operation.source?.id ?? "") as PlannerQuickLinkId;
     const targetId = String(event.operation.target?.id ?? "") as PlannerQuickLinkId;
     const sourceIndex = configuredItems.findIndex((item) => item.id === sourceId);
@@ -447,7 +404,7 @@ export function PlannerQuickLinksSidebar({
       return;
     }
     nextItems.splice(targetIndex, 0, movedItem);
-    persistItems(nextItems);
+    if (!(await persistItems(nextItems))) return;
     setAnnouncement(
       `${getItemLabel(sourceId, optionsById)} moved to position ${targetIndex + 1} of ${nextItems.length}.`
     );
@@ -469,7 +426,7 @@ export function PlannerQuickLinksSidebar({
       <SidebarContent className="overflow-visible">
         <SidebarGroup className="items-center p-0">
           <DragDropProvider
-            onDragEnd={handleDragEnd}
+            onDragEnd={(event) => void handleDragEnd(event)}
             onDragOver={handleDragOver}
             onDragStart={handleDragStart}
             sensors={(defaults) => [
@@ -490,7 +447,7 @@ export function PlannerQuickLinksSidebar({
                 if (!option) {
                   return null;
                 }
-                const isSource = isSourceId(item.id);
+                const isSource = isPlannerQuickLinkSourceId(item.id);
                 const active = isSource
                   ? activeSource === item.id
                   : item.id === "smart:all"
@@ -500,11 +457,12 @@ export function PlannerQuickLinksSidebar({
                 return (
                   <ConfiguredQuickLink
                     active={active}
+                    canConfigure={canConfigure}
                     index={index}
                     item={item}
                     key={item.id}
                     onActivate={() => {
-                      if (isSourceId(item.id)) {
+                      if (isPlannerQuickLinkSourceId(item.id)) {
                         onOpenSource(item.id);
                         return;
                       }
@@ -514,9 +472,9 @@ export function PlannerQuickLinksSidebar({
                       }
                       onFilterChange(item.id, item.displayEmptyDays);
                     }}
-                    onMove={(direction) => moveItem(item.id, direction)}
-                    onRemove={() => removeItem(item.id)}
-                    onUpdate={(patch) => updateItem(item.id, patch)}
+                    onMove={(direction) => void moveItem(item.id, direction)}
+                    onRemove={() => void removeItem(item.id)}
+                    onUpdate={(patch) => void updateItem(item.id, patch)}
                     option={option}
                     total={configuredItems.length}
                   />
@@ -533,6 +491,7 @@ export function PlannerQuickLinksSidebar({
                         render={
                           <SidebarMenuButton
                             aria-label="Add or remove Planner quick links"
+                            disabled={!canConfigure}
                             className="pointer-events-none size-8 min-h-0 w-8 justify-center gap-0 p-0 opacity-0 transition-opacity group-focus-within/quick-links:pointer-events-auto group-focus-within/quick-links:opacity-100 group-hover/quick-links:pointer-events-auto group-hover/quick-links:opacity-100 focus-visible:opacity-100 motion-reduce:transition-none [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100"
                           />
                         }
@@ -547,16 +506,17 @@ export function PlannerQuickLinksSidebar({
                         <PopoverHeader>
                           <PopoverTitle>Configure quick links</PopoverTitle>
                           <PopoverDescription>
-                            Choose shortcuts for this device. Drag the rail icons to reorder them.
+                            Choose account shortcuts. Drag the rail icons to reorder them.
                           </PopoverDescription>
                         </PopoverHeader>
                         {(["Smart views", "Priorities", "Lists", "Sources"] as const).map(
                           (group) => (
                             <ConfigurationGroup
                               configuredIds={configuredIds}
+                              disabled={!canConfigure}
                               group={group}
                               key={group}
-                              onToggle={toggleConfiguredItem}
+                              onToggle={(id) => void toggleConfiguredItem(id)}
                               options={options}
                             />
                           )
@@ -578,9 +538,11 @@ export function PlannerQuickLinksSidebar({
               <SidebarMenuButton
                 aria-label="Dismiss quick links"
                 className="size-8 min-h-0 w-8 justify-center gap-0 p-0 text-muted-foreground"
+                disabled={!canConfigure}
                 onClick={() => {
-                  setPlannerQuickLinksVisible(false);
-                  onFilterChange(null, true);
+                  void onDismiss().then((saved) => {
+                    if (saved) onFilterChange(null, true);
+                  });
                 }}
               />
             }

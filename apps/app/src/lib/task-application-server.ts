@@ -152,7 +152,8 @@ function createDatabaseProfileAuthority(
         workingHoursEndMinutes: profile?.workingHoursEndMinutes ?? 1020,
         planningIncrementMinutes: profile?.planningIncrementMinutes ?? 5,
         dailyCapacityMinutes: profile?.dailyCapacityMinutes ?? 360,
-        automaticDurationEnabled: profile?.automaticDurationEnabled ?? true
+        automaticDurationEnabled: profile?.automaticDurationEnabled ?? true,
+        plannerQuickLinks: profile?.plannerQuickLinks ?? null
       };
     },
     async updateWorkingHours({ ownerId, startMinutes, endMinutes }) {
@@ -174,6 +175,10 @@ function createDatabaseProfileAuthority(
     async updateDailyCapacity({ ownerId, dailyCapacityMinutes }) {
       assertProfileOwner(ownerId);
       return repository.updatePreferences(ownerId, { dailyCapacityMinutes });
+    },
+    async updatePlannerQuickLinks({ ownerId, preference, initializeOnly }) {
+      assertProfileOwner(ownerId);
+      return repository.updatePlannerQuickLinks(ownerId, preference, { initializeOnly });
     },
     async getDailyPlanningSession({ ownerId, localDate }) {
       assertProfileOwner(ownerId);
@@ -727,7 +732,8 @@ export function createBrowserTaskApplication(
           workingHoursEndMinutes: 1020,
           planningIncrementMinutes: 5,
           dailyCapacityMinutes: 360,
-          automaticDurationEnabled: true
+          automaticDurationEnabled: true,
+          plannerQuickLinks: null
         };
       }
     },

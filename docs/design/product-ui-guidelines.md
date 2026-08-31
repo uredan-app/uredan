@@ -1415,7 +1415,7 @@ Authenticated navigation and Tasks:
   desktop Braindump rail available on both Planner and Tasks, using one
   canonical no-placement projection and the same capture/card anatomy. Do not
   add another planning rail, task store, or top-level destination.
-- Planner may place one 48 px, device-local quick-links rail before its
+- Planner may place one 48 px, owner-configured quick-links rail before its
   scrollable work surface on desktop. Keep it flush with the physical left
   content edge with one quiet right divider; the rail and Planner scroller fill
   the remaining shell height, meet without an outer gutter, and let the
@@ -1445,8 +1445,21 @@ Authenticated navigation and Tasks:
   filters continue preserving nonempty and recoverable dates. Put the
   quiet `+` after the configured items, reveal it on hover or keyboard focus,
   and use an anchored grouped add popover. Keep a reversible icon-only Dismiss
-  action at the bottom and a device-local recovery toggle in Settings ->
-  Appearance. Do not render this rail or add a fourth destination below 768 px.
+  action at the bottom and an account-synced recovery toggle in Settings ->
+  Appearance. Persist visibility, order, dividers, and per-view empty-day
+  behavior as one owner-scoped snapshot. Begin Planner and Settings from the
+  server value, refresh it after focus recovery, and use an owner-partitioned
+  local copy only for one-time migration and offline viewing. Online edits are
+  confirmation-first; keep the last confirmed snapshot when saving fails.
+  Offline restore may use configured shortcuts but does not offer configuration
+  writes. Below 768 px, do not render the rail or add a fourth destination.
+  Instead, place one borderless ghost Views icon in the Planner top-navigation
+  action area. It opens a labelled bottom Sheet with configured and additional
+  views; a full-height Manage state provides visible drag handles, disclosure
+  options, removal, and Add. Keep 44 px touch targets, return focus to the
+  trigger, and surface an active-view chip below the day strip. Mobile always
+  renders one selected day, and Today selects only the saved-local Today date.
+  The desktop rail visibility setting does not hide mobile Views.
   The complete contract is in [the Planner quick links UX impact
   brief](../research/planner-quick-links-sidebar-ux.md).
 - Tasks is the single library destination for Today, Upcoming, All, Important,

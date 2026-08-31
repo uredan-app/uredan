@@ -4,6 +4,7 @@ import {
   capabilityIds,
   capabilityRegistry,
   capabilitySchemaBindings,
+  getTaskCapability,
   mcpCapabilityRegistrations
 } from "../src";
 
@@ -49,6 +50,20 @@ describe("capability registry", () => {
       expect(binding.outputName).toBe(entry.outputSchema);
       expect(typeof binding.input.safeParse).toBe("function");
       expect(typeof binding.output.safeParse).toBe("function");
+    }
+  });
+
+  it("records Planner quick links as versioned browser presentation capabilities", () => {
+    for (const id of ["planner.quick_links.read", "planner.quick_links.update"] as const) {
+      const capability = getTaskCapability(id);
+      expect(capability.browser).toMatchObject({
+        entrypoint: "apps/app/src/app/api/preferences/planner-quick-links/route.ts"
+      });
+      expect(capability.mcp).toBeNull();
+      expect(capability.exemption).toMatchObject({
+        category: "presentation",
+        adr: "docs/adr/0012-mcp-first-application-access.md"
+      });
     }
   });
 });

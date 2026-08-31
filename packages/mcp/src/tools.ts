@@ -252,6 +252,10 @@ const taskApplicationDispatch: Record<
     application.getDailyCapacity(principal, input),
   "planning.daily_capacity_update": (application, principal, input) =>
     application.updateDailyCapacity(principal, input),
+  "planner.quick_links.read": (application, principal, input) =>
+    application.getPlannerQuickLinks(principal, input),
+  "planner.quick_links.update": (application, principal, input) =>
+    application.updatePlannerQuickLinks(principal, input),
   "planning.daily_ritual_read": (application, principal, input) =>
     application.getDailyPlanning(principal, input),
   "planning.daily_ritual_update": (application, principal, input) =>
@@ -428,6 +432,8 @@ const taskTitles: Record<TaskCapabilityId, string> = {
   "planning.auto_duration_update": "Update automatic duration setting",
   "planning.daily_capacity_read": "Read daily capacity",
   "planning.daily_capacity_update": "Update daily capacity",
+  "planner.quick_links.read": "Read Planner quick links",
+  "planner.quick_links.update": "Update Planner quick links",
   "planning.daily_ritual_read": "Read daily planning progress",
   "planning.daily_ritual_update": "Update daily planning progress",
   "tasks.clear_due": "Clear task due date",

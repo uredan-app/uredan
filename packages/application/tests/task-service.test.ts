@@ -256,7 +256,8 @@ describe("task application service", () => {
           workingHoursEndMinutes: null,
           planningIncrementMinutes: null,
           dailyCapacityMinutes: null,
-          automaticDurationEnabled: null
+          automaticDurationEnabled: null,
+          plannerQuickLinks: null
         }),
         updateWorkingHours: vi.fn().mockResolvedValue({
           workingHoursStartMinutes: 480,
@@ -265,6 +266,7 @@ describe("task application service", () => {
         updatePlanningIncrement: vi.fn().mockResolvedValue({ planningIncrementMinutes: 60 }),
         updateAutomaticDuration: vi.fn().mockResolvedValue({ automaticDurationEnabled: false }),
         updateDailyCapacity: vi.fn().mockResolvedValue({ dailyCapacityMinutes: 420 }),
+        updatePlannerQuickLinks: vi.fn().mockImplementation(async ({ preference }) => preference),
         getDailyPlanningSession: vi.fn().mockResolvedValue(null),
         saveDailyPlanningSession: vi.fn().mockResolvedValue({
           localDate: "2026-07-29",
@@ -346,6 +348,32 @@ describe("task application service", () => {
     await expect(
       application.updateDailyCapacity(principal, { dailyCapacityMinutes: 420 })
     ).resolves.toEqual({ dailyCapacityMinutes: 420 });
+    await expect(application.getPlannerQuickLinks(principal, {})).resolves.toMatchObject({
+      configured: false,
+      preference: { visible: true }
+    });
+    const quickLinksPreference = {
+      version: 1 as const,
+      items: [
+        {
+          id: "smart:today" as const,
+          dividerAbove: true,
+          displayEmptyDays: false
+        }
+      ],
+      visible: false
+    };
+    await expect(
+      application.updatePlannerQuickLinks(principal, {
+        preference: quickLinksPreference,
+        initializeOnly: true
+      })
+    ).resolves.toEqual({ configured: true, preference: quickLinksPreference });
+    expect(ports.profiles.updatePlannerQuickLinks).toHaveBeenCalledWith({
+      ownerId,
+      preference: quickLinksPreference,
+      initializeOnly: true
+    });
     await expect(application.getDailyPlanning(principal, {})).resolves.toEqual({
       localDate: "2026-07-29",
       session: null

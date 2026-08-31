@@ -716,6 +716,63 @@ export const updateDailyCapacityInputSchema = z
   .object({ dailyCapacityMinutes: dailyCapacitySchema })
   .strict();
 export const updateDailyCapacityOutputSchema = getDailyCapacityOutputSchema;
+export const plannerQuickLinkIdSchema = z.union([
+  z.enum([
+    "smart:all",
+    "smart:today",
+    "smart:upcoming",
+    "smart:important",
+    "smart:overdue",
+    "smart:completed",
+    "priority:high",
+    "priority:medium",
+    "priority:low",
+    "source:braindump",
+    "source:github"
+  ]),
+  z.string().regex(/^list:\S{1,251}$/)
+]);
+export const plannerQuickLinkItemSchema = z
+  .object({
+    id: plannerQuickLinkIdSchema,
+    dividerAbove: z.boolean(),
+    displayEmptyDays: z.boolean()
+  })
+  .strict();
+export const plannerQuickLinksPreferenceSchema = z
+  .object({
+    version: z.literal(1),
+    items: z.array(plannerQuickLinkItemSchema).max(32),
+    visible: z.boolean()
+  })
+  .strict()
+  .superRefine(({ items }, context) => {
+    const seen = new Set<string>();
+    items.forEach((item, index) => {
+      if (seen.has(item.id)) {
+        context.addIssue({
+          code: "custom",
+          message: "Planner quick links must be unique.",
+          path: ["items", index, "id"]
+        });
+      }
+      seen.add(item.id);
+    });
+  });
+export const getPlannerQuickLinksInputSchema = z.object({}).strict();
+export const getPlannerQuickLinksOutputSchema = z
+  .object({
+    configured: z.boolean(),
+    preference: plannerQuickLinksPreferenceSchema
+  })
+  .strict();
+export const updatePlannerQuickLinksInputSchema = z
+  .object({
+    preference: plannerQuickLinksPreferenceSchema,
+    initializeOnly: z.boolean().optional().default(false)
+  })
+  .strict();
+export const updatePlannerQuickLinksOutputSchema = getPlannerQuickLinksOutputSchema;
 export const dailyPlanningStepSchema = z.enum(["review", "choose", "estimate", "balance", "order"]);
 export const dailyPlanningSessionSchema = z
   .object({
@@ -1215,6 +1272,14 @@ export const capabilitySchemasById = {
     input: updateDailyCapacityInputSchema,
     output: updateDailyCapacityOutputSchema
   },
+  "planner.quick_links.read": {
+    input: getPlannerQuickLinksInputSchema,
+    output: getPlannerQuickLinksOutputSchema
+  },
+  "planner.quick_links.update": {
+    input: updatePlannerQuickLinksInputSchema,
+    output: updatePlannerQuickLinksOutputSchema
+  },
   "planning.daily_ritual_read": {
     input: getDailyPlanningInputSchema,
     output: getDailyPlanningOutputSchema
@@ -1353,6 +1418,7 @@ export type CoreTaskReadCapabilityId =
   | "planning.increment_read"
   | "planning.auto_duration_read"
   | "planning.daily_capacity_read"
+  | "planner.quick_links.read"
   | "planning.daily_ritual_read"
   | "lists.list"
   | "lists.list_v2"
@@ -1413,6 +1479,10 @@ export type TaskOrganization = z.output<typeof taskOrganizationSchema>;
 export type TaskPlacement = z.output<typeof taskPlacementSchema>;
 export type TaskAttachment = z.output<typeof taskAttachmentSchema>;
 export type DailyPlanningStep = z.output<typeof dailyPlanningStepSchema>;
+export type PlannerQuickLinkId = z.output<typeof plannerQuickLinkIdSchema>;
+export type PlannerQuickLinkItem = z.output<typeof plannerQuickLinkItemSchema>;
+export type PlannerQuickLinksPreference = z.output<typeof plannerQuickLinksPreferenceSchema>;
+export type PlannerQuickLinksOutput = z.output<typeof getPlannerQuickLinksOutputSchema>;
 export type ListTaskAttachmentsInput = z.output<typeof listTaskAttachmentsInputSchema>;
 export type ListTaskAttachmentsOutput = z.output<typeof listTaskAttachmentsOutputSchema>;
 export type AddTaskAttachmentInput = z.output<typeof addTaskAttachmentInputSchema>;
