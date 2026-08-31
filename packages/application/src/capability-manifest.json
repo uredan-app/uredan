@@ -542,6 +542,48 @@
       "exemption": null
     },
     {
+      "id": "planner.quick_links.read",
+      "description": "Read the owner's Planner quick-link visibility, order, dividers, and view options.",
+      "application": "planner.quick_links.read",
+      "authentication": "required",
+      "data": "user",
+      "mode": "read",
+      "inputSchema": "planner.quick_links.read.input.v1",
+      "outputSchema": "planner.quick_links.read.output.v1",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/preferences/planner-quick-links/route.ts",
+        "operation": "GET"
+      },
+      "mcp": null,
+      "exemption": {
+        "category": "presentation",
+        "adr": "docs/adr/0012-mcp-first-application-access.md",
+        "reason": "The snapshot only presents existing Planner views and source panels; it adds no task, List, or provider command."
+      }
+    },
+    {
+      "id": "planner.quick_links.update",
+      "description": "Update the owner's Planner quick-link visibility, order, dividers, and view options.",
+      "application": "planner.quick_links.update",
+      "authentication": "required",
+      "data": "user",
+      "mode": "write",
+      "inputSchema": "planner.quick_links.update.input.v1",
+      "outputSchema": "planner.quick_links.update.output.v1",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/preferences/planner-quick-links/route.ts",
+        "operation": "PATCH"
+      },
+      "mcp": null,
+      "exemption": {
+        "category": "presentation",
+        "adr": "docs/adr/0012-mcp-first-application-access.md",
+        "reason": "The snapshot only controls presentation of existing Planner views and source panels; it does not mutate tasks, Lists, or providers."
+      }
+    },
+    {
       "id": "planning.daily_ritual_read",
       "description": "Read today's resumable guided-planning state in the owner's saved timezone.",
       "application": "planning.daily_ritual_read",

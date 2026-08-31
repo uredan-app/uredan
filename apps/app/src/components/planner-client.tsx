@@ -129,7 +129,7 @@ import {
   plannerQuickLinkMatchesTask,
   type PlannerQuickLinkSourceId,
   type PlannerQuickLinkTaskFilterId,
-  usePlannerQuickLinksVisible
+  usePlannerQuickLinksPreference
 } from "@/lib/planner-quick-links";
 import { move } from "@dnd-kit/helpers";
 import {
@@ -255,7 +255,8 @@ import {
   PlusIcon,
   SettingsIcon,
   SparklesIcon,
-  TagIcon
+  TagIcon,
+  XIcon
 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import {
@@ -312,6 +313,8 @@ import {
   plannerWeekEntryGroup
 } from "./planner/planner-navigation-controller";
 import { PlannerMobileDayNavigation } from "./planner/planner-mobile-day-navigation";
+import { PlannerMobileQuickLinks } from "./planner/planner-mobile-quick-links";
+import { usePlannerQuickLinkOptions } from "./planner/planner-quick-link-options";
 import {
   PlannerShellControls,
   type PlannerNavigationRange
@@ -447,6 +450,7 @@ export function PlannerClient({
   initialToday,
   initialSelectedDate,
   initialWeeklyReview = null,
+  initialPlannerQuickLinks = null,
   appearance,
   offlineAccessEndsAt,
   syncScopeToken,
@@ -527,7 +531,12 @@ export function PlannerClient({
   const [plannerQuickLinkFilter, setPlannerQuickLinkFilter] =
     useState<PlannerQuickLinkTaskFilterId | null>(null);
   const [plannerQuickLinkDisplayEmptyDays, setPlannerQuickLinkDisplayEmptyDays] = useState(true);
-  const plannerQuickLinksVisible = usePlannerQuickLinksVisible();
+  const plannerQuickLinks = usePlannerQuickLinksPreference({
+    configurationEnabled: !offlineRestore,
+    initialAccountState: initialPlannerQuickLinks,
+    mode,
+    ownerId: user.id ?? user.email
+  });
   const [timelinePanelOpen, setTimelinePanelOpen] = useState(false);
   const [timelinePendingTaskIds, setTimelinePendingTaskIds] = useState<Set<string>>(new Set());
   const [plannedRepeatPendingKeys, setPlannedRepeatPendingKeys] = useState<Set<string>>(new Set());
@@ -711,6 +720,7 @@ export function PlannerClient({
   const [signingOut, setSigningOut] = useState(false);
   const [signOutError, setSignOutError] = useState<string | null>(null);
   const [quickAddOpen, setQuickAddOpen] = useState(false);
+  const [mobileQuickLinksOpen, setMobileQuickLinksOpen] = useState(false);
   const [quickAddFollowUps, setQuickAddFollowUps] = useState<QuickAddFollowUp[]>([]);
   const [quickAddLists, setQuickAddLists] = useState<TaskOrganizationList[]>(() =>
     mode === "mock"
@@ -723,6 +733,11 @@ export function PlannerClient({
           }
         ]
       : []
+  );
+  const plannerQuickLinkOptions = usePlannerQuickLinkOptions(false, quickAddLists);
+  const activePlannerQuickLinkOption = useMemo(
+    () => plannerQuickLinkOptions.find((option) => option.id === plannerQuickLinkFilter) ?? null,
+    [plannerQuickLinkFilter, plannerQuickLinkOptions]
   );
   const [listOrderAvailable, setListOrderAvailable] = useState(mode === "mock");
   const [quickAddLabels, setQuickAddLabels] = useState<TaskLabelOption[]>([]);
@@ -751,6 +766,7 @@ export function PlannerClient({
   const plannerPanOriginRef = useRef<PlannerPanOrigin | null>(null);
   const [plannerPanning, setPlannerPanning] = useState(false);
   const mobileDayStripRef = useRef<HTMLDivElement>(null);
+  const mobileQuickLinksTriggerRef = useRef<HTMLButtonElement>(null);
   const timelinePanelToggleRef = useRef<HTMLButtonElement>(null);
   const planDoneButtonRef = useRef<HTMLButtonElement>(null);
   const [completedBraindumpStatus, setCompletedBraindumpStatus] =
@@ -826,6 +842,12 @@ export function PlannerClient({
   }, []);
 
   const today = initialToday;
+
+  useEffect(() => {
+    if (!plannerQuickLinkFilter) return;
+    const activeItem = plannerQuickLinks.items.find((item) => item.id === plannerQuickLinkFilter);
+    if (activeItem) setPlannerQuickLinkDisplayEmptyDays(activeItem.displayEmptyDays);
+  }, [plannerQuickLinkFilter, plannerQuickLinks.items]);
 
   useEffect(() => {
     if (!plannerDateHistoryInitializedRef.current) {
@@ -5134,14 +5156,14 @@ export function PlannerClient({
   });
   const braindumpTasks = groups[BRAINDUMP_GROUP] ?? [];
   const displayedPlannerGroups = useMemo(() => {
-    if (isNarrowViewport || plannerQuickLinkFilter === null) return groups;
+    if (plannerQuickLinkFilter === null) return groups;
     return Object.fromEntries(
       Object.entries(groups).map(([group, tasks]) => [
         group,
         tasks.filter((task) => plannerQuickLinkMatchesTask(task, plannerQuickLinkFilter, today))
       ])
     ) as PlannerTaskGroups;
-  }, [groups, isNarrowViewport, plannerQuickLinkFilter, today]);
+  }, [groups, plannerQuickLinkFilter, today]);
   const displayedBraindumpTasks = displayedPlannerGroups[BRAINDUMP_GROUP] ?? [];
   const activeBraindumpTasks = braindumpTasks.filter((task) => !task.completed);
   const displayedActiveBraindumpTasks = displayedBraindumpTasks.filter((task) => !task.completed);
@@ -5150,7 +5172,7 @@ export function PlannerClient({
       ? displayedBraindumpTasks.filter((task) => task.completed)
       : [];
   const plannerQuickLinkFilterActive =
-    !isNarrowViewport && plannerQuickLinkFilter !== null && plannerQuickLinkFilter !== "smart:all";
+    plannerQuickLinkFilter !== null && plannerQuickLinkFilter !== "smart:all";
   const plannerQuickLinkTodayOnly = isPlannerQuickLinkTodayOnly(
     plannerQuickLinkFilter,
     plannerQuickLinkDisplayEmptyDays,
@@ -6095,6 +6117,14 @@ export function PlannerClient({
     filter: PlannerQuickLinkTaskFilterId | null,
     displayEmptyDays = true
   ) {
+    if (filter === "smart:today" && isNarrowViewport) {
+      const nextWeekStart = getPlannerWeekStart(today);
+      selectedDateRef.current = today;
+      setSelectedDate(today);
+      setStartDate(nextWeekStart);
+      setShowWeeklyBacklog(false);
+      setMobileView("planner");
+    }
     setPlannerQuickLinkFilter(filter);
     setPlannerQuickLinkDisplayEmptyDays(displayEmptyDays);
     clearTaskSelection();
@@ -6107,12 +6137,20 @@ export function PlannerClient({
     const nextMode = source === "source:github" ? "github" : "braindump";
     setWorkRailMode(nextMode);
     setBraindumpCollapsed(false);
+    if (isNarrowViewport) setMobileView("braindump");
     setActionAnnouncement(
       nextMode === "github" ? "Opened GitHub available work." : "Opened Braindump."
     );
     requestAnimationFrame(() => {
       document.querySelector<HTMLElement>(`[data-work-source-tab="${nextMode}"]`)?.focus();
     });
+  }
+
+  function setMobileQuickLinksOpenWithFocusReturn(open: boolean) {
+    setMobileQuickLinksOpen(open);
+    if (!open) {
+      requestAnimationFrame(() => mobileQuickLinksTriggerRef.current?.focus());
+    }
   }
 
   function renderBraindumpRail(railClassName: string) {
@@ -6377,6 +6415,7 @@ export function PlannerClient({
           onNavigatePrevious={() => shiftPlannerRange(-1)}
           onRetryOfflineItem={(itemId) => void retryOfflineCapture(itemId)}
           onReturnToToday={returnToToday}
+          onShowMobileViews={() => setMobileQuickLinksOpen(true)}
           onToggleTimeline={() => {
             setShowWeeklyBacklog(false);
             setTimelinePanelOpen((current) => {
@@ -6386,6 +6425,9 @@ export function PlannerClient({
             });
           }}
           plannerMode={plannerMode}
+          showMobileViews={mobileView === "planner" && !activeInspectedTask}
+          mobileViewsOpen={mobileQuickLinksOpen}
+          mobileViewsTriggerRef={mobileQuickLinksTriggerRef}
           timelinePanelOpen={timelinePanelOpen}
           timelinePanelToggleRef={timelinePanelToggleRef}
         />
@@ -6422,6 +6464,20 @@ export function PlannerClient({
             />
           </QuickAddPopup>
         ) : null}
+
+        <PlannerMobileQuickLinks
+          activeFilter={plannerQuickLinkFilter}
+          activeSource={activePlannerQuickLinkSource}
+          canConfigure={plannerQuickLinks.canConfigure}
+          configuredItems={plannerQuickLinks.items}
+          githubAvailable={workSourcesEnabled && availableWork.sourcesConfigured}
+          lists={quickAddLists}
+          onFilterChange={applyPlannerQuickLinkFilter}
+          onItemsChange={plannerQuickLinks.setItems}
+          onOpenChange={setMobileQuickLinksOpenWithFocusReturn}
+          onOpenSource={openPlannerQuickLinkSource}
+          open={mobileQuickLinksOpen}
+        />
 
         <Dialog open={signOutWarningOpen} onOpenChange={setSignOutWarningOpen}>
           <DialogContent role="alertdialog" className="max-w-md">
@@ -6480,7 +6536,7 @@ export function PlannerClient({
             backlogRemainingMinutes={backlogRemainingMinutes}
             dateLabels={dateLabels}
             dayTimeBreakdownItemsByDate={dayTimeBreakdownItemsByDate}
-            groups={groups}
+            groups={displayedPlannerGroups}
             loadedDates={loadedDates}
             mobileDates={mobileDates}
             mobileDayStripRef={mobileDayStripRef}
@@ -6499,6 +6555,26 @@ export function PlannerClient({
             dailyCapacityMinutes={dailyCapacityMinutes}
             planningAction={dailyPlanningAction}
           />
+
+          {mobileView === "planner" && activePlannerQuickLinkOption && !showWeeklyBacklog ? (
+            <div className="flex justify-end md:hidden">
+              <Button
+                aria-label={`Clear ${activePlannerQuickLinkOption.label} Planner view`}
+                className="min-h-11 rounded-full px-3"
+                data-planner-mobile-active-view
+                onClick={() => applyPlannerQuickLinkFilter(null, true)}
+                size="sm"
+                type="button"
+                variant="secondary"
+              >
+                <span aria-hidden="true" className="grid size-4 place-items-center [&_svg]:size-4">
+                  {activePlannerQuickLinkOption.icon}
+                </span>
+                {activePlannerQuickLinkOption.label}
+                <XIcon aria-hidden="true" className="size-4" />
+              </Button>
+            </div>
+          ) : null}
 
           {plannerMode === "timeline" ? (
             <div className="flex min-h-0 flex-col gap-3 md:flex-1 md:flex-row">
@@ -6569,14 +6645,18 @@ export function PlannerClient({
               plannerMode === "timeline" ? "hidden" : "block md:flex"
             )}
           >
-            {plannerQuickLinksVisible ? (
+            {plannerQuickLinks.visible ? (
               <TooltipProvider>
                 <PlannerQuickLinksSidebar
                   activeFilter={plannerQuickLinkFilter}
                   activeSource={activePlannerQuickLinkSource}
+                  canConfigure={plannerQuickLinks.canConfigure}
+                  configuredItems={plannerQuickLinks.items}
                   githubAvailable={workSourcesEnabled && availableWork.sourcesConfigured}
                   lists={quickAddLists}
+                  onDismiss={() => plannerQuickLinks.setVisible(false)}
                   onFilterChange={applyPlannerQuickLinkFilter}
+                  onItemsChange={plannerQuickLinks.setItems}
                   onOpenSource={openPlannerQuickLinkSource}
                 />
               </TooltipProvider>

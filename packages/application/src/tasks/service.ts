@@ -46,6 +46,8 @@ import {
   getAutomaticDurationOutputSchema,
   getPlanningIncrementInputSchema,
   getPlanningIncrementOutputSchema,
+  getPlannerQuickLinksInputSchema,
+  getPlannerQuickLinksOutputSchema,
   getWorkingHoursInputSchema,
   getWorkingHoursOutputSchema,
   listTaskListsInputSchema,
@@ -100,6 +102,8 @@ import {
   updateDailyPlanningOutputSchema,
   updatePlanningIncrementInputSchema,
   updatePlanningIncrementOutputSchema,
+  updatePlannerQuickLinksInputSchema,
+  updatePlannerQuickLinksOutputSchema,
   trashTaskInputSchema,
   trashTaskOutputSchema,
   updateTaskInputSchema,
@@ -179,6 +183,7 @@ export type TaskProfilePort = {
     planningIncrementMinutes?: number | null;
     dailyCapacityMinutes?: number | null;
     automaticDurationEnabled?: boolean | null;
+    plannerQuickLinks?: unknown | null;
   }>;
   updateWorkingHours?(input: {
     ownerId: string;
@@ -197,6 +202,11 @@ export type TaskProfilePort = {
     ownerId: string;
     dailyCapacityMinutes: number;
   }): Promise<{ dailyCapacityMinutes: number | null }>;
+  updatePlannerQuickLinks?(input: {
+    ownerId: string;
+    preference: unknown;
+    initializeOnly: boolean;
+  }): Promise<unknown>;
   getDailyPlanningSession?(input: { ownerId: string; localDate: string }): Promise<{
     localDate: string;
     currentStep: "review" | "choose" | "estimate" | "balance" | "order";
@@ -408,6 +418,23 @@ function requireTask(task: Task | null): Task {
 function requireListV4(list: TaskListV4 | null): TaskListV4 {
   if (!list) throw new ApplicationError("NOT_FOUND", "The List was not found.");
   return list;
+}
+
+const defaultPlannerQuickLinksPreference = {
+  version: 1 as const,
+  items: [
+    { id: "smart:all" as const, dividerAbove: false, displayEmptyDays: true },
+    { id: "smart:today" as const, dividerAbove: false, displayEmptyDays: true },
+    { id: "smart:important" as const, dividerAbove: false, displayEmptyDays: true },
+    { id: "source:braindump" as const, dividerAbove: false, displayEmptyDays: true }
+  ],
+  visible: true
+};
+
+function canonicalPlannerQuickLinks(preference: unknown | null | undefined) {
+  return preference == null
+    ? { configured: false, preference: defaultPlannerQuickLinksPreference }
+    : { configured: true, preference };
 }
 
 function toTaskListV3(list: TaskListV4): TaskListV3 {
@@ -1164,6 +1191,35 @@ export function createTaskApplication(ports: TaskApplicationPorts) {
       return parseOutput(updateDailyCapacityOutputSchema, {
         dailyCapacityMinutes: profile.dailyCapacityMinutes ?? 360
       });
+    },
+
+    async getPlannerQuickLinks(principal: ApplicationPrincipal, input: unknown) {
+      parseInput(getPlannerQuickLinksInputSchema, input);
+      principal.requireScope("preferences:read");
+      const profile = await ports.profiles.ensure({ ownerId: principal.ownerId, now: now() });
+      return parseOutput(
+        getPlannerQuickLinksOutputSchema,
+        canonicalPlannerQuickLinks(profile.plannerQuickLinks)
+      );
+    },
+
+    async updatePlannerQuickLinks(principal: ApplicationPrincipal, input: unknown) {
+      const parsedInput = parseInput(updatePlannerQuickLinksInputSchema, input);
+      principal.requireScope("preferences:write");
+      if (!ports.profiles.updatePlannerQuickLinks) {
+        throw new ApplicationError(
+          "UNAVAILABLE",
+          "Planner quick links are temporarily unavailable."
+        );
+      }
+      const preference = await ports.profiles.updatePlannerQuickLinks({
+        ownerId: principal.ownerId,
+        ...parsedInput
+      });
+      return parseOutput(
+        updatePlannerQuickLinksOutputSchema,
+        canonicalPlannerQuickLinks(preference)
+      );
     },
 
     async getDailyPlanning(principal: ApplicationPrincipal, input: unknown) {

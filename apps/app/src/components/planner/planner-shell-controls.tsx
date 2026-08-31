@@ -2,7 +2,13 @@
 
 import { ProductShellActions, ProductShellCenter } from "@/components/authenticated-product-shell";
 import { Button, OfflineCaptureStatus } from "@uredan/ui";
-import { CalendarClockIcon, ChevronLeftIcon, ChevronRightIcon, CircleIcon } from "lucide-react";
+import {
+  CalendarClockIcon,
+  ChevronLeftIcon,
+  ChevronRightIcon,
+  CircleIcon,
+  SlidersHorizontalIcon
+} from "lucide-react";
 import type { ComponentProps, RefObject } from "react";
 
 import type { PlannerMode } from "./planner-core";
@@ -24,8 +30,12 @@ type PlannerShellControlsProps = {
   onNavigatePrevious: () => void;
   onRetryOfflineItem: (itemId: string) => void;
   onReturnToToday: () => void;
+  onShowMobileViews: () => void;
   onToggleTimeline: () => void;
   plannerMode: PlannerMode;
+  showMobileViews: boolean;
+  mobileViewsOpen: boolean;
+  mobileViewsTriggerRef: RefObject<HTMLButtonElement | null>;
   timelinePanelOpen: boolean;
   timelinePanelToggleRef: RefObject<HTMLButtonElement | null>;
 };
@@ -41,8 +51,12 @@ export function PlannerShellControls({
   onNavigatePrevious,
   onRetryOfflineItem,
   onReturnToToday,
+  onShowMobileViews,
   onToggleTimeline,
   plannerMode,
+  showMobileViews,
+  mobileViewsOpen,
+  mobileViewsTriggerRef,
   timelinePanelOpen,
   timelinePanelToggleRef
 }: PlannerShellControlsProps) {
@@ -93,6 +107,23 @@ export function PlannerShellControls({
               onDelete={onDeleteOfflineItem}
               className="max-w-32 shrink-0 overflow-hidden px-2 max-sm:text-[0px] sm:max-w-none"
             />
+          ) : null}
+
+          {plannerMode === "tasks" && showMobileViews ? (
+            <Button
+              ref={mobileViewsTriggerRef}
+              aria-controls="planner-mobile-quick-links"
+              aria-expanded={mobileViewsOpen}
+              aria-label="Open Planner views"
+              className="md:hidden"
+              data-planner-mobile-views-trigger
+              onClick={onShowMobileViews}
+              size="icon-sm"
+              type="button"
+              variant="ghost"
+            >
+              <SlidersHorizontalIcon aria-hidden="true" />
+            </Button>
           ) : null}
 
           {plannerMode === "tasks" ? (

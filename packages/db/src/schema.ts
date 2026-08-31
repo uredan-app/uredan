@@ -47,6 +47,7 @@ export const profiles = pgTable(
     planningIncrementMinutes: integer("planning_increment_minutes"),
     dailyCapacityMinutes: integer("daily_capacity_minutes"),
     automaticDurationEnabled: boolean("automatic_duration_enabled"),
+    plannerQuickLinks: jsonb("planner_quick_links").$type<unknown>(),
     weeklyReviewCompletedWeekStart: date("weekly_review_completed_week_start", {
       mode: "string"
     }),

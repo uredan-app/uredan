@@ -25,6 +25,7 @@ import {
   requestedTimezone
 } from "@/lib/planner-server";
 import { createPlannerSyncScopeToken } from "@/lib/planner-sync-scope";
+import { serializePlannerQuickLinksForBrowser } from "@/lib/planner-quick-links-application";
 import { getBillingMode, getViewerSession, isMockAuthMode } from "@/lib/runtime";
 import { listCustomIconUrl } from "@/lib/task-list-custom-icon";
 import { getReadableBrowserTaskApplication } from "@/lib/task-server";
@@ -271,6 +272,7 @@ async function SettingsPageContent({ activeSection, searchParams }: SettingsRout
         planningIncrementMinutes={5}
         dailyCapacityMinutes={360}
         automaticDurationEnabled
+        initialPlannerQuickLinks={null}
         statusSettings={activeSection === "statuses" ? mockStatusSettings : null}
         user={{
           id: session.user.id,
@@ -307,6 +309,7 @@ async function SettingsPageContent({ activeSection, searchParams }: SettingsRout
     planningIncrementResult,
     dailyCapacityResult,
     automaticDurationResult,
+    plannerQuickLinksResult,
     mcpAccess,
     calendarAccess,
     gmailAccess,
@@ -318,6 +321,9 @@ async function SettingsPageContent({ activeSection, searchParams }: SettingsRout
     taskApplication.application.getPlanningIncrement(taskApplication.principal, {}),
     taskApplication.application.getDailyCapacity(taskApplication.principal, {}),
     taskApplication.application.getAutomaticDuration(taskApplication.principal, {}),
+    taskApplication.application
+      .getPlannerQuickLinks(taskApplication.principal, {})
+      .then(serializePlannerQuickLinksForBrowser),
     settingsMcpAccess({
       loadConnections: activeSection === "ai-access",
       mockAuth: false,
@@ -379,6 +385,7 @@ async function SettingsPageContent({ activeSection, searchParams }: SettingsRout
       planningIncrementMinutes={planningIncrementResult.planningIncrementMinutes}
       dailyCapacityMinutes={dailyCapacityResult.dailyCapacityMinutes}
       automaticDurationEnabled={automaticDurationResult.automaticDurationEnabled}
+      initialPlannerQuickLinks={plannerQuickLinksResult}
       statusSettings={
         statusSettingsResult
           ? {

@@ -15,6 +15,7 @@ const existingProfile: Profile = {
   planningIncrementMinutes: null,
   dailyCapacityMinutes: null,
   automaticDurationEnabled: true,
+  plannerQuickLinks: null,
   trialStartedAt: new Date("2026-07-27T08:00:00.000Z"),
   trialEndsAt: new Date("2026-07-30T08:00:00.000Z"),
   rolloverCheckpoint: "2026-07-27",

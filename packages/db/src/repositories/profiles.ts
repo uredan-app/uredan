@@ -300,6 +300,50 @@ export function createProfileRepository(database: Database = getDb()) {
       return profile;
     },
 
+    async getPlannerQuickLinks(userId: string): Promise<unknown | null> {
+      const [profile] = await database
+        .select({ plannerQuickLinks: profiles.plannerQuickLinks })
+        .from(profiles)
+        .where(eq(profiles.userId, userId))
+        .limit(1);
+
+      if (!profile) {
+        throw new Error(`Profile ${userId} was not found.`);
+      }
+      return profile.plannerQuickLinks;
+    },
+
+    async updatePlannerQuickLinks(
+      userId: string,
+      preference: unknown,
+      options: { initializeOnly?: boolean } = {}
+    ): Promise<unknown> {
+      const [updated] = await database
+        .update(profiles)
+        .set({ plannerQuickLinks: preference, updatedAt: new Date() })
+        .where(
+          options.initializeOnly
+            ? and(eq(profiles.userId, userId), isNull(profiles.plannerQuickLinks))
+            : eq(profiles.userId, userId)
+        )
+        .returning({ plannerQuickLinks: profiles.plannerQuickLinks });
+
+      if (updated?.plannerQuickLinks !== null && updated?.plannerQuickLinks !== undefined) {
+        return updated.plannerQuickLinks;
+      }
+      if (options.initializeOnly) {
+        const [current] = await database
+          .select({ plannerQuickLinks: profiles.plannerQuickLinks })
+          .from(profiles)
+          .where(eq(profiles.userId, userId))
+          .limit(1);
+        if (current?.plannerQuickLinks !== null && current?.plannerQuickLinks !== undefined) {
+          return current.plannerQuickLinks;
+        }
+      }
+      throw new Error(`Profile ${userId} was not found.`);
+    },
+
     async updateTimezoneAndSchedules(
       userId: string,
       timezoneValue: string,

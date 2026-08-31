@@ -137,6 +137,8 @@ const applicationMethodByCapability = {
   "work_sessions.update": "updateWorkSession",
   "saved_views.list": "listSavedViews",
   "saved_views.apply": "applySavedView",
+  "planner.quick_links.read": "getPlannerQuickLinks",
+  "planner.quick_links.update": "updatePlannerQuickLinks",
   "imports.preview": "previewImport",
   "imports.commit": "commitImport",
   "imports.status": "getImportStatus",
@@ -409,13 +411,16 @@ describe("MCP protocol transport", () => {
           outputSchema?: Record<string, unknown>;
         }>
       | undefined;
-
-    expect(tools).toHaveLength(taskCapabilityIds.length);
-    expect(tools?.map(({ name }) => name)).toEqual(
-      taskCapabilityIds.map((id) => taskCapabilityRegistry[id].mcp?.tool)
+    const mcpCapabilityIds = taskCapabilityIds.filter(
+      (id) => taskCapabilityRegistry[id].mcp !== null
     );
 
-    for (const id of taskCapabilityIds) {
+    expect(tools).toHaveLength(mcpCapabilityIds.length);
+    expect(tools?.map(({ name }) => name)).toEqual(
+      mcpCapabilityIds.map((id) => taskCapabilityRegistry[id].mcp?.tool)
+    );
+
+    for (const id of mcpCapabilityIds) {
       const capability = taskCapabilityRegistry[id];
       const tool = tools?.find(({ name }) => name === capability.mcp?.tool);
 

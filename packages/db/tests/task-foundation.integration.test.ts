@@ -1027,6 +1027,36 @@ describePostgres("personal task system foundation with disposable PostgreSQL", (
     );
   });
 
+  it("persists one atomic Planner quick-links snapshot per owner", async () => {
+    await harness.seedAuthUsers([otherOwnerId]);
+    await createProfileRepository(harness.database).ensureWithTrial({
+      userId: otherOwnerId,
+      now: new Date("2026-08-10T08:00:00.000Z")
+    });
+    const firstDevice = createProfileRepository(harness.database);
+    const secondDevice = createProfileRepository(harness.database);
+    const firstPreference = {
+      version: 1,
+      items: [{ id: "smart:today", dividerAbove: false, displayEmptyDays: false }],
+      visible: true
+    };
+    const losingInitializer = {
+      version: 1,
+      items: [{ id: "priority:high", dividerAbove: true, displayEmptyDays: true }],
+      visible: false
+    };
+
+    await expect(firstDevice.getPlannerQuickLinks(ownerId)).resolves.toBeNull();
+    await expect(
+      firstDevice.updatePlannerQuickLinks(ownerId, firstPreference, { initializeOnly: true })
+    ).resolves.toEqual(firstPreference);
+    await expect(
+      secondDevice.updatePlannerQuickLinks(ownerId, losingInitializer, { initializeOnly: true })
+    ).resolves.toEqual(firstPreference);
+    await expect(secondDevice.getPlannerQuickLinks(ownerId)).resolves.toEqual(firstPreference);
+    await expect(secondDevice.getPlannerQuickLinks(otherOwnerId)).resolves.toBeNull();
+  });
+
   it("rollover excludes Trash, bumps active versions, and account deletion cascades", async () => {
     const taskRepository = createTaskRepository(harness.database);
     const listRepository = createTaskListRepository(harness.database);

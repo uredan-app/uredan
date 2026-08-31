@@ -147,6 +147,7 @@ beforeEach(() => {
     planningIncrementMinutes: null,
     dailyCapacityMinutes: null,
     automaticDurationEnabled: true,
+    plannerQuickLinks: null,
     weeklyReviewCompletedWeekStart: null,
     trialStartedAt: null,
     trialEndsAt: null,

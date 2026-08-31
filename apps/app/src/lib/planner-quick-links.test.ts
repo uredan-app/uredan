@@ -3,6 +3,8 @@ import { describe, expect, it } from "vitest";
 import {
   DEFAULT_PLANNER_QUICK_LINK_ITEMS,
   isPlannerQuickLinkTodayOnly,
+  normalizePlannerQuickLinksAccountState,
+  normalizePlannerQuickLinksPreference,
   parsePlannerQuickLinkItems,
   plannerQuickLinkMatchesTask,
   serializePlannerQuickLinkItems
@@ -59,6 +61,31 @@ describe("Planner quick links", () => {
     });
     expect(parsed).toHaveLength(32);
     expect(parsePlannerQuickLinkItems(serializePlannerQuickLinkItems(parsed))).toEqual(parsed);
+  });
+
+  it("accepts only complete account snapshots with unique normalized items", () => {
+    const preference = {
+      version: 1,
+      items: [
+        { id: "smart:today", dividerAbove: false, displayEmptyDays: false },
+        { id: "priority:high", dividerAbove: true, displayEmptyDays: true }
+      ],
+      visible: true
+    };
+
+    expect(normalizePlannerQuickLinksPreference(preference)).toEqual(preference);
+    expect(normalizePlannerQuickLinksAccountState({ configured: true, preference })).toEqual({
+      configured: true,
+      preference
+    });
+    expect(
+      normalizePlannerQuickLinksPreference({
+        ...preference,
+        items: [preference.items[0], preference.items[0]]
+      })
+    ).toBeNull();
+    expect(normalizePlannerQuickLinksPreference({ ...preference, visible: "on" })).toBeNull();
+    expect(normalizePlannerQuickLinksAccountState({ configured: "yes", preference })).toBeNull();
   });
 
   it("matches smart views, priorities, and exact Lists without changing task data", () => {

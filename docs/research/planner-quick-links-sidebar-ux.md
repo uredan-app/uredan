@@ -2,7 +2,7 @@
 
 Status: implementation brief
 
-Reviewed: 2026-08-30
+Reviewed: 2026-08-31
 
 Related decisions: [ADR 0019](../adr/0019-exclusive-braindump-placement.md),
 [ADR 0038](../adr/0038-read-only-github-work-sources.md), and
@@ -10,7 +10,7 @@ Related decisions: [ADR 0019](../adr/0019-exclusive-braindump-placement.md),
 
 ## User outcome and frequency
 
-On desktop, an owner can keep a short personal set of Planner shortcuts for
+An owner can keep a short personal set of Planner shortcuts for
 frequent smart views, one-property filters, and configured work sources. A
 shortcut either narrows the tasks already projected in Planner or opens the
 existing Braindump/Available work rail at the requested source. Using a shortcut
@@ -19,8 +19,9 @@ may be daily; configuring or dismissing the rail is occasional.
 Success means one activation can show only a chosen List, high-priority work,
 or another supported view without navigating to Tasks; source shortcuts reveal
 the canonical work rail rather than duplicating it. The owner can keep that
-frequent navigation at the physical left edge without sacrificing a day-column
-width, order the icons directly, add restrained visual grouping, configure how
+frequent navigation at the physical left edge on desktop without sacrificing a
+day-column width, reach the same views from the mobile Planner header, order
+the shortcuts directly, add restrained visual grouping, configure how
 each task view treats empty days, dismiss the complete quick-links rail, and
 later restore it in **Settings -> Appearance**.
 
@@ -90,6 +91,22 @@ task-card actions, drag/reorder indices, work-source loading and errors,
 desktop keyboard focus, Settings restoration, mobile navigation, 375 px layout,
 and device-local preference failure.
 
+On 2026-08-31 the owner requested that the complete sidebar configuration
+follow the signed-in account across devices. This changes persistence and
+recovery, not the rail's placement or interaction: adding, ordering,
+configuring, dismissing, and restoring shortcuts keep the same controls and
+step counts. The existing owner-profile preference boundary and the
+account-synced weekly-review presentation precedent provide the exact Uredan
+pattern, so another external-product review would not change the insertion
+point or hierarchy.
+
+Later on 2026-08-31 the owner approved a mobile Views bottom sheet using the
+same account shortcuts, then explicitly placed its trigger in the authenticated
+top navigation and removed the outlined treatment. The accepted mobile flow is
+**top navigation Views icon -> quick-link sheet -> activate**, with **Manage**
+switching the same sheet into reorder/options mode. This adds no destination,
+does not relocate Quick Add, and keeps the existing one-selected-day Planner.
+
 ## Current pattern evidence
 
 - [Todoist Favorites](https://www.todoist.com/help/todoist/features/add-a-project-label-or-filter-to-favorites-in-todoist-zezDfvSK),
@@ -107,7 +124,7 @@ and device-local preference failure.
 - Todoist's current Favorites guidance says mixed project, label, and filter
   shortcuts follow the order of their underlying source collections. That
   coupling is rejected here: Uredan quick links mix smart views, properties,
-  Lists, and sources, so their order must belong to this device-local rail
+  Lists, and sources, so their order must belong to this owner-scoped setup
   rather than mutating canonical List or Tasks navigation order.
 - Uredan's accepted Tasks sidebar already groups smart views, saved views,
   Lists, and labels, while the Planner work rail already owns source switching.
@@ -121,6 +138,16 @@ and device-local preference failure.
   and presents tooltips on both pointer hover and keyboard focus. Uredan's
   existing shared Tooltip primitive already implements this pattern, so the
   rail can reuse it without introducing another component or interaction.
+- [Todoist mobile navigation customization](https://www.todoist.com/help/todoist/features/customize-the-todoist-navigation-bar-L4qpkI0xj)
+  and [mobile filters](https://www.todoist.com/help/articles/introduction-to-filters-V98wIH),
+  reviewed 2026-08-31, separate frequent activation from the complete filter
+  library and offer visible reorder management. Uredan reuses that separation
+  but keeps its accepted three destinations fixed and puts contextual Planner
+  views in a sheet rather than replacing a navigation tab.
+- [Todoist iOS context menus](https://www.todoist.com/help/todoist/features/use-context-menus-with-todoist-for-ios-6S6s4vqE),
+  reviewed 2026-08-31, records that long-press menus may conflict with drag.
+  Uredan therefore uses visible mobile disclosure and drag-handle controls
+  rather than requiring a long-press-only configuration path.
 
 ## Options and rejected alternatives
 
@@ -149,6 +176,26 @@ and device-local preference failure.
    panel is expanded, and account for the authenticated-header divider in the
    fixed desktop canvas height. Selected because it restores panel and column
    breathing room without recreating the reported outer gutter.
+9. Keep quick links device-local and copy them manually on every device.
+   Rejected because it makes a personal navigation setup diverge from the
+   signed-in owner and makes Dismiss/restore state surprising after switching
+   devices.
+10. Store one owner-scoped quick-links snapshot containing visibility, ordered
+    items, dividers, and per-view empty-day behavior. Use the current device
+    snapshot only to initialize an account that has no saved value, cache the
+    latest confirmed value locally for offline viewing, and refresh on focus.
+    Selected because it synchronizes the complete configuration atomically
+    without adding another control or management surface.
+11. Add a permanent mobile sidebar, horizontal icon rail, or fourth bottom
+    navigation destination. Rejected because it compresses the one-day Planner,
+    relies on unlabeled icons without hover, or destabilizes the accepted
+    Braindump/Planner/Tasks navigation.
+12. Put one borderless, named Views icon in the Planner top-navigation action
+    area and open a labelled bottom sheet. Keep activation in the first sheet,
+    switch to a full-height management mode for reorder/options, and surface an
+    active-view chip below the day strip. Selected because the frequent action
+    stays one tap away, management is thumb-reachable and explicit, and the
+    global destination model remains unchanged.
 
 ## Recommended integration and before/after steps
 
@@ -194,17 +241,36 @@ Place the icon-only `+` after the last configured item. It remains visually hidd
 fine-pointer rest and appears when the sidebar is hovered or contains keyboard
 focus; it always remains in the tab order and gains a visible focus ring. Its
 anchored popover groups toggleable options under **Smart views**, **Filters**
-(priorities and current Lists), and **Sources**. Toggling an item updates the
-device-local shortcut list immediately without changing the current task or
-source unless the active shortcut itself is removed. Escape/outside dismissal
-closes the popover and returns focus to `+`.
+(priorities and current Lists), and **Sources**. Toggling an item saves the
+owner-scoped shortcut list without changing the current task or source unless
+the active shortcut itself is removed. Online changes confirm through the
+owner preference capability before the rail changes. While one save is
+pending, configuration, reorder, and visibility controls are disabled rather
+than accepting a second ambiguous snapshot. A failed save leaves the last
+confirmed configuration in place and uses the existing nonblocking error
+feedback. Escape/outside dismissal closes the popover and returns focus to
+`+`.
 
 Keep an icon-only **Dismiss quick links** control at the bottom of the rail.
 Dismissal clears any active presentation filter and removes only the edge rail;
 the task-list Planner remains edge to edge without introducing a page inset.
-**Settings -> Appearance -> Planner
-quick links on this device** restores or hides it without changing configured
-items, order, dividers, or view options.
+**Settings -> Appearance -> Desktop quick-links rail** restores or hides it without changing
+configured items, order, dividers, or view options. This visibility setting is
+desktop-only; the mobile Views action remains available.
+
+Below 768 px, put a quiet borderless **Views** icon button in the authenticated
+Planner top-navigation action area. It opens a labelled bottom Sheet with the
+configured shortcuts first and a secondary **More views** section, so applying a
+view or opening a source remains one tap after opening the sheet. **Manage**
+reuses the Sheet at full height with visible drag handles, expandable item
+options, Remove, and Add controls. Do not require long press for options. Task
+options label empty-day behavior as desktop-only because mobile continues to
+render exactly one selected day. After activating a task view, close the Sheet,
+restore focus to the top-nav trigger, and show a dismissible active-view chip
+below the existing day strip. Activating **Today** also selects the saved-local
+Today date; Calendar events or repeat projections on other dates never add
+mobile columns. Source activation switches to the existing Braindump/Available
+work destination. Keep the accepted three-item bottom navigation unchanged.
 
 Inside the edge-to-edge horizontal scroller, keep 12 px of top and bottom
 breathing room around the complete work layout. While Braindump or another work
@@ -215,15 +281,18 @@ Backlog/day column keeps only the vertical inset. The desktop Planner canvas
 subtracts both the authenticated header's 48 px content block and its 1 px
 divider so the document itself has no idle vertical scroll range.
 
-| Journey                             | Before | After | Delta |
-| ----------------------------------- | -----: | ----: | ----: |
-| Open Planner with no shortcut       |      0 |     0 |     0 |
-| Apply a frequent List/priority view |      2 |     1 |    -1 |
-| Open a configured work source       |      2 |     1 |    -1 |
-| Add or remove a shortcut            |    n/a |     2 |   n/a |
-| Reorder a shortcut                  |    n/a |     1 |   n/a |
-| Change one shortcut option          |    n/a |     2 |   n/a |
-| Recover the dismissed rail          |    n/a |     2 |   n/a |
+| Journey                               | Before | After | Delta |
+| ------------------------------------- | -----: | ----: | ----: |
+| Open Planner with no shortcut         |      0 |     0 |     0 |
+| Apply a frequent List/priority view   |      2 |     1 |    -1 |
+| Open a configured work source         |      2 |     1 |    -1 |
+| Add or remove a shortcut              |    n/a |     2 |   n/a |
+| Reorder a shortcut                    |    n/a |     1 |   n/a |
+| Change one shortcut option            |    n/a |     2 |   n/a |
+| Recover the dismissed rail            |    n/a |     2 |   n/a |
+| Reuse configuration on another device |    n/a |     0 |   n/a |
+| Apply a mobile Planner view           |    n/a |     2 |   n/a |
+| Manage mobile quick links             |    n/a |     2 |   n/a |
 
 ## State, responsive, accessibility, and data contract
 
@@ -244,10 +313,14 @@ divider so the document itself has no idle vertical scroll range.
   The rail is also available while Planner's right-side Timeline panel is open,
   but not in the full-day Plan surface where cards are arranged by time rather
   than filtered.
-- **Mobile/touch:** no quick-links rail or extra navigation item renders below
-  768 px. Existing mobile Planner, Braindump, Tasks, swipes, and safe-area
-  behavior remain unchanged. Settings describes the preference as desktop and
-  device-local.
+- **Mobile/touch:** no quick-links rail or fourth navigation item renders below
+  768 px. A borderless, named top-nav Views control opens a safe-area-aware
+  bottom Sheet with 44 px or larger activation targets. The first state exposes
+  configured and additional views; full-height Manage exposes visible drag
+  handles, disclosure controls, removal, and Add. Mobile remains a one-day
+  Planner, **Today** selects only Today, and the active-view chip makes hidden
+  filter state visible and reversible. Dismissing the desktop rail does not
+  remove mobile Views.
 - **Keyboard/focus:** every configured icon is a named button with current
   state for task filters and an instruction describing activation, reorder,
   and options. `+` is reachable while visually quiet, sortable keyboard
@@ -255,6 +328,9 @@ divider so the document itself has no idle vertical scroll range.
   each icon exposes its label in the shared right-side Tooltip on focus and
   hover, popovers/menus return focus, Escape cancels without mutation, and
   dismissal has a complete accessible name.
+  The mobile trigger exposes expanded/controls state, Sheet focus is trapped,
+  Escape or dismissal returns focus to the trigger, and Manage provides the
+  sortable keyboard interaction plus visible disclosure controls.
 - **Loading/empty/error:** shortcut definitions remain usable while Planner
   ranges load. With **Display empty days** on, a filter can legitimately leave a
   column empty and its composer remains mounted. Turning it off removes only
@@ -268,24 +344,39 @@ divider so the document itself has no idle vertical scroll range.
   read-only Planner. Filtered task reordering and cross-destination drag are
   disabled because partial-list indices are ambiguous; named task property and
   placement controls keep their existing authority.
-- **Rollback/destructive:** curation and visibility are presentation-only and
-  apply immediately. Storage failure keeps a safe in-memory session value and
-  the last durable value for the next load. Dismissal is reversible and is not
-  a destructive confirmation.
+- **Loading/sync:** server-rendered Planner and Settings begin with the saved
+  owner snapshot, avoiding a default-rail flash. A previously device-local
+  snapshot initializes the account only while the owner has no server value;
+  concurrent initialization returns the already-authoritative value. Focus or
+  visibility recovery refetches the owner snapshot. Offline restore uses the
+  latest owner-partitioned confirmed cache for viewing and does not offer
+  configuration writes that could falsely claim cross-device persistence.
+- **Rollback/destructive:** curation and visibility are presentation-only.
+  Online edits are confirmation-first; failure keeps the last confirmed value
+  and offers nonblocking retry guidance. Dismissal is reversible and is not a
+  destructive confirmation.
 - **Reduced motion:** the rail uses no entrance animation. The add popover and
   hover reveal use existing reduced-motion-safe primitives.
-- **Data contract:** quick-link items, order, `dividerAbove`,
-  `displayEmptyDays`, and visibility are versioned device-local preferences.
-  The v2 parser migrates valid v1 ID arrays with dividers off and empty days on,
-  deduplicates and bounds the collection, and preserves safe in-memory fallback.
-  Filters operate only over owner-scoped tasks already loaded in the Planner
-  range. No task, List, placement, source, ownership, entitlement, browser
-  route, application capability, or MCP contract changes.
+- **Data contract:** one versioned owner-profile snapshot stores quick-link
+  items, order, `dividerAbove`, `displayEmptyDays`, and visibility. It is
+  bounded to 32 unique known or List shortcuts and is read/written through
+  `@uredan/application` using existing preference scopes. The capability is a
+  recorded ADR 0012 presentation exemption because it changes only which
+  existing browser views are shown; no task or external-source command is
+  added. The additive nullable profile field allows the deployed application
+  to coexist during rollout and distinguishes an unconfigured account for
+  one-time migration. The existing v2/v1 device parsers remain only for safe
+  migration and owner-partitioned confirmed cache. Filters still operate only
+  over owner-scoped tasks already loaded in Planner.
 
 ## Verification plan
 
 - Unit-test v1 migration, v2 preference parsing, invalid/duplicate items,
   option defaults, serialization, smart-view, priority, and List matching.
+- Unit-test the account snapshot schema, owner-scoped repository read/write,
+  first-writer initialization, application scope/exemption mapping, browser
+  route validation, confirmation-first client writes, failed-save preservation,
+  owner-partitioned cache migration, and focus refresh.
 - Component-test default items, grouped configuration, toggle behavior, hover
   and focus reveal, active-filter clearing, source callbacks, dismissal, and
   focus return.
@@ -306,8 +397,14 @@ divider so the document itself has no idle vertical scroll range.
   remains with no weekly Backlog. Keep separate coverage proving property
   filters still preserve Calendar, repeat, loading, and error columns.
 - In Settings browser coverage, restore the dismissed rail and verify the
-  configured items remain. At 375 px assert the Planner and Settings do not add
-  a fourth navigation item, rail, or horizontal overflow.
+  configured items remain. Simulate a second device with the same owner,
+  confirm it loads the ordered items/options/visibility, change that snapshot,
+  refocus the first device, and confirm it refreshes without changing the
+  active task filter unexpectedly. At 375 px assert the Planner and Settings do
+  not add a fourth navigation item, rail, or horizontal overflow. Verify the
+  ghost top-nav Views trigger, labelled Sheet, filter activation and chip,
+  strict Today selection, focus return, full-height Manage mode, visible drag
+  handles, per-item desktop-only empty-day copy, add/remove, and persistence.
 - Inspect updated desktop and 375 px screenshots, then run format,
   architecture, environment, MCP, recovery, lint, typecheck, focused tests,
   Storybook, app build, and focused Playwright coverage.
