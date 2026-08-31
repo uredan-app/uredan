@@ -655,6 +655,68 @@ describePostgres("provider-neutral integration connection persistence", () => {
     ).resolves.toBeNull();
   });
 
+  it("refreshes exact credentials and health without changing the capability grant revision", async () => {
+    const repository = createIntegrationConnectionRepository(harness.database);
+    const confirmed = await repository.confirmConnection(
+      ownerId,
+      confirmation({
+        initialStatus: {
+          health: "degraded",
+          state: "needs_attention",
+          statusReason: "provider_temporarily_unavailable"
+        }
+      })
+    );
+    const refreshedAt = new Date(now.getTime() + 60_000);
+    const refreshedSecret = {
+      ciphertext: "D".repeat(32),
+      nonce: "E".repeat(16),
+      authTag: "F".repeat(22),
+      keyVersion: "v2"
+    };
+
+    await expect(
+      repository.refreshConnectionCredentials(ownerId, firstConnectionId, {
+        expectedGrantRevision: confirmed.connection.grantRevision,
+        expectedGrantedScopes: grantedScopes,
+        secret: refreshedSecret,
+        accessTokenExpiresAt: new Date(refreshedAt.getTime() + 60 * 60_000),
+        refreshTokenExpiresAt: new Date(refreshedAt.getTime() + 90 * 24 * 60 * 60_000),
+        confirmedAt: refreshedAt,
+        now: refreshedAt
+      })
+    ).resolves.toMatchObject({
+      id: firstConnectionId,
+      ownerId,
+      grantRevision: 1,
+      secretCiphertext: refreshedSecret.ciphertext,
+      health: "healthy",
+      state: null,
+      statusReason: null,
+      lastConfirmedAt: refreshedAt
+    });
+    await expect(
+      repository.refreshConnectionCredentials(otherOwnerId, firstConnectionId, {
+        expectedGrantRevision: 1,
+        expectedGrantedScopes: grantedScopes,
+        secret: { ...refreshedSecret, ciphertext: "G".repeat(32) },
+        accessTokenExpiresAt: new Date(refreshedAt.getTime() + 2 * 60 * 60_000),
+        refreshTokenExpiresAt: new Date(refreshedAt.getTime() + 90 * 24 * 60 * 60_000),
+        now: refreshedAt
+      })
+    ).resolves.toBeNull();
+    await expect(
+      repository.refreshConnectionCredentials(ownerId, firstConnectionId, {
+        expectedGrantRevision: 2,
+        expectedGrantedScopes: grantedScopes,
+        secret: { ...refreshedSecret, ciphertext: "H".repeat(32) },
+        accessTokenExpiresAt: new Date(refreshedAt.getTime() + 2 * 60 * 60_000),
+        refreshTokenExpiresAt: new Date(refreshedAt.getTime() + 90 * 24 * 60 * 60_000),
+        now: refreshedAt
+      })
+    ).resolves.toBeNull();
+  });
+
   it("survives GitHub work-source maintenance while its provider subject is still referenced", async () => {
     const connections = createIntegrationConnectionRepository(harness.database);
     const workSources = createWorkSourceRepository(harness.database);
@@ -858,6 +920,110 @@ describePostgres("provider-neutral integration connection persistence", () => {
         [ownerId]
       )
     ).resolves.toEqual([{ connectionCount: 1, terminalCount: 1 }]);
+  });
+
+  it("rejects an OAuth transaction that was queued before the owner-deletion fence committed", async () => {
+    const repository = createIntegrationConnectionRepository(harness.database);
+    const sessionIdentity = session("session-queued-deletion-fence");
+    const blocker = await harness.connect();
+    try {
+      await blocker.queryRows("begin");
+      const [backend] = await blocker.queryRows<{ pid: number }>("select pg_backend_pid() as pid");
+      if (!backend) throw new Error("Expected a PostgreSQL blocker backend.");
+      await blocker.queryRows("select pg_advisory_xact_lock(hashtextextended($1::text, 19))", [
+        ownerId
+      ]);
+
+      const createAttempt = repository
+        .createOAuthTransaction(ownerId, {
+          id: firstTransactionId,
+          provider: "azure_devops",
+          stateHash: digest("state-queued-deletion-fence"),
+          sessionIdHash: sessionIdentity.hash,
+          sessionIdKeyVersion: sessionIdentity.keyVersion,
+          mode: "connect",
+          authorizationIntent: "connect",
+          payload: secret,
+          expiresAt: new Date(now.getTime() + 5 * 60_000),
+          now
+        })
+        .then(
+          (value) => ({ status: "fulfilled" as const, value }),
+          (reason: unknown) => ({ status: "rejected" as const, reason })
+        );
+      await waitUntilBlockedBy(backend.pid, 1, "queued OAuth transaction creation");
+      await blocker.queryRows(
+        `insert into calendar_account_deletion_fences (
+           owner_id, claim_token, claim_expires_at, started_at, updated_at
+         ) values ($1::uuid, $2::uuid, clock_timestamp() + interval '5 minutes', clock_timestamp(), clock_timestamp())`,
+        [ownerId, "a4000000-0000-4000-8000-000000000002"]
+      );
+      await blocker.queryRows("commit");
+
+      await expect(
+        settleWithin(createAttempt, "queued OAuth transaction creation")
+      ).resolves.toMatchObject({
+        status: "rejected",
+        reason: { name: "IntegrationConnectionError", code: "conflict" }
+      });
+      await expect(
+        harness.queryRows(
+          `select count(*)::integer as count
+             from integration_oauth_transactions
+            where owner_id = $1::uuid and provider = 'azure_devops'`,
+          [ownerId]
+        )
+      ).resolves.toEqual([{ count: 0 }]);
+    } finally {
+      await blocker.queryRows("rollback").catch(() => undefined);
+      await blocker.close();
+    }
+  });
+
+  it("rejects OAuth connection persistence while the durable owner-deletion fence is live", async () => {
+    const repository = createIntegrationConnectionRepository(harness.database);
+    const sessionIdentity = session("session-deletion-fence");
+    await repository.createOAuthTransaction(ownerId, {
+      id: firstTransactionId,
+      provider: "azure_devops",
+      stateHash: digest("state-deletion-fence"),
+      sessionIdHash: sessionIdentity.hash,
+      sessionIdKeyVersion: sessionIdentity.keyVersion,
+      mode: "connect",
+      authorizationIntent: "connect",
+      payload: secret,
+      expiresAt: new Date(now.getTime() + 5 * 60_000),
+      now
+    });
+    await repository.consumeOAuthTransaction({
+      stateHash: digest("state-deletion-fence"),
+      ownerId,
+      sessionIdCandidates: [sessionIdentity],
+      now: new Date(now.getTime() + 1_000)
+    });
+    await harness.queryRows(
+      `insert into calendar_account_deletion_fences (
+         owner_id, claim_token, claim_expires_at, started_at, updated_at
+       ) values ($1::uuid, $2::uuid, clock_timestamp() + interval '5 minutes', clock_timestamp(), clock_timestamp())`,
+      [ownerId, "a4000000-0000-4000-8000-000000000001"]
+    );
+
+    await expect(
+      repository.finalizeOAuthConnection(
+        ownerId,
+        firstTransactionId,
+        confirmation({ now: new Date(now.getTime() + 2_000) })
+      )
+    ).rejects.toMatchObject({ code: "conflict" });
+    await expect(
+      harness.queryRows(
+        `select outcome,
+                (select count(*)::integer from integration_connections where owner_id = $1::uuid) as "connectionCount"
+           from integration_oauth_transactions
+          where owner_id = $1::uuid and id = $2::uuid`,
+        [ownerId, firstTransactionId]
+      )
+    ).resolves.toEqual([{ outcome: null, connectionCount: 0 }]);
   });
 
   it("records a wrong-account reconnect without changing the retained grant", async () => {

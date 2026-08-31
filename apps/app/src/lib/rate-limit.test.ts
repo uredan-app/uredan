@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   enforceRateLimit,
+  rateLimitPolicies,
   RateLimitExceededError,
   RateLimitUnavailableError,
   type RateLimitPolicy,
@@ -56,6 +57,36 @@ function request(source = "203.0.113.10"): Request {
 }
 
 describe("enforceRateLimit", () => {
+  it("keeps Gmail account and provider-draft buckets independent from Calendar", () => {
+    expect(rateLimitPolicies.gmailAuthorization).toMatchObject({
+      limit: rateLimitPolicies.calendarAuthorization.limit,
+      windowMs: rateLimitPolicies.calendarAuthorization.windowMs
+    });
+    expect(rateLimitPolicies.gmailRead).toMatchObject({
+      limit: rateLimitPolicies.calendarRead.limit,
+      windowMs: rateLimitPolicies.calendarRead.windowMs
+    });
+    expect(rateLimitPolicies.gmailMutation).toMatchObject({
+      limit: rateLimitPolicies.calendarMutation.limit,
+      windowMs: rateLimitPolicies.calendarMutation.windowMs
+    });
+    expect(rateLimitPolicies.externalDraftMutation).toMatchObject({
+      limit: rateLimitPolicies.gmailMutation.limit,
+      windowMs: rateLimitPolicies.gmailMutation.windowMs
+    });
+    expect(
+      new Set([
+        rateLimitPolicies.gmailAuthorization.scope,
+        rateLimitPolicies.gmailRead.scope,
+        rateLimitPolicies.gmailMutation.scope,
+        rateLimitPolicies.externalDraftMutation.scope,
+        rateLimitPolicies.calendarAuthorization.scope,
+        rateLimitPolicies.calendarRead.scope,
+        rateLimitPolicies.calendarMutation.scope
+      ]).size
+    ).toBe(7);
+  });
+
   it("allows requests through the configured limit without persisting a raw owner ID", async () => {
     const consume = vi.fn<RateLimitStore["consume"]>(async (input) => ({
       requestCount: 1,

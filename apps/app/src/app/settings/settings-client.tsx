@@ -110,6 +110,10 @@ import {
   GithubIntegrationsController,
   type GithubIntegrationsControllerProps
 } from "./github-integrations-controller";
+import {
+  GmailIntegrationsController,
+  type GmailIntegrationsControllerProps
+} from "./gmail-integrations-controller";
 import { activateSettingsSessionForMcpResume, mcpResumeRelayPath } from "./mcp-resume";
 import { settingsSectionPath, type SettingsSectionId } from "./settings-sections";
 import {
@@ -176,6 +180,7 @@ export type SettingsClientProps = {
     CalendarIntegrationsControllerProps,
     "timeZone" | "replicaOwnerId" | "replicaSessionBinding"
   >;
+  gmailAccess?: Omit<GmailIntegrationsControllerProps, "timeZone">;
   githubAccess?: GithubIntegrationsControllerProps;
   mcpAccess?: Omit<McpAccessControllerProps, "timeZone">;
   quickAdd: RouteQuickAddProps;
@@ -282,6 +287,7 @@ export function SettingsClient({
   automaticDurationEnabled,
   statusSettings,
   calendarAccess,
+  gmailAccess,
   githubAccess,
   mcpAccess,
   quickAdd
@@ -1469,8 +1475,11 @@ export function SettingsClient({
         </section>
       ) : null}
 
-      {activeSection === "integrations" && (calendarAccess || githubAccess) ? (
+      {activeSection === "integrations" && (calendarAccess || gmailAccess || githubAccess) ? (
         <div className="space-y-6 [&>section]:mt-0">
+          {gmailAccess ? (
+            <GmailIntegrationsController {...gmailAccess} timeZone={savedTimezone} />
+          ) : null}
           {githubAccess ? <GithubIntegrationsController {...githubAccess} /> : null}
           {calendarAccess ? (
             <CalendarIntegrationsController

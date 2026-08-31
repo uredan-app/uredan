@@ -14,7 +14,7 @@ describe("public AI access page", () => {
     expect(html).toContain("Host account model improvement is off");
     expect(html).toContain("Public setup remains unavailable");
     expect(html).toContain("Copy for assistant, Open in Codex");
-    expect(html).toContain("All eight permissions are disclosed");
+    expect(html).toContain("All nine permissions are disclosed");
     expect(html).toContain('href="/privacy"');
     expect(html).toContain('href="/support"');
     expect(html).not.toContain("/settings");

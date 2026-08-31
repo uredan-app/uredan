@@ -423,6 +423,29 @@ describe("URL and mode formats", () => {
     ]);
   });
 
+  it("requires a protected Gmail owner cohort in every hosted environment", () => {
+    const inventory = compliantApp();
+    Object.assign(inventory.preview, {
+      UREDAN_GMAIL_PLATFORM_ENABLED: "true",
+      UREDAN_GMAIL_ENABLED: "true",
+      UREDAN_GMAIL_MODE: "live",
+      GOOGLE_GMAIL_OAUTH_CLIENT_ID: "preview-gmail-client.apps.googleusercontent.com",
+      GOOGLE_GMAIL_OAUTH_CLIENT_SECRET: "preview-gmail-client-secret",
+      UREDAN_GMAIL_CREDENTIAL_ACTIVE_KEY: "sha256-previewGmailCred",
+      UREDAN_GMAIL_CREDENTIAL_KEYS: JSON.stringify({
+        "sha256-previewGmailCred": Buffer.alloc(32, 31).toString("base64url")
+      }),
+      UREDAN_GMAIL_IDENTITY_ACTIVE_KEY: "sha256-previewGmailIden",
+      UREDAN_GMAIL_IDENTITY_KEYS: JSON.stringify({
+        "sha256-previewGmailIden": Buffer.alloc(32, 37).toString("base64url")
+      })
+    });
+
+    expect(evaluateApp(inventory).violations).toEqual([
+      "Gmail account administration in preview requires UREDAN_GMAIL_ROLLOUT_OWNER_IDS while the provider remains in protected verification."
+    ]);
+  });
+
   it("keeps Azure directions dependent on the default-off provider and exact Entra credentials", () => {
     const inventory = compliantApp();
     inventory.production.UREDAN_AZURE_DEVOPS_BOARDS_ENABLED = "true";

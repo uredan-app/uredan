@@ -23,6 +23,11 @@ export const rateLimitPolicies = {
     limit: 120,
     windowMs: 60_000
   },
+  externalDraftMutation: {
+    scope: "external-draft-mutation",
+    limit: 30,
+    windowMs: 10 * 60_000
+  },
   taskAiSuggestion: {
     scope: "task-ai-suggestion",
     limit: 20,
@@ -96,6 +101,21 @@ export const rateLimitPolicies = {
   accountPreferenceMutation: {
     scope: "account-preference-mutation",
     limit: 20,
+    windowMs: 10 * 60_000
+  },
+  gmailAuthorization: {
+    scope: "gmail-authorization",
+    limit: 10,
+    windowMs: 10 * 60_000
+  },
+  gmailRead: {
+    scope: "gmail-read",
+    limit: 120,
+    windowMs: 60_000
+  },
+  gmailMutation: {
+    scope: "gmail-mutation",
+    limit: 30,
     windowMs: 10 * 60_000
   },
   calendarAuthorization: {

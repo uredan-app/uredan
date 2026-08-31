@@ -1,6 +1,7 @@
 import type * as BillingModule from "@uredan/billing";
 import type * as BillingServerModule from "@uredan/billing/server";
 import type * as CalendarIntegrationServiceModule from "@/lib/calendar-integration-service";
+import type * as GmailIntegrationServiceModule from "@/lib/gmail-integration-service";
 import type * as GithubWorkSourceServiceModule from "@/lib/github-work-source-service";
 import type * as PlannerServerModule from "@/lib/planner-server";
 import type * as RateLimitModule from "@/lib/rate-limit";
@@ -23,6 +24,7 @@ const billingMocks = vi.hoisted(() => ({
   getReadablePlannerContext: vi.fn(),
   prepareTaskAttachmentAccountDeletion: vi.fn(),
   revokeCalendarConnectionsForAccountDeletion: vi.fn(),
+  revokeGmailConnectionsForAccountDeletion: vi.fn(),
   revokeGithubConnectionsForAccountDeletion: vi.fn(),
   retrieveSubscription: vi.fn()
 }));
@@ -70,6 +72,14 @@ vi.mock("@/lib/github-work-source-service", async (importOriginal) => {
     ...original,
     revokeGithubConnectionsForAccountDeletion:
       billingMocks.revokeGithubConnectionsForAccountDeletion
+  };
+});
+
+vi.mock("@/lib/gmail-integration-service", async (importOriginal) => {
+  const original = await importOriginal<typeof GmailIntegrationServiceModule>();
+  return {
+    ...original,
+    revokeGmailConnectionsForAccountDeletion: billingMocks.revokeGmailConnectionsForAccountDeletion
   };
 });
 
@@ -150,6 +160,9 @@ describe("disabled billing routes", () => {
     billingMocks.prepareTaskAttachmentAccountDeletion.mockResolvedValue(undefined);
     billingMocks.finalizeTaskAttachmentAccountDeletion.mockResolvedValue(undefined);
     billingMocks.revokeCalendarConnectionsForAccountDeletion.mockResolvedValue({
+      remoteUnconfirmed: 0
+    });
+    billingMocks.revokeGmailConnectionsForAccountDeletion.mockResolvedValue({
       remoteUnconfirmed: 0
     });
     billingMocks.revokeGithubConnectionsForAccountDeletion.mockResolvedValue({

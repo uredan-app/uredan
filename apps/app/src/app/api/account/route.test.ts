@@ -1,6 +1,7 @@
 import type * as AuthServerModule from "@uredan/auth/server";
 import type * as BillingServerModule from "@uredan/billing/server";
 import type * as CalendarIntegrationServiceModule from "@/lib/calendar-integration-service";
+import type * as GmailIntegrationServiceModule from "@/lib/gmail-integration-service";
 import type * as GithubWorkSourceServiceModule from "@/lib/github-work-source-service";
 import type * as McpSettingsModule from "@/lib/mcp-settings-server";
 import type * as PlannerServerModule from "@/lib/planner-server";
@@ -23,6 +24,7 @@ const accountMocks = vi.hoisted(() => ({
   isMockAuthMode: vi.fn(),
   prepareTaskAttachmentAccountDeletion: vi.fn(),
   revokeCalendarConnectionsForAccountDeletion: vi.fn(),
+  revokeGmailConnectionsForAccountDeletion: vi.fn(),
   revokeGithubConnectionsForAccountDeletion: vi.fn(),
   revokeMcpAccessForAccountDeletion: vi.fn(),
   validPlannerSyncScopeToken: vi.fn()
@@ -63,6 +65,14 @@ vi.mock("@/lib/github-work-source-service", async (importOriginal) => {
     ...original,
     revokeGithubConnectionsForAccountDeletion:
       accountMocks.revokeGithubConnectionsForAccountDeletion
+  };
+});
+
+vi.mock("@/lib/gmail-integration-service", async (importOriginal) => {
+  const original = await importOriginal<typeof GmailIntegrationServiceModule>();
+  return {
+    ...original,
+    revokeGmailConnectionsForAccountDeletion: accountMocks.revokeGmailConnectionsForAccountDeletion
   };
 });
 
@@ -118,6 +128,7 @@ vi.mock("@/lib/task-attachment-storage", async (importOriginal) => {
 });
 
 import { McpSettingsUnavailableError } from "@/lib/mcp-settings-server";
+import { GmailIntegrationServiceError } from "@/lib/gmail-integration-service";
 
 import { DELETE } from "./route";
 
@@ -167,6 +178,9 @@ describe("account deletion MCP cleanup", () => {
     accountMocks.revokeCalendarConnectionsForAccountDeletion.mockResolvedValue({
       remoteUnconfirmed: 0
     });
+    accountMocks.revokeGmailConnectionsForAccountDeletion.mockResolvedValue({
+      remoteUnconfirmed: 0
+    });
     accountMocks.revokeGithubConnectionsForAccountDeletion.mockResolvedValue({
       remoteUnconfirmed: 0
     });
@@ -193,6 +207,10 @@ describe("account deletion MCP cleanup", () => {
       order.push("calendar");
       return { remoteUnconfirmed: 0 };
     });
+    accountMocks.revokeGmailConnectionsForAccountDeletion.mockImplementation(async () => {
+      order.push("gmail");
+      return { remoteUnconfirmed: 0 };
+    });
     accountMocks.revokeGithubConnectionsForAccountDeletion.mockImplementation(async () => {
       order.push("github");
       return { remoteUnconfirmed: 0 };
@@ -214,6 +232,7 @@ describe("account deletion MCP cleanup", () => {
       "billing",
       "calendar-fence",
       "calendar",
+      "gmail",
       "github",
       "mcp",
       "attachments-prepare",
@@ -225,6 +244,7 @@ describe("account deletion MCP cleanup", () => {
       ownerId,
       deletionClaimToken
     );
+    expect(accountMocks.revokeGmailConnectionsForAccountDeletion).toHaveBeenCalledWith(ownerId);
     expect(accountMocks.revokeGithubConnectionsForAccountDeletion).toHaveBeenCalledWith(ownerId);
     expect(accountMocks.clearCalendarConnectionsForAccountDeletion).not.toHaveBeenCalled();
   });
@@ -275,6 +295,7 @@ describe("account deletion MCP cleanup", () => {
       error: "Account deletion is already in progress."
     });
     expect(accountMocks.revokeCalendarConnectionsForAccountDeletion).not.toHaveBeenCalled();
+    expect(accountMocks.revokeGmailConnectionsForAccountDeletion).not.toHaveBeenCalled();
     expect(accountMocks.revokeGithubConnectionsForAccountDeletion).not.toHaveBeenCalled();
     expect(accountMocks.clearCalendarConnectionsForAccountDeletion).not.toHaveBeenCalled();
     expect(accountMocks.deleteCurrentAuthUser).not.toHaveBeenCalled();
@@ -292,6 +313,39 @@ describe("account deletion MCP cleanup", () => {
     expect(accountMocks.deleteCurrentAuthUser).toHaveBeenCalledOnce();
   });
 
+  it("continues deletion after unconfirmed remote Gmail cleanup when local purge succeeded", async () => {
+    accountMocks.revokeGmailConnectionsForAccountDeletion.mockResolvedValue({
+      remoteUnconfirmed: 2
+    });
+
+    const response = await DELETE(deletionRequest());
+
+    expect(response.status).toBe(204);
+    expect(accountMocks.revokeGithubConnectionsForAccountDeletion).toHaveBeenCalledOnce();
+    expect(accountMocks.revokeMcpAccessForAccountDeletion).toHaveBeenCalledOnce();
+    expect(accountMocks.deleteCurrentAuthUser).toHaveBeenCalledOnce();
+  });
+
+  it("stops before later cleanup when local Gmail purge fails", async () => {
+    accountMocks.revokeGmailConnectionsForAccountDeletion.mockRejectedValue(
+      new GmailIntegrationServiceError("unavailable", "Gmail purge unavailable")
+    );
+
+    const response = await DELETE(deletionRequest());
+
+    expect(response.status).toBe(503);
+    await expect(response.json()).resolves.toEqual({
+      error: "Account deletion is temporarily unavailable because Gmail data could not be removed."
+    });
+    expect(accountMocks.revokeGithubConnectionsForAccountDeletion).not.toHaveBeenCalled();
+    expect(accountMocks.revokeMcpAccessForAccountDeletion).not.toHaveBeenCalled();
+    expect(accountMocks.deleteCurrentAuthUser).not.toHaveBeenCalled();
+    expect(accountMocks.clearCalendarConnectionsForAccountDeletion).toHaveBeenCalledWith(
+      ownerId,
+      deletionClaimToken
+    );
+  });
+
   it("stops before other cleanup when local calendar purge fails", async () => {
     accountMocks.revokeCalendarConnectionsForAccountDeletion.mockRejectedValue(
       new Error("calendar purge unavailable")
@@ -301,6 +355,7 @@ describe("account deletion MCP cleanup", () => {
 
     expect(response.status).toBe(500);
     expect(accountMocks.revokeMcpAccessForAccountDeletion).not.toHaveBeenCalled();
+    expect(accountMocks.revokeGmailConnectionsForAccountDeletion).not.toHaveBeenCalled();
     expect(accountMocks.revokeGithubConnectionsForAccountDeletion).not.toHaveBeenCalled();
     expect(accountMocks.deleteCurrentAuthUser).not.toHaveBeenCalled();
     expect(accountMocks.clearCalendarConnectionsForAccountDeletion).toHaveBeenCalledWith(

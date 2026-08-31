@@ -47,10 +47,16 @@ test("rejects an unauthenticated scheduled run without leaking its schedule", as
 }, testInfo) => {
   test.skip(!runsQualityReferenceChecks(testInfo), SKIP_REASON);
 
-  const response = await request.get(`${APP_URL}/api/cron/purge-import-previews`);
+  for (const route of [
+    "/api/cron/purge-import-previews",
+    "/api/cron/purge-external-draft-commands",
+    "/api/cron/purge-gmail-oauth-transactions"
+  ]) {
+    const response = await request.get(`${APP_URL}${route}`);
 
-  expect(response.status()).toBe(401);
-  expect(response.headers()["cache-control"]).toBe("no-store");
-  expect(response.headers()["x-request-id"]).toMatch(/.+/);
-  expect(await response.json()).toEqual({ error: "Unauthorized." });
+    expect(response.status()).toBe(401);
+    expect(response.headers()["cache-control"]).toBe("no-store");
+    expect(response.headers()["x-request-id"]).toMatch(/.+/);
+    expect(await response.json()).toEqual({ error: "Unauthorized." });
+  }
 });

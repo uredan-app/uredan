@@ -129,7 +129,7 @@ export default function AiAccessPage() {
             <li>
               <CheckCircle2 aria-hidden="true" size={19} />
               <span>
-                <strong>All eight permissions are disclosed.</strong> WorkOS role permissions
+                <strong>All nine permissions are disclosed.</strong> WorkOS role permissions
                 authorize tools because dynamic clients cannot select a smaller custom subset.
               </span>
             </li>

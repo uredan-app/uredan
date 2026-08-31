@@ -8,6 +8,7 @@ import {
   workSourceCapabilityRegistry,
   type UredanApplicationService,
   type CalendarApplication,
+  type ExternalDraftApplication,
   type TaskApplication,
   type WorkSourceApplication
 } from "@uredan/application";
@@ -721,5 +722,171 @@ describe("MCP tool enforcement", () => {
         visualTheme: "neutral"
       }
     });
+  });
+
+  it("registers external draft preview with exact dual-scope enforcement", async () => {
+    const taskId = "11111111-1111-4111-8111-111111111111";
+    const connectionId = "22222222-2222-4222-8222-222222222222";
+    const input = {
+      taskId,
+      taskVersion: 7,
+      connectionId,
+      association: { kind: "new_message" as const },
+      fields: {
+        to: ["recipient@example.test"],
+        cc: [],
+        bcc: [],
+        subject: "Reviewed subject",
+        body: "Reviewed body"
+      }
+    };
+    const output = {
+      provider: "gmail" as const,
+      accountLabel: "owner@example.test",
+      ...input,
+      connectionGrantRevision: 3,
+      previewRevision: 1 as const,
+      previewDigest: "a".repeat(64),
+      contentDigest: "b".repeat(64)
+    };
+    const preview = vi.fn(async () => output);
+    const externalDraftMutationLimiter = vi.fn(async () => undefined);
+    const externalDraftApplicationFor = vi.fn(
+      async (_principal: ApplicationPrincipal) =>
+        ({ preview }) as unknown as ExternalDraftApplication
+    );
+    const { callbacks, configs, server } = captureTools();
+    registerUredanMcpTools(server, {
+      application: applicationReturningPreferences(),
+      audit: auditSink(),
+      externalDraftApplicationFor,
+      externalDraftMutationLimiter,
+      rateLimiter: rateLimiter()
+    });
+
+    expect(configs.get("external_draft_preview_v1")).toMatchObject({
+      title: "Preview external draft",
+      annotations: {
+        readOnlyHint: true,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false
+      },
+      _meta: {
+        "uredan/capability": "external_drafts.preview_v1",
+        "uredan/requiredPermission": "tasks:read",
+        "uredan/requiredPermissions": ["tasks:read", "external-drafts:write"],
+        "uredan/requiredScope": "tasks:read",
+        "uredan/requiredScopes": ["tasks:read", "external-drafts:write"]
+      }
+    });
+    expect(callbacks.has("external_draft_create_v1")).toBe(true);
+    expect([...callbacks.keys()].some((name) => name.includes("capture"))).toBe(false);
+
+    const denied = await callbacks.get("external_draft_preview_v1")!(input, {
+      authInfo: { ...authInfo, scopes: ["tasks:read"] }
+    });
+    expect(externalDraftApplicationFor).not.toHaveBeenCalled();
+    expect(JSON.parse(denied.content[0]!.text).error.code).toBe("PERMISSION_DENIED");
+
+    const result = await callbacks.get("external_draft_preview_v1")!(input, {
+      authInfo: { ...authInfo, scopes: ["tasks:read", "external-drafts:write"] }
+    });
+    const principal = externalDraftApplicationFor.mock.calls[0]![0];
+    expect(preview).toHaveBeenCalledWith(principal, input);
+    expect(externalDraftMutationLimiter).not.toHaveBeenCalled();
+    expect(result.structuredContent).toEqual(output);
+  });
+
+  it("requires explicit confirmation before invoking external draft creation", async () => {
+    const taskId = "11111111-1111-4111-8111-111111111111";
+    const connectionId = "22222222-2222-4222-8222-222222222222";
+    const idempotencyKey = "33333333-3333-4333-8333-333333333333";
+    const input = {
+      taskId,
+      taskVersion: 7,
+      connectionId,
+      connectionGrantRevision: 3,
+      association: { kind: "new_message" as const },
+      fields: {
+        to: ["recipient@example.test"],
+        cc: [],
+        bcc: [],
+        subject: "Reviewed subject",
+        body: "Reviewed body"
+      },
+      previewRevision: 1 as const,
+      previewDigest: "a".repeat(64),
+      confirmed: true as const,
+      idempotencyKey
+    };
+    const receipt = {
+      provider: "gmail" as const,
+      taskId,
+      taskVersion: 7,
+      connectionId,
+      connectionGrantRevision: 3,
+      previewRevision: 1 as const,
+      previewDigest: input.previewDigest,
+      contentDigest: "b".repeat(64),
+      idempotencyKey,
+      status: "provider_acknowledged" as const,
+      providerDraftId: "opaque-provider-draft-id",
+      externalUrl: null,
+      recordedAt: "2026-08-30T12:00:00.000Z"
+    };
+    const output = {
+      taskId,
+      idempotencyKey,
+      status: "provider_acknowledged" as const,
+      receipt
+    };
+    const create = vi.fn(async () => output);
+    const externalDraftMutationLimiter = vi.fn(async () => undefined);
+    const externalDraftApplicationFor = vi.fn(
+      async (_principal: ApplicationPrincipal) =>
+        ({ create }) as unknown as ExternalDraftApplication
+    );
+    const { callbacks, configs, server } = captureTools();
+    registerUredanMcpTools(server, {
+      application: applicationReturningPreferences(),
+      audit: auditSink(),
+      externalDraftApplicationFor,
+      externalDraftMutationLimiter,
+      rateLimiter: rateLimiter()
+    });
+
+    expect(configs.get("external_draft_create_v1")).toMatchObject({
+      title: "Create external draft",
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: true
+      },
+      _meta: {
+        "uredan/capability": "external_drafts.create_v1",
+        "uredan/requiredPermission": "external-drafts:write",
+        "uredan/requiredPermissions": ["external-drafts:write", "tasks:read"],
+        "uredan/requiredScope": "external-drafts:write",
+        "uredan/requiredScopes": ["external-drafts:write", "tasks:read"]
+      }
+    });
+
+    const invalid = await callbacks.get("external_draft_create_v1")!(
+      { ...input, confirmed: false },
+      { authInfo: { ...authInfo, scopes: ["external-drafts:write", "tasks:read"] } }
+    );
+    expect(externalDraftApplicationFor).not.toHaveBeenCalled();
+    expect(externalDraftMutationLimiter).not.toHaveBeenCalled();
+    expect(JSON.parse(invalid.content[0]!.text).error.code).toBe("INVALID_INPUT");
+
+    const result = await callbacks.get("external_draft_create_v1")!(input, {
+      authInfo: { ...authInfo, scopes: ["external-drafts:write", "tasks:read"] }
+    });
+    const principal = externalDraftApplicationFor.mock.calls[0]![0];
+    expect(externalDraftMutationLimiter).toHaveBeenCalledWith(principal);
+    expect(create).toHaveBeenCalledWith(principal, input);
+    expect(result.structuredContent).toEqual(output);
   });
 });

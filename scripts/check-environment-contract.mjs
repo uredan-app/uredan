@@ -202,6 +202,52 @@ const APP_VARIABLES = Object.freeze([
     activeKeyName: "UREDAN_CALENDAR_IDENTITY_ACTIVE_KEY",
     secret: true
   }),
+  variable("UREDAN_GMAIL_PLATFORM_ENABLED", { format: "flag" }),
+  variable("UREDAN_GMAIL_ENABLED", { format: "flag" }),
+  variable("UREDAN_GMAIL_CAPTURE_ENABLED", { format: "flag" }),
+  variable("UREDAN_GMAIL_DRAFT_ENABLED", { format: "flag" }),
+  variable("UREDAN_GMAIL_MODE", {
+    format: "enum",
+    allowed: { production: ["live"], preview: ["live"], development: ["live"] }
+  }),
+  variable("UREDAN_GMAIL_ROLLOUT_OWNER_IDS", {
+    isolation: "environment-specific",
+    format: "owner-ids",
+    secret: true
+  }),
+  variable("GOOGLE_GMAIL_OAUTH_CLIENT_ID", {
+    isolation: "environment-specific",
+    minimumLength: 20,
+    maximumLength: 512,
+    forbidWhitespace: true
+  }),
+  variable("GOOGLE_GMAIL_OAUTH_CLIENT_SECRET", {
+    isolation: "environment-specific",
+    minimumLength: 16,
+    maximumLength: 512,
+    forbidWhitespace: true,
+    secret: true
+  }),
+  variable("UREDAN_GMAIL_CREDENTIAL_ACTIVE_KEY", {
+    isolation: "environment-specific",
+    format: "key-id"
+  }),
+  variable("UREDAN_GMAIL_CREDENTIAL_KEYS", {
+    isolation: "environment-specific",
+    format: "keyring",
+    activeKeyName: "UREDAN_GMAIL_CREDENTIAL_ACTIVE_KEY",
+    secret: true
+  }),
+  variable("UREDAN_GMAIL_IDENTITY_ACTIVE_KEY", {
+    isolation: "environment-specific",
+    format: "key-id"
+  }),
+  variable("UREDAN_GMAIL_IDENTITY_KEYS", {
+    isolation: "environment-specific",
+    format: "keyring",
+    activeKeyName: "UREDAN_GMAIL_IDENTITY_ACTIVE_KEY",
+    secret: true
+  }),
   variable("UREDAN_WORK_SOURCES_ENABLED", { format: "flag" }),
   variable("UREDAN_GITHUB_ENABLED", { format: "flag" }),
   variable("UREDAN_GITHUB_MODE", {
@@ -644,6 +690,65 @@ const CROSS_RULES = Object.freeze([
     if (credential.available && identity.available && credential.value === identity.value) {
       report(
         `UREDAN_CALENDAR_CREDENTIAL_ACTIVE_KEY and UREDAN_CALENDAR_IDENTITY_ACTIVE_KEY must name separate keys in ${target}.`
+      );
+    }
+  },
+  function gmailRollout(target, get, report) {
+    const platform = get("UREDAN_GMAIL_PLATFORM_ENABLED");
+    const provider = get("UREDAN_GMAIL_ENABLED");
+    const capture = get("UREDAN_GMAIL_CAPTURE_ENABLED");
+    if (capture.available && capture.value === "true") {
+      report(
+        `UREDAN_GMAIL_CAPTURE_ENABLED must stay false in ${target} until the account-aware backlink and plural-source cutover gates pass.`
+      );
+    }
+    for (const capability of ["UREDAN_GMAIL_CAPTURE_ENABLED", "UREDAN_GMAIL_DRAFT_ENABLED"]) {
+      const gate = get(capability);
+      if (
+        gate.available &&
+        gate.value === "true" &&
+        (!provider.available || provider.value !== "true")
+      ) {
+        report(`UREDAN_GMAIL_ENABLED must be true in ${target} while ${capability} is true.`);
+      }
+    }
+    if (provider.available && provider.value === "true") {
+      if (!platform.available || platform.value !== "true") {
+        report(
+          `UREDAN_GMAIL_PLATFORM_ENABLED must be true in ${target} while UREDAN_GMAIL_ENABLED is true.`
+        );
+      }
+      for (const name of [
+        "UREDAN_GMAIL_MODE",
+        "GOOGLE_GMAIL_OAUTH_CLIENT_ID",
+        "GOOGLE_GMAIL_OAUTH_CLIENT_SECRET"
+      ]) {
+        if (!get(name).present) {
+          report(`${name} is required in ${target} while UREDAN_GMAIL_ENABLED is true.`);
+        }
+      }
+      if (!get("UREDAN_GMAIL_ROLLOUT_OWNER_IDS").present) {
+        report(
+          `Gmail account administration in ${target} requires UREDAN_GMAIL_ROLLOUT_OWNER_IDS while the provider remains in protected verification.`
+        );
+      }
+    }
+    if (!platform.available || platform.value !== "true") return;
+    for (const name of [
+      "UREDAN_GMAIL_CREDENTIAL_ACTIVE_KEY",
+      "UREDAN_GMAIL_CREDENTIAL_KEYS",
+      "UREDAN_GMAIL_IDENTITY_ACTIVE_KEY",
+      "UREDAN_GMAIL_IDENTITY_KEYS"
+    ]) {
+      if (!get(name).present) {
+        report(`${name} is required in ${target} while UREDAN_GMAIL_PLATFORM_ENABLED is true.`);
+      }
+    }
+    const credential = get("UREDAN_GMAIL_CREDENTIAL_ACTIVE_KEY");
+    const identity = get("UREDAN_GMAIL_IDENTITY_ACTIVE_KEY");
+    if (credential.available && identity.available && credential.value === identity.value) {
+      report(
+        `UREDAN_GMAIL_CREDENTIAL_ACTIVE_KEY and UREDAN_GMAIL_IDENTITY_ACTIVE_KEY must name separate keys in ${target}.`
       );
     }
   },

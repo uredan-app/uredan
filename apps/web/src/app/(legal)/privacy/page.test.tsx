@@ -79,7 +79,7 @@ describe("Privacy notice", () => {
     expect(googleSection).toContain("only the Uredan tool results you request");
     expect(googleSection).toContain("selected read-only Calendar projections");
     expect(googleSection).toContain("account-wide model-improvement control to remain off");
-    expect(googleSection).toContain("all eight canonical Uredan permissions");
+    expect(googleSection).toContain("all nine canonical Uredan permissions");
     expect(googleSection).toContain("cannot select a smaller custom-permission subset");
     expect(googleSection).toContain("External AI access is limited to protected validation");
     expect(googleSection).toContain("OAuth completion, bearer use, and Settings reject");
@@ -101,5 +101,62 @@ describe("Privacy notice", () => {
       "develop, improve, or train generalized or non-personalized artificial-intelligence"
     );
     expect(html).toContain("does not prefill Stripe Checkout");
+  });
+
+  it("discloses the default-off reviewed Gmail draft and MCP privacy boundary", () => {
+    const html = renderToStaticMarkup(<PrivacyPage />);
+    const googleSection = html.slice(html.indexOf("<h2>4."), html.indexOf("<h2>5."));
+    const retentionSection = html.slice(html.indexOf("<h2>6."), html.indexOf("<h2>7."));
+
+    expect(html).toContain("Last updated August 30, 2026");
+    expect(html).toContain("Gmail connection and reviewed-draft information");
+    expect(html).toContain("reviewed-draft creation are independently disabled by default");
+    expect(googleSection).toContain("Current-message capture is unavailable");
+    expect(googleSection).toContain("does not scan a mailbox");
+    expect(googleSection).toContain("live-verified, account-aware backlink");
+    expect(googleSection).toContain("never creates an unlinked fallback task");
+    expect(googleSection).toContain("restricted");
+    expect(googleSection).toContain("gmail.compose");
+    expect(googleSection).toContain("just in time");
+    expect(googleSection).toContain("uses only Gmail");
+    expect(googleSection).toContain("create-draft operation");
+    expect(googleSection).toContain("contains no send");
+    expect(googleSection).toContain("To, Cc, Bcc, subject, complete body");
+    expect(googleSection).toContain("UUID idempotency key");
+    expect(googleSection).toContain("Creation uncertain");
+    expect(googleSection).toContain("never calls Gmail again for that same key");
+    expect(googleSection).toContain("Implemented code, local tests");
+    expect(googleSection).toContain("are not Google approval or live proof");
+    expect(googleSection).toContain("restricted-scope security assessment");
+    expect(googleSection).toContain("Workspace Marketplace or add-on approval");
+    expect(googleSection).toContain("Gmail draft creation stays default-off");
+    expect(googleSection).toContain("Gmail message capture stays unavailable");
+    expect(googleSection).toContain("exact reviewed MIME content");
+    expect(googleSection).toContain("encrypted draft replay commands");
+    expect(googleSection).toContain("content-free draft receipts");
+    expect(googleSection).toContain("Gmail credentials, raw Gmail responses");
+    expect(googleSection).toContain("excluded from this built-in suggestion pathway");
+    expect(googleSection).toContain("If Gmail reviewed drafts are separately enabled");
+    expect(googleSection).toContain("the client sends Uredan the exact task reference");
+    expect(googleSection).toContain("creation returns only its state and content-free receipt");
+    expect(googleSection).toContain("Browser and MCP draft inputs do not accept message IDs");
+    expect(googleSection).toContain("all nine canonical Uredan permissions");
+    expect(googleSection).toContain("external-draft write authority");
+    expect(googleSection).toContain("does not enable Gmail");
+    expect(retentionSection).toContain("current replay window is 24 hours");
+    expect(retentionSection).toContain("longer than seven days");
+    expect(retentionSection).toContain("owner-independent cleanup runs hourly");
+    expect(retentionSection).toContain("outage or a bounded-cleanup backlog");
+    expect(retentionSection).toContain("expires after 15 minutes");
+    expect(retentionSection).toContain("does not promise an exact deletion time");
+    expect(retentionSection).toContain("A durable draft receipt contains no recipient");
+    expect(retentionSection).toContain("can remain after task deletion or Gmail disconnect");
+    expect(retentionSection).toContain("is deleted with the Uredan account");
+    expect(html).toContain("When Google cannot confirm remote revocation");
+    expect(html).toContain("Only after that local cleanup succeeds");
+    expect(html).toContain(
+      "A local cleanup failure keeps the connection and skips remote revocation"
+    );
+    expect(html).toContain("reviewed-draft replay commands use separate encrypted envelopes");
   });
 });

@@ -16,25 +16,27 @@ environment-specific OAuth configuration passes validation. The Settings
 
 ## Tools and scopes
 
-| Tool                                    | Scope                               | Behavior                                                |
-| --------------------------------------- | ----------------------------------- | ------------------------------------------------------- |
-| `tasks_list`                            | `tasks:read`                        | Braindump and 1–31 local days, bounded opaque paging    |
-| `tasks_get`                             | `tasks:read`                        | One owned task; foreign and missing both mean not found |
-| `tasks_create`                          | `tasks:write`                       | Append to a date, Weekly Backlog, or Braindump          |
-| `tasks_update`                          | `tasks:write`                       | Title, notes, planned minutes, or priority              |
-| `tasks_set_completed`                   | `tasks:write`                       | Set an explicit completion boolean                      |
-| `tasks_move`                            | `tasks:write`                       | Semantic placement with an optional owned anchor        |
-| `tasks_reorder`                         | `tasks:write`                       | Reorder in the current list with an owned anchor        |
-| `tasks_delete`                          | `tasks:delete`                      | Permanently delete one task                             |
-| `calendar_events_list`                  | `calendar:read`                     | Selected read-only events for 1-28 local days           |
-| `calendar_events_list_v2`               | `calendar:read`                     | Events with Busy/Free and Planner disposition           |
-| `calendar_event_set_planner_visibility` | `calendar:write`                    | Dismiss or restore one event in Planner                 |
-| `calendar_event_create_task`            | `tasks:write`                       | Explicitly create one populated Uredan task             |
-| `work_items_available`                  | `work-sources:read`                 | Active unlinked GitHub issues and pull requests         |
-| `work_item_create_task`                 | `work-sources:read` + `tasks:write` | Explicit atomic task creation and source link           |
-| `task_external_source_unlink`           | `tasks:write`                       | Remove only the Uredan task/source association          |
-| `preferences_get`                       | `preferences:read`                  | Saved timezone, color mode, and visual theme            |
-| `preferences_update`                    | `preferences:write`                 | Strict partial update of those preferences              |
+| Tool                                    | Scope                                  | Behavior                                                |
+| --------------------------------------- | -------------------------------------- | ------------------------------------------------------- |
+| `tasks_list`                            | `tasks:read`                           | Braindump and 1–31 local days, bounded opaque paging    |
+| `tasks_get`                             | `tasks:read`                           | One owned task; foreign and missing both mean not found |
+| `tasks_create`                          | `tasks:write`                          | Append to a date, Weekly Backlog, or Braindump          |
+| `tasks_update`                          | `tasks:write`                          | Title, notes, planned minutes, or priority              |
+| `tasks_set_completed`                   | `tasks:write`                          | Set an explicit completion boolean                      |
+| `tasks_move`                            | `tasks:write`                          | Semantic placement with an optional owned anchor        |
+| `tasks_reorder`                         | `tasks:write`                          | Reorder in the current list with an owned anchor        |
+| `tasks_delete`                          | `tasks:delete`                         | Permanently delete one task                             |
+| `calendar_events_list`                  | `calendar:read`                        | Selected read-only events for 1-28 local days           |
+| `calendar_events_list_v2`               | `calendar:read`                        | Events with Busy/Free and Planner disposition           |
+| `calendar_event_set_planner_visibility` | `calendar:write`                       | Dismiss or restore one event in Planner                 |
+| `calendar_event_create_task`            | `tasks:write`                          | Explicitly create one populated Uredan task             |
+| `work_items_available`                  | `work-sources:read`                    | Active unlinked GitHub issues and pull requests         |
+| `work_item_create_task`                 | `work-sources:read` + `tasks:write`    | Explicit atomic task creation and source link           |
+| `task_external_source_unlink`           | `tasks:write`                          | Remove only the Uredan task/source association          |
+| `external_draft_preview_v1`             | `tasks:read` + `external-drafts:write` | Bind reviewed fields to an exact task and account       |
+| `external_draft_create_v1`              | `external-drafts:write` + `tasks:read` | Create one confirmed provider-owned draft               |
+| `preferences_get`                       | `preferences:read`                     | Saved timezone, color mode, and visual theme            |
+| `preferences_update`                    | `preferences:write`                    | Strict partial update of those preferences              |
 
 Task dates and Weekly Backlog keys are explicit `YYYY-MM-DD` values; backlog
 keys must be Mondays. Tools never accept an owner ID, timezone override, raw
@@ -57,6 +59,13 @@ enabled. GitHub items are read-only projections; task creation is explicit,
 idempotent, owner-scoped, and requires both source-read and task-write grants.
 Unlinking removes only Uredan's association and never changes either record's
 content. The provider kill switch also fails task creation closed.
+External-draft tools are registered only while the separately gated provider
+draft capability is available. Preview and creation call the same owner-scoped
+application service as Task details, require an exact task version and Gmail
+connection grant, and never expose a send operation. Creation additionally
+requires the unchanged preview digest, explicit confirmation, and a fresh
+idempotency key. Current-message capture is not an MCP tool because its
+temporary provider authority exists only inside a validated Gmail add-on.
 
 ### Versioned personal task tools
 
@@ -206,12 +215,15 @@ the WorkOS standard-scope contract. `offline_access` lets compatible clients
 receive and store a refresh token. Neither scope becomes a Uredan capability or
 application permission.
 
-`calendar:read`, `calendar:write`, `work-sources:read`, and every task or
-preference permission must be assigned through the isolated WorkOS role and
-permission policy and projected into the signed MCP token. Creating a task
-requires `tasks:write`. `work_item_create_task` requires both
+`calendar:read`, `calendar:write`, `work-sources:read`,
+`external-drafts:write`, and every task or preference permission must be
+assigned through the isolated WorkOS role and permission policy and projected
+into the signed MCP token. Creating a task requires `tasks:write`.
+`work_item_create_task` requires both
 `work-sources:read` and `tasks:write`; source listing never confers task-write
-authority.
+authority. Both reviewed-draft tools require `tasks:read` and
+`external-drafts:write`; neither grant authorizes provider connection changes
+or Gmail sending.
 
 Signed role permission is technical authorization, not by itself proof that an
 owner consented to share Google-derived data with that exact client or that the
@@ -221,7 +233,7 @@ ordinary task reads, independently of Calendar permissions. During Google
 review, Production therefore requires a protected owner cohort. OAuth
 completion, bearer use, and Settings reject non-cohort owners. The approved
 ChatGPT/Codex validation account must have account-wide model improvement off,
-and the owner must explicitly accept all eight role-derived permissions because
+and the owner must explicitly accept all nine role-derived permissions because
 WorkOS dynamic clients cannot select a smaller custom-permission subset.
 
 This is not a general host allowlist: client labels are untrusted display text.
@@ -317,7 +329,7 @@ OAuth scopes, and signed permission contract and do not alter server behavior.
 Public client IDs and callbacks may appear in host packages;
 confidential secrets remain only in the host's secret store.
 
-The isolated WorkOS environment must assign the eight Uredan permissions to the
+The isolated WorkOS environment must assign the nine Uredan permissions to the
 applicable AuthKit owner role and include them in the signed access token's
 `permissions` claim. An environment using a JWT template may instead project
 the same server-managed values to `urn:uredan:permissions`. Do not configure a
@@ -352,7 +364,7 @@ client independently passes the authenticated matrix.
 
 Production enablement follows the protected release workflow. Before promotion,
 verify the cohort is present and the WorkOS owner role contains exactly the
-eight canonical permissions. Rollback sets `UREDAN_MCP_ENABLED=false`, which
+nine canonical permissions. Rollback sets `UREDAN_MCP_ENABLED=false`, which
 disables both the endpoint and Settings onboarding. Removing both cohort
 variables also fails Production closed. Additive grant/audit tables remain for
 a forward fix. Public MCP Registry and plugin marketplace publication are

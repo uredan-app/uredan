@@ -11,6 +11,7 @@ describe("MCP protected-resource metadata", () => {
   it("keeps Uredan permissions separate from provider-supported OAuth scopes", () => {
     expect(uredanMcpScopes).toContain("calendar:read");
     expect(uredanMcpScopes).toContain("calendar:write");
+    expect(uredanMcpScopes).toContain("external-drafts:write");
     expect(uredanMcpScopes).not.toContain("offline_access");
     expect(uredanMcpAuthorizationScopes).toEqual(["openid", "offline_access"]);
     expect(uredanMcpToolOAuthScopes).toEqual(["openid"]);

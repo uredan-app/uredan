@@ -7,6 +7,10 @@ import {
   type CalendarCapabilityId as CalendarManifestCapabilityId
 } from "./calendar/schemas";
 import {
+  externalDraftCapabilitySchemasById,
+  type ExternalDraftCapabilityId as ExternalDraftManifestCapabilityId
+} from "./external-drafts/schemas";
+import {
   workSourceCapabilitySchemasById,
   type WorkSourceCapabilityId as WorkSourceManifestCapabilityId
 } from "./work-sources/schemas";
@@ -269,12 +273,14 @@ const taskCapabilitySchemasById = {
 const manifestCapabilitySchemasById = {
   ...taskCapabilitySchemasById,
   ...calendarCapabilitySchemasById,
-  ...workSourceCapabilitySchemasById
+  ...workSourceCapabilitySchemasById,
+  ...externalDraftCapabilitySchemasById
 };
 
 export type TaskCapabilityId = keyof typeof taskCapabilitySchemasById;
 export type TaskReadCapabilityId = CoreTaskReadCapabilityId | AdvancedTaskReadCapabilityId;
 export type { CalendarManifestCapabilityId };
+export type { ExternalDraftManifestCapabilityId };
 export type { WorkSourceManifestCapabilityId };
 
 const taskExemptionCategorySchema = z.enum([
@@ -356,6 +362,9 @@ const calendarSchemaCapabilityIds = Object.keys(
 const workSourceSchemaCapabilityIds = Object.keys(
   workSourceCapabilitySchemasById
 ) as WorkSourceManifestCapabilityId[];
+const externalDraftSchemaCapabilityIds = Object.keys(
+  externalDraftCapabilitySchemasById
+) as ExternalDraftManifestCapabilityId[];
 const manifestSchemaCapabilityIds = Object.keys(manifestCapabilitySchemasById);
 const taskManifestCapabilityIds = taskManifest.capabilities.map(({ id }) => id);
 
@@ -436,9 +445,34 @@ export const workSourceCapabilityRegistry = Object.fromEntries(
   [Id in WorkSourceManifestCapabilityId]: WorkSourceCapabilityRegistryEntry<Id>;
 };
 
+export type ExternalDraftCapabilityRegistryEntry<
+  Id extends ExternalDraftManifestCapabilityId = ExternalDraftManifestCapabilityId
+> = CapabilityDefinition & {
+  id: Id;
+  schemas: (typeof externalDraftCapabilitySchemasById)[Id];
+};
+
+export const externalDraftCapabilityRegistry = Object.fromEntries(
+  externalDraftSchemaCapabilityIds.map((id) => {
+    const definition = taskManifest.capabilities.find((candidate) => candidate.id === id);
+    if (!definition) throw new Error(`Capability ${id} is missing from the manifest.`);
+    return [
+      id,
+      {
+        ...definition,
+        id,
+        schemas: externalDraftCapabilitySchemasById[id]
+      }
+    ];
+  })
+) as {
+  [Id in ExternalDraftManifestCapabilityId]: ExternalDraftCapabilityRegistryEntry<Id>;
+};
+
 export const taskCapabilityIds = Object.freeze(taskSchemaCapabilityIds);
 export const calendarCapabilityIds = Object.freeze(calendarSchemaCapabilityIds);
 export const workSourceCapabilityIds = Object.freeze(workSourceSchemaCapabilityIds);
+export const externalDraftCapabilityIds = Object.freeze(externalDraftSchemaCapabilityIds);
 
 export function getTaskCapability<Id extends TaskCapabilityId>(
   id: Id

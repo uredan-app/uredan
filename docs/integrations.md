@@ -58,6 +58,10 @@ restricted `gmail.compose` permission just in time and the adapter may expose
 only `users.drafts.create`; Google describes that provider grant as managing
 drafts and sending email, so endpoint allowlisting must never be presented as
 narrower consent. Capture and draft rollout gates remain independent.
+Repository, Google review, isolated-host, protected release, cohort, and live
+evidence are executed and recorded separately under the
+[Gmail provider review and rollout evidence](./gmail-provider-rollout.md)
+runbook.
 
 [ADR 0049](./adr/0049-slack-message-capture-and-reviewed-posting.md) accepts
 Slack as Uredan's first messaging provider, with the complete interaction and

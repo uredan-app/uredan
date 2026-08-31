@@ -7,12 +7,14 @@ import {
   resolveSettingsMcpConfiguration
 } from "@/lib/mcp-settings-server";
 import { resolveWorkSourceRolloutState } from "@/lib/work-source-config";
+import { resolveGmailRolloutState } from "@/lib/gmail-integration-config";
 import { getViewerSession } from "@/lib/runtime";
 
 import { SettingsLayout } from "./settings-layout";
 
 export default async function SettingsRouteLayout({ children }: { children: ReactNode }) {
   const calendarAccess = resolveCalendarIntegrationRolloutState();
+  const gmailAccess = resolveGmailRolloutState();
   const githubAccess = resolveWorkSourceRolloutState();
   const mcpAccess = resolveSettingsMcpConfiguration();
   let hasMcpAccess = mcpAccess.enabled;
@@ -29,7 +31,7 @@ export default async function SettingsRouteLayout({ children }: { children: Reac
 
   return (
     <SettingsLayout
-      hasIntegrationAccess={calendarAccess.enabled || githubAccess.enabled}
+      hasIntegrationAccess={calendarAccess.enabled || gmailAccess.enabled || githubAccess.enabled}
       hasMcpAccess={hasMcpAccess}
     >
       {children}

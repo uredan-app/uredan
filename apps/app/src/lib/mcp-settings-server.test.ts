@@ -155,6 +155,7 @@ describe("Settings MCP connection projection", () => {
         "calendar:read",
         "calendar:write",
         "work-sources:read",
+        "external-drafts:write",
         "preferences:read",
         "preferences:write"
       ]
