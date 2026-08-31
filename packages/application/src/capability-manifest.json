@@ -2521,6 +2521,48 @@
         "scope": "tasks:write"
       },
       "exemption": null
+    },
+    {
+      "id": "external_drafts.preview_v1",
+      "description": "Validate and bind one complete owner-reviewed external draft to an exact task version and connected provider account without creating provider content.",
+      "application": "external_drafts.preview_v1",
+      "authentication": "required",
+      "data": "user",
+      "mode": "read",
+      "inputSchema": "external_drafts.preview_v1.input.v1",
+      "outputSchema": "external_drafts.preview_v1.output.v1",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/task-system/tasks/[taskId]/external-draft/preview/route.ts",
+        "operation": "POST"
+      },
+      "mcp": {
+        "tool": "external_draft_preview_v1",
+        "scope": "tasks:read",
+        "additionalScopes": ["external-drafts:write"]
+      },
+      "exemption": null
+    },
+    {
+      "id": "external_drafts.create_v1",
+      "description": "Explicitly create one provider-owned draft from an unchanged confirmed preview with durable no-redispatch idempotency.",
+      "application": "external_drafts.create_v1",
+      "authentication": "required",
+      "data": "user",
+      "mode": "write",
+      "inputSchema": "external_drafts.create_v1.input.v1",
+      "outputSchema": "external_drafts.create_v1.output.v1",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/task-system/tasks/[taskId]/external-draft/route.ts",
+        "operation": "POST"
+      },
+      "mcp": {
+        "tool": "external_draft_create_v1",
+        "scope": "external-drafts:write",
+        "additionalScopes": ["tasks:read"]
+      },
+      "exemption": null
     }
   ]
 }

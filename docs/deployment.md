@@ -240,6 +240,14 @@ teardown, so no standing production-restore access exists between drills.
 | Google Calendar OAuth credentials            | production-only client   | separate nonproduction client         |
 | Calendar credential keyring                  | production-only keys     | separate nonproduction keys           |
 | Calendar provider-identity keyring           | production-only keys     | separate nonproduction keys           |
+| `UREDAN_GMAIL_PLATFORM_ENABLED`              | `false` until rollout    | `false` unless isolated smoke enabled |
+| `UREDAN_GMAIL_ENABLED`                       | protected cohort only    | `false` unless isolated smoke enabled |
+| `UREDAN_GMAIL_CAPTURE_ENABLED`               | `false`                  | `false`                               |
+| `UREDAN_GMAIL_DRAFT_ENABLED`                 | `false` until review     | isolated reviewed-draft smoke only    |
+| `UREDAN_GMAIL_ROLLOUT_OWNER_IDS`             | protected owner IDs      | isolated owner IDs only               |
+| Gmail OAuth credentials                      | production-only client   | separate nonproduction client         |
+| Gmail credential keyring                     | production-only keys     | separate nonproduction keys           |
+| Gmail provider-identity keyring              | production-only keys     | separate nonproduction keys           |
 | `UREDAN_WORK_SOURCES_ENABLED`                | `false` until rollout    | `false` unless isolated smoke enabled |
 | `UREDAN_GITHUB_ENABLED`                      | `false` until rollout    | `false` unless isolated smoke enabled |
 | `UREDAN_GITHUB_ROLLOUT_OWNER_IDS`            | omit after verification  | isolated owner IDs only               |
@@ -388,8 +396,10 @@ survived it.
 | Stripe keys and webhook secrets              | Stripe dashboard      | Billing launch, key exposure, or endpoint change                                                          |
 | Web Push VAPID key pair                      | `pnpm push:keys`      | Suspected private-key exposure; invalidates subscriptions                                                 |
 | Google Calendar OAuth credentials            | Google Cloud console  | Client rotation or verification change                                                                    |
+| Gmail OAuth credentials                      | Google Cloud console  | Client-secret rotation, verification change, or suspected exposure                                        |
 | GitHub App credentials and webhook secret    | GitHub App settings   | App rotation or suspected exposure                                                                        |
 | Calendar and work-source keyrings            | Vercel environment    | Scheduled key retirement; keep historical keys until the authenticated retirement inventory reports ready |
+| Gmail credential and provider-identity rings | Vercel environment    | Scheduled key retirement; keep historical keys until the manual blocking inventory below is ready         |
 | WorkOS API key and introspection client      | WorkOS dashboard      | MCP rollout, client rotation, or suspected exposure                                                       |
 | `UREDAN_TASK_SUGGESTIONS_AI_GATEWAY_API_KEY` | Vercel AI Gateway     | Suggestion rollout or suspected exposure                                                                  |
 | `VERCEL_TOKEN`                               | Vercel account tokens | Release automation change or suspected exposure                                                           |
@@ -651,6 +661,195 @@ set `UREDAN_WORK_SOURCES_ENABLED=false`. The additive tables and task-link
 snapshots remain available for a forward fix; existing Uredan tasks and their
 content are not deleted.
 
+### Gmail protected account and reviewed-draft gate
+
+Gmail is independently disabled by default and uses a dedicated Google OAuth
+client plus dedicated credential and provider-identity keyrings. It never
+inherits the owner's Neon Auth sign-in or a Google Calendar connection. Enable
+`UREDAN_GMAIL_PLATFORM_ENABLED=true` first, then
+`UREDAN_GMAIL_ENABLED=true` only for the smallest environment-specific
+`UREDAN_GMAIL_ROLLOUT_OWNER_IDS` cohort. Every Vercel deployment environment
+and every other deployment running with `NODE_ENV=production` refuses an
+unbounded Gmail cohort while provider verification remains protected. Only a
+local nonproduction process may omit the allowlist. The exact callback is
+`/api/integrations/gmail/callback` on the canonical HTTPS
+`NEXT_PUBLIC_APP_URL`.
+
+OAuth handshakes expire after 15 minutes. Physical deletion is asynchronous:
+`GET /api/cron/purge-gmail-oauth-transactions` runs hourly at minute 45 under
+`Authorization: Bearer $CRON_SECRET` and deletes a bounded batch of 100 expired
+Gmail transactions. New authorizations also remove expired Gmail transactions
+for that owner. The route returns one aggregate count and must never log the
+state hash, session hash, encrypted verifier/nonce payload, authorization code,
+or account identity. Outage or backlog can delay physical deletion after
+eligibility, so this is not an exact 15-minute deletion promise.
+
+The base connection grant is exactly `openid`,
+`gmail.addons.execute`, `gmail.addons.current.message.metadata`, and
+`userinfo.email`. `openid` pins the connection to the verified immutable Google
+subject; email remains a bounded presentation label. The Workspace add-on must
+still validate its separately supplied system ID token, user ID token,
+`authorizedScopes`, user OAuth token, and temporary current-message token on
+every invocation. No mailbox, message-body, thread-read, modify, or full-mail
+scope is accepted.
+
+`UREDAN_GMAIL_CAPTURE_ENABLED` is intentionally rejected when `true`. Keep it
+`false` until a provider-supported account-aware Gmail backlink has been
+documented and live-verified on the staged supported hosts, its exact validator
+is implemented, and the plural task-source persistence cutover is complete.
+The add-on verifier and metadata projector are not capture availability, and no
+unlinked fallback is allowed.
+
+`UREDAN_GMAIL_DRAFT_ENABLED=true` exposes only the protected reviewed-draft
+rollout. Each account requests the restricted `gmail.compose` grant just in
+time; the provider adapter allowlists only `POST /gmail/v1/users/me/drafts` and
+contains no send operation. A lost response after provider dispatch is recorded
+as uncertain and is never automatically redispatched for the same idempotency
+key. Keep this flag off until restricted-scope security review and the isolated
+browser/MCP conformance smoke are complete.
+
+Reviewed fields are held only in an owner-bound AES-GCM command envelope. The
+current replay window is 24 hours and the application rejects any configuration
+above seven days. Expiry ends replay eligibility; physical deletion is
+asynchronous. Each creation opportunistically purges expired owner commands,
+and `GET /api/cron/purge-external-draft-commands` runs hourly at minute 35 under
+`Authorization: Bearer $CRON_SECRET`. Each invocation drains oldest-first
+100-row batches across dormant owners, stopping after 5,000 rows or 45 seconds
+so accepted protected-cohort ingress has owner-independent cleanup capacity
+without exceeding the 60-second function bound. The aggregate response records
+whether the sweep drained or reached a row/time limit. An unsuccessful run or
+bounded backlog can delay physical deletion, so do not describe it as exact
+24-hour deletion. Possible
+prior dispatches become content-free uncertain receipts before the encrypted
+command is erased; definitely pre-dispatch commands are erased directly. The
+route returns aggregate counts only and must never log draft fields, provider
+identifiers, command ciphertext, or account labels.
+
+Disconnect settles and purges every command for that exact connection, deletes
+the local encrypted grant, and then attempts Google's token revocation using the
+already-decrypted token. A provider timeout is reported as unconfirmed rather
+than as verified revocation; a local command or connection cleanup failure
+retains the account and performs no remote revocation. Existing tasks, source
+snapshots, Gmail messages, and Gmail drafts are never mutated by disconnect.
+
+#### Gmail OAuth credential and keyring rotation
+
+The Vercel team owner rotates the Gmail OAuth client secret from the Google
+Cloud console and applies the replacement to the matching Vercel environment.
+Keep the old provider credential valid while the replacement deployment becomes
+ready and every prior instance drains, then prove synthetic Connect, reconnect,
+token refresh, and draft creation in the protected cohort before revoking the
+old secret. Re-read Google's current rotation procedure before starting. If the
+exact Google credential cannot overlap, stop new Gmail provider and draft work,
+leave `UREDAN_GMAIL_PLATFORM_ENABLED=true` for local cleanup, and use a reviewed
+maintenance change; never revoke the only working secret before the deployment
+can use its replacement. Changing the OAuth client ID is an account migration,
+not a secret rotation: it requires a separately reviewed reconnect/disconnect
+plan and must not silently orphan grants issued to the old client.
+
+Gmail key IDs are content-derived: `sha256-` plus the first 16 base64url
+characters of the SHA-256 digest of the decoded 32-byte key. The runtime rejects
+an ID whose bytes do not match and accepts at most eight entries in each ring.
+The credential ring is `UREDAN_GMAIL_CREDENTIAL_ACTIVE_KEY` plus
+`UREDAN_GMAIL_CREDENTIAL_KEYS`; the independent provider-identity ring is
+`UREDAN_GMAIL_IDENTITY_ACTIVE_KEY` plus `UREDAN_GMAIL_IDENTITY_KEYS`. Never
+replace bytes under an existing ID and never reuse Calendar or another
+environment's key material.
+
+Rotate either Gmail ring in three deployments:
+
+1. Add the new content-derived key to the relevant `*_KEYS` JSON while the old
+   key remains active. Deploy that overlap configuration to the exact
+   environment and wait for every prior instance to drain. No active key may
+   change until every live instance can read both versions.
+2. Change only the matching `*_ACTIVE_KEY` to the new ID and keep both entries.
+   Deploy again. New connection, OAuth-transaction, and draft-command envelopes
+   use the active credential key. Reconnect and access-token refresh re-encrypt
+   a connection grant, but base-only connections may never refresh. Provider
+   subject/account hashes move to the active identity key only when that exact
+   account reconnects. OAuth transactions can remain for asynchronous cleanup,
+   and encrypted draft commands can remain through their bounded replay window.
+3. Run the manual blocking inventory below from an authenticated read-only
+   database session. Require two ready readbacks at least 15 minutes apart after
+   the old deployment drained and both Gmail cleanup jobs succeeded, then remove
+   only the proven-unused historical key and deploy. A nonzero, unknown, failed,
+   or unavailable readback blocks retirement; keep the historical key.
+
+There is deliberately no Gmail key-retirement HTTP endpoint or automated
+ready signal. The operator runs this content-free, repeatable-read inventory in
+the exact environment and records only timestamp, deployed SHA, active key IDs,
+grouped counts, and verdict. Never record key bytes, ciphertext, owner IDs,
+account labels, provider subjects, draft fields, or OAuth values.
+
+```sql
+begin transaction isolation level repeatable read read only;
+
+with gmail_connections as (
+  select connection.*
+  from integration_connections connection
+  join integration_provider_subjects subject
+    on subject.owner_id = connection.owner_id
+   and subject.id = connection.provider_subject_id
+  where subject.provider = 'gmail'
+    and subject.provider_instance = 'gmail.google.com'
+)
+select 'credential.connection' as reference_type,
+       secret_key_version as key_version,
+       count(*)::integer as reference_count
+from gmail_connections
+group by secret_key_version
+union all
+select 'credential.oauth_transaction', payload_key_version, count(*)::integer
+from integration_oauth_transactions
+where provider = 'gmail'
+group by payload_key_version
+union all
+select 'credential.draft_command', command_key_version, count(*)::integer
+from external_draft_commands
+where provider = 'gmail'
+group by command_key_version
+union all
+select 'identity.provider_subject', provider_subject_key_version, count(*)::integer
+from integration_provider_subjects
+where provider = 'gmail'
+  and provider_instance = 'gmail.google.com'
+group by provider_subject_key_version
+union all
+select 'identity.provider_account', provider_account_key_version, count(*)::integer
+from gmail_connections
+group by provider_account_key_version
+union all
+select 'identity.oauth_session', session_id_key_version, count(*)::integer
+from integration_oauth_transactions
+where provider = 'gmail'
+group by session_id_key_version
+order by reference_type, key_version;
+
+commit;
+```
+
+Credential retirement is ready only when the retiring ID is absent from
+connection secrets, OAuth payloads, and external-draft commands. Identity
+retirement is ready only when it is absent from provider subjects, connection
+account hashes, and OAuth session bindings. Do not infer readiness from expiry
+alone: wait for physical cleanup. A base-only or dormant connection that still
+references a historical key must reconnect, disconnect, or keep that key; the
+manual inventory is not permission to delete or silently rewrite an account.
+
+Migration `0043_remarkable_scarecrow.sql` is expand-only: it adds the command
+fence and content-free receipt tables without changing a deployed reader or
+writer. Rollback turns off the draft gate, then the provider gate, while leaving
+the platform, keyrings, and additive tables available for cleanup or a forward
+fix; do not drop those tables in the rollback release.
+OAuth approval, Workspace Marketplace approval, listing visibility, staged
+web/mobile/add-on behavior, exact-SHA release, and live production behavior are
+separate evidence gates. Follow the executable
+[Gmail provider review and rollout evidence](./gmail-provider-rollout.md)
+runbook for the exact scope/endpoint inventory, synthetic reviewer package,
+host smoke matrix, protected cohort sequence, kill-switch drill, and evidence
+ledger. The runbook deliberately records every external state as unproven until
+its own current evidence exists.
+
 ### Azure DevOps Settings account-administration rollout gate
 
 Azure DevOps is independently disabled by default. The current slice exposes
@@ -758,7 +957,7 @@ Keep `UREDAN_AI_TASK_SUGGESTIONS_ENABLED=false` through that review. The pause
 does not disable Calendar projections, event-to-task capture, or manual
 task-property controls. MCP may be enabled only for the protected ChatGPT/Codex
 owner cohort after the host account's account-wide model-improvement setting is
-verified off and the owner explicitly accepts all eight WorkOS role-derived
+verified off and the owner explicitly accepts all nine WorkOS role-derived
 permissions. Public setup, other hosts, built-in suggestions, and explicit
 assistant handoffs remain paused. Publish the reviewed privacy notice and run
 the protected release before treating the environment-variable update as

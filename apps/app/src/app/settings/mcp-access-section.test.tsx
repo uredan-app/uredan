@@ -46,6 +46,7 @@ describe("McpAccessSection", () => {
     expect(html).toContain("tasks:delete");
     expect(html).toContain("calendar:write");
     expect(html).toContain("work-sources:read");
+    expect(html).toContain("external-drafts:write");
     expect(html).toContain("cannot currently select a smaller Uredan subset");
     expect(html).toContain("model improvement disabled");
     expect(html).toContain("currently read-only");

@@ -18,6 +18,7 @@ import { z } from "zod";
 
 import { getDb, type Database } from "../client";
 import {
+  calendarAccountDeletionFences,
   integrationConnectionDiscoveryClaims,
   integrationConnections,
   integrationOAuthTransactions,
@@ -40,6 +41,7 @@ const azureDevOpsProviderInstanceSchema = z
   .regex(
     /^https:\/\/login\.microsoftonline\.com\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/v2\.0$/
   );
+const integrationProviderSchema = z.string().regex(/^[a-z][a-z0-9_]{0,63}$/);
 const secretEnvelopeSchema = z
   .object({
     authTag: z.string().regex(/^[A-Za-z0-9_-]{16,128}$/),
@@ -75,7 +77,7 @@ export type IntegrationProviderIdentityHash = Readonly<z.infer<typeof providerId
 
 export type IntegrationConnectionProjection = IntegrationConnection &
   Readonly<{
-    provider: typeof AZURE_DEVOPS_PROVIDER;
+    provider: string;
     providerInstance: string;
     providerSubjectHash: string;
     providerSubjectKeyVersion: string;
@@ -101,7 +103,7 @@ export type IntegrationConnectionDiscoveryClaimResult =
 
 export type ConfirmIntegrationConnectionInput = Readonly<{
   id: string;
-  provider: typeof AZURE_DEVOPS_PROVIDER;
+  provider: string;
   providerInstance: string;
   providerSubjectHash: string;
   providerSubjectKeyVersion: string;
@@ -125,9 +127,19 @@ export type ConfirmIntegrationConnectionInput = Readonly<{
   now?: Date;
 }>;
 
+export type RefreshIntegrationConnectionCredentialsInput = Readonly<{
+  expectedGrantRevision: number;
+  expectedGrantedScopes: readonly string[];
+  secret: IntegrationSecretEnvelope;
+  accessTokenExpiresAt: Date;
+  refreshTokenExpiresAt: Date | null;
+  confirmedAt?: Date;
+  now?: Date;
+}>;
+
 export type CreateIntegrationOAuthTransactionInput = Readonly<{
   id: string;
-  provider: typeof AZURE_DEVOPS_PROVIDER;
+  provider: string;
   stateHash: string;
   sessionIdHash: string;
   sessionIdKeyVersion: string;
@@ -158,6 +170,19 @@ export class IntegrationConnectionError extends Error {
 }
 
 type ParsedConfirmation = Omit<ConfirmIntegrationConnectionInput, "now"> & { now: Date };
+
+export type IntegrationConnectionProviderConfig = Readonly<{
+  provider: string;
+  providerInstanceSchema: z.ZodType<string>;
+  normalizeGrantedScopes: (scopes: readonly string[]) => readonly string[];
+}>;
+
+export const azureDevOpsIntegrationConnectionProviderConfig: IntegrationConnectionProviderConfig =
+  Object.freeze({
+    provider: AZURE_DEVOPS_PROVIDER,
+    providerInstanceSchema: azureDevOpsProviderInstanceSchema,
+    normalizeGrantedScopes
+  });
 
 function normalizeIdentityHashes(
   values: readonly IntegrationProviderIdentityHash[],
@@ -227,8 +252,11 @@ async function readDatabaseClock(database: Database): Promise<Date> {
   return z.coerce.date().parse(clock.value);
 }
 
-function parseConfirmation(input: ConfirmIntegrationConnectionInput): ParsedConfirmation {
-  if (input.provider !== AZURE_DEVOPS_PROVIDER) {
+function parseConfirmation(
+  input: ConfirmIntegrationConnectionInput,
+  config: IntegrationConnectionProviderConfig
+): ParsedConfirmation {
+  if (input.provider !== config.provider) {
     throw new RangeError("The integration provider is invalid.");
   }
   const providerSubjectHash = digestSchema.parse(input.providerSubjectHash);
@@ -297,7 +325,7 @@ function parseConfirmation(input: ConfirmIntegrationConnectionInput): ParsedConf
   return {
     ...input,
     id,
-    providerInstance: azureDevOpsProviderInstanceSchema.parse(input.providerInstance),
+    providerInstance: config.providerInstanceSchema.parse(input.providerInstance),
     providerSubjectHash,
     providerSubjectKeyVersion,
     providerSubjectCandidates,
@@ -305,7 +333,7 @@ function parseConfirmation(input: ConfirmIntegrationConnectionInput): ParsedConf
     providerAccountKeyVersion,
     providerAccountCandidates,
     accountLabel: z.string().trim().min(1).max(100).parse(input.accountLabel),
-    grantedScopes: normalizeGrantedScopes(input.grantedScopes),
+    grantedScopes: [...config.normalizeGrantedScopes(input.grantedScopes)],
     secret: secretEnvelopeSchema.parse(input.secret),
     accessTokenExpiresAt,
     refreshTokenExpiresAt,
@@ -332,7 +360,8 @@ function projectionColumns() {
 async function readConnection(
   database: Database,
   ownerId: string,
-  connectionId: string
+  connectionId: string,
+  provider: string
 ): Promise<IntegrationConnectionProjection | null> {
   const [connection] = await database
     .select(projectionColumns())
@@ -355,17 +384,18 @@ async function readConnection(
       and(
         eq(integrationConnections.ownerId, ownerId),
         eq(integrationConnections.id, connectionId),
-        eq(integrationProviderSubjects.provider, AZURE_DEVOPS_PROVIDER)
+        eq(integrationProviderSubjects.provider, provider)
       )
     )
     .limit(1);
   return (connection as IntegrationConnectionProjection | undefined) ?? null;
 }
 
-async function lockAzureConnection(
+async function lockIntegrationConnection(
   database: Database,
   ownerId: string,
   connectionId: string,
+  provider: string,
   expectedGrantRevision?: number
 ): Promise<IntegrationConnection> {
   const [connection] = await database
@@ -382,7 +412,7 @@ async function lockAzureConnection(
       and(
         eq(integrationConnections.ownerId, ownerId),
         eq(integrationConnections.id, connectionId),
-        eq(integrationProviderSubjects.provider, AZURE_DEVOPS_PROVIDER)
+        eq(integrationProviderSubjects.provider, provider)
       )
     )
     .for("update")
@@ -396,10 +426,26 @@ async function lockAzureConnection(
   return connection;
 }
 
+async function assertOwnerDeletionInactive(database: Database, ownerId: string): Promise<void> {
+  await database.execute(sql`select pg_advisory_xact_lock(hashtextextended(${ownerId}::text, 19))`);
+  const [deletionFence] = await database
+    .select({ ownerId: calendarAccountDeletionFences.ownerId })
+    .from(calendarAccountDeletionFences)
+    .where(
+      and(
+        eq(calendarAccountDeletionFences.ownerId, ownerId),
+        sql`${calendarAccountDeletionFences.claimExpiresAt} > clock_timestamp()`
+      )
+    )
+    .limit(1);
+  if (deletionFence) throw new IntegrationConnectionError("conflict");
+}
+
 async function saveConnection(
   database: Database,
   ownerId: string,
-  input: ParsedConfirmation
+  input: ParsedConfirmation,
+  provider: string
 ): Promise<{ connection: IntegrationConnectionProjection; replayed: boolean }> {
   await database.execute(sql`select pg_advisory_xact_lock(hashtextextended(${ownerId}::text, 31))`);
   for (const candidate of [...input.providerSubjectCandidates].sort((left, right) =>
@@ -501,12 +547,12 @@ async function saveConnection(
       throw new IntegrationConnectionError("wrong_account");
     }
     if (existing.id !== input.id) {
-      const replayed = await readConnection(database, ownerId, existing.id);
+      const replayed = await readConnection(database, ownerId, existing.id, provider);
       if (!replayed) throw new IntegrationConnectionError("conflict");
       return { connection: replayed, replayed: true };
     }
     if (!input.reconnectConnectionId) {
-      const replayed = await readConnection(database, ownerId, existing.id);
+      const replayed = await readConnection(database, ownerId, existing.id, provider);
       if (!replayed) throw new IntegrationConnectionError("conflict");
       return { connection: replayed, replayed: true };
     }
@@ -675,12 +721,20 @@ async function saveConnection(
       .returning({ id: integrationConnections.id });
     if (!created) throw new IntegrationConnectionError("conflict");
   }
-  const connection = await readConnection(database, ownerId, input.id);
+  const connection = await readConnection(database, ownerId, input.id, provider);
   if (!connection) throw new IntegrationConnectionError("conflict");
   return { connection, replayed: false };
 }
 
-export function createIntegrationConnectionRepository(database: Database = getDb()) {
+export function createIntegrationConnectionRepository(
+  database: Database = getDb(),
+  configValue: IntegrationConnectionProviderConfig = azureDevOpsIntegrationConnectionProviderConfig
+) {
+  const config = Object.freeze({
+    ...configValue,
+    provider: integrationProviderSchema.parse(configValue.provider)
+  });
+  const provider = config.provider;
   return {
     async listConnections(ownerIdValue: string): Promise<IntegrationConnectionProjection[]> {
       const ownerId = z.uuid().parse(ownerIdValue);
@@ -704,7 +758,7 @@ export function createIntegrationConnectionRepository(database: Database = getDb
         .where(
           and(
             eq(integrationConnections.ownerId, ownerId),
-            eq(integrationProviderSubjects.provider, AZURE_DEVOPS_PROVIDER)
+            eq(integrationProviderSubjects.provider, provider)
           )
         )
         .orderBy(
@@ -720,8 +774,69 @@ export function createIntegrationConnectionRepository(database: Database = getDb
       return readConnection(
         database,
         z.uuid().parse(ownerIdValue),
-        z.uuid().parse(connectionIdValue)
+        z.uuid().parse(connectionIdValue),
+        provider
       );
+    },
+
+    async refreshConnectionCredentials(
+      ownerIdValue: string,
+      connectionIdValue: string,
+      input: RefreshIntegrationConnectionCredentialsInput
+    ): Promise<IntegrationConnectionProjection | null> {
+      const ownerId = z.uuid().parse(ownerIdValue);
+      const connectionId = z.uuid().parse(connectionIdValue);
+      const expectedGrantRevision = z.number().int().min(1).parse(input.expectedGrantRevision);
+      const expectedGrantedScopes = [...config.normalizeGrantedScopes(input.expectedGrantedScopes)];
+      const secret = secretEnvelopeSchema.parse(input.secret);
+      const now = z.date().parse(input.now ?? new Date());
+      const confirmedAt = z.date().parse(input.confirmedAt ?? now);
+      const accessTokenExpiresAt = z.date().parse(input.accessTokenExpiresAt);
+      const refreshTokenExpiresAt = input.refreshTokenExpiresAt
+        ? z.date().parse(input.refreshTokenExpiresAt)
+        : null;
+      if (
+        confirmedAt > now ||
+        accessTokenExpiresAt <= now ||
+        (refreshTokenExpiresAt !== null && refreshTokenExpiresAt <= now)
+      ) {
+        throw new RangeError("The refreshed integration grant timing is invalid.");
+      }
+
+      const [updated] = await database
+        .update(integrationConnections)
+        .set({
+          secretCiphertext: secret.ciphertext,
+          secretNonce: secret.nonce,
+          secretAuthTag: secret.authTag,
+          secretKeyVersion: secret.keyVersion,
+          accessTokenExpiresAt,
+          refreshTokenExpiresAt,
+          health: "healthy",
+          state: null,
+          statusReason: null,
+          consecutiveFailures: 0,
+          retryNotBefore: null,
+          lastConfirmedAt: confirmedAt,
+          updatedAt: now
+        })
+        .where(
+          and(
+            eq(integrationConnections.ownerId, ownerId),
+            eq(integrationConnections.id, connectionId),
+            eq(integrationConnections.grantRevision, expectedGrantRevision),
+            eq(integrationConnections.grantedScopes, expectedGrantedScopes),
+            sql`exists (
+              select 1 from ${integrationProviderSubjects} subject
+               where subject.owner_id = ${ownerId}
+                 and subject.id = ${integrationConnections.providerSubjectId}
+                 and subject.provider = ${provider}
+            )`
+          )
+        )
+        .returning({ id: integrationConnections.id });
+      if (!updated) return null;
+      return readConnection(database, ownerId, connectionId, provider);
     },
 
     async claimConnectionDiscovery(
@@ -748,7 +863,7 @@ export function createIntegrationConnectionRepository(database: Database = getDb
         await scoped.execute(
           sql`select pg_advisory_xact_lock(hashtextextended(${ownerId}::text, 31))`
         );
-        const current = await lockAzureConnection(scoped, ownerId, connectionId);
+        const current = await lockIntegrationConnection(scoped, ownerId, connectionId, provider);
         const [currentClaim] = await scoped
           .select()
           .from(integrationConnectionDiscoveryClaims)
@@ -806,7 +921,7 @@ export function createIntegrationConnectionRepository(database: Database = getDb
                 claimExpiresAt: integrationConnectionDiscoveryClaims.claimExpiresAt
               });
         if (!claimed) throw new IntegrationConnectionError("conflict");
-        const connection = await readConnection(scoped, ownerId, connectionId);
+        const connection = await readConnection(scoped, ownerId, connectionId, provider);
         if (!connection) throw new IntegrationConnectionError("conflict");
         return {
           kind: "claimed",
@@ -858,7 +973,13 @@ export function createIntegrationConnectionRepository(database: Database = getDb
         await scoped.execute(
           sql`select pg_advisory_xact_lock(hashtextextended(${ownerId}::text, 31))`
         );
-        await lockAzureConnection(scoped, ownerId, connectionId, expectedGrantRevision);
+        await lockIntegrationConnection(
+          scoped,
+          ownerId,
+          connectionId,
+          provider,
+          expectedGrantRevision
+        );
         const [claim] = await scoped
           .select()
           .from(integrationConnectionDiscoveryClaims)
@@ -893,7 +1014,7 @@ export function createIntegrationConnectionRepository(database: Database = getDb
                 select 1 from ${integrationProviderSubjects} subject
                  where subject.owner_id = ${ownerId}
                    and subject.id = ${integrationConnections.providerSubjectId}
-                   and subject.provider = ${AZURE_DEVOPS_PROVIDER}
+                   and subject.provider = ${provider}
               )`
             )
           )
@@ -911,7 +1032,7 @@ export function createIntegrationConnectionRepository(database: Database = getDb
           )
           .returning({ connectionId: integrationConnectionDiscoveryClaims.connectionId });
         if (!released) throw new IntegrationConnectionError("conflict");
-        return readConnection(scoped, ownerId, connectionId);
+        return readConnection(scoped, ownerId, connectionId, provider);
       });
     },
 
@@ -941,7 +1062,13 @@ export function createIntegrationConnectionRepository(database: Database = getDb
         await scoped.execute(
           sql`select pg_advisory_xact_lock(hashtextextended(${ownerId}::text, 31))`
         );
-        await lockAzureConnection(scoped, ownerId, connectionId, expectedGrantRevision);
+        await lockIntegrationConnection(
+          scoped,
+          ownerId,
+          connectionId,
+          provider,
+          expectedGrantRevision
+        );
         const [claim] = await scoped
           .select()
           .from(integrationConnectionDiscoveryClaims)
@@ -991,7 +1118,7 @@ export function createIntegrationConnectionRepository(database: Database = getDb
           sql`select pg_advisory_xact_lock(hashtextextended(${ownerId}::text, 31))`
         );
         try {
-          await lockAzureConnection(scoped, ownerId, connectionId);
+          await lockIntegrationConnection(scoped, ownerId, connectionId, provider);
         } catch (error) {
           if (error instanceof IntegrationConnectionError && error.code === "conflict")
             return false;
@@ -1067,26 +1194,26 @@ export function createIntegrationConnectionRepository(database: Database = getDb
               select 1 from ${integrationProviderSubjects} subject
                where subject.owner_id = ${ownerId}
                  and subject.id = ${integrationConnections.providerSubjectId}
-                 and subject.provider = ${AZURE_DEVOPS_PROVIDER}
+                 and subject.provider = ${provider}
             )`
           )
         )
         .returning({ id: integrationConnections.id });
       if (!updated) return null;
-      return readConnection(database, ownerId, connectionId);
+      return readConnection(database, ownerId, connectionId, provider);
     },
 
     async findConnectionByProviderSubjectHashes(input: {
       ownerId: string;
-      provider: typeof AZURE_DEVOPS_PROVIDER;
+      provider: string;
       providerInstance: string;
       providerSubjectCandidates: readonly IntegrationProviderIdentityHash[];
     }): Promise<IntegrationConnectionIdentityClaim | null> {
-      if (input.provider !== AZURE_DEVOPS_PROVIDER) {
+      if (input.provider !== provider) {
         throw new RangeError("The integration provider is invalid.");
       }
       const ownerId = z.uuid().parse(input.ownerId);
-      const providerInstance = azureDevOpsProviderInstanceSchema.parse(input.providerInstance);
+      const providerInstance = config.providerInstanceSchema.parse(input.providerInstance);
       const candidates = normalizeIdentityHashes(input.providerSubjectCandidates, "subject");
       const connections = await database
         .select({
@@ -1128,9 +1255,9 @@ export function createIntegrationConnectionRepository(database: Database = getDb
       input: ConfirmIntegrationConnectionInput
     ): Promise<{ connection: IntegrationConnectionProjection; replayed: boolean }> {
       const ownerId = z.uuid().parse(ownerIdValue);
-      const parsed = parseConfirmation(input);
+      const parsed = parseConfirmation(input, config);
       return database.transaction((transaction) =>
-        saveConnection(transaction as unknown as Database, ownerId, parsed)
+        saveConnection(transaction as unknown as Database, ownerId, parsed, provider)
       );
     },
 
@@ -1139,7 +1266,7 @@ export function createIntegrationConnectionRepository(database: Database = getDb
       input: CreateIntegrationOAuthTransactionInput
     ): Promise<IntegrationOAuthTransaction> {
       const ownerId = z.uuid().parse(ownerIdValue);
-      if (input.provider !== AZURE_DEVOPS_PROVIDER) {
+      if (input.provider !== provider) {
         throw new RangeError("The integration provider is invalid.");
       }
       const now = z.date().parse(input.now ?? new Date());
@@ -1162,12 +1289,13 @@ export function createIntegrationConnectionRepository(database: Database = getDb
         await scoped.execute(
           sql`select pg_advisory_xact_lock(hashtextextended(${ownerId}::text, 31))`
         );
+        await assertOwnerDeletionInactive(scoped, ownerId);
         await scoped
           .delete(integrationOAuthTransactions)
           .where(
             and(
               eq(integrationOAuthTransactions.ownerId, ownerId),
-              eq(integrationOAuthTransactions.provider, AZURE_DEVOPS_PROVIDER),
+              eq(integrationOAuthTransactions.provider, provider),
               sql`${integrationOAuthTransactions.expiresAt} <= ${now}`
             )
           );
@@ -1177,14 +1305,14 @@ export function createIntegrationConnectionRepository(database: Database = getDb
           .where(
             and(
               eq(integrationOAuthTransactions.ownerId, ownerId),
-              eq(integrationOAuthTransactions.provider, AZURE_DEVOPS_PROVIDER)
+              eq(integrationOAuthTransactions.provider, provider)
             )
           );
         if ((transactionCount?.count ?? 0) >= INTEGRATION_OAUTH_TRANSACTION_LIMIT_PER_OWNER) {
           throw new IntegrationConnectionError("oauth_transaction_limit");
         }
         const expected = expectedConnectionId
-          ? await readConnection(scoped, ownerId, expectedConnectionId)
+          ? await readConnection(scoped, ownerId, expectedConnectionId, provider)
           : null;
         if (expectedConnectionId && !expected) throw new IntegrationConnectionError("conflict");
         const payload = oauthPayloadEnvelopeSchema.parse(input.payload);
@@ -1231,7 +1359,7 @@ export function createIntegrationConnectionRepository(database: Database = getDb
         .set({ consumedAt: now, updatedAt: now })
         .where(
           and(
-            eq(integrationOAuthTransactions.provider, AZURE_DEVOPS_PROVIDER),
+            eq(integrationOAuthTransactions.provider, provider),
             eq(integrationOAuthTransactions.stateHash, digestSchema.parse(input.stateHash)),
             eq(integrationOAuthTransactions.ownerId, z.uuid().parse(input.ownerId)),
             or(
@@ -1257,12 +1385,17 @@ export function createIntegrationConnectionRepository(database: Database = getDb
     ): Promise<IntegrationOAuthTransaction> {
       const ownerId = z.uuid().parse(ownerIdValue);
       const transactionId = z.uuid().parse(transactionIdValue);
-      const confirmation = parseConfirmation(input);
+      const confirmation = parseConfirmation(input, config);
       return database.transaction(async (transaction) => {
         const scoped = transaction as unknown as Database;
         await scoped.execute(
           sql`select pg_advisory_xact_lock(hashtextextended(${ownerId}::text, 31))`
         );
+        // Account deletion owns salt 19 for the lifetime of its durable fence.
+        // Taking the same lock after the generic integration lock closes the
+        // callback-precheck race: a callback that reached Google before the
+        // claim cannot persist or reconnect a provider row after local purge.
+        await assertOwnerDeletionInactive(scoped, ownerId);
         const [oauth] = await scoped
           .select()
           .from(integrationOAuthTransactions)
@@ -1270,7 +1403,7 @@ export function createIntegrationConnectionRepository(database: Database = getDb
             and(
               eq(integrationOAuthTransactions.ownerId, ownerId),
               eq(integrationOAuthTransactions.id, transactionId),
-              eq(integrationOAuthTransactions.provider, AZURE_DEVOPS_PROVIDER)
+              eq(integrationOAuthTransactions.provider, provider)
             )
           )
           .for("update")
@@ -1324,7 +1457,7 @@ export function createIntegrationConnectionRepository(database: Database = getDb
         }
         let saved: Awaited<ReturnType<typeof saveConnection>>;
         try {
-          saved = await saveConnection(scoped, ownerId, confirmation);
+          saved = await saveConnection(scoped, ownerId, confirmation, provider);
         } catch (error) {
           if (
             error instanceof IntegrationConnectionError &&
@@ -1388,7 +1521,7 @@ export function createIntegrationConnectionRepository(database: Database = getDb
             and(
               eq(integrationOAuthTransactions.ownerId, ownerId),
               eq(integrationOAuthTransactions.id, transactionId),
-              eq(integrationOAuthTransactions.provider, AZURE_DEVOPS_PROVIDER)
+              eq(integrationOAuthTransactions.provider, provider)
             )
           )
           .for("update")
@@ -1405,7 +1538,7 @@ export function createIntegrationConnectionRepository(database: Database = getDb
             and(
               eq(integrationOAuthTransactions.ownerId, ownerId),
               eq(integrationOAuthTransactions.id, transactionId),
-              eq(integrationOAuthTransactions.provider, AZURE_DEVOPS_PROVIDER),
+              eq(integrationOAuthTransactions.provider, provider),
               isNull(integrationOAuthTransactions.outcome)
             )
           )
@@ -1426,7 +1559,7 @@ export function createIntegrationConnectionRepository(database: Database = getDb
         .from(integrationOAuthTransactions)
         .where(
           and(
-            eq(integrationOAuthTransactions.provider, AZURE_DEVOPS_PROVIDER),
+            eq(integrationOAuthTransactions.provider, provider),
             eq(integrationOAuthTransactions.stateHash, digestSchema.parse(input.stateHash)),
             eq(integrationOAuthTransactions.ownerId, z.uuid().parse(input.ownerId)),
             or(
@@ -1452,7 +1585,12 @@ export function createIntegrationConnectionRepository(database: Database = getDb
         const candidates = await scoped
           .select({ id: integrationOAuthTransactions.id })
           .from(integrationOAuthTransactions)
-          .where(lt(integrationOAuthTransactions.expiresAt, now))
+          .where(
+            and(
+              eq(integrationOAuthTransactions.provider, provider),
+              lt(integrationOAuthTransactions.expiresAt, now)
+            )
+          )
           .orderBy(
             asc(integrationOAuthTransactions.expiresAt),
             asc(integrationOAuthTransactions.id)
@@ -1462,9 +1600,12 @@ export function createIntegrationConnectionRepository(database: Database = getDb
         const deleted = await scoped
           .delete(integrationOAuthTransactions)
           .where(
-            inArray(
-              integrationOAuthTransactions.id,
-              candidates.map(({ id }) => id)
+            and(
+              eq(integrationOAuthTransactions.provider, provider),
+              inArray(
+                integrationOAuthTransactions.id,
+                candidates.map(({ id }) => id)
+              )
             )
           )
           .returning({ id: integrationOAuthTransactions.id });
@@ -1490,7 +1631,7 @@ export function createIntegrationConnectionRepository(database: Database = getDb
                 select 1 from ${integrationProviderSubjects} subject
                  where subject.owner_id = ${ownerId}
                    and subject.id = ${integrationConnections.providerSubjectId}
-                   and subject.provider = ${AZURE_DEVOPS_PROVIDER}
+                   and subject.provider = ${provider}
               )`
             )
           )
@@ -1500,7 +1641,7 @@ export function createIntegrationConnectionRepository(database: Database = getDb
           and(
             eq(integrationProviderSubjects.ownerId, ownerId),
             eq(integrationProviderSubjects.id, deleted.providerSubjectId),
-            eq(integrationProviderSubjects.provider, AZURE_DEVOPS_PROVIDER),
+            eq(integrationProviderSubjects.provider, provider),
             sql`not exists (
                 select 1 from ${integrationConnections} connection
                  where connection.provider_subject_id = ${deleted.providerSubjectId}

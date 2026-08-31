@@ -13,6 +13,10 @@ import {
   McpSettingsUnavailableError,
   revokeMcpAccessForAccountDeletion
 } from "@/lib/mcp-settings-server";
+import {
+  GmailIntegrationServiceError,
+  revokeGmailConnectionsForAccountDeletion
+} from "@/lib/gmail-integration-service";
 import { revokeGithubConnectionsForAccountDeletion } from "@/lib/github-work-source-service";
 import { getReadablePlannerContext, PlannerAuthenticationError } from "@/lib/planner-server";
 import { validPlannerSyncScopeToken } from "@/lib/planner-sync-scope";
@@ -44,6 +48,18 @@ function mcpCleanupUnavailableResponse(): Response {
     {
       error:
         "Account deletion is temporarily unavailable because connected AI access could not be revoked."
+    },
+    {
+      status: 503,
+      headers: { "Cache-Control": "no-store" }
+    }
+  );
+}
+
+function gmailCleanupUnavailableResponse(): Response {
+  return Response.json(
+    {
+      error: "Account deletion is temporarily unavailable because Gmail data could not be removed."
     },
     {
       status: 503,
@@ -101,6 +117,7 @@ export async function DELETE(request: Request): Promise<Response> {
       session.user.id,
       calendarDeletionClaim.claimToken
     );
+    await revokeGmailConnectionsForAccountDeletion(session.user.id);
     await revokeGithubConnectionsForAccountDeletion(session.user.id);
     await revokeMcpAccessForAccountDeletion(session.user.id);
     await prepareTaskAttachmentAccountDeletion(session.user.id);
@@ -122,6 +139,9 @@ export async function DELETE(request: Request): Promise<Response> {
     }
     if (error instanceof McpProviderError || error instanceof McpSettingsUnavailableError) {
       return mcpCleanupUnavailableResponse();
+    }
+    if (error instanceof GmailIntegrationServiceError && error.code === "unavailable") {
+      return gmailCleanupUnavailableResponse();
     }
     return routeError(error);
   }

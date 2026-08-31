@@ -20,6 +20,14 @@
       "schedule": "0 4 * * *"
     },
     {
+      "path": "/api/cron/purge-external-draft-commands",
+      "schedule": "35 * * * *"
+    },
+    {
+      "path": "/api/cron/purge-gmail-oauth-transactions",
+      "schedule": "45 * * * *"
+    },
+    {
       "path": "/api/cron/purge-task-attachments",
       "schedule": "20 4 * * *"
     },

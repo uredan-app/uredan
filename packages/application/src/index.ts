@@ -6,6 +6,8 @@ export {
   capabilitySchemaBindings,
   capabilityDefinitionSchema,
   capabilityManifestSchema,
+  externalDraftCapabilityIds,
+  externalDraftCapabilityRegistry,
   getCapability,
   getTaskCapability,
   mcpCapabilityRegistrations,
@@ -19,6 +21,8 @@ export {
   type CapabilityDefinition,
   type CapabilityRegistry,
   type CapabilityRegistryEntry,
+  type ExternalDraftCapabilityRegistryEntry,
+  type ExternalDraftManifestCapabilityId,
   type McpCapabilityRegistration,
   type TaskCapabilityId,
   type TaskCapabilityRegistryEntry,
@@ -65,6 +69,66 @@ export type {
   CalendarProjectionPort
 } from "./calendar/ports";
 export { createCalendarApplication, type CalendarApplication } from "./calendar/service";
+export {
+  EXTERNAL_DRAFT_BODY_MAX_LENGTH,
+  EXTERNAL_DRAFT_PAYLOAD_MAX_BYTES,
+  EXTERNAL_DRAFT_PREVIEW_REVISION,
+  EXTERNAL_DRAFT_RECIPIENT_LIMIT,
+  createExternalDraftCreateRequestDigestV1,
+  createExternalDraftContentDigestV1,
+  createExternalDraftPreviewDigestV1,
+  externalDraftCreateRequestDigestVersion,
+  externalDraftAcknowledgedReceiptSchema,
+  externalDraftAssociationSchema,
+  externalDraftContentDigestVersion,
+  externalDraftCreateInputSchema,
+  externalDraftCreateOutputSchema,
+  externalDraftCapabilitySchemasById,
+  externalDraftFieldsSchema,
+  externalDraftPreviewDigestVersion,
+  externalDraftPreviewInputSchema,
+  externalDraftPreviewOutputSchema,
+  externalDraftProviderContextSchema,
+  externalDraftProviderSchema,
+  externalDraftProviderUrlSchema,
+  externalDraftReceiptSchema,
+  externalDraftUncertainReceiptSchema,
+  serializeExternalDraftContentV1,
+  serializeExternalDraftCreateRequestV1,
+  serializeExternalDraftPreviewV1,
+  type ExternalDraftAssociation,
+  type ExternalDraftCapabilityId,
+  type ExternalDraftCreateInput,
+  type ExternalDraftCreateOutput,
+  type ExternalDraftFields,
+  type ExternalDraftPreviewInput,
+  type ExternalDraftPreviewOutput,
+  type ExternalDraftProvider,
+  type ExternalDraftProviderContext,
+  type ExternalDraftReceipt
+} from "./external-drafts/schemas";
+export type {
+  ExternalDraftApplicationPorts,
+  ExternalDraftCommandDecision,
+  ExternalDraftCommandEncryptionPort,
+  ExternalDraftCommandPort,
+  ExternalDraftCommandState,
+  ExternalDraftConnectionPort,
+  ExternalDraftConnectionSnapshot,
+  ExternalDraftDispatchDecision,
+  ExternalDraftEncryptedCommand,
+  ExternalDraftEntitlementPort,
+  ExternalDraftPrepareCommandInput,
+  ExternalDraftProviderAdapter,
+  ExternalDraftProviderCreateResult,
+  ExternalDraftTaskPort,
+  ExternalDraftTaskSnapshot,
+  ExternalDraftThreadingContextPort
+} from "./external-drafts/ports";
+export {
+  createExternalDraftApplication,
+  type ExternalDraftApplication
+} from "./external-drafts/service";
 export { instantForLocalDateMinutes } from "./tasks/local-time";
 export {
   ApplicationError,
@@ -243,6 +307,51 @@ export {
   azureDevOpsGateNames,
   azureDevOpsProviderManifestV1
 } from "./integrations/provider-manifests/azure-devops-v1";
+export {
+  gmailGateNamesV1,
+  gmailProviderManifestV1
+} from "./integrations/provider-manifests/gmail-v1";
+export {
+  containsUnsafeGmailTextCodePointV1,
+  gmailAddOnCaptureScopesV1,
+  gmailCaptureProjectionFieldsV1,
+  gmailConnectionBaseScopesV1,
+  gmailCurrentMessageMetadataHeadersV1,
+  gmailDraftScopeV1,
+  gmailExcludedScopesV1,
+  gmailProviderContractErrorCodesV1,
+  GmailProviderContractErrorV1,
+  gmailProviderIdV1,
+  gmailProviderInstanceV1,
+  gmailProviderOperationAllowlistV1,
+  gmailProviderOperationV1,
+  gmailReviewedDraftFieldsV1,
+  type GmailProviderContractErrorCodeV1,
+  type GmailProviderOperationIdV1
+} from "./integrations/gmail/contract-v1";
+export {
+  verifyGmailAddOnCurrentMessageEventV1,
+  type GmailAddOnEventVerificationConfigurationV1,
+  type GmailAddOnTokenCryptoAuthorityV1,
+  type GmailAddOnTokenPurposeV1,
+  type VerifiedGmailAddOnCurrentMessageEventV1
+} from "./integrations/gmail/add-on-event-v1";
+export {
+  compileGmailCurrentMessageMetadataRequestV1,
+  projectGmailCurrentMessageMetadataV1,
+  type GmailCurrentMessageMetadataProjectionV1,
+  type GmailCurrentMessageMetadataRequestV1
+} from "./integrations/gmail/current-message-v1";
+export {
+  compileGmailDraftCreateRequestV1,
+  GMAIL_DRAFT_BODY_MAX_LENGTH_V1,
+  GMAIL_DRAFT_RECIPIENT_LIMIT_V1,
+  parseGmailDraftProviderContextV1,
+  parseGmailReviewedDraftFieldsV1,
+  type GmailDraftCreateRequestV1,
+  type GmailDraftProviderContextV1,
+  type GmailReviewedDraftFieldsV1
+} from "./integrations/gmail/draft-v1";
 export {
   azureDevOpsAccountStatuses,
   azureDevOpsProjectStates,

@@ -10,6 +10,7 @@ const mcpServerMocks = vi.hoisted(() => ({
   calendarRolloutState: vi.fn(),
   createHandler: vi.fn(),
   enforceRateLimit: vi.fn(),
+  gmailRolloutState: vi.fn(),
   grantRegisterOrTouch: vi.fn(),
   protectedMetadata: vi.fn(),
   proxyMetadata: vi.fn(),
@@ -88,6 +89,10 @@ vi.mock("./calendar-integration-config", () => ({
   resolveCalendarIntegrationRolloutState: mcpServerMocks.calendarRolloutState
 }));
 
+vi.mock("./gmail-integration-config", () => ({
+  resolveGmailRolloutState: mcpServerMocks.gmailRolloutState
+}));
+
 vi.mock("./rate-limit", async (importOriginal) => {
   const original = await importOriginal<typeof RateLimitModule>();
   return {
@@ -141,6 +146,11 @@ describe("MCP server adapter", () => {
     vi.clearAllMocks();
     mcpServerMocks.resolveConfig.mockReturnValue(config);
     mcpServerMocks.calendarRolloutState.mockReturnValue({ enabled: true, available: true });
+    mcpServerMocks.gmailRolloutState.mockReturnValue({
+      enabled: true,
+      available: true,
+      draftAvailable: true
+    });
     mcpServerMocks.enforceRateLimit.mockResolvedValue(undefined);
     mcpServerMocks.grantRegisterOrTouch.mockResolvedValue({
       id: "grant-1",
@@ -285,6 +295,7 @@ describe("MCP server adapter", () => {
         finish(input: Record<string, unknown>): Promise<void>;
       };
       calendarApplicationFor(): Promise<unknown>;
+      externalDraftMutationLimiter(principal: { subject: string }): Promise<void>;
       rateLimiter: {
         consume(input: { category: "write"; clientId: string; ownerId: string }): Promise<void>;
       };
@@ -314,6 +325,13 @@ describe("MCP server adapter", () => {
       policy: rateLimitPolicies.mcpWrite,
       ownerId,
       subjectSuffix: "client-1"
+    });
+
+    await dependencies.externalDraftMutationLimiter({ subject: ownerId });
+    expect(mcpServerMocks.enforceRateLimit).toHaveBeenCalledWith({
+      request,
+      policy: rateLimitPolicies.externalDraftMutation,
+      ownerId
     });
 
     await dependencies.audit.start({

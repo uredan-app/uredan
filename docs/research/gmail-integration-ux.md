@@ -274,6 +274,11 @@ When several enabled accounts exist and the task has no exact Gmail source, no
 account is guessed; the owner chooses one. **Create Gmail draft** is enabled
 only after the server-backed preview has an exact account, valid recipients,
 subject, body representation, task version, preview revision, and digest.
+When connected accounts mix compose-ready and healthy base-only grants, the
+same chooser includes both. Selecting a compose-ready account continues into
+review; selecting a base-only account first shows the exact restricted-scope
+consequence and starts the just-in-time handoff for that account. A ready
+account must not hide another connected account from this explicit choice.
 For a linked source, the source account remains the default and thread
 association is available only through that exact account. Choosing another
 account is an explicit new-message draft and drops thread association after a
@@ -453,9 +458,10 @@ administration, not task or draft capability exemptions.
   accounts, independent capture/draft permissions, wrong account, revoked,
   disconnect, 375 px, 200% zoom, keyboard, screen reader, high contrast, and
   reduced motion.
-- Task-details stories cover linked/unlinked tasks, one/many accounts, long
-  recipients, invalid fields, creating, acknowledged, uncertain, revoked,
-  offline, read-only, cancel/focus return, 375 px, and reduced motion.
+- Task-details stories cover linked/unlinked tasks, one/many accounts, a mixed
+  compose-ready/base-only chooser and just-in-time handoff, long recipients,
+  invalid fields, creating, acknowledged, uncertain, revoked, offline,
+  read-only, cancel/focus return, 375 px, and reduced motion.
 - End-to-end coverage proves Settings connection focus, current-message capture
   to Braindump and Add to only with a validated backlink, unsafe/missing-link
   no-commit behavior, exact duplicate resolution, visible provenance, later

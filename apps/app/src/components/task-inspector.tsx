@@ -89,6 +89,7 @@ import {
 } from "react";
 
 import type { UpdateTaskInput } from "./planner-types";
+import { GmailTaskDraftAction } from "./gmail-task-draft-action";
 import { TaskAdvancedProperties } from "./task-advanced-properties";
 
 type TaskInspectorProps = {
@@ -1707,6 +1708,18 @@ function TaskInspector({
             }
           }}
         />
+
+        {task.version === undefined ? null : (
+          <GmailTaskDraftAction
+            key={task.id}
+            taskId={task.id}
+            taskVersion={task.version}
+            suggestedSubject={committedDraft.title}
+            mode={mode}
+            online={online}
+            readOnly={readOnly}
+          />
+        )}
 
         {task.origin ? (
           <section

@@ -21,6 +21,7 @@ export * from "./components/day-timeline";
 export * from "./components/dialog";
 export * from "./components/dropdown-menu";
 export * from "./components/empty-state";
+export * from "./components/gmail-icon";
 export * from "./components/google-calendar-icon";
 export * from "./components/github-icon";
 export * from "./components/input";

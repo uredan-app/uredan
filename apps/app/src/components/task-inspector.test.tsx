@@ -71,14 +71,15 @@ function inspectorElement(
     originalPlannedMinutes: number,
     createdPlannedMinutes: number
   ) => Promise<void>,
-  onAdvancedMetadataChange = vi.fn()
+  onAdvancedMetadataChange = vi.fn(),
+  mode: "mock" | "live" = "mock"
 ) {
   return (
     <TaskInspector
       task={inspectedTask}
       today="2026-08-08"
       timeZone="Europe/Zagreb"
-      mode="mock"
+      mode={mode}
       online={online}
       dayOptions={[
         { label: "Today", value: "2026-08-08" },
@@ -112,6 +113,27 @@ function renderInspector(suggestions: boolean, inspectedTask = task, readOnly = 
 }
 
 describe("TaskInspector AI suggestions", () => {
+  it("keeps optional Gmail controls hidden until a relevant connected account resolves", () => {
+    const mockHtml = renderInspector(false);
+    const liveHtml = renderToStaticMarkup(
+      inspectorElement(
+        false,
+        task,
+        false,
+        vi.fn(async () => undefined),
+        true,
+        vi.fn(async () => undefined),
+        undefined,
+        vi.fn(),
+        "live"
+      )
+    );
+
+    expect(mockHtml).not.toContain("data-gmail-task-draft-state");
+    expect(liveHtml).not.toContain("data-gmail-task-draft-state");
+    expect(liveHtml).not.toContain("Checking Gmail draft availability");
+  });
+
   it("exposes duration and label suggestions only when their callbacks are available", () => {
     const available = renderInspector(true);
     expect(available).toContain('data-test-duration-suggestion="available"');

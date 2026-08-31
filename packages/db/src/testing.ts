@@ -102,6 +102,8 @@ export async function createPostgresTestHarness(): Promise<PostgresTestHarness> 
         calendarProviderSubjectQuarantines: string | null;
         calendarProjectionStates: string | null;
         calendarWatchChannels: string | null;
+        externalDraftCommands: string | null;
+        externalDraftReceipts: string | null;
         integrationConnections: string | null;
         integrationConnectionDiscoveryClaims: string | null;
         integrationItemCollections: string | null;
@@ -144,6 +146,8 @@ export async function createPostgresTestHarness(): Promise<PostgresTestHarness> 
            to_regclass('public.calendar_oauth_transactions')::text as "calendarOAuthTransactions",
            to_regclass('public.calendar_provider_subject_quarantines')::text as "calendarProviderSubjectQuarantines",
            to_regclass('public.calendar_projection_states')::text as "calendarProjectionStates",
+           to_regclass('public.external_draft_commands')::text as "externalDraftCommands",
+           to_regclass('public.external_draft_receipts')::text as "externalDraftReceipts",
            to_regclass('public.integration_connections')::text as "integrationConnections",
            to_regclass('public.integration_connection_discovery_claims')::text as "integrationConnectionDiscoveryClaims",
            to_regclass('public.integration_item_collections')::text as "integrationItemCollections",
@@ -187,6 +191,8 @@ export async function createPostgresTestHarness(): Promise<PostgresTestHarness> 
         !tables.calendarOAuthTransactions ||
         !tables.calendarProviderSubjectQuarantines ||
         !tables.calendarProjectionStates ||
+        !tables.externalDraftCommands ||
+        !tables.externalDraftReceipts ||
         !tables.integrationConnections ||
         !tables.integrationConnectionDiscoveryClaims ||
         !tables.integrationItemCollections ||
@@ -256,6 +262,8 @@ export async function createPostgresTestHarness(): Promise<PostgresTestHarness> 
            advanced_mutation_receipts,
            calendar_account_deletion_fences,
            calendar_provider_subject_quarantines,
+           external_draft_commands,
+           external_draft_receipts,
            integration_oauth_transactions,
            integration_item_observations,
            integration_item_collections,

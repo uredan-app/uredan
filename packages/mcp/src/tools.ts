@@ -5,6 +5,8 @@ import {
   calendarCapabilityIds,
   calendarCapabilityRegistry,
   createTrustedApplicationPrincipal,
+  externalDraftCapabilityIds,
+  externalDraftCapabilityRegistry,
   mcpCapabilityRegistrations,
   normalizeApplicationError,
   taskCapabilityIds,
@@ -16,6 +18,8 @@ import {
   type CalendarApplication,
   type CalendarCapabilityId,
   type CapabilityId,
+  type ExternalDraftApplication,
+  type ExternalDraftManifestCapabilityId,
   type UredanApplicationService,
   type TaskApplication,
   type TaskCapabilityId,
@@ -62,6 +66,10 @@ export interface UredanMcpToolDependencies {
   readonly calendarApplicationFor?: (
     principal: ApplicationPrincipal
   ) => Promise<CalendarApplication>;
+  readonly externalDraftApplicationFor?: (
+    principal: ApplicationPrincipal
+  ) => Promise<ExternalDraftApplication>;
+  readonly externalDraftMutationLimiter?: (principal: ApplicationPrincipal) => Promise<void>;
   readonly rateLimiter: McpToolRateLimiter;
   readonly taskApplicationFor?: (principal: ApplicationPrincipal) => Promise<TaskApplication>;
   readonly workSourceApplicationFor?: (
@@ -145,12 +153,36 @@ const safeWorkSourceErrorMessages: Record<ApplicationErrorCode, string> = {
   UNAVAILABLE: "External work items are temporarily unavailable."
 };
 
+const safeExternalDraftErrorMessages: Record<ApplicationErrorCode, string> = {
+  ...safeErrorMessages,
+  PERMISSION_DENIED: "This connection does not grant the required draft permissions.",
+  INVALID_INPUT: "The external draft request was not valid.",
+  UNAVAILABLE: "External draft preparation is temporarily unavailable."
+};
+
 const workSourceTitles: Record<WorkSourceCapabilityId, string> = {
   "work_sources.available.list": "List available work",
   "work_sources.available.list_v2": "List and refine available work",
   "work_sources.items.create_task": "Create task from work item",
   "tasks.external_source.unlink": "Unlink external task source"
 };
+
+const externalDraftTitles: Record<ExternalDraftManifestCapabilityId, string> = {
+  "external_drafts.preview_v1": "Preview external draft",
+  "external_drafts.create_v1": "Create external draft"
+};
+
+async function executeExternalDraftCapability(
+  id: ExternalDraftManifestCapabilityId,
+  application: ExternalDraftApplication,
+  principal: ApplicationPrincipal,
+  input: unknown
+): Promise<unknown> {
+  if (id === "external_drafts.preview_v1") {
+    return application.preview(principal, input as never);
+  }
+  return application.create(principal, input as never);
+}
 
 async function executeWorkSourceCapability(
   id: WorkSourceCapabilityId,
@@ -1006,6 +1038,135 @@ export function registerUredanMcpTools(
             destructiveHint: false,
             idempotentHint: true,
             openWorldHint: true
+          },
+          _meta: {
+            ...authMeta(),
+            "uredan/capability": id,
+            "uredan/inputSchema": capability.inputSchema,
+            "uredan/outputSchema": capability.outputSchema,
+            "uredan/requiredPermission": mapping.scope,
+            "uredan/requiredPermissions": [mapping.scope, ...mapping.additionalScopes],
+            "uredan/requiredScope": mapping.scope,
+            "uredan/requiredScopes": [mapping.scope, ...mapping.additionalScopes]
+          }
+        } as never,
+        handler as never
+      );
+    }
+  }
+
+  const externalDraftApplicationFor = dependencies.externalDraftApplicationFor;
+  if (externalDraftApplicationFor) {
+    for (const id of externalDraftCapabilityIds) {
+      const capability = externalDraftCapabilityRegistry[id];
+      const mapping = capability.mcp;
+      if (!mapping) continue;
+
+      const handler = async (input: unknown, extra: { readonly authInfo?: AuthInfo }) => {
+        const requestId = randomUUID();
+        let ownerId: string | null = null;
+        let auditStarted = false;
+        try {
+          if (!extra.authInfo) {
+            throw new ApplicationError(
+              "AUTHENTICATION_REQUIRED",
+              "A valid OAuth bearer token is required."
+            );
+          }
+          const verified = mcpPrincipalFromAuthInfo(extra.authInfo);
+          ownerId = verified.ownerId;
+          const principal = createTrustedApplicationPrincipal({
+            subject: verified.ownerId,
+            transport: "mcp",
+            clientId: extra.authInfo.clientId,
+            scopes: verified.scopes
+          });
+          const category = categoryForScope(mapping.scope);
+          await dependencies.audit.start({
+            category,
+            clientId: extra.authInfo.clientId,
+            ownerId,
+            requestId,
+            tool: mapping.tool
+          });
+          auditStarted = true;
+          await consumeRateLimit(dependencies.rateLimiter, {
+            category,
+            clientId: extra.authInfo.clientId,
+            ownerId
+          });
+          principal.requireScope(mapping.scope);
+          for (const scope of mapping.additionalScopes) principal.requireScope(scope);
+
+          const parsedInput = capability.schemas.input.safeParse(input);
+          if (!parsedInput.success) {
+            throw new ApplicationError("INVALID_INPUT", "The external draft request was invalid.");
+          }
+          if (id === "external_drafts.create_v1") {
+            if (!dependencies.externalDraftMutationLimiter) {
+              throw new ApplicationError(
+                "UNAVAILABLE",
+                "External draft preparation is temporarily unavailable."
+              );
+            }
+            await dependencies.externalDraftMutationLimiter(principal);
+          }
+          const application = await externalDraftApplicationFor(principal);
+          const output = await executeExternalDraftCapability(
+            id,
+            application,
+            principal,
+            parsedInput.data
+          );
+          const parsedOutput = capability.schemas.output.safeParse(output);
+          if (!parsedOutput.success) {
+            throw new ApplicationError(
+              "UNAVAILABLE",
+              "External draft preparation is temporarily unavailable."
+            );
+          }
+          const result = successfulToolResult(parsedOutput.data);
+          try {
+            await dependencies.audit.finish({ outcome: "succeeded", ownerId, requestId });
+          } catch {
+            // The durable start record remains available for reconciliation.
+          }
+          return result;
+        } catch (caught) {
+          const error = normalizeApplicationError(caught);
+          if (auditStarted && ownerId) {
+            try {
+              await dependencies.audit.finish({
+                outcome: auditOutcome(error),
+                ownerId,
+                reason: error.code,
+                requestId
+              });
+            } catch {
+              // Preserve the safe domain result; the durable start record remains.
+            }
+          }
+          return safeErrorResult(
+            error,
+            safeExternalDraftErrorMessages,
+            dependencies.resourceMetadataUrl
+          );
+        }
+      };
+
+      server.registerTool(
+        mapping.tool,
+        {
+          title: externalDraftTitles[id],
+          description: capability.description,
+          inputSchema: capability.schemas.input,
+          outputSchema: capability.schemas.output,
+          annotations: {
+            title: externalDraftTitles[id],
+            readOnlyHint: id === "external_drafts.preview_v1",
+            destructiveHint: false,
+            idempotentHint: true,
+            openWorldHint: id === "external_drafts.create_v1"
           },
           _meta: {
             ...authMeta(),

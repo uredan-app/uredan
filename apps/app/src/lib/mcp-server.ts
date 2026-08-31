@@ -2,6 +2,7 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 
 import {
   ApplicationError,
+  EXTERNAL_DRAFT_PAYLOAD_MAX_BYTES,
   rateLimitedError,
   type ApplicationPrincipal,
   type CapabilityInputMap,
@@ -35,6 +36,8 @@ import {
 import { createApplicationServerRuntime } from "./application-server";
 import { createCalendarApplicationRuntime } from "./calendar-application-server";
 import { resolveCalendarIntegrationRolloutState } from "./calendar-integration-config";
+import { createExternalDraftApplicationRuntime } from "./external-draft-application-server";
+import { resolveGmailRolloutState } from "./gmail-integration-config";
 import { createWorkSourceApplicationRuntime } from "./work-source-application-server";
 import { resolveWorkSourceRolloutState } from "./work-source-config";
 import { enforceRateLimit, rateLimitPolicies, RateLimitExceededError } from "./rate-limit";
@@ -42,7 +45,7 @@ import { createBrowserTaskApplication } from "./task-application-server";
 import { createTaskSystemContextForOwner } from "./task-system-server";
 import { dateInTimeZone } from "./zoned-date";
 
-const MAX_MCP_BODY_BYTES = 1_048_576;
+const MAX_MCP_BODY_BYTES = EXTERNAL_DRAFT_PAYLOAD_MAX_BYTES;
 const MCP_RESUME_TTL_SECONDS = 10 * 60;
 const MCP_RESUME_COOKIE_NAME = "uredan_mcp_resume";
 const MCP_RESUME_VERSION = 1;
@@ -402,6 +405,19 @@ async function createMcpTaskApplication(
   }).application;
 }
 
+async function createMcpExternalDraftApplication(
+  principal: ApplicationPrincipal,
+  requestHeaders: Headers
+) {
+  const now = new Date();
+  const runtime = createApplicationServerRuntime(requestHeaders, now);
+  const access = await runtime.ports.accounts.getAccess(principal.subject, now);
+  return createExternalDraftApplicationRuntime({
+    ownerId: principal.subject,
+    canWrite: access.canWrite
+  }).application;
+}
+
 async function enforceCanonicalTaskMutationLimit(
   request: Request,
   principal: ApplicationPrincipal
@@ -410,6 +426,24 @@ async function enforceCanonicalTaskMutationLimit(
     await enforceRateLimit({
       request,
       policy: rateLimitPolicies.taskMutation,
+      ownerId: principal.subject
+    });
+  } catch (error) {
+    if (error instanceof RateLimitExceededError) {
+      throw rateLimitedError(error.retryAfterSeconds);
+    }
+    throw error;
+  }
+}
+
+async function enforceExternalDraftMutationLimit(
+  request: Request,
+  principal: ApplicationPrincipal
+): Promise<void> {
+  try {
+    await enforceRateLimit({
+      request,
+      policy: rateLimitPolicies.externalDraftMutation,
       ownerId: principal.subject
     });
   } catch (error) {
@@ -553,6 +587,7 @@ export async function handleMcpPost(request: Request): Promise<Response> {
   try {
     const runtime = createApplicationServerRuntime(request.headers);
     const calendarRollout = resolveCalendarIntegrationRolloutState();
+    const gmailRollout = resolveGmailRolloutState();
     const workSourceRollout = resolveWorkSourceRolloutState();
     const handler = createUredanMcpPostHandler({
       application: withCanonicalTaskMutationLimit(runtime.application, request),
@@ -560,6 +595,14 @@ export async function handleMcpPost(request: Request): Promise<Response> {
       ...(calendarRollout.enabled
         ? {
             calendarApplicationFor: async () => createCalendarApplicationRuntime().application
+          }
+        : {}),
+      ...(gmailRollout.draftAvailable
+        ? {
+            externalDraftApplicationFor: (principal: ApplicationPrincipal) =>
+              createMcpExternalDraftApplication(principal, request.headers),
+            externalDraftMutationLimiter: (principal: ApplicationPrincipal) =>
+              enforceExternalDraftMutationLimit(request, principal)
           }
         : {}),
       ...(workSourceRollout.enabled

@@ -10,6 +10,8 @@ import { getReadableAdvancedBrowserTaskApplication } from "@/lib/advanced-task-s
 import { resolveCalendarIntegrationRolloutState } from "@/lib/calendar-integration-config";
 import { getCalendarAccountsState } from "@/lib/calendar-integration-service";
 import { createGithubWorkSourceService } from "@/lib/github-work-source-service";
+import { resolveGmailRolloutState } from "@/lib/gmail-integration-config";
+import { createGmailIntegrationService } from "@/lib/gmail-integration-service";
 import { resolveWorkSourceRolloutState } from "@/lib/work-source-config";
 import {
   listSettingsMcpConnections,
@@ -178,6 +180,35 @@ async function settingsGithubAccess(ownerId: string, readOnly: boolean, loadAcco
   }
 }
 
+async function settingsGmailAccess(ownerId: string, readOnly: boolean, loadAccounts: boolean) {
+  const rollout = resolveGmailRolloutState(process.env, ownerId);
+  if (rollout.enabled && !loadAccounts) {
+    return {
+      enabled: true,
+      available: rollout.available,
+      readOnly,
+      captureEnabled: false as const,
+      draftRolloutEnabled: rollout.draftAvailable,
+      accounts: []
+    };
+  }
+  try {
+    const state = await createGmailIntegrationService().accounts(ownerId, readOnly);
+    return state.enabled ? state : undefined;
+  } catch {
+    return rollout.enabled
+      ? {
+          enabled: true,
+          available: rollout.available,
+          readOnly,
+          captureEnabled: false as const,
+          draftRolloutEnabled: rollout.draftAvailable,
+          accounts: []
+        }
+      : undefined;
+  }
+}
+
 type SettingsSearchParams = Promise<{ resumeMcp?: string | string[] }>;
 
 type SettingsRoutePageProps = {
@@ -206,7 +237,7 @@ async function SettingsPageContent({ activeSection, searchParams }: SettingsRout
   if (isMockAuthMode()) {
     const timezone = requestedTimezone(requestHeaders) ?? "UTC";
     const appearance = requestedAppearance(requestHeaders);
-    const [mcpAccess, planner, calendarAccess, githubAccess] = await Promise.all([
+    const [mcpAccess, planner, calendarAccess, gmailAccess, githubAccess] = await Promise.all([
       settingsMcpAccess({
         loadConnections: activeSection === "ai-access",
         mockAuth: true,
@@ -216,10 +247,11 @@ async function SettingsPageContent({ activeSection, searchParams }: SettingsRout
       }),
       loadPlanner(requestHeaders),
       settingsCalendarAccess(session.user.id, false, activeSection === "integrations"),
+      settingsGmailAccess(session.user.id, false, activeSection === "integrations"),
       settingsGithubAccess(session.user.id, false, activeSection === "integrations")
     ]);
     if (activeSection === "ai-access" && !mcpAccess) redirect(settingsSectionPath("profile"));
-    if (activeSection === "integrations" && !calendarAccess && !githubAccess) {
+    if (activeSection === "integrations" && !calendarAccess && !gmailAccess && !githubAccess) {
       redirect(settingsSectionPath("profile"));
     }
     return (
@@ -229,6 +261,7 @@ async function SettingsPageContent({ activeSection, searchParams }: SettingsRout
         appearance={appearance}
         billingMode={billingMode}
         calendarAccess={calendarAccess}
+        gmailAccess={gmailAccess}
         githubAccess={githubAccess}
         mcpAccess={mcpAccess}
         replicaSessionBinding={null}
@@ -276,6 +309,7 @@ async function SettingsPageContent({ activeSection, searchParams }: SettingsRout
     automaticDurationResult,
     mcpAccess,
     calendarAccess,
+    gmailAccess,
     githubAccess,
     statusSettingsResult
   ] = await Promise.all([
@@ -296,6 +330,11 @@ async function SettingsPageContent({ activeSection, searchParams }: SettingsRout
       !context.entitlement.canWrite,
       activeSection === "integrations"
     ),
+    settingsGmailAccess(
+      session.user.id,
+      !context.entitlement.canWrite,
+      activeSection === "integrations"
+    ),
     settingsGithubAccess(
       session.user.id,
       !context.entitlement.canWrite,
@@ -311,7 +350,7 @@ async function SettingsPageContent({ activeSection, searchParams }: SettingsRout
       : Promise.resolve(null)
   ]);
   if (activeSection === "ai-access" && !mcpAccess) redirect(settingsSectionPath("profile"));
-  if (activeSection === "integrations" && !calendarAccess && !githubAccess) {
+  if (activeSection === "integrations" && !calendarAccess && !gmailAccess && !githubAccess) {
     redirect(settingsSectionPath("profile"));
   }
   const preferences = preferencesResult.preferences;
@@ -330,6 +369,7 @@ async function SettingsPageContent({ activeSection, searchParams }: SettingsRout
       appearance={appearance}
       billingMode={billingMode}
       calendarAccess={calendarAccess}
+      gmailAccess={gmailAccess}
       githubAccess={githubAccess}
       mcpAccess={mcpAccess}
       replicaSessionBinding={replicaSessionBinding}

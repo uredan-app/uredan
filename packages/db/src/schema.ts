@@ -1993,6 +1993,158 @@ export const integrationConnections = pgTable(
   ]
 );
 
+export const externalDraftCommands = pgTable(
+  "external_draft_commands",
+  {
+    ownerId: uuid("owner_id")
+      .notNull()
+      .references(() => profiles.userId, { onDelete: "cascade" }),
+    idempotencyKey: uuid("idempotency_key").notNull(),
+    provider: text("provider").notNull(),
+    providerSubjectId: uuid("provider_subject_id").notNull(),
+    connectionId: uuid("connection_id").notNull(),
+    connectionGrantRevision: integer("connection_grant_revision").notNull(),
+    taskId: uuid("task_id").notNull(),
+    taskVersion: integer("task_version").notNull(),
+    previewRevision: integer("preview_revision").notNull(),
+    previewDigest: text("preview_digest").notNull(),
+    contentDigest: text("content_digest").notNull(),
+    requestDigest: text("request_digest").notNull(),
+    state: text("state")
+      .$type<
+        "retryable_before_dispatch" | "dispatching" | "creation_uncertain" | "provider_acknowledged"
+      >()
+      .notNull()
+      .default("retryable_before_dispatch"),
+    commandCiphertext: text("command_ciphertext").notNull(),
+    commandNonce: text("command_nonce").notNull(),
+    commandAuthTag: text("command_auth_tag").notNull(),
+    commandKeyVersion: text("command_key_version").notNull(),
+    payloadExpiresAt: timestamp("payload_expires_at", {
+      withTimezone: true,
+      mode: "date"
+    }).notNull(),
+    dispatchStartedAt: timestamp("dispatch_started_at", {
+      withTimezone: true,
+      mode: "date"
+    }),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" }).notNull().defaultNow()
+  },
+  (table) => [
+    primaryKey({
+      columns: [table.ownerId, table.idempotencyKey],
+      name: "external_draft_commands_pk"
+    }),
+    foreignKey({
+      columns: [table.ownerId, table.connectionId, table.providerSubjectId],
+      foreignColumns: [
+        integrationConnections.ownerId,
+        integrationConnections.id,
+        integrationConnections.providerSubjectId
+      ],
+      name: "external_draft_commands_connection_subject_fk"
+    }).onDelete("restrict"),
+    index("external_draft_commands_owner_task_idx").on(
+      table.ownerId,
+      table.taskId,
+      table.createdAt,
+      table.idempotencyKey
+    ),
+    index("external_draft_commands_payload_expiry_idx").on(
+      table.payloadExpiresAt,
+      table.state,
+      table.ownerId,
+      table.idempotencyKey
+    ),
+    check(
+      "external_draft_commands_provider_valid",
+      sql`${table.provider} ~ '^[a-z][a-z0-9_]{0,63}$'`
+    ),
+    check(
+      "external_draft_commands_versions_valid",
+      sql`${table.connectionGrantRevision} >= 1 and ${table.taskVersion} >= 0 and ${table.previewRevision} >= 1`
+    ),
+    check(
+      "external_draft_commands_digests_valid",
+      sql`${table.previewDigest} ~ '^[a-f0-9]{64}$' and ${table.contentDigest} ~ '^[a-f0-9]{64}$' and ${table.requestDigest} ~ '^[a-f0-9]{64}$'`
+    ),
+    check(
+      "external_draft_commands_state_valid",
+      sql`${table.state} in ('retryable_before_dispatch', 'dispatching', 'creation_uncertain', 'provider_acknowledged')`
+    ),
+    check(
+      "external_draft_commands_dispatch_valid",
+      sql`(${table.state} = 'retryable_before_dispatch' and ${table.dispatchStartedAt} is null) or (${table.state} in ('dispatching', 'creation_uncertain', 'provider_acknowledged') and ${table.dispatchStartedAt} is not null)`
+    ),
+    check(
+      "external_draft_commands_envelope_valid",
+      sql`char_length(${table.commandCiphertext}) between 16 and 1398102 and ${table.commandCiphertext} ~ '^[A-Za-z0-9_-]+$' and ${table.commandNonce} ~ '^[A-Za-z0-9_-]{16,128}$' and ${table.commandAuthTag} ~ '^[A-Za-z0-9_-]{16,128}$' and ${table.commandKeyVersion} ~ '^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$'`
+    ),
+    check(
+      "external_draft_commands_timestamps_valid",
+      sql`${table.payloadExpiresAt} > ${table.createdAt} and ${table.updatedAt} >= ${table.createdAt} and (${table.dispatchStartedAt} is null or ${table.dispatchStartedAt} >= ${table.createdAt})`
+    )
+  ]
+);
+
+export const externalDraftReceipts = pgTable(
+  "external_draft_receipts",
+  {
+    ownerId: uuid("owner_id")
+      .notNull()
+      .references(() => profiles.userId, { onDelete: "cascade" }),
+    idempotencyKey: uuid("idempotency_key").notNull(),
+    provider: text("provider").notNull(),
+    providerSubjectId: uuid("provider_subject_id").notNull(),
+    connectionId: uuid("connection_id").notNull(),
+    connectionGrantRevision: integer("connection_grant_revision").notNull(),
+    taskId: uuid("task_id").notNull(),
+    taskVersion: integer("task_version").notNull(),
+    previewRevision: integer("preview_revision").notNull(),
+    previewDigest: text("preview_digest").notNull(),
+    contentDigest: text("content_digest").notNull(),
+    requestDigest: text("request_digest").notNull(),
+    status: text("status").$type<"creation_uncertain" | "provider_acknowledged">().notNull(),
+    providerDraftId: text("provider_draft_id"),
+    providerDraftUrl: text("provider_draft_url"),
+    recordedAt: timestamp("recorded_at", { withTimezone: true, mode: "date" }).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).notNull().defaultNow()
+  },
+  (table) => [
+    primaryKey({
+      columns: [table.ownerId, table.idempotencyKey],
+      name: "external_draft_receipts_pk"
+    }),
+    index("external_draft_receipts_owner_task_idx").on(
+      table.ownerId,
+      table.taskId,
+      table.recordedAt,
+      table.idempotencyKey
+    ),
+    check(
+      "external_draft_receipts_provider_valid",
+      sql`${table.provider} ~ '^[a-z][a-z0-9_]{0,63}$'`
+    ),
+    check(
+      "external_draft_receipts_versions_valid",
+      sql`${table.connectionGrantRevision} >= 1 and ${table.taskVersion} >= 0 and ${table.previewRevision} >= 1`
+    ),
+    check(
+      "external_draft_receipts_digests_valid",
+      sql`${table.previewDigest} ~ '^[a-f0-9]{64}$' and ${table.contentDigest} ~ '^[a-f0-9]{64}$' and ${table.requestDigest} ~ '^[a-f0-9]{64}$'`
+    ),
+    check(
+      "external_draft_receipts_result_valid",
+      sql`(${table.status} = 'creation_uncertain' and ${table.providerDraftId} is null and ${table.providerDraftUrl} is null) or (${table.status} = 'provider_acknowledged' and ${table.providerDraftId} is not null and char_length(btrim(${table.providerDraftId})) between 1 and 512 and (${table.providerDraftUrl} is null or (char_length(${table.providerDraftUrl}) between 1 and 2048 and ${table.providerDraftUrl} like 'https://%')))`
+    ),
+    check(
+      "external_draft_receipts_timestamps_valid",
+      sql`${table.recordedAt} >= ${table.createdAt}`
+    )
+  ]
+);
+
 export const integrationConnectionDiscoveryClaims = pgTable(
   "integration_connection_discovery_claims",
   {
@@ -3737,6 +3889,8 @@ export type McpAuditEvent = typeof mcpAuditEvents.$inferSelect;
 export type NewMcpAuditEvent = typeof mcpAuditEvents.$inferInsert;
 export type WorkSourceConnection = typeof workSourceConnections.$inferSelect;
 export type IntegrationConnection = typeof integrationConnections.$inferSelect;
+export type ExternalDraftCommand = typeof externalDraftCommands.$inferSelect;
+export type ExternalDraftReceipt = typeof externalDraftReceipts.$inferSelect;
 export type IntegrationConnectionDiscoveryClaimRow =
   typeof integrationConnectionDiscoveryClaims.$inferSelect;
 export type IntegrationOAuthTransaction = typeof integrationOAuthTransactions.$inferSelect;

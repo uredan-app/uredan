@@ -3370,7 +3370,7 @@ a setup page. Lead with the protected ChatGPT/Codex owner-cohort validation,
 identify that public setup, other providers, built-in suggestions, and explicit
 handoffs remain unavailable, link to Privacy and Support, and expose no Settings
 setup action, endpoint, or external-client instructions. It may explain the
-account-wide model-improvement control, eight role-derived permissions, and
+account-wide model-improvement control, nine role-derived permissions, and
 broader-release gates without implying that a non-cohort owner or another host
 can connect.
 
