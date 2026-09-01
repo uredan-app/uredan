@@ -90,6 +90,11 @@ describe("Privacy notice", () => {
     expect(googleSection).toContain("Open in Codex");
     expect(googleSection).toContain("actions and their Settings controls are also unavailable");
     expect(googleSection).toContain("ordinary provider-neutral copy remains available");
+    expect(googleSection).toContain(
+      "Google approved Uredan&#x27;s read-only Calendar data-access review on August 31, 2026"
+    );
+    expect(googleSection).toContain("Optional built-in task suggestions remain a separate");
+    expect(googleSection).not.toContain("This validation does not approve Google verification");
     expect(googleSection).toContain("Connected-client revocation is available");
     expect(googleSection).toContain("account deletion revokes provider access");
     expect(googleSection).toContain("courts, regulators, law enforcement");
@@ -108,7 +113,7 @@ describe("Privacy notice", () => {
     const googleSection = html.slice(html.indexOf("<h2>4."), html.indexOf("<h2>5."));
     const retentionSection = html.slice(html.indexOf("<h2>6."), html.indexOf("<h2>7."));
 
-    expect(html).toContain("Last updated August 30, 2026");
+    expect(html).toContain("Last updated September 1, 2026");
     expect(html).toContain("Gmail connection and reviewed-draft information");
     expect(html).toContain("reviewed-draft creation are independently disabled by default");
     expect(googleSection).toContain("Current-message capture is unavailable");

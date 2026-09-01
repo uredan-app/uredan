@@ -10,7 +10,6 @@ export interface McpEnvironment {
   readonly UREDAN_MCP_ENABLED?: string;
   readonly UREDAN_MCP_RESOURCE_URL?: string;
   readonly UREDAN_MCP_ROLLOUT_OWNER_IDS?: string;
-  readonly UREDAN_GOOGLE_CALENDAR_ROLLOUT_OWNER_IDS?: string;
   readonly RATE_LIMIT_SECRET?: string;
   readonly VERCEL_ENV?: string;
   readonly WORKOS_API_KEY?: string;
@@ -125,18 +124,10 @@ function rolloutOwnerIds(
   environment: McpEnvironment,
   production: boolean
 ): readonly string[] | null {
-  const mcpOwners = parseRolloutOwnerIds(
+  const owners = parseRolloutOwnerIds(
     environment.UREDAN_MCP_ROLLOUT_OWNER_IDS,
     "UREDAN_MCP_ROLLOUT_OWNER_IDS"
   );
-  const googleOwners = parseRolloutOwnerIds(
-    environment.UREDAN_GOOGLE_CALENDAR_ROLLOUT_OWNER_IDS,
-    "UREDAN_GOOGLE_CALENDAR_ROLLOUT_OWNER_IDS"
-  );
-  const owners =
-    mcpOwners && googleOwners
-      ? mcpOwners.filter((ownerId) => googleOwners.includes(ownerId))
-      : (mcpOwners ?? googleOwners);
   if (production && (!owners || owners.length === 0)) {
     throw new Error("Production MCP requires an explicit protected owner rollout cohort.");
   }

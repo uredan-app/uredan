@@ -2,10 +2,12 @@
 
 Status: accepted product direction and implementation brief
 
-Last reviewed: 2026-08-29
+Last reviewed: 2026-09-01
 
-Current operational exception: ADR 0033's Google-data verification pause keeps
-**Copy for assistant**, **Open in Codex**, and their Settings controls disabled.
+Current operational exception: ADR 0033's Google-derived-data transfer pause
+keeps **Copy for assistant**, **Open in Codex**, and their Settings controls
+disabled after Google OAuth data-access approval until the separate consent,
+lineage, provider-policy, and protected-production-readback gates pass.
 MCP may expose the existing work-session tools only to the separately approved
 ChatGPT/Codex production owner cohort. The present-tense interaction
 descriptions below are the accepted contract for that protected lane and any

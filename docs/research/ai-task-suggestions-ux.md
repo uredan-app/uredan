@@ -2,7 +2,7 @@
 
 Status: Accepted implementation brief
 
-Reviewed: 2026-08-08
+Reviewed: 2026-09-01
 
 Decision: [ADR 0023](../adr/0023-ai-assisted-task-suggestions.md)
 
@@ -208,6 +208,74 @@ Whole-journey verification for this follow-up must:
   and
 - hold the Google reviewer reply until the public notice and disabled live
   state have both been read back from Production.
+
+### Google approval and bounded restoration follow-up (2026-09-01)
+
+Google approved OAuth app verification for project number `988200095692`
+(project ID `uredan`) on 2026-08-31 for the read-only Calendar events scope.
+This completes the external review condition recorded above, but it does not
+show that task suggestions are configured, deployed, or enabled in Production.
+The user outcome of the next rollout is only to restore the already accepted
+optional suggestions after their independent operational gates pass.
+
+This is an exact restoration of the existing Uredan pattern revalidated above,
+not a materially new workflow. Placement remains inside Planned time and
+Labels, with grouping-title prefill inside the existing dialog and automatic
+duration inside canonical task creation. Users who ignore suggestions gain no
+step, manual duration and label flows stay unchanged, grouping keeps the same
+review-and-submit step, and automatic duration adds no capture step. No modal,
+destination, command, recurring prompt, or card-level action is added.
+
+Three options were reconsidered:
+
+1. Keep suggestions disabled after approval. Rejected as a permanent outcome
+   because it withholds an accepted capability after its disclosure gate has
+   passed, while remaining the correct fail-closed state until rollout proof is
+   complete.
+2. Restore the existing controls behind their shared flag and dedicated key.
+   Chosen because it preserves the researched insertion points, manual fallback,
+   bounded provider contract, and one-step rollback.
+3. Restore public MCP setup or explicit assistant handoffs at the same time.
+   Rejected because those paths have separate consent, provider-setting,
+   lineage, and rollout gates that Google approval does not satisfy.
+
+The applicable states remain the accepted ones in this brief: at 375 px through
+desktop widths, controls stay within their existing bounded surfaces and keep
+44 px effective touch targets; grouping remains desktop-only. Keyboard order,
+Escape behavior, focus return, grouping autofocus, and user-input-wins behavior
+do not change. Loading disables only a duplicate suggestion request, keeps
+manual fields and label choices usable, uses a polite live status, and avoids
+motion-only feedback. Empty-label, unavailable-provider, validation, and
+version-conflict results preserve the draft and complete manual fallback.
+Suggestions remain absent while disabled, read-only, or offline. No suggestion
+is destructive; applying one still uses the existing explicit, versioned
+mutation. Rollback removes the flag or sets it to `false`, then verifies the
+controls and automatic-duration progress are absent without deleting tasks,
+preferences, Calendar data, or content-free accounting records.
+
+Whole-journey verification for restoration must:
+
+- revalidate the live privacy notice, approved Google project and exact scope,
+  OpenAI-only route, no-training account setting, bounded budget, and a
+  content-free synthetic Gateway request-detail readback;
+- run the environment contract, architecture, MCP parity, format, lint,
+  typecheck, focused unit and interaction tests, production builds, and narrow
+  plus desktop browser checks on the exact reviewed commit;
+- release a fresh staged deployment through the protected workflow and prove
+  the promoted deployment and canonical alias use that exact commit;
+- read the authenticated Production payload as
+  `aiTaskSuggestionsEnabled: true`, then verify duration review-and-save,
+  automatic duration and its bypasses, label application, grouping edit
+  protection, manual fallback, read-only/offline absence, provider failure,
+  keyboard/focus, touch, loading, and error behavior with synthetic task text;
+- verify application telemetry and Gateway request details remain
+  content-free; and
+- exercise rollback through a fresh protected deployment and read back
+  `aiTaskSuggestionsEnabled: false`, absent controls and progress, complete
+  manual task properties, and unaffected Calendar behavior.
+
+Production must not be described as enabled until the release and all live
+readbacks above pass.
 
 ## Recommended integration and before/after steps
 

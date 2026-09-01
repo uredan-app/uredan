@@ -235,7 +235,7 @@ teardown, so no standing production-restore access exists between drills.
 | `UREDAN_MCP_ROLLOUT_OWNER_IDS`               | protected owner IDs      | isolated owner IDs only               |
 | `UREDAN_CALENDAR_PLATFORM_ENABLED`           | `false` until rollout    | `false` unless isolated smoke enabled |
 | `UREDAN_GOOGLE_CALENDAR_ENABLED`             | `false` until rollout    | `false` unless isolated smoke enabled |
-| `UREDAN_GOOGLE_CALENDAR_ROLLOUT_OWNER_IDS`   | omit after verification  | isolated owner IDs only               |
+| `UREDAN_GOOGLE_CALENDAR_ROLLOUT_OWNER_IDS`   | omit at global release   | isolated owner IDs only               |
 | `UREDAN_GOOGLE_CALENDAR_MODE`                | `live`                   | `live` in hosted environments         |
 | Google Calendar OAuth credentials            | production-only client   | separate nonproduction client         |
 | Calendar credential keyring                  | production-only keys     | separate nonproduction keys           |
@@ -293,13 +293,13 @@ items bound by the prior key.
 
 Keep `UREDAN_MCP_ENABLED=false` unless the accepted OAuth verifier,
 production task-application composition, and applicable interoperability,
-rate-limit, privacy, and rollout gates in `docs/mcp.md` pass. While Google
-verification is pending, Production additionally requires the sensitive
-`UREDAN_MCP_ROLLOUT_OWNER_IDS` cohort or the existing narrower
-`UREDAN_GOOGLE_CALENDAR_ROLLOUT_OWNER_IDS` cohort. If both exist, runtime
-authorization uses their intersection. Non-cohort OAuth completion, bearer use,
-and Settings access fail closed. The transport has no runtime test principal or
-browser-session fallback.
+rate-limit, privacy, and rollout gates in `docs/mcp.md` pass. A reviewed global
+Calendar release may remove its cohort only after Google approval and when the
+remaining protected-release, smoke, and rollback gates are ready. Production
+MCP continues to require its own sensitive `UREDAN_MCP_ROLLOUT_OWNER_IDS`
+cohort; the Calendar cohort is never fallback MCP authority. Non-cohort OAuth
+completion, bearer use, and Settings access fail closed. The transport has no
+runtime test principal or browser-session fallback.
 
 ### Environment contract checks
 
@@ -452,9 +452,12 @@ run, while non-cohort owners retain the provider-unavailable Settings state and
 cannot authorize, select, or manually retry. Never log or expose the IDs and
 never use an email address as rollout authority. Existing accounts and
 Disconnect remain visible outside the cohort. Keep the cohort until Google
-approves the sensitive scope, then remove the variable immediately before the
-reviewed `main` merge whose protected release makes Connect global. An absent
-or empty cohort means global availability, so do not remove it early.
+approves the sensitive scope and the remaining protected-release, smoke, and
+rollback gates are ready. Then remove the variable immediately before the
+reviewed `main` merge whose protected release makes Connect global, verify an
+arbitrary previously non-cohort owner after promotion, and restore the cohort
+through another protected release if that smoke fails. An absent or empty
+cohort means global availability, so do not remove it early.
 
 Vercel environment-variable changes apply only to deployments created after the
 change. Set each rollout flag immediately before a reviewed `main` merge and let
@@ -952,21 +955,19 @@ Generation remains absent unless both
 keys separately for Production and nonproduction; never reuse them for chat or
 another AI complexity tier.
 
-As of August 30, 2026, Production remains in Google OAuth verification.
-Keep `UREDAN_AI_TASK_SUGGESTIONS_ENABLED=false` through that review. The pause
-does not disable Calendar projections, event-to-task capture, or manual
-task-property controls. MCP may be enabled only for the protected ChatGPT/Codex
-owner cohort after the host account's account-wide model-improvement setting is
-verified off and the owner explicitly accepts all nine WorkOS role-derived
-permissions. Public setup, other hosts, built-in suggestions, and explicit
-assistant handoffs remain paused. Publish the reviewed privacy notice and run
-the protected release before treating the environment-variable update as
-effective; read back the authenticated Production payload, require
-`aiTaskSuggestionsEnabled: false`, prove the MCP endpoint and owner-cohort
-boundary, and verify task menus, task details, and Settings still omit every
-explicit assistant handoff. Verify public **/ai** and Support present the
-protected-validation boundary without a public connection action. The
-repository-owned
+Google approved OAuth app verification for project number `988200095692`
+(project ID `uredan`) on August 31, 2026, for
+`https://www.googleapis.com/auth/calendar.events.readonly`. This removes the
+verification-only contract prohibition on Production task suggestions; it did
+not change the hosted flag and is not evidence that the feature is live. Any
+new Google scope or OAuth consent-screen change requires a new verification
+decision before the affected data path is enabled.
+
+MCP remains a separate protected-cohort rollout. It may be enabled only for the
+protected ChatGPT/Codex owner cohort after the host account's account-wide
+model-improvement setting is verified off and the owner explicitly accepts all
+nine WorkOS role-derived permissions. Public setup, other hosts, and explicit
+assistant handoffs remain paused. The repository-owned
 `EXTERNAL_AI_HANDOFFS_ENABLED=false` pause also makes the clipboard and Codex
 side-effect helpers fail before preparing task context. The Assistant copy
 Settings controls are removed rather than controlled by that constant, so the
@@ -983,13 +984,13 @@ Before enabling either environment:
    provider's default API no-training policy and do not send Gateway ZDR or
    no-training routing filters. Standard abuse-monitoring retention, currently
    up to 30 days unless legally required longer, may apply;
-3. confirm the published privacy notice names Vercel AI Gateway, OpenAI, the
+3. confirm the published privacy notice still names Vercel AI Gateway, OpenAI, the
    exact model and bounded purpose, the possible Google-derived title and
    planned-duration path, excluded Calendar fields, no-training position, and
-   retention boundary. Re-enable Production only after Google accepts that
-   disclosure and any required consent surface, or after a separately accepted
-   durable classification excludes Google-derived data through unlinking and
-   every copy or derivation path;
+   retention boundary, and that the OAuth consent screen and approved
+   `calendar.events.readonly` scope are unchanged. A changed screen or new
+   scope must complete a new Google verification before the affected data path
+   is enabled;
 4. verify the manual-suggestion 20-request-per-owner-per-minute browser limit,
    the task-mutation and MCP limits, the general eight-second timeout and
    128-output-token budget, the automatic-duration 2.5-second timeout with no
@@ -999,6 +1000,25 @@ Before enabling either environment:
    explicit-duration and owner-preference bypass, manual label application,
    grouping-title edit protection, offline/read-only behavior, version
    conflict, provider failure, and flag rollback.
+
+Production enablement uses a fresh deployment, not an edit-and-assume step:
+
+1. configure the dedicated Production key and
+   `UREDAN_AI_TASK_SUGGESTIONS_ENABLED=true` without printing either value;
+2. create and release fresh staged artifacts for the exact reviewed `main` SHA
+   through the protected workflow, including the hosted environment audit;
+3. prove the promoted deployment and canonical alias use that SHA, read the
+   authenticated payload as `aiTaskSuggestionsEnabled: true`, and verify the
+   accepted controls, manual fallback, and read-only/offline absence at narrow
+   and desktop widths; and
+4. read back content-free application telemetry and synthetic Gateway request
+   details with no prompt or response content.
+
+Only then record Production as enabled. Until those checks pass, its live state
+is unconfirmed. Rollback removes the flag or sets it to `false`, produces and
+promotes a fresh exact-SHA deployment through the same workflow, and verifies
+`aiTaskSuggestionsEnabled: false`, absent suggestion controls and progress,
+working manual task properties, and unaffected Calendar behavior.
 
 If any gate fails, leave the flag `false` or remove it. Removing the flag is the
 rollback: the existing manual task controls and stored data remain unchanged.

@@ -2,7 +2,7 @@
 
 Status: product design gate
 
-Last updated: 2026-08-29
+Last updated: 2026-09-01
 
 ## Product principle
 
@@ -2432,9 +2432,10 @@ existing reviewable unsent local composer through the accepted deep-link
 handoff in ADR 0033. At narrow widths they may show only labelled copy and
 external-link icons with the shared hover explanation while retaining 44 px
 touch targets. The same actions are available from the visible mobile task
-ellipsis as part of single-task desktop/mobile action parity. During ADR 0033's
-Google OAuth verification pause, both actions and their feedback are omitted
-from all these locations; Close/Back becomes the next header action, and
+ellipsis as part of single-task desktop/mobile action parity. Under ADR 0033's
+continuing Google-derived-data transfer pause, both actions and their feedback
+remain omitted after Google approval from all these locations; Close/Back
+becomes the next header action, and
 ordinary **Copy as Markdown** and **Copy as plain text** remain available.
 Preparing checklist content may make only the invoked action pending; failure
 keeps the dialog open, returns focus to that action, and reports one inline
@@ -3384,14 +3385,16 @@ responsive, privacy, state, and regression contract is recorded in
 
 ## Public AI access explanation
 
-During Google OAuth verification, **/ai** is a current-status page rather than
-a setup page. Lead with the protected ChatGPT/Codex owner-cohort validation,
-identify that public setup, other providers, built-in suggestions, and explicit
-handoffs remain unavailable, link to Privacy and Support, and expose no Settings
-setup action, endpoint, or external-client instructions. It may explain the
-account-wide model-improvement control, nine role-derived permissions, and
-broader-release gates without implying that a non-cohort owner or another host
-can connect.
+After Google approved Uredan's read-only Calendar data-access review on August 31, 2026,
+**/ai** remains a current-status page rather than a public setup page. Lead with
+the protected ChatGPT/Codex owner-cohort validation and distinguish Google's
+approval from the separate external-client release gates. Identify that public
+setup, other providers, and explicit handoffs remain unavailable, while optional
+built-in suggestions have their own reviewed in-app provider and rollout
+boundary. Link to Privacy and Support, and expose no Settings setup action,
+endpoint, or external-client instructions. The page may explain the account-wide
+model-improvement control, nine role-derived permissions, and broader-release
+gates without implying that a non-cohort owner or another host can connect.
 
 The public website may explain Uredan's provider-neutral AI access at `/ai`.
 Lead with planning outcomes and concrete examples before protocol terminology.
@@ -3585,9 +3588,11 @@ on this device**, and, when external assistant handoffs are available,
 Assistant prefix and suffix start empty. These are device-local presentation
 preferences rather than task or account data. The sound preference governs
 confirmed task-completion and in-app notification tones. Assistant copy wraps
-only **Copy for assistant** and **Open in Codex**. During the Google OAuth
-verification pause in ADR 0033, both actions and Assistant copy settings are
-absent while ordinary copy remains available. `prefers-reduced-motion: reduce`
+only **Copy for assistant** and **Open in Codex**. Under ADR 0033's continuing
+Google-derived-data transfer pause, both actions and Assistant copy settings
+remain absent after Google approval until the separate consent, lineage,
+provider-policy, and production-readback gates pass; ordinary copy remains
+available. `prefers-reduced-motion: reduce`
 always suppresses confetti even when its device setting remains enabled; it
 does not silently change the independent sound preference. The confetti removes
 itself after its bounded animation. The sound uses accepted short Sonaut recipes

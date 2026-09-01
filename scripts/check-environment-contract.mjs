@@ -645,14 +645,8 @@ const CROSS_RULES = Object.freeze([
     if (mode.available && mode.value !== "workos") {
       report(`UREDAN_MCP_AUTH_MODE must be workos in ${target} while UREDAN_MCP_ENABLED is true.`);
     }
-    if (
-      target === "production" &&
-      !get("UREDAN_MCP_ROLLOUT_OWNER_IDS").present &&
-      !get("UREDAN_GOOGLE_CALENDAR_ROLLOUT_OWNER_IDS").present
-    ) {
-      report(
-        "Production MCP requires UREDAN_MCP_ROLLOUT_OWNER_IDS or the existing Google verification owner cohort."
-      );
+    if (target === "production" && !get("UREDAN_MCP_ROLLOUT_OWNER_IDS").present) {
+      report("Production MCP requires UREDAN_MCP_ROLLOUT_OWNER_IDS.");
     }
   },
   function calendarRollout(target, get, report) {
@@ -828,12 +822,6 @@ const CROSS_RULES = Object.freeze([
   function taskSuggestions(target, get, report) {
     const enabled = get("UREDAN_AI_TASK_SUGGESTIONS_ENABLED");
     if (!enabled.available || enabled.value !== "true") return;
-    if (target === "production") {
-      report(
-        "UREDAN_AI_TASK_SUGGESTIONS_ENABLED must stay false in production during Google OAuth verification."
-      );
-      return;
-    }
     if (!get("UREDAN_TASK_SUGGESTIONS_AI_GATEWAY_API_KEY").present) {
       report(
         `UREDAN_TASK_SUGGESTIONS_AI_GATEWAY_API_KEY is required in ${target} while UREDAN_AI_TASK_SUGGESTIONS_ENABLED is true.`
