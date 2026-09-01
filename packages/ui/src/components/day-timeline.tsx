@@ -210,14 +210,26 @@ function taskDuration(task: DayTimelineTask): number {
   return task.plannedMinutes ?? DEFAULT_DURATION_MINUTES;
 }
 
-export function completedTimelineStartMinutes(task: DayTimelineTask): number | null {
+/**
+ * A completed task keeps the slot the owner scheduled. Only a task that was never
+ * given a start is placed from `completed_at`, ending there and starting one planned
+ * duration earlier, clipped at local midnight.
+ */
+export function completedTimelineSpanMinutes(
+  task: DayTimelineTask
+): { startMinutes: number; endMinutes: number } | null {
   if (!task.completed || task.completedAtMinutes == null) return null;
   const duration = taskDuration(task);
-  const completedAt = Math.max(0, Math.min(DAY_MINUTES, task.completedAtMinutes));
-  if (task.plannedStartMinutes != null && task.plannedStartMinutes + duration === completedAt) {
-    return task.plannedStartMinutes;
+  if (task.plannedStartMinutes != null) {
+    const startMinutes = Math.max(0, Math.min(DAY_MINUTES, task.plannedStartMinutes));
+    return { startMinutes, endMinutes: Math.min(DAY_MINUTES, startMinutes + duration) };
   }
-  return Math.max(0, completedAt - duration);
+  const endMinutes = Math.max(0, Math.min(DAY_MINUTES, task.completedAtMinutes));
+  return { startMinutes: Math.max(0, endMinutes - duration), endMinutes };
+}
+
+export function completedTimelineStartMinutes(task: DayTimelineTask): number | null {
+  return completedTimelineSpanMinutes(task)?.startMinutes ?? null;
 }
 
 const timelinePriorityLabels: Record<Exclude<TaskPriority, "none">, string> = {
@@ -362,14 +374,13 @@ export function arrangeDayTimelineTasks(
       const active = activeById.get(task.id);
       return active ? [active] : [];
     }
-    const completedStartMinutes = completedTimelineStartMinutes(task);
-    if (completedStartMinutes == null || task.completedAtMinutes == null) return [];
-    const end = Math.max(0, Math.min(DAY_MINUTES, task.completedAtMinutes));
+    const completedSpan = completedTimelineSpanMinutes(task);
+    if (completedSpan == null) return [];
     return [
       {
         ...task,
-        displayStartMinutes: completedStartMinutes,
-        displayDurationMinutes: Math.max(1, end - completedStartMinutes),
+        displayStartMinutes: completedSpan.startMinutes,
+        displayDurationMinutes: Math.max(1, completedSpan.endMinutes - completedSpan.startMinutes),
         fixed: true
       }
     ];
@@ -1194,7 +1205,13 @@ export function DayTimeline({
                     layout.laneCount > 1 ? ", overlaps another planned item" : "";
                   const startPassed =
                     !task.completed && currentMinutes != null && start < currentMinutes;
-                  const completedAt = task.completedAtMinutes ?? start + displayDuration;
+                  const completedEnd = start + displayDuration;
+                  // A retained scheduled slot is not a completion instant, so only a
+                  // task placed from `completed_at` announces a completion time.
+                  const completedDescription =
+                    task.plannedStartMinutes != null
+                      ? `completed, scheduled at ${formatTimelineTime(start)}`
+                      : `completed at ${formatTimelineTime(completedEnd)}`;
                   return [
                     <div
                       key={task.id}
@@ -1218,7 +1235,7 @@ export function DayTimeline({
                         title={task.title}
                         aria-label={
                           task.completed
-                            ? `${task.title}, completed at ${formatTimelineTime(completedAt)}, estimated duration ${duration} minutes${timelineTaskMetadataDescription(task)}${overlapDescription}.${readOnly || pending ? "" : ` Use Up and Down arrows to move by ${planningIncrementMinutes} minutes; hold Shift to move by one hour.`}`
+                            ? `${task.title}, ${completedDescription}, estimated duration ${duration} minutes${timelineTaskMetadataDescription(task)}${overlapDescription}.${readOnly || pending ? "" : ` Use Up and Down arrows to move by ${planningIncrementMinutes} minutes; hold Shift to move by one hour.`}`
                             : `${task.title}, ${task.fixed ? "scheduled" : "automatic"} at ${formatTimelineTime(start)} for ${duration} minutes${due == null ? "" : `, due ${formatTimelineTime(due)}`}${timelineTaskMetadataDescription(task)}${overlapDescription}.${readOnly || pending ? "" : ` Use Up and Down arrows to move by ${planningIncrementMinutes} minutes; hold Shift to move by one hour.`}`
                         }
                         aria-disabled={
@@ -1293,7 +1310,7 @@ export function DayTimeline({
                             )}
                           >
                             {task.completed
-                              ? `${formatTimelineTime(start)}–${formatTimelineTime(completedAt)} · Completed`
+                              ? `${formatTimelineTime(start)}–${formatTimelineTime(completedEnd)} · Completed`
                               : `${formatTimelineTime(start)} · ${duration}m`}
                           </span>
                           <span className="mt-0.5 block min-w-0 break-words text-xs font-semibold leading-4">

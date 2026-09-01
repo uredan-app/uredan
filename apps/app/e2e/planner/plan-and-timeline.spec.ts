@@ -351,11 +351,11 @@ test("reorders completed Plan cards and restacks their Timeline times", async ({
   await expect(taskRows.nth(0)).toHaveAttribute("data-task-id", "demo-review");
   await expect(taskRows.nth(1)).toHaveAttribute("data-task-id", "demo-focus");
   await expect(
-    page.getByRole("button", { name: /Review launch notes, completed at 10:25/ })
+    page.getByRole("button", { name: /Review launch notes, completed, scheduled at 10:00/ })
   ).toBeVisible();
   await expect(
     page.getByRole("button", {
-      name: /Shape the day before it shapes you, completed at 11:10/
+      name: /Shape the day before it shapes you, completed, scheduled at 10:25/
     })
   ).toBeVisible();
   await expect(

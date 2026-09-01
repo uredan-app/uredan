@@ -305,6 +305,63 @@ describe("day timeline helpers", () => {
     });
   });
 
+  it("retains a scheduled start for completed work instead of the completion time", () => {
+    const [early, late] = arrangeDayTimelineTasks(
+      [
+        {
+          id: "early",
+          title: "Completed early",
+          plannedMinutes: 45,
+          plannedStartMinutes: 840,
+          completed: true,
+          completedAtMinutes: 545
+        },
+        {
+          id: "late",
+          title: "Completed late",
+          plannedMinutes: 30,
+          plannedStartMinutes: 600,
+          completed: true,
+          completedAtMinutes: 1100
+        }
+      ],
+      540
+    );
+
+    expect(early).toMatchObject({
+      displayStartMinutes: 840,
+      displayDurationMinutes: 45,
+      fixed: true
+    });
+    expect(late).toMatchObject({
+      displayStartMinutes: 600,
+      displayDurationMinutes: 30,
+      fixed: true
+    });
+  });
+
+  it("clips a retained scheduled slot at local midnight", () => {
+    const [completed] = arrangeDayTimelineTasks(
+      [
+        {
+          id: "completed",
+          title: "Completed",
+          plannedMinutes: 60,
+          plannedStartMinutes: 1410,
+          completed: true,
+          completedAtMinutes: 1415
+        }
+      ],
+      540
+    );
+
+    expect(completed).toMatchObject({
+      displayStartMinutes: 1410,
+      displayDurationMinutes: 30,
+      plannedMinutes: 60
+    });
+  });
+
   it("assigns deterministic lanes to overlapping task groups", () => {
     const layout = layoutDayTimelineTasks([
       { id: "a", title: "A", plannedStartMinutes: 540, plannedMinutes: 60 },
