@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { isMcpOwnerInRollout, resolveMcpConfig } from "../src/config";
+import { isMcpOwnerInRollout, resolveMcpConfig, type McpEnvironment } from "../src/config";
 
 const base = {
   NEXT_PUBLIC_APP_URL: "https://app.uredan.test",
@@ -124,9 +124,16 @@ describe("resolveMcpConfig", () => {
       "Production MCP requires an explicit protected owner rollout cohort."
     );
 
+    expect(() =>
+      resolveMcpConfig({
+        ...production,
+        UREDAN_GOOGLE_CALENDAR_ROLLOUT_OWNER_IDS: allowedOwnerId
+      } as McpEnvironment)
+    ).toThrow("Production MCP requires an explicit protected owner rollout cohort.");
+
     const config = resolveMcpConfig({
       ...production,
-      UREDAN_GOOGLE_CALENDAR_ROLLOUT_OWNER_IDS: allowedOwnerId
+      UREDAN_MCP_ROLLOUT_OWNER_IDS: allowedOwnerId
     });
     if (!config.enabled) throw new Error("Expected MCP to be enabled.");
     expect(config.rolloutOwnerIds).toEqual([allowedOwnerId]);
@@ -134,10 +141,8 @@ describe("resolveMcpConfig", () => {
     expect(isMcpOwnerInRollout(config, otherOwnerId)).toBe(false);
   });
 
-  it("intersects dedicated and Google verification cohorts and fails closed when disjoint", () => {
-    const sharedOwnerId = "7ba1c3bf-4ef5-4398-9d7f-5176cbce3fb6";
-    const mcpOnlyOwnerId = "c11df663-f531-4d6d-abd9-65d3301b5321";
-    const googleOnlyOwnerId = "f8fb94c1-72d6-4506-a67d-7041f5be0cf9";
+  it("validates the dedicated production cohort independently from Calendar rollout", () => {
+    const allowedOwnerId = "7ba1c3bf-4ef5-4398-9d7f-5176cbce3fb6";
     const production = {
       ...base,
       VERCEL_ENV: "production",
@@ -149,18 +154,17 @@ describe("resolveMcpConfig", () => {
 
     const config = resolveMcpConfig({
       ...production,
-      UREDAN_MCP_ROLLOUT_OWNER_IDS: `${sharedOwnerId},${mcpOnlyOwnerId}`,
-      UREDAN_GOOGLE_CALENDAR_ROLLOUT_OWNER_IDS: `${sharedOwnerId},${googleOnlyOwnerId}`
-    });
+      UREDAN_MCP_ROLLOUT_OWNER_IDS: allowedOwnerId,
+      UREDAN_GOOGLE_CALENDAR_ROLLOUT_OWNER_IDS: "not-an-owner-id"
+    } as McpEnvironment);
     if (!config.enabled) throw new Error("Expected MCP to be enabled.");
-    expect(config.rolloutOwnerIds).toEqual([sharedOwnerId]);
+    expect(config.rolloutOwnerIds).toEqual([allowedOwnerId]);
 
     expect(() =>
       resolveMcpConfig({
         ...production,
-        UREDAN_MCP_ROLLOUT_OWNER_IDS: mcpOnlyOwnerId,
-        UREDAN_GOOGLE_CALENDAR_ROLLOUT_OWNER_IDS: googleOnlyOwnerId
+        UREDAN_MCP_ROLLOUT_OWNER_IDS: "not-an-owner-id"
       })
-    ).toThrow("Production MCP requires an explicit protected owner rollout cohort.");
+    ).toThrow();
   });
 });

@@ -1,12 +1,13 @@
 # Desktop task context menu and multi-selection UX impact
 
-Reviewed: 2026-08-29
+Reviewed: 2026-09-01
 
-Current operational exception: ADR 0033's 2026-08-29 Google-data verification
-pause omits **Copy for assistant** and **Open in Codex** from desktop, mobile,
-details, read-only, and offline task surfaces. The ordering and state guidance
-below describes those actions only when the separately reviewed handoff
-capability is available. Ordinary Markdown and plain-text copy remain.
+Current operational exception: ADR 0033's Google-derived-data transfer pause
+continues after Google OAuth data-access approval and omits **Copy for
+assistant** and **Open in Codex** from desktop, mobile, details, read-only, and
+offline task surfaces. The ordering and state guidance below describes those
+actions only when the separately reviewed handoff capability is available.
+Ordinary Markdown and plain-text copy remain.
 
 ## 2026-08-15 custom planned-date follow-up
 

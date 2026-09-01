@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-08-20
-- Amended: 2026-08-23, 2026-08-25, 2026-08-29
+- Amended: 2026-08-23, 2026-08-25, 2026-08-29, 2026-09-01
 - Extends:
   [ADR 0012](./0012-mcp-first-application-access.md),
   [ADR 0032](./0032-task-status-workflows.md), and
@@ -71,15 +71,16 @@ enables Status, guesses among several candidates, reopens completed work, or
 turns session completion into task completion. Partial session/Status outcomes
 are reported separately.
 
-The browser handoff remains presentation-only. **Open in Codex** opens one reviewable local
-composer, while **Copy for assistant** copies the same bounded instruction,
-exact task ID, and user-visible Markdown for manual review and submission in
-another client. During Google verification, both actions remain unavailable;
-MCP work-session access is limited to the separately approved ChatGPT/Codex
-production owner cohort, while presentational session history may remain visible
-in Uredan. Neither action creates a work session. A client may claim that work
-began only after its own provider-neutral start call returns the authoritative
-session.
+The browser handoff remains presentation-only. **Open in Codex** opens one
+reviewable local composer, while **Copy for assistant** copies the same bounded
+instruction, exact task ID, and user-visible Markdown for manual review and
+submission in another client. After Google OAuth data-access approval, both
+actions remain unavailable behind their separate consent, lineage, provider-
+policy, and production-readback gates; MCP work-session access is limited to
+the separately approved ChatGPT/Codex production owner cohort, while
+presentational session history may remain visible in Uredan. Neither action
+creates a work session. A client may claim that work began only after its own
+provider-neutral start call returns the authoritative session.
 
 One invocation keeps one generated session ID and idempotency key across
 retries. A follow-up with the current server-returned session ID and version

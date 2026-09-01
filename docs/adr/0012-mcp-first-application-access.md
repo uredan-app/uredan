@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-07-29
-- Amended: 2026-07-31, 2026-08-23, 2026-08-26, 2026-08-29, 2026-08-30
+- Amended: 2026-07-31, 2026-08-23, 2026-08-26, 2026-08-29, 2026-08-30, 2026-09-01
 - Extends: [ADR 0003](./0003-neon-auth-environment-isolation.md),
   [ADR 0004](./0004-stripe-managed-payments-and-entitlements.md),
   [ADR 0006](./0006-postgres-backed-rate-limits.md),
@@ -220,15 +220,19 @@ derived content can reach MCP through both Calendar projections and ordinary
 task reads after an event is explicitly copied into a task; the latter path does
 not require a Calendar permission and survives origin unlinking.
 
-The August 29 global pause remains the default. A protected-production owner
-cohort may enable MCP solely for ChatGPT/Codex validation while Google review is
-pending when the approved host account's account-wide model-improvement control
-has been verified off. Production configuration requires an explicit MCP cohort
-or the existing Google verification cohort; when both exist, the resource
-server uses their intersection. OAuth completion, bearer verification, and the
-authenticated Settings surface all fail closed for non-cohort owners.
+The August 29 global pause remains the default after Google approved Uredan's
+read-only Calendar data-access review on August 31, 2026. Approval resolved the
+Calendar review condition but not MCP's separate per-client consent, durable-
+lineage, provider-policy, host-conformance, or public-release gates. A protected-
+production owner cohort may therefore continue ChatGPT/Codex validation when
+the approved host account's account-wide model-improvement control has been
+verified off. Production configuration requires an explicit MCP cohort that is
+independent from the Calendar rollout cohort. Removing the Calendar cohort for
+global Calendar availability neither widens nor disables MCP. OAuth completion,
+bearer verification, and the authenticated Settings surface all fail closed for
+non-cohort owners.
 
-WorkOS still assigns the eight canonical Uredan permissions through the owner
+WorkOS still assigns the nine canonical Uredan permissions through the owner
 role because dynamic DCR/CIMD clients cannot selectively request custom
 permissions. The owner must explicitly accept that full set for each protected
 validation connection. Standard OAuth scopes never become tool authority, and
@@ -240,8 +244,8 @@ The public AI page offers no setup action, marketplace publication remains
 blocked, and Claude, Cursor, generic hosts, other owners, assistant handoffs,
 and built-in suggestions remain outside this exception. Broader release still
 requires the separate consent, lineage, provider-policy, and production proof
-described by ADR 0027. Rollback sets `UREDAN_MCP_ENABLED=false`; removing both
-cohort sources also fails Production configuration closed.
+described by ADR 0027. Rollback sets `UREDAN_MCP_ENABLED=false`; removing the
+dedicated MCP cohort also fails Production configuration closed.
 
 ## Rollout
 
@@ -256,9 +260,10 @@ cohort sources also fails Production configuration closed.
    preconfigured-client smoke as separate results.
 4. Configure production and verify metadata, OAuth, resource binding, rate
    limits, audit telemetry, provider failure, and the kill switch.
-5. Enable production only after the protected release gate is approved. During
-   Google OAuth verification, require the protected owner cohort and approved
-   ChatGPT/Codex account controls above; keep every broader release blocked.
+5. Enable production only after the protected release gate is approved. After
+   Google OAuth data-access approval, continue to require the protected owner
+   cohort and approved ChatGPT/Codex account controls above; keep every broader
+   release blocked until its separate gates pass.
 
 Rollback disables the shared feature flag. Additive database records remain for
 a forward fix; production migrations are not reversed. Public MCP Registry

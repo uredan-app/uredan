@@ -2,7 +2,7 @@
 
 Status: Accepted implementation brief
 
-Reviewed: 2026-07-29
+Reviewed: 2026-09-01
 
 ## User outcome and frequency
 
@@ -1937,3 +1937,29 @@ remain unavailable.
   Codex proof. Do not close #475 until its complete host matrix passes.
 - Keep Google approval, nonproduction proof, other-host validation, public
   publication, and cohort removal as separate gates.
+
+## 2026-09-01 Google approval follow-up
+
+Google approved Uredan's read-only Calendar data-access review on August 31, 2026. The current owner role contains nine canonical Uredan permissions; earlier
+eight-permission snapshots above are historical evidence from their recorded
+review dates. This
+completes the external Calendar review gate recorded above, but it does not
+change the protected MCP journey or its standard-flow step count. Production
+MCP remains limited to the approved ChatGPT/Codex owner cohort with account-wide
+model improvement off. Public setup, Claude, Cursor, generic hosts, marketplace
+publication, **Copy for assistant**, and **Open in Codex** remain unavailable
+until their separate consent, durable-lineage, provider-policy, host-
+conformance, and protected-release evidence is accepted.
+
+The current protected-cohort implementation and the existing host research were
+revalidated because no interaction is being added, moved, or renamed. Before
+the Calendar cohort is removed for global Calendar availability, Production
+must carry the same protected owners in the dedicated
+`UREDAN_MCP_ROLLOUT_OWNER_IDS` variable so Calendar approval cannot widen or
+disable MCP accidentally. At 375 px through desktop widths, keyboard, touch,
+focus, loading, empty, error, read-only, offline, destructive disconnect, and
+rollback behavior remains the accepted protected-validation contract above.
+Whole-journey verification requires hosted configuration audit, an exact-SHA
+protected release, authenticated cohort and non-cohort readback, endpoint and
+Settings checks, content-free logs, and rollback proof; factual public copy is
+verified separately and is not runtime authorization evidence.

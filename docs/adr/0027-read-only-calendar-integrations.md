@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-08-09
+- Amended: 2026-09-01 (Google approval and independent MCP cohort)
 - Amended: 2026-08-30 (protected external-client validation superseding the global pause)
 - Amended: 2026-08-29 (external-client Google-data verification pause)
 - Amended: 2026-08-25 (consolidated account and calendar preferences)
@@ -469,26 +470,31 @@ does not alter an already-created task or its current origin/source link, while
 task duplication keeps ordinary copied title/date/duration fields but drops the
 Calendar origin and planned start.
 
-The August 29 global MCP pause remains the default, but a protected-production
-validation cohort may use MCP while Google review is pending. Production
-configuration must contain an explicit MCP owner cohort or reuse the narrower
-existing Google verification cohort. When both cohorts exist, Uredan uses their
-intersection. OAuth completion, bearer authorization, and authenticated
+The August 29 global MCP pause remains the default after Google approved
+Uredan's read-only Calendar data-access review on August 31, 2026. That approval
+resolved the Calendar review condition, not the separate external-client consent, durable-
+lineage, provider-policy, or public-release gates. A protected-production
+validation cohort may continue using MCP. Production configuration must contain
+an explicit MCP owner cohort independent from the Calendar rollout cohort.
+Removing the Calendar cohort for global Calendar availability neither widens
+nor disables MCP. OAuth completion, bearer authorization, and authenticated
 Settings all reject non-cohort owners without logging their identity.
 
 This exception is limited to the approved ChatGPT/Codex account after its
 account-wide model-improvement control is verified off. The owner explicitly
-accepts that WorkOS assigns all eight Uredan permissions through the account
+accepts that WorkOS assigns all nine Uredan permissions through the account
 role because dynamic DCR/CIMD clients cannot select a smaller custom-permission
 subset. The public setup surface and every other host remain unapproved; a host
 name is display metadata and cannot expand the cohort or authorization. The
-separate **Copy for assistant**, **Open in Codex**, assistant-copy Settings, and
-built-in suggestions remain paused.
+separate **Copy for assistant**, **Open in Codex**, and assistant-copy Settings
+remain paused. Built-in suggestions are governed instead by ADR 0023's reviewed
+in-app provider and post-approval rollout gate.
 
 This protected pilot covers Calendar projections and Google-derived ordinary
-task fields under the same explicit owner decision. It does not approve Google
-verification, public availability, marketplace publication, another owner, or
-another provider plan. Broader release still requires a separately accepted
+task fields under the same explicit owner decision. Google's data-access
+approval does not establish public external-client availability, marketplace
+publication, another owner, or another provider plan. Broader release still
+requires a separately accepted
 consent authority, durable lineage or exclusion through derivation, and
 verified provider-plan controls that prevent generalized or non-personalized
 model training or improvement.

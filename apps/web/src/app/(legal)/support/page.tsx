@@ -50,10 +50,11 @@ export default function SupportPage() {
         <h2>AI access and connected clients</h2>
         <p>
           ChatGPT and Codex reconnection is available only to the approved protected-production
-          owner cohort during Google OAuth verification. Public setup, Claude, Cursor, generic
-          clients, and Uredan&apos;s separate assistant handoffs remain unavailable. Read the
-          current <Link href="/ai">AI access status</Link>. For help with an earlier authorization,
-          email support and name the client you used.
+          owner cohort. Google has approved Uredan&apos;s read-only Calendar data-access review, but
+          public setup, Claude, Cursor, generic clients, and Uredan&apos;s separate assistant
+          handoffs remain unavailable behind their own release gates. Read the current{" "}
+          <Link href="/ai">AI access status</Link>. For help with an earlier authorization, email
+          support and name the client you used.
         </p>
       </section>
 

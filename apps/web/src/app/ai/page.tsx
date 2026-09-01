@@ -52,9 +52,10 @@ export default function AiAccessPage() {
           </p>
           <h1>AI access is in protected validation.</h1>
           <p className="ai-hero__lede">
-            Uredan is validating ChatGPT and Codex with one approved production owner cohort while
-            Google OAuth verification is in progress. Public connection setup, other client
-            providers, and Uredan&apos;s separate assistant handoff actions remain unavailable.
+            Google approved Uredan&apos;s read-only Calendar data-access review. ChatGPT and Codex
+            validation remains limited to one approved production owner cohort while public
+            connection setup, other client providers, and Uredan&apos;s separate assistant handoff
+            actions remain unavailable.
           </p>
           <div className="hero__actions">
             <Link className="button button--primary" href="/privacy">
@@ -73,7 +74,7 @@ export default function AiAccessPage() {
               <ShieldCheck aria-hidden="true" size={15} /> Host account model improvement is off
             </li>
             <li>
-              <CalendarCheck2 aria-hidden="true" size={15} /> Public setup remains unavailable
+              <CalendarCheck2 aria-hidden="true" size={15} /> Google Calendar review approved
             </li>
           </ul>
         </div>
@@ -137,7 +138,8 @@ export default function AiAccessPage() {
               <CheckCircle2 aria-hidden="true" size={19} />
               <span>
                 <strong>Other transfer paths stay closed.</strong> Copy for assistant, Open in
-                Codex, built-in suggestions, other hosts, and public setup remain unavailable.
+                Codex, other hosts, and public setup remain unavailable. Optional in-app task
+                suggestions have their own reviewed provider and rollout boundary.
               </span>
             </li>
           </ul>
@@ -150,8 +152,8 @@ export default function AiAccessPage() {
             <p className="section-kicker">Before broader access</p>
             <h2>Each wider release still needs its own proof.</h2>
             <p>
-              This protected validation does not approve another owner, host provider, public
-              marketplace, or Google verification.
+              Google&apos;s data-access approval does not approve another owner, host provider, or
+              public marketplace release.
             </p>
           </div>
 

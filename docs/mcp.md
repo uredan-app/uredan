@@ -124,10 +124,12 @@ the documented preconfigured client ID when a host requires one. A client ID is
 public configuration; a client secret is not. Uredan tool authority still comes
 only from signed WorkOS permissions.
 
-During the Google verification review, Production setup is limited to the
-approved owner cohort and the approved ChatGPT/Codex account with account-wide
-model improvement disabled. The other host instructions below remain
-nonproduction/future interoperability guidance, not current approval.
+Google approved Uredan's read-only Calendar data-access review on August 31, 2026. Production MCP setup nevertheless remains limited to the approved owner cohort and the
+approved ChatGPT/Codex account with account-wide model improvement disabled.
+That external approval did not satisfy MCP's separate consent, durable-lineage,
+provider-policy, host-conformance, or public-release gates. The other host
+instructions below remain nonproduction/future interoperability guidance, not
+current approval.
 
 - Codex: install the plugin for its shared skills and merge
   `plugins/uredan-codex/codex-mcp.toml.example` into `~/.codex/config.toml`. The
@@ -181,8 +183,9 @@ credentials and resolve only for a request that already holds the owner's
 Uredan session. Optional device-local prefix and suffix text may wrap that
 prompt. A successful copy does not mean the host opened or work began; only a
 server-confirmed work-session start establishes that state. Under the current
-Google OAuth verification pause, this action, **Open in Codex**, and their
-Settings controls are absent and their side-effect helpers fail closed.
+Google-derived-data transfer pause, this action, **Open in Codex**, and their
+Settings controls remain absent after Google approval and their side-effect
+helpers fail closed.
 The package is prepared for local host testing but does not enable the endpoint
 or prove a public release. Follow
 [`plugin-marketplaces.md`](./plugin-marketplaces.md) for package validation,
@@ -340,15 +343,15 @@ claims when both are present.
 The `uredan-app` Vercel project keeps `WORKOS_API_KEY`,
 `WORKOS_AUTHKIT_DOMAIN`, `UREDAN_MCP_AUTH_MODE`, `UREDAN_MCP_RESOURCE_URL`,
 `UREDAN_MCP_ENABLED`, and the sensitive `UREDAN_MCP_ROLLOUT_OWNER_IDS` cohort
-scoped to Production. During the Google review, Production may reuse the
-existing sensitive `UREDAN_GOOGLE_CALENDAR_ROLLOUT_OWNER_IDS` cohort; when both
-are configured, Uredan uses their intersection. Removing both while MCP is on
-fails configuration closed. WorkOS secrets are never shared with Preview or
-Development. Environment changes take effect only through a new protected
-production release; changing Vercel configuration alone does not activate the
-runtime.
+scoped to Production. The dedicated MCP cohort remains required after Google
+approval and is independent from `UREDAN_GOOGLE_CALENDAR_ROLLOUT_OWNER_IDS`.
+Removing the MCP cohort while MCP is on fails configuration closed; removing
+the Calendar cohort never expands MCP authority. WorkOS secrets are never
+shared with Preview or Development. Environment changes take effect only
+through a new protected production release; changing Vercel configuration
+alone does not activate the runtime.
 
-As of August 30, 2026, Production may be enabled only for the protected
+As of September 1, 2026, Production may be enabled only for the protected
 ChatGPT/Codex owner cohort described above. Keep public marketplace release
 blocked until the complete root validation, disposable
 database contract suite, protected-resource discovery, OAuth failure paths,

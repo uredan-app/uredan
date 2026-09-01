@@ -15,7 +15,7 @@ export default function PrivacyPage() {
       <header>
         <p className="section-kicker">Legal</p>
         <h1>Privacy notice</h1>
-        <p className="legal-updated">Last updated August 30, 2026</p>
+        <p className="legal-updated">Last updated September 1, 2026</p>
       </header>
 
       <div className="legal-summary">
@@ -276,9 +276,12 @@ export default function PrivacyPage() {
           policy, or provider data-use setting from a client name. Uredan&apos;s separate{" "}
           <strong>Copy for assistant</strong> and <strong>Open in Codex</strong>
           actions and their Settings controls are also unavailable; ordinary provider-neutral copy
-          remains available for the owner&apos;s own use. This validation does not approve Google
-          verification, another owner, another provider plan, public marketplace access, built-in
-          suggestions, or assistant handoffs.
+          remains available for the owner&apos;s own use. Google approved Uredan&apos;s read-only
+          Calendar data-access review on August 31, 2026. That approval does not approve another
+          owner, another external-client provider plan, public marketplace access, or assistant
+          handoffs. Optional built-in task suggestions remain a separate, reviewed in-app capability
+          governed by the provider, field-minimization, no-training, retention, rollout, and
+          rollback terms above.
         </p>
         <p>
           Outside the protected OpenAI client and other recipients and limited circumstances listed

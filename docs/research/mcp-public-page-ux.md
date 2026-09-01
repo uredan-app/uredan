@@ -2,7 +2,36 @@
 
 Status: Accepted implementation brief
 
-Reviewed: 2026-08-29
+Reviewed: 2026-09-01
+
+## 2026-09-01 post-approval protected-validation status
+
+Google approved Uredan's read-only Calendar data-access review on August 31, 2026. This
+removes the obsolete reviewer-pending message but does not turn `/ai` into a
+public setup funnel: the existing protected ChatGPT/Codex owner cohort, host
+account control, and separate MCP consent, durable-lineage, provider-policy,
+host-conformance, and marketplace gates remain. Optional built-in task
+suggestions are now described as a separate reviewed in-app capability instead
+of being grouped with blocked external-client transfer paths.
+
+The user outcome remains truthful current status with no new planner,
+navigation, Settings, or setup step. The standard path is still **open AI access
+-> understand the protected audience -> read Privacy or contact Support**. The
+accepted Uredan status-page pattern and the current official host/protocol
+research below were revalidated because this is a factual copy correction, not
+a new workflow. Reopening public setup, adding a client action, or restoring an
+explicit handoff would require its own product and release decision.
+
+At 375 px through desktop widths, the existing static layout, semantic links,
+touch targets, keyboard order, skip-link focus, light/dark themes, 200% zoom,
+and reduced-motion behavior remain unchanged. Loading, empty, disabled, error,
+read-only, destructive, and offline states do not apply to this static page;
+the page still carries no account or user data. Rollback may restore the prior
+copy without changing any authorization. Whole-journey verification checks one
+H1, the approval statement, protected cohort and no-public-setup boundary,
+separate built-in-suggestion statement, absence of Settings/client actions and
+secrets, sitemap dates, desktop/mobile rendering, keyboard focus, privacy and
+Support consistency, the website test suite, and the exact-SHA live readback.
 
 ## 2026-08-29 Google verification pause
 
@@ -186,7 +215,8 @@ endpoint, account state, host control, modal, or new navigation destination. It
 now explains three distinct facts: the approved cohort can validate ChatGPT and
 Codex with account-wide model improvement off; every other owner and host stays
 closed; and Google approval, public setup, assistant handoffs, and marketplace
-publication remain separate gates.
+publication remain separate gates. The Google approval gate completed on August
+31, 2026; the other gates remain separate and incomplete.
 
 This changes page copy only. The existing desktop/mobile shell, 375 px stacking,
 keyboard order, skip link, focus treatment, light/dark themes, reduced motion,

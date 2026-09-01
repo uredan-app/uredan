@@ -14,9 +14,13 @@ describe("public support page", () => {
     expect(html).toContain("Uredan support");
     expect(html).toContain('href="mailto:support@uredan.com?subject=Uredan%20support%20request"');
     expect(html).toContain("approved protected-production owner cohort");
-    expect(html).toContain("Public setup, Claude, Cursor, generic clients");
+    expect(html).toContain(
+      "Google has approved Uredan&#x27;s read-only Calendar data-access review"
+    );
+    expect(html).toContain("public setup, Claude, Cursor, generic clients");
     expect(html).toContain('href="/ai"');
     expect(html).toContain("remain unavailable");
+    expect(html).not.toContain("during Google OAuth verification");
     expect(html).toContain('href="/subscription-cancellation"');
     expect(html).toContain('href="/refunds"');
     expect(html).toContain('href="/privacy"');
