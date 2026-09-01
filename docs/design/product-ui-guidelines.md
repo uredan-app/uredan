@@ -1454,11 +1454,17 @@ Authenticated navigation and Tasks:
   Offline restore may use configured shortcuts but does not offer configuration
   writes. Below 768 px, do not render the rail or add a fourth destination.
   Instead, place one borderless ghost Views icon in the Planner top-navigation
-  action area. It opens a labelled bottom Sheet with configured and additional
-  views; a full-height Manage state provides visible drag handles, disclosure
-  options, removal, and Add. Keep 44 px touch targets, return focus to the
-  trigger, and surface an active-view chip below the day strip. Mobile always
-  renders one selected day, and Today selects only the saved-local Today date.
+  action area for both Planner and Braindump. It opens a labelled, swipe-down
+  dismissible Base UI Drawer with configured and additional views; a full-height
+  Manage state provides visible drag handles, disclosure options, removal, and
+  Add. Keep 44 px touch targets, return focus to the trigger after swipe,
+  Escape, outside press, activation, or Done, and surface an active-view chip
+  in either mobile destination. Right-align the three mobile range controls in
+  their available header region immediately before the action cluster; keep
+  desktop controls centered. Mobile always renders one selected day, and Today
+  selects only the saved-local Today date. An untouched Planner or Braindump
+  composer inherits an active List or priority filter, including Important as
+  High, while existing drafts and non-writable smart views remain unchanged.
   The desktop rail visibility setting does not hide mobile Views.
   The complete contract is in [the Planner quick links UX impact
   brief](../research/planner-quick-links-sidebar-ux.md).

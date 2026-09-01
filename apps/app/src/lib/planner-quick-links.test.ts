@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   DEFAULT_PLANNER_QUICK_LINK_ITEMS,
+  inheritPlannerQuickLinkTaskDefaults,
   isPlannerQuickLinkTodayOnly,
   normalizePlannerQuickLinksAccountState,
   normalizePlannerQuickLinksPreference,
@@ -16,6 +17,15 @@ const task = {
   listId: "list-a",
   plannedDate: "2026-08-31",
   priority: "high" as const
+};
+
+const emptyDraft = {
+  title: "",
+  priority: "none" as const,
+  plannedMinutes: null,
+  listId: null,
+  dueDate: null,
+  labelIds: []
 };
 
 describe("Planner quick links", () => {
@@ -113,5 +123,33 @@ describe("Planner quick links", () => {
     expect(isPlannerQuickLinkTodayOnly("smart:today", false, true)).toBe(false);
     expect(isPlannerQuickLinkTodayOnly("smart:important", false, false)).toBe(false);
     expect(isPlannerQuickLinkTodayOnly(null, false, false)).toBe(false);
+  });
+
+  it("inherits writable List and priority filters for an untouched task draft", () => {
+    const lists = new Set(["list-a"]);
+
+    expect(inheritPlannerQuickLinkTaskDefaults(emptyDraft, "list:list-a", lists)).toEqual({
+      ...emptyDraft,
+      listId: "list-a"
+    });
+    expect(inheritPlannerQuickLinkTaskDefaults(emptyDraft, "priority:medium", lists)).toEqual({
+      ...emptyDraft,
+      priority: "medium"
+    });
+    expect(inheritPlannerQuickLinkTaskDefaults(emptyDraft, "smart:important", lists)).toEqual({
+      ...emptyDraft,
+      priority: "high"
+    });
+  });
+
+  it("does not invent metadata or overwrite an existing task draft", () => {
+    const lists = new Set(["list-a"]);
+    expect(inheritPlannerQuickLinkTaskDefaults(emptyDraft, "list:missing", lists)).toBe(emptyDraft);
+    expect(inheritPlannerQuickLinkTaskDefaults(emptyDraft, "smart:today", lists)).toBe(emptyDraft);
+
+    const existingDraft = { ...emptyDraft, title: "Keep my draft", listId: "list-b" };
+    expect(inheritPlannerQuickLinkTaskDefaults(existingDraft, "list:list-a", lists)).toBe(
+      existingDraft
+    );
   });
 });

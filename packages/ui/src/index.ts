@@ -20,6 +20,7 @@ export * from "./components/day-time-breakdown";
 export * from "./components/day-timeline";
 export * from "./components/dialog";
 export * from "./components/dropdown-menu";
+export * from "./components/drawer";
 export * from "./components/empty-state";
 export * from "./components/gmail-icon";
 export * from "./components/google-calendar-icon";

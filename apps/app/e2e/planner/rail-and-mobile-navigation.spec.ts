@@ -1373,6 +1373,14 @@ test("provides one-day mobile navigation below the desktop breakpoint", async ({
   const viewsTrigger = page.getByRole("button", { name: "Open Planner views" });
   await expect(viewsTrigger).toBeVisible();
   await expect(viewsTrigger).toHaveCSS("border-top-width", "0px");
+  const nextRange = page.getByRole("button", { name: "Go to next week" });
+  const [nextRangeBox, viewsTriggerBox] = await Promise.all([
+    nextRange.boundingBox(),
+    viewsTrigger.boundingBox()
+  ]);
+  expect(nextRangeBox).not.toBeNull();
+  expect(viewsTriggerBox).not.toBeNull();
+  expect(viewsTriggerBox!.x - (nextRangeBox!.x + nextRangeBox!.width)).toBeLessThanOrEqual(24);
 
   const mobileTask = plannerTask(page, "demo-focus", "2026-07-27");
   await expect(mobileTask.getByText("Complete", { exact: true })).toHaveCount(0);
@@ -1417,15 +1425,22 @@ test("provides one-day mobile navigation below the desktop breakpoint", async ({
   await expect(plannerItem).toHaveClass(/bg-accent/);
 
   await viewsTrigger.click();
-  const viewsSheet = page.getByRole("dialog", { name: "Views" });
-  await expect(viewsSheet).toBeVisible();
-  await expect(viewsSheet.getByRole("button", { name: "Important" })).toBeVisible();
-  await viewsSheet.getByRole("button", { name: "Important" }).click();
-  await expect(viewsSheet).toBeHidden();
+  const viewsDrawer = page.getByRole("dialog", { name: "Views" });
+  await expect(viewsDrawer).toBeVisible();
+  await expect(page.locator('[data-slot="drawer-swipe-handle"]')).toBeVisible();
+  await expectNoAxeViolations(page, "#planner-mobile-quick-links");
+  await expect(viewsDrawer.getByRole("button", { name: "Important" })).toBeVisible();
+  await viewsDrawer.getByRole("button", { name: "Important" }).click();
+  await expect(viewsDrawer).toBeHidden();
   await expect(viewsTrigger).toBeFocused();
   await expect(page.locator("[data-planner-mobile-active-view]")).toContainText("Important");
   await expect(plannerTask(page, "demo-focus", "2026-07-27")).toBeVisible();
   await expect(plannerTask(page, "demo-review", "2026-07-27")).toHaveCount(0);
+  await expect(
+    plannerComposer(page, "2026-07-27").getByRole("button", {
+      name: "Priority: High priority"
+    })
+  ).toBeVisible();
 
   await page
     .getByRole("navigation", { name: "Choose a planning list" })
@@ -1439,22 +1454,57 @@ test("provides one-day mobile navigation below the desktop breakpoint", async ({
 
   await viewsTrigger.click();
   await page.getByRole("dialog", { name: "Views" }).getByRole("button", { name: "Manage" }).click();
-  const manageSheet = page.getByRole("dialog", { name: "Manage quick links" });
-  await expect(manageSheet.getByRole("button", { name: "Move Today" })).toBeVisible();
-  await manageSheet.getByRole("button", { name: "Show options for Today" }).click();
+  const manageDrawer = page.getByRole("dialog", { name: "Manage quick links" });
+  await expect(manageDrawer.getByRole("button", { name: "Move Today" })).toBeVisible();
+  await expect(manageDrawer.locator("ol")).toHaveAttribute("data-base-ui-swipe-ignore", "true");
+  await manageDrawer.getByRole("button", { name: "Show options for Today" }).click();
   await expect(
-    manageSheet.getByRole("checkbox", { name: /Display empty days on desktop/ })
+    manageDrawer.getByRole("checkbox", { name: /Display empty days on desktop/ })
   ).toBeVisible();
-  await expect(manageSheet.getByText("Mobile always shows one selected day.")).toBeVisible();
-  await expect(manageSheet.getByRole("button", { name: "Add quick link" })).toBeVisible();
+  await expect(manageDrawer.getByText("Mobile always shows one selected day.")).toBeVisible();
+  await expect(manageDrawer.getByRole("button", { name: "Add quick link" })).toBeVisible();
   await page.keyboard.press("Escape");
-  await expect(manageSheet).toBeHidden();
+  await expect(manageDrawer).toBeHidden();
   await expect(viewsTrigger).toBeFocused();
 
   await braindumpItem.click();
   await expect(page.getByRole("complementary", { name: "Braindump" })).toBeVisible();
   await expect(braindumpItem).toHaveAttribute("aria-current", "page");
   await expect(braindumpItem).toHaveClass(/bg-accent/);
+  await expect(viewsTrigger).toBeVisible();
+  await expect(page.locator("[data-planner-mobile-active-view]")).toContainText("Today");
+
+  await viewsTrigger.click();
+  await page
+    .getByRole("dialog", { name: "Views" })
+    .getByRole("button", { name: "Planning" })
+    .click();
+  const braindumpComposer = plannerComposer(page, "braindump");
+  await expect(
+    braindumpComposer.getByRole("combobox", { name: "List for new task: Planning" })
+  ).toBeVisible();
+  await braindumpComposer
+    .getByRole("textbox", { name: "Add task to Braindump" })
+    .fill("Filtered mobile capture");
+  await braindumpComposer.getByRole("button", { name: "Add task to Braindump" }).click();
+  const filteredCapture = page
+    .locator("[data-task-id]")
+    .filter({ hasText: "Filtered mobile capture" });
+  await expect(filteredCapture).toBeVisible();
+  await expect(
+    filteredCapture.getByRole("combobox", {
+      name: "List for Filtered mobile capture: Planning"
+    })
+  ).toBeVisible();
+
+  await viewsTrigger.click();
+  const swipeDrawer = page.getByRole("dialog", { name: "Views" });
+  const swipeHandle = page.locator('[data-slot="drawer-swipe-handle"]');
+  await expect(swipeHandle).toBeVisible();
+  await expect(swipeDrawer).toHaveAttribute("data-swipe-direction", "down");
+  await page.keyboard.press("Escape");
+  await expect(swipeDrawer).toBeHidden();
+  await expect(viewsTrigger).toBeFocused();
 
   await plannerItem.click();
   await expect(page.getByRole("region", { name: "Weekly planner" })).toBeVisible();

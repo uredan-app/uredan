@@ -1,6 +1,6 @@
 "use client";
 
-import { notifications } from "@uredan/ui";
+import { notifications, type TaskComposerDraftValue } from "@uredan/ui";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
 import type { PlannerTask } from "./planner";
@@ -495,6 +495,36 @@ export function isPlannerQuickLinkTodayOnly(
   isNarrowViewport: boolean
 ): boolean {
   return !isNarrowViewport && filterId === "smart:today" && !displayEmptyDays;
+}
+
+function taskComposerDraftIsUntouched(value: TaskComposerDraftValue): boolean {
+  return (
+    value.title.trim().length === 0 &&
+    value.priority === "none" &&
+    value.plannedMinutes === null &&
+    value.listId === null &&
+    value.dueDate === null &&
+    value.labelIds.length === 0
+  );
+}
+
+export function inheritPlannerQuickLinkTaskDefaults(
+  value: TaskComposerDraftValue,
+  filterId: PlannerQuickLinkTaskFilterId | null,
+  availableListIds: ReadonlySet<string>
+): TaskComposerDraftValue {
+  if (!filterId || !taskComposerDraftIsUntouched(value)) return value;
+
+  if (filterId.startsWith("list:")) {
+    const listId = filterId.slice("list:".length);
+    return availableListIds.has(listId) ? { ...value, listId } : value;
+  }
+
+  if (filterId === "smart:important") return { ...value, priority: "high" };
+  if (filterId === "priority:high") return { ...value, priority: "high" };
+  if (filterId === "priority:medium") return { ...value, priority: "medium" };
+  if (filterId === "priority:low") return { ...value, priority: "low" };
+  return value;
 }
 
 export function plannerQuickLinkMatchesTask(

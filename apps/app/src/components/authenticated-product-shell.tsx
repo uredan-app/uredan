@@ -360,9 +360,9 @@ export function AuthenticatedProductShell({ children }: { children: ReactNode })
 
             <div
               id={PRODUCT_SHELL_CENTER_ID}
-              className="flex min-w-0 flex-1 items-center justify-center gap-1 lg:absolute lg:left-1/2 lg:flex-none lg:-translate-x-1/2"
+              className="ml-auto flex min-w-0 flex-none items-center justify-end gap-1 md:ml-0 md:flex-1 md:justify-center lg:absolute lg:left-1/2 lg:flex-none lg:-translate-x-1/2"
             />
-            <div className="ml-auto flex shrink-0 items-center gap-3">
+            <div className="flex shrink-0 items-center gap-3 md:ml-auto">
               <div id={PRODUCT_SHELL_ACTIONS_ID} className="contents" />
               {quickAddAction ? (
                 <Button

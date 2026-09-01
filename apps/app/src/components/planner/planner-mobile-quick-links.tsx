@@ -7,11 +7,11 @@ import { useSortable } from "@dnd-kit/react/sortable";
 import {
   Button,
   Checkbox,
-  Sheet,
-  SheetContent,
-  SheetDescription,
-  SheetHeader,
-  SheetTitle,
+  Drawer,
+  DrawerContent,
+  DrawerDescription,
+  DrawerHeader,
+  DrawerTitle,
   cn,
   type QuickAddListOption
 } from "@uredan/ui";
@@ -289,26 +289,23 @@ export function PlannerMobileQuickLinks({
   };
 
   return (
-    <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent
+    <Drawer open={open} onOpenChange={onOpenChange} showSwipeHandle swipeDirection="down">
+      <DrawerContent
         id="planner-mobile-quick-links"
         aria-describedby="planner-mobile-quick-links-description"
         className={cn(
-          "gap-3 rounded-t-2xl px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-3 md:hidden",
+          "gap-3 px-4 pb-[max(1rem,env(safe-area-inset-bottom))] md:hidden",
           mode === "views" ? "max-h-[82dvh]" : "h-[calc(100dvh-env(safe-area-inset-top))]"
         )}
-        showCloseButton={false}
-        side="bottom"
       >
-        <span aria-hidden="true" className="mx-auto h-1 w-10 rounded-full bg-muted-foreground/35" />
         {mode === "views" ? (
           <>
-            <SheetHeader className="flex-row items-center gap-3">
+            <DrawerHeader className="flex-row items-center gap-3 px-0">
               <div className="min-w-0 flex-1">
-                <SheetTitle>Views</SheetTitle>
-                <SheetDescription id="planner-mobile-quick-links-description">
-                  Filter this Planner or open an existing source.
-                </SheetDescription>
+                <DrawerTitle>Views</DrawerTitle>
+                <DrawerDescription id="planner-mobile-quick-links-description">
+                  Filter tasks or open an existing source.
+                </DrawerDescription>
               </div>
               <Button
                 className="shrink-0"
@@ -319,7 +316,7 @@ export function PlannerMobileQuickLinks({
               >
                 Manage
               </Button>
-            </SheetHeader>
+            </DrawerHeader>
             <section aria-labelledby="planner-mobile-configured-views">
               <h3
                 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground"
@@ -367,7 +364,7 @@ export function PlannerMobileQuickLinks({
           </>
         ) : mode === "add" ? (
           <>
-            <SheetHeader className="flex-row items-start gap-2">
+            <DrawerHeader className="flex-row items-start gap-2 px-0">
               <Button
                 aria-label="Back to manage quick links"
                 className="-ml-2 size-11 shrink-0"
@@ -379,13 +376,13 @@ export function PlannerMobileQuickLinks({
                 <ArrowLeftIcon aria-hidden="true" />
               </Button>
               <div className="min-w-0 pt-2">
-                <SheetTitle>Add quick link</SheetTitle>
-                <SheetDescription id="planner-mobile-quick-links-description">
+                <DrawerTitle>Add quick link</DrawerTitle>
+                <DrawerDescription id="planner-mobile-quick-links-description">
                   Add an account-synced shortcut to Planner.
-                </SheetDescription>
+                </DrawerDescription>
               </div>
-            </SheetHeader>
-            <div className="grid gap-2 overflow-y-auto">
+            </DrawerHeader>
+            <div className="grid gap-2 overflow-y-auto" data-base-ui-swipe-ignore>
               {moreOptions.map((option) => (
                 <MobileQuickLinkButton
                   active={false}
@@ -398,7 +395,7 @@ export function PlannerMobileQuickLinks({
           </>
         ) : (
           <>
-            <SheetHeader className="flex-row items-start gap-2">
+            <DrawerHeader className="flex-row items-start gap-2 px-0">
               <Button
                 aria-label="Back to views"
                 className="-ml-2 size-11 shrink-0"
@@ -410,10 +407,10 @@ export function PlannerMobileQuickLinks({
                 <ArrowLeftIcon aria-hidden="true" />
               </Button>
               <div className="min-w-0 flex-1 pt-2">
-                <SheetTitle>Manage quick links</SheetTitle>
-                <SheetDescription id="planner-mobile-quick-links-description">
+                <DrawerTitle>Manage quick links</DrawerTitle>
+                <DrawerDescription id="planner-mobile-quick-links-description">
                   Drag to reorder. Changes sync across your devices.
-                </SheetDescription>
+                </DrawerDescription>
               </div>
               <Button
                 className="shrink-0"
@@ -423,7 +420,7 @@ export function PlannerMobileQuickLinks({
               >
                 Done
               </Button>
-            </SheetHeader>
+            </DrawerHeader>
             <p className="sr-only" id="planner-mobile-quick-links-instructions">
               To reorder, focus a Move control and press Space or Enter, use the arrow keys, then
               press Space or Enter again.
@@ -442,7 +439,7 @@ export function PlannerMobileQuickLinks({
                 ...(defaults.includes(KeyboardSensor) ? [] : [KeyboardSensor])
               ]}
             >
-              <ol className="grid gap-2 overflow-y-auto">
+              <ol className="grid gap-2 overflow-y-auto" data-base-ui-swipe-ignore>
                 {configuredItems.map((item, index) => {
                   const option = optionsById.get(item.id);
                   if (!option) return null;
@@ -477,7 +474,7 @@ export function PlannerMobileQuickLinks({
             </Button>
           </>
         )}
-      </SheetContent>
-    </Sheet>
+      </DrawerContent>
+    </Drawer>
   );
 }
