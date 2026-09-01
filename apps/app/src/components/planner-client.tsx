@@ -125,6 +125,7 @@ import { useAutomaticDurationProgress } from "@/lib/automatic-duration-progress"
 import { useCompletionCelebrationPreference } from "@/lib/completion-celebration-preference";
 import { playTaskCompletionSound, prepareTaskCompletionSound } from "@/lib/task-completion-sound";
 import {
+  inheritPlannerQuickLinkTaskDefaults,
   isPlannerQuickLinkTodayOnly,
   plannerQuickLinkMatchesTask,
   type PlannerQuickLinkSourceId,
@@ -229,6 +230,7 @@ import {
   type TaskCardTask,
   type TaskCompletionOrigin,
   type TaskComposerOperationKeys,
+  type TaskComposerDraftValue,
   type TaskComposerSubmitOptions,
   type TaskDayOption,
   type TaskAttachmentDraft
@@ -734,6 +736,10 @@ export function PlannerClient({
         ]
       : []
   );
+  const availableQuickAddListIds = useMemo(
+    () => new Set(quickAddLists.map(({ id }) => id)),
+    [quickAddLists]
+  );
   const plannerQuickLinkOptions = usePlannerQuickLinkOptions(false, quickAddLists);
   const activePlannerQuickLinkOption = useMemo(
     () => plannerQuickLinkOptions.find((option) => option.id === plannerQuickLinkFilter) ?? null,
@@ -1181,6 +1187,15 @@ export function PlannerClient({
     sessionBinding: syncScopeToken ?? null,
     enabled: storageReady
   });
+  const contextualTaskComposerValue = useCallback(
+    (destinationId: string): TaskComposerDraftValue =>
+      inheritPlannerQuickLinkTaskDefaults(
+        taskCreationDrafts.contextualDraft(destinationId).value,
+        plannerQuickLinkFilter,
+        availableQuickAddListIds
+      ),
+    [availableQuickAddListIds, plannerQuickLinkFilter, taskCreationDrafts]
+  );
 
   useResourceLifetime(quickAddReplica, (replica) => replica.close());
 
@@ -6052,7 +6067,7 @@ export function PlannerClient({
               : undefined
           }
           composerDueOptions={quickAddDueOptions}
-          composerValue={taskCreationDrafts.contextualDraft(group).value}
+          composerValue={contextualTaskComposerValue(group)}
           onComposerDraftChange={(value) => taskCreationDrafts.setContextualDraft(group, value)}
           composerOperation={taskCreationDrafts.contextualDraft(group).operation}
           onComposerOperationChange={(operation) =>
@@ -6288,7 +6303,7 @@ export function PlannerClient({
               createContextualTask(BRAINDUMP_GROUP, title, options, operationKeys)
             }
             composerDueOptions={quickAddDueOptions}
-            composerValue={taskCreationDrafts.contextualDraft(BRAINDUMP_GROUP).value}
+            composerValue={contextualTaskComposerValue(BRAINDUMP_GROUP)}
             onComposerDraftChange={(value) =>
               taskCreationDrafts.setContextualDraft(BRAINDUMP_GROUP, value)
             }
@@ -6425,7 +6440,7 @@ export function PlannerClient({
             });
           }}
           plannerMode={plannerMode}
-          showMobileViews={mobileView === "planner" && !activeInspectedTask}
+          showMobileViews={!activeInspectedTask}
           mobileViewsOpen={mobileQuickLinksOpen}
           mobileViewsTriggerRef={mobileQuickLinksTriggerRef}
           timelinePanelOpen={timelinePanelOpen}
@@ -6556,10 +6571,10 @@ export function PlannerClient({
             planningAction={dailyPlanningAction}
           />
 
-          {mobileView === "planner" && activePlannerQuickLinkOption && !showWeeklyBacklog ? (
+          {activePlannerQuickLinkOption && (mobileView === "braindump" || !showWeeklyBacklog) ? (
             <div className="flex justify-end md:hidden">
               <Button
-                aria-label={`Clear ${activePlannerQuickLinkOption.label} Planner view`}
+                aria-label={`Clear ${activePlannerQuickLinkOption.label} view`}
                 className="min-h-11 rounded-full px-3"
                 data-planner-mobile-active-view
                 onClick={() => applyPlannerQuickLinkFilter(null, true)}
@@ -6945,7 +6960,7 @@ export function PlannerClient({
                                     : undefined
                                 }
                                 composerDueOptions={quickAddDueOptions}
-                                composerValue={taskCreationDrafts.contextualDraft(date).value}
+                                composerValue={contextualTaskComposerValue(date)}
                                 onComposerDraftChange={(value) =>
                                   taskCreationDrafts.setContextualDraft(date, value)
                                 }

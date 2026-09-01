@@ -107,6 +107,16 @@ top navigation and removed the outlined treatment. The accepted mobile flow is
 switching the same sheet into reorder/options mode. This adds no destination,
 does not relocate Quick Add, and keeps the existing one-selected-day Planner.
 
+On 2026-09-01 the owner refined that mobile flow: the bottom surface must use a
+gesture-aware Drawer so it can be swiped down to close, the Views trigger must
+remain available while Braindump is selected because the same task filter
+applies there, and the week controls must align at the right of their available
+mobile header space beside Views. A new untouched Planner or Braindump composer
+inherits the active writable filter property: a List filter preselects that
+List, and a priority filter or Important preselects that priority. Existing
+drafts are never overwritten, and smart date/lifecycle views do not invent due
+dates or completed state.
+
 ## Current pattern evidence
 
 - [Todoist Favorites](https://www.todoist.com/help/todoist/features/add-a-project-label-or-filter-to-favorites-in-todoist-zezDfvSK),
@@ -148,6 +158,12 @@ does not relocate Quick Add, and keeps the existing one-selected-day Planner.
   reviewed 2026-08-31, records that long-press menus may conflict with drag.
   Uredan therefore uses visible mobile disclosure and drag-handle controls
   rather than requiring a long-press-only configuration path.
+- [shadcn/ui Drawer](https://ui.shadcn.com/docs/components/base/drawer) and
+  [Base UI Drawer](https://base-ui.com/react/components/drawer), reviewed
+  2026-09-01, establish the repository-compatible Base UI drawer as the
+  gesture-aware extension of Dialog. It supplies swipe dismissal, focus
+  trapping, Escape/outside dismissal, controlled state, a swipe handle, and
+  reduced-motion-aware state attributes without reintroducing Vaul or Radix.
 
 ## Options and rejected alternatives
 
@@ -196,6 +212,16 @@ does not relocate Quick Add, and keeps the existing one-selected-day Planner.
     active-view chip below the day strip. Selected because the frequent action
     stays one tap away, management is thumb-reachable and explicit, and the
     global destination model remains unchanged.
+13. Keep a positioned Dialog Sheet and hand-roll touch tracking for dismissal.
+    Rejected because Base UI already provides a Drawer with gesture, focus,
+    portal, overscroll, and cancellation semantics that match the installed
+    shadcn preset.
+14. Replace the mobile Sheet with a shared Base UI Drawer, keep Views in the
+    header for both Planner and Braindump, right-align the mobile week controls,
+    and prefill only writable List/priority filter properties in untouched
+    contextual composers. Selected because it corrects discoverability,
+    alignment, gesture dismissal, and filter continuity without adding a
+    destination or changing canonical task creation.
 
 ## Recommended integration and before/after steps
 
@@ -259,18 +285,34 @@ configured items, order, dividers, or view options. This visibility setting is
 desktop-only; the mobile Views action remains available.
 
 Below 768 px, put a quiet borderless **Views** icon button in the authenticated
-Planner top-navigation action area. It opens a labelled bottom Sheet with the
+Planner top-navigation action area in both the Planner and Braindump mobile
+destinations. It opens a labelled bottom Drawer with a visible swipe handle and the
 configured shortcuts first and a secondary **More views** section, so applying a
-view or opening a source remains one tap after opening the sheet. **Manage**
-reuses the Sheet at full height with visible drag handles, expandable item
+view or opening a source remains one tap after opening the Drawer. **Manage**
+reuses the Drawer at full height with visible drag handles, expandable item
 options, Remove, and Add controls. Do not require long press for options. Task
 options label empty-day behavior as desktop-only because mobile continues to
-render exactly one selected day. After activating a task view, close the Sheet,
-restore focus to the top-nav trigger, and show a dismissible active-view chip
-below the existing day strip. Activating **Today** also selects the saved-local
-Today date; Calendar events or repeat projections on other dates never add
-mobile columns. Source activation switches to the existing Braindump/Available
-work destination. Keep the accepted three-item bottom navigation unchanged.
+render exactly one selected day. Swipe down, Escape, outside press, activation,
+and Done close the Drawer and return focus to the top-nav trigger. After
+activating a task view, show a dismissible active-view chip in either mobile
+destination so Braindump never has a hidden filter state. Activating **Today**
+also selects the saved-local Today date; Calendar events or repeat projections
+on other dates never add mobile columns. Source activation switches to the
+existing Braindump/Available work destination.
+Align the three mobile range controls to the right edge of their available
+header region immediately before the Views/action cluster; desktop centering
+does not change.
+
+When a contextual Planner or Braindump composer has no saved or user-edited
+draft, project the active filter into its initial writable properties. A
+`list:<id>` filter preselects that current List, `priority:<value>` preselects
+that priority, and **Important** preselects High. The default is visible in the
+ordinary property controls and remains editable before submission. Preserve an
+existing title or metadata draft exactly, and do not derive task state from
+Today, Upcoming, Overdue, Completed, All tasks, or source shortcuts. Canonical
+browser/task application creation remains authoritative.
+
+Keep the accepted three-item bottom navigation unchanged.
 
 Inside the edge-to-edge horizontal scroller, keep 12 px of top and bottom
 breathing room around the complete work layout. While Braindump or another work
@@ -314,13 +356,15 @@ divider so the document itself has no idle vertical scroll range.
   but not in the full-day Plan surface where cards are arranged by time rather
   than filtered.
 - **Mobile/touch:** no quick-links rail or fourth navigation item renders below
-  768 px. A borderless, named top-nav Views control opens a safe-area-aware
-  bottom Sheet with 44 px or larger activation targets. The first state exposes
-  configured and additional views; full-height Manage exposes visible drag
+  768 px. A borderless, named top-nav Views control remains present in Planner
+  and Braindump and opens a safe-area-aware bottom Drawer with 44 px or larger
+  activation targets and a swipe handle. Swipe down closes it; the first state
+  exposes configured and additional views; full-height Manage exposes visible drag
   handles, disclosure controls, removal, and Add. Mobile remains a one-day
   Planner, **Today** selects only Today, and the active-view chip makes hidden
-  filter state visible and reversible. Dismissing the desktop rail does not
-  remove mobile Views.
+  filter state visible and reversible in both mobile destinations. The mobile
+  range controls are right-aligned before the action cluster. Dismissing the
+  desktop rail does not remove mobile Views.
 - **Keyboard/focus:** every configured icon is a named button with current
   state for task filters and an instruction describing activation, reorder,
   and options. `+` is reachable while visually quiet, sortable keyboard
@@ -328,9 +372,11 @@ divider so the document itself has no idle vertical scroll range.
   each icon exposes its label in the shared right-side Tooltip on focus and
   hover, popovers/menus return focus, Escape cancels without mutation, and
   dismissal has a complete accessible name.
-  The mobile trigger exposes expanded/controls state, Sheet focus is trapped,
-  Escape or dismissal returns focus to the trigger, and Manage provides the
-  sortable keyboard interaction plus visible disclosure controls.
+  The mobile trigger exposes expanded/controls state, Drawer focus is trapped,
+  swipe, Escape, outside press, or activation dismissal returns focus to the
+  trigger, and Manage provides the sortable keyboard interaction plus visible
+  disclosure controls. Swipe dismissal ignores the drag handles while a quick
+  link is being reordered.
 - **Loading/empty/error:** shortcut definitions remain usable while Planner
   ranges load. With **Display empty days** on, a filter can legitimately leave a
   column empty and its composer remains mounted. Turning it off removes only
@@ -355,8 +401,14 @@ divider so the document itself has no idle vertical scroll range.
   Online edits are confirmation-first; failure keeps the last confirmed value
   and offers nonblocking retry guidance. Dismissal is reversible and is not a
   destructive confirmation.
+- **Capture inheritance:** only a completely untouched contextual draft receives
+  an active List/priority default. Existing saved drafts and explicit metadata
+  remain unchanged. Creation failure preserves the submitted inherited value;
+  success resets to a new untouched draft and reapplies the still-active filter.
+  Invalid or removed Lists fall back to no inherited List.
 - **Reduced motion:** the rail uses no entrance animation. The add popover and
-  hover reveal use existing reduced-motion-safe primitives.
+  hover reveal use existing reduced-motion-safe primitives. Drawer motion uses
+  the shared Base UI reduced-motion treatment; swipe dismissal remains direct.
 - **Data contract:** one versioned owner-profile snapshot stores quick-link
   items, order, `dividerAbove`, `displayEmptyDays`, and visibility. It is
   bounded to 32 unique known or List shortcuts and is read/written through
@@ -402,9 +454,14 @@ divider so the document itself has no idle vertical scroll range.
   refocus the first device, and confirm it refreshes without changing the
   active task filter unexpectedly. At 375 px assert the Planner and Settings do
   not add a fourth navigation item, rail, or horizontal overflow. Verify the
-  ghost top-nav Views trigger, labelled Sheet, filter activation and chip,
-  strict Today selection, focus return, full-height Manage mode, visible drag
-  handles, per-item desktop-only empty-day copy, add/remove, and persistence.
+  ghost top-nav Views trigger in Planner and Braindump, right-aligned mobile
+  range controls, labelled Drawer, swipe/keyboard dismissal, filter activation
+  and chip in both destinations, strict Today selection, focus return,
+  full-height Manage mode, visible drag handles, per-item desktop-only
+  empty-day copy, add/remove, and persistence. Apply a List filter and assert
+  untouched Planner and Braindump composers preselect it; repeat for priority
+  and Important, then verify an existing draft is preserved and the submitted
+  task retains the inherited property.
 - Inspect updated desktop and 375 px screenshots, then run format,
   architecture, environment, MCP, recovery, lint, typecheck, focused tests,
   Storybook, app build, and focused Playwright coverage.
