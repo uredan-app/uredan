@@ -108,11 +108,16 @@ accepted next-week meaning.
 ### Completed Timeline block
 
 A completed task still belongs to its canonical planned day. On that day's
-Timeline, its static block ends at `completed_at` expressed in the owner's saved
-timezone and begins at that minute minus `planned_minutes`; an unset duration
-uses the existing 30-minute visual fallback. The start is clipped at local
-midnight. This is an estimate-shaped completion marker, not measured actual
-time. It does not move the task to the completion date.
+Timeline, a task that already carries `planned_start_minutes` keeps that
+scheduled slot: its static block begins at the fixed start and lasts
+`planned_minutes`, wherever `completed_at` falls. Completing scheduled work
+therefore never moves its block, and its accessible name states the scheduled
+start instead of a completion time. Only a task with no fixed start is placed
+from its completion: that block ends at `completed_at` expressed in the owner's
+saved timezone and begins at that minute minus `planned_minutes`. An unset
+duration uses the existing 30-minute visual fallback, and both forms are clipped
+at local midnight. This is an estimate-shaped completion marker, not measured
+actual time. It does not move the task to the completion date.
 
 Completed blocks are muted, labelled **Completed**, and participate in overlap
 lanes, but do not influence automatic placement of active tasks. They cannot be
@@ -233,6 +238,76 @@ server-enforced and version-compatible.
   at desktop and 375 px references where applicable.
 - Run the repository format, architecture, MCP, lint, typecheck, database,
   relevant unit/integration/end-to-end, Storybook, and application-build gates.
+
+## Completed scheduled-block retention (2026-09-01)
+
+### User outcome and frequency
+
+Completing a scheduled task is the most frequent Timeline action of the day.
+The owner expects the block they deliberately placed to stay where they placed
+it and simply become history. Before this change the block jumped to the
+completion minute minus its duration, so a task scheduled for 14:00 that was
+ticked at 14:12 redrew at 13:42, and one finished early moved hours away from
+its plan. The day's shape stopped matching the day the owner planned.
+
+### Existing journey and regression surface
+
+Plan mode, the Timeline block surface, muting, overlap lanes, reopening, and
+the ADR 0036 move/resize correction are unchanged. The regression surface is
+completed-block placement and its accessible name, the derived placement of
+tasks that were never scheduled, midnight clipping, completed-rail restacking
+after a reorder, and active automatic placement, which completed blocks still
+never influence.
+
+### Current pattern evidence
+
+The accepted Uredan Timeline research and [ADR 0022](../adr/0022-day-timeline-planning.md)
+already establish that `planned_start_minutes` is explicit owner intent that
+automatic arrangement may never override, and that a completion block is
+estimate-derived rather than measured time. Honoring that fixed start after
+completion applies the accepted rule instead of introducing a new interaction,
+so external re-research would not change the decision. ADR 0022 also already
+carved out the exact case where a corrected block ends at
+`planned_start_minutes + planned_minutes`; this change makes that the rule for
+every scheduled task rather than only for a coincidental match.
+
+### Options and rejected alternatives
+
+1. Keep the completion-derived start for every completed task. Rejected because
+   it silently discards the owner's placement and is the reported defect.
+2. Keep the scheduled start but stretch the block to `completed_at`. Rejected
+   because the span would become a measured-time claim ADR 0022 excludes, and a
+   task completed before its scheduled start has no forward span at all.
+3. Persist a completion correction that rewrites `planned_start_minutes` on
+   every completion. Rejected because completion is not a scheduling edit; it
+   would add writes, conflicts, and offline replay to a read-only projection.
+4. **Chosen:** keep the derivation read-only and prefer the fixed start. A
+   scheduled task's block is `planned_start_minutes` for `planned_minutes`; a
+   task with no fixed start keeps the existing `completed_at`-derived block.
+
+### State, responsive, accessibility, and data contract
+
+- No schema, capability, MCP, or write-path change: placement stays a read-only
+  projection over fields the task already carries, so offline replicas,
+  optimistic completion, and rollback behave exactly as before.
+- Desktop and 375 px mobile Plan, muting, overlap lanes, read-only and pending
+  states, reduced motion, and pointer/keyboard correction are unchanged.
+- The accessible name of a retained scheduled block reads "completed, scheduled
+  at HH:MM" so the block never announces a completion time it does not record.
+  A block still placed from `completed_at` keeps "completed at HH:MM".
+- The visible block label continues to read `HH:MM–HH:MM · Completed` for the
+  span actually drawn.
+- A retained slot is clipped at local midnight like a derived one, and reopening
+  returns the task to ordinary planning at the same fixed start.
+
+### Verification plan
+
+- Unit-test retention for tasks completed early and late, the unchanged derived
+  placement without a fixed start, and midnight clipping of a retained slot.
+- Add Storybook coverage for a completed scheduled block, its accessible name,
+  and its visible span next to the existing derived-history story.
+- Re-run the completed-rail reorder end-to-end journey, which restacks completed
+  Timeline times, and the scheduled-ordering and drag journeys around it.
 
 ## Whole-journey verification
 

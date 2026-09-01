@@ -2,7 +2,8 @@
 
 - Status: Accepted
 - Date: 2026-08-06
-- Amended: 2026-08-20 (minute-precise scheduled-time entry)
+- Amended: 2026-08-20 (minute-precise scheduled-time entry); 2026-09-01
+  (completed history retains a scheduled start)
 - Partially superseded by:
   [ADR 0027](./0027-read-only-calendar-integrations.md) and
   [ADR 0036](./0036-planner-and-task-library-flow-refinements.md)
@@ -34,9 +35,10 @@ Accept one in-context **Plan** mode for a selected planned day.
   start from working-hours start, list order, and duration, flowing around fixed
   blocks without persisting the derived start. Timeline placement is planning
   metadata, not a deadline, reminder, event, or timer. A completed task may be
-  projected as a static history block ending at its recorded completion time,
-  but that block is derived from the existing duration estimate and is not an
-  actual-time record.
+  projected as a static history block: a task with a fixed start keeps that
+  scheduled slot, while a task that was never scheduled is projected from its
+  recorded completion time. Either block is derived from the existing duration
+  estimate and is not an actual-time record.
 - Within each active or completed day section, scheduled tasks are always
   projected chronologically. Flexible tasks retain their manual slots and
   relative order; the scheduled-task subsequence replaces only the existing
@@ -117,11 +119,15 @@ Accept one in-context **Plan** mode for a selected planned day.
   increment. Resizing a flexible task reflows following flexible tasks; fixed
   blocks remain anchored and flexible blocks flow around them.
 - A completed task remains on its canonical planned day and may remain visible
-  on that day's Timeline. Until explicitly corrected, its history block ends at
-  `completed_at` in the owner's saved timezone and begins one planned duration
-  earlier, using the existing 30-minute display fallback and clipping at local
-  midnight. ADR 0036 later allows the owner to move or resize that block by
-  pointer, touch, or keyboard. One atomic correction stores the fixed start,
+  on that day's Timeline. A task that carries `planned_start_minutes` keeps that
+  scheduled slot when it completes: its history block begins at the fixed start
+  and lasts one planned duration, wherever `completed_at` falls, and its
+  accessible name states that scheduled start rather than a completion time.
+  Only a task with no fixed start is placed from its completion: until
+  explicitly corrected, that block ends at `completed_at` in the owner's saved
+  timezone and begins one planned duration earlier. Both forms use the existing
+  30-minute display fallback and clip at local midnight. ADR 0036 later allows
+  the owner to move or resize that block by pointer, touch, or keyboard. One atomic correction stores the fixed start,
   duration, and corresponding completion instant within the same planned local
   day. Completed blocks still do not influence active automatic placement and
   expose no reset-to-automatic action. Reopening removes the history treatment

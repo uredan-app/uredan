@@ -251,6 +251,31 @@ export const CompletedHistory: Story = {
   }
 };
 
+export const CompletedScheduledHistory: Story = {
+  args: {
+    currentMinutes: 720,
+    tasks: [
+      ...tasks,
+      {
+        id: "completed-scheduled",
+        title: "Send the signed agreement",
+        plannedMinutes: 30,
+        plannedStartMinutes: 600,
+        completed: true,
+        completedAtMinutes: 690
+      }
+    ]
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const completed = canvas.getByRole("button", {
+      name: /Send the signed agreement, completed, scheduled at 10:00, estimated duration 30 minutes/
+    });
+    await expect(completed).toHaveAttribute("data-timeline-completed", "true");
+    await expect(within(completed).getByText("10:00–10:30 · Completed")).toBeVisible();
+  }
+};
+
 export const LinkedCalendarTask: Story = {
   parameters: { viewport: { defaultViewport: "mobile1" } },
   args: {
