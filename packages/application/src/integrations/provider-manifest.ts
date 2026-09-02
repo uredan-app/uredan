@@ -553,23 +553,25 @@ export const integrationProviderManifestSchema = z
         "Selectable resource types must be unique."
       );
 
-      const declaredResourceTypes = new Set(
-        capabilities.flatMap(({ resourceTypes }) => resourceTypes)
+      const linkedResourceTypes = new Set(
+        capabilities.flatMap(({ directions, resourceTypes }) =>
+          directions.capture_link.support === "supported" ? resourceTypes : []
+        )
       );
       if (durableUrl.kind === "canonical_https") {
         const ruledResourceTypes = new Set(
           durableUrl.pathRules.map(({ resourceType }) => resourceType)
         );
         for (const resourceType of ruledResourceTypes) {
-          if (!declaredResourceTypes.has(resourceType)) {
+          if (!linkedResourceTypes.has(resourceType)) {
             context.addIssue({
               code: "custom",
-              message: "A durable URL path rule must reference a declared resource type.",
+              message: "A durable URL path rule must reference a linked resource type.",
               path: ["durableUrl", "pathRules"]
             });
           }
         }
-        for (const resourceType of declaredResourceTypes) {
+        for (const resourceType of linkedResourceTypes) {
           if (!ruledResourceTypes.has(resourceType)) {
             context.addIssue({
               code: "custom",

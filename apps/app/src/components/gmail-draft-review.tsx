@@ -49,6 +49,12 @@ export type GmailDraftReviewProps = {
   creationBlockedReason?: string | null;
   autoFocus?: boolean;
   focusRequest?: GmailDraftFocusRequest | null;
+  threadAssociation?: Readonly<{
+    sourceAccountLabel: string | null;
+    available: boolean;
+    selected: boolean;
+    onChange: (selected: boolean) => void;
+  }>;
   returnFocusRef?: RefObject<HTMLElement | null>;
   onChange: (value: GmailDraftReviewValue) => void;
   onCreate: () => void;
@@ -163,6 +169,7 @@ export function GmailDraftReview({
   creationBlockedReason,
   autoFocus = true,
   focusRequest = null,
+  threadAssociation,
   returnFocusRef,
   onChange,
   onCreate,
@@ -360,6 +367,31 @@ export function GmailDraftReview({
             </p>
           ) : null}
         </div>
+
+        {threadAssociation?.available ? (
+          <label className="flex min-h-11 items-start gap-3 rounded-md border bg-muted/35 px-3 py-2.5 text-sm leading-5">
+            <input
+              type="checkbox"
+              className="mt-0.5 size-4 shrink-0 accent-current"
+              checked={threadAssociation.selected}
+              disabled={formDisabled}
+              onChange={(event) => threadAssociation.onChange(event.target.checked)}
+            />
+            <span>
+              <span className="block font-medium text-foreground">
+                Reply in the captured Gmail thread
+              </span>
+              <span className="block text-xs text-muted-foreground">
+                Uredan uses only the retained reply headers. It never copies message history.
+              </span>
+            </span>
+          </label>
+        ) : threadAssociation?.sourceAccountLabel && selectedAccount ? (
+          <p className="rounded-md border bg-muted/35 px-3 py-2 text-xs leading-5 text-muted-foreground">
+            This account will create a new message. The captured Gmail thread is available only
+            through {threadAssociation.sourceAccountLabel}.
+          </p>
+        ) : null}
 
         <label className="grid min-w-0 gap-1.5 text-xs font-medium text-muted-foreground">
           To

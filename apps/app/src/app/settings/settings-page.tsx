@@ -188,7 +188,7 @@ async function settingsGmailAccess(ownerId: string, readOnly: boolean, loadAccou
       enabled: true,
       available: rollout.available,
       readOnly,
-      captureEnabled: false as const,
+      captureEnabled: rollout.captureAvailable,
       draftRolloutEnabled: rollout.draftAvailable,
       accounts: []
     };
@@ -202,7 +202,7 @@ async function settingsGmailAccess(ownerId: string, readOnly: boolean, loadAccou
           enabled: true,
           available: rollout.available,
           readOnly,
-          captureEnabled: false as const,
+          captureEnabled: rollout.captureAvailable,
           draftRolloutEnabled: rollout.draftAvailable,
           accounts: []
         }

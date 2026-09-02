@@ -129,6 +129,16 @@ export {
   createExternalDraftApplication,
   type ExternalDraftApplication
 } from "./external-drafts/service";
+export type {
+  GmailCurrentMessageCaptureApplicationPorts,
+  GmailCurrentMessageCaptureCommitInput,
+  GmailCurrentMessageCaptureEntitlementPort,
+  GmailCurrentMessageCaptureMutationPort
+} from "./gmail-capture/ports";
+export {
+  createGmailCurrentMessageCaptureApplication,
+  type GmailCurrentMessageCaptureApplication
+} from "./gmail-capture/service";
 export { instantForLocalDateMinutes } from "./tasks/local-time";
 export {
   ApplicationError,
@@ -152,6 +162,12 @@ export {
   githubExternalUrlSchema,
   taskExternalSourceUnlinkInputSchema,
   taskExternalSourceUnlinkOutputSchema,
+  gmailTaskIntegrationSourceSchema,
+  taskIntegrationSourceSchema,
+  taskIntegrationSourcesListInputSchema,
+  taskIntegrationSourcesListOutputSchema,
+  taskIntegrationSourceDetachInputSchema,
+  taskIntegrationSourceDetachOutputSchema,
   workItemCreateTaskInputSchema,
   workItemCreateTaskOutputSchema,
   workItemTaskDestinationSchema,
@@ -165,6 +181,12 @@ export {
   type ExternalWorkItem,
   type TaskExternalSourceUnlinkInput,
   type TaskExternalSourceUnlinkOutput,
+  type GmailTaskIntegrationSource,
+  type TaskIntegrationSource,
+  type TaskIntegrationSourcesListInput,
+  type TaskIntegrationSourcesListOutput,
+  type TaskIntegrationSourceDetachInput,
+  type TaskIntegrationSourceDetachOutput,
   type WorkItemCreateTaskInput,
   type WorkItemCreateTaskOutput,
   type WorkItemTaskDestination,
@@ -314,6 +336,7 @@ export {
 export {
   containsUnsafeGmailTextCodePointV1,
   gmailAddOnCaptureScopesV1,
+  gmailAppsScriptCaptureScopesV1,
   gmailCaptureProjectionFieldsV1,
   gmailConnectionBaseScopesV1,
   gmailCurrentMessageMetadataHeadersV1,
@@ -329,6 +352,19 @@ export {
   type GmailProviderContractErrorCodeV1,
   type GmailProviderOperationIdV1
 } from "./integrations/gmail/contract-v1";
+export {
+  createGmailAppsScriptCaptureRequestDigestV1,
+  gmailAppsScriptCaptureRequestSchemaV1,
+  gmailAppsScriptCaptureResultSchemaV1,
+  gmailAppsScriptPlatformSchemaV1,
+  parseGmailAppsScriptCaptureRequestV1,
+  parseGmailStagedWebPermalinkV1,
+  verifyGmailAppsScriptIdentityTokenV1,
+  type GmailAppsScriptCaptureRequestV1,
+  type GmailAppsScriptCaptureResultV1,
+  type GmailAppsScriptIdentityTokenCryptoAuthorityV1,
+  type VerifiedGmailAppsScriptIdentityV1
+} from "./integrations/gmail/apps-script-capture-v1";
 export {
   verifyGmailAddOnCurrentMessageEventV1,
   type GmailAddOnEventVerificationConfigurationV1,
@@ -432,6 +468,7 @@ export {
   assertApplicationPrincipal,
   createTrustedApplicationPrincipal,
   createTrustedBrowserPrincipal,
+  createTrustedProviderPrincipal,
   createBrowserPrincipal,
   createMcpPrincipal,
   requireTaskScope,

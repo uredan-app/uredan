@@ -174,6 +174,7 @@ function isTaskView(task: Task | TaskView): task is TaskView {
 }
 
 function serializedTaskOrigin(task: Task | TaskView): PlannerTask["origin"] {
+  if (isTaskView(task) && task.integrationSourceOrigin) return task.integrationSourceOrigin;
   if (isTaskView(task) && task.externalWorkOrigin) return task.externalWorkOrigin;
   return task.originKind === "google_calendar"
     ? { kind: "google_calendar", externalHref: task.originUrl }

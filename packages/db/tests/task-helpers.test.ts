@@ -35,4 +35,19 @@ describe("task repository transaction boundary", () => {
       `"task_external_work_links"."created_at" asc,\n      "task_external_work_links"."id" asc`
     );
   });
+
+  it("keeps the Gmail integration origin active-only, owner-scoped, and deterministic", () => {
+    const query = new PgDialect().sqlToQuery(taskViewSelection.integrationSourceOrigin);
+
+    expect(query.sql).toContain(`"task_integration_source_links"."state" = 'active'`);
+    expect(query.sql).toContain(`"task_integration_source_links"."provider" = 'gmail'`);
+    expect(query.sql).toContain(`"task_integration_source_links"."owner_id" = "tasks"."owner_id"`);
+    expect(query.sql).toContain(`case "task_integration_source_links"."relationship_mode"`);
+    expect(query.sql).toContain(
+      `"task_integration_source_links"."created_at" asc,\n      "task_integration_source_links"."id" asc`
+    );
+    expect(query.sql).toContain("'draftThreadAvailable'");
+    expect(query.sql).not.toContain("'messageId'");
+    expect(query.sql).not.toContain("'threadId'");
+  });
 });

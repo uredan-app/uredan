@@ -104,6 +104,8 @@ export async function createPostgresTestHarness(): Promise<PostgresTestHarness> 
         calendarWatchChannels: string | null;
         externalDraftCommands: string | null;
         externalDraftReceipts: string | null;
+        gmailCaptureReceipts: string | null;
+        gmailMessageSourceProjections: string | null;
         integrationConnections: string | null;
         integrationConnectionDiscoveryClaims: string | null;
         integrationItemCollections: string | null;
@@ -126,6 +128,7 @@ export async function createPostgresTestHarness(): Promise<PostgresTestHarness> 
         taskDue: string | null;
         taskImportBatches: string | null;
         taskLabels: string | null;
+        taskIntegrationSourceLinks: string | null;
         taskLists: string | null;
         taskOrganization: string | null;
         taskRecurrenceSeries: string | null;
@@ -148,6 +151,8 @@ export async function createPostgresTestHarness(): Promise<PostgresTestHarness> 
            to_regclass('public.calendar_projection_states')::text as "calendarProjectionStates",
            to_regclass('public.external_draft_commands')::text as "externalDraftCommands",
            to_regclass('public.external_draft_receipts')::text as "externalDraftReceipts",
+           to_regclass('public.gmail_capture_receipts')::text as "gmailCaptureReceipts",
+           to_regclass('public.gmail_message_source_projections')::text as "gmailMessageSourceProjections",
            to_regclass('public.integration_connections')::text as "integrationConnections",
            to_regclass('public.integration_connection_discovery_claims')::text as "integrationConnectionDiscoveryClaims",
            to_regclass('public.integration_item_collections')::text as "integrationItemCollections",
@@ -175,6 +180,7 @@ export async function createPostgresTestHarness(): Promise<PostgresTestHarness> 
            to_regclass('public.task_reminders')::text as "taskReminders",
            to_regclass('public.task_checklist_items')::text as "taskChecklistItems",
            to_regclass('public.task_labels')::text as "taskLabels",
+           to_regclass('public.task_integration_source_links')::text as "taskIntegrationSourceLinks",
            to_regclass('public.task_saved_views')::text as "taskSavedViews",
            to_regclass('public.task_import_batches')::text as "taskImportBatches",
            to_regclass('public.rate_limits')::text as "rateLimits"`
@@ -193,6 +199,8 @@ export async function createPostgresTestHarness(): Promise<PostgresTestHarness> 
         !tables.calendarProjectionStates ||
         !tables.externalDraftCommands ||
         !tables.externalDraftReceipts ||
+        !tables.gmailCaptureReceipts ||
+        !tables.gmailMessageSourceProjections ||
         !tables.integrationConnections ||
         !tables.integrationConnectionDiscoveryClaims ||
         !tables.integrationItemCollections ||
@@ -220,6 +228,7 @@ export async function createPostgresTestHarness(): Promise<PostgresTestHarness> 
         !tables.taskReminders ||
         !tables.taskChecklistItems ||
         !tables.taskLabels ||
+        !tables.taskIntegrationSourceLinks ||
         !tables.taskSavedViews ||
         !tables.taskImportBatches ||
         !tables.rateLimits
@@ -264,6 +273,9 @@ export async function createPostgresTestHarness(): Promise<PostgresTestHarness> 
            calendar_provider_subject_quarantines,
            external_draft_commands,
            external_draft_receipts,
+           gmail_capture_receipts,
+           task_integration_source_links,
+           gmail_message_source_projections,
            integration_oauth_transactions,
            integration_item_observations,
            integration_item_collections,

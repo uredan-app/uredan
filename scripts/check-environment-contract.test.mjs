@@ -434,6 +434,7 @@ describe("URL and mode formats", () => {
       UREDAN_GMAIL_MODE: "live",
       GOOGLE_GMAIL_OAUTH_CLIENT_ID: "preview-gmail-client.apps.googleusercontent.com",
       GOOGLE_GMAIL_OAUTH_CLIENT_SECRET: "preview-gmail-client-secret",
+      GOOGLE_GMAIL_ADDON_OAUTH_CLIENT_ID: "preview-gmail-addon-client.apps.googleusercontent.com",
       UREDAN_GMAIL_CREDENTIAL_ACTIVE_KEY: "sha256-previewGmailCred",
       UREDAN_GMAIL_CREDENTIAL_KEYS: JSON.stringify({
         "sha256-previewGmailCred": Buffer.alloc(32, 31).toString("base64url")
@@ -446,6 +447,31 @@ describe("URL and mode formats", () => {
 
     expect(evaluateApp(inventory).violations).toEqual([
       "Gmail account administration in preview requires UREDAN_GMAIL_ROLLOUT_OWNER_IDS while the provider remains in protected verification."
+    ]);
+  });
+
+  it("requires the exact Apps Script audience when Gmail capture is enabled", () => {
+    const inventory = compliantApp();
+    Object.assign(inventory.preview, {
+      UREDAN_GMAIL_PLATFORM_ENABLED: "true",
+      UREDAN_GMAIL_ENABLED: "true",
+      UREDAN_GMAIL_CAPTURE_ENABLED: "true",
+      UREDAN_GMAIL_MODE: "live",
+      UREDAN_GMAIL_ROLLOUT_OWNER_IDS: "7ba1c3bf-4ef5-4398-9d7f-5176cbce3fb6",
+      GOOGLE_GMAIL_OAUTH_CLIENT_ID: "preview-gmail-client.apps.googleusercontent.com",
+      GOOGLE_GMAIL_OAUTH_CLIENT_SECRET: "preview-gmail-client-secret",
+      UREDAN_GMAIL_CREDENTIAL_ACTIVE_KEY: "sha256-previewGmailCred",
+      UREDAN_GMAIL_CREDENTIAL_KEYS: JSON.stringify({
+        "sha256-previewGmailCred": Buffer.alloc(32, 31).toString("base64url")
+      }),
+      UREDAN_GMAIL_IDENTITY_ACTIVE_KEY: "sha256-previewGmailIden",
+      UREDAN_GMAIL_IDENTITY_KEYS: JSON.stringify({
+        "sha256-previewGmailIden": Buffer.alloc(32, 37).toString("base64url")
+      })
+    });
+
+    expect(evaluateApp(inventory).violations).toEqual([
+      "GOOGLE_GMAIL_ADDON_OAUTH_CLIENT_ID is required in preview while UREDAN_GMAIL_CAPTURE_ENABLED is true."
     ]);
   });
 

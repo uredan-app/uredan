@@ -3250,7 +3250,8 @@ export function PlannerClient({
       plannerListKey(selectedTask.plannedDate, selectedTask.backlogWeekStart)
     ];
 
-    if (selectedOrigin.kind === "github") {
+    if (selectedOrigin.kind === "github" || selectedOrigin.kind === "gmail") {
+      const provider = selectedOrigin.kind === "gmail" ? "Gmail" : "GitHub";
       const optimistic = { ...selectedTask, origin: undefined };
       const mutationId = beginMutation(
         { kind: "update", taskId: selectedTask.id, values: {} },
@@ -3270,21 +3271,22 @@ export function PlannerClient({
         mergeInspectedTaskResult(restored);
         setActionAnnouncement(announcement);
       };
-      const notificationId = `planner-github-unlink-${selectedTask.id}`;
+      const notificationId = `planner-${selectedOrigin.kind}-unlink-${selectedTask.id}`;
       pendingGithubUnlinksRef.current.get(selectedTask.id)?.cancel();
       const pending = scheduleGithubExternalSourceUnlink({
         taskId: selectedTask.id,
+        linkId: selectedOrigin.kind === "gmail" ? selectedOrigin.linkId : undefined,
         expectedLinkVersion: selectedOrigin.linkVersion,
         idempotencyKey: crypto.randomUUID(),
         mock: mode === "mock",
         onCommitted: () => {
           pendingGithubUnlinksRef.current.delete(selectedTask.id);
-          void availableWork.retry();
+          if (selectedOrigin.kind === "github") void availableWork.retry();
         },
         onFailure: () => {
           pendingGithubUnlinksRef.current.delete(selectedTask.id);
-          restoreLink(`Restored the GitHub link for ${selectedTask.title}.`);
-          notifications.error("GitHub link wasn’t removed", {
+          restoreLink(`Restored the ${provider} link for ${selectedTask.title}.`);
+          notifications.error(`${provider} link wasn’t removed`, {
             id: `${notificationId}-failure`,
             description: "The confirmed source link was restored. Try again."
           });
@@ -3292,7 +3294,7 @@ export function PlannerClient({
       });
       pendingGithubUnlinksRef.current.set(selectedTask.id, pending);
       showPlannerNotification(() => {
-        notifications.action(`Removed the GitHub link from ${selectedTask.title}`, {
+        notifications.action(`Removed the ${provider} link from ${selectedTask.title}`, {
           id: notificationId,
           duration: 5_000,
           action: {
@@ -3302,12 +3304,12 @@ export function PlannerClient({
               if (!active?.cancel()) return;
               pendingGithubUnlinksRef.current.delete(selectedTask.id);
               notifications.dismiss(notificationId);
-              restoreLink(`Restored the GitHub link for ${selectedTask.title}.`);
+              restoreLink(`Restored the ${provider} link for ${selectedTask.title}.`);
             }
           }
         });
       });
-      setActionAnnouncement(`Removed the GitHub link from ${selectedTask.title}.`);
+      setActionAnnouncement(`Removed the ${provider} link from ${selectedTask.title}.`);
       return;
     }
 

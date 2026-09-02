@@ -242,10 +242,11 @@ teardown, so no standing production-restore access exists between drills.
 | Calendar provider-identity keyring           | production-only keys     | separate nonproduction keys           |
 | `UREDAN_GMAIL_PLATFORM_ENABLED`              | `false` until rollout    | `false` unless isolated smoke enabled |
 | `UREDAN_GMAIL_ENABLED`                       | protected cohort only    | `false` unless isolated smoke enabled |
-| `UREDAN_GMAIL_CAPTURE_ENABLED`               | `false`                  | `false`                               |
+| `UREDAN_GMAIL_CAPTURE_ENABLED`               | protected cohort only    | isolated Apps Script smoke only       |
 | `UREDAN_GMAIL_DRAFT_ENABLED`                 | `false` until review     | isolated reviewed-draft smoke only    |
 | `UREDAN_GMAIL_ROLLOUT_OWNER_IDS`             | protected owner IDs      | isolated owner IDs only               |
 | Gmail OAuth credentials                      | production-only client   | separate nonproduction client         |
+| Gmail Apps Script OAuth client audience      | production-only add-on   | separate nonproduction add-on         |
 | Gmail credential keyring                     | production-only keys     | separate nonproduction keys           |
 | Gmail provider-identity keyring              | production-only keys     | separate nonproduction keys           |
 | `UREDAN_WORK_SOURCES_ENABLED`                | `false` until rollout    | `false` unless isolated smoke enabled |
@@ -664,7 +665,7 @@ set `UREDAN_WORK_SOURCES_ENABLED=false`. The additive tables and task-link
 snapshots remain available for a forward fix; existing Uredan tasks and their
 content are not deleted.
 
-### Gmail protected account and reviewed-draft gate
+### Gmail protected capture and reviewed-draft gate
 
 Gmail is independently disabled by default and uses a dedicated Google OAuth
 client plus dedicated credential and provider-identity keyrings. It never
@@ -687,21 +688,24 @@ state hash, session hash, encrypted verifier/nonce payload, authorization code,
 or account identity. Outage or backlog can delay physical deletion after
 eligibility, so this is not an exact 15-minute deletion promise.
 
-The base connection grant is exactly `openid`,
-`gmail.addons.execute`, `gmail.addons.current.message.metadata`, and
-`userinfo.email`. `openid` pins the connection to the verified immutable Google
-subject; email remains a bounded presentation label. The Workspace add-on must
-still validate its separately supplied system ID token, user ID token,
-`authorizedScopes`, user OAuth token, and temporary current-message token on
-every invocation. No mailbox, message-body, thread-read, modify, or full-mail
-scope is accepted.
+The base connection grant is exactly `openid`, `gmail.addons.execute`,
+`gmail.addons.current.message.metadata`, and `userinfo.email`. `openid` pins
+the connection to the verified immutable Google subject; email remains a
+bounded presentation label. The broader temporary current-message grant is
+declared separately by the Apps Script add-on as
+`gmail.addons.current.message.readonly`; it is accepted only for that runtime to
+resolve the exact current message and obtain its provider-generated permalink.
+Uredan never follows the thread, retains a body, scans a mailbox, or exposes a
+generic Gmail read endpoint.
 
-`UREDAN_GMAIL_CAPTURE_ENABLED` is intentionally rejected when `true`. Keep it
-`false` until a provider-supported account-aware Gmail backlink has been
-documented and live-verified on the staged supported hosts, its exact validator
-is implemented, and the plural task-source persistence cutover is complete.
-The add-on verifier and metadata projector are not capture availability, and no
-unlinked fallback is allowed.
+`UREDAN_GMAIL_CAPTURE_ENABLED=true` additionally requires
+`GOOGLE_GMAIL_ADDON_OAUTH_CLIENT_ID`, the exact environment-specific Apps
+Script OAuth client audience. The provider request verifies the Google issuer,
+lifetime, audience, subject, connected-account mapping, bounded message
+projection, and ADR 0050 staged-web backlink contract before one atomic task,
+source, projection, and receipt commit. Capture remains cohort-protected and
+there is no unlinked fallback. Gmail iOS and Android source-return behavior is
+not claimed until separate physical-device evidence passes.
 
 `UREDAN_GMAIL_DRAFT_ENABLED=true` exposes only the protected reviewed-draft
 rollout. Each account requests the restricted `gmail.compose` grant just in
@@ -734,6 +738,11 @@ already-decrypted token. A provider timeout is reported as unconfirmed rather
 than as verified revocation; a local command or connection cleanup failure
 retains the account and performs no remote revocation. Existing tasks, source
 snapshots, Gmail messages, and Gmail drafts are never mutated by disconnect.
+
+The capture kill switch is `UREDAN_GMAIL_CAPTURE_ENABLED=false`; apply it before
+disabling the provider when capture must stop. Retained source provenance and
+Settings cleanup remain readable. The additive source-link migration stays in
+place for a forward fix and is never reversed during rollback.
 
 #### Gmail OAuth credential and keyring rotation
 

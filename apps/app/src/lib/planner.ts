@@ -176,6 +176,18 @@ export interface PlannerTask {
         stale: boolean;
         linkVersion: number;
       }
+    | {
+        kind: "gmail";
+        linkId: string;
+        externalHref: string | null;
+        accountLabel: string | null;
+        connectionState: "connected" | "disconnected";
+        sourceState: "available" | "unavailable";
+        draftThreadAvailable: boolean;
+        capturedAt: string;
+        lastConfirmedAt: string;
+        linkVersion: number;
+      }
     | null;
   trashed?: boolean;
   status?: PlannerTaskStatus;

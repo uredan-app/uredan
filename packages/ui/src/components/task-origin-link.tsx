@@ -1,6 +1,7 @@
 "use client";
 
 import { cn } from "../lib/utils";
+import { GmailIcon } from "./gmail-icon";
 import { GoogleCalendarIcon } from "./google-calendar-icon";
 import { GitHubIcon } from "./github-icon";
 
@@ -20,11 +21,24 @@ export type TaskOrigin =
       relationship: "none" | "assigned" | "review_requested" | "author";
       stale: boolean;
       linkVersion: number;
+    }>
+  | Readonly<{
+      kind: "gmail";
+      linkId: string;
+      externalHref: string | null;
+      accountLabel: string | null;
+      connectionState: "connected" | "disconnected";
+      sourceState: "available" | "unavailable";
+      draftThreadAvailable: boolean;
+      capturedAt: string;
+      lastConfirmedAt: string;
+      linkVersion: number;
     }>;
 
 export type TaskOriginLinkProps = {
   origin: TaskOrigin;
   taskTitle: string;
+  presentation?: "compact" | "detail";
   className?: string;
 };
 
@@ -70,8 +84,71 @@ function safeGithubItemHref(value: string): string | null {
   }
 }
 
-function TaskOriginLink({ origin, taskTitle, className }: TaskOriginLinkProps) {
-  const provider = origin.kind === "github" ? "GitHub" : "Google Calendar";
+function safeGmailThreadHref(value: string | null): string | null {
+  if (!value) return null;
+  try {
+    const url = new URL(value);
+    const keys = [...url.searchParams.keys()];
+    const allowedKeys = new Set(["view", "th", "search", "source", "tf"]);
+    const valuesAreBounded = [...url.searchParams.values()].every(
+      (candidate) =>
+        candidate.length <= 512 &&
+        ![...candidate].some((character) => {
+          const code = character.charCodeAt(0);
+          return code <= 31 || code === 127;
+        }) &&
+        !candidate.includes("://")
+    );
+    return url.protocol === "https:" &&
+      url.hostname.toLowerCase() === "mail.google.com" &&
+      !url.username &&
+      !url.password &&
+      !url.port &&
+      !url.hash &&
+      /^\/mail\/u\/(?:0|[1-9]\d*)\/$/.test(url.pathname) &&
+      keys.length >= 2 &&
+      keys.every((key) => allowedKeys.has(key)) &&
+      new Set(keys).size === keys.length &&
+      url.searchParams.get("view") === "pt" &&
+      /^[A-Za-z0-9_-]{1,256}$/.test(url.searchParams.get("th") ?? "") &&
+      valuesAreBounded
+      ? url.toString()
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+function formatCapturedAt(value: string): string {
+  const date = new Date(value);
+  if (!Number.isFinite(date.valueOf())) return "time unavailable";
+  return new Intl.DateTimeFormat("en", {
+    year: "numeric",
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+    timeZone: "UTC",
+    timeZoneName: "short"
+  }).format(date);
+}
+
+function gmailDetail(origin: Extract<TaskOrigin, { kind: "gmail" }>): string {
+  const values = [origin.accountLabel ?? "Gmail account"];
+  if (origin.connectionState === "disconnected") values.push("Disconnected");
+  values.push(`Captured ${formatCapturedAt(origin.capturedAt)}`);
+  values.push(`Last confirmed at capture ${formatCapturedAt(origin.lastConfirmedAt)}`);
+  return values.join(" · ");
+}
+
+function TaskOriginLink({
+  origin,
+  taskTitle,
+  presentation = "compact",
+  className
+}: TaskOriginLinkProps) {
+  const provider =
+    origin.kind === "github" ? "GitHub" : origin.kind === "gmail" ? "Gmail" : "Google Calendar";
   const githubSummary =
     origin.kind === "github"
       ? `${origin.repositoryOwner}/${origin.repositoryName}#${origin.itemNumber} · ${
@@ -86,26 +163,53 @@ function TaskOriginLink({ origin, taskTitle, className }: TaskOriginLinkProps) {
                 : ""
         }${origin.stale ? " · Last confirmed" : ""}`
       : null;
+  const gmailSummary = origin.kind === "gmail" ? gmailDetail(origin) : null;
   const href =
     origin.kind === "github"
       ? safeGithubItemHref(origin.externalHref)
-      : safeGoogleCalendarEventHref(origin.externalHref);
+      : origin.kind === "gmail"
+        ? origin.connectionState === "connected" && origin.sourceState === "available"
+          ? safeGmailThreadHref(origin.externalHref)
+          : null
+        : safeGoogleCalendarEventHref(origin.externalHref);
+  const gmailUnavailable = origin.kind === "gmail" && !href;
   const content = (
     <>
-      {origin.kind === "github" ? <GitHubIcon className="size-4" /> : <GoogleCalendarIcon />}
+      {origin.kind === "github" ? (
+        <GitHubIcon className="size-4" />
+      ) : origin.kind === "gmail" ? (
+        <GmailIcon />
+      ) : (
+        <GoogleCalendarIcon />
+      )}
       <span
         className={cn(
-          "uredan-task-card-action-text text-[0.6875rem]",
-          origin.kind === "github" ? "max-w-64 truncate" : "hidden"
+          "text-[0.6875rem]",
+          origin.kind !== "gmail" && "uredan-task-card-action-text",
+          origin.kind === "google_calendar"
+            ? "hidden"
+            : presentation === "detail" && origin.kind === "gmail"
+              ? "grid min-w-0 gap-0.5 text-left"
+              : "max-w-64 truncate"
         )}
       >
-        {githubSummary ?? provider}
+        {origin.kind === "gmail" && presentation === "detail" ? (
+          <>
+            <span className="text-xs font-medium text-foreground">
+              {gmailUnavailable ? "Gmail · Source link unavailable" : "Open in Gmail"}
+            </span>
+            <span className="truncate text-[0.6875rem] text-muted-foreground">{gmailSummary}</span>
+          </>
+        ) : (
+          (githubSummary ?? provider)
+        )}
       </span>
     </>
   );
   const classes = cn(
     "uredan-task-card-expandable-action inline-flex size-11 shrink-0 items-center justify-center gap-1 rounded-md text-muted-foreground sm:size-8",
-    origin.kind === "github" && "w-auto max-w-full px-2 sm:w-auto",
+    origin.kind !== "google_calendar" && "w-auto max-w-full px-2 sm:w-auto",
+    presentation === "detail" && origin.kind === "gmail" && "h-auto min-h-11 py-2 sm:h-auto",
     className
   );
 
@@ -118,7 +222,9 @@ function TaskOriginLink({ origin, taskTitle, className }: TaskOriginLinkProps) {
         aria-label={
           githubSummary
             ? `Created from GitHub ${githubSummary}: ${taskTitle}`
-            : `Created from ${provider}: ${taskTitle}`
+            : origin.kind === "gmail"
+              ? `Gmail source link unavailable for ${taskTitle}. ${gmailSummary}`
+              : `Created from ${provider}: ${taskTitle}`
         }
         className={classes}
       >
@@ -137,10 +243,16 @@ function TaskOriginLink({ origin, taskTitle, className }: TaskOriginLinkProps) {
       aria-label={
         githubSummary
           ? `Open ${githubSummary} for ${taskTitle} in GitHub`
-          : `Open source event for ${taskTitle} in Google Calendar`
+          : origin.kind === "gmail"
+            ? `Open Gmail source for ${taskTitle}. ${gmailSummary}`
+            : `Open source event for ${taskTitle} in Google Calendar`
       }
       title={
-        githubSummary ? `Open ${githubSummary} in GitHub` : "Open source event in Google Calendar"
+        githubSummary
+          ? `Open ${githubSummary} in GitHub`
+          : origin.kind === "gmail"
+            ? "Open in Gmail"
+            : "Open source event in Google Calendar"
       }
       className={cn(
         classes,

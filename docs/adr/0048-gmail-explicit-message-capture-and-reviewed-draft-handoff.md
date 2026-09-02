@@ -1,5 +1,11 @@
 # ADR 0048: Gmail explicit message capture and reviewed draft handoff
 
+Superseded in part by
+[ADR 0050](./0050-alpha-gmail-apps-script-capture-and-source-links.md), which
+accepts the Apps Script alpha runtime, bounded
+`gmail.addons.current.message.readonly` use, the staged-web permalink
+validator, and additive provider-neutral source persistence.
+
 - Status: Accepted
 - Date: 2026-08-30
 - Extends:

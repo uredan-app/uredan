@@ -246,6 +246,51 @@ export const taskExternalSourceUnlinkOutputSchema = z
   })
   .strict();
 
+export const gmailTaskIntegrationSourceSchema = z
+  .object({
+    kind: z.literal("gmail"),
+    linkId: localIdSchema,
+    externalHref: z.url().max(2_048).nullable(),
+    accountLabel: boundedText(100).nullable(),
+    connectionState: z.enum(["connected", "disconnected"]),
+    sourceState: z.enum(["available", "unavailable"]),
+    draftThreadAvailable: z.boolean(),
+    capturedAt: z.iso.datetime({ offset: true }),
+    lastConfirmedAt: z.iso.datetime({ offset: true }),
+    linkVersion: z.number().int().positive()
+  })
+  .strict();
+
+export const taskIntegrationSourceSchema = z.discriminatedUnion("kind", [
+  gmailTaskIntegrationSourceSchema
+]);
+
+export const taskIntegrationSourcesListInputSchema = z.object({ taskId: localIdSchema }).strict();
+
+export const taskIntegrationSourcesListOutputSchema = z
+  .object({
+    taskId: localIdSchema,
+    sources: z.array(taskIntegrationSourceSchema).max(100)
+  })
+  .strict();
+
+export const taskIntegrationSourceDetachInputSchema = z
+  .object({
+    taskId: localIdSchema,
+    linkId: localIdSchema,
+    expectedLinkVersion: z.number().int().positive(),
+    idempotencyKey: localIdSchema
+  })
+  .strict();
+
+export const taskIntegrationSourceDetachOutputSchema = z
+  .object({
+    taskId: localIdSchema,
+    linkId: localIdSchema,
+    detached: z.literal(true)
+  })
+  .strict();
+
 export const workSourceCapabilitySchemasById = {
   "work_sources.available.list": {
     input: workSourceAvailableListInputSchema,
@@ -262,6 +307,14 @@ export const workSourceCapabilitySchemasById = {
   "tasks.external_source.unlink": {
     input: taskExternalSourceUnlinkInputSchema,
     output: taskExternalSourceUnlinkOutputSchema
+  },
+  "tasks.integration_sources.list_v1": {
+    input: taskIntegrationSourcesListInputSchema,
+    output: taskIntegrationSourcesListOutputSchema
+  },
+  "tasks.integration_sources.detach_v1": {
+    input: taskIntegrationSourceDetachInputSchema,
+    output: taskIntegrationSourceDetachOutputSchema
   }
 } as const;
 
@@ -277,4 +330,18 @@ export type WorkItemCreateTaskInput = z.output<typeof workItemCreateTaskInputSch
 export type WorkItemCreateTaskOutput = z.output<typeof workItemCreateTaskOutputSchema>;
 export type TaskExternalSourceUnlinkInput = z.output<typeof taskExternalSourceUnlinkInputSchema>;
 export type TaskExternalSourceUnlinkOutput = z.output<typeof taskExternalSourceUnlinkOutputSchema>;
+export type GmailTaskIntegrationSource = z.output<typeof gmailTaskIntegrationSourceSchema>;
+export type TaskIntegrationSource = z.output<typeof taskIntegrationSourceSchema>;
+export type TaskIntegrationSourcesListInput = z.output<
+  typeof taskIntegrationSourcesListInputSchema
+>;
+export type TaskIntegrationSourcesListOutput = z.output<
+  typeof taskIntegrationSourcesListOutputSchema
+>;
+export type TaskIntegrationSourceDetachInput = z.output<
+  typeof taskIntegrationSourceDetachInputSchema
+>;
+export type TaskIntegrationSourceDetachOutput = z.output<
+  typeof taskIntegrationSourceDetachOutputSchema
+>;
 export type WorkSourceCapabilityId = keyof typeof workSourceCapabilitySchemasById;

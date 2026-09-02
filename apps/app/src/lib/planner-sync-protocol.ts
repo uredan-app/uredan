@@ -115,6 +115,20 @@ const syncTaskOriginSchema = z.discriminatedUnion("kind", [
       stale: z.boolean(),
       linkVersion: z.number().int().positive()
     })
+    .strict(),
+  z
+    .object({
+      kind: z.literal("gmail"),
+      linkId: z.uuid(),
+      externalHref: z.url().max(4_096).nullable(),
+      accountLabel: z.string().trim().min(1).max(100).nullable(),
+      connectionState: z.enum(["connected", "disconnected"]),
+      sourceState: z.enum(["available", "unavailable"]),
+      draftThreadAvailable: z.boolean(),
+      capturedAt: instantSchema,
+      lastConfirmedAt: instantSchema,
+      linkVersion: z.number().int().positive()
+    })
     .strict()
 ]);
 const syncTaskWorkSessionReferenceUrlSchema = z

@@ -4,6 +4,7 @@ import { GMAIL_OAUTH_CALLBACK_PATH } from "./gmail-oauth-provider";
 import { parseGmailKeyring, type GmailSecretKeyring } from "./gmail-secret-envelope";
 
 export interface GmailIntegrationEnvironment {
+  readonly GOOGLE_GMAIL_ADDON_OAUTH_CLIENT_ID?: string;
   readonly GOOGLE_GMAIL_OAUTH_CLIENT_ID?: string;
   readonly GOOGLE_GMAIL_OAUTH_CLIENT_SECRET?: string;
   readonly NEXT_PUBLIC_APP_URL?: string;
@@ -28,7 +29,11 @@ export type GmailIntegrationSecrets = Readonly<{
 
 export type GmailIntegrationConfig = Readonly<{
   appOrigin: string;
-  captureEnabled: false;
+  captureEnabled: boolean;
+  appsScript: null | {
+    audience: string;
+    captureEndpoint: string;
+  };
   draftEnabled: boolean;
   platformEnabled: boolean;
   providerEnabled: boolean;
@@ -129,17 +134,13 @@ export function resolveGmailIntegrationConfig(
   if ((captureRequested || draftRequested) && !providerRequested) {
     throw new Error("UREDAN_GMAIL_ENABLED must be true before a Gmail capability gate is enabled.");
   }
-  if (captureRequested) {
-    throw new Error(
-      "Gmail capture must remain disabled until the account-aware backlink and plural-source cutover gates pass."
-    );
-  }
   if (!platformRequested) {
     return {
       appOrigin,
       platformEnabled: false,
       providerEnabled: false,
       captureEnabled: false,
+      appsScript: null,
       draftEnabled: false,
       oauth: null,
       secrets: null
@@ -152,6 +153,7 @@ export function resolveGmailIntegrationConfig(
       platformEnabled: true,
       providerEnabled: false,
       captureEnabled: false,
+      appsScript: null,
       draftEnabled: false,
       oauth: null,
       secrets: keyrings
@@ -178,11 +180,27 @@ export function resolveGmailIntegrationConfig(
   if (/\s/.test(clientId) || /\s/.test(clientSecret)) {
     throw new Error("Google Gmail OAuth credentials must not contain whitespace.");
   }
+  const appsScriptAudience = captureRequested
+    ? required(
+        environment.GOOGLE_GMAIL_ADDON_OAUTH_CLIENT_ID,
+        "GOOGLE_GMAIL_ADDON_OAUTH_CLIENT_ID",
+        20
+      )
+    : null;
+  if (appsScriptAudience && /\s/.test(appsScriptAudience)) {
+    throw new Error("The Gmail Apps Script OAuth client ID must not contain whitespace.");
+  }
   return {
     appOrigin,
     platformEnabled: true,
     providerEnabled: true,
-    captureEnabled: false,
+    captureEnabled: captureRequested,
+    appsScript: appsScriptAudience
+      ? {
+          audience: appsScriptAudience,
+          captureEndpoint: new URL("/api/integrations/gmail/add-on/capture", appOrigin).toString()
+        }
+      : null,
     draftEnabled: draftRequested,
     oauth: {
       callbackUrl: new URL(GMAIL_OAUTH_CALLBACK_PATH, appOrigin).toString(),
@@ -197,10 +215,10 @@ export function resolveGmailIntegrationConfig(
 export function resolveGmailRolloutState(
   environment: GmailIntegrationEnvironment = process.env,
   ownerId?: string
-): { enabled: boolean; available: boolean; draftAvailable: boolean } {
+): { enabled: boolean; available: boolean; captureAvailable: boolean; draftAvailable: boolean } {
   const enabled = environment.UREDAN_GMAIL_PLATFORM_ENABLED === "true";
   if (!enabled || environment.UREDAN_GMAIL_ENABLED !== "true") {
-    return { enabled, available: false, draftAvailable: false };
+    return { enabled, available: false, captureAvailable: false, draftAvailable: false };
   }
   try {
     const config = resolveGmailIntegrationConfig(environment);
@@ -208,8 +226,13 @@ export function resolveGmailRolloutState(
     const ownerAllowed =
       ownerId === undefined || allowlist === null || allowlist.has(ownerIdSchema.parse(ownerId));
     const available = config.providerEnabled && ownerAllowed;
-    return { enabled: true, available, draftAvailable: available && config.draftEnabled };
+    return {
+      enabled: true,
+      available,
+      captureAvailable: available && config.captureEnabled,
+      draftAvailable: available && config.draftEnabled
+    };
   } catch {
-    return { enabled: true, available: false, draftAvailable: false };
+    return { enabled: true, available: false, captureAvailable: false, draftAvailable: false };
   }
 }

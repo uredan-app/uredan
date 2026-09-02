@@ -868,7 +868,13 @@ function TaskInspector({
       setUnlinkError(
         taskInspectorError(
           unlinkFailure,
-          `The task could not be unlinked from ${task.origin.kind === "github" ? "GitHub" : "Google Calendar"}. Try again.`
+          `The task could not be unlinked from ${
+            task.origin.kind === "github"
+              ? "GitHub"
+              : task.origin.kind === "gmail"
+                ? "Gmail"
+                : "Google Calendar"
+          }. Try again.`
         )
       );
     } finally {
@@ -1718,15 +1724,29 @@ function TaskInspector({
             mode={mode}
             online={online}
             readOnly={readOnly}
+            retainedThreadAccountLabel={
+              task.origin?.kind === "gmail" &&
+              task.origin.connectionState === "connected" &&
+              task.origin.sourceState === "available" &&
+              task.origin.draftThreadAvailable
+                ? task.origin.accountLabel
+                : null
+            }
           />
         )}
 
         {task.origin ? (
           <section
-            aria-label={`${task.origin.kind === "github" ? "GitHub" : "Google Calendar"} source`}
+            aria-label={`${
+              task.origin.kind === "github"
+                ? "GitHub"
+                : task.origin.kind === "gmail"
+                  ? "Gmail"
+                  : "Google Calendar"
+            } source`}
             className="flex min-h-11 flex-wrap items-center justify-between gap-2 border-t border-border pt-4 sm:min-h-8"
           >
-            <TaskOriginLink origin={task.origin} taskTitle={task.title} />
+            <TaskOriginLink origin={task.origin} taskTitle={task.title} presentation="detail" />
             <Dialog
               open={unlinkOpen}
               dismissible={!unlinkPending}
@@ -1753,12 +1773,19 @@ function TaskInspector({
                 <DialogHeader>
                   <DialogTitle>
                     Unlink this task from{" "}
-                    {task.origin.kind === "github" ? "GitHub" : "Google Calendar"}?
+                    {task.origin.kind === "github"
+                      ? "GitHub"
+                      : task.origin.kind === "gmail"
+                        ? "Gmail"
+                        : "Google Calendar"}
+                    ?
                   </DialogTitle>
                   <DialogDescription>
                     {task.origin.kind === "github"
                       ? "The task and GitHub item will stay unchanged. The issue or pull request will become available for another Uredan task, and this link cannot be restored directly."
-                      : "The task and Google event will stay unchanged. The event may become available again, and this link cannot be restored directly."}
+                      : task.origin.kind === "gmail"
+                        ? "The task and Gmail message will stay unchanged. This removes only the retained Uredan source link, and it cannot be restored directly."
+                        : "The task and Google event will stay unchanged. The event may become available again, and this link cannot be restored directly."}
                   </DialogDescription>
                 </DialogHeader>
                 {unlinkError ? <InlineError>{unlinkError}</InlineError> : null}

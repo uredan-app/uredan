@@ -6,6 +6,8 @@ Last reviewed: 2026-09-02
 
 Decision:
 [ADR 0048](../adr/0048-gmail-explicit-message-capture-and-reviewed-draft-handoff.md)
+and its accepted alpha implementation amendment,
+[ADR 0050](../adr/0050-alpha-gmail-apps-script-capture-and-source-links.md)
 
 ## User outcome and frequency
 
@@ -37,9 +39,12 @@ same Google email address.
 
 ## Existing journey and regression surface
 
-The current repository contains no Gmail provider, credential, schema, route,
-capability, add-on, Settings section, task action, or test fixture. This brief
-therefore extends existing journeys instead of replacing Gmail behavior:
+The repository now contains the default-off Gmail connection, reviewed-draft,
+provider contract, Settings, provider ingress, atomic capture transaction,
+source presentation, browser/MCP lifecycle capabilities, and checked-in Apps
+Script add-on source. The add-on is not thereby deployed or published, and the
+current candidate still requires exact-SHA staged and provider conformance.
+This brief extends existing journeys instead of replacing Gmail behavior:
 
 - [Settings composition](../../apps/app/src/app/settings/settings-client.tsx)
   renders GitHub and Google Calendar on the canonical Integrations route.
@@ -116,12 +121,15 @@ account slot, and reopened the same synthetic thread. The raw URL, message and
 thread identifiers, OAuth client data, tokens, project number, and deployment
 identifier were not retained in repository evidence.
 
-This is staged-web mechanism evidence, not acceptance of capture. The probe
-required `gmail.addons.current.message.readonly`, which ADR 0048 does not accept
-for v1, and used the Apps Script runtime while Uredan's preparatory transport is
-an HTTP add-on. No exact validator was implemented, no provider-neutral task
-capture ran, and no supported iOS or Android host was exercised. Capture remains
-unavailable and ordinary Planner journeys retain a zero-step delta.
+ADR 0050 accepts this staged-web mechanism for the alpha and accepts
+`gmail.addons.current.message.readonly` only for the Apps Script runtime's exact
+current-message resolution and provider-generated permalink. The accepted
+validator requires HTTPS `mail.google.com`, an explicit non-negative account
+slot, `view=pt`, the exact current thread ID, and only the observed bounded query
+keys. No provider-neutral task capture ran and no supported iOS or Android host
+was exercised, so those remain implementation and release evidence rather than
+claims inferred from the probe. Ordinary Planner journeys retain a zero-step
+delta.
 
 ### Google Workspace and Gmail
 
@@ -241,11 +249,10 @@ When the add-on is opened on a supported Gmail message, one card presents:
 The card does not display or copy body, snippet, quoted history, attachments,
 labels, arbitrary headers, complete recipient lists, task notes, due date,
 priority, status, or labels. Those remain ordinary task controls after capture.
-Both capture actions stay blocked until provider-specific conformance has
-documented and live-verified a provider-supported account-aware link mechanism
-for the staged Gmail hosts and the provider adapter has used its reviewed
-validator for the verified account and exact current message. No Gmail URL
-shape is assumed by this brief. A failed backlink precondition shows one scoped
+Both capture actions stay blocked until the provider adapter has recomputed the
+current-message projection and provider-generated permalink, and the server has
+applied ADR 0050's exact staged-web validator for the verified account and exact
+current thread. A failed backlink precondition shows one scoped
 retry explanation and commits no task, link, or receipt; the integration never
 falls back to an unlinked task. Ordinary manual Quick Add remains available as
 its separate workflow.
@@ -381,8 +388,9 @@ authorize or substitute for production primitives.
 
 ### Data and privacy contract
 
-The capture transport validates Google system and user identity, exact audience,
-host context, authorized scopes, and temporary current-message authority. The
+The Apps Script capture transport validates the Google identity-token issuer,
+lifetime, exact environment Apps Script OAuth client audience, verified subject,
+host context, authorized scope, and temporary current-message authority. The
 server derives the Uredan owner from the verified account mapping. Provider
 tokens and card parameters never supply an owner ID.
 
@@ -441,12 +449,12 @@ administration, not task or draft capability exemptions.
   projector bounds title, reply address, IDs, and references while bodies,
   snippets, attachments, arbitrary headers, thread follow-up, and raw payloads
   remain structurally inaccessible.
-- Provider conformance first documents and live-verifies the provider-supported
-  account-aware link mechanism on staged Gmail web and supported mobile hosts.
-  Only then do compiler/validator fixtures encode that evidenced contract,
-  require the verified account and exact current-message identity, and reject
-  arbitrary event URLs, guessed mailbox-index links, unreviewed redirects,
-  account substitution, malformed encoding, and unsafe schemes.
+- Provider conformance uses the live-verified staged-web Apps Script permalink
+  mechanism. Validator fixtures encode ADR 0050's exact host, account-slot
+  path, query-key allowlist, `view=pt`, and current-thread binding, and reject
+  arbitrary event URLs, account substitution, duplicate or extra query keys,
+  malformed encoding, nested URLs, fragments, ports, credentials, and unsafe
+  schemes. Physical mobile behavior remains a separate evidence gate.
 - Draft adapter exposes only `users.drafts.create`; architecture and request
   tests reject send, update, get, list, delete, message, label, watch, and
   mailbox endpoints.

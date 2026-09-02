@@ -148,11 +148,21 @@ export function createExternalDraftApplicationRuntime(input: {
         });
       }
     },
-    // Retained Gmail threads require a canonical captured-source link. The
-    // accepted capture gates keep that authority unavailable for now.
     threading: {
-      async getRetainedThread() {
-        return null;
+      async getRetainedThread(ownerId, input) {
+        if (input.provider !== "gmail") return null;
+        const retained = await taskRepository.getGmailRetainedDraftThread(ownerId, {
+          taskId: input.taskId,
+          connectionId: input.connectionId
+        });
+        return retained
+          ? {
+              kind: "retained_thread" as const,
+              threadId: retained.threadId,
+              inReplyTo: retained.inReplyTo,
+              references: [...retained.references]
+            }
+          : null;
       }
     },
     commands: commandPort(draftRepository),

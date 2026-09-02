@@ -345,6 +345,89 @@ describe("TaskInspector AI suggestions", () => {
     }
   });
 
+  it("shows a linked Gmail source with account and capture provenance", () => {
+    const html = renderInspector(false, {
+      ...task,
+      origin: {
+        kind: "gmail",
+        linkId: "00000000-0000-4000-8000-000000000397",
+        externalHref:
+          "https://mail.google.com/mail/u/0/?view=pt&th=synthetic_thread_397&search=all&source=sync&tf=1",
+        accountLabel: "work@example.com",
+        connectionState: "connected",
+        sourceState: "available",
+        draftThreadAvailable: true,
+        capturedAt: "2026-09-02T08:15:00.000Z",
+        lastConfirmedAt: "2026-09-02T08:15:00.000Z",
+        linkVersion: 1
+      }
+    });
+
+    const source = html.match(/<section aria-label="Gmail source"[\s\S]*?<\/section>/)?.[0];
+    expect(source).toContain("Open in Gmail");
+    expect(source).toContain("work@example.com");
+    expect(source).toContain("Captured Sep 2, 2026");
+    expect(source).toContain("Last confirmed at capture Sep 2, 2026");
+    expect(source).toContain('href="https://mail.google.com/mail/u/0/?view=pt&amp;th=');
+    expect(source).toContain("Unlink");
+  });
+
+  it("retains unavailable, disconnected Gmail provenance and confirms link removal", async () => {
+    const gmailTask: PlannerTask = {
+      ...task,
+      origin: {
+        kind: "gmail",
+        linkId: "00000000-0000-4000-8000-000000000398",
+        externalHref: null,
+        accountLabel: "personal@example.com",
+        connectionState: "disconnected",
+        sourceState: "unavailable",
+        draftThreadAvailable: false,
+        capturedAt: "2026-09-02T08:15:00.000Z",
+        lastConfirmedAt: "2026-09-02T08:15:00.000Z",
+        linkVersion: 2
+      }
+    };
+    const onUnlink = vi.fn(async () => undefined);
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+
+    const readOnlySource = renderInspector(false, gmailTask, true).match(
+      /<section aria-label="Gmail source"[\s\S]*?<\/section>/
+    )?.[0];
+    expect(readOnlySource).toContain("Gmail · Source link unavailable");
+    expect(readOnlySource).toContain("disabled");
+
+    try {
+      await act(async () => {
+        root.render(inspectorElement(false, gmailTask, false, onUnlink));
+      });
+      expect(container.textContent).toContain("Gmail · Source link unavailable");
+      expect(container.textContent).toContain("personal@example.com · Disconnected");
+      expect(
+        container.querySelector('[aria-label^="Gmail source link unavailable"]')
+      ).not.toBeNull();
+
+      const trigger = [...container.querySelectorAll("button")].find(
+        (button) => button.textContent?.trim() === "Unlink"
+      );
+      await act(async () => trigger!.click());
+      const dialog = document.querySelector('[role="alertdialog"]');
+      expect(dialog?.textContent).toContain("Unlink this task from Gmail?");
+      expect(dialog?.textContent).toContain("task and Gmail message will stay unchanged");
+
+      const confirm = [...document.querySelectorAll("button")].find(
+        (button) => button.textContent?.trim() === "Unlink task"
+      );
+      await act(async () => confirm!.click());
+      expect(onUnlink).toHaveBeenCalledWith(gmailTask);
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
+
   it("disables unlink while task details are read only or offline", () => {
     const linkedTask: PlannerTask = {
       ...task,

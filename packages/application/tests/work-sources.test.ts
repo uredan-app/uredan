@@ -30,7 +30,7 @@ const availableItem = {
   stale: false
 };
 
-function principal(scopes: Array<"tasks:write" | "work-sources:read">) {
+function principal(scopes: Array<"tasks:read" | "tasks:write" | "work-sources:read">) {
   return createTrustedApplicationPrincipal({
     subject: ownerId,
     transport: "mcp",
@@ -52,6 +52,24 @@ function ports(): WorkSourceApplicationPorts {
             { owner: "uredan-app", name: "uredan", sourceContainer: "uredan-app/uredan" }
           ]
         }
+      })),
+      listTaskSources: vi.fn(async (_ownerId, requestedTaskId) => ({
+        taskId: requestedTaskId,
+        sources: [
+          {
+            kind: "gmail" as const,
+            linkId,
+            externalHref:
+              "https://mail.google.com/mail/u/0/?view=pt&th=thread_1&search=all&source=sync&tf=1",
+            accountLabel: "owner@example.test",
+            connectionState: "connected" as const,
+            sourceState: "available" as const,
+            draftThreadAvailable: true,
+            capturedAt: "2026-09-02T09:00:00.000Z",
+            lastConfirmedAt: "2026-09-02T09:00:00.000Z",
+            linkVersion: 1
+          }
+        ]
       }))
     },
     mutations: {
@@ -66,6 +84,11 @@ function ports(): WorkSourceApplicationPorts {
         taskId: input.taskId,
         itemId,
         unlinked: true as const
+      })),
+      detachTaskSource: vi.fn(async (_ownerId, input) => ({
+        taskId: input.taskId,
+        linkId: input.linkId,
+        detached: true as const
       }))
     },
     entitlements: { canWrite: vi.fn(async () => true) },
@@ -162,6 +185,34 @@ describe("work-source application contract", () => {
         idempotencyKey
       })
     ).resolves.toEqual({ taskId, itemId, unlinked: true });
+  });
+
+  it("lists and detaches provider-neutral task sources through versioned parity", async () => {
+    const applicationPorts = ports();
+    const application = createWorkSourceApplication(applicationPorts);
+
+    await expect(
+      application.listTaskSources(principal(["tasks:read"]), { taskId })
+    ).resolves.toMatchObject({
+      taskId,
+      sources: [{ kind: "gmail", linkId, sourceState: "available", linkVersion: 1 }]
+    });
+    expect(applicationPorts.projections.listTaskSources).toHaveBeenCalledWith(ownerId, taskId);
+
+    await expect(
+      application.detachTaskSource(principal(["tasks:write"]), {
+        taskId,
+        linkId,
+        expectedLinkVersion: 1,
+        idempotencyKey
+      })
+    ).resolves.toEqual({ taskId, linkId, detached: true });
+    expect(applicationPorts.mutations!.detachTaskSource).toHaveBeenCalledWith(ownerId, {
+      taskId,
+      linkId,
+      expectedLinkVersion: 1,
+      idempotencyKey
+    });
   });
 
   it("validates server-derived Today and explicit Quick Add properties", () => {

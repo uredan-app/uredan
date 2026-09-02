@@ -6,6 +6,7 @@ export type ScheduledGithubExternalSourceUnlink = Readonly<{
 
 export async function deleteGithubExternalSource(input: {
   taskId: string;
+  linkId?: string;
   expectedLinkVersion: number;
   idempotencyKey: string;
   fetcher?: typeof fetch;
@@ -16,6 +17,7 @@ export async function deleteGithubExternalSource(input: {
       method: "DELETE",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
+        ...(input.linkId ? { linkId: input.linkId } : {}),
         expectedLinkVersion: input.expectedLinkVersion,
         idempotencyKey: input.idempotencyKey
       })
@@ -26,6 +28,7 @@ export async function deleteGithubExternalSource(input: {
 
 export function scheduleGithubExternalSourceUnlink(input: {
   taskId: string;
+  linkId?: string;
   expectedLinkVersion: number;
   idempotencyKey: string;
   mock?: boolean;
@@ -41,6 +44,7 @@ export function scheduleGithubExternalSourceUnlink(input: {
       ? Promise.resolve()
       : deleteGithubExternalSource({
           taskId: input.taskId,
+          linkId: input.linkId,
           expectedLinkVersion: input.expectedLinkVersion,
           idempotencyKey: input.idempotencyKey,
           fetcher: input.fetcher

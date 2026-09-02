@@ -6,10 +6,14 @@ import {
   calendarAccountDeletionFences,
   externalDraftCommands,
   externalDraftReceipts,
+  gmailCaptureReceipts,
+  gmailMessageSourceProjections,
   integrationConnections,
   integrationOAuthTransactions,
   integrationProviderSubjects,
   integrationSourceResources,
+  integrationSourceMutationReceipts,
+  taskIntegrationSourceLinks,
   tasks,
   type ExternalDraftCommand,
   type ExternalDraftReceipt
@@ -900,6 +904,28 @@ export function createExternalDraftRepository(database: Database = getDb()) {
               )
             );
         }
+        if (provider === "gmail") {
+          await transaction
+            .update(gmailMessageSourceProjections)
+            .set({
+              accountLabel: null,
+              subject: "Gmail message",
+              replyTo: null,
+              rfcMessageId: null,
+              references: [],
+              backlinkState: "unavailable",
+              backlinkUnavailableReason: "account_disconnected",
+              version: sql`${gmailMessageSourceProjections.version} + 1`,
+              updatedAt: now
+            })
+            .where(
+              and(
+                eq(gmailMessageSourceProjections.ownerId, ownerId),
+                eq(gmailMessageSourceProjections.connectionId, connectionId),
+                eq(gmailMessageSourceProjections.provider, "gmail")
+              )
+            );
+        }
         const [deleted] = await transaction
           .delete(integrationConnections)
           .where(
@@ -920,6 +946,11 @@ export function createExternalDraftRepository(database: Database = getDb()) {
             sql`not exists (
               select 1 from ${integrationConnections} connection
                where connection.provider_subject_id = ${deleted.providerSubjectId}
+            )`,
+            sql`not exists (
+              select 1 from ${gmailMessageSourceProjections} projection
+               where projection.owner_id = ${ownerId}
+                 and projection.provider_subject_id = ${deleted.providerSubjectId}
             )`
           )
         );
@@ -1026,6 +1057,30 @@ export function createExternalDraftRepository(database: Database = getDb()) {
             )
           )
           .returning({ id: integrationConnections.id });
+        if (provider === "gmail") {
+          await transaction.delete(integrationSourceMutationReceipts).where(
+            and(
+              eq(integrationSourceMutationReceipts.ownerId, ownerId),
+              sql`exists (
+                  select 1 from ${taskIntegrationSourceLinks} source_link
+                   where source_link.owner_id = ${ownerId}
+                     and source_link.id = ${integrationSourceMutationReceipts.linkId}
+                     and source_link.provider = 'gmail'
+                )`
+            )
+          );
+          await transaction
+            .delete(gmailCaptureReceipts)
+            .where(eq(gmailCaptureReceipts.ownerId, ownerId));
+          await transaction
+            .delete(taskIntegrationSourceLinks)
+            .where(
+              and(
+                eq(taskIntegrationSourceLinks.ownerId, ownerId),
+                eq(taskIntegrationSourceLinks.provider, "gmail")
+              )
+            );
+        }
         const purgedSourceResources = await transaction
           .delete(integrationSourceResources)
           .where(

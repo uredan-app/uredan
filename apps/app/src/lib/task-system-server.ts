@@ -1888,6 +1888,7 @@ function serializeTaskVersionConflict(task: TaskView) {
     dueDate: task.dueDate,
     dueTime: task.dueTime,
     origin:
+      task.integrationSourceOrigin ??
       task.externalWorkOrigin ??
       (task.originKind === "google_calendar"
         ? { kind: "google_calendar" as const, externalHref: task.originUrl }

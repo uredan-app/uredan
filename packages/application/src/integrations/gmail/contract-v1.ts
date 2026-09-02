@@ -13,6 +13,19 @@ export const gmailAddOnCaptureScopesV1 = Object.freeze([
 ] as const);
 
 /**
+ * Exact Apps Script runtime scopes accepted by ADR 0050. The temporary
+ * current-message readonly grant is deliberately isolated from the persistent
+ * Settings connection and from every Gmail API operation compiler.
+ */
+export const gmailAppsScriptCaptureScopesV1 = Object.freeze([
+  "https://www.googleapis.com/auth/gmail.addons.execute",
+  "https://www.googleapis.com/auth/gmail.addons.current.message.readonly",
+  "https://www.googleapis.com/auth/script.external_request",
+  "openid",
+  "https://www.googleapis.com/auth/userinfo.email"
+] as const);
+
+/**
  * Settings OAuth also requests `openid` so a connection can be pinned to the
  * immutable Google subject instead of an email presentation label.
  */
@@ -25,7 +38,6 @@ export const gmailDraftScopeV1 = "https://www.googleapis.com/auth/gmail.compose"
 
 export const gmailExcludedScopesV1 = Object.freeze([
   "https://www.googleapis.com/auth/gmail.addons.current.message.action",
-  "https://www.googleapis.com/auth/gmail.addons.current.message.readonly",
   "https://www.googleapis.com/auth/gmail.readonly",
   "https://www.googleapis.com/auth/gmail.metadata",
   "https://www.googleapis.com/auth/gmail.modify",

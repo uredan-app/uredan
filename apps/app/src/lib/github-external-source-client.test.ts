@@ -57,4 +57,31 @@ describe("GitHub external-source unlink Undo", () => {
     expect(committed).toHaveBeenCalledOnce();
     expect(failure).not.toHaveBeenCalled();
   });
+
+  it("includes the exact provider-neutral link ID for Gmail detach", async () => {
+    vi.useFakeTimers();
+    const fetcher = vi.fn(async () => new Response(null, { status: 200 })) as typeof fetch;
+    scheduleGithubExternalSourceUnlink({
+      taskId: "00000000-0000-4000-8000-000000000401",
+      linkId: "00000000-0000-4000-8000-000000000403",
+      expectedLinkVersion: 3,
+      idempotencyKey: "00000000-0000-4000-8000-000000000402",
+      delayMs: 100,
+      fetcher,
+      onFailure: vi.fn()
+    });
+
+    await vi.advanceTimersByTimeAsync(100);
+    expect(fetcher).toHaveBeenCalledWith(
+      "/api/task-system/tasks/00000000-0000-4000-8000-000000000401/external-source",
+      expect.objectContaining({
+        method: "DELETE",
+        body: JSON.stringify({
+          linkId: "00000000-0000-4000-8000-000000000403",
+          expectedLinkVersion: 3,
+          idempotencyKey: "00000000-0000-4000-8000-000000000402"
+        })
+      })
+    );
+  });
 });

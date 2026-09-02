@@ -8,6 +8,12 @@
         "sha256": "2bd0c6e1331583b5520b804e0a91338f0e673f05ef2a1bdc3bd03bf4c8a91049"
       }
     ],
+    "gmail": [
+      {
+        "manifestVersion": 1,
+        "sha256": "fd450c70c9fb57a4d98883aa2dd6f02b4ffab72444daae56440342cb882e98b7"
+      }
+    ],
     "google_calendar": [
       {
         "manifestVersion": 1,
