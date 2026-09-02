@@ -2,7 +2,7 @@
 
 Status: accepted provider UX contract and implementation gate
 
-Last reviewed: 2026-08-30
+Last reviewed: 2026-09-02
 
 Decision:
 [ADR 0048](../adr/0048-gmail-explicit-message-capture-and-reviewed-draft-handoff.md)
@@ -92,17 +92,36 @@ telemetry.
 ### Access limitations
 
 Research used the public repository, stories, tests, accepted Uredan research,
-Google's public developer documentation, and Todoist/Akiflow public first-party
-help. No authenticated Gmail mailbox, Google Workspace add-on deployment,
-Todoist account, or Akiflow account was available, so provider-host focus,
-screen-reader output, installation, mobile tablet support, backlink behavior,
-and live OAuth consent were not exercised. The local mock product has no Gmail
-surface to run, and this documentation-only change creates none. Those limits
-become explicit implementation and staged-provider verification gates.
+Google's public developer documentation, Todoist/Akiflow public first-party
+help, and one isolated synthetic Gmail web probe. The 2026-09-02 probe exercised
+an unpublished Apps Script test add-on and live OAuth consent with one tester;
+it did not exercise Uredan capture, an HTTP add-on deployment, Gmail mobile,
+provider-host screen-reader behavior, a Todoist account, or an Akiflow account.
+No real mailbox content was inspected. Physical-device, accepted-scope,
+runtime, exact-validator, and complete capture evidence remain explicit gates.
 
 ## Current pattern evidence
 
 All external sources below were revalidated on 2026-08-30.
+
+### Live provider evidence: Gmail web
+
+On 2026-09-02, an isolated tester-only Google Cloud project and unpublished
+Apps Script Google Workspace add-on exercised one invented self-addressed Gmail
+message. The add-on used the temporary current-message access token with
+`GmailApp.setCurrentMessageAccessToken`, resolved only that message with
+`GmailApp.getMessageById`, and called `message.getThread().getPermalink()`.
+The returned provider URL opened `mail.google.com`, contained an explicit Gmail
+account slot, and reopened the same synthetic thread. The raw URL, message and
+thread identifiers, OAuth client data, tokens, project number, and deployment
+identifier were not retained in repository evidence.
+
+This is staged-web mechanism evidence, not acceptance of capture. The probe
+required `gmail.addons.current.message.readonly`, which ADR 0048 does not accept
+for v1, and used the Apps Script runtime while Uredan's preparatory transport is
+an HTTP add-on. No exact validator was implemented, no provider-neutral task
+capture ran, and no supported iOS or Android host was exercised. Capture remains
+unavailable and ordinary Planner journeys retain a zero-step delta.
 
 ### Google Workspace and Gmail
 
