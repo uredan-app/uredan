@@ -118,4 +118,54 @@ describe("work-source application rollout", () => {
       ]
     });
   });
+
+  it("projects exact Gmail source links without provider message identifiers", async () => {
+    const repository = {} as WorkSourceRepository;
+    const tasks = {
+      listTaskIntegrationSources: vi.fn(async () => [
+        {
+          kind: "gmail" as const,
+          linkId: "19c6ab32-0904-4a6d-8e96-7b21cc7112ab",
+          taskId: "f6b373e5-7e79-4f5c-bd09-6b5cb903548e",
+          resourceId: "d9f95e2e-c261-48f1-819c-ea4f221bc4fd",
+          relationshipMode: "created_from" as const,
+          externalHref: "https://mail.google.com/mail/u/0/?view=pt&th=synthetic_thread_397",
+          accountLabel: "work@example.test",
+          connectionState: "connected" as const,
+          sourceState: "available" as const,
+          draftThreadAvailable: true,
+          capturedAt: "2026-09-02T08:15:00.000Z",
+          lastConfirmedAt: "2026-09-02T08:15:00.000Z",
+          linkVersion: 1
+        }
+      ])
+    };
+
+    await expect(
+      createWorkSourceProjectionPort(repository, tasks as never).listTaskSources!(
+        allowedOwnerId,
+        "f6b373e5-7e79-4f5c-bd09-6b5cb903548e"
+      )
+    ).resolves.toEqual({
+      taskId: "f6b373e5-7e79-4f5c-bd09-6b5cb903548e",
+      sources: [
+        {
+          kind: "gmail",
+          linkId: "19c6ab32-0904-4a6d-8e96-7b21cc7112ab",
+          externalHref: "https://mail.google.com/mail/u/0/?view=pt&th=synthetic_thread_397",
+          accountLabel: "work@example.test",
+          connectionState: "connected",
+          sourceState: "available",
+          draftThreadAvailable: true,
+          capturedAt: "2026-09-02T08:15:00.000Z",
+          lastConfirmedAt: "2026-09-02T08:15:00.000Z",
+          linkVersion: 1
+        }
+      ]
+    });
+    expect(tasks.listTaskIntegrationSources).toHaveBeenCalledWith(
+      allowedOwnerId,
+      "f6b373e5-7e79-4f5c-bd09-6b5cb903548e"
+    );
+  });
 });

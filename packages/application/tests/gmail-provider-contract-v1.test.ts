@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import providerManifestHistory from "../src/integrations/provider-manifest-history.json";
 import {
   gmailAddOnCaptureScopesV1,
+  gmailAppsScriptCaptureScopesV1,
   gmailCaptureProjectionFieldsV1,
   gmailConnectionBaseScopesV1,
   gmailCurrentMessageMetadataHeadersV1,
@@ -86,11 +87,16 @@ describe("Gmail provider contract v1", () => {
     ).toBe(false);
   });
 
-  it("exports a parsed, default-off Gmail manifest without activating it", () => {
+  it("exports a parsed, registered, and independently default-off Gmail manifest", () => {
     expect(gmailProviderManifestV1).toMatchObject({
       provider: "gmail",
       manifestVersion: 1,
-      durableUrl: { kind: "unavailable" },
+      durableUrl: {
+        kind: "canonical_https",
+        allowedOrigins: ["https://mail.google.com"],
+        query: "allowlisted",
+        allowedQueryKeys: ["view", "th", "search", "source", "tf"]
+      },
       gates: {
         platform: gmailGateNamesV1.platform,
         provider: gmailGateNamesV1.provider
@@ -105,7 +111,7 @@ describe("Gmail provider contract v1", () => {
       directions: {
         capture_link: {
           support: "supported",
-          minimumScopes: gmailAddOnCaptureScopesV1,
+          minimumScopes: gmailAppsScriptCaptureScopesV1,
           escalatedScopes: [],
           providerAccess: "read_only"
         }
@@ -125,11 +131,11 @@ describe("Gmail provider contract v1", () => {
     });
     expect(Object.isFrozen(gmailProviderManifestV1)).toBe(true);
     expect(Object.isFrozen(gmailProviderManifestV1.capabilities)).toBe(true);
-    expect(integrationProviderRegistry.getExact("gmail", 1)).toBeNull();
-    expect(integrationProviderRegistry.manifests.map(({ provider }) => provider)).not.toContain(
+    expect(integrationProviderRegistry.getExact("gmail", 1)).toStrictEqual(gmailProviderManifestV1);
+    expect(integrationProviderRegistry.manifests.map(({ provider }) => provider)).toContain(
       "gmail"
     );
-    expect(providerManifestHistory.providers).not.toHaveProperty("gmail");
+    expect(providerManifestHistory.providers).toHaveProperty("gmail");
   });
 
   it("does not smuggle a rejected Gmail permission into either direction", () => {

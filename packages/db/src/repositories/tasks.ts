@@ -29,10 +29,17 @@ import {
   calendarProjectionStates,
   externalWorkItemObservations,
   externalWorkItems,
+  gmailCaptureReceipts,
+  gmailMessageSourceProjections,
+  integrationConnections,
+  integrationProviderSubjects,
+  integrationSourceResources,
+  integrationSourceMutationReceipts,
   taskChecklistItems,
   taskAttachments,
   taskDue,
   taskExternalWorkLinks,
+  taskIntegrationSourceLinks,
   taskLabelAssignments,
   taskLabels,
   taskLists,
@@ -89,6 +96,7 @@ import {
   TaskReorderConflictError,
   TaskVersionConflictError,
   type ExternalWorkTaskOrigin,
+  type IntegrationSourceTaskOrigin,
   type TaskRepositoryDatabase,
   type TaskView
 } from "./task-helpers";
@@ -100,6 +108,7 @@ export {
   TaskReorderConflictError,
   TaskVersionConflictError,
   type ExternalWorkTaskOrigin,
+  type IntegrationSourceTaskOrigin,
   type TaskRepositoryDatabase,
   type TaskView
 };
@@ -147,6 +156,53 @@ export type CreateExternalWorkItemTaskResult = Readonly<{
   itemId: string;
   linkId: string;
   result: "created" | "already_linked";
+}>;
+
+export interface CreateGmailCurrentMessageTaskInput extends CreateTaskSystemMetadataInput {
+  interactionId: string;
+  requestDigest: string;
+  connectionId: string;
+  providerSubjectId: string;
+  messageId: string;
+  threadId: string;
+  subject: string;
+  replyTo: string | null;
+  rfcMessageId: string | null;
+  references: readonly string[];
+  externalUrl: string;
+  capturedAt: Date;
+  labelIds: string[];
+  beforeTaskId?: string;
+  afterTaskId?: string;
+}
+
+export type CreateGmailCurrentMessageTaskResult = Readonly<{
+  taskId: string;
+  resourceId: string;
+  linkId: string;
+  connectionId: string;
+  result: "created" | "already_linked";
+}>;
+
+export type TaskIntegrationSourceProjection = IntegrationSourceTaskOrigin &
+  Readonly<{
+    linkId: string;
+    taskId: string;
+    resourceId: string;
+    relationshipMode: "created_from" | "attached";
+  }>;
+
+export type GmailRetainedDraftThread = Readonly<{
+  threadId: string;
+  inReplyTo: string;
+  references: readonly string[];
+}>;
+
+export type DetachIntegrationSourceInput = Readonly<{
+  taskId: string;
+  linkId: string;
+  expectedLinkVersion: number;
+  idempotencyKey: string;
 }>;
 
 export interface UnlinkExternalWorkItemInput {
@@ -895,6 +951,101 @@ const createExternalWorkItemTaskInputSchema = z
     }
   });
 
+const gmailProviderIdSchema = z
+  .string()
+  .min(1)
+  .max(512)
+  .regex(/^[A-Za-z0-9_-]+$/);
+const gmailRfcMessageIdSchema = z
+  .string()
+  .max(512)
+  .regex(/^<[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9.-]+>$/);
+const sourceIdentityDigestSchema = z.string().regex(/^[a-f0-9]{64}$/);
+const gmailCurrentMessageTaskInputSchema = z
+  .object({
+    interactionId: z.uuid(),
+    requestDigest: sourceIdentityDigestSchema,
+    connectionId: z.uuid(),
+    providerSubjectId: z.uuid(),
+    messageId: gmailProviderIdSchema,
+    threadId: gmailProviderIdSchema,
+    subject: z.string().trim().min(1).max(500),
+    replyTo: z.email().max(320).nullable(),
+    rfcMessageId: gmailRfcMessageIdSchema.nullable(),
+    references: z.array(gmailRfcMessageIdSchema).max(50),
+    externalUrl: z
+      .url()
+      .max(2_048)
+      .refine((value) => {
+        const url = new URL(value);
+        return (
+          url.protocol === "https:" &&
+          url.hostname === "mail.google.com" &&
+          !url.username &&
+          !url.password &&
+          !url.hash &&
+          /^\/mail\/u\/[0-9]+\/$/.test(url.pathname)
+        );
+      }),
+    capturedAt: z.date(),
+    id: z.uuid().optional(),
+    title: z.string().trim().min(1).max(500),
+    notes: z.string().max(10_000).nullable().optional().default(null),
+    plannedMinutes: z.number().int().min(1).max(1_440).nullable().optional().default(null),
+    plannedStartMinutes: z
+      .number()
+      .int()
+      .min(0)
+      .max(1_439)
+      .multipleOf(5)
+      .nullable()
+      .optional()
+      .default(null),
+    priority: z.enum(["none", "low", "medium", "high"]).optional().default("none"),
+    plannedDate: z.string().nullable().optional().default(null),
+    backlogWeekStart: z.string().nullable().optional().default(null),
+    sortKey: z.number().finite().optional(),
+    listId: z.uuid().nullable(),
+    organizationSortKey: z.number().finite().optional(),
+    dueDate: z.string().nullable().optional().default(null),
+    dueTime: z.string().nullable().optional().default(null),
+    labelIds: z.array(z.uuid()).max(100),
+    beforeTaskId: z.uuid().optional(),
+    afterTaskId: z.uuid().optional()
+  })
+  .strict()
+  .superRefine(
+    (
+      { beforeTaskId, afterTaskId, labelIds, references, providerSubjectId, messageId },
+      context
+    ) => {
+      if (beforeTaskId && afterTaskId) {
+        context.addIssue({
+          code: "custom",
+          message: "A destination can use a before or after anchor, not both."
+        });
+      }
+      if (new Set(labelIds).size !== labelIds.length) {
+        context.addIssue({ code: "custom", message: "Label IDs must be unique." });
+      }
+      if (new Set(references).size !== references.length) {
+        context.addIssue({ code: "custom", message: "Gmail References must be unique." });
+      }
+      if (`${providerSubjectId}:${messageId}`.length > 512) {
+        context.addIssue({ code: "custom", message: "The Gmail message identity is too long." });
+      }
+    }
+  );
+
+const detachIntegrationSourceInputSchema = z
+  .object({
+    taskId: z.uuid(),
+    linkId: z.uuid(),
+    expectedLinkVersion: z.number().int().positive(),
+    idempotencyKey: z.uuid()
+  })
+  .strict();
+
 const unlinkExternalWorkItemInputSchema = z
   .object({
     taskId: z.uuid(),
@@ -902,8 +1053,6 @@ const unlinkExternalWorkItemInputSchema = z
     idempotencyKey: z.uuid()
   })
   .strict();
-
-const sourceIdentityDigestSchema = z.string().regex(/^[a-f0-9]{64}$/);
 
 const EXTERNAL_WORK_IDENTITY_UNAVAILABLE = "The external work item identity could not be verified.";
 const EXTERNAL_WORK_IDENTITY_CONFLICT =
@@ -2008,6 +2157,624 @@ export function createTaskRepository<TQueryResult extends PgQueryResultHKT = PgQ
       });
     },
 
+    async createFromGmailCurrentMessage(
+      ownerIdValue: string,
+      inputValue: CreateGmailCurrentMessageTaskInput
+    ): Promise<CreateGmailCurrentMessageTaskResult> {
+      const ownerId = z.uuid().parse(ownerIdValue);
+      const input = gmailCurrentMessageTaskInputSchema.parse(inputValue);
+      const requestDigest = input.requestDigest;
+      return runTaskTransaction(database, async (taskDatabase) => {
+        await reconcileOwnerTaskChanges(taskDatabase, ownerId);
+        const [receipt] = await taskDatabase
+          .select()
+          .from(gmailCaptureReceipts)
+          .where(
+            and(
+              eq(gmailCaptureReceipts.ownerId, ownerId),
+              eq(gmailCaptureReceipts.interactionId, input.interactionId)
+            )
+          )
+          .limit(1);
+        if (receipt) {
+          if (receipt.requestDigest !== requestDigest) {
+            throw new TaskConflictError(
+              "The Gmail interaction was already used for another capture."
+            );
+          }
+          return {
+            taskId: receipt.taskId,
+            resourceId: receipt.resourceId,
+            linkId: receipt.linkId,
+            connectionId: receipt.connectionId,
+            result: receipt.created ? "created" : "already_linked"
+          };
+        }
+
+        const [connection] = await taskDatabase
+          .select({
+            id: integrationConnections.id,
+            providerSubjectId: integrationConnections.providerSubjectId,
+            accountLabel: integrationConnections.accountLabel,
+            health: integrationConnections.health,
+            state: integrationConnections.state
+          })
+          .from(integrationConnections)
+          .innerJoin(
+            integrationProviderSubjects,
+            and(
+              eq(integrationProviderSubjects.ownerId, integrationConnections.ownerId),
+              eq(integrationProviderSubjects.id, integrationConnections.providerSubjectId)
+            )
+          )
+          .where(
+            and(
+              eq(integrationConnections.ownerId, ownerId),
+              eq(integrationConnections.id, input.connectionId),
+              eq(integrationConnections.providerSubjectId, input.providerSubjectId),
+              eq(integrationProviderSubjects.provider, "gmail"),
+              eq(integrationProviderSubjects.providerInstance, "gmail.google.com")
+            )
+          )
+          .limit(1)
+          .for("key share");
+        if (!connection || connection.health !== "healthy" || connection.state !== null) {
+          throw new TaskConflictError("The Gmail account is unavailable for capture.");
+        }
+
+        const immutableResourceId = `${connection.providerSubjectId}:${input.messageId}`;
+        if (immutableResourceId.length > 512) {
+          throw new TaskConflictError("The Gmail message identity could not be verified.");
+        }
+        const sourceIdentity = {
+          provider: "gmail",
+          providerInstanceId: "gmail.google.com",
+          resourceType: "message",
+          immutableResourceId
+        } as const;
+        let sourceIdentityDigest: string;
+        try {
+          if (!dependencies.createSourceIdentityDigest) throw new Error("missing digester");
+          sourceIdentityDigest = dependencies.createSourceIdentityDigest({
+            ownerId,
+            identity: sourceIdentity
+          });
+        } catch {
+          throw new TaskConflictError("The Gmail message identity could not be verified.");
+        }
+        if (!sourceIdentityDigestSchema.safeParse(sourceIdentityDigest).success) {
+          throw new TaskConflictError("The Gmail message identity could not be verified.");
+        }
+
+        const [retainedResource] = await taskDatabase
+          .select()
+          .from(integrationSourceResources)
+          .where(
+            and(
+              eq(integrationSourceResources.ownerId, ownerId),
+              eq(integrationSourceResources.sourceIdentityDigest, sourceIdentityDigest)
+            )
+          )
+          .limit(1)
+          .for("update");
+        if (
+          retainedResource &&
+          (retainedResource.provider !== sourceIdentity.provider ||
+            retainedResource.providerInstance !== sourceIdentity.providerInstanceId ||
+            retainedResource.resourceType !== sourceIdentity.resourceType ||
+            retainedResource.immutableResourceId !== sourceIdentity.immutableResourceId ||
+            retainedResource.lifecycleState !== "available")
+        ) {
+          throw new TaskConflictError(
+            "The Gmail message identity conflicts with a retained source."
+          );
+        }
+        const [createdResource] = retainedResource
+          ? [retainedResource]
+          : await taskDatabase
+              .insert(integrationSourceResources)
+              .values({
+                ownerId,
+                provider: sourceIdentity.provider,
+                providerInstance: sourceIdentity.providerInstanceId,
+                resourceType: sourceIdentity.resourceType,
+                immutableResourceId: sourceIdentity.immutableResourceId,
+                sourceIdentityDigest,
+                createdAt: input.capturedAt,
+                updatedAt: input.capturedAt
+              })
+              .returning();
+        if (!createdResource) {
+          throw new TaskConflictError("The Gmail source could not be retained.");
+        }
+        const resource = createdResource;
+
+        const [existingLink] = await taskDatabase
+          .select({
+            id: taskIntegrationSourceLinks.id,
+            taskId: taskIntegrationSourceLinks.taskId
+          })
+          .from(taskIntegrationSourceLinks)
+          .where(
+            and(
+              eq(taskIntegrationSourceLinks.ownerId, ownerId),
+              eq(taskIntegrationSourceLinks.resourceId, resource.id),
+              eq(taskIntegrationSourceLinks.provider, "gmail"),
+              eq(taskIntegrationSourceLinks.state, "active")
+            )
+          )
+          .limit(1)
+          .for("update");
+        if (existingLink) {
+          const [projection] = await taskDatabase
+            .select({
+              resourceId: gmailMessageSourceProjections.resourceId,
+              messageId: gmailMessageSourceProjections.messageId,
+              threadId: gmailMessageSourceProjections.threadId
+            })
+            .from(gmailMessageSourceProjections)
+            .where(
+              and(
+                eq(gmailMessageSourceProjections.ownerId, ownerId),
+                eq(gmailMessageSourceProjections.resourceId, resource.id),
+                eq(gmailMessageSourceProjections.provider, "gmail")
+              )
+            )
+            .limit(1);
+          if (!projection) {
+            throw new TaskConflictError("The retained Gmail source is incomplete.");
+          }
+          if (projection.messageId !== input.messageId || projection.threadId !== input.threadId) {
+            throw new TaskConflictError(
+              "The Gmail message conflicts with its retained projection."
+            );
+          }
+          await taskDatabase
+            .update(gmailMessageSourceProjections)
+            .set({
+              connectionId: connection.id,
+              providerSubjectId: connection.providerSubjectId,
+              accountLabel: connection.accountLabel,
+              subject: input.subject,
+              replyTo: input.replyTo,
+              rfcMessageId: input.rfcMessageId,
+              references: [...input.references],
+              externalUrl: input.externalUrl,
+              backlinkState: "available",
+              backlinkUnavailableReason: null,
+              lastConfirmedAt: input.capturedAt,
+              version: sql`${gmailMessageSourceProjections.version} + 1`,
+              updatedAt: input.capturedAt
+            })
+            .where(
+              and(
+                eq(gmailMessageSourceProjections.ownerId, ownerId),
+                eq(gmailMessageSourceProjections.resourceId, resource.id),
+                eq(gmailMessageSourceProjections.provider, "gmail")
+              )
+            );
+          await taskDatabase.insert(gmailCaptureReceipts).values({
+            ownerId,
+            interactionId: input.interactionId,
+            requestDigest,
+            connectionId: connection.id,
+            providerSubjectId: connection.providerSubjectId,
+            taskId: existingLink.taskId,
+            resourceId: resource.id,
+            linkId: existingLink.id,
+            created: false,
+            createdAt: input.capturedAt
+          });
+          return {
+            taskId: existingLink.taskId,
+            resourceId: resource.id,
+            linkId: existingLink.id,
+            connectionId: connection.id,
+            result: "already_linked"
+          };
+        }
+
+        if (input.labelIds.length > 0) {
+          const labels = await taskDatabase
+            .select({ id: taskLabels.id })
+            .from(taskLabels)
+            .where(
+              and(
+                eq(taskLabels.ownerId, ownerId),
+                inArray(taskLabels.id, input.labelIds),
+                isNull(taskLabels.archivedAt),
+                input.listId === null
+                  ? isNull(taskLabels.listId)
+                  : eq(taskLabels.listId, input.listId)
+              )
+            );
+          if (labels.length !== input.labelIds.length) {
+            throw new TaskConflictError("A selected label is unavailable for this destination.");
+          }
+        }
+
+        const placement = {
+          plannedDate: input.plannedDate,
+          backlogWeekStart: input.backlogWeekStart
+        };
+        const anchoredPlanKey = await anchoredSortKey(taskDatabase, ownerId, {
+          beforeTaskId: input.beforeTaskId,
+          afterTaskId: input.afterTaskId,
+          placement,
+          listId: input.listId,
+          organization: false
+        });
+        const anchoredOrganizationKey = await anchoredSortKey(taskDatabase, ownerId, {
+          beforeTaskId: input.beforeTaskId,
+          afterTaskId: input.afterTaskId,
+          placement,
+          listId: input.listId,
+          organization: true
+        });
+        const task = await createTaskRecord(
+          taskDatabase,
+          ownerId,
+          {
+            id: input.id,
+            title: input.title,
+            notes: input.notes,
+            plannedMinutes: input.plannedMinutes,
+            plannedStartMinutes: input.plannedStartMinutes,
+            priority: input.priority,
+            plannedDate: input.plannedDate,
+            backlogWeekStart: input.backlogWeekStart,
+            sortKey: anchoredPlanKey ?? input.sortKey
+          },
+          {
+            listId: input.listId,
+            organizationSortKey: anchoredOrganizationKey ?? input.organizationSortKey,
+            dueDate: input.dueDate,
+            dueTime: input.dueTime
+          }
+        );
+        if (input.labelIds.length > 0) {
+          await taskDatabase
+            .insert(taskLabelAssignments)
+            .values(input.labelIds.map((labelId) => ({ ownerId, taskId: task.id, labelId })));
+        }
+
+        const [retainedProjection] = await taskDatabase
+          .select()
+          .from(gmailMessageSourceProjections)
+          .where(
+            and(
+              eq(gmailMessageSourceProjections.ownerId, ownerId),
+              eq(gmailMessageSourceProjections.resourceId, resource.id)
+            )
+          )
+          .limit(1)
+          .for("update");
+        if (
+          retainedProjection &&
+          (retainedProjection.provider !== "gmail" ||
+            retainedProjection.messageId !== input.messageId ||
+            retainedProjection.threadId !== input.threadId)
+        ) {
+          throw new TaskConflictError("The Gmail message conflicts with its retained projection.");
+        }
+        if (retainedProjection) {
+          await taskDatabase
+            .update(gmailMessageSourceProjections)
+            .set({
+              connectionId: connection.id,
+              providerSubjectId: connection.providerSubjectId,
+              accountLabel: connection.accountLabel,
+              subject: input.subject,
+              replyTo: input.replyTo,
+              rfcMessageId: input.rfcMessageId,
+              references: [...input.references],
+              externalUrl: input.externalUrl,
+              backlinkState: "available",
+              backlinkUnavailableReason: null,
+              lastConfirmedAt: input.capturedAt,
+              version: sql`${gmailMessageSourceProjections.version} + 1`,
+              updatedAt: input.capturedAt
+            })
+            .where(
+              and(
+                eq(gmailMessageSourceProjections.ownerId, ownerId),
+                eq(gmailMessageSourceProjections.resourceId, resource.id)
+              )
+            );
+        } else {
+          await taskDatabase.insert(gmailMessageSourceProjections).values({
+            ownerId,
+            resourceId: resource.id,
+            provider: "gmail",
+            connectionId: connection.id,
+            providerSubjectId: connection.providerSubjectId,
+            accountLabel: connection.accountLabel,
+            messageId: input.messageId,
+            threadId: input.threadId,
+            subject: input.subject,
+            replyTo: input.replyTo,
+            rfcMessageId: input.rfcMessageId,
+            references: [...input.references],
+            externalUrl: input.externalUrl,
+            capturedAt: input.capturedAt,
+            lastConfirmedAt: input.capturedAt,
+            createdAt: input.capturedAt,
+            updatedAt: input.capturedAt
+          });
+        }
+        const [link] = await taskDatabase
+          .insert(taskIntegrationSourceLinks)
+          .values({
+            ownerId,
+            taskId: task.id,
+            resourceId: resource.id,
+            provider: "gmail",
+            relationshipMode: "created_from",
+            directionPolicyVersion: "gmail-capture-read-only-v1",
+            state: "active",
+            createdAt: input.capturedAt,
+            updatedAt: input.capturedAt
+          })
+          .returning({ id: taskIntegrationSourceLinks.id });
+        if (!link) throw new TaskConflictError("The Gmail task link could not be created.");
+        await taskDatabase.insert(gmailCaptureReceipts).values({
+          ownerId,
+          interactionId: input.interactionId,
+          requestDigest,
+          connectionId: connection.id,
+          providerSubjectId: connection.providerSubjectId,
+          taskId: task.id,
+          resourceId: resource.id,
+          linkId: link.id,
+          created: true,
+          createdAt: input.capturedAt
+        });
+        return {
+          taskId: task.id,
+          resourceId: resource.id,
+          linkId: link.id,
+          connectionId: connection.id,
+          result: "created"
+        };
+      });
+    },
+
+    async listTaskIntegrationSources(
+      ownerIdValue: string,
+      taskIdValue: string
+    ): Promise<TaskIntegrationSourceProjection[]> {
+      const ownerId = z.uuid().parse(ownerIdValue);
+      const taskId = z.uuid().parse(taskIdValue);
+      return database
+        .select({
+          linkId: taskIntegrationSourceLinks.id,
+          taskId: taskIntegrationSourceLinks.taskId,
+          resourceId: taskIntegrationSourceLinks.resourceId,
+          relationshipMode: taskIntegrationSourceLinks.relationshipMode,
+          kind: sql<"gmail">`'gmail'`,
+          externalHref: sql<string | null>`case
+            when ${integrationSourceResources.lifecycleState} = 'available'
+              and ${gmailMessageSourceProjections.backlinkState} = 'available'
+              and ${integrationConnections.id} is not null
+              and ${integrationConnections.health} = 'healthy'
+              and ${integrationConnections.state} is null
+            then ${gmailMessageSourceProjections.externalUrl}
+            else null
+          end`,
+          accountLabel: gmailMessageSourceProjections.accountLabel,
+          connectionState: sql<IntegrationSourceTaskOrigin["connectionState"]>`case
+            when ${integrationConnections.id} is not null
+              and ${integrationConnections.health} = 'healthy'
+              and ${integrationConnections.state} is null
+            then 'connected'
+            else 'disconnected'
+          end`,
+          sourceState: sql<IntegrationSourceTaskOrigin["sourceState"]>`case
+            when ${integrationSourceResources.lifecycleState} = 'available'
+              and ${gmailMessageSourceProjections.backlinkState} = 'available'
+              and ${integrationConnections.id} is not null
+              and ${integrationConnections.health} = 'healthy'
+              and ${integrationConnections.state} is null
+            then 'available'
+            else 'unavailable'
+          end`,
+          draftThreadAvailable: sql<boolean>`${gmailMessageSourceProjections.rfcMessageId} is not null
+            and ${integrationSourceResources.lifecycleState} = 'available'
+            and ${gmailMessageSourceProjections.backlinkState} = 'available'
+            and ${integrationConnections.id} is not null
+            and ${integrationConnections.health} = 'healthy'
+            and ${integrationConnections.state} is null`,
+          capturedAt: sql<string>`${gmailMessageSourceProjections.capturedAt}::text`,
+          lastConfirmedAt: sql<string>`${gmailMessageSourceProjections.lastConfirmedAt}::text`,
+          linkVersion: taskIntegrationSourceLinks.version
+        })
+        .from(taskIntegrationSourceLinks)
+        .innerJoin(
+          gmailMessageSourceProjections,
+          and(
+            eq(gmailMessageSourceProjections.ownerId, taskIntegrationSourceLinks.ownerId),
+            eq(gmailMessageSourceProjections.resourceId, taskIntegrationSourceLinks.resourceId),
+            eq(gmailMessageSourceProjections.provider, taskIntegrationSourceLinks.provider)
+          )
+        )
+        .innerJoin(
+          integrationSourceResources,
+          and(
+            eq(integrationSourceResources.ownerId, taskIntegrationSourceLinks.ownerId),
+            eq(integrationSourceResources.id, taskIntegrationSourceLinks.resourceId),
+            eq(integrationSourceResources.provider, taskIntegrationSourceLinks.provider)
+          )
+        )
+        .leftJoin(
+          integrationConnections,
+          and(
+            eq(integrationConnections.ownerId, taskIntegrationSourceLinks.ownerId),
+            eq(integrationConnections.id, gmailMessageSourceProjections.connectionId)
+          )
+        )
+        .where(
+          and(
+            eq(taskIntegrationSourceLinks.ownerId, ownerId),
+            eq(taskIntegrationSourceLinks.taskId, taskId),
+            eq(taskIntegrationSourceLinks.provider, "gmail"),
+            eq(taskIntegrationSourceLinks.state, "active")
+          )
+        )
+        .orderBy(
+          sql`case ${taskIntegrationSourceLinks.relationshipMode} when 'created_from' then 0 else 1 end`,
+          asc(taskIntegrationSourceLinks.createdAt),
+          asc(taskIntegrationSourceLinks.id)
+        ) as Promise<TaskIntegrationSourceProjection[]>;
+    },
+
+    async getGmailRetainedDraftThread(
+      ownerIdValue: string,
+      inputValue: Readonly<{ taskId: string; connectionId: string }>
+    ): Promise<GmailRetainedDraftThread | null> {
+      const ownerId = z.uuid().parse(ownerIdValue);
+      const input = z
+        .object({ taskId: z.uuid(), connectionId: z.uuid() })
+        .strict()
+        .parse(inputValue);
+      const [thread] = await database
+        .select({
+          threadId: gmailMessageSourceProjections.threadId,
+          inReplyTo: gmailMessageSourceProjections.rfcMessageId,
+          references: gmailMessageSourceProjections.references
+        })
+        .from(taskIntegrationSourceLinks)
+        .innerJoin(
+          gmailMessageSourceProjections,
+          and(
+            eq(gmailMessageSourceProjections.ownerId, taskIntegrationSourceLinks.ownerId),
+            eq(gmailMessageSourceProjections.resourceId, taskIntegrationSourceLinks.resourceId),
+            eq(gmailMessageSourceProjections.provider, taskIntegrationSourceLinks.provider)
+          )
+        )
+        .innerJoin(
+          integrationSourceResources,
+          and(
+            eq(integrationSourceResources.ownerId, taskIntegrationSourceLinks.ownerId),
+            eq(integrationSourceResources.id, taskIntegrationSourceLinks.resourceId),
+            eq(integrationSourceResources.provider, taskIntegrationSourceLinks.provider)
+          )
+        )
+        .innerJoin(
+          integrationConnections,
+          and(
+            eq(integrationConnections.ownerId, taskIntegrationSourceLinks.ownerId),
+            eq(integrationConnections.id, gmailMessageSourceProjections.connectionId),
+            eq(
+              integrationConnections.providerSubjectId,
+              gmailMessageSourceProjections.providerSubjectId
+            )
+          )
+        )
+        .innerJoin(
+          integrationProviderSubjects,
+          and(
+            eq(integrationProviderSubjects.ownerId, taskIntegrationSourceLinks.ownerId),
+            eq(integrationProviderSubjects.id, integrationConnections.providerSubjectId),
+            eq(integrationProviderSubjects.provider, "gmail"),
+            eq(integrationProviderSubjects.providerInstance, "gmail.google.com")
+          )
+        )
+        .where(
+          and(
+            eq(taskIntegrationSourceLinks.ownerId, ownerId),
+            eq(taskIntegrationSourceLinks.taskId, input.taskId),
+            eq(taskIntegrationSourceLinks.provider, "gmail"),
+            eq(taskIntegrationSourceLinks.state, "active"),
+            eq(integrationConnections.id, input.connectionId),
+            eq(integrationConnections.health, "healthy"),
+            isNull(integrationConnections.state),
+            eq(integrationSourceResources.lifecycleState, "available"),
+            eq(gmailMessageSourceProjections.backlinkState, "available"),
+            isNotNull(gmailMessageSourceProjections.rfcMessageId)
+          )
+        )
+        .orderBy(
+          sql`case ${taskIntegrationSourceLinks.relationshipMode} when 'created_from' then 0 else 1 end`,
+          asc(taskIntegrationSourceLinks.createdAt),
+          asc(taskIntegrationSourceLinks.id)
+        )
+        .limit(1);
+      if (!thread?.inReplyTo) return null;
+      return {
+        threadId: thread.threadId,
+        inReplyTo: thread.inReplyTo,
+        references: thread.references
+      };
+    },
+
+    async detachIntegrationSource(
+      ownerIdValue: string,
+      inputValue: DetachIntegrationSourceInput
+    ): Promise<{ taskId: string; linkId: string; detached: true }> {
+      const ownerId = z.uuid().parse(ownerIdValue);
+      const input = detachIntegrationSourceInputSchema.parse(inputValue);
+      const requestHash = stableMutationHash(input);
+      return runTaskTransaction(database, async (taskDatabase) => {
+        await reconcileOwnerTaskChanges(taskDatabase, ownerId);
+        const [receipt] = await taskDatabase
+          .select()
+          .from(integrationSourceMutationReceipts)
+          .where(
+            and(
+              eq(integrationSourceMutationReceipts.ownerId, ownerId),
+              eq(integrationSourceMutationReceipts.idempotencyKey, input.idempotencyKey)
+            )
+          )
+          .limit(1);
+        if (receipt) {
+          if (
+            receipt.operation !== "detach" ||
+            receipt.requestHash !== requestHash ||
+            receipt.taskId !== input.taskId ||
+            receipt.linkId !== input.linkId
+          ) {
+            throw new TaskConflictError("The idempotency key was already used for another change.");
+          }
+          return { taskId: receipt.taskId, linkId: receipt.linkId, detached: true as const };
+        }
+        const detachedAt = new Date();
+        const [detached] = await taskDatabase
+          .update(taskIntegrationSourceLinks)
+          .set({
+            state: "detached",
+            detachedAt,
+            detachedReason: "user_unlinked",
+            version: sql`${taskIntegrationSourceLinks.version} + 1`,
+            updatedAt: detachedAt
+          })
+          .where(
+            and(
+              eq(taskIntegrationSourceLinks.ownerId, ownerId),
+              eq(taskIntegrationSourceLinks.id, input.linkId),
+              eq(taskIntegrationSourceLinks.taskId, input.taskId),
+              eq(taskIntegrationSourceLinks.provider, "gmail"),
+              eq(taskIntegrationSourceLinks.state, "active"),
+              eq(taskIntegrationSourceLinks.version, input.expectedLinkVersion)
+            )
+          )
+          .returning({ id: taskIntegrationSourceLinks.id });
+        if (!detached) {
+          throw new TaskConflictError("The Gmail source link changed. Refresh and try again.");
+        }
+        await updateTaskVersion(taskDatabase, ownerId, input.taskId);
+        await taskDatabase.insert(integrationSourceMutationReceipts).values({
+          ownerId,
+          idempotencyKey: input.idempotencyKey,
+          operation: "detach",
+          requestHash,
+          taskId: input.taskId,
+          linkId: detached.id,
+          createdAt: detachedAt
+        });
+        return { taskId: input.taskId, linkId: detached.id, detached: true };
+      });
+    },
+
     async unlinkExternalWorkItem(
       ownerId: string,
       inputValue: UnlinkExternalWorkItemInput
@@ -2864,6 +3631,18 @@ export function createTaskRepository<TQueryResult extends PgQueryResultHKT = PgQ
           { trashed: true }
         );
         const revision = await allocateOwnerTaskRevision(taskDatabase, ownerId);
+        const retainedSourceLinks = await taskDatabase
+          .select({
+            id: taskIntegrationSourceLinks.id,
+            resourceId: taskIntegrationSourceLinks.resourceId
+          })
+          .from(taskIntegrationSourceLinks)
+          .where(
+            and(
+              eq(taskIntegrationSourceLinks.ownerId, ownerId),
+              eq(taskIntegrationSourceLinks.taskId, taskId)
+            )
+          );
         const attachmentPathnames = await taskDatabase
           .select({ pathname: taskAttachments.pathname })
           .from(taskAttachments)
@@ -2896,6 +3675,34 @@ export function createTaskRepository<TQueryResult extends PgQueryResultHKT = PgQ
           const active = await getActiveTaskView(taskDatabase, ownerId, taskId);
           if (active) throw new TaskNotTrashedError();
           throw new TaskNotFoundError(taskId);
+        }
+        await taskDatabase
+          .delete(gmailCaptureReceipts)
+          .where(
+            and(eq(gmailCaptureReceipts.ownerId, ownerId), eq(gmailCaptureReceipts.taskId, taskId))
+          );
+        if (retainedSourceLinks.length > 0) {
+          const linkIds = retainedSourceLinks.map(({ id }) => id);
+          const resourceIds = [...new Set(retainedSourceLinks.map(({ resourceId }) => resourceId))];
+          await taskDatabase
+            .delete(integrationSourceMutationReceipts)
+            .where(
+              and(
+                eq(integrationSourceMutationReceipts.ownerId, ownerId),
+                inArray(integrationSourceMutationReceipts.linkId, linkIds)
+              )
+            );
+          await taskDatabase.delete(integrationSourceResources).where(
+            and(
+              eq(integrationSourceResources.ownerId, ownerId),
+              inArray(integrationSourceResources.id, resourceIds),
+              sql`not exists (
+                  select 1 from ${taskIntegrationSourceLinks} retained_link
+                   where retained_link.owner_id = ${ownerId}
+                     and retained_link.resource_id = ${integrationSourceResources.id}
+                )`
+            )
+          );
         }
         await recordOwnerTaskChanges(taskDatabase, ownerId, revision, [
           { taskId, changeKind: "delete" }

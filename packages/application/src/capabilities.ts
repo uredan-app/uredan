@@ -11,6 +11,10 @@ import {
   type ExternalDraftCapabilityId as ExternalDraftManifestCapabilityId
 } from "./external-drafts/schemas";
 import {
+  gmailAppsScriptCaptureRequestSchemaV1,
+  gmailAppsScriptCaptureResultSchemaV1
+} from "./integrations/gmail/apps-script-capture-v1";
+import {
   workSourceCapabilitySchemasById,
   type WorkSourceCapabilityId as WorkSourceManifestCapabilityId
 } from "./work-sources/schemas";
@@ -274,7 +278,11 @@ const manifestCapabilitySchemasById = {
   ...taskCapabilitySchemasById,
   ...calendarCapabilitySchemasById,
   ...workSourceCapabilitySchemasById,
-  ...externalDraftCapabilitySchemasById
+  ...externalDraftCapabilitySchemasById,
+  "gmail.current_message.capture_v1": {
+    input: gmailAppsScriptCaptureRequestSchemaV1,
+    output: gmailAppsScriptCaptureResultSchemaV1
+  }
 };
 
 export type TaskCapabilityId = keyof typeof taskCapabilitySchemasById;

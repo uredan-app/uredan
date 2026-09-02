@@ -123,7 +123,8 @@ function destinationMetadata(input: WorkItemCreateTaskInput, today: string): Des
 }
 
 export function createWorkSourceProjectionPort(
-  repository: WorkSourceRepository
+  repository: WorkSourceRepository,
+  tasks?: Pick<ReturnType<typeof createTaskRepository>, "listTaskIntegrationSources">
 ): WorkSourceProjectionPort {
   return {
     async listAvailable(ownerId, input) {
@@ -155,14 +156,39 @@ export function createWorkSourceProjectionPort(
           stale: item.stale
         }))
       };
+    },
+    async listTaskSources(ownerId, taskId) {
+      const taskRepository =
+        tasks ??
+        createTaskRepository(undefined, {
+          createSourceIdentityDigest: createIntegrationSourceIdentityDigestV1
+        });
+      const sources = await taskRepository.listTaskIntegrationSources(ownerId, taskId);
+      return {
+        taskId,
+        sources: sources.map((source) => ({
+          kind: source.kind,
+          linkId: source.linkId,
+          externalHref: source.externalHref,
+          accountLabel: source.accountLabel,
+          connectionState: source.connectionState,
+          sourceState: source.sourceState,
+          draftThreadAvailable: source.draftThreadAvailable,
+          capturedAt: source.capturedAt,
+          lastConfirmedAt: source.lastConfirmedAt,
+          linkVersion: source.linkVersion
+        }))
+      };
     }
   };
 }
 
-function createWorkSourceMutationPort(repository: WorkSourceRepository): WorkSourceMutationPort {
-  const tasks = createTaskRepository(undefined, {
+function createWorkSourceMutationPort(
+  repository: WorkSourceRepository,
+  tasks = createTaskRepository(undefined, {
     createSourceIdentityDigest: createIntegrationSourceIdentityDigestV1
-  });
+  })
+): WorkSourceMutationPort {
   const profiles = createProfileRepository();
   return {
     async createTask(ownerId, input) {
@@ -213,6 +239,19 @@ function createWorkSourceMutationPort(repository: WorkSourceRepository): WorkSou
         }
         throw error;
       }
+    },
+    async detachTaskSource(ownerId, input) {
+      try {
+        return await tasks.detachIntegrationSource(ownerId, input);
+      } catch (error) {
+        if (error instanceof TaskNotFoundError) {
+          throw new ApplicationError("NOT_FOUND", "The linked task was not found.");
+        }
+        if (error instanceof TaskConflictError) {
+          throw new ApplicationError("CONFLICT", error.message);
+        }
+        throw error;
+      }
     }
   };
 }
@@ -242,12 +281,15 @@ export type WorkSourceApplicationRuntime = Readonly<{
 export function createWorkSourceApplicationRuntime(
   repository: WorkSourceRepository = createWorkSourceRepository()
 ): WorkSourceApplicationRuntime {
-  const projections = createWorkSourceProjectionPort(repository);
+  const tasks = createTaskRepository(undefined, {
+    createSourceIdentityDigest: createIntegrationSourceIdentityDigestV1
+  });
+  const projections = createWorkSourceProjectionPort(repository, tasks);
   return {
     projections,
     application: createWorkSourceApplication({
       projections,
-      mutations: createWorkSourceMutationPort(repository),
+      mutations: createWorkSourceMutationPort(repository, tasks),
       entitlements: createWorkSourceEntitlementPort()
     })
   };

@@ -134,6 +134,19 @@ message authority; task/source behavior and draft preparation otherwise retain
 the provider-neutral application boundary, browser/MCP parity, idempotency,
 independent account recovery, and default-off rollout gates.
 
+[ADR 0050](./docs/adr/0050-alpha-gmail-apps-script-capture-and-source-links.md)
+accepts the alpha implementation amendment: an Apps Script Workspace add-on may
+use temporary `gmail.addons.current.message.readonly` authority only to resolve
+the exact current message and obtain its provider-generated staged-web
+permalink. The server validates the exact Google identity-token audience,
+connected subject, host/path/query/thread backlink contract, and commits task,
+provider-neutral source link, bounded Gmail projection, and receipt atomically.
+An additive generic source-link authority may serve Gmail and later providers
+while GitHub remains exclusively on its legacy transition path. This does not
+authorize thread inspection, body retention, mailbox access, sending, archive,
+labels, deletion, automatic import, implicit deployment enablement, or a mobile
+source-return claim without physical-device evidence.
+
 [ADR 0049](./docs/adr/0049-slack-message-capture-and-reviewed-posting.md)
 accepts Slack as Uredan's first messaging provider. The first capability is an
 explicit message shortcut that reads only the selected message context, opens a

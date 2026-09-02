@@ -118,6 +118,11 @@ export const rateLimitPolicies = {
     limit: 30,
     windowMs: 10 * 60_000
   },
+  gmailProviderIngress: {
+    scope: "gmail-provider-ingress",
+    limit: 60,
+    windowMs: 60_000
+  },
   calendarAuthorization: {
     scope: "calendar-authorization",
     limit: 10,

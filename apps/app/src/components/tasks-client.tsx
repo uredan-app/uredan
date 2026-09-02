@@ -1420,8 +1420,9 @@ export function TasksClient({
 
   async function unlinkTaskCalendarOrigin(task: PlannerTask): Promise<void> {
     if (!task.origin || taskViewReadOnly || selectedView === "trash") return;
-    if (task.origin.kind === "github") {
+    if (task.origin.kind === "github" || task.origin.kind === "gmail") {
       const selectedOrigin = task.origin;
+      const provider = selectedOrigin.kind === "gmail" ? "Gmail" : "GitHub";
       const optimistic = { ...task, origin: undefined };
       mergeTaskLocally(optimistic);
 
@@ -1431,22 +1432,23 @@ export function TasksClient({
         mergeTaskLocally({ ...current, origin: selectedOrigin });
         setStatusMessage(message);
       };
-      const notificationId = `tasks-github-unlink-${task.id}`;
+      const notificationId = `tasks-${selectedOrigin.kind}-unlink-${task.id}`;
       pendingGithubUnlinksRef.current.get(task.id)?.cancel();
       const pending = scheduleGithubExternalSourceUnlink({
         taskId: task.id,
+        linkId: selectedOrigin.kind === "gmail" ? selectedOrigin.linkId : undefined,
         expectedLinkVersion: selectedOrigin.linkVersion,
         idempotencyKey: crypto.randomUUID(),
         mock: mode === "mock",
         onCommitted: () => {
           pendingGithubUnlinksRef.current.delete(task.id);
           setRefreshRevision((current) => current + 1);
-          void availableWork.retry();
+          if (selectedOrigin.kind === "github") void availableWork.retry();
         },
         onFailure: () => {
           pendingGithubUnlinksRef.current.delete(task.id);
-          restoreLink(`Restored the GitHub link for ${task.title}.`);
-          notifications.error("GitHub link wasn’t removed", {
+          restoreLink(`Restored the ${provider} link for ${task.title}.`);
+          notifications.error(`${provider} link wasn’t removed`, {
             id: `${notificationId}-failure`,
             description: "The confirmed source link was restored. Try again."
           });
@@ -1454,7 +1456,7 @@ export function TasksClient({
       });
       pendingGithubUnlinksRef.current.set(task.id, pending);
       showTasksNotification(() => {
-        notifications.action(`Removed the GitHub link from ${task.title}`, {
+        notifications.action(`Removed the ${provider} link from ${task.title}`, {
           id: notificationId,
           duration: 5_000,
           action: {
@@ -1464,13 +1466,13 @@ export function TasksClient({
               if (!active?.cancel()) return;
               pendingGithubUnlinksRef.current.delete(task.id);
               notifications.dismiss(notificationId);
-              restoreLink(`Restored the GitHub link for ${task.title}.`);
+              restoreLink(`Restored the ${provider} link for ${task.title}.`);
             }
           }
         });
       });
       setError(null);
-      setStatusMessage(`Removed the GitHub link from ${task.title}.`);
+      setStatusMessage(`Removed the ${provider} link from ${task.title}.`);
       return;
     }
     try {

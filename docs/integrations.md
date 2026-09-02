@@ -17,11 +17,12 @@ Provider manifests are server-only application contracts under
 system supports, while the application capability manifest proves browser/MCP
 parity for an authenticated Uredan use case.
 
-The production registry currently contains exact v1 manifests for the two
+The production registry currently contains exact v1 manifests for three
 accepted, implemented providers:
 
 - Google Calendar under ADR 0027; and
-- GitHub read-only work sources under ADR 0038.
+- GitHub read-only work sources under ADR 0038; and
+- Gmail alpha current-message capture and reviewed drafts under ADRs 0048 and 0050.
 
 [ADR 0043](./adr/0043-read-only-azure-devops-work-sources.md) accepts the
 Azure DevOps Services work-source contract, but it does not register or enable
@@ -33,31 +34,31 @@ not widen a provider enum, database check, feature flag, Settings response, or
 Available work schema.
 
 [ADR 0048](./adr/0048-gmail-explicit-message-capture-and-reviewed-draft-handoff.md)
-accepts Gmail current-message capture and separately enabled reviewed draft
-creation, but it does not register or enable Gmail. Gmail remains absent from
-the production registry until its exact manifest, validated Workspace add-on
-transport, metadata field and endpoint allowlists, independently authorized
-accounts, a documented and live-verified provider-supported account-aware link
-mechanism plus its exact validator, provider-neutral source-link persistence and
-receipts, draft browser/MCP capability, Google review, and independent
-default-off rollout have passed provider-specific conformance. No Gmail URL
-shape is accepted by assumption, and capture remains unavailable until this
-link gate passes. Initial `capture_link` then requires that validated backlink
-in the same atomic commit; a missing or unsafe link creates no task and never
-falls back to unlinked capture. **Source link unavailable** is only a later
-retained-source state after client, account, disconnect, or access loss. The
-accepted provider-presentation exemption applies only to the current-message
-trigger; it does not let browser or MCP input supply trusted Gmail identifiers,
-content, or URLs, and it does not exempt draft preparation from browser/MCP
-parity.
+and [ADR 0050](./adr/0050-alpha-gmail-apps-script-capture-and-source-links.md)
+accept Gmail current-message capture and separately enabled reviewed draft
+creation. Gmail now has an exact registered v1 manifest, validated Apps Script
+transport contract, metadata and endpoint allowlists, provider-neutral source
+persistence and receipts, and browser/MCP source and draft capabilities. The
+runtime remains default-off and cohort-protected; registration is not Google
+review, hosted enablement, Marketplace publication, or live production proof.
+Initial `capture_link` requires the validated staged-web backlink in the same
+atomic commit; a missing or unsafe link creates no task and never falls back to
+unlinked capture. **Source link unavailable** is a later retained-source state
+after client, account, disconnect, consent, or access loss. The accepted
+provider-presentation exemption applies only to the current-message trigger; it
+does not let browser or MCP input supply trusted Gmail identifiers, content, or
+URLs, and it does not exempt draft preparation from browser/MCP parity.
 
-The accepted Gmail base scopes are `gmail.addons.execute`,
+The accepted Gmail base scopes are `openid`, `gmail.addons.execute`,
 `gmail.addons.current.message.metadata`, and `userinfo.email`. Message body,
-thread, and mailbox read scopes are excluded. Draft creation requests the
-restricted `gmail.compose` permission just in time and the adapter may expose
-only `users.drafts.create`; Google describes that provider grant as managing
-drafts and sending email, so endpoint allowlisting must never be presented as
-narrower consent. Capture and draft rollout gates remain independent.
+thread, and mailbox read scopes are excluded from the persistent connection.
+The Apps Script host separately holds temporary
+`gmail.addons.current.message.readonly` authority for the exact active message.
+Draft creation requests the restricted `gmail.compose` permission just in time
+and the adapter may expose only `users.drafts.create`; Google describes that
+provider grant as managing drafts and sending email, so endpoint allowlisting
+must never be presented as narrower consent. Capture and draft rollout gates
+remain independent.
 Repository, Google review, isolated-host, protected release, cohort, and live
 evidence are executed and recorded separately under the
 [Gmail provider review and rollout evidence](./gmail-provider-rollout.md)

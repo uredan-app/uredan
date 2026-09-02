@@ -3,8 +3,12 @@ import type { PgDatabase, PgQueryResultHKT } from "drizzle-orm/pg-core";
 
 import type * as schema from "../schema";
 import {
+  gmailMessageSourceProjections,
+  integrationConnections,
+  integrationSourceResources,
   taskDue,
   taskExternalWorkLinks,
+  taskIntegrationSourceLinks,
   taskOrganization,
   taskTrash,
   tasks,
@@ -30,6 +34,19 @@ export type ExternalWorkTaskOrigin = Readonly<{
   linkVersion: number;
 }>;
 
+export type IntegrationSourceTaskOrigin = Readonly<{
+  kind: "gmail";
+  linkId: string;
+  externalHref: string | null;
+  accountLabel: string | null;
+  connectionState: "connected" | "disconnected";
+  sourceState: "available" | "unavailable";
+  draftThreadAvailable: boolean;
+  capturedAt: string;
+  lastConfirmedAt: string;
+  linkVersion: number;
+}>;
+
 export type TaskView = Omit<Task, "version"> & {
   version: number;
   listId: string | null;
@@ -37,6 +54,7 @@ export type TaskView = Omit<Task, "version"> & {
   dueDate: string | null;
   dueTime: string | null;
   externalWorkOrigin?: ExternalWorkTaskOrigin | null;
+  integrationSourceOrigin?: IntegrationSourceTaskOrigin | null;
 };
 
 export class TaskNotFoundError extends Error {
@@ -119,6 +137,71 @@ export const taskViewSelection = {
       end,
       ${taskExternalWorkLinks.createdAt} asc,
       ${taskExternalWorkLinks.id} asc
+    limit 1
+  )`,
+  integrationSourceOrigin: sql<IntegrationSourceTaskOrigin | null>`(
+    select jsonb_build_object(
+      'kind', 'gmail',
+      'linkId', ${taskIntegrationSourceLinks.id},
+      'externalHref', case
+        when ${integrationSourceResources.lifecycleState} = 'available'
+          and ${gmailMessageSourceProjections.backlinkState} = 'available'
+          and ${integrationConnections.id} is not null
+          and ${integrationConnections.health} = 'healthy'
+          and ${integrationConnections.state} is null
+        then ${gmailMessageSourceProjections.externalUrl}
+        else null
+      end,
+      'accountLabel', ${gmailMessageSourceProjections.accountLabel},
+      'connectionState', case
+        when ${integrationConnections.id} is not null
+          and ${integrationConnections.health} = 'healthy'
+          and ${integrationConnections.state} is null
+        then 'connected'
+        else 'disconnected'
+      end,
+      'sourceState', case
+        when ${integrationSourceResources.lifecycleState} = 'available'
+          and ${gmailMessageSourceProjections.backlinkState} = 'available'
+          and ${integrationConnections.id} is not null
+          and ${integrationConnections.health} = 'healthy'
+          and ${integrationConnections.state} is null
+        then 'available'
+        else 'unavailable'
+      end,
+      'draftThreadAvailable', ${gmailMessageSourceProjections.rfcMessageId} is not null
+        and ${integrationSourceResources.lifecycleState} = 'available'
+        and ${gmailMessageSourceProjections.backlinkState} = 'available'
+        and ${integrationConnections.id} is not null
+        and ${integrationConnections.health} = 'healthy'
+        and ${integrationConnections.state} is null,
+      'capturedAt', ${gmailMessageSourceProjections.capturedAt},
+      'lastConfirmedAt', ${gmailMessageSourceProjections.lastConfirmedAt},
+      'linkVersion', ${taskIntegrationSourceLinks.version}
+    )
+    from ${taskIntegrationSourceLinks}
+    inner join ${gmailMessageSourceProjections}
+      on ${gmailMessageSourceProjections.ownerId} = ${taskIntegrationSourceLinks.ownerId}
+     and ${gmailMessageSourceProjections.resourceId} = ${taskIntegrationSourceLinks.resourceId}
+     and ${gmailMessageSourceProjections.provider} = ${taskIntegrationSourceLinks.provider}
+    inner join ${integrationSourceResources}
+      on ${integrationSourceResources.ownerId} = ${taskIntegrationSourceLinks.ownerId}
+     and ${integrationSourceResources.id} = ${taskIntegrationSourceLinks.resourceId}
+     and ${integrationSourceResources.provider} = ${taskIntegrationSourceLinks.provider}
+    left join ${integrationConnections}
+      on ${integrationConnections.ownerId} = ${taskIntegrationSourceLinks.ownerId}
+     and ${integrationConnections.id} = ${gmailMessageSourceProjections.connectionId}
+    where ${taskIntegrationSourceLinks.ownerId} = ${tasks.ownerId}
+      and ${taskIntegrationSourceLinks.taskId} = ${tasks.id}
+      and ${taskIntegrationSourceLinks.provider} = 'gmail'
+      and ${taskIntegrationSourceLinks.state} = 'active'
+    order by
+      case ${taskIntegrationSourceLinks.relationshipMode}
+        when 'created_from' then 0
+        else 1
+      end,
+      ${taskIntegrationSourceLinks.createdAt} asc,
+      ${taskIntegrationSourceLinks.id} asc
     limit 1
   )`
 };

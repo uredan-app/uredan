@@ -6,6 +6,7 @@ import {
   assertIntegrationProviderPolicy,
   assertIntegrationProviderUrl,
   createIntegrationProviderRegistry,
+  gmailProviderManifestV1,
   githubProviderManifestV1,
   googleCalendarProviderManifestV1,
   integrationDirections,
@@ -98,11 +99,13 @@ describe("integration provider manifests", () => {
   it("registers only exact, unique provider manifest versions", () => {
     expect(integrationProviderRegistry.manifests.map(({ provider }) => provider)).toEqual([
       "github",
+      "gmail",
       "google_calendar"
     ]);
     expect(integrationProviderRegistry.getExact("github", 1)).toStrictEqual(
       githubProviderManifestV1
     );
+    expect(integrationProviderRegistry.getExact("gmail", 1)).toStrictEqual(gmailProviderManifestV1);
     expect(integrationProviderRegistry.getExact("github", 2)).toBeNull();
     expectRegistryConstructionError(
       [githubProviderManifestV1, githubProviderManifestV1],

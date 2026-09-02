@@ -1,5 +1,10 @@
 # ADR 0042: Online plural external-source link transition
 
+Superseded in part by
+[ADR 0050](./0050-alpha-gmail-apps-script-capture-and-source-links.md): new
+Gmail and later provider-neutral links may use an additive generic authority
+while this transition remains authoritative for legacy GitHub links.
+
 - Status: Accepted
 - Date: 2026-08-24
 - Extends:

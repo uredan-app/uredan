@@ -6,7 +6,7 @@ import { applicationScopeSchema, applicationScopes, type ApplicationScope } from
 const trustedPrincipalInputSchema = z
   .object({
     subject: z.uuid(),
-    transport: z.enum(["browser", "mcp"]),
+    transport: z.enum(["browser", "mcp", "provider"]),
     clientId: z.string().trim().min(1).max(512).nullable().optional().default(null),
     scopes: z.array(applicationScopeSchema).min(1)
   })
@@ -16,6 +16,13 @@ const trustedPrincipalInputSchema = z
       context.addIssue({
         code: "custom",
         message: "An MCP principal requires a verified OAuth client ID.",
+        path: ["clientId"]
+      });
+    }
+    if (transport === "provider" && clientId === null) {
+      context.addIssue({
+        code: "custom",
+        message: "A provider principal requires a verified provider client ID.",
         path: ["clientId"]
       });
     }
@@ -30,7 +37,7 @@ const trustedPrincipalInputSchema = z
 
 export interface TrustedApplicationPrincipalInput {
   subject: string;
-  transport: "browser" | "mcp";
+  transport: "browser" | "mcp" | "provider";
   clientId?: string | null;
   scopes: readonly ApplicationScope[];
 }
@@ -52,7 +59,7 @@ export class ApplicationPrincipal {
 
   private constructor(
     readonly subject: string,
-    readonly transport: "browser" | "mcp",
+    readonly transport: "browser" | "mcp" | "provider",
     readonly clientId: string | null,
     readonly scopes: readonly ApplicationScope[]
   ) {
@@ -66,6 +73,12 @@ export class ApplicationPrincipal {
   }
 
   get source(): "browser" | "mcp" {
+    if (this.transport === "provider") {
+      throw new ApplicationError(
+        "PERMISSION_DENIED",
+        "Provider presentation cannot initiate this capability."
+      );
+    }
     return this.transport;
   }
 
@@ -96,6 +109,24 @@ export function createTrustedBrowserPrincipal(subject: string): ApplicationPrinc
     subject,
     transport: "browser",
     scopes: applicationScopes
+  });
+}
+
+/**
+ * Creates the owner-scoped principal used only after a provider adapter has
+ * verified its issuer, exact audience, immutable subject, and connection
+ * mapping. Provider payloads never construct this value directly.
+ */
+export function createTrustedProviderPrincipal(
+  subject: string,
+  providerClientId: string,
+  scopes: readonly ApplicationScope[]
+): ApplicationPrincipal {
+  return ApplicationPrincipal.fromTrustedAuth({
+    subject,
+    transport: "provider",
+    clientId: providerClientId,
+    scopes
   });
 }
 

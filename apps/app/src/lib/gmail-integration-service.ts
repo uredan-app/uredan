@@ -85,7 +85,7 @@ export type GmailAccountsState = Readonly<{
   enabled: boolean;
   available: boolean;
   readOnly: boolean;
-  captureEnabled: false;
+  captureEnabled: boolean;
   draftRolloutEnabled: boolean;
   accounts: Array<{
     id: string;
@@ -753,7 +753,7 @@ export function createGmailIntegrationService(dependencies: Dependencies = {}) {
         enabled: true,
         available: rollout.available,
         readOnly,
-        captureEnabled: false,
+        captureEnabled: rollout.captureAvailable,
         draftRolloutEnabled: rollout.draftAvailable,
         accounts: rows.map((connection) => ({
           id: connection.id,

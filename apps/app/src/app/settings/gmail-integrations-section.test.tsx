@@ -94,7 +94,7 @@ describe("GmailIntegrationsSection", () => {
     expect(html).toContain("never scans your mailbox or sends email");
     expect(html).toContain("No Gmail accounts connected");
     expect(html).toContain(
-      "Current-message capture remains unavailable until its provider and source-link gates pass"
+      "Current-message capture is available only when its alpha gate is enabled"
     );
     expect(html).toContain("Draft permission is requested separately");
     expect(html).toContain("Connect Gmail");
@@ -109,13 +109,13 @@ describe("GmailIntegrationsSection", () => {
     expect(html).toContain("Connection health");
     expect(html).toContain("Healthy");
     expect(html).toContain("Granted Gmail capabilities");
-    expect(html).toContain("Current-message metadata");
+    expect(html).toContain("Current-message access");
     expect(html).toContain("Create reviewed drafts");
     expect(html).toContain("Last successful provider action");
     expect(html).toContain("not live mailbox sync");
     expect(html).toContain("Current-message capture");
     expect(html).toContain("Gmail draft creation");
-    expect(html).toContain("Connected");
+    expect(html).toContain("Enabled");
     expect(html).toContain("Not enabled");
     expect(html).toContain("manage drafts and send email");
     expect(html).toContain("Uredan uses it only to create a draft after your review");

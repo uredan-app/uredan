@@ -164,7 +164,9 @@ const workSourceTitles: Record<WorkSourceCapabilityId, string> = {
   "work_sources.available.list": "List available work",
   "work_sources.available.list_v2": "List and refine available work",
   "work_sources.items.create_task": "Create task from work item",
-  "tasks.external_source.unlink": "Unlink external task source"
+  "tasks.external_source.unlink": "Unlink external task source",
+  "tasks.integration_sources.list_v1": "List task integration sources",
+  "tasks.integration_sources.detach_v1": "Detach task integration source"
 };
 
 const externalDraftTitles: Record<ExternalDraftManifestCapabilityId, string> = {
@@ -196,6 +198,10 @@ async function executeWorkSourceCapability(
     return application.listAvailableV2(principal, input as never);
   if (id === "work_sources.items.create_task")
     return application.createTask(principal, input as never);
+  if (id === "tasks.integration_sources.list_v1")
+    return application.listTaskSources(principal, input as never);
+  if (id === "tasks.integration_sources.detach_v1")
+    return application.detachTaskSource(principal, input as never);
   return application.unlink(principal, input as never);
 }
 

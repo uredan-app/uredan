@@ -38,13 +38,14 @@ function accountState(
       | null;
     draftGranted: boolean;
     label: string;
+    captureEnabled: boolean;
   }> = {}
 ) {
   return {
     enabled: overrides.enabled ?? true,
     available: overrides.available ?? true,
     readOnly: false,
-    captureEnabled: false,
+    captureEnabled: overrides.captureEnabled ?? false,
     draftRolloutEnabled: overrides.draftRolloutEnabled ?? true,
     accounts: [
       {
@@ -70,7 +71,10 @@ function preview(
     subject: string;
     body: string;
   },
-  accountLabel = "owner@example.com"
+  accountLabel = "owner@example.com",
+  association: { kind: "new_message" } | { kind: "retained_thread" } = {
+    kind: "new_message"
+  }
 ) {
   return {
     provider: "gmail",
@@ -79,7 +83,7 @@ function preview(
     taskVersion: task.taskVersion,
     connectionId,
     connectionGrantRevision: 4,
-    association: { kind: "new_message" },
+    association,
     fields,
     previewRevision: 1,
     previewDigest,
@@ -168,7 +172,7 @@ describe("GmailTaskDraftAction", () => {
     expect(container.textContent).toContain("Review account in Settings");
   });
 
-  it("hides an initial discovery failure and recovers silently after connectivity changes", async () => {
+  it("renders an accessible initial discovery error and retries explicitly", async () => {
     fetchMock
       .mockRejectedValueOnce(new TypeError("offline"))
       .mockResolvedValueOnce(jsonResponse(accountState()));
@@ -177,16 +181,38 @@ describe("GmailTaskDraftAction", () => {
     });
     await settle();
 
-    expect(container.textContent).toBe("");
+    expect(container.querySelector('[data-gmail-task-draft-state="error"]')).not.toBeNull();
+    expect(container.querySelector('[role="alert"]')?.textContent).toBe(
+      "Gmail draft availability could not be refreshed."
+    );
+    const retry = button(container, "Try again");
+    expect(retry.disabled).toBe(false);
     await act(async () => {
-      root.render(<GmailTaskDraftAction {...task} mode="live" online={false} readOnly={false} />);
+      retry.click();
     });
+    await settle();
+
+    expect(container.textContent).toContain("Prepare Gmail draft");
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps the initial discovery error visible offline and disables retry", async () => {
+    fetchMock.mockRejectedValueOnce(new TypeError("offline"));
     await act(async () => {
       root.render(<GmailTaskDraftAction {...task} mode="live" online={true} readOnly={false} />);
     });
     await settle();
-    expect(container.textContent).toContain("Prepare Gmail draft");
-    expect(fetchMock).toHaveBeenCalledTimes(2);
+
+    await act(async () => {
+      root.render(<GmailTaskDraftAction {...task} mode="live" online={false} readOnly={false} />);
+    });
+
+    const retry = button(container, "Try again");
+    expect(retry.disabled).toBe(true);
+    expect(retry.getAttribute("aria-describedby")).not.toBeNull();
+    expect(container.textContent).toContain("Gmail draft availability could not be refreshed.");
+    expect(container.textContent).toContain("Reconnect to retry Gmail draft availability.");
+    expect(fetchMock).toHaveBeenCalledOnce();
   });
 
   it("explains and starts incremental draft permission only after explicit account-scoped action", async () => {
@@ -359,7 +385,7 @@ describe("GmailTaskDraftAction", () => {
       body: ""
     };
     fetchMock
-      .mockResolvedValueOnce(jsonResponse(accountState()))
+      .mockResolvedValueOnce(jsonResponse(accountState({ captureEnabled: true })))
       .mockResolvedValueOnce(jsonResponse(preview(fields)))
       .mockResolvedValueOnce(
         jsonResponse({
@@ -412,6 +438,67 @@ describe("GmailTaskDraftAction", () => {
     });
     expect(container.textContent).toContain("Draft created in Gmail");
     expect(container.textContent).toContain("The Uredan task was not changed");
+  });
+
+  it("defaults the exact captured account to a reviewed retained-thread draft", async () => {
+    const fields = {
+      to: ["recipient@example.net"],
+      cc: [],
+      bcc: [],
+      subject: task.suggestedSubject,
+      body: ""
+    };
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse(accountState()))
+      .mockResolvedValueOnce(
+        jsonResponse(preview(fields, "owner@example.com", { kind: "retained_thread" }))
+      )
+      .mockResolvedValueOnce(
+        jsonResponse({
+          taskId: task.taskId,
+          idempotencyKey: "73333333-3333-4333-8333-333333333333",
+          status: "provider_acknowledged",
+          receipt: { status: "provider_acknowledged", externalUrl: null }
+        })
+      );
+    vi.spyOn(globalThis.crypto, "randomUUID").mockReturnValue(
+      "73333333-3333-4333-8333-333333333333"
+    );
+
+    await act(async () => {
+      root.render(
+        <GmailTaskDraftAction
+          {...task}
+          mode="live"
+          online={true}
+          readOnly={false}
+          retainedThreadAccountLabel="owner@example.com"
+        />
+      );
+    });
+    await settle();
+    await act(async () => button(container, "Prepare Gmail draft").click());
+    expect(container.textContent).toContain("Reply in the captured Gmail thread");
+    const associationToggle = container.querySelector('input[type="checkbox"]');
+    expect(associationToggle).toBeInstanceOf(HTMLInputElement);
+    expect((associationToggle as HTMLInputElement).checked).toBe(true);
+    const to = [...container.querySelectorAll("input")].find((input) =>
+      input.getAttribute("aria-describedby")?.includes("recipient-help")
+    )!;
+    await act(async () => type(to, "recipient@example.net"));
+    await act(async () => button(container, "Create Gmail draft").click());
+    await settle();
+
+    const previewCall = fetchMock.mock.calls[1] as [string, RequestInit];
+    const createCall = fetchMock.mock.calls[2] as [string, RequestInit];
+    expect(JSON.parse(String(previewCall[1].body))).toMatchObject({
+      connectionId,
+      association: { kind: "retained_thread" }
+    });
+    expect(JSON.parse(String(createCall[1].body))).toMatchObject({
+      connectionId,
+      association: { kind: "retained_thread" }
+    });
   });
 
   it("refuses a server preview that does not match the selected account", async () => {

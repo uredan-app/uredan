@@ -30,7 +30,7 @@ const gmailAccountsStateSchema = z
     enabled: z.boolean(),
     available: z.boolean(),
     readOnly: z.boolean(),
-    captureEnabled: z.literal(false),
+    captureEnabled: z.boolean(),
     draftRolloutEnabled: z.boolean(),
     accounts: z
       .array(
@@ -68,6 +68,10 @@ const gmailAccountsStateSchema = z
 const addressSchema = z.email().max(320);
 const addressListSchema = z.array(addressSchema).max(100);
 const digestSchema = z.string().regex(/^[a-f0-9]{64}$/);
+const draftAssociationSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("new_message") }).strict(),
+  z.object({ kind: z.literal("retained_thread") }).strict()
+]);
 const draftFieldsSchema = z
   .object({
     to: addressListSchema,
@@ -85,7 +89,7 @@ const previewResponseSchema = z
     taskVersion: z.number().int().nonnegative(),
     connectionId: z.uuid(),
     connectionGrantRevision: z.number().int().positive(),
-    association: z.object({ kind: z.literal("new_message") }).strict(),
+    association: draftAssociationSchema,
     fields: draftFieldsSchema,
     previewRevision: z.literal(1),
     previewDigest: digestSchema,
@@ -166,6 +170,7 @@ type GmailTaskDraftActionProps = {
   mode: "mock" | "live";
   online: boolean;
   readOnly: boolean;
+  retainedThreadAccountLabel?: string | null;
 };
 
 type AccountsStatus = "idle" | "loading" | "ready" | "error";
@@ -286,7 +291,8 @@ export function GmailTaskDraftAction({
   suggestedSubject,
   mode,
   online,
-  readOnly
+  readOnly,
+  retainedThreadAccountLabel = null
 }: GmailTaskDraftActionProps) {
   const headingId = useId();
   const prepareButtonRef = useRef<HTMLButtonElement>(null);
@@ -303,6 +309,9 @@ export function GmailTaskDraftAction({
   const [permissionPending, setPermissionPending] = useState(false);
   const [permissionError, setPermissionError] = useState<string | null>(null);
   const [value, setValue] = useState<GmailDraftReviewValue>(initialValue);
+  const [association, setAssociation] = useState<z.output<typeof draftAssociationSchema>>({
+    kind: "new_message"
+  });
   const [draftStatus, setDraftStatus] = useState<GmailDraftReviewStatus>("editing");
   const [fieldErrors, setFieldErrors] = useState<Partial<Record<GmailDraftReviewField, string>>>(
     {}
@@ -346,7 +355,39 @@ export function GmailTaskDraftAction({
 
   if (mode !== "live") return null;
 
-  if (!online && !accountsState) return null;
+  if (!accountsState && accountsStatus === "error") {
+    const retryDescriptionId = `${headingId}-accounts-retry-description`;
+
+    return (
+      <section
+        data-gmail-task-draft-state="error"
+        aria-labelledby={headingId}
+        className="space-y-3 border-t border-border pt-4"
+      >
+        <h3 id={headingId} className="flex items-center gap-2 text-sm font-medium">
+          <GmailIcon className="size-4 shrink-0" aria-hidden="true" />
+          Gmail draft
+        </h3>
+        <InlineError>Gmail draft availability could not be refreshed.</InlineError>
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          disabled={!online}
+          aria-describedby={!online ? retryDescriptionId : undefined}
+          onClick={() => setAccountsLoadAttempt((attempt) => attempt + 1)}
+        >
+          <RefreshCwIcon aria-hidden="true" />
+          Try again
+        </Button>
+        {!online ? (
+          <p id={retryDescriptionId} className="text-xs leading-5 text-muted-foreground">
+            Reconnect to retry Gmail draft availability.
+          </p>
+        ) : null}
+      </section>
+    );
+  }
 
   if (!accountsState) return null;
 
@@ -397,6 +438,7 @@ export function GmailTaskDraftAction({
     setExpanded(false);
     setAccountSelectionActive(false);
     setValue(initialValue);
+    setAssociation({ kind: "new_message" });
     setDraftStatus("editing");
     setFieldErrors({});
     setErrorMessage(null);
@@ -407,9 +449,10 @@ export function GmailTaskDraftAction({
     idempotencyKeyRef.current = null;
   }
 
-  function beginReview(accountId: string) {
+  function beginReview(accountId: string, retainThread = false) {
     setAccountSelectionActive(false);
     setValue({ ...initialValue, accountId, subject: suggestedSubject });
+    setAssociation({ kind: retainThread ? "retained_thread" : "new_message" });
     setDraftStatus("editing");
     setFieldErrors({});
     setErrorMessage(null);
@@ -419,6 +462,23 @@ export function GmailTaskDraftAction({
   }
 
   function openReview() {
+    const retainedConnectedAccount = retainedThreadAccountLabel
+      ? connectedAccounts.find((account) => account.label === retainedThreadAccountLabel)
+      : null;
+    if (retainedConnectedAccount) {
+      const ready = accounts.some((account) => account.id === retainedConnectedAccount.id);
+      if (ready) {
+        beginReview(retainedConnectedAccount.id, true);
+      } else {
+        setPermissionAccountId(retainedConnectedAccount.id);
+        setPermissionPending(false);
+        setPermissionError(null);
+        setAccountSelectionActive(true);
+        setExpanded(true);
+        requestAnimationFrame(() => permissionActionRef.current?.focus());
+      }
+      return;
+    }
     const needsAccountSelection = connectedAccounts.some(
       (account) => !accounts.some((readyAccount) => readyAccount.id === account.id)
     );
@@ -440,6 +500,9 @@ export function GmailTaskDraftAction({
   }
 
   function updateReview(next: GmailDraftReviewValue) {
+    if (next.accountId !== value.accountId) {
+      setAssociation({ kind: "new_message" });
+    }
     setValue(next);
     setFieldErrors((current) => {
       const nextErrors = { ...current };
@@ -524,7 +587,7 @@ export function GmailTaskDraftAction({
           body: JSON.stringify({
             taskVersion,
             connectionId,
-            association: { kind: "new_message" },
+            association,
             fields
           })
         }
@@ -537,6 +600,7 @@ export function GmailTaskDraftAction({
         preview.taskVersion !== taskVersion ||
         preview.connectionId !== connectionId ||
         preview.accountLabel !== accounts.find((account) => account.id === connectionId)?.email ||
+        JSON.stringify(preview.association) !== JSON.stringify(association) ||
         JSON.stringify(preview.fields) !== JSON.stringify(fields)
       ) {
         throw new Error("The draft preview did not match the reviewed fields.");
@@ -825,6 +889,22 @@ export function GmailTaskDraftAction({
         <GmailDraftReview
           accounts={accounts}
           value={value}
+          threadAssociation={{
+            sourceAccountLabel: retainedThreadAccountLabel,
+            available:
+              Boolean(retainedThreadAccountLabel) &&
+              accounts.some(
+                (account) =>
+                  account.id === value.accountId && account.email === retainedThreadAccountLabel
+              ),
+            selected: association.kind === "retained_thread",
+            onChange(selected) {
+              setAssociation({ kind: selected ? "retained_thread" : "new_message" });
+              setDraftStatus("editing");
+              setErrorMessage(null);
+              idempotencyKeyRef.current = null;
+            }
+          }}
           status={draftStatus}
           canCreate={canCreate}
           disabled={effectiveReadOnly || !online}

@@ -858,6 +858,36 @@ export const GoogleCalendarOrigin: Story = {
   }
 };
 
+export const GmailOrigin: Story = {
+  globals: { viewport: { value: "mobile2", isRotated: false } },
+  args: {
+    task: {
+      ...task,
+      origin: {
+        kind: "gmail",
+        linkId: "00000000-0000-4000-8000-000000000397",
+        externalHref:
+          "https://mail.google.com/mail/u/0/?view=pt&th=synthetic_thread_397&search=all&source=sync&tf=1",
+        accountLabel: "work@example.com",
+        connectionState: "connected",
+        sourceState: "available",
+        draftThreadAvailable: true,
+        capturedAt: "2026-09-02T08:15:00.000Z",
+        lastConfirmedAt: "2026-09-02T08:15:00.000Z",
+        linkVersion: 1
+      }
+    }
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const link = canvas.getByRole("link", { name: /Open Gmail source for Prepare weekly review/ });
+    await expect(link).toBeVisible();
+    await expect(canvas.getByText("Gmail", { exact: true })).toBeVisible();
+    await expect(link.getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
+    await expect(canvasElement.scrollWidth).toBeLessThanOrEqual(canvasElement.clientWidth);
+  }
+};
+
 export const RolloverCounter: Story = {
   parameters: { viewport: { defaultViewport: "mobile1" } },
   args: {

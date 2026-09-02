@@ -1,6 +1,9 @@
 import type {
   TaskExternalSourceUnlinkInput,
   TaskExternalSourceUnlinkOutput,
+  TaskIntegrationSourceDetachInput,
+  TaskIntegrationSourceDetachOutput,
+  TaskIntegrationSourcesListOutput,
   WorkItemCreateTaskInput,
   WorkItemCreateTaskOutput,
   WorkSourceAvailableListV2Input,
@@ -12,6 +15,7 @@ export interface WorkSourceProjectionPort {
     ownerId: string,
     input: WorkSourceAvailableListV2Input
   ): Promise<WorkSourceAvailableListV2Output>;
+  listTaskSources?(ownerId: string, taskId: string): Promise<TaskIntegrationSourcesListOutput>;
 }
 
 export interface WorkSourceMutationPort {
@@ -20,6 +24,10 @@ export interface WorkSourceMutationPort {
     ownerId: string,
     input: TaskExternalSourceUnlinkInput
   ): Promise<TaskExternalSourceUnlinkOutput>;
+  detachTaskSource?(
+    ownerId: string,
+    input: TaskIntegrationSourceDetachInput
+  ): Promise<TaskIntegrationSourceDetachOutput>;
 }
 
 export interface WorkSourceEntitlementPort {

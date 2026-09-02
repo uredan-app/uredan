@@ -38,6 +38,7 @@ function enabledEnvironment(
     UREDAN_GMAIL_ENABLED: "true",
     UREDAN_GMAIL_MODE: "live",
     GOOGLE_GMAIL_OAUTH_CLIENT_ID: "gmail-client.apps.googleusercontent.com",
+    GOOGLE_GMAIL_ADDON_OAUTH_CLIENT_ID: "gmail-addon.apps.googleusercontent.com",
     GOOGLE_GMAIL_OAUTH_CLIENT_SECRET: "gmail-client-secret-value",
     ...changes
   });
@@ -48,6 +49,7 @@ describe("Gmail integration configuration", () => {
     expect(resolveGmailIntegrationConfig({ NEXT_PUBLIC_APP_URL: "http://localhost:3000" })).toEqual(
       {
         appOrigin: "http://localhost:3000",
+        appsScript: null,
         platformEnabled: false,
         providerEnabled: false,
         captureEnabled: false,
@@ -87,10 +89,24 @@ describe("Gmail integration configuration", () => {
     expect(config.captureEnabled).toBe(false);
   });
 
-  it("hard-blocks capture until its backlink and plural-source gates pass", () => {
+  it("enables capture only with the exact Apps Script audience and endpoint", () => {
+    const config = resolveGmailIntegrationConfig(
+      enabledEnvironment({ UREDAN_GMAIL_CAPTURE_ENABLED: "true" })
+    );
+    expect(config.captureEnabled).toBe(true);
+    expect(config.appsScript).toEqual({
+      audience: "gmail-addon.apps.googleusercontent.com",
+      captureEndpoint: "https://app.uredan.example/api/integrations/gmail/add-on/capture"
+    });
+
     expect(() =>
-      resolveGmailIntegrationConfig(enabledEnvironment({ UREDAN_GMAIL_CAPTURE_ENABLED: "true" }))
-    ).toThrow("account-aware backlink and plural-source cutover");
+      resolveGmailIntegrationConfig(
+        enabledEnvironment({
+          UREDAN_GMAIL_CAPTURE_ENABLED: "true",
+          GOOGLE_GMAIL_ADDON_OAUTH_CLIENT_ID: undefined
+        })
+      )
+    ).toThrow("GOOGLE_GMAIL_ADDON_OAUTH_CLIENT_ID");
   });
 
   it("fails closed for partial hierarchy, insecure origins, and malformed cohorts", () => {
@@ -110,7 +126,12 @@ describe("Gmail integration configuration", () => {
         enabledEnvironment({ UREDAN_GMAIL_ROLLOUT_OWNER_IDS: "not-an-owner" }),
         "7ba1c3bf-4ef5-4398-9d7f-5176cbce3fb6"
       )
-    ).toEqual({ enabled: true, available: false, draftAvailable: false });
+    ).toEqual({
+      enabled: true,
+      available: false,
+      captureAvailable: false,
+      draftAvailable: false
+    });
   });
 
   it("limits provider and draft presentation to the explicit owner cohort", () => {
@@ -118,17 +139,20 @@ describe("Gmail integration configuration", () => {
     const denied = "c11df663-f531-4d6d-abd9-65d3301b5321";
     const environment = enabledEnvironment({
       UREDAN_GMAIL_DRAFT_ENABLED: "true",
+      UREDAN_GMAIL_CAPTURE_ENABLED: "true",
       UREDAN_GMAIL_ROLLOUT_OWNER_IDS: allowed
     });
 
     expect(resolveGmailRolloutState(environment, allowed)).toEqual({
       enabled: true,
       available: true,
+      captureAvailable: true,
       draftAvailable: true
     });
     expect(resolveGmailRolloutState(environment, denied)).toEqual({
       enabled: true,
       available: false,
+      captureAvailable: false,
       draftAvailable: false
     });
   });

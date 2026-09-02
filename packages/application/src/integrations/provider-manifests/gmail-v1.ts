@@ -1,6 +1,7 @@
 import {
   gmailCaptureProjectionFieldsV1,
   gmailAddOnCaptureScopesV1,
+  gmailAppsScriptCaptureScopesV1,
   gmailDraftScopeV1,
   gmailReviewedDraftFieldsV1
 } from "../gmail/contract-v1";
@@ -30,12 +31,8 @@ const reviewedDraftFields = gmailReviewedDraftFieldsV1.map((field) => ({
 }));
 
 /**
- * The accepted but inert Gmail v1 manifest.
- *
- * It remains deliberately absent from the production registry and immutable
- * manifest history. In particular, durableUrl stays unavailable until a
- * provider-supported, account-aware Gmail backlink and its exact validator have
- * been documented and live-verified under ADR 0048.
+ * The accepted Gmail v1 alpha manifest. Runtime and capability flags remain
+ * independently default-off even while the versioned provider is registered.
  */
 export const gmailProviderManifestV1 = parseIntegrationProviderManifest({
   schemaVersion: 1,
@@ -63,9 +60,12 @@ export const gmailProviderManifestV1 = parseIntegrationProviderManifest({
     contentIsIdentity: false
   },
   durableUrl: {
-    kind: "unavailable",
-    reason:
-      "Capture is unavailable until an account-aware Gmail backlink mechanism and validator pass live provider conformance."
+    kind: "canonical_https",
+    allowedOrigins: ["https://mail.google.com"],
+    maximumLength: 2_048,
+    pathRules: [{ resourceType: "message", pattern: "^/mail/u/(?:0|[1-9]\\d*)/$" }],
+    query: "allowlisted",
+    allowedQueryKeys: ["view", "th", "search", "source", "tf"]
   },
   selectableResources: [],
   displayLabels: {
@@ -92,7 +92,7 @@ export const gmailProviderManifestV1 = parseIntegrationProviderManifest({
         observe: unsupported,
         capture_link: {
           support: "supported",
-          minimumScopes: gmailAddOnCaptureScopesV1,
+          minimumScopes: gmailAppsScriptCaptureScopesV1,
           escalatedScopes: [],
           providerAccess: "read_only",
           activation: "explicit",

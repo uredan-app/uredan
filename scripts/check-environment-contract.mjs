@@ -228,6 +228,12 @@ const APP_VARIABLES = Object.freeze([
     forbidWhitespace: true,
     secret: true
   }),
+  variable("GOOGLE_GMAIL_ADDON_OAUTH_CLIENT_ID", {
+    isolation: "environment-specific",
+    minimumLength: 20,
+    maximumLength: 512,
+    forbidWhitespace: true
+  }),
   variable("UREDAN_GMAIL_CREDENTIAL_ACTIVE_KEY", {
     isolation: "environment-specific",
     format: "key-id"
@@ -691,11 +697,6 @@ const CROSS_RULES = Object.freeze([
     const platform = get("UREDAN_GMAIL_PLATFORM_ENABLED");
     const provider = get("UREDAN_GMAIL_ENABLED");
     const capture = get("UREDAN_GMAIL_CAPTURE_ENABLED");
-    if (capture.available && capture.value === "true") {
-      report(
-        `UREDAN_GMAIL_CAPTURE_ENABLED must stay false in ${target} until the account-aware backlink and plural-source cutover gates pass.`
-      );
-    }
     for (const capability of ["UREDAN_GMAIL_CAPTURE_ENABLED", "UREDAN_GMAIL_DRAFT_ENABLED"]) {
       const gate = get(capability);
       if (
@@ -720,6 +721,15 @@ const CROSS_RULES = Object.freeze([
         if (!get(name).present) {
           report(`${name} is required in ${target} while UREDAN_GMAIL_ENABLED is true.`);
         }
+      }
+      if (
+        capture.available &&
+        capture.value === "true" &&
+        !get("GOOGLE_GMAIL_ADDON_OAUTH_CLIENT_ID").present
+      ) {
+        report(
+          `GOOGLE_GMAIL_ADDON_OAUTH_CLIENT_ID is required in ${target} while UREDAN_GMAIL_CAPTURE_ENABLED is true.`
+        );
       }
       if (!get("UREDAN_GMAIL_ROLLOUT_OWNER_IDS").present) {
         report(

@@ -24,6 +24,7 @@ import {
   TaskListNotFoundError,
   TaskNotFoundError,
   type ExternalWorkTaskOrigin,
+  type IntegrationSourceTaskOrigin,
   type MutationReceiptResult,
   type TaskAttachmentLibraryItem,
   type TaskList,
@@ -103,6 +104,7 @@ export type BrowserTaskPayload = {
         externalHref: string | null;
       }
     | ExternalWorkTaskOrigin
+    | IntegrationSourceTaskOrigin
     | null;
 };
 
@@ -1466,6 +1468,7 @@ export function createBrowserTaskApplication(
         ...("reminder" in task ? { reminder: task.reminder } : {}),
         attachmentPreview: attachmentPreviews.get(task.id) ?? null,
         origin:
+          native.integrationSourceOrigin ??
           native.externalWorkOrigin ??
           (native.originKind === "google_calendar"
             ? { kind: "google_calendar", externalHref: native.originUrl }

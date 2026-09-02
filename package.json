@@ -22,6 +22,7 @@
     "format": "prettier --write .",
     "format:changed": "node scripts/format-changed.mjs",
     "format:check": "prettier --check .",
+    "gmail:addon:manifest": "node scripts/render-gmail-addon-manifest.mjs",
     "lint": "biome lint scripts && turbo run lint",
     "mcp:audit:public": "node scripts/audit-mcp-public-readiness.mjs",
     "mcp:check": "node scripts/mcp-check.mjs && node scripts/check-mcp.mjs",

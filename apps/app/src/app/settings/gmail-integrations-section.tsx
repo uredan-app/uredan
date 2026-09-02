@@ -117,7 +117,7 @@ function capturePresentation(status: GmailCaptureStatus): {
 } {
   if (status === "enabled") {
     return {
-      label: "Connected",
+      label: "Enabled",
       description: "The add-on can capture only the Gmail message you explicitly choose.",
       healthy: true
     };
@@ -443,9 +443,8 @@ export function GmailIntegrationsSection({
         {accounts.length > 0 ? (
           <div className="mt-4 rounded-lg border bg-background/65 p-4">
             <p className="max-w-2xl text-sm leading-6 text-muted-foreground">
-              If current-message capture becomes available, the add-on may read only approved
-              metadata from the message you explicitly open. It never scans your mailbox, reads
-              message bodies, or sends email.
+              The add-on may read only the message you explicitly open to create a linked task. It
+              never scans your mailbox, retains message bodies, or sends email.
             </p>
             <Button
               ref={addAccountRef}
@@ -576,7 +575,7 @@ export function GmailIntegrationsSection({
                       Granted Gmail capabilities
                     </p>
                     <dl className="mt-1 grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-1 text-xs leading-5">
-                      <dt className="min-w-0 text-muted-foreground">Current-message metadata</dt>
+                      <dt className="min-w-0 text-muted-foreground">Current-message access</dt>
                       <dd className="font-medium">
                         {activeAccount.captureGranted ? "Granted" : "Not granted"}
                       </dd>
@@ -689,8 +688,8 @@ export function GmailIntegrationsSection({
             <p className="text-sm font-medium">No Gmail accounts connected</p>
             <p className="mt-1 max-w-2xl text-sm leading-6 text-muted-foreground">
               Connect one Google account for independently gated Gmail capabilities. Current-message
-              capture remains unavailable until its provider and source-link gates pass. Draft
-              permission is requested separately.
+              capture is available only when its alpha gate is enabled. Draft permission is
+              requested separately.
             </p>
             <Button
               ref={connectRef}

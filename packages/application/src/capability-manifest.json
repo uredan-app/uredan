@@ -2565,6 +2565,46 @@
       "exemption": null
     },
     {
+      "id": "tasks.integration_sources.list_v1",
+      "description": "List retained provider-neutral sources for one owned task without exposing provider credentials or private source content.",
+      "application": "tasks.integration_sources.list_v1",
+      "authentication": "required",
+      "data": "user",
+      "mode": "read",
+      "inputSchema": "tasks.integration_sources.list_v1.input.v1",
+      "outputSchema": "tasks.integration_sources.list_v1.output.v1",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/task-system/tasks/[taskId]/external-source/route.ts",
+        "operation": "GET"
+      },
+      "mcp": {
+        "tool": "task_integration_sources_list_v1",
+        "scope": "tasks:read"
+      },
+      "exemption": null
+    },
+    {
+      "id": "tasks.integration_sources.detach_v1",
+      "description": "Detach one exact retained provider-neutral source from an owned task without mutating the provider resource or task content.",
+      "application": "tasks.integration_sources.detach_v1",
+      "authentication": "required",
+      "data": "user",
+      "mode": "write",
+      "inputSchema": "tasks.integration_sources.detach_v1.input.v1",
+      "outputSchema": "tasks.integration_sources.detach_v1.output.v1",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/task-system/tasks/[taskId]/external-source/route.ts",
+        "operation": "DELETE:integration_source_v1"
+      },
+      "mcp": {
+        "tool": "task_integration_source_detach_v1",
+        "scope": "tasks:write"
+      },
+      "exemption": null
+    },
+    {
       "id": "external_drafts.preview_v1",
       "description": "Validate and bind one complete owner-reviewed external draft to an exact task version and connected provider account without creating provider content.",
       "application": "external_drafts.preview_v1",
@@ -2584,6 +2624,27 @@
         "additionalScopes": ["external-drafts:write"]
       },
       "exemption": null
+    },
+    {
+      "id": "gmail.current_message.capture_v1",
+      "description": "Explicitly capture the Gmail message currently authorized by the provider-owned add-on into one linked canonical task.",
+      "application": "gmail.current_message.capture_v1",
+      "authentication": "required",
+      "data": "user",
+      "mode": "write",
+      "inputSchema": "gmail.current_message.capture_v1.input.v1",
+      "outputSchema": "gmail.current_message.capture_v1.output.v1",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/integrations/gmail/add-on/capture/route.ts",
+        "operation": "POST"
+      },
+      "mcp": null,
+      "exemption": {
+        "category": "presentation",
+        "adr": "docs/adr/0050-alpha-gmail-apps-script-capture-and-source-links.md",
+        "reason": "Only the Gmail add-on receives temporary current-message authority; browser and MCP clients cannot submit Gmail identifiers as trusted capture input."
+      }
     },
     {
       "id": "external_drafts.create_v1",

@@ -19,7 +19,7 @@ const accountStateSchema = z
     enabled: z.boolean(),
     available: z.boolean(),
     readOnly: z.boolean(),
-    captureEnabled: z.literal(false),
+    captureEnabled: z.boolean(),
     draftRolloutEnabled: z.boolean(),
     accounts: z
       .array(
@@ -71,7 +71,7 @@ function parseState(value: unknown): GmailAccountsState {
   return accountStateSchema.parse(value) as GmailAccountsState;
 }
 
-function presentAccount(
+export function presentGmailIntegrationAccount(
   account: GmailAccountsState["accounts"][number],
   state: GmailAccountsState
 ): GmailIntegrationAccount {
@@ -285,7 +285,7 @@ export function GmailIntegrationsController(initial: GmailIntegrationsController
       available={state.available}
       readOnly={state.readOnly}
       timeZone={timeZone}
-      accounts={state.accounts.map((account) => presentAccount(account, state))}
+      accounts={state.accounts.map((account) => presentGmailIntegrationAccount(account, state))}
       connectionsStatus={status}
       errorMessage={error}
       pendingAction={pending}

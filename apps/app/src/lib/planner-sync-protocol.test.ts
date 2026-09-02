@@ -280,6 +280,51 @@ describe("planner sync protocol", () => {
     });
   });
 
+  it("accepts retained Gmail source presentation without message or thread identifiers", () => {
+    const parsed = syncTaskSchema.parse({
+      id: "00000000-0000-4000-8000-000000000003",
+      title: "Gmail task",
+      notes: null,
+      plannedMinutes: null,
+      priority: "none",
+      plannedDate: null,
+      backlogWeekStart: null,
+      positionKey: "0000000000000000000000001024000000000000",
+      completedAt: null,
+      rolloverCount: 0,
+      origin: {
+        kind: "gmail",
+        linkId: "00000000-0000-4000-8000-000000000004",
+        externalHref: null,
+        accountLabel: "work@example.com",
+        connectionState: "disconnected",
+        sourceState: "unavailable",
+        draftThreadAvailable: false,
+        capturedAt: "2026-09-02T08:15:00.000Z",
+        lastConfirmedAt: "2026-09-02T08:15:00.000Z",
+        linkVersion: 2
+      },
+      revision: "4",
+      createdAt: "2026-09-02T08:15:00.000Z",
+      updatedAt: "2026-09-02T08:15:00.000Z"
+    });
+
+    expect(parsed.origin).toEqual({
+      kind: "gmail",
+      linkId: "00000000-0000-4000-8000-000000000004",
+      externalHref: null,
+      accountLabel: "work@example.com",
+      connectionState: "disconnected",
+      sourceState: "unavailable",
+      draftThreadAvailable: false,
+      capturedAt: "2026-09-02T08:15:00.000Z",
+      lastConfirmedAt: "2026-09-02T08:15:00.000Z",
+      linkVersion: 2
+    });
+    expect(parsed.origin).not.toHaveProperty("messageId");
+    expect(parsed.origin).not.toHaveProperty("threadId");
+  });
+
   it("rejects a patch without the expected value for every changed field", () => {
     expect(() =>
       plannerSyncRequestSchema.parse({

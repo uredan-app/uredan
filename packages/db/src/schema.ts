@@ -2362,6 +2362,219 @@ export const integrationSourceResources = pgTable(
   ]
 );
 
+export const taskIntegrationSourceLinks = pgTable(
+  "task_integration_source_links",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ownerId: uuid("owner_id")
+      .notNull()
+      .references(() => profiles.userId, { onDelete: "cascade" }),
+    taskId: uuid("task_id")
+      .notNull()
+      .references(() => tasks.id, { onDelete: "cascade" }),
+    resourceId: uuid("resource_id").notNull(),
+    provider: text("provider").notNull(),
+    relationshipMode: text("relationship_mode")
+      .$type<"created_from" | "attached">()
+      .notNull()
+      .default("created_from"),
+    directionPolicyVersion: text("direction_policy_version").notNull(),
+    state: text("state").$type<"active" | "detached">().notNull().default("active"),
+    detachedAt: timestamp("detached_at", { withTimezone: true, mode: "date" }),
+    detachedReason: text("detached_reason").$type<"user_unlinked">(),
+    version: integer("version").notNull().default(1),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" }).notNull().defaultNow()
+  },
+  (table) => [
+    unique("task_integration_source_links_owner_id_unique").on(table.ownerId, table.id),
+    foreignKey({
+      columns: [table.ownerId, table.resourceId, table.provider],
+      foreignColumns: [
+        integrationSourceResources.ownerId,
+        integrationSourceResources.id,
+        integrationSourceResources.provider
+      ],
+      name: "task_integration_source_links_resource_provider_fk"
+    }).onDelete("restrict"),
+    uniqueIndex("task_integration_source_links_owner_active_resource_uq")
+      .on(table.ownerId, table.resourceId)
+      .where(sql`${table.state} = 'active'`),
+    index("task_integration_source_links_owner_task_state_idx").on(
+      table.ownerId,
+      table.taskId,
+      table.state,
+      table.createdAt,
+      table.id
+    ),
+    check(
+      "task_integration_source_links_provider_valid",
+      sql`${table.provider} ~ '^[a-z][a-z0-9_]{0,63}$'`
+    ),
+    check(
+      "task_integration_source_links_relationship_valid",
+      sql`${table.relationshipMode} in ('created_from', 'attached')`
+    ),
+    check(
+      "task_integration_source_links_direction_valid",
+      sql`${table.directionPolicyVersion} ~ '^[a-z][a-z0-9._-]{0,79}$'`
+    ),
+    check(
+      "task_integration_source_links_state_valid",
+      sql`(${table.state} = 'active' and ${table.detachedAt} is null and ${table.detachedReason} is null) or (${table.state} = 'detached' and ${table.detachedAt} is not null and ${table.detachedReason} = 'user_unlinked')`
+    ),
+    check("task_integration_source_links_version_valid", sql`${table.version} >= 1`)
+  ]
+);
+
+export const gmailMessageSourceProjections = pgTable(
+  "gmail_message_source_projections",
+  {
+    ownerId: uuid("owner_id")
+      .notNull()
+      .references(() => profiles.userId, { onDelete: "cascade" }),
+    resourceId: uuid("resource_id").notNull(),
+    provider: text("provider").$type<"gmail">().notNull().default("gmail"),
+    connectionId: uuid("connection_id").references(() => integrationConnections.id, {
+      onDelete: "set null"
+    }),
+    providerSubjectId: uuid("provider_subject_id").references(
+      () => integrationProviderSubjects.id,
+      {
+        onDelete: "set null"
+      }
+    ),
+    accountLabel: text("account_label"),
+    messageId: text("message_id").notNull(),
+    threadId: text("thread_id").notNull(),
+    subject: text("subject").notNull(),
+    replyTo: text("reply_to"),
+    rfcMessageId: text("rfc_message_id"),
+    references: text("references")
+      .array()
+      .notNull()
+      .default(sql`'{}'::text[]`),
+    externalUrl: text("external_url").notNull(),
+    backlinkState: text("backlink_state")
+      .$type<"available" | "unavailable">()
+      .notNull()
+      .default("available"),
+    backlinkUnavailableReason: text("backlink_unavailable_reason").$type<
+      "account_disconnected" | "client_unavailable" | "permission_lost" | "provider_unavailable"
+    >(),
+    capturedAt: timestamp("captured_at", { withTimezone: true, mode: "date" }).notNull(),
+    lastConfirmedAt: timestamp("last_confirmed_at", { withTimezone: true, mode: "date" }).notNull(),
+    version: integer("version").notNull().default(1),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" }).notNull().defaultNow()
+  },
+  (table) => [
+    primaryKey({
+      columns: [table.ownerId, table.resourceId],
+      name: "gmail_message_source_projections_pk"
+    }),
+    foreignKey({
+      columns: [table.ownerId, table.resourceId, table.provider],
+      foreignColumns: [
+        integrationSourceResources.ownerId,
+        integrationSourceResources.id,
+        integrationSourceResources.provider
+      ],
+      name: "gmail_message_source_projections_resource_fk"
+    }).onDelete("cascade"),
+    index("gmail_message_source_projections_connection_idx").on(
+      table.ownerId,
+      table.connectionId,
+      table.resourceId
+    ),
+    check("gmail_message_source_projections_provider_valid", sql`${table.provider} = 'gmail'`),
+    check(
+      "gmail_message_source_projections_account_valid",
+      sql`${table.accountLabel} is null or char_length(btrim(${table.accountLabel})) between 1 and 100`
+    ),
+    check(
+      "gmail_message_source_projections_identity_valid",
+      sql`char_length(${table.messageId}) between 1 and 512 and btrim(${table.messageId}) = ${table.messageId} and char_length(${table.threadId}) between 1 and 512 and btrim(${table.threadId}) = ${table.threadId}`
+    ),
+    check(
+      "gmail_message_source_projections_metadata_valid",
+      sql`char_length(btrim(${table.subject})) between 1 and 500 and ${table.subject} !~ '[\\r\\n]' and (${table.replyTo} is null or (char_length(${table.replyTo}) between 1 and 1000 and ${table.replyTo} !~ '[\\r\\n]')) and (${table.rfcMessageId} is null or (char_length(${table.rfcMessageId}) between 1 and 2048 and ${table.rfcMessageId} !~ '[\\r\\n]')) and cardinality(${table.references}) between 0 and 50 and array_position(${table.references}, null) is null and char_length(array_to_string(${table.references}, '')) <= 25600 and array_to_string(${table.references}, '') !~ '[\\r\\n]'`
+    ),
+    check(
+      "gmail_message_source_projections_url_valid",
+      sql`char_length(${table.externalUrl}) between 1 and 2048 and ${table.externalUrl} ~ '^https://mail[.]google[.]com/mail/u/[0-9]+/[?]'`
+    ),
+    check(
+      "gmail_message_source_projections_backlink_valid",
+      sql`(${table.backlinkState} = 'available' and ${table.backlinkUnavailableReason} is null) or (${table.backlinkState} = 'unavailable' and ${table.backlinkUnavailableReason} in ('account_disconnected', 'client_unavailable', 'permission_lost', 'provider_unavailable'))`
+    ),
+    check(
+      "gmail_message_source_projections_timestamps_valid",
+      sql`${table.lastConfirmedAt} >= ${table.capturedAt} and ${table.updatedAt} >= ${table.createdAt}`
+    ),
+    check("gmail_message_source_projections_version_valid", sql`${table.version} >= 1`)
+  ]
+);
+
+export const gmailCaptureReceipts = pgTable(
+  "gmail_capture_receipts",
+  {
+    ownerId: uuid("owner_id")
+      .notNull()
+      .references(() => profiles.userId, { onDelete: "cascade" }),
+    interactionId: uuid("interaction_id").notNull(),
+    requestDigest: text("request_digest").notNull(),
+    connectionId: uuid("connection_id").notNull(),
+    providerSubjectId: uuid("provider_subject_id").notNull(),
+    taskId: uuid("task_id").notNull(),
+    resourceId: uuid("resource_id").notNull(),
+    linkId: uuid("link_id").notNull(),
+    created: boolean("created").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).notNull().defaultNow()
+  },
+  (table) => [
+    primaryKey({
+      columns: [table.ownerId, table.interactionId],
+      name: "gmail_capture_receipts_pk"
+    }),
+    index("gmail_capture_receipts_created_idx").on(table.createdAt, table.ownerId),
+    check(
+      "gmail_capture_receipts_request_digest_valid",
+      sql`${table.requestDigest} ~ '^[a-f0-9]{64}$'`
+    )
+  ]
+);
+
+export const integrationSourceMutationReceipts = pgTable(
+  "integration_source_mutation_receipts",
+  {
+    ownerId: uuid("owner_id")
+      .notNull()
+      .references(() => profiles.userId, { onDelete: "cascade" }),
+    idempotencyKey: uuid("idempotency_key").notNull(),
+    operation: text("operation").$type<"detach">().notNull(),
+    requestHash: text("request_hash").notNull(),
+    taskId: uuid("task_id").notNull(),
+    linkId: uuid("link_id").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).notNull().defaultNow()
+  },
+  (table) => [
+    primaryKey({
+      columns: [table.ownerId, table.idempotencyKey],
+      name: "integration_source_mutation_receipts_pk"
+    }),
+    index("integration_source_mutation_receipts_created_idx").on(table.createdAt, table.ownerId),
+    check(
+      "integration_source_mutation_receipts_operation_valid",
+      sql`${table.operation} = 'detach'`
+    ),
+    check(
+      "integration_source_mutation_receipts_request_hash_valid",
+      sql`${table.requestHash} ~ '^[a-f0-9]{64}$'`
+    )
+  ]
+);
+
 export const integrationResourceObservations = pgTable(
   "integration_resource_observations",
   {

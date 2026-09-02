@@ -316,6 +316,20 @@
       "when": 1788169407173,
       "tag": "0044_third_chronomancer",
       "breakpoints": true
+    },
+    {
+      "idx": 45,
+      "version": "7",
+      "when": 1788350634964,
+      "tag": "0045_new_bucky",
+      "breakpoints": true
+    },
+    {
+      "idx": 46,
+      "version": "7",
+      "when": 1788351848475,
+      "tag": "0046_living_mathemanic",
+      "breakpoints": true
     }
   ]
 }

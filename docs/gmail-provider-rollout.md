@@ -5,6 +5,8 @@ recorded by this document
 
 This runbook turns the delivery boundary in
 [ADR 0048](./adr/0048-gmail-explicit-message-capture-and-reviewed-draft-handoff.md)
+and its accepted alpha implementation amendment,
+[ADR 0050](./adr/0050-alpha-gmail-apps-script-capture-and-source-links.md),
 into separately reviewable evidence. It does not mean that Google has verified
 the OAuth client, completed a restricted-scope security assessment, approved a
 Workspace Marketplace listing, installed an add-on, or observed a production
@@ -27,7 +29,7 @@ the current official guidance before every submission:
 - [OAuth verification requirements](https://support.google.com/cloud/answer/13464321)
 - [Restricted-scope security assessment](https://support.google.com/cloud/answer/13465431)
 - [Workspace Marketplace app review](https://developers.google.com/workspace/marketplace/about-app-review)
-- [Build and test an HTTP Workspace add-on](https://developers.google.com/workspace/add-ons/guides/alternate-runtimes)
+- [Build a Google Workspace add-on in Apps Script](https://developers.google.com/workspace/add-ons/how-tos/building-workspace-addons)
 
 ## Current boundary
 
@@ -41,18 +43,14 @@ Two separately permissioned outcomes are accepted:
    exact user-editable fields, and creates one Gmail-owned draft only after a
    second confirmation. Uredan never sends email.
 
-The repository currently contains an inert Gmail v1 provider manifest, the
-account-administration and reviewed-draft implementation, browser/MCP parity
-for draft preview and creation, and default-off production gates. Gmail remains
-outside the production provider registry.
-
-Current-message capture is intentionally unavailable. There is no accepted
-Gmail URL shape and no live-verified backlink validator or enabled provider
-entrypoint. Configuration rejects `UREDAN_GMAIL_CAPTURE_ENABLED=true`.
-Provider event verification and metadata projection are preparatory contracts,
-not capture availability. Do not create an unlinked fallback task and do not
-describe a later **Source link unavailable** state as permission to omit the
-initial link.
+The repository contains the Gmail connection, current-message capture, and
+reviewed-draft implementation; browser/MCP parity for retained source and draft
+operations; provider contracts; an active versioned Gmail provider manifest;
+and default-off production gates. ADR 0050 accepts the Apps Script capture
+runtime, exact staged-web backlink shape, additive provider-neutral source
+persistence, and a protected alpha capture gate. This candidate must still
+pass repository, hosted-environment, and staged conformance before any hosted
+flag is enabled.
 
 This backlink decision was revalidated against Google's documentation on
 2026-09-01. The
@@ -80,14 +78,13 @@ and deployment identifier were not retained. Gmail API and Google Workspace
 Marketplace SDK were enabled only in the isolated tester project; no Uredan
 production credential, deployment setting, cohort, or feature flag changed.
 
-That result records **staged web only** mechanism evidence, not an accepted
-capture contract. The mechanism requires a scope that ADR 0048 explicitly does
-not accept for v1 and an Apps Script runtime that is not Uredan's preparatory
-HTTP add-on transport. No reviewed validator binds the URL to the verified
-account and exact current message, no provider-neutral task/link commit ran,
-and no physical Gmail iOS or Android host was exercised. The capture gate
-therefore remains blocked pending an explicit product/ADR decision on scope and
-runtime, an exact validator, complete conformance, and supported-host evidence.
+That result remains **staged web only** provider evidence. ADR 0050 now accepts
+the scope and Apps Script runtime for alpha and fixes the exact validator: HTTPS
+`mail.google.com`, `/mail/u/<non-negative-account-slot>/`, only the observed
+bounded query keys, `view=pt`, and `th` bound to the exact current thread. No
+provider-neutral task/link commit or physical Gmail iOS/Android host ran during
+the probe. Those remain separate implementation and release gates, not reasons
+to infer mobile support or production availability.
 
 Draft rollout also remains off until the restricted-scope and staged
 conformance gates below are complete. Local code and tests are not authorization
@@ -99,15 +96,20 @@ The reviewer package and Google configuration must match this inventory. Any
 additional scope, provider endpoint, browser entrypoint, or behavior requires a
 new review before deployment.
 
-| Outcome                  | Exact grant                                                             | Runtime use                                                                       | Current state                              |
-| ------------------------ | ----------------------------------------------------------------------- | --------------------------------------------------------------------------------- | ------------------------------------------ |
-| Connection identity      | `openid`                                                                | Bind an account to the verified immutable Google subject                          | Implemented, default off                   |
-| Account label            | `https://www.googleapis.com/auth/userinfo.email`                        | Show a bounded verified email label; email is not identity                        | Implemented, default off                   |
-| Contextual host          | `https://www.googleapis.com/auth/gmail.addons.execute`                  | Run the Gmail add-on on an explicit host action                                   | Contract only; capture unavailable         |
-| Current-message metadata | `https://www.googleapis.com/auth/gmail.addons.current.message.metadata` | Read only allowlisted metadata for the currently open message                     | Contract only; capture unavailable         |
-| Reviewed draft           | `https://www.googleapis.com/auth/gmail.compose`                         | Create one reviewed draft from Task details after just-in-time account permission | Implemented, default off; restricted scope |
+| Outcome                  | Exact grant                                                             | Runtime use                                                                        | Current state                               |
+| ------------------------ | ----------------------------------------------------------------------- | ---------------------------------------------------------------------------------- | ------------------------------------------- |
+| Connection identity      | `openid`                                                                | Bind an account to the verified immutable Google subject                           | Implemented, default off                    |
+| Account label            | `https://www.googleapis.com/auth/userinfo.email`                        | Show a bounded verified email label; email is not identity                         | Implemented, default off                    |
+| Contextual host          | `https://www.googleapis.com/auth/gmail.addons.execute`                  | Run the Gmail add-on on an explicit host action                                    | Accepted alpha Apps Script manifest         |
+| Settings metadata grant  | `https://www.googleapis.com/auth/gmail.addons.current.message.metadata` | Retain the narrow connection capability declaration                                | Implemented, default off                    |
+| Apps Script current item | `https://www.googleapis.com/auth/gmail.addons.current.message.readonly` | Resolve only the exact current message and obtain its provider-generated permalink | Accepted alpha runtime; no thread following |
+| Provider HTTPS request   | `https://www.googleapis.com/auth/script.external_request`               | Post one bounded capture command to the exact Uredan HTTPS origin                  | Accepted alpha Apps Script manifest         |
+| Reviewed draft           | `https://www.googleapis.com/auth/gmail.compose`                         | Create one reviewed draft from Task details after just-in-time account permission  | Implemented, default off; restricted scope  |
 
-The base Settings connection requests the first four grants. The restricted
+The base Settings connection requests `openid`, `userinfo.email`,
+`gmail.addons.execute`, and `gmail.addons.current.message.metadata`. The Apps
+Script add-on separately declares execute, current-message readonly,
+`script.external_request`, `openid`, and `userinfo.email`. The restricted
 `gmail.compose` scope is requested separately and just in time for one selected
 account. Consent and reviewer copy must repeat Google's consequence that this
 grant can manage drafts and send email. Uredan narrows its own adapter to draft
@@ -115,17 +117,19 @@ creation, but must not claim that this narrows the provider-side grant.
 
 The provider operation allowlist is exact:
 
-- future capture metadata:
+- the legacy/preparatory HTTP metadata compiler:
   `GET https://gmail.googleapis.com/gmail/v1/users/me/messages/{messageId}`
   with the temporary current-message authority; and
 - reviewed draft creation:
   `POST https://gmail.googleapis.com/gmail/v1/users/me/drafts`.
 
-There is no Gmail send, modify, archive, label, delete, mailbox search,
-background scan, or thread-read operation. The application explicitly excludes
-`gmail.addons.current.message.action`,
-`gmail.addons.current.message.readonly`, `gmail.readonly`, `gmail.metadata`,
-`gmail.modify`, `https://mail.google.com/`, and
+The Apps Script runtime does not expose a generic Gmail API operation. It calls
+only `GmailApp.getMessageById` for the exact event message and
+`message.getThread().getPermalink()` for its backlink, then discards provider
+objects. There is no Gmail send, modify, archive, label, delete, mailbox search,
+background scan, body retention, or thread traversal. The application
+explicitly excludes `gmail.addons.current.message.action`, `gmail.readonly`,
+`gmail.metadata`, `gmail.modify`, `https://mail.google.com/`, and
 `gmail.addons.current.action.compose`.
 
 Account administration uses Google's authorization, token, signing-key, and
@@ -138,6 +142,13 @@ revocation services. The Uredan browser entrypoints are:
 - `POST /api/integrations/gmail/accounts/{accountId}/draft-permission`; and
 - `DELETE /api/integrations/gmail/accounts/{accountId}`.
 
+The provider-owned capture entrypoint is
+`POST /api/integrations/gmail/add-on/capture`. It verifies a Google identity
+token with the exact environment Apps Script OAuth client audience, maps the
+immutable subject to a connected account and owner, revalidates the bounded
+projection/backlink, and calls the owner-scoped application capability. It is
+not a browser-session endpoint.
+
 Reviewed draft parity is versioned as:
 
 | Application capability       | Browser entrypoint                                            | MCP tool                    | MCP grants                            |
@@ -145,7 +156,8 @@ Reviewed draft parity is versioned as:
 | `external_drafts.preview_v1` | `POST /api/task-system/tasks/{taskId}/external-draft/preview` | `external_draft_preview_v1` | `tasks:read`, `external-drafts:write` |
 | `external_drafts.create_v1`  | `POST /api/task-system/tasks/{taskId}/external-draft`         | `external_draft_create_v1`  | `tasks:read`, `external-drafts:write` |
 
-The accepted provider-presentation exemption applies only to receiving the
+`gmail.current_message.capture_v1` records the provider-presentation exemption.
+It applies only to receiving the
 temporary current-message trigger in Gmail. It does not let browser or MCP
 input invent a Gmail message ID, thread ID, account identity, metadata field,
 or backlink. Draft preparation has no exemption and must keep browser/MCP
@@ -205,11 +217,25 @@ Before inviting a reviewer:
 
 1. Set the canonical HTTPS Uredan origin and exact OAuth redirect URI
    `https://<canonical-app-host>/api/integrations/gmail/callback`.
-2. Configure the HTTP add-on deployment with granular OAuth consent and only
-   the scopes in the inventory above. Pin its contextual trigger to the exact
-   staged HTTPS endpoint once capture has passed its hard gate.
-3. Confirm the add-on's system identity and user identity audiences against
-   the isolated deployment; save identifiers privately, never in this file.
+2. Configure the Apps Script add-on with only the scopes in the inventory
+   above and one exact external-request allowlist entry for the staged Uredan
+   origin. Render the deployment-specific manifest without editing the
+   committed production template:
+
+   ```sh
+   pnpm gmail:addon:manifest --origin https://<exact-staged-app-host> --output /tmp/uredan-gmail-appsscript.json
+   shasum -a 256 /tmp/uredan-gmail-appsscript.json
+   ```
+
+   Upload that rendered manifest with the same committed `Code.js`, and record
+   its digest with the add-on deployment revision. The renderer rejects paths,
+   query strings, credentials, ports, and non-HTTPS origins. Set the Apps Script
+   property `UREDAN_CAPTURE_ENDPOINT` to the same origin plus the exact path
+   `/api/integrations/gmail/add-on/capture`; the runtime rejects any other path.
+
+3. Confirm `ScriptApp.getIdentityToken()` has the isolated Apps Script OAuth
+   client audience configured as `GOOGLE_GMAIL_ADDON_OAUTH_CLIENT_ID`; save the
+   identifier privately, never in this file.
 4. Create one synthetic Google mailbox and one synthetic Uredan owner. The
    mailbox must contain only invented correspondents and content. Do not clone
    a production identity or task database.
@@ -281,9 +307,14 @@ grant does not work:
   distinguish independently authorized accounts.
 - `gmail.addons.execute` lets the owner deliberately invoke Uredan in Gmail;
   there is no ambient mailbox processing.
-- `gmail.addons.current.message.metadata` supplies only metadata for the
-  message currently in view; message bodies, quoted history, attachments,
-  mailbox search, and background access are excluded.
+- `gmail.addons.current.message.metadata` remains the narrow Settings
+  connection declaration. The Apps Script runtime needs
+  `gmail.addons.current.message.readonly` because the live-verified provider
+  permalink is exposed by `GmailThread.getPermalink()`. Uredan resolves only the
+  exact event message, never traverses the thread, and retains no message body,
+  quoted history, attachment, mailbox search result, or raw provider object.
+- `script.external_request` permits the add-on to post one bounded command to
+  the exact Uredan HTTPS ingress; no arbitrary destination is configured.
 - `gmail.compose` is needed because an owner prepares a Gmail-owned draft from
   Uredan Task details, outside a current add-on action. The narrower
   `gmail.addons.current.action.compose` grant is bound to the current add-on
@@ -317,7 +348,7 @@ Build the listing as a draft first. Its app name must match the OAuth consent
 screen and Workspace add-on manifest. Listing copy and screenshots must show
 only behavior that the staged candidate actually provides. In particular, do
 not advertise current-message capture until its provider-supported backlink,
-validator, source persistence, and staged web/mobile conformance are complete.
+validator, source persistence, and claimed-host conformance are complete.
 
 The review package must include:
 
@@ -354,9 +385,9 @@ surface does not cover another.
 | Uredan desktop web         | Connect a separate Gmail account; inspect health; request compose just in time; preview/edit all draft fields; create; verify acknowledged and uncertain outcomes; reconnect and disconnect  | Screenshot/video plus redacted request and aggregate telemetry references; no live-user content |
 | Uredan iOS browser/PWA     | Repeat the Task-details reviewed-draft journey at the supported narrow viewport, including keyboard/focus and returning to Gmail drafts                                                      | Physical-device result; a responsive desktop emulation is not proof                             |
 | Uredan Android browser/PWA | Repeat the Task-details reviewed-draft journey at the supported narrow viewport, including keyboard/focus and returning to Gmail drafts                                                      | Physical-device result; an emulator is recorded as emulator-only                                |
-| Gmail web add-on           | Open one synthetic message, validate exact account and current-message metadata, review capture, commit task and validated backlink, then prove duplicate and unsafe-link no-commit behavior | Blocked until the capture hard gate is complete                                                 |
-| Gmail for iOS add-on       | Repeat the supported contextual-card capture and safe return journey                                                                                                                         | Blocked until the capture hard gate; physical-device proof required                             |
-| Gmail for Android add-on   | Repeat the supported contextual-card capture and safe return journey                                                                                                                         | Blocked until the capture hard gate; physical-device proof required                             |
+| Gmail web add-on           | Open one synthetic message, validate exact account and current-message metadata, review capture, commit task and validated backlink, then prove duplicate and unsafe-link no-commit behavior | Required staged alpha smoke                                                                     |
+| Gmail for iOS add-on       | Repeat contextual-card capture; source return stays unavailable unless separately proven                                                                                                     | Physical-device proof required before claiming source return                                    |
+| Gmail for Android add-on   | Repeat contextual-card capture; source return stays unavailable unless separately proven                                                                                                     | Physical-device proof required before claiming source return                                    |
 | Browser and MCP parity     | Preview and create the same reviewed fields under equivalent owner, task, account, permission, idempotency, and uncertainty conditions                                                       | Compare versioned result/error shapes; MCP cannot administer Gmail connections                  |
 
 For every provider call, verify the exact method and endpoint against the
@@ -365,9 +396,9 @@ task title, draft recipient/body/subject, message/thread ID, email address,
 owner ID, access/refresh/current-message token, authorization code, credential
 envelope, or raw provider response.
 
-Capture remains blocked if the web backlink works but either supported mobile
-host cannot produce and reopen the same account-aware link contract. Record an
-unsupported client explicitly; never substitute a guessed URL.
+Web-alpha capture may proceed without claiming mobile source return. Record an
+unsupported client explicitly; never substitute a guessed URL or describe an
+unverified mobile host as supported.
 
 ## 6. Protected cohort and exact-SHA release
 
@@ -394,9 +425,9 @@ Enable the smallest explicit owner cohort in this order:
    `UREDAN_GMAIL_ROLLOUT_OWNER_IDS` allowlist;
 3. `UREDAN_GMAIL_DRAFT_ENABLED=true` only after compose assessment and draft
    conformance; and
-4. `UREDAN_GMAIL_CAPTURE_ENABLED=true` only in a future candidate where the
-   current configuration guard has deliberately been changed after the full
-   capture gate.
+4. `UREDAN_GMAIL_CAPTURE_ENABLED=true` only after the candidate migration,
+   Apps Script audience, provider ingress, exact validator, and staged web
+   capture smoke pass for the same SHA and add-on revision.
 
 Every Vercel deployment environment and every other deployment running with
 `NODE_ENV=production` currently refuses an unbounded Gmail cohort. Clearing
@@ -419,10 +450,9 @@ without deleting local tasks or existing Gmail drafts.
 1. Set `UREDAN_GMAIL_DRAFT_ENABLED=false` and verify that browser and MCP draft
    preview/create are unavailable before any provider request. Existing tasks,
    Gmail drafts, content-free receipts, and cleanup jobs remain intact.
-2. Keep `UREDAN_GMAIL_CAPTURE_ENABLED=false` (or turn it off in a future
-   capture candidate) and verify that the add-on cannot call metadata or commit
-   a new linked task. Existing tasks and retained source snapshots remain
-   readable.
+2. Set `UREDAN_GMAIL_CAPTURE_ENABLED=false` and verify that the add-on cannot
+   commit a new linked task. Existing tasks and retained source snapshots
+   remain readable.
 3. Set `UREDAN_GMAIL_ENABLED=false` to stop new Gmail connection and capability
    work for the cohort. Do not delete accounts or remote provider data as part
    of a flag rollback.
@@ -442,27 +472,27 @@ Do not use a production customer account to manufacture rollback evidence.
 Use one row per immutable candidate. A URL may point to a protected system; do
 not paste its confidential contents into the repository.
 
-| Evidence                            | Allowed states                                                                             | Candidate value                                                                           |
-| ----------------------------------- | ------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------- |
-| Repository implementation           | incomplete / complete at SHA                                                               | Connection/draft complete at `ac7cff97cd9c405aa229cecf7d40450a39bff243`; capture blocked  |
-| Local Node 22 checks                | not run / failed / passed                                                                  | Passed for the recorded candidate                                                         |
-| Protected exact-SHA CI              | not run / failed / passed                                                                  | Passed: GitHub Actions `33376823727`                                                      |
-| Exact-SHA staged app and website    | absent / building / ready / failed                                                         | Ready for the recorded candidate                                                          |
-| Add-on deployment                   | absent / test installed / review deployment / published                                    | Test installed on 2026-09-02 for the isolated unpublished probe                           |
-| OAuth verification                  | not submitted / submitted / changes requested / approved                                   | Not submitted; isolated tester app remains External/Testing                               |
-| Restricted-scope assessment         | not started / in progress / remediation / Letter of Validation issued / accepted by Google | Not started                                                                               |
-| Marketplace review                  | draft / submitted / changes requested / approved                                           | Not recorded                                                                              |
-| Listing visibility                  | absent / tester-only / private / public                                                    | Absent; unpublished test deployment only                                                  |
-| Capture backlink/validator          | blocked / staged web only / staged supported hosts / accepted                              | Staged web only; exact validator, accepted scope/runtime, and mobile hosts remain blocked |
-| Desktop web draft smoke             | not run / failed / passed                                                                  | Not recorded                                                                              |
-| iOS browser/PWA draft smoke         | not run / failed / passed                                                                  | Not recorded                                                                              |
-| Android browser/PWA draft smoke     | not run / failed / passed                                                                  | Not recorded                                                                              |
-| Gmail web/iOS/Android capture smoke | blocked / failed / passed per host                                                         | Blocked; web permalink mechanism passed, but no task capture or mobile-host proof ran     |
-| OAuth/keyring rotation inventory    | not run / blocked / ready twice / retired                                                  | Not recorded                                                                              |
-| Owner cohort                        | disabled / enabled / rolled back                                                           | Not recorded                                                                              |
-| Live provider acknowledgement       | absent / uncertain / acknowledged                                                          | Not recorded                                                                              |
-| Kill-switch drill                   | not run / failed / passed                                                                  | Not recorded                                                                              |
-| Global release                      | protected / approved / released / rolled back                                              | Protected; unbounded cohort rejected                                                      |
+| Evidence                            | Allowed states                                                                             | Candidate value                                                                              |
+| ----------------------------------- | ------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------- |
+| Repository implementation           | incomplete / complete at SHA                                                               | Complete in the local candidate; record its immutable merged SHA before rollout              |
+| Local Node 22 checks                | not run / failed / passed                                                                  | Passed for the local candidate on 2026-09-02                                                 |
+| Protected exact-SHA CI              | not run / failed / passed                                                                  | Not run for this candidate; earlier baseline evidence is not reusable                        |
+| Exact-SHA staged app and website    | absent / building / ready / failed                                                         | Absent for this candidate                                                                    |
+| Add-on deployment                   | absent / test installed / review deployment / published                                    | Test installed on 2026-09-02 for the isolated unpublished probe                              |
+| OAuth verification                  | not submitted / submitted / changes requested / approved                                   | Not submitted; isolated tester app remains External/Testing                                  |
+| Restricted-scope assessment         | not started / in progress / remediation / Letter of Validation issued / accepted by Google | Not started                                                                                  |
+| Marketplace review                  | draft / submitted / changes requested / approved                                           | Not recorded                                                                                 |
+| Listing visibility                  | absent / tester-only / private / public                                                    | Absent; unpublished test deployment only                                                     |
+| Capture backlink/validator          | blocked / staged web only / staged supported hosts / accepted                              | Staged web mechanism and repository validator accepted for alpha; full capture smoke pending |
+| Desktop web draft smoke             | not run / failed / passed                                                                  | Not recorded                                                                                 |
+| iOS browser/PWA draft smoke         | not run / failed / passed                                                                  | Not recorded                                                                                 |
+| Android browser/PWA draft smoke     | not run / failed / passed                                                                  | Not recorded                                                                                 |
+| Gmail web/iOS/Android capture smoke | blocked / failed / passed per host                                                         | Web task capture not run; mobile source-return proof not run                                 |
+| OAuth/keyring rotation inventory    | not run / blocked / ready twice / retired                                                  | Not recorded                                                                                 |
+| Owner cohort                        | disabled / enabled / rolled back                                                           | Not recorded                                                                                 |
+| Live provider acknowledgement       | absent / uncertain / acknowledged                                                          | Not recorded                                                                                 |
+| Kill-switch drill                   | not run / failed / passed                                                                  | Not recorded                                                                                 |
+| Global release                      | protected / approved / released / rolled back                                              | Protected; unbounded cohort rejected                                                         |
 
 Issue GMAIL-06 is not complete while any required row remains blocked or
 unrecorded. In particular, deterministic mocks, green CI, a submitted security
