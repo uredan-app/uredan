@@ -1,3 +1,4 @@
+// @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -34,7 +35,8 @@ function collisionInput({
   data = {},
   sourceData = {},
   activatorEvent = null,
-  direction
+  direction,
+  element
 }: {
   point?: { x: number; y: number } | null;
   bounds?: TestRectangle | null;
@@ -42,6 +44,7 @@ function collisionInput({
   sourceData?: Record<string, unknown>;
   activatorEvent?: object | null;
   direction?: string;
+  element?: Element;
 } = {}) {
   const input = {
     dragOperation: {
@@ -52,6 +55,7 @@ function collisionInput({
     droppable: {
       id: "target",
       data,
+      element,
       shape: bounds ? { boundingRectangle: bounds } : undefined
     }
   };
@@ -62,9 +66,19 @@ function collisionInput({
   };
 }
 
+function scrolledCardElement() {
+  const column = document.createElement("div");
+  column.style.overflowY = "auto";
+  const card = document.createElement("span");
+  column.append(card);
+  document.body.append(column);
+  return { column, card };
+}
+
 afterEach(() => {
   resetTaskCardInsertionRectangles();
   vi.unstubAllGlobals();
+  document.body.replaceChildren();
 });
 
 describe("createLivePointerCollisionDetector", () => {
@@ -134,6 +148,35 @@ describe("taskCardInsertionCollisionDetector", () => {
 
     resetTaskCardInsertionRectangles();
     expect(taskCardInsertionCollisionDetector(input)).toBeNull();
+  });
+
+  it("follows the column scroll so the frozen bounds stay under the pointer", () => {
+    const { column, card } = scrolledCardElement();
+    const upper = collisionInput({
+      point: { x: 50, y: 110 },
+      data: { cardIndex: 3, insertionIndex: 3 },
+      element: card
+    });
+    const lower = collisionInput({
+      point: { x: 50, y: 110 },
+      data: { cardIndex: 3, insertionIndex: 4 },
+      element: card
+    });
+    expect(taskCardInsertionCollisionDetector(upper.input)).not.toBeNull();
+    expect(taskCardInsertionCollisionDetector(lower.input)).toBeNull();
+
+    // Scrolling the column 30px down lifts the card by 30px, so the pointer that used to sit in
+    // the card's upper half now sits in its lower half and has to select the next insertion index.
+    column.scrollTop = 30;
+    const scrolledBounds = rectangle(0, 70, 100, 40);
+    upper.raw.droppable.shape = { boundingRectangle: scrolledBounds };
+    lower.raw.droppable.shape = { boundingRectangle: scrolledBounds };
+
+    expect(taskCardInsertionCollisionDetector(upper.input)).toBeNull();
+    expect(taskCardInsertionCollisionDetector(lower.input)).toMatchObject({
+      id: "target",
+      priority: 24
+    });
   });
 
   it("rejects missing geometry and malformed insertion metadata", () => {
