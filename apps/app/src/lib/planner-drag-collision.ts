@@ -71,10 +71,59 @@ export function createLivePointerCollisionDetector(
   };
 }
 
-let taskCardInsertionRectangles = new WeakMap<object, CollisionRectangle>();
+type CachedInsertionRectangle = {
+  rectangle: CollisionRectangle;
+  scrollContainers: readonly Element[];
+  scrollTop: number;
+};
+
+const NO_SCROLL_CONTAINERS: readonly Element[] = [];
+
+let taskCardInsertionRectangles = new WeakMap<object, CachedInsertionRectangle>();
+let scrollContainerChains = new WeakMap<Element, readonly Element[]>();
 
 export function resetTaskCardInsertionRectangles(): void {
-  taskCardInsertionRectangles = new WeakMap<object, CollisionRectangle>();
+  taskCardInsertionRectangles = new WeakMap<object, CachedInsertionRectangle>();
+  scrollContainerChains = new WeakMap<Element, readonly Element[]>();
+}
+
+function isScrollContainer(element: Element): boolean {
+  if (typeof window === "undefined") return false;
+  // The scrolling element is already covered by the window offset below; counting it here too
+  // would double the page scroll.
+  if (element === element.ownerDocument.scrollingElement) return false;
+  const { overflowX, overflowY } = window.getComputedStyle(element);
+  return /auto|scroll|overlay/.test(`${overflowX} ${overflowY}`);
+}
+
+// Memoised per element so the whole planner tree is walked once per drag rather than once per
+// droppable: sibling cards share every ancestor above the card itself.
+function scrollContainersOf(element: Element | null | undefined): readonly Element[] {
+  if (!element) return NO_SCROLL_CONTAINERS;
+  const cached = scrollContainerChains.get(element);
+  if (cached) return cached;
+  const inherited = scrollContainersOf(element.parentElement);
+  const chain = isScrollContainer(element) ? [element, ...inherited] : inherited;
+  scrollContainerChains.set(element, chain);
+  return chain;
+}
+
+function scrollTopOf(scrollContainers: readonly Element[]): number {
+  let scrollTop = typeof window === "undefined" ? 0 : window.scrollY;
+  for (const container of scrollContainers) {
+    scrollTop += container.scrollTop;
+  }
+  return scrollTop;
+}
+
+// The collision detector signature only guarantees the abstract droppable, so the DOM element the
+// `@dnd-kit/dom` implementation exposes has to be read defensively.
+function droppableElement(droppable: unknown): Element | undefined {
+  if (typeof Element === "undefined" || !droppable || typeof droppable !== "object") {
+    return undefined;
+  }
+  const element = (droppable as { element?: unknown }).element;
+  return element instanceof Element ? element : undefined;
 }
 
 function integerDataValue(data: unknown, key: string): number | null {
@@ -95,19 +144,31 @@ export const taskCardInsertionCollisionDetector: DroppableCollisionDetector = ({
   const insertionIndex = integerDataValue(droppable.data, "insertionIndex");
   if (!point || !rectangle || cardIndex === null || insertionIndex === null) return null;
 
-  let initialRectangle = taskCardInsertionRectangles.get(droppable);
-  if (!initialRectangle) {
-    initialRectangle = { ...rectangle };
-    taskCardInsertionRectangles.set(droppable, initialRectangle);
+  let cached = taskCardInsertionRectangles.get(droppable);
+  if (!cached) {
+    const scrollContainers = scrollContainersOf(droppableElement(droppable));
+    cached = {
+      rectangle: { ...rectangle },
+      scrollContainers,
+      scrollTop: scrollTopOf(scrollContainers)
+    };
+    taskCardInsertionRectangles.set(droppable, cached);
   }
+
+  // The pointer is reported in viewport coordinates, so the frozen rectangle has to follow the
+  // column as it scrolls. Without this the cached bounds keep pointing at the pre-scroll position
+  // and the insertion target trails the cursor by the scrolled distance.
+  const scrollShift = cached.scrollTop - scrollTopOf(cached.scrollContainers);
+  const initialTop = cached.rectangle.top + scrollShift;
+  const initialBottom = cached.rectangle.bottom + scrollShift;
 
   const insideHorizontalBounds = point.x >= rectangle.left && point.x <= rectangle.right;
   const insideCurrentCard = point.y >= rectangle.top && point.y <= rectangle.bottom;
-  const insideInitialCard = point.y >= initialRectangle.top && point.y <= initialRectangle.bottom;
+  const insideInitialCard = point.y >= initialTop && point.y <= initialBottom;
   const collisionRectangle = insideInitialCard
-    ? initialRectangle
+    ? { top: initialTop, height: cached.rectangle.height }
     : insideCurrentCard
-      ? rectangle
+      ? { top: rectangle.top, height: rectangle.height }
       : null;
   if (
     !insideHorizontalBounds ||
