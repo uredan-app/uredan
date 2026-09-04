@@ -118,7 +118,8 @@ test("maps a generic CSV before building the authoritative preview", async ({ pa
 
   const mapping = page.getByRole("region", { name: "Map CSV columns" });
   await expect(mapping).toBeVisible();
-  await mapping.getByLabel("Map what").selectOption("title");
+  await mapping.getByLabel("Map what").click();
+  await page.getByRole("option", { name: "Title (required)" }).click();
   await mapping.getByRole("button", { name: "Build preview" }).click();
 
   await expect(page.getByRole("heading", { name: "Review the server preview" })).toBeFocused();

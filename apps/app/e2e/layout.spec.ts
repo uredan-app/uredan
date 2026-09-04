@@ -401,8 +401,8 @@ test("centers desktop week navigation and keeps planner controls compact", async
   const dayTaskList = page
     .locator('[data-task-group="2026-07-27"] [data-slot="task-list"]')
     .first();
-  await expect(braindumpTaskList).toHaveCSS("row-gap", "6px");
-  await expect(dayTaskList).toHaveCSS("row-gap", "6px");
+  await expect(braindumpTaskList).toHaveCSS("row-gap", "4px");
+  await expect(dayTaskList).toHaveCSS("row-gap", "4px");
 });
 
 test("keeps the unified desktop Braindump source header compact", async ({ page }, testInfo) => {
