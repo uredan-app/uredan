@@ -41,6 +41,21 @@ export abstract class PlannerReplicaTaskOperations extends PlannerReplicaBase {
       mutation: Omit<SyncMutation, "mutationId" | "clientId" | "clientSequence">;
     }
   ): Promise<SyncTask | null> {
+    return this.appendAll((meta, records) => {
+      const { taskId, mutation } = build(meta, records);
+      return { taskId, mutations: [mutation] };
+    });
+  }
+
+  private async appendAll(
+    build: (
+      meta: ReplicaMetaRecord,
+      records: ReplicaTaskRecord[]
+    ) => {
+      taskId: string;
+      mutations: Array<Omit<SyncMutation, "mutationId" | "clientId" | "clientSequence">>;
+    }
+  ): Promise<SyncTask | null> {
     let projected: SyncTask | null = null;
     await this.db.transaction("rw", this.db.tasks, this.db.outbox, this.db.meta, async () => {
       const meta = await this.meta();
@@ -48,15 +63,9 @@ export abstract class PlannerReplicaTaskOperations extends PlannerReplicaBase {
       this.assertActiveSession(meta, active);
       this.assertWritable(meta);
       const records = await this.db.tasks.where("ownerId").equals(this.options.ownerId).toArray();
-      const { taskId, mutation: partial } = build(meta, records);
-      const sequence = nextSequence(meta.clientSequence);
+      const { taskId, mutations: partials } = build(meta, records);
+      if (partials.length === 0) return;
       const at = this.now();
-      const mutation = {
-        ...partial,
-        mutationId: this.randomUUID(),
-        clientId: meta.clientId,
-        clientSequence: sequence
-      } as SyncMutation;
       const current =
         records.find((record) => record.id === taskId) ??
         ({
@@ -65,7 +74,20 @@ export abstract class PlannerReplicaTaskOperations extends PlannerReplicaBase {
           serverTask: null,
           task: null
         } satisfies ReplicaTaskRecord);
-      projected = applyMutation(current.task, mutation, at);
+      projected = current.task;
+      let sequence = meta.clientSequence;
+      const storedMutations: SyncMutation[] = [];
+      for (const partial of partials) {
+        sequence = nextSequence(sequence);
+        const mutation = {
+          ...partial,
+          mutationId: this.randomUUID(),
+          clientId: meta.clientId,
+          clientSequence: sequence
+        } as SyncMutation;
+        projected = applyMutation(projected, mutation, at);
+        storedMutations.push(mutation);
+      }
       if (this.options.mode === "mock") {
         if (projected) {
           await this.db.tasks.put({ ...current, serverTask: projected, task: projected });
@@ -74,15 +96,17 @@ export abstract class PlannerReplicaTaskOperations extends PlannerReplicaBase {
         }
       } else {
         await this.db.tasks.put({ ...current, task: projected });
-        await this.db.outbox.put({
-          ownerId: this.options.ownerId,
-          mutationId: mutation.mutationId,
-          taskId,
-          sequenceKey: sequenceKey(sequence),
-          mutation,
-          createdAt: at,
-          attempts: 0
-        });
+        for (const mutation of storedMutations) {
+          await this.db.outbox.put({
+            ownerId: this.options.ownerId,
+            mutationId: mutation.mutationId,
+            taskId,
+            sequenceKey: sequenceKey(mutation.clientSequence),
+            mutation,
+            createdAt: at,
+            attempts: 0
+          });
+        }
       }
       await this.db.meta.put({ ...meta, clientSequence: sequence, lastError: null });
     });
@@ -93,34 +117,51 @@ export abstract class PlannerReplicaTaskOperations extends PlannerReplicaBase {
 
   async create(input: PlannerReplicaCreateInput): Promise<PlannerTask> {
     assertValidPlacement(input);
+    if (input.plannedStartMinutes != null && input.plannedDate === null) {
+      throw new Error("A timeline start requires a planned day.");
+    }
     const taskId = input.id ?? this.randomUUID();
-    const task = await this.append((_meta, records) => {
+    const task = await this.appendAll((_meta, records) => {
       const destination = records
         .flatMap(({ task }) => (task && hasPlacement(task, input) ? [task] : []))
         .sort(compareTasks);
       const positionKey = positionKeyBetween(null, destination[0]?.positionKey ?? null);
       if (!positionKey) throw new Error("The destination needs position compaction.");
+      const createMutation = {
+        schemaVersion: PLANNER_SYNC_SCHEMA_VERSION,
+        taskId,
+        baseRevision: null,
+        kind: "create" as const,
+        task: {
+          id: taskId,
+          title: input.title.trim(),
+          notes: input.notes ?? null,
+          plannedMinutes: input.plannedMinutes ?? null,
+          plannedStartMinutes: null,
+          priority: input.priority ?? "none",
+          plannedDate: input.plannedDate,
+          backlogWeekStart: input.backlogWeekStart,
+          dueDate: input.dueDate ?? null,
+          dueTime: input.dueTime ?? null,
+          positionKey
+        }
+      };
+      if (input.plannedStartMinutes == null) {
+        return { taskId, mutations: [createMutation] };
+      }
       return {
         taskId,
-        mutation: {
-          schemaVersion: PLANNER_SYNC_SCHEMA_VERSION,
-          taskId,
-          baseRevision: null,
-          kind: "create",
-          task: {
-            id: taskId,
-            title: input.title.trim(),
-            notes: input.notes ?? null,
-            plannedMinutes: input.plannedMinutes ?? null,
-            plannedStartMinutes: null,
-            priority: input.priority ?? "none",
-            plannedDate: input.plannedDate,
-            backlogWeekStart: input.backlogWeekStart,
-            dueDate: input.dueDate ?? null,
-            dueTime: input.dueTime ?? null,
-            positionKey
+        mutations: [
+          createMutation,
+          {
+            schemaVersion: PLANNER_SYNC_SCHEMA_VERSION,
+            taskId,
+            baseRevision: "0",
+            kind: "patch" as const,
+            values: { plannedStartMinutes: input.plannedStartMinutes },
+            expected: { plannedStartMinutes: null }
           }
-        }
+        ]
       };
     });
     return syncTasksToPlannerTasks(task ? [task] : [])[0]!;

@@ -1294,3 +1294,104 @@ competitor UI was inspected for this amendment.
   navigation, and the panel reaching a non-scrolling **min**.
 - Re-run format, architecture, MCP, lint, typecheck, unit, Storybook, the
   application build, and the focused desktop and 375 px Planner journeys.
+
+## Empty-scale drag to create a scheduled task
+
+Reviewed: 2026-09-04
+
+### User outcome and frequency
+
+A user looking at Plan or the desktop Timeline inspector can press empty scale
+space, drag to the intended end time, and create one scheduled task for that
+visible day. This is a frequent planning shortcut. Success means the drag range
+becomes the saved start and duration, the title is entered in that slot, and
+the new task appears on the same day list without opening a destination or
+modal.
+
+### Existing journey and regression surface
+
+The accepted journey remains Planner -> Plan or Timeline inspector -> arrange
+existing work -> Done. Users already add untimed tasks from the day composer
+and schedule them by dropping a card on the scale or moving a Timeline block.
+Empty scale space currently only scrolls. Adjacent regressions are existing
+block move/resize, card-to-scale drops, calendar-event actions, zoom, current-
+time rule, empty and event-only days, desktop inspector, mobile Plan scrolling,
+read-only/offline/pending, optimistic rollback, chronological scheduled order,
+and automatic-duration enrichment.
+
+### Current pattern evidence
+
+Accepted ADR 0022 and this document already cover scheduling existing tasks by
+direct Timeline manipulation. This amendment only adds capture on empty space,
+so the existing Sunsama list-to-scale evidence remains applicable for
+scheduling, not for origin. Two current products were reviewed on 2026-09-04:
+
+- [Google Calendar: Create an event](https://support.google.com/calendar/answer/72143)
+  documents click-or-drag on empty time, then a title, then Save. Dragging
+  sets a custom duration instead of the default hour. Live UI was not available
+  in this environment; official help is the evidence source.
+- [Sunsama calendar integration](https://help.sunsama.com/docs/integrations/calendar/)
+  documents click or click-and-drag on the calendar to create a calendar event,
+  while [timeboxing](https://help.sunsama.com/docs/usage-guides/timeboxing/)
+  still schedules existing tasks by dragging them onto the scale. Uredan must
+  not create an external calendar event from this gesture.
+
+### Options and rejected alternatives
+
+1. Click empty time to create a default-duration task. Rejected because a
+   stationary click currently focuses the scrollable day region, and accidental
+   creates would compete with that recovery path.
+2. Create immediately with a placeholder title. Rejected because Uredan capture
+   never commits an empty or untitled task.
+3. Open the full day composer or task details after the drag. Rejected because
+   it leaves the scale, adds a step, and duplicates existing capture.
+4. Enable the same drag on touch. Rejected because it would steal vertical
+   Timeline scrolling on mobile Plan.
+5. Drag empty space, preview a scheduled block, then edit the title in that
+   slot before creating. Chosen: it is direct manipulation, reversible, and
+   reuses existing create-plus-timeline writes.
+
+### Recommended integration and before/after steps
+
+- Standard capture remains day composer -> Enter. Step delta is zero.
+- Empty-space capture is press empty scale -> drag to the end time -> release
+  -> type a title -> Enter. Escape or a pointer down outside the draft cancels.
+- Existing card-to-scale drops, block movement, resize, and calendar-event
+  Create task keep their owners. The new task is prepended on the day, then
+  chronological scheduled-task projection places it.
+
+### State, responsive, accessibility, and data contract
+
+- **Pointer:** mouse and pen only. The drag must travel at least 4 px. Start and
+  duration snap to the saved planning increment with a minimum of one increment
+  and a midnight clamp. The preview uses the scheduled theme treatment.
+- **Touch and mobile:** touch pointers never start create; Plan and inspector
+  keep native vertical scrolling. Keyboard users keep the composer and Arrow
+  movement. Reduced motion adds no animation.
+- **Focus:** release focuses the inline title field. Successful create focuses
+  the new block. Cancel returns focus to the day-plan region. The region gets a
+  visually hidden create hint when the gesture is available.
+- **Loading, empty, disabled, read-only:** read-only, pending entitlement, and
+  unloaded days omit the gesture. An empty day keeps the stable scale; its
+  overlay does not capture pointers and explains the drag when create is
+  available. Failed create keeps the draft and a retryable inline error.
+- **Data authority:** browser create places the task on the visible day with an
+  explicit duration, then the existing Timeline start write persists
+  `planned_start_minutes`. Offline replica records both mutations in one local
+  transaction so the scheduled block does not flash as automatic. MCP clients
+  compose the same capabilities. No schema, route, or new capability ID.
+
+### Verification plan
+
+- Unit-test drag-range snapping, minimum increment, midnight clamping, and
+  reversed drags.
+- Storybook: drag to draft, submit, Escape cancel, click-without-drag, touch
+  ignored, read-only ignored, failed save, empty-day overlay, and reduced
+  motion.
+- Replica test: local create with a start remains scheduled after one refresh
+  and syncs as create then timeline patch.
+- Planner e2e: desktop Plan drag on empty afternoon space, title, Enter,
+  scheduled block and day-list card, inspector parity, and unchanged 375 px
+  scroll.
+- Re-run format, architecture, MCP, lint, typecheck, unit, Storybook, app
+  build, and focused desktop/mobile Planner journeys.

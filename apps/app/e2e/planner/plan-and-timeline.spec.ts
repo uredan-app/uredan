@@ -280,6 +280,50 @@ test("reorders full Plan task cards and drops one onto a snapped scheduled start
   await expectNoAxeViolations(page, "main");
 });
 
+test("creates a scheduled task by dragging empty Timeline space", async ({ page }, testInfo) => {
+  test.skip(
+    testInfo.project.name !== "chromium-desktop-1280",
+    "Empty-space create is a fine-pointer Timeline shortcut."
+  );
+  await page.clock.install({ time: new Date("2026-07-27T10:02:00.000Z") });
+  await gotoPlanner(page);
+  await dayPlanButton(page).click();
+  const timeline = page.getByRole("region", { name: "24-hour day plan" });
+  await expect(timeline).toBeVisible();
+
+  const startSlot = page.locator('[data-timeline-drop-slot="2026-07-27:840"]');
+  const endSlot = page.locator('[data-timeline-drop-slot="2026-07-27:900"]');
+  await startSlot.scrollIntoViewIfNeeded();
+  const startBox = await startSlot.boundingBox();
+  const endBox = await endSlot.boundingBox();
+  expect(startBox).not.toBeNull();
+  expect(endBox).not.toBeNull();
+
+  await page.mouse.move(startBox!.x + startBox!.width / 2, startBox!.y + 4);
+  await page.mouse.down();
+  await page.mouse.move(endBox!.x + endBox!.width / 2, endBox!.y + endBox!.height - 4, {
+    steps: 12
+  });
+  await expect(page.locator("[data-timeline-create-preview]")).toBeVisible();
+  await page.mouse.up();
+
+  const title = page.getByLabel("New task title");
+  await expect(title).toBeFocused();
+  await title.fill("Deep work block");
+  await page.keyboard.press("Enter");
+
+  await expect(
+    timeline.getByRole("button", { name: /Deep work block, scheduled at 14:00/ })
+  ).toBeVisible();
+  await expect(
+    page.locator("[data-day-plan-task-list]").getByText("Deep work block")
+  ).toBeVisible();
+  await expect(plannerActionStatus(page)).toContainText("Created Deep work block");
+  await expect(
+    page.locator('[data-day-plan-task-list] [data-task-card-start-time="14:00"]')
+  ).toBeVisible();
+});
+
 test("reorders completed Plan cards and restacks their Timeline times", async ({
   page
 }, testInfo) => {

@@ -9,6 +9,7 @@ const onChangeDuration = fn();
 const onCorrectCompletedTiming = fn();
 const onOpenTask = fn();
 const onCreateTaskFromEvent = fn();
+const onCreateScheduledTask = fn();
 const uploadedListIcon =
   "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl2nE8AAAAASUVORK5CYII=";
 const tasks: DayTimelineTask[] = [
@@ -60,6 +61,45 @@ const calendarEvents: DayTimelineEvent[] = [
   }
 ];
 
+function dragTimelineCanvas(
+  canvasElement: HTMLElement,
+  fromMinutes: number,
+  toMinutes: number,
+  pointerType: "mouse" | "touch" | "pen" = "mouse"
+) {
+  const timelineCanvas = canvasElement.querySelector<HTMLElement>("[data-timeline-canvas]")!;
+  const rect = timelineCanvas.getBoundingClientRect();
+  const hourHeight = rect.height / 24;
+  const clientX = rect.left + Math.min(48, Math.max(8, rect.width / 2));
+  const fromY = rect.top + (fromMinutes / 60) * hourHeight;
+  const toY = rect.top + (toMinutes / 60) * hourHeight;
+  fireEvent.pointerDown(timelineCanvas, {
+    pointerId: 1,
+    pointerType,
+    button: 0,
+    clientX,
+    clientY: fromY,
+    bubbles: true
+  });
+  if (fromMinutes !== toMinutes) {
+    fireEvent.pointerMove(document, {
+      pointerId: 1,
+      pointerType,
+      clientX,
+      clientY: toY,
+      bubbles: true
+    });
+  }
+  fireEvent.pointerUp(document, {
+    pointerId: 1,
+    pointerType,
+    button: 0,
+    clientX,
+    clientY: toY,
+    bubbles: true
+  });
+}
+
 const meta = {
   title: "Product/DayTimeline",
   component: DayTimeline,
@@ -74,7 +114,8 @@ const meta = {
     onChangeDuration,
     onCorrectCompletedTiming,
     onOpenTask,
-    onCreateTaskFromEvent
+    onCreateTaskFromEvent,
+    onCreateScheduledTask
   }
 } satisfies Meta<typeof DayTimeline>;
 
@@ -355,9 +396,27 @@ export const CanonicalTaskList: Story = {
   }
 };
 
-export const Empty: Story = { args: { tasks: [] } };
+export const Empty: Story = {
+  args: { tasks: [] },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(
+      canvas.getByText("Drag empty time to add a scheduled task, or add one to the day first.")
+    ).toBeVisible();
+    const overlay = canvas.getByText(
+      "Drag empty time to add a scheduled task, or add one to the day first."
+    );
+    await expect(overlay).toHaveClass("pointer-events-none");
+  }
+};
 
-export const ReadOnly: Story = { args: { readOnly: true } };
+export const ReadOnly: Story = {
+  args: { readOnly: true },
+  play: async ({ canvasElement }) => {
+    dragTimelineCanvas(canvasElement, 840, 900);
+    await expect(within(canvasElement).queryByLabelText("New task title")).not.toBeInTheDocument();
+  }
+};
 
 export const Overlapping: Story = {
   args: {
@@ -661,5 +720,87 @@ export const MinimumZoomOnAShortViewport: Story = {
     await expect(viewport.scrollHeight).toBeLessThanOrEqual(viewport.clientHeight);
     await expect(canvas.getByText("22:00", { exact: true })).toBeVisible();
     await expect(canvas.queryByText("23:00", { exact: true })).not.toBeInTheDocument();
+  }
+};
+
+export const DragEmptySpaceCreatesScheduledTask: Story = {
+  play: async ({ canvasElement }) => {
+    onCreateScheduledTask.mockClear();
+    dragTimelineCanvas(canvasElement, 840, 900);
+    const canvas = within(canvasElement);
+    const title = canvas.getByLabelText("New task title");
+    await expect(title).toBeVisible();
+    await expect(title).toBeFocused();
+    await expect(title).toHaveAccessibleName("New task title");
+    await userEvent.type(title, "Deep work");
+    await userEvent.keyboard("{Enter}");
+    await expect(onCreateScheduledTask).toHaveBeenCalledWith({
+      startMinutes: 840,
+      durationMinutes: 60,
+      title: "Deep work"
+    });
+  }
+};
+
+export const ClickWithoutDragDoesNotCreate: Story = {
+  play: async ({ canvasElement }) => {
+    onCreateScheduledTask.mockClear();
+    dragTimelineCanvas(canvasElement, 840, 840);
+    await expect(within(canvasElement).queryByLabelText("New task title")).not.toBeInTheDocument();
+    await expect(onCreateScheduledTask).not.toHaveBeenCalled();
+  }
+};
+
+export const TouchDragDoesNotCreate: Story = {
+  play: async ({ canvasElement }) => {
+    onCreateScheduledTask.mockClear();
+    dragTimelineCanvas(canvasElement, 840, 900, "touch");
+    await expect(within(canvasElement).queryByLabelText("New task title")).not.toBeInTheDocument();
+    await expect(onCreateScheduledTask).not.toHaveBeenCalled();
+  }
+};
+
+export const EscapeCancelsTimelineCreateDraft: Story = {
+  play: async ({ canvasElement }) => {
+    onCreateScheduledTask.mockClear();
+    dragTimelineCanvas(canvasElement, 840, 900);
+    const canvas = within(canvasElement);
+    const title = canvas.getByLabelText("New task title");
+    await expect(title).toBeFocused();
+    await userEvent.keyboard("{Escape}");
+    await expect(canvas.queryByLabelText("New task title")).not.toBeInTheDocument();
+    await expect(onCreateScheduledTask).not.toHaveBeenCalled();
+  }
+};
+
+export const EmptyTitleDoesNotCreate: Story = {
+  play: async ({ canvasElement }) => {
+    onCreateScheduledTask.mockClear();
+    dragTimelineCanvas(canvasElement, 840, 900);
+    const canvas = within(canvasElement);
+    await expect(canvas.getByLabelText("New task title")).toBeFocused();
+    await userEvent.keyboard("{Enter}");
+    await expect(canvas.getByRole("alert")).toHaveTextContent("Enter a task title.");
+    await expect(onCreateScheduledTask).not.toHaveBeenCalled();
+  }
+};
+
+export const FailedTimelineCreateKeepsDraft: Story = {
+  args: {
+    onCreateScheduledTask: fn(async () => {
+      throw new Error("offline");
+    })
+  },
+  play: async ({ canvasElement }) => {
+    dragTimelineCanvas(canvasElement, 840, 900);
+    const canvas = within(canvasElement);
+    const title = canvas.getByLabelText("New task title");
+    await expect(title).toBeFocused();
+    await userEvent.type(title, "Deep work");
+    await userEvent.keyboard("{Enter}");
+    await expect(canvas.getByRole("alert")).toHaveTextContent(
+      "The task was not created. Try again."
+    );
+    await expect(title).toBeVisible();
   }
 };

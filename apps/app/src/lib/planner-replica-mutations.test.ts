@@ -89,6 +89,62 @@ describe("planner browser replica local mutations and ordering", () => {
     replica.close();
   });
 
+  it("creates a scheduled day task with its start in the same local snapshot", async () => {
+    const databaseName = `replica-scheduled-create-${crypto.randomUUID()}`;
+    const replica = createPlannerReplica(
+      options(databaseName, {
+        mode: "mock",
+        initialTasks: []
+      })
+    );
+    await replica.initialize();
+    const created = await replica.create({
+      title: "Deep work",
+      plannedDate: "2026-07-27",
+      backlogWeekStart: null,
+      plannedMinutes: 45,
+      plannedStartMinutes: 840
+    });
+    expect(created).toMatchObject({
+      title: "Deep work",
+      plannedDate: "2026-07-27",
+      plannedMinutes: 45,
+      plannedStartMinutes: 840
+    });
+    expect(replica.getSnapshot().tasks[0]).toMatchObject({
+      plannedStartMinutes: 840,
+      plannedMinutes: 45
+    });
+    await replica.purge();
+    replica.close();
+  });
+
+  it("queues a scheduled create as create then a timeline start patch", async () => {
+    const databaseName = `replica-scheduled-create-outbox-${crypto.randomUUID()}`;
+    const replica = createPlannerReplica(
+      options(databaseName, {
+        initialTasks: [],
+        online: () => false
+      })
+    );
+    await replica.initialize();
+    const created = await replica.create({
+      title: "Deep work",
+      plannedDate: "2026-07-27",
+      backlogWeekStart: null,
+      plannedMinutes: 45,
+      plannedStartMinutes: 840
+    });
+    expect(created).toMatchObject({ plannedStartMinutes: 840, plannedMinutes: 45 });
+    expect(replica.getSnapshot()).toMatchObject({
+      pendingCount: 2,
+      pendingCreates: [{ taskId: created.id, title: "Deep work" }],
+      tasks: [{ plannedStartMinutes: 840, plannedMinutes: 45 }]
+    });
+    await replica.purge();
+    replica.close();
+  });
+
   it("returns the canonical version when a local-first create finishes syncing", async () => {
     const databaseName = `replica-created-version-${crypto.randomUUID()}`;
     const createdId = "00000000-0000-4000-8000-000000000099";

@@ -1176,12 +1176,13 @@ export async function fetchCompletedBraindumpTasks(): Promise<PlannerTask[]> {
 }
 
 export async function postTask(input: CreateTaskInput): Promise<PlannerTask> {
+  const { plannedStartMinutes: _plannedStartMinutes, ...createInput } = input;
   const response = await fetch("/api/task-system/tasks", {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({
       mutationId: createTaskId(),
-      ...input,
+      ...createInput,
       listId: null,
       dueDate: input.dueDate ?? null,
       dueTime: input.dueTime ?? null

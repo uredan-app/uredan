@@ -63,21 +63,22 @@ new responsibility-based spec. The original test title remains unchanged.
 21. manages checklist, labels, recurrence, and reminder from task details
 22. contains planner navigation while details are open and restores task focus on close
 
-### `plan-and-timeline.spec.ts` (13)
+### `plan-and-timeline.spec.ts` (14)
 
 1. plans a day from its contextual header with full-height cards, movement, resize, and reset
 2. reorders full Plan task cards and drops one onto a snapped scheduled start
-3. keeps scheduled task cards in chronological order
-4. toggles the selected-day timeline beside the desktop planner and preserves focus
-5. removes desktop side-panel entrance motion when reduced motion is requested
-6. keeps the timeline inspector desktop-only while retaining zoom in mobile Plan
-7. keeps mobile Sort and Plan beside Add only for a selected day
-8. reveals the desktop Sort and Plan actions on header hover and keyboard focus
-9. sorts and persists only the flexible order for one day
-10. rolls back a failed day sort as one reorder
-11. keeps the desktop Plan action visible when hover is unavailable
-12. configures planning time and automatic duration
-13. keeps assigned duration and scheduled time in one leading row
+3. creates a scheduled task by dragging empty Timeline space
+4. keeps scheduled task cards in chronological order
+5. toggles the selected-day timeline beside the desktop planner and preserves focus
+6. removes desktop side-panel entrance motion when reduced motion is requested
+7. keeps the timeline inspector desktop-only while retaining zoom in mobile Plan
+8. keeps mobile Sort and Plan beside Add only for a selected day
+9. reveals the desktop Sort and Plan actions on header hover and keyboard focus
+10. sorts and persists only the flexible order for one day
+11. rolls back a failed day sort as one reorder
+12. keeps the desktop Plan action visible when hover is unavailable
+13. configures planning time and automatic duration
+14. keeps assigned duration and scheduled time in one leading row
 
 ### `rail-and-mobile-navigation.spec.ts` (18)
 

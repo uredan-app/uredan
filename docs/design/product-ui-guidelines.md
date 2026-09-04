@@ -1226,8 +1226,12 @@ Desktop planner:
   complete task-card controls, context menu, selection, details, and
   pointer/keyboard reorder contract as the day rail. A task card may be dragged
   onto the scale to save a specific start; keyboard users can focus the same
-  automatic Timeline block and move it with the existing arrow commands. For
-  Today, flexible work begins at the later of working-hours start or now rounded
+  automatic Timeline block and move it with the existing arrow commands.
+  With a mouse or pen, dragging empty scale space creates one new scheduled
+  task for the visible day: the drag sets the snapped start and duration, then
+  an inline title field in that slot commits or Escape cancels. A stationary
+  click does not create. Touch keeps scrolling and uses the existing composer.
+  For Today, flexible work begins at the later of working-hours start or now rounded
   up to the saved planning increment; other days begin at working-hours start.
   A deliberately moved block becomes scheduled and retains its exact time even
   when it is earlier than now; flexible tasks flow around scheduled blocks.
