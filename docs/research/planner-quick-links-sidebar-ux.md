@@ -117,6 +117,14 @@ List, and a priority filter or Important preselects that priority. Existing
 drafts are never overwritten, and smart date/lifecycle views do not invent due
 dates or completed state.
 
+On 2026-09-04 the owner requested that Planner task cards remain draggable while
+a sidebar or mobile Views filter is applied. This does not add a control, step,
+or destination: it restores the ordinary card-lift, insertion-gap, keyboard
+Space/arrow, and drop path on the already-filtered visible stack. Placement
+writes canonical unfiltered indices so hidden neighbors keep their relative
+order. Column sort menus stay disabled while a partial list is showing because
+those commands still rewrite a complete day order.
+
 ## Current pattern evidence
 
 - [Todoist Favorites](https://www.todoist.com/help/todoist/features/add-a-project-label-or-filter-to-favorites-in-todoist-zezDfvSK),
@@ -164,6 +172,14 @@ dates or completed state.
   gesture-aware extension of Dialog. It supplies swipe dismissal, focus
   trapping, Escape/outside dismissal, controlled state, a swipe handle, and
   reduced-motion-aware state attributes without reintroducing Vaul or Radix.
+- Uredan's accepted Planner card drag already lifts a card, opens a matching
+  insertion gap, announces keyboard pickup/target/drop, and persists through
+  the canonical reorder lists. [Todoist](https://www.todoist.com/help/articles/introduction-to-filters-V98wIH)
+  and [Linear custom views](https://linear.app/docs/custom-views), revalidated
+  2026-09-04, keep direct item movement inside a filtered result rather than
+  forcing a named Move menu. That evidence supports restoring the same Planner
+  card gesture on the visible filtered stack; it does not justify enabling
+  column sort while hidden tasks remain in the day.
 
 ## Options and rejected alternatives
 
@@ -222,6 +238,13 @@ dates or completed state.
     contextual composers. Selected because it corrects discoverability,
     alignment, gesture dismissal, and filter continuity without adding a
     destination or changing canonical task creation.
+15. Keep filtered Planner cards read-only for drag because partial-list indices
+    looked ambiguous. Rejected once visible cards already resolve to canonical
+    unfiltered indices: disabling the existing lift/drop path added a named Move
+    detour without protecting order. Selected instead: enable the current card
+    drag, insertion slots, DropZones, and keyboard move while a filter is
+    applied, write canonical positions, and leave day/Backlog/Braindump sort
+    menus disabled on a partial list.
 
 ## Recommended integration and before/after steps
 
@@ -335,6 +358,7 @@ divider so the document itself has no idle vertical scroll range.
 | Reuse configuration on another device |    n/a |     0 |   n/a |
 | Apply a mobile Planner view           |    n/a |     2 |   n/a |
 | Manage mobile quick links             |    n/a |     2 |   n/a |
+| Drag a card while a filter is on      |      2 |     1 |    -1 |
 
 ## State, responsive, accessibility, and data contract
 
@@ -387,9 +411,13 @@ divider so the document itself has no idle vertical scroll range.
   keep the existing loading, empty, stale, retry, read-only, and pagination
   states.
 - **Disabled/read-only:** filtering and source viewing remain available in
-  read-only Planner. Filtered task reordering and cross-destination drag are
-  disabled because partial-list indices are ambiguous; named task property and
-  placement controls keep their existing authority.
+  read-only Planner. Read-only, pending placement, and incomplete range loading
+  still disable drag. An applied sidebar or Views filter no longer disables
+  card lift, insertion gaps, DropZones, or keyboard move: visible cards use
+  canonical unfiltered indices, dropping onto a filtered day appends after
+  hidden tasks in that column, and hidden neighbors keep their relative order.
+  Named Move/property controls remain complete. Day, Backlog, and Braindump
+  sort menus stay disabled while a filter is showing a partial list.
 - **Loading/sync:** server-rendered Planner and Settings begin with the saved
   owner snapshot, avoiding a default-rail flash. A previously device-local
   snapshot initializes the account only while the owner has no server value;
@@ -425,6 +453,9 @@ divider so the document itself has no idle vertical scroll range.
 
 - Unit-test v1 migration, v2 preference parsing, invalid/duplicate items,
   option defaults, serialization, smart-view, priority, and List matching.
+- Unit-test visible-card canonical indices, filtered same-day insertion that
+  preserves hidden neighbors, and filtered drops onto a day whose visible list
+  is empty.
 - Unit-test the account snapshot schema, owner-scoped repository read/write,
   first-writer initialization, application scope/exemption mapping, browser
   route validation, confirmation-first client writes, failed-save preservation,
@@ -441,9 +472,10 @@ divider so the document itself has no idle vertical scroll range.
   named hover/focus tooltips, small `+`/Dismiss controls, add a
   List shortcut, reorder it by pointer drag and verify persistence, use the
   context menu to add a divider and turn off empty days, verify only genuinely
-  empty successful desktop days disappear, verify unrelated cards and filtered
-  drag targets remain absent/disabled, then clear the filter and open
-  Braindump/Available work from a source shortcut.
+  empty successful desktop days disappear, verify unrelated cards stay hidden
+  while filtered drag targets remain enabled, drag a matching card to another
+  day and confirm hidden tasks keep their unfiltered order, then clear the
+  filter and open Braindump/Available work from a source shortcut.
 - Seed future Calendar content and a planned-repeat projection, apply **Today**
   with empty days off, and assert that only the saved-local Today date item
   remains with no weekly Backlog. Keep separate coverage proving property

@@ -326,6 +326,7 @@ import {
   removeDates,
   toReorderLists,
   normalizeMovedGroups,
+  visiblePlannerTaskPlacement,
   placeTaskInGroup,
   toOptimisticTaskUpdate,
   toReplicaTaskPatch,
