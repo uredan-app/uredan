@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, fireEvent, fn, userEvent, within } from "storybook/test";
+import { expect, fireEvent, fn, userEvent, waitFor, within } from "storybook/test";
 
 import { DayTimeline, type DayTimelineEvent, type DayTimelineTask } from "./day-timeline";
 import { TaskCard } from "./task-card";
@@ -730,7 +730,7 @@ export const DragEmptySpaceCreatesScheduledTask: Story = {
     const canvas = within(canvasElement);
     const title = canvas.getByLabelText("New task title");
     await expect(title).toBeVisible();
-    await expect(title).toBeFocused();
+    await waitFor(() => expect(title).toHaveFocus());
     await expect(title).toHaveAccessibleName("New task title");
     await userEvent.type(title, "Deep work");
     await userEvent.keyboard("{Enter}");
@@ -766,7 +766,7 @@ export const EscapeCancelsTimelineCreateDraft: Story = {
     dragTimelineCanvas(canvasElement, 840, 900);
     const canvas = within(canvasElement);
     const title = canvas.getByLabelText("New task title");
-    await expect(title).toBeFocused();
+    await waitFor(() => expect(title).toHaveFocus());
     await userEvent.keyboard("{Escape}");
     await expect(canvas.queryByLabelText("New task title")).not.toBeInTheDocument();
     await expect(onCreateScheduledTask).not.toHaveBeenCalled();
@@ -778,7 +778,7 @@ export const EmptyTitleDoesNotCreate: Story = {
     onCreateScheduledTask.mockClear();
     dragTimelineCanvas(canvasElement, 840, 900);
     const canvas = within(canvasElement);
-    await expect(canvas.getByLabelText("New task title")).toBeFocused();
+    await waitFor(() => expect(canvas.getByLabelText("New task title")).toHaveFocus());
     await userEvent.keyboard("{Enter}");
     await expect(canvas.getByRole("alert")).toHaveTextContent("Enter a task title.");
     await expect(onCreateScheduledTask).not.toHaveBeenCalled();
@@ -795,7 +795,7 @@ export const FailedTimelineCreateKeepsDraft: Story = {
     dragTimelineCanvas(canvasElement, 840, 900);
     const canvas = within(canvasElement);
     const title = canvas.getByLabelText("New task title");
-    await expect(title).toBeFocused();
+    await waitFor(() => expect(title).toHaveFocus());
     await userEvent.type(title, "Deep work");
     await userEvent.keyboard("{Enter}");
     await expect(canvas.getByRole("alert")).toHaveTextContent(

@@ -931,7 +931,7 @@ export function DayTimeline({
     if (!draftOpen) return;
     createTitleRef.current?.focus();
     createTitleRef.current?.select();
-  }, [createDraft?.startMinutes, createDraft?.durationMinutes, draftOpen]);
+  }, [draftOpen]);
 
   useEffect(() => {
     if (!draftOpen) return;
