@@ -640,6 +640,7 @@ export abstract class PlannerReplicaBase {
       syncTasks: [...syncTasks].sort(compareTasks),
       tasks: syncTasksToPlannerTasks(syncTasks),
       pendingCount: outbox.length,
+      pendingTaskIds: [...new Set(outbox.map(({ taskId }) => taskId))].sort(),
       pendingCreates,
       conflicts,
       phase: this.syncing

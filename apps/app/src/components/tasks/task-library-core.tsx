@@ -873,11 +873,151 @@ export function filterMockTasks(
         );
       }
       if (filters.sort === "completed_desc") {
-        return Number(right.completed) - Number(left.completed);
+        return (
+          Number(right.completed) - Number(left.completed) ||
+          compareTaskLibraryCompletedAt(left, right) ||
+          left.id.localeCompare(right.id)
+        );
       }
-      if (filters.sort === "created_desc") return right.id.localeCompare(left.id);
-      return 0;
+      if (filters.sort === "created_desc") return compareTaskLibraryCreatedAt(left, right);
+      return compareTaskLibraryViewOrder(left, right, view, today);
     });
+}
+
+function compareTaskLibraryCreatedAt(left: PlannerTask, right: PlannerTask): number {
+  return (
+    (right.createdAt ?? "").localeCompare(left.createdAt ?? "") || left.id.localeCompare(right.id)
+  );
+}
+
+function compareTaskLibraryCompletedAt(left: PlannerTask, right: PlannerTask): number {
+  return (right.completedAt ?? "").localeCompare(left.completedAt ?? "");
+}
+
+function taskLibraryOrganizationSortKey(task: PlannerTask): number {
+  return task.organizationSortKey ?? task.sortKey;
+}
+
+/**
+ * Mirrors the unsorted server ordering for a Task Library view so the local
+ * replica projection and a freshly loaded server page agree. When the two
+ * disagree, every background load reshuffles the visible list and a task the
+ * owner just created appears to jump.
+ */
+export function compareTaskLibraryViewOrder(
+  left: PlannerTask,
+  right: PlannerTask,
+  view: TaskLibraryView,
+  today: string
+): number {
+  if (view === "completed") {
+    return compareTaskLibraryCompletedAt(left, right) || left.id.localeCompare(right.id);
+  }
+  if (view.startsWith("list:")) {
+    return (
+      Number(left.completed) - Number(right.completed) ||
+      compareTaskLibraryCompletedAt(left, right) ||
+      taskLibraryOrganizationSortKey(left) - taskLibraryOrganizationSortKey(right) ||
+      left.id.localeCompare(right.id)
+    );
+  }
+  if (view === "today") {
+    const bucket = (task: PlannerTask) => {
+      if (task.dueDate && task.dueDate < today) return 0;
+      if (task.dueDate === today) return 1;
+      if (task.plannedDate === today) return 2;
+      return 3;
+    };
+    return bucket(left) - bucket(right) || left.id.localeCompare(right.id);
+  }
+  if (view === "upcoming") {
+    const soonest = (task: PlannerTask) => {
+      const due = task.dueDate && task.dueDate > today ? task.dueDate : "9999-12-31";
+      const planned =
+        task.plannedDate && task.plannedDate > today ? task.plannedDate : "9999-12-31";
+      return due < planned ? due : planned;
+    };
+    return soonest(left).localeCompare(soonest(right)) || left.id.localeCompare(right.id);
+  }
+  if (view === "overdue") {
+    return (
+      (left.dueDate ?? "9999-12-31").localeCompare(right.dueDate ?? "9999-12-31") ||
+      left.id.localeCompare(right.id)
+    );
+  }
+  // "trash" keeps its server deletion order, which the client cannot derive.
+  if (view === "trash") return 0;
+  return compareTaskLibraryCreatedAt(left, right);
+}
+
+/**
+ * Rebuilds the visible list from the offline replica projection while keeping
+ * metadata the projection does not carry. The projection is ordered by
+ * `compareTaskLibraryViewOrder`, so adopting its order keeps a locally created
+ * task where the next server page will also put it.
+ */
+export function applyLocalTaskProjection(
+  current: PlannerTask[],
+  projection: PlannerTask[]
+): PlannerTask[] {
+  const currentById = new Map(current.map((task) => [task.id, task] as const));
+  return projection.map((task) => {
+    const existing = currentById.get(task.id);
+    return existing ? mergeTaskRecord(existing, task) : task;
+  });
+}
+
+export type TaskLibraryLocalChanges = {
+  /** Every task the offline replica currently projects, including unsynced edits. */
+  tasks: readonly PlannerTask[];
+  /** Tasks whose replica projection is ahead of the server. */
+  pendingTaskIds: readonly string[];
+};
+
+/**
+ * Applies a freshly loaded server page without regressing local changes the
+ * replica has not pushed yet. A page fetched while the outbox still holds a
+ * completion or a creation describes an older world, so replaying it verbatim
+ * makes a completed task reappear and a new task jump position until the next
+ * replica projection lands.
+ */
+export function reconcileTaskPageWithLocalChanges(
+  current: PlannerTask[],
+  page: PlannerTask[],
+  local: TaskLibraryLocalChanges | null,
+  isVisible: (task: PlannerTask) => boolean = () => true
+): PlannerTask[] {
+  const pending = new Set(local?.pendingTaskIds ?? []);
+  if (pending.size === 0) return page;
+
+  const localById = new Map((local?.tasks ?? []).map((task) => [task.id, task] as const));
+  const localRecord = (task: PlannerTask): PlannerTask | null => {
+    // A pending delete removes the task locally while the stale page still lists it.
+    const localTask = localById.get(task.id);
+    if (!localTask) return null;
+    const merged = mergeTaskRecord(task, localTask);
+    // A pending completion can also take the task out of the loaded view.
+    return isVisible(merged) ? merged : null;
+  };
+
+  const reconciled = page.flatMap((task) => {
+    if (!pending.has(task.id)) return [task];
+    const merged = localRecord(task);
+    return merged ? [merged] : [];
+  });
+
+  const present = new Set(reconciled.map((task) => task.id));
+  const retained = [...reconciled];
+  // Keep locally created tasks the page predates at the position they already
+  // occupy, so the list does not visibly reshuffle around them.
+  for (const [index, task] of current.entries()) {
+    if (present.has(task.id) || !pending.has(task.id)) continue;
+    const merged = localRecord(task);
+    present.add(task.id);
+    if (!merged) continue;
+    retained.splice(Math.min(index, retained.length), 0, merged);
+  }
+  return retained;
 }
 
 export function matchesClientDateCriterion(

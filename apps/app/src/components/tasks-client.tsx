@@ -293,6 +293,7 @@ import {
   TASK_LIBRARY_EDITOR_CLASS_NAME,
   TaskLibraryDateFilterControl,
   VIEW_COPY,
+  applyLocalTaskProjection,
   archivedLabelFocusAfterRemoval,
   captureTaskLibraryBackgroundFocus,
   captureTaskLibraryTaskFocus,
@@ -315,6 +316,7 @@ import {
   mergeUniqueTasks,
   parseHiddenSmartViews,
   readJson,
+  reconcileTaskPageWithLocalChanges,
   removeLabelAssignmentFromTask,
   resolveListTaskScope,
   resolveLoadedTaskPageCount,
@@ -341,6 +343,7 @@ import {
   type TaskLibraryGroup,
   type TaskLibraryLabel,
   type TaskLibraryList,
+  type TaskLibraryLocalChanges,
   type TaskLibraryPriority,
   type TaskLibrarySavedView,
   type TaskLibraryUrlState,
@@ -567,6 +570,7 @@ export function TasksClient({
   const selectAllControllerRef = useRef<AbortController | null>(null);
   const successfulTaskQueryRef = useRef<string | null>(null);
   const replicaTaskQueryRef = useRef<string | null>(null);
+  const localTaskChangesRef = useRef<TaskLibraryLocalChanges | null>(null);
   const loadedTaskPageCountRef = useRef(taskLibraryPageCount(String(initialPageCount)));
   const requestedTaskPageCountRef = useRef(taskLibraryPageCount(String(initialPageCount)));
   const hydratedSavedViewIdRef = useRef<string | null>(null);
@@ -1259,13 +1263,15 @@ export function TasksClient({
     setBraindumpTasks(activeBraindump);
     setCompletedBraindumpTasks(completedBraindump);
     setBraindumpLoading(false);
+    localTaskChangesRef.current = {
+      tasks: localTasks,
+      pendingTaskIds: localReplicaSnapshot.pendingTaskIds
+    };
     if (selectedView === "trash" || selectedView === "files") return;
     const localView = filterMockTasks(localTasks, selectedView, query, today, filters);
     const sameQuery = replicaTaskQueryRef.current === taskQueryIdentity;
     replicaTaskQueryRef.current = taskQueryIdentity;
-    setTasks((current) =>
-      sameQuery ? mergeTasksInStableOrder(current, localView, "prepend", true) : localView
-    );
+    setTasks((current) => (sameQuery ? applyLocalTaskProjection(current, localView) : localView));
     setTotal(localView.length);
     setLoading(false);
   }, [filters, localReplicaSnapshot, mode, query, selectedView, taskQueryIdentity, today]);
@@ -1764,7 +1770,22 @@ export function TasksClient({
           }
           if (controller.signal.aborted) return;
           setTasks((current) =>
-            options.append ? mergeUniqueTasks(current, loadedTasks, "append") : loadedTasks
+            options.append
+              ? mergeUniqueTasks(current, loadedTasks, "append")
+              : reconcileTaskPageWithLocalChanges(
+                  current,
+                  loadedTasks,
+                  localTaskChangesRef.current,
+                  (task) =>
+                    filterMockTasks(
+                      [task],
+                      selectedView,
+                      query,
+                      today,
+                      filters,
+                      mockTrashIdsRef.current
+                    ).length > 0
+                )
           );
           setNextCursor(loadedNextCursor);
           setTotal(loadedTotal ?? (options.append ? undefined : loadedTasks.length));
@@ -1947,7 +1968,16 @@ export function TasksClient({
       )
         .then((loaded) => {
           if (controller.signal.aborted) return;
-          setBraindumpTasks(sortBraindumpProjection(loaded));
+          setBraindumpTasks((current) =>
+            sortBraindumpProjection(
+              reconcileTaskPageWithLocalChanges(
+                current,
+                loaded,
+                localTaskChangesRef.current,
+                (task) => !task.completed && isBraindumpProjection(task)
+              )
+            )
+          );
           setBraindumpError(null);
         })
         .catch((loadError: unknown) => {
@@ -2515,6 +2545,9 @@ export function TasksClient({
   const requestTasksRevalidation = useActivePageRevalidation({
     enabled: mode === "live",
     blocked:
+      // A server page loaded while the replica outbox is not empty predates the
+      // owner's latest local change and would replay it back into the list.
+      localReplicaSnapshot.pendingCount > 0 ||
       pendingTaskId !== null ||
       batchSaving ||
       listSaving ||
@@ -10232,7 +10265,9 @@ export function TasksClient({
 }
 
 export {
+  applyLocalTaskProjection,
   archivedLabelFocusAfterRemoval,
+  compareTaskLibraryViewOrder,
   exactLabelVersions,
   exactListVersions,
   exactTaskVersions,
@@ -10242,6 +10277,7 @@ export {
   mergeTasksInStableOrder,
   mergeUniqueTasks,
   parseHiddenSmartViews,
+  reconcileTaskPageWithLocalChanges,
   removeLabelAssignmentFromTask,
   resolveListTaskScope,
   resolveLoadedTaskPageCount,
