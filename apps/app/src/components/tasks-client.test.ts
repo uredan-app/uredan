@@ -13,9 +13,12 @@ import {
   filterMockTasks,
   parseHiddenSmartViews,
   serializeHiddenSmartViews,
+  applyLocalTaskProjection,
+  compareTaskLibraryViewOrder,
   loadEveryTaskPage,
   loadTaskPageWindow,
   mergeTasksInStableOrder,
+  reconcileTaskPageWithLocalChanges,
   mergeUniqueTasks,
   mirrorListOrderIntoPlannerDays,
   removeLabelAssignmentFromTask,
@@ -462,6 +465,138 @@ function task(id: string, overrides: Partial<PlannerTask> = {}): PlannerTask {
   };
 }
 
+describe("Task Library local change reconciliation", () => {
+  const filters = {
+    priorities: [],
+    listIds: [],
+    placement: "any" as const,
+    due: "any" as const,
+    plannedDate: null,
+    dueDate: null,
+    completion: "any" as const,
+    labelIds: [],
+    labelMatch: "any" as const,
+    sort: "default" as const
+  };
+
+  it("keeps an unsynced completion out of a server page that predates it", () => {
+    const current = [task("kept"), task("other")];
+    const staleServerPage = [
+      task("kept", { completed: false }),
+      task("other"),
+      task("finished", { completed: false })
+    ];
+    const local = {
+      tasks: [
+        task("kept"),
+        task("other"),
+        task("finished", { completed: true, completedAt: "2026-09-04T08:00:00.000Z" })
+      ],
+      pendingTaskIds: ["finished"]
+    };
+
+    expect(
+      reconcileTaskPageWithLocalChanges(current, staleServerPage, local).map(
+        ({ id, completed }) => [id, completed]
+      )
+    ).toEqual([
+      ["kept", false],
+      ["other", false],
+      ["finished", true]
+    ]);
+  });
+
+  it("drops a locally completed task from a view the completion removes it from", () => {
+    const current = [task("kept"), task("finished")];
+    const staleServerPage = [task("kept"), task("finished")];
+    const local = {
+      tasks: [
+        task("kept"),
+        task("finished", { completed: true, completedAt: "2026-09-04T08:00:00.000Z" })
+      ],
+      pendingTaskIds: ["finished"]
+    };
+
+    expect(
+      reconcileTaskPageWithLocalChanges(
+        current,
+        staleServerPage,
+        local,
+        (candidate) => !candidate.completed
+      ).map(({ id }) => id)
+    ).toEqual(["kept"]);
+  });
+
+  it("keeps a locally created task the server page has not seen at its current index", () => {
+    const created = task("created", { createdAt: "2026-09-04T09:00:00.000Z" });
+    const current = [task("first"), created, task("second")];
+    const staleServerPage = [task("first"), task("second")];
+
+    expect(
+      reconcileTaskPageWithLocalChanges(current, staleServerPage, {
+        tasks: [...staleServerPage, created],
+        pendingTaskIds: ["created"]
+      }).map(({ id }) => id)
+    ).toEqual(["first", "created", "second"]);
+  });
+
+  it("drops a task the replica deleted locally and trusts the page when nothing pends", () => {
+    const staleServerPage = [task("first"), task("removed")];
+
+    expect(
+      reconcileTaskPageWithLocalChanges(staleServerPage, staleServerPage, {
+        tasks: [task("first")],
+        pendingTaskIds: ["removed"]
+      }).map(({ id }) => id)
+    ).toEqual(["first"]);
+    expect(reconcileTaskPageWithLocalChanges([], staleServerPage, null)).toBe(staleServerPage);
+    expect(
+      reconcileTaskPageWithLocalChanges([], staleServerPage, { tasks: [], pendingTaskIds: [] })
+    ).toBe(staleServerPage);
+  });
+
+  it("adopts the replica projection order while keeping metadata the projection omits", () => {
+    const current = [
+      task("older", { checklistProgress: { completed: 1, total: 3 } }),
+      task("newer")
+    ];
+    const projection = [task("newer"), task("older")];
+
+    const applied = applyLocalTaskProjection(current, projection);
+    expect(applied.map(({ id }) => id)).toEqual(["newer", "older"]);
+    expect(applied[1]?.checklistProgress).toEqual({ completed: 1, total: 3 });
+  });
+
+  it("mirrors the server ordering the unsorted views use", () => {
+    const older = task("older", { createdAt: "2026-09-01T08:00:00.000Z" });
+    const newer = task("newer", { createdAt: "2026-09-03T08:00:00.000Z" });
+
+    expect(
+      filterMockTasks([older, newer], "all", "", "2026-09-04", filters).map(({ id }) => id)
+    ).toEqual(["newer", "older"]);
+
+    const done = task("done", {
+      completed: true,
+      completedAt: "2026-09-02T08:00:00.000Z",
+      organizationSortKey: 1024
+    });
+    const open = task("open", { organizationSortKey: 4096 });
+    const listView = `list:${firstLabelId}` as const;
+    expect(
+      [done, open]
+        .map((entry) => ({ ...entry, listId: firstLabelId }))
+        .sort((left, right) => compareTaskLibraryViewOrder(left, right, listView, "2026-09-04"))
+        .map(({ id }) => id)
+    ).toEqual(["open", "done"]);
+
+    expect(
+      [task("late", { dueDate: "2026-09-09" }), task("soon", { dueDate: "2026-09-05" })]
+        .sort((left, right) => compareTaskLibraryViewOrder(left, right, "upcoming", "2026-09-04"))
+        .map(({ id }) => id)
+    ).toEqual(["soon", "late"]);
+  });
+});
+
 describe("Task Library lifecycle helpers", () => {
   it("sorts named statuses by workflow order and leaves unset tasks last", () => {
     const newStatus = {
@@ -560,6 +695,7 @@ describe("Task Library lifecycle helpers", () => {
       tasks: [moved],
       syncTasks: [],
       pendingCount: 0,
+      pendingTaskIds: [],
       pendingCreates: [],
       conflicts: [],
       phase: "idle",

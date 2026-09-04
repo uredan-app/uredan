@@ -168,6 +168,34 @@ describe("planner browser replica local mutations and ordering", () => {
     reopened.close();
   });
 
+  it("reports every task whose local projection is ahead of the server", async () => {
+    const databaseName = `replica-pending-ids-${crypto.randomUUID()}`;
+    const createdId = "00000000-0000-4000-8000-0000000000aa";
+    const replica = createPlannerReplica(
+      options(databaseName, { initialTasks: [task()], online: () => false })
+    );
+    await replica.initialize();
+
+    expect(replica.getSnapshot().pendingTaskIds).toEqual([]);
+
+    await replica.setCompletion(task().id, true);
+    await replica.create({
+      id: createdId,
+      title: "Captured offline",
+      plannedDate: null,
+      backlogWeekStart: null
+    });
+    await replica.patch(task().id, { title: "Renamed offline" });
+
+    expect(replica.getSnapshot()).toMatchObject({
+      pendingCount: 3,
+      pendingTaskIds: [createdId, task().id].sort()
+    });
+
+    await replica.purge();
+    replica.close();
+  });
+
   it("commits due, List, and label changes to the local projection before sync", async () => {
     const databaseName = `replica-task-metadata-${crypto.randomUUID()}`;
     const replica = createPlannerReplica(
