@@ -1037,6 +1037,19 @@ export function normalizeMovedGroups(
   );
 }
 
+export function visiblePlannerTaskPlacement(
+  canonicalTasks: readonly { id: string }[],
+  visibleTaskId: string,
+  visibleIndex: number,
+  visibleCount: number
+): { index: number; terminalIndex?: number } {
+  const canonicalIndex = canonicalTasks.findIndex((task) => task.id === visibleTaskId);
+  return {
+    index: canonicalIndex >= 0 ? canonicalIndex : visibleIndex,
+    ...(visibleIndex === visibleCount - 1 ? { terminalIndex: canonicalTasks.length } : {})
+  };
+}
+
 export function placeTaskInGroup(
   groups: TaskGroups,
   task: PlannerTask,

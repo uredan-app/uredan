@@ -462,6 +462,96 @@ test("moves a task across days with a pointer drag", async ({ page }, testInfo) 
   await expect(plannerTask(page, "demo-focus", "2026-07-28")).toBeVisible();
 });
 
+test("moves a sidebar-filtered task across days with a pointer drag", async ({
+  page
+}, testInfo) => {
+  test.skip(
+    !testInfo.project.name.endsWith("desktop-1280"),
+    "Pointer drag runs on each desktop browser engine reference."
+  );
+  await gotoPlanner(page);
+
+  const sidebar = page.getByRole("complementary", { name: "Planner quick links" });
+  await sidebar.getByRole("button", { name: "Important" }).click();
+  const source = plannerTask(page, "demo-focus", "2026-07-27");
+  await expect(source).toBeVisible();
+  await expect(plannerTask(page, "demo-review", "2026-07-27")).toHaveCount(0);
+  await expect(source.locator("[data-task-card-insertion]").first()).toHaveAttribute(
+    "data-task-card-insertion-enabled",
+    "true"
+  );
+
+  const destination = page.locator('[data-task-group="2026-07-28"]');
+  const destinationBox = await destination.boundingBox();
+  expect(destinationBox).not.toBeNull();
+
+  const start = await nonInteractiveTaskCardPoint(page, source);
+  await page.mouse.move(start.x, start.y);
+  await page.mouse.down();
+  await page.mouse.move(start.x + 12, start.y + 8, { steps: 3 });
+  await page.mouse.move(
+    destinationBox!.x + destinationBox!.width * 0.2,
+    destinationBox!.y + Math.min(destinationBox!.height - 120, 360),
+    { steps: 16 }
+  );
+  await expect(plannerDragStatus(page)).toHaveText(
+    /^Shape the day before it shapes you, Tuesday, July 28, 2026, position [12] of 2\.$/
+  );
+  await page.mouse.up();
+
+  await expect(plannerActionStatus(page)).toHaveText(
+    "Moved Shape the day before it shapes you to Tuesday, July 28, 2026."
+  );
+  await expect(plannerTask(page, "demo-focus", "2026-07-28")).toBeVisible();
+  await expect(plannerTask(page, "demo-review", "2026-07-27")).toHaveCount(0);
+
+  await sidebar.getByRole("button", { name: "All tasks" }).click();
+  await expect(plannerTask(page, "demo-review", "2026-07-27")).toBeVisible();
+  await expect(plannerTask(page, "demo-walk", "2026-07-28")).toBeVisible();
+  await expect(plannerTask(page, "demo-focus", "2026-07-28")).toBeVisible();
+  const tuesdayTasks = page.locator(
+    '[data-task-group="2026-07-28"] [data-task-id]:not([aria-hidden="true"])'
+  );
+  await expect(tuesdayTasks.nth(0)).toHaveAttribute("data-task-id", "demo-walk");
+  await expect(tuesdayTasks.nth(1)).toHaveAttribute("data-task-id", "demo-focus");
+});
+
+test("moves a sidebar-filtered task across days with the keyboard", async ({ page }, testInfo) => {
+  test.skip(
+    testInfo.project.name !== "chromium-desktop-1280",
+    "One desktop reference covers filtered keyboard placement."
+  );
+  await gotoPlanner(page);
+
+  const sidebar = page.getByRole("complementary", { name: "Planner quick links" });
+  await sidebar.getByRole("button", { name: "Important" }).click();
+  const moveControl = plannerTask(page, "demo-focus", "2026-07-27").locator(
+    "[data-task-keyboard-move-control]"
+  );
+  await expect(moveControl).toBeEnabled();
+  await moveControl.focus();
+  await moveControl.press("Space");
+
+  const dragStatus = plannerDragStatus(page);
+  let reachedTuesday = false;
+  for (let step = 0; step < 8; step += 1) {
+    const previousStatus = await dragStatus.textContent();
+    await page.keyboard.press("ArrowRight");
+    await expect.poll(() => dragStatus.textContent()).not.toBe(previousStatus);
+    if ((await dragStatus.textContent())?.includes("Tuesday, July 28, 2026")) {
+      reachedTuesday = true;
+      break;
+    }
+  }
+  expect(reachedTuesday).toBe(true);
+  await page.keyboard.press("Space");
+
+  await expect(plannerActionStatus(page)).toHaveText(
+    "Moved Shape the day before it shapes you to Tuesday, July 28, 2026."
+  );
+  await expect(plannerTask(page, "demo-focus", "2026-07-28")).toBeVisible();
+});
+
 test("moves selected tasks across days as one ordered pointer-drag block", async ({
   page
 }, testInfo) => {

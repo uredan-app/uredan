@@ -2,7 +2,12 @@ import { describe, expect, it } from "vitest";
 
 import type { PlannerTask } from "@/lib/planner";
 
-import { placeTaskBlockInGroup, taskContextLabelGroups } from "./planner-client";
+import {
+  placeTaskBlockInGroup,
+  placeTaskInGroup,
+  taskContextLabelGroups,
+  visiblePlannerTaskPlacement
+} from "./planner-client";
 
 function task(id: string, title: string, plannedDate: string | null): PlannerTask {
   return {
@@ -77,6 +82,69 @@ describe("Planner selected-task placement", () => {
     );
 
     expect(moved["2026-08-11"]?.map(({ id }) => id)).toEqual([earlier.id, flexible.id, later.id]);
+  });
+});
+
+describe("Planner filtered card placement", () => {
+  it("maps visible cards onto canonical indices and the unfiltered terminal slot", () => {
+    const visible = ["focus", "later"].map((id) => ({ id }));
+    const canonical = [{ id: "focus" }, { id: "hidden" }, { id: "later" }];
+
+    expect(visiblePlannerTaskPlacement(canonical, visible[0]!.id, 0, visible.length)).toEqual({
+      index: 0
+    });
+    expect(visiblePlannerTaskPlacement(canonical, visible[1]!.id, 1, visible.length)).toEqual({
+      index: 2,
+      terminalIndex: 3
+    });
+  });
+
+  it("inserts a filtered card before another visible card without moving hidden neighbors", () => {
+    const focus = task("focus", "Focus", "2026-07-27");
+    const hidden = task("hidden", "Hidden", "2026-07-27");
+    const later = task("later", "Later", "2026-07-27");
+
+    const moved = placeTaskInGroup(
+      { "2026-07-27": [focus, hidden, later] },
+      later,
+      "2026-07-27",
+      0
+    );
+
+    expect(moved["2026-07-27"]?.map(({ id }) => id)).toEqual([later.id, focus.id, hidden.id]);
+  });
+
+  it("appends a filtered card after the last visible card while keeping hidden tasks ahead", () => {
+    const focus = task("focus", "Focus", "2026-07-27");
+    const hidden = task("hidden", "Hidden", "2026-07-27");
+    const later = task("later", "Later", "2026-07-27");
+
+    const moved = placeTaskInGroup(
+      { "2026-07-27": [focus, hidden, later] },
+      focus,
+      "2026-07-27",
+      3
+    );
+
+    expect(moved["2026-07-27"]?.map(({ id }) => id)).toEqual([hidden.id, later.id, focus.id]);
+  });
+
+  it("appends a filtered card onto a day whose visible list is empty", () => {
+    const hidden = task("hidden", "Hidden", "2026-07-28");
+    const focus = task("focus", "Focus", "2026-07-27");
+
+    const moved = placeTaskInGroup(
+      { "2026-07-27": [focus], "2026-07-28": [hidden] },
+      focus,
+      "2026-07-28",
+      1
+    );
+
+    expect(moved["2026-07-27"]).toEqual([]);
+    expect(moved["2026-07-28"]?.map(({ id }) => id)).toEqual([hidden.id, focus.id]);
+    expect(moved["2026-07-28"]?.[1]).toEqual(
+      expect.objectContaining({ id: focus.id, plannedDate: "2026-07-28" })
+    );
   });
 });
 

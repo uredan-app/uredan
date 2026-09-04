@@ -267,6 +267,12 @@ test("configures, filters, dismisses, and restores desktop Planner quick links",
   await sidebar.getByRole("button", { name: "Important" }).click();
   await expect(plannerTask(page, "demo-focus", "2026-07-27")).toBeVisible();
   await expect(plannerTask(page, "demo-review", "2026-07-27")).toHaveCount(0);
+  await expect(
+    plannerTask(page, "demo-focus", "2026-07-27").locator("[data-task-card-insertion]").first()
+  ).toHaveAttribute("data-task-card-insertion-enabled", "true");
+  await expect(
+    plannerTask(page, "demo-focus", "2026-07-27").locator("[data-task-keyboard-move-control]")
+  ).toBeEnabled();
 
   await allTasks.click();
   await expect(plannerTask(page, "demo-review", "2026-07-27")).toBeVisible();
@@ -1436,6 +1442,9 @@ test("provides one-day mobile navigation below the desktop breakpoint", async ({
   await expect(page.locator("[data-planner-mobile-active-view]")).toContainText("Important");
   await expect(plannerTask(page, "demo-focus", "2026-07-27")).toBeVisible();
   await expect(plannerTask(page, "demo-review", "2026-07-27")).toHaveCount(0);
+  await expect(
+    plannerTask(page, "demo-focus", "2026-07-27").locator("[data-task-card-insertion]").first()
+  ).toHaveAttribute("data-task-card-insertion-enabled", "true");
   await expect(
     plannerComposer(page, "2026-07-27").getByRole("button", {
       name: "Priority: High priority"

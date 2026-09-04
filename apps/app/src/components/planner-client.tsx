@@ -401,6 +401,7 @@ import {
   removeDates,
   toReorderLists,
   normalizeMovedGroups,
+  visiblePlannerTaskPlacement,
   placeTaskInGroup,
   toOptimisticTaskUpdate,
   toReplicaTaskPatch,
@@ -5437,7 +5438,6 @@ export function PlannerClient({
       index,
       group,
       readOnly: options.readOnly,
-      reorderDisabled: plannerQuickLinkFilterActive,
       deemphasized: options.deemphasized,
       selected: activeInspectedTask?.id === task.id || selectedTaskIds.has(task.id),
       bulkSelected: selectedTaskIds.has(task.id),
@@ -5936,6 +5936,13 @@ export function PlannerClient({
     }
   }
 
+  const braindumpTerminalIndex = activeBraindumpTasks.length
+    ? Math.max(
+        0,
+        braindumpTasks.findIndex((candidate) => candidate.id === activeBraindumpTasks.at(-1)?.id) +
+          1
+      )
+    : 0;
   const renderBraindumpTask = (task: TaskCardTask) => {
     const plannerTask = task as PlannerTask;
     const taskIndex = Math.max(
@@ -5947,10 +5954,10 @@ export function PlannerClient({
         key={task.id}
         group={BRAINDUMP_GROUP}
         index={taskIndex}
-        disabled={placementControlsDisabled || plannerQuickLinkFilterActive}
+        disabled={placementControlsDisabled}
         terminalIndex={
-          !plannerTask.completed && plannerTask.id === activeBraindumpTasks.at(-1)?.id
-            ? taskIndex + 1
+          !plannerTask.completed && plannerTask.id === displayedActiveBraindumpTasks.at(-1)?.id
+            ? braindumpTerminalIndex
             : undefined
         }
       >
@@ -5960,13 +5967,6 @@ export function PlannerClient({
       </PlanningTaskRow>
     );
   };
-  const braindumpTerminalIndex = activeBraindumpTasks.length
-    ? Math.max(
-        0,
-        braindumpTasks.findIndex((candidate) => candidate.id === activeBraindumpTasks.at(-1)?.id) +
-          1
-      )
-    : 0;
 
   function weeklyBacklogColumnClass(weekStart: string) {
     const expanded = expandedDesktopBacklogWeeks.has(weekStart);
@@ -6053,11 +6053,10 @@ export function PlannerClient({
         controlsId={panelId}
         label={`Weekly backlog for ${accessibleWeekStart}`}
         dimension="planning"
-        terminalIndex={tasks.length}
+        terminalIndex={canonicalTasks.length}
         busy={loading}
         disabled={
           placementControlsDisabled ||
-          plannerQuickLinkFilterActive ||
           !loaded ||
           (mobilePrimaryBacklog &&
             (Boolean(activeInspectedTask) || mobileView !== "planner" || !showWeeklyBacklog))
@@ -6128,21 +6127,19 @@ export function PlannerClient({
           composerListLabelsOffline={quickAddOffline}
           composerAttachmentsOffline={quickAddOffline}
           renderTask={(task, index) => {
-            const canonicalIndex = canonicalTasks.findIndex(
-              (candidate) => candidate.id === task.id
+            const { index: resolvedIndex, terminalIndex } = visiblePlannerTaskPlacement(
+              canonicalTasks,
+              task.id,
+              index,
+              tasks.length
             );
-            const resolvedIndex = canonicalIndex >= 0 ? canonicalIndex : index;
             return (
               <PlanningTaskRow
                 key={task.id}
                 group={group}
                 index={resolvedIndex}
-                disabled={placementControlsDisabled || plannerQuickLinkFilterActive || !loaded}
-                terminalIndex={
-                  !plannerQuickLinkFilterActive && index === tasks.length - 1
-                    ? canonicalTasks.length
-                    : undefined
-                }
+                disabled={placementControlsDisabled || !loaded}
+                terminalIndex={terminalIndex}
               >
                 <SortableTask
                   {...sortableTaskProps(task as PlannerTask, group, resolvedIndex, {
@@ -6224,11 +6221,7 @@ export function PlannerClient({
         dimension="planning"
         terminalIndex={braindumpTerminalIndex}
         leftRail
-        disabled={
-          placementControlsDisabled ||
-          plannerQuickLinkFilterActive ||
-          (isNarrowViewport && mobileView !== "braindump")
-        }
+        disabled={placementControlsDisabled || (isNarrowViewport && mobileView !== "braindump")}
         className={cn("md:block", mobileView === "braindump" ? "block" : "hidden", railClassName)}
       >
         {activeWorkRailMode === "github" ? (
@@ -6914,11 +6907,10 @@ export function PlannerClient({
                               id={date}
                               label={dateLabels[date] ?? date}
                               dimension="planning"
-                              terminalIndex={dayTasks.length}
+                              terminalIndex={canonicalDayTasks.length}
                               busy={dateLoading}
                               disabled={
                                 placementControlsDisabled ||
-                                plannerQuickLinkFilterActive ||
                                 !dateLoaded ||
                                 (isNarrowViewport &&
                                   (Boolean(activeInspectedTask) ||
@@ -7031,27 +7023,20 @@ export function PlannerClient({
                                 composerListLabelsOffline={quickAddOffline}
                                 composerAttachmentsOffline={quickAddOffline}
                                 renderTask={(task, index) => {
-                                  const canonicalIndex = canonicalDayTasks.findIndex(
-                                    (candidate) => candidate.id === task.id
-                                  );
-                                  const resolvedIndex =
-                                    canonicalIndex >= 0 ? canonicalIndex : index;
+                                  const { index: resolvedIndex, terminalIndex } =
+                                    visiblePlannerTaskPlacement(
+                                      canonicalDayTasks,
+                                      task.id,
+                                      index,
+                                      dayTasks.length
+                                    );
                                   return (
                                     <PlanningTaskRow
                                       key={task.id}
                                       group={date}
                                       index={resolvedIndex}
-                                      disabled={
-                                        placementControlsDisabled ||
-                                        plannerQuickLinkFilterActive ||
-                                        !dateLoaded
-                                      }
-                                      terminalIndex={
-                                        !plannerQuickLinkFilterActive &&
-                                        index === dayTasks.length - 1
-                                          ? canonicalDayTasks.length
-                                          : undefined
-                                      }
+                                      disabled={placementControlsDisabled || !dateLoaded}
+                                      terminalIndex={terminalIndex}
                                     >
                                       <SortableTask
                                         {...sortableTaskProps(
@@ -7417,4 +7402,9 @@ export type {
   UpdateTaskInput
 } from "./planner-types";
 
-export { placeTaskBlockInGroup, taskContextLabelGroups } from "./planner/planner-runtime";
+export {
+  placeTaskBlockInGroup,
+  placeTaskInGroup,
+  taskContextLabelGroups,
+  visiblePlannerTaskPlacement
+} from "./planner/planner-runtime";
