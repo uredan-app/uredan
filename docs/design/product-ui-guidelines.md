@@ -734,13 +734,15 @@ visible beside its small color dot; color is recognition metadata and never the
 only progress cue. The anchored picker groups options under **Not started**,
 **In progress**, and **Complete**, returns focus to its trigger, and uses the
 existing field-scoped pending, failure, read-only, and rollback behavior.
-The desktop single-task context menu and visible mobile ellipsis menu repeat
-Status as a nested property submenu with the same category grouping, named
-color cues, lifecycle mutation, read-only/offline disabling, and focus-return
-behavior. Multi-task menus do not offer Status because selected tasks may
-resolve to different List-specific workflow catalogs. Mobile retains visible
-card and details pickers and uses the ellipsis for the same applicable
-single-task actions; it does not gain a long-press context menu.
+The desktop single-task and multi-task context menus and the visible mobile
+ellipsis menu repeat Status as a nested property submenu with the same category
+grouping, named color cues, lifecycle mutation, read-only/offline disabling, and
+focus-return behavior. A multi-selection uses the intersection of each task's
+effective catalog, matching named values across List-specific identities, and
+disables Status when any selected task has no catalog or the catalogs share no
+named values. Mobile retains visible card and details pickers and uses the
+ellipsis for the same applicable single-task actions; it does not gain a
+long-press context menu.
 Automatic default assignment is a separate per-List option and remains off
 until the owner enables it; otherwise the property reads **Add status** until a
 value is chosen. Apply task choices optimistically and reconcile in the

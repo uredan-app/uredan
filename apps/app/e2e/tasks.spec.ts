@@ -1427,11 +1427,33 @@ test("activates Tasks batch selection from native modifiers and right-click", as
   await second.click({ button: "right" });
   const menu = page.getByRole("menu", { name: "Actions for 2 tasks selected" });
   await expect(menu.getByText("2 tasks selected")).toBeVisible();
-  for (const property of ["List", "Label", "Priority", "Plan", "Due date"]) {
+  for (const property of ["List", "Label", "Priority", "Status", "Plan", "Due date"]) {
     await expect(menu.getByRole("menuitem", { name: property, exact: true })).toBeVisible();
   }
-  await expect(menu.getByRole("menuitem", { name: "Status", exact: true })).toHaveCount(0);
-  await menu.getByRole("menuitem", { name: "Copy as Markdown" }).click();
+  await menu.getByRole("menuitem", { name: "Status", exact: true }).hover();
+  await page
+    .getByRole("menu", { name: "Status", exact: true })
+    .getByRole("menuitem", { name: "Doing", exact: true })
+    .click();
+  await expect(page.getByText("2 selected")).toHaveCount(0);
+  await expect(
+    page.getByRole("button", { name: "Status for Review launch notes: Doing" })
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", {
+      name: "Status for Shape the day before it shapes you: Doing"
+    })
+  ).toBeVisible();
+  await expect(
+    page.getByRole("status").filter({ hasText: "Moved 2 tasks to Doing." })
+  ).toBeVisible();
+
+  await first.click({ modifiers: ["Meta"] });
+  await second.click({ modifiers: ["Meta"] });
+  await expect(page.getByText("2 selected")).toBeVisible();
+  await second.click({ button: "right" });
+  const copyMenu = page.getByRole("menu", { name: "Actions for 2 tasks selected" });
+  await copyMenu.getByRole("menuitem", { name: "Copy as Markdown" }).click();
   const copied = await page.evaluate(() => navigator.clipboard.readText());
   expect(copied).toContain("- [ ] Review launch notes");
   expect(copied).toContain("- [ ] Shape the day before it shapes you");

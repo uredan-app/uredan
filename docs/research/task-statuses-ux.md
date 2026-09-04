@@ -324,9 +324,12 @@ research would not change the insertion point or interaction model.
 3. Add Status as one nested, category-grouped submenu for a single task.
    Selected because it matches the other context properties and reuses the
    existing assignment path.
-4. Add a multi-task Status command. Rejected for this narrow correction because
-   selected tasks can resolve to different inherited or List-specific catalogs,
-   and no atomic owner-scoped bulk Status capability exists.
+4. Add a multi-task Status command. Rejected in the original 2026-08-13
+   correction because selected tasks can resolve to different inherited or
+   List-specific catalogs, and no atomic owner-scoped bulk Status capability
+   exists. Superseded by the 2026-09-04 multi-selection follow-up, which keeps
+   per-task `statuses.assign` and intersects catalogs instead of adding a bulk
+   capability.
 
 ### Recommended integration and before/after steps
 
@@ -364,8 +367,9 @@ and server authority remain unchanged.
 - Browser-test Planner and Tasks single-task context menus setting an
   in-progress status, then a Complete status, and verify the card projection
   and existing lifecycle result.
-- Retain multi-selection property-menu, read-only, keyboard focus-return, and
-  375 px mobile journeys to prove they do not regress.
+- Retain multi-selection property-menu (now including Status), read-only,
+  keyboard focus-return, and 375 px mobile journeys to prove they do not
+  regress.
 - Run formatting, architecture, MCP, lint, typecheck, shared UI tests and
   Storybook, focused Planner/Tasks Playwright coverage, and the app build.
 
@@ -554,3 +558,83 @@ The global vocabulary remains editable whether or not the property is enabled.
   pointer, touch, and keyboard use.
 - Planner/Tasks coverage verifies visible unassigned and assigned global-task
   Status, completion/reopening, rollback, and unchanged behavior when disabled.
+
+## 2026-09-04 multi-selection Status follow-up
+
+### User outcome and frequency
+
+A desktop user can set Status for every selected task from the same context-menu
+Properties group that already carries List, Label, Priority, Plan, and Due date.
+This is an occasional batch extension of the accepted single-task Status menu.
+Success means **right-click selection -> Status -> named value** applies the
+same per-task lifecycle assignment as the card picker, without opening details
+or adding a destination.
+
+### Existing journey and regression surface
+
+Single-task Planner and Tasks menus already expose Status. Multi-selection menus
+previously omitted it, so the only batch completion path was Mark complete /
+Reopen. Adding the existing nested Status submenu changes no click, capture,
+details, or mobile flow. Adjacent regressions are property scan order, mixed
+List catalogs, disabled/empty catalogs, keyboard submenu traversal, focus
+return, read-only/offline disabling, completion sounds and announcements, and
+the existing single-task Status path.
+
+The authenticated product is available in mock auth. Current Planner and Tasks
+menus, shared TaskStatusContextMenu stories, and the accepted Status and
+multi-selection research are the evidence. Additional competitor comparison
+would not change the insertion point.
+
+### Current pattern evidence
+
+- The accepted task context-menu research already keeps nested property submenus
+  for both single and multi-selection, reusing each task's owner-scoped
+  mutation.
+- This document and ADR 0032 already choose grouped named Status values and the
+  canonical `statuses.assign` lifecycle mutation.
+- Bulk Priority, Plan, Due date, and Label already loop the same per-task
+  application path from the multi-selection menu.
+
+### Options and rejected alternatives
+
+1. Keep Status single-task only. Rejected because the user expects the same
+   property vocabulary on a multi-selection, and Mark complete cannot represent
+   a named in-progress Status.
+2. Add an atomic bulk Status capability and MCP tool. Rejected because no other
+   multi-selection property introduced a new capability; each task already has
+   `statuses.assign`.
+3. Show the right-clicked task's catalog and skip tasks that cannot accept it.
+   Rejected because silent partial application hides List-specific workflows.
+4. Show the intersecting named Statuses and assign each task its matching
+   catalog value, disabling the submenu when intersection is empty. Selected
+   because it preserves List catalogs, remains reversible, and matches Label's
+   shared-scope rule.
+
+### Recommended integration and before/after steps
+
+Keep Status after Priority in the Properties group for one task and for a
+selection. Opening it shows the same category groups. Choosing a value closes
+the menu and assigns the matching Status on each selected task. Planner keeps
+the selection; Tasks clears it and announces the batch, matching Priority.
+Escape, focus return, and mobile ellipsis behavior stay unchanged.
+
+### State, responsive, accessibility, and data contract
+
+- Desktop fine-pointer and keyboard users keep Base UI submenu traversal.
+  Mobile and coarse-pointer journeys stay on visible pickers and the
+  single-task ellipsis; no long-press menu is added.
+- Missing catalogs, mixed catalogs with no shared named values, read-only
+  access, in-flight mutation, or offline state leave Status visible but
+  disabled. A mixed current Status shows no checkmark.
+- Failure uses existing per-task rollback and conflict reconciliation. Complete
+  statuses still use the canonical completion path. No schema, owner input,
+  route, capability, or MCP contract changes.
+
+### Verification plan
+
+- Unit-test catalog intersection, cross-List name matching, mixed current
+  values, and empty catalogs.
+- Browser-test Planner and Tasks multi-selection menus setting Doing, and
+  retain the single-task Status, copy, grouping, Priority, and 375 px journeys.
+- Run formatting, architecture, MCP, lint, typecheck, focused unit tests, and
+  the relevant Planner/Tasks Playwright coverage.

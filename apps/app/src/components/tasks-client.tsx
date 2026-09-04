@@ -44,6 +44,11 @@ import { EXTERNAL_AI_HANDOFFS_ENABLED } from "@/lib/external-ai-handoff-rollout"
 import { copyTaskAssistantHandoff } from "@/lib/task-assistant-handoff";
 import { copyTasksToClipboard } from "@/lib/task-copy";
 import { sharedTaskListId, taskLabelSelectionState } from "@/lib/task-label-context";
+import {
+  matchingTaskStatus,
+  sharedTaskStatusOptions,
+  sharedTaskStatusValue
+} from "@/lib/task-status-context";
 import { visibleTaskIds } from "@/lib/task-selection";
 import { useAutomaticDurationProgress } from "@/lib/automatic-duration-progress";
 import {
@@ -4111,6 +4116,36 @@ export function TasksClient({
     }
   }
 
+  async function setStatusForSelectedTasks(status: NonNullable<PlannerTask["status"]>) {
+    if (batchSaving || taskViewReadOnly || selectedView === "trash") return;
+    const selectedTasks = selectedTasksInVisibleOrder();
+    if (selectedTasks.length === 0) return;
+    setBatchSaving(true);
+    try {
+      for (const task of selectedTasks) {
+        const matched = matchingTaskStatus(task, status);
+        if (!matched) {
+          throw new Error("Status is not available for every selected task.");
+        }
+        if (task.status?.id !== matched.id) {
+          await setInspectedTaskStatus(task, matched, false);
+        }
+      }
+      clearTaskSelection();
+      setStatusMessage(
+        `Moved ${selectedTasks.length} ${selectedTasks.length === 1 ? "task" : "tasks"} to ${status.name}.`
+      );
+      setError(null);
+    } catch {
+      setError(
+        "The selected tasks could not all be updated. Some server changes may have completed; refreshing authoritative tasks."
+      );
+      setRefreshRevision((current) => current + 1);
+    } finally {
+      setBatchSaving(false);
+    }
+  }
+
   async function setDueDateForSelectedTasks(dueDate: string | null) {
     if (batchSaving || taskViewReadOnly || selectedView === "trash") return;
     const selectedTasks = selectedTasksInVisibleOrder();
@@ -6730,6 +6765,10 @@ export function TasksClient({
       : [];
     const contextLabelsLoading = metadataLoading;
     const contextLabelsAvailable = activeLabels.length + contextListLabels.length > 0;
+    const contextStatusOptions = sharedTaskStatusOptions(contextTasks);
+    const contextStatusValue = multipleTasksSelected
+      ? sharedTaskStatusValue(contextTasks, contextStatusOptions)
+      : (effectivePlannerTaskStatus(task) ?? null);
 
     const renderLabelChoice = (labelOption: TaskLibraryLabel) => {
       const selectionState = taskLabelSelectionState(contextTasks, labelOption.id);
@@ -6814,14 +6853,16 @@ export function TasksClient({
           disabled={contextMutationDisabled}
           onSelect={setPriorityForSelectedTasks}
         />
-        {!multipleTasksSelected ? (
-          <TaskStatusContextMenu
-            value={effectivePlannerTaskStatus(task) ?? null}
-            options={task.statusOptions ?? []}
-            disabled={contextMutationDisabled || (mode === "live" && !offlineQuickAdd.online)}
-            onSelect={(status) => setInspectedTaskStatus(task, status)}
-          />
-        ) : null}
+        <TaskStatusContextMenu
+          value={contextStatusValue}
+          options={contextStatusOptions}
+          disabled={contextMutationDisabled || (mode === "live" && !offlineQuickAdd.online)}
+          onSelect={(status) =>
+            multipleTasksSelected
+              ? setStatusForSelectedTasks(status)
+              : setInspectedTaskStatus(task, status)
+          }
+        />
         <TaskPlanContextMenuSubmenu
           options={planningOptions}
           disabled={contextMutationDisabled}

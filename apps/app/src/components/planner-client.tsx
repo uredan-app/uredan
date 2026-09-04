@@ -115,6 +115,7 @@ import {
   taskCardInsertionCollisionDetector
 } from "@/lib/planner-drag-collision";
 import { sharedTaskListId } from "@/lib/task-label-context";
+import { matchingTaskStatus } from "@/lib/task-status-context";
 import { canSortUnscheduledDayTasks, sortUnscheduledDayTasks } from "@/lib/day-task-sort";
 import {
   scheduleGithubExternalSourceUnlink,
@@ -2229,6 +2230,23 @@ export function PlannerClient({
       }
     } catch {
       setNotice("Priority could not be changed for every selected task. Refresh and try again.");
+    }
+  }
+
+  async function setSelectedTasksStatus(status: NonNullable<PlannerTask["status"]>) {
+    try {
+      for (const task of selectedTasksInVisibleOrder()) {
+        const selectedTask = currentTask(task);
+        const matched = matchingTaskStatus(selectedTask, status);
+        if (!matched) {
+          throw new Error("Status is not available for every selected task.");
+        }
+        if (selectedTask.status?.id !== matched.id) {
+          await setTaskStatus(selectedTask, matched);
+        }
+      }
+    } catch {
+      setNotice("Status could not be changed for every selected task. Refresh and try again.");
     }
   }
 
@@ -5433,6 +5451,7 @@ export function PlannerClient({
       onAssignSelectionList: assignSelectedTasksToList,
       onToggleSelectionLabel: toggleLabelForSelectedTasks,
       onSetSelectionPriority: setSelectedTasksPriority,
+      onSetSelectionStatus: setSelectedTasksStatus,
       onSetSelectionDue: setSelectedTasksDueDate,
       onMove: moveTaskToGroup,
       onUpdate: updateTask,
