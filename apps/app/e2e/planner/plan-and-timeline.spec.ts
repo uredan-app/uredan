@@ -292,18 +292,16 @@ test("creates a scheduled task by dragging empty Timeline space", async ({ page 
   await expect(timeline).toBeVisible();
 
   const startSlot = page.locator('[data-timeline-drop-slot="2026-07-27:840"]');
-  const endSlot = page.locator('[data-timeline-drop-slot="2026-07-27:900"]');
   await startSlot.scrollIntoViewIfNeeded();
-  const startBox = await startSlot.boundingBox();
-  const endBox = await endSlot.boundingBox();
-  expect(startBox).not.toBeNull();
-  expect(endBox).not.toBeNull();
+  const canvasBox = await page.locator("[data-timeline-canvas]").boundingBox();
+  expect(canvasBox).not.toBeNull();
+  const hourHeight = canvasBox!.height / 24;
+  const pointerX = canvasBox!.x + Math.min(48, Math.max(8, canvasBox!.width / 2));
+  const yFor = (minutes: number) => canvasBox!.y + (minutes / 60) * hourHeight;
 
-  await page.mouse.move(startBox!.x + startBox!.width / 2, startBox!.y + 4);
+  await page.mouse.move(pointerX, yFor(840));
   await page.mouse.down();
-  await page.mouse.move(endBox!.x + endBox!.width / 2, endBox!.y + endBox!.height - 4, {
-    steps: 12
-  });
+  await page.mouse.move(pointerX, yFor(900), { steps: 12 });
   await expect(page.locator("[data-timeline-create-preview]")).toBeVisible();
   await page.mouse.up();
 
@@ -316,7 +314,7 @@ test("creates a scheduled task by dragging empty Timeline space", async ({ page 
     timeline.getByRole("button", { name: /Deep work block, scheduled at 14:00/ })
   ).toBeVisible();
   await expect(
-    page.locator("[data-day-plan-task-list]").getByText("Deep work block")
+    page.locator("[data-day-plan-task-list]").getByText("Deep work block", { exact: true })
   ).toBeVisible();
   await expect(plannerActionStatus(page)).toContainText("Created Deep work block");
   await expect(
