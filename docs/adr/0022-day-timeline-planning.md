@@ -3,7 +3,8 @@
 - Status: Accepted
 - Date: 2026-08-06
 - Amended: 2026-08-20 (minute-precise scheduled-time entry); 2026-09-01
-  (completed history retains a scheduled start)
+  (completed history retains a scheduled start); 2026-09-04 (empty-scale
+  drag creates a scheduled task)
 - Partially superseded by:
   [ADR 0027](./0027-read-only-calendar-integrations.md) and
   [ADR 0036](./0036-planner-and-task-library-flow-refinements.md)
@@ -104,6 +105,16 @@ Accept one in-context **Plan** mode for a selected planned day.
   supports Up/Down by one increment and Shift+Up/Down by one hour. Dragging a
   flexible task persists that start and fixes it. Clearing a fixed start returns
   the task to automatic placement.
+- Dragging empty Timeline scale space with a mouse or pen creates one new
+  scheduled task on the visible day. The drag range becomes the saved start and
+  planned duration after snapping to the planning increment; releasing focuses
+  an inline title field in that slot. Enter or an explicit save commits through
+  the existing day-placement create and Timeline start writes. Escape or a
+  pointer down outside the draft cancels without creating. A stationary click
+  does not create. Touch keeps native vertical scrolling and does not start this
+  gesture. Keyboard users keep the day composer plus existing block movement.
+  MCP clients compose the same `tasks.create` and `tasks.set_timeline`
+  capabilities; this adds no new authenticated contract.
 - Direct scheduled-time entry accepts any valid whole minute of the local day.
   The saved planning increment belongs only to automatic arrangement and direct
   Timeline drag, resize, and keyboard stepping; it never rounds or rejects a

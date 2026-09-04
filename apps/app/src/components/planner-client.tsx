@@ -2521,6 +2521,7 @@ export function PlannerClient({
       title: input.title,
       notes: input.notes,
       plannedMinutes: input.plannedMinutes,
+      plannedStartMinutes: input.plannedStartMinutes ?? null,
       priority: input.priority,
       plannedDate: input.plannedDate,
       backlogWeekStart: input.backlogWeekStart,
@@ -2575,7 +2576,10 @@ export function PlannerClient({
         return mutations?.onCreateTask
           ? mutations.onCreateTask(input)
           : usesLiveMutationTransport
-            ? postTask(input)
+            ? postTask(input).then(async (created) => {
+                if (input.plannedStartMinutes == null) return created;
+                return patchTimelineStart(created, input.plannedStartMinutes);
+              })
             : undefined;
       });
       if (saved) {
@@ -2653,7 +2657,9 @@ export function PlannerClient({
       setActionAnnouncement(
         attachmentUploadFailed
           ? `Created ${input.title} in ${taskGroupLabel(group)}, but its attachments still need to be added.`
-          : `Created ${input.title} in ${taskGroupLabel(group)}.`
+          : input.plannedStartMinutes != null
+            ? `Created ${input.title} in ${taskGroupLabel(group)} at ${formatTimelineTime(input.plannedStartMinutes)}.`
+            : `Created ${input.title} in ${taskGroupLabel(group)}.`
       );
       if (attachmentUploadFailed) {
         setNotice(
@@ -2670,6 +2676,26 @@ export function PlannerClient({
       }
       throw new Error("Task creation failed");
     }
+  }
+
+  async function createScheduledTimelineTask(input: {
+    title: string;
+    startMinutes: number;
+    durationMinutes: number;
+  }): Promise<{ taskId: string }> {
+    if (readOnly || placementControlsDisabled || !selectedPlannerGroupLoaded) {
+      throw new Error("Task creation failed");
+    }
+    const created = await createTask({
+      title: input.title,
+      plannedMinutes: input.durationMinutes,
+      plannedStartMinutes: input.startMinutes,
+      priority: "none",
+      plannedDate: selectedDate,
+      backlogWeekStart: null
+    });
+    if (!created) throw new Error("Task creation failed");
+    return { taskId: created.id };
   }
 
   async function loadCompletedBraindump(): Promise<void> {
@@ -6654,6 +6680,11 @@ export function PlannerClient({
                   eventActionsDisabled={
                     quickAddOffline || !selectedPlannerGroupLoaded || !calendarEventsEnabled
                   }
+                  onCreateScheduledTask={
+                    readOnly || placementControlsDisabled || !selectedPlannerGroupLoaded
+                      ? undefined
+                      : createScheduledTimelineTask
+                  }
                   onCreateTaskFromEvent={(event) =>
                     createTaskFromCalendarEvent(event, selectedDate)
                   }
@@ -7101,6 +7132,11 @@ export function PlannerClient({
                   pendingEventIds={calendarEventPendingIds}
                   eventActionsDisabled={
                     quickAddOffline || !selectedPlannerGroupLoaded || !calendarEventsEnabled
+                  }
+                  onCreateScheduledTask={
+                    readOnly || placementControlsDisabled || !selectedPlannerGroupLoaded
+                      ? undefined
+                      : createScheduledTimelineTask
                   }
                   onCreateTaskFromEvent={(event) =>
                     createTaskFromCalendarEvent(event, selectedDate)

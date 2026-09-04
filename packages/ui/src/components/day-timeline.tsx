@@ -17,10 +17,13 @@ import {
   useMemo,
   useRef,
   useState,
+  type FormEvent,
   type PointerEvent,
-  type ReactNode
+  type ReactNode,
+  type Ref
 } from "react";
 
+import { TASK_TITLE_MAX_LENGTH } from "../lib/task-content-limits";
 import { cn } from "../lib/utils";
 import type { TaskPriority } from "./task-card";
 import { LabelColorIcon, type TaskLabelColorToken } from "./task-label-picker";
@@ -35,6 +38,9 @@ const MINIMUM_VISIBLE_BLOCK_MINUTES = 35;
 const MINIMUM_EVENT_TARGET_SIZE_PX = 44;
 const EMPTY_PENDING_TASK_IDS: ReadonlySet<string> = new Set();
 const EMPTY_PENDING_EVENT_IDS: ReadonlySet<string> = new Set();
+const TIMELINE_CREATE_DRAG_THRESHOLD_PX = 4;
+const TIMELINE_CREATE_POINTER_EXCLUSION =
+  "[data-timeline-task-id], [data-calendar-event], [data-timeline-calendar-event-actions], [data-timeline-create-draft], button, a, input, textarea";
 const TIMELINE_ZOOM_LEVELS = [0.5, 0.75, 1, 1.25, 1.5, 2] as const;
 const DEFAULT_TIMELINE_ZOOM = 1;
 /** Fits the whole 24-hour day in the viewport, so it is always the smallest available scale. */
@@ -100,6 +106,11 @@ export type DayTimelineEvent = DayTimelineEventBase &
       }
   );
 
+export type DayTimelineCreateRange = {
+  startMinutes: number;
+  durationMinutes: number;
+};
+
 export type DayTimelineProps = {
   tasks: DayTimelineTask[];
   events?: DayTimelineEvent[];
@@ -133,6 +144,9 @@ export type DayTimelineProps = {
   ) => void | Promise<void>;
   onOpenTask?: (taskId: string) => void;
   onCreateTaskFromEvent?: (event: DayTimelineEvent) => void | Promise<void>;
+  onCreateScheduledTask?: (
+    input: DayTimelineCreateRange & { title: string }
+  ) => void | Promise<void | { taskId?: string }>;
 };
 
 export type ArrangedDayTimelineTask = DayTimelineTask & {
@@ -579,6 +593,148 @@ function snapDuration(
   return Math.max(increment, Math.min(maximum, Math.round(minutes / increment) * increment));
 }
 
+export function dayTimelineCreateRange(
+  originMinutes: number,
+  currentMinutes: number,
+  increment: PlanningIncrementMinutes = 5
+): DayTimelineCreateRange {
+  const origin = snapTimelineMinutes(originMinutes, increment);
+  const current = snapTimelineMinutes(currentMinutes, increment);
+  const startMinutes = Math.min(origin, current);
+  return {
+    startMinutes,
+    durationMinutes: snapDuration(Math.abs(current - origin), startMinutes, increment)
+  };
+}
+
+function timelineMinutesFromClientY(
+  canvas: HTMLElement,
+  clientY: number,
+  hourHeight: number
+): number {
+  const top = canvas.getBoundingClientRect().top;
+  return ((clientY - top) / hourHeight) * 60;
+}
+
+function canStartTimelineCreate(
+  event: PointerEvent<HTMLElement> | globalThis.PointerEvent,
+  options: { enabled: boolean; readOnly: boolean }
+): boolean {
+  if (!options.enabled || options.readOnly) return false;
+  if (event.pointerType === "touch") return false;
+  if ("button" in event && event.button !== 0) return false;
+  const target = event.target;
+  return target instanceof Element && !target.closest(TIMELINE_CREATE_POINTER_EXCLUSION);
+}
+
+function TimelineCreateBlock({
+  range,
+  hourHeight,
+  title,
+  error,
+  pending,
+  interactive,
+  onTitleChange,
+  onSubmit,
+  onCancel,
+  titleRef
+}: {
+  range: DayTimelineCreateRange;
+  hourHeight: number;
+  title: string;
+  error?: string | null;
+  pending?: boolean;
+  interactive: boolean;
+  onTitleChange?: (title: string) => void;
+  onSubmit?: () => void;
+  onCancel?: () => void;
+  titleRef?: Ref<HTMLTextAreaElement>;
+}) {
+  const height = Math.max(
+    (MINIMUM_VISIBLE_BLOCK_MINUTES / 60) * hourHeight,
+    (Math.min(range.durationMinutes, DAY_MINUTES - range.startMinutes) / 60) * hourHeight
+  );
+
+  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    onSubmit?.();
+  }
+
+  return (
+    <div
+      data-timeline-create-draft={interactive || undefined}
+      data-timeline-create-preview={!interactive || undefined}
+      className="absolute inset-x-2 z-[25]"
+      style={{
+        top: (range.startMinutes / 60) * hourHeight,
+        height
+      }}
+    >
+      <div
+        className={cn(
+          "flex h-full min-h-8 flex-col overflow-hidden rounded-lg border px-2 py-1 shadow-sm",
+          timelineFixedSurfaceClassName
+        )}
+      >
+        <span
+          data-timeline-start-time={formatTimelineTime(range.startMinutes)}
+          className={cn(
+            "block bg-transparent text-[10px] font-semibold leading-3 tabular-nums",
+            timelinePlanningTimeClassName
+          )}
+        >
+          {formatTimelineTime(range.startMinutes)} · {range.durationMinutes}m
+        </span>
+        {interactive ? (
+          <form
+            className="mt-0.5 flex min-h-0 min-w-0 flex-1 flex-col gap-1"
+            onSubmit={handleSubmit}
+          >
+            <textarea
+              ref={titleRef}
+              aria-label="New task title"
+              aria-invalid={error ? true : undefined}
+              aria-describedby={error ? "timeline-create-error" : undefined}
+              placeholder="Add a task"
+              maxLength={TASK_TITLE_MAX_LENGTH}
+              rows={2}
+              disabled={pending}
+              value={title}
+              onChange={(event) => onTitleChange?.(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Escape") {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  onCancel?.();
+                  return;
+                }
+                if (event.key === "Enter" && !event.shiftKey) {
+                  event.preventDefault();
+                  onSubmit?.();
+                }
+              }}
+              className="min-h-0 w-full resize-none bg-transparent text-xs font-semibold leading-4 text-foreground outline-none placeholder:text-muted-foreground disabled:opacity-70"
+            />
+            {error ? (
+              <p
+                id="timeline-create-error"
+                role="alert"
+                className="text-[10px] leading-3 text-error-foreground"
+              >
+                {error}
+              </p>
+            ) : null}
+          </form>
+        ) : (
+          <span className="mt-0.5 block text-xs font-semibold leading-4 text-muted-foreground">
+            New task
+          </span>
+        )}
+      </div>
+    </div>
+  );
+}
+
 export function DayTimeline({
   tasks,
   events = [],
@@ -601,9 +757,12 @@ export function DayTimeline({
   onChangeDuration,
   onCorrectCompletedTiming,
   onOpenTask,
-  onCreateTaskFromEvent
+  onCreateTaskFromEvent,
+  onCreateScheduledTask
 }: DayTimelineProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
+  const canvasRef = useRef<HTMLDivElement>(null);
+  const createTitleRef = useRef<HTMLTextAreaElement>(null);
   const interactionCleanupRef = useRef<(() => void) | null>(null);
   const suppressedTaskActivationRef = useRef<string | null>(null);
   const zoomAnchorMinutesRef = useRef<number | null>(null);
@@ -617,6 +776,14 @@ export function DayTimeline({
   const [durationPreview, setDurationPreview] = useState<{
     taskId: string;
     durationMinutes: number;
+  } | null>(null);
+  const [createPreview, setCreatePreview] = useState<DayTimelineCreateRange | null>(null);
+  const [createDraft, setCreateDraft] = useState<{
+    startMinutes: number;
+    durationMinutes: number;
+    title: string;
+    error: string | null;
+    pending: boolean;
   } | null>(null);
   const fitZoom = dayTimelineFitZoom(timelineFitHeight);
   const zoomOptions = useMemo(() => dayTimelineZoomOptions(fitZoom), [fitZoom]);
@@ -753,6 +920,125 @@ export function DayTimeline({
     },
     []
   );
+
+  const createEnabled = Boolean(onCreateScheduledTask) && !readOnly;
+  const createDraftRef = useRef(createDraft);
+  createDraftRef.current = createDraft;
+
+  const draftOpen = Boolean(createDraft && !createDraft.pending);
+
+  useLayoutEffect(() => {
+    if (!draftOpen) return;
+    createTitleRef.current?.focus();
+    createTitleRef.current?.select();
+  }, [draftOpen]);
+
+  useEffect(() => {
+    if (!draftOpen) return;
+    const cancelIfOutside = (event: globalThis.PointerEvent) => {
+      const target = event.target;
+      if (target instanceof Element && target.closest("[data-timeline-create-draft]")) return;
+      setCreateDraft(null);
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      setCreateDraft(null);
+      scrollRef.current?.focus();
+    };
+    document.addEventListener("pointerdown", cancelIfOutside, true);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", cancelIfOutside, true);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [draftOpen]);
+
+  function rangeFromClientY(originMinutes: number, clientY: number): DayTimelineCreateRange {
+    const canvas = canvasRef.current;
+    const pointerMinutes = canvas
+      ? timelineMinutesFromClientY(canvas, clientY, hourHeight)
+      : originMinutes;
+    return dayTimelineCreateRange(originMinutes, pointerMinutes, planningIncrementMinutes);
+  }
+
+  function createStart(event: PointerEvent<HTMLDivElement>) {
+    if (
+      !canStartTimelineCreate(event, { enabled: createEnabled, readOnly }) ||
+      createDraftRef.current?.pending
+    ) {
+      return;
+    }
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    if (createDraftRef.current) setCreateDraft(null);
+    const originMinutes = timelineMinutesFromClientY(canvas, event.clientY, hourHeight);
+    const originY = event.clientY;
+    let moved = false;
+    interactionCleanupRef.current?.();
+    event.currentTarget.setPointerCapture(event.pointerId);
+    const move = (moveEvent: globalThis.PointerEvent) => {
+      if (Math.abs(moveEvent.clientY - originY) >= TIMELINE_CREATE_DRAG_THRESHOLD_PX) moved = true;
+      if (!moved) return;
+      setCreatePreview(rangeFromClientY(originMinutes, moveEvent.clientY));
+    };
+    const cleanup = () => {
+      document.removeEventListener("pointermove", move);
+      document.removeEventListener("pointerup", finish);
+      document.removeEventListener("pointercancel", cancel);
+      interactionCleanupRef.current = null;
+    };
+    const finish = (upEvent: globalThis.PointerEvent) => {
+      const range = rangeFromClientY(originMinutes, upEvent.clientY);
+      setCreatePreview(null);
+      cleanup();
+      if (!moved) return;
+      setCreateDraft({ ...range, title: "", error: null, pending: false });
+    };
+    const cancel = () => {
+      setCreatePreview(null);
+      cleanup();
+    };
+    interactionCleanupRef.current = cleanup;
+    document.addEventListener("pointermove", move);
+    document.addEventListener("pointerup", finish);
+    document.addEventListener("pointercancel", cancel);
+  }
+
+  async function submitCreateDraft() {
+    const draft = createDraftRef.current;
+    const title = draft?.title.trim() ?? "";
+    if (!draft || draft.pending) return;
+    if (!title) {
+      setCreateDraft({ ...draft, error: "Enter a task title." });
+      createTitleRef.current?.focus();
+      return;
+    }
+    setCreateDraft({ ...draft, title, error: null, pending: true });
+    try {
+      const result = await onCreateScheduledTask?.({
+        startMinutes: draft.startMinutes,
+        durationMinutes: draft.durationMinutes,
+        title
+      });
+      setCreateDraft(null);
+      const taskId = result?.taskId;
+      requestAnimationFrame(() => {
+        const created = taskId
+          ? canvasRef.current?.querySelector<HTMLElement>(`[data-timeline-task-id="${taskId}"]`)
+          : null;
+        (created ?? scrollRef.current)?.focus();
+      });
+    } catch {
+      setCreateDraft({
+        ...draft,
+        title,
+        error: "The task was not created. Try again.",
+        pending: false
+      });
+      createTitleRef.current?.focus();
+    }
+  }
 
   function moveStart(event: PointerEvent<HTMLDivElement>, task: ArrangedDayTimelineTask) {
     if (task.displayStartMinutes === null || readOnly || pendingTaskIds.has(task.id)) {
@@ -1123,9 +1409,18 @@ export function DayTimeline({
               className="scroll-fade h-full min-h-0 overflow-y-auto outline-none overscroll-contain focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
               aria-label="24-hour day plan"
             >
+              {createEnabled ? (
+                <p className="sr-only">
+                  Drag empty time to create a scheduled task. Keyboard users can add a task in the
+                  day list, then move its Timeline block.
+                </p>
+              ) : null}
               <div
+                ref={canvasRef}
                 data-timeline-canvas
-                className="relative ml-[5.25rem]"
+                data-timeline-create={createEnabled || undefined}
+                onPointerDown={createStart}
+                className={cn("relative ml-[5.25rem]", createEnabled && "cursor-crosshair")}
                 style={{ height: hourHeight * 24 }}
               >
                 <div
@@ -1441,9 +1736,40 @@ export function DayTimeline({
                   );
                 })}
                 {arrangedTasks.length === 0 && visibleEvents.length === 0 ? (
-                  <p className="absolute left-4 right-4 top-24 rounded-lg border border-dashed bg-background/85 p-4 text-center text-sm text-muted-foreground">
-                    Add a task to this day before planning it.
+                  <p className="pointer-events-none absolute left-4 right-4 top-24 rounded-lg border border-dashed bg-background/85 p-4 text-center text-sm text-muted-foreground">
+                    {createEnabled
+                      ? "Drag empty time to add a scheduled task, or add one to the day first."
+                      : "Add a task to this day before planning it."}
                   </p>
+                ) : null}
+                {createPreview ? (
+                  <TimelineCreateBlock
+                    range={createPreview}
+                    hourHeight={hourHeight}
+                    title=""
+                    interactive={false}
+                  />
+                ) : null}
+                {createDraft ? (
+                  <TimelineCreateBlock
+                    range={createDraft}
+                    hourHeight={hourHeight}
+                    title={createDraft.title}
+                    error={createDraft.error}
+                    pending={createDraft.pending}
+                    interactive
+                    titleRef={createTitleRef}
+                    onTitleChange={(title) =>
+                      setCreateDraft((current) =>
+                        current ? { ...current, title, error: null } : current
+                      )
+                    }
+                    onSubmit={() => void submitCreateDraft()}
+                    onCancel={() => {
+                      setCreateDraft(null);
+                      scrollRef.current?.focus();
+                    }}
+                  />
                 ) : null}
               </div>
             </div>

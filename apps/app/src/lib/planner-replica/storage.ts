@@ -269,6 +269,7 @@ export type PlannerReplicaCreateInput = {
   title: string;
   notes?: string | null;
   plannedMinutes?: number | null;
+  plannedStartMinutes?: number | null;
   priority?: TaskPriority;
   plannedDate: string | null;
   backlogWeekStart: string | null;

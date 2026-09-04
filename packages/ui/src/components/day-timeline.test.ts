@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   arrangeDayTimelineTasks,
   calendarBusyIntervals,
+  dayTimelineCreateRange,
   dayTimelineFitZoom,
   dayTimelineHourLabelStep,
   dayTimelineZoomOptions,
@@ -65,6 +66,29 @@ describe("day timeline helpers", () => {
     expect(snapTimelineMinutes(547)).toBe(545);
     expect(snapTimelineMinutes(547, 15)).toBe(540);
     expect(snapTimelineMinutes(1439)).toBe(1435);
+  });
+
+  it("turns an empty-scale drag into a snapped scheduled start and duration", () => {
+    expect(dayTimelineCreateRange(542, 601, 5)).toEqual({
+      startMinutes: 540,
+      durationMinutes: 60
+    });
+    expect(dayTimelineCreateRange(601, 542, 5)).toEqual({
+      startMinutes: 540,
+      durationMinutes: 60
+    });
+    expect(dayTimelineCreateRange(540, 541, 5)).toEqual({
+      startMinutes: 540,
+      durationMinutes: 5
+    });
+    expect(dayTimelineCreateRange(1430, 1440, 15)).toEqual({
+      startMinutes: 1425,
+      durationMinutes: 15
+    });
+    expect(dayTimelineCreateRange(780, 780, 30)).toEqual({
+      startMinutes: 780,
+      durationMinutes: 30
+    });
   });
 
   it("fills flexible tasks in list order and flows them around fixed blocks", () => {
