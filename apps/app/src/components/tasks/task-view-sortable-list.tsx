@@ -4,7 +4,7 @@ import type { PlannerTask } from "@/lib/planner";
 import { TASK_DRAG_INTERACTIVE_SELECTOR } from "@/lib/task-drag";
 import { TaskList, cn } from "@uredan/ui";
 import type { DragEvent, ReactNode } from "react";
-import { Fragment, useRef, useState } from "react";
+import { useRef, useState } from "react";
 
 const TASK_VIEW_DRAG_TYPE = "application/x-uredan-task-view-card";
 
@@ -28,15 +28,7 @@ export function TaskViewSortableList({
   const [announcement, setAnnouncement] = useState("");
   const dropHandledRef = useRef(false);
 
-  if (disabled || tasks.length < 2) {
-    return (
-      <TaskList>
-        {tasks.map((task) => (
-          <Fragment key={task.id}>{renderTask(task)}</Fragment>
-        ))}
-      </TaskList>
-    );
-  }
+  const sortable = !disabled && tasks.length >= 2;
 
   function beginDrag(event: DragEvent<HTMLDivElement>, task: PlannerTask) {
     const target = event.target;
@@ -99,30 +91,37 @@ export function TaskViewSortableList({
     setTargetTaskId(null);
   }
 
+  // The reorder affordance only becomes available after the client resolves a
+  // fine pointer, so the row wrapper stays mounted either way. Swapping the row
+  // between a fragment and a wrapper remounts each card and leaves its context
+  // menu trigger without its handlers.
   return (
     <>
       <p className="sr-only" role="status" aria-live="assertive" aria-atomic="true">
         {announcement}
       </p>
-      <TaskList data-task-view-drag-group={group}>
+      <TaskList data-task-view-drag-group={sortable ? group : undefined}>
         {tasks.map((task) => (
           <div
             key={task.id}
-            draggable
-            data-task-view-sortable={task.id}
-            data-task-view-dragging={draggedTaskId === task.id || undefined}
-            data-task-view-dropping={targetTaskId === task.id || undefined}
+            draggable={sortable || undefined}
+            data-task-view-sortable={sortable ? task.id : undefined}
+            data-task-view-dragging={(sortable && draggedTaskId === task.id) || undefined}
+            data-task-view-dropping={(sortable && targetTaskId === task.id) || undefined}
             className={cn(
-              "relative min-w-0 cursor-grab transition-opacity motion-reduce:transition-none [&_button]:cursor-pointer [&_[data-task-card-details]]:cursor-grab",
-              draggedTaskId === task.id && "opacity-70",
-              targetTaskId === task.id &&
+              "relative min-w-0",
+              sortable &&
+                "cursor-grab transition-opacity motion-reduce:transition-none [&_button]:cursor-pointer [&_[data-task-card-details]]:cursor-grab",
+              sortable && draggedTaskId === task.id && "opacity-70",
+              sortable &&
+                targetTaskId === task.id &&
                 draggedTaskId !== task.id &&
                 "before:absolute before:inset-x-2 before:-top-0.5 before:z-10 before:h-0.5 before:rounded-full before:bg-ring/70"
             )}
-            onDragStart={(event) => beginDrag(event, task)}
-            onDragOver={(event) => dragOver(event, task)}
-            onDrop={(event) => drop(event, task.id)}
-            onDragEnd={cancelDrag}
+            onDragStart={sortable ? (event) => beginDrag(event, task) : undefined}
+            onDragOver={sortable ? (event) => dragOver(event, task) : undefined}
+            onDrop={sortable ? (event) => drop(event, task.id) : undefined}
+            onDragEnd={sortable ? cancelDrag : undefined}
           >
             {renderTask(task)}
           </div>

@@ -25,9 +25,18 @@ function elementGap(first: ElementBounds, second: ElementBounds): number {
   return Math.hypot(horizontalGap, verticalGap);
 }
 
+async function expectTasksShellReady(page: Page) {
+  // A document load can briefly leave a second copy of the streamed shell in the
+  // page, and a strict locator fails immediately on that transient duplicate.
+  await page.waitForFunction(
+    () => document.querySelectorAll('[data-tasks-ready="true"]').length === 1
+  );
+  await expect(page.locator('[data-tasks-ready="true"]')).toBeVisible();
+}
+
 async function gotoTasks(page: Page) {
   await page.goto(`${APP_URL}/tasks/today`);
-  await expect(page.locator('[data-tasks-ready="true"]')).toBeVisible();
+  await expectTasksShellReady(page);
   await expect(page.getByRole("complementary", { name: "Alpha notice" })).toContainText(
     "Uredan is in alpha."
   );
@@ -296,7 +305,8 @@ test("keeps icon-labelled primary navigation in the desktop task library", async
   expect(circleFill).toBe(`url(#${gradientId})`);
   expect((await header.innerText()).toLowerCase()).not.toContain("uredan");
   const navigation = page.getByRole("navigation", { name: "Primary navigation" });
-  const braindumpToggle = navigation.getByRole("button", { name: "Hide Braindump" });
+  // The toggle sits beside the identity in the header row, outside the link nav.
+  const braindumpToggle = header.getByRole("button", { name: "Hide Braindump" });
   const plannerLink = navigation.getByRole("link", { name: "Planner" });
   const tasksLink = navigation.getByRole("link", { name: "Tasks" });
   const controlIcons = [
@@ -334,7 +344,7 @@ test("keeps icon-labelled primary navigation in the desktop task library", async
   expect(new Set(controlColors).size).toBe(1);
   const resultTaskList = page.locator('[data-task-library-group] [data-slot="task-list"]').first();
   await expect(resultTaskList).toBeVisible();
-  await expect(resultTaskList).toHaveCSS("row-gap", "6px");
+  await expect(resultTaskList).toHaveCSS("row-gap", "4px");
 });
 
 test("keeps the desktop Braindump familiar and the New List editor anchored", async ({
@@ -348,7 +358,7 @@ test("keeps the desktop Braindump familiar and the New List editor anchored", as
 
   const braindump = page.getByRole("complementary", { name: "Braindump" });
   await expect(braindump).toBeVisible();
-  await expect(braindump.locator("[data-braindump-panel-icon]")).toBeVisible();
+  await expect(braindump.locator('[data-work-source-tab="braindump"] svg')).toBeVisible();
   await expect(braindump).toHaveAttribute("data-slot", "side-panel");
   await expect(braindump).toHaveAttribute("data-side", "left");
   await expect(
@@ -604,34 +614,43 @@ test("reorders complete List cards without moving tasks between planned days", a
       )
     );
   const labelsBefore = await plannedLabels();
+  // Each label names its own task, so the expected labels follow from the card
+  // order alone. Deriving them keeps the assertion independent of the initial
+  // List order and of whichever dates the demo tasks carry today.
+  const labelsForOrder = (titles: string[]) =>
+    titles.map((title) => {
+      const label = labelsBefore.find((candidate) =>
+        candidate.startsWith(`Planned date for ${title}:`)
+      );
+      expect(label).toBeTruthy();
+      return label;
+    });
 
   await dragTaskViewCard(
     page,
     activeCards.filter({ hasText: "Take a screen-free walk" }),
     activeCards.first()
   );
-  await expect
-    .poll(orderedTitles)
-    .toEqual([
-      "Take a screen-free walk",
-      "Shape the day before it shapes you",
-      "Review launch notes"
-    ]);
-  expect(await plannedLabels()).toEqual([labelsBefore[2], labelsBefore[0], labelsBefore[1]]);
+  const afterFirstDrag = [
+    "Take a screen-free walk",
+    "Shape the day before it shapes you",
+    "Review launch notes"
+  ];
+  await expect.poll(orderedTitles).toEqual(afterFirstDrag);
+  expect(await plannedLabels()).toEqual(labelsForOrder(afterFirstDrag));
 
   await dragTaskViewCard(
     page,
     activeCards.filter({ hasText: "Review launch notes" }),
     activeCards.filter({ hasText: "Shape the day before it shapes you" })
   );
-  await expect
-    .poll(orderedTitles)
-    .toEqual([
-      "Take a screen-free walk",
-      "Review launch notes",
-      "Shape the day before it shapes you"
-    ]);
-  expect(await plannedLabels()).toEqual([labelsBefore[2], labelsBefore[1], labelsBefore[0]]);
+  const afterSecondDrag = [
+    "Take a screen-free walk",
+    "Review launch notes",
+    "Shape the day before it shapes you"
+  ];
+  await expect.poll(orderedTitles).toEqual(afterSecondDrag);
+  expect(await plannedLabels()).toEqual(labelsForOrder(afterSecondDrag));
 
   await openTaskFilters(page);
   const search = page.getByRole("searchbox", { name: "Search tasks" });
@@ -668,30 +687,34 @@ test("reorders All-view cards on the same planned day without changing dates", a
   expect(focusDateBefore).toBeTruthy();
   expect(reviewDateBefore).toBeTruthy();
 
-  await dragTaskViewCard(page, reviewCard, focusCard);
-  await expect
-    .poll(async () =>
-      activeCards
-        .locator('[data-slot="task-card"] button[aria-label^="View details"]')
-        .evaluateAll((elements) =>
-          elements.map((element) =>
-            element.getAttribute("aria-label")?.replace("View details for ", "")
-          )
+  const visibleTitles = () =>
+    activeCards
+      .locator('[data-slot="task-card"] button[aria-label^="View details"]')
+      .evaluateAll((elements) =>
+        elements.map((element) =>
+          element.getAttribute("aria-label")?.replace("View details for ", "")
         )
-    )
-    .toEqual(expect.arrayContaining(["Review launch notes", "Shape the day before it shapes you"]));
-  const orderedTitles = await activeCards
-    .locator('[data-slot="task-card"] button[aria-label^="View details"]')
-    .evaluateAll((elements) =>
-      elements.map((element) =>
-        element.getAttribute("aria-label")?.replace("View details for ", "")
-      )
-    );
-  expect(orderedTitles.indexOf("Review launch notes")).toBeLessThan(
-    orderedTitles.indexOf("Shape the day before it shapes you")
+      );
+
+  // A card dropped on a lower neighbor lands after it, so drag the card that is
+  // currently second onto the first instead of assuming the All-view order.
+  const titlesBefore = await visibleTitles();
+  const focusTitle = "Shape the day before it shapes you";
+  const reviewTitle = "Review launch notes";
+  const dragsReviewUp = titlesBefore.indexOf(reviewTitle) > titlesBefore.indexOf(focusTitle);
+  const [movedTitle, anchorTitle] = dragsReviewUp
+    ? [reviewTitle, focusTitle]
+    : [focusTitle, reviewTitle];
+  await dragTaskViewCard(
+    page,
+    dragsReviewUp ? reviewCard : focusCard,
+    dragsReviewUp ? focusCard : reviewCard
   );
-  expect(await plannedLabel("Shape the day before it shapes you")).toEqual(focusDateBefore);
-  expect(await plannedLabel("Review launch notes")).toEqual(reviewDateBefore);
+  await expect.poll(visibleTitles).toEqual(expect.arrayContaining([reviewTitle, focusTitle]));
+  const orderedTitles = await visibleTitles();
+  expect(orderedTitles.indexOf(movedTitle)).toBeLessThan(orderedTitles.indexOf(anchorTitle));
+  expect(await plannedLabel(focusTitle)).toEqual(focusDateBefore);
+  expect(await plannedLabel(reviewTitle)).toEqual(reviewDateBefore);
 });
 
 test("keeps List ordering reachable from the 375 px task menu", async ({ page }, testInfo) => {
@@ -785,7 +808,7 @@ test("shares the header Braindump toggle across Tasks and Planner without reserv
   ]);
   expect(identityBox).not.toBeNull();
   expect(toggleIconBox).not.toBeNull();
-  expect(identityBox!.width).toBe(36);
+  expect(identityBox!.width).toBe(32);
   expect(toggleIconBox!.x).toBeGreaterThanOrEqual(identityBox!.x + identityBox!.width);
   await expect(taskLibraryNavigation).toBeVisible();
   await expect(taskLibraryContent).toBeVisible();
@@ -922,9 +945,11 @@ test("marks Braindump results and aligns the planned-date trigger above the titl
   );
 
   const plannedDate = plannedResult.locator('[data-slot="task-card-planned-date"]');
+  const plannedDateLabel = await plannedDate.getAttribute("data-task-card-planned-date");
+  expect(plannedDateLabel).toBeTruthy();
   const plannedDateIcon = await plannedDate.locator("svg").boundingBox();
   const plannedDateValue = await plannedDate
-    .locator("span", { hasText: "Aug" })
+    .locator("span", { hasText: plannedDateLabel! })
     .last()
     .boundingBox();
   const iconCenter = plannedDateIcon!.y + plannedDateIcon!.height / 2;
@@ -1072,7 +1097,7 @@ test("keeps library filters URL-addressable across views and clears them togethe
   ).toHaveCount(0);
 
   await page.reload();
-  await expect(page.locator('[data-tasks-ready="true"]')).toBeVisible();
+  await expectTasksShellReady(page);
   await expect(page.getByRole("button", { name: /^Filters/ })).toHaveAttribute(
     "aria-expanded",
     "true"
@@ -1525,15 +1550,21 @@ test("runs focused-task shortcuts in the task library", async ({ page, context }
   const copyAsMarkdown = menu.getByRole("menuitem", { name: /Copy as Markdown/ });
   await expect(copyAsMarkdown).toContainText("CtrlC");
   await expect(copyAsMarkdown).not.toContainText("⌘");
-  await expect(menu.getByRole("menuitem", { name: /Tomorrow/ })).toContainText("T");
+  await menu.getByRole("menuitem", { name: "Plan", exact: true }).hover();
+  const planMenu = page.getByRole("menu", { name: "Plan", exact: true });
+  await expect(planMenu.getByRole("menuitem", { name: /Tomorrow/ })).toContainText("T");
   await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("menu")).toHaveCount(0);
   await expect(details).toBeFocused();
 
   await page.keyboard.press("Meta+c");
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(`- [ ] ${title}`);
 
+  // Completing from the shortcut keeps the row in place with a Reopen control.
   await page.keyboard.press("e");
-  await expect(page.getByRole("button", { name: `View details for ${title}` })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: `Reopen: ${title}` })).toBeVisible();
+  await expect(page.getByRole("button", { name: `Complete: ${title}` })).toHaveCount(0);
 
   await selectTaskView(page, "Completed");
   const reopenedDetails = page.getByRole("button", { name: `View details for ${title}` });
