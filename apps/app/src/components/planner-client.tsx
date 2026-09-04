@@ -6712,6 +6712,7 @@ export function PlannerClient({
               onScroll={handlePlannerScroll}
               className={cn(
                 "-mx-2 overflow-x-auto overscroll-x-contain px-2 pb-2 sm:-mx-4 sm:px-4 md:mx-0 md:min-h-0 md:min-w-0 md:flex-1 md:flex-col md:px-0 md:pb-0",
+                !desktopBraindumpCollapsed && "md:pl-3",
                 desktopFinePointer &&
                   "data-[planner-panning]:cursor-grabbing data-[planner-panning]:select-none data-[planner-panning]:[&_*]:cursor-grabbing",
                 "md:flex"
@@ -6724,7 +6725,7 @@ export function PlannerClient({
                     "grid min-h-0 min-w-0 flex-1 grid-cols-[minmax(0,1fr)] gap-3 md:h-full md:w-max md:py-3",
                     desktopBraindumpCollapsed
                       ? "md:grid-cols-[max-content]"
-                      : "md:grid-cols-[20rem_max-content] md:px-3"
+                      : "md:grid-cols-[20rem_max-content] md:pr-3"
                   )}
                 >
                   {renderBraindumpRail(

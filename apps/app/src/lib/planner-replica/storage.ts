@@ -240,6 +240,12 @@ export type PlannerReplicaSnapshot = {
   tasks: PlannerTask[];
   syncTasks: SyncTask[];
   pendingCount: number;
+  /**
+   * Tasks whose local projection is ahead of the last server response because
+   * the outbox still holds one of their mutations. A server page fetched while
+   * an id is listed here describes an older world for that task.
+   */
+  pendingTaskIds: string[];
   pendingCreates: PlannerReplicaPendingCreate[];
   conflicts: PlannerReplicaConflict[];
   phase: ReplicaPhase;

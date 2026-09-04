@@ -1145,3 +1145,41 @@ test("keeps long titles, dense days, and empty days usable within the planner la
   await expect(emptyDay.locator('[data-slot="empty-state"]')).toHaveCount(0);
   await expectNoDocumentOverflow(page);
 });
+
+test("keeps the pinned Braindump rail clear of the quick links sidebar", async ({
+  page
+}, testInfo) => {
+  test.skip(
+    !["chromium-desktop-1280", "webkit-desktop-1280"].includes(testInfo.project.name),
+    "One desktop reference per engine covers the pinned Braindump gutter."
+  );
+
+  await gotoPlanner(page);
+  const quickLinks = page.locator("[data-planner-quick-links-sidebar]");
+  const plannerScroller = page.locator("[data-planner-scroll-container]");
+  // The rail owns the sticky position; the panel inside it animates in, so it is not the anchor.
+  const braindumpRail = page.locator("[data-planner-left-rail]");
+  await expect(quickLinks).toBeVisible();
+  await expect(braindumpRail.locator('[data-panel-kind="braindump"]')).toBeVisible();
+
+  const gutter = async () => {
+    const [sidebarBox, railBox] = await Promise.all([
+      quickLinks.boundingBox(),
+      braindumpRail.boundingBox()
+    ]);
+    expect(sidebarBox).not.toBeNull();
+    expect(railBox).not.toBeNull();
+    return Math.round(railBox!.x - (sidebarBox!.x + sidebarBox!.width));
+  };
+
+  const restingGutter = await gutter();
+  expect(restingGutter).toBeGreaterThanOrEqual(8);
+
+  await plannerScroller.evaluate((element) => {
+    element.scrollLeft = element.scrollWidth - element.clientWidth;
+  });
+  await expect
+    .poll(() => plannerScroller.evaluate((element) => element.scrollLeft))
+    .toBeGreaterThan(0);
+  await expect.poll(gutter).toBe(restingGutter);
+});
