@@ -113,6 +113,7 @@ import {
   taskCardInsertionCollisionDetector
 } from "@/lib/planner-drag-collision";
 import { taskLabelSelectionState } from "@/lib/task-label-context";
+import { sharedTaskStatusOptions, sharedTaskStatusValue } from "@/lib/task-status-context";
 import {
   isTaskSystemConflict,
   readTaskSystemJson,
@@ -675,6 +676,7 @@ export type SortableTaskProps = {
   onAssignSelectionList: (listId: string | null) => void | Promise<void>;
   onToggleSelectionLabel: (label: TaskLabelOption, selected: boolean) => void | Promise<void>;
   onSetSelectionPriority: (priority: PlannerTask["priority"]) => void | Promise<void>;
+  onSetSelectionStatus: (status: NonNullable<PlannerTask["status"]>) => void | Promise<void>;
   onSetSelectionDue: (dueDate: string | null) => void | Promise<void>;
   onUpdate: (task: PlannerTask, values: UpdateTaskInput) => void | Promise<void>;
   onSetScheduledTime?: (task: PlannerTask, plannedStartMinutes: number | null) => Promise<void>;
@@ -743,6 +745,7 @@ export function SortableTask({
   onAssignSelectionList,
   onToggleSelectionLabel,
   onSetSelectionPriority,
+  onSetSelectionStatus,
   onSetSelectionDue,
   onUpdate,
   onSetScheduledTime,
@@ -834,6 +837,10 @@ export function SortableTask({
   const { globalLabels: contextGlobalLabels, listLabels: contextListLabels } =
     taskContextLabelGroups(labelOptions, contextList?.id ?? null);
   const contextLabelCount = contextGlobalLabels.length + contextListLabels.length;
+  const contextStatusOptions = sharedTaskStatusOptions(contextTasks);
+  const contextStatusValue = multipleTasksSelected
+    ? sharedTaskStatusValue(contextTasks, contextStatusOptions)
+    : (projectedTask.status ?? null);
   const { globalLabels: mobileGlobalLabels, listLabels: mobileListLabels } = taskContextLabelGroups(
     resolvedLabelOptions,
     list?.id ?? null
@@ -1241,14 +1248,14 @@ export function SortableTask({
             })}
           </TaskLabelContextMenuSubmenu>
           <TaskPriorityContextMenuSubmenu disabled={readOnly} onSelect={onSetSelectionPriority} />
-          {!multipleTasksSelected ? (
-            <TaskStatusContextMenu
-              value={projectedTask.status ?? null}
-              options={task.statusOptions ?? []}
-              disabled={readOnly || listLabelsOffline}
-              onSelect={(status) => onSetStatus(task, status)}
-            />
-          ) : null}
+          <TaskStatusContextMenu
+            value={contextStatusValue}
+            options={contextStatusOptions}
+            disabled={readOnly || listLabelsOffline}
+            onSelect={(status) =>
+              multipleTasksSelected ? onSetSelectionStatus(status) : onSetStatus(task, status)
+            }
+          />
           <TaskPlanContextMenuSubmenu
             options={dayOptions}
             disabled={readOnly || placementPending}

@@ -140,10 +140,9 @@ test("uses native desktop selection and copies the task context as Markdown", as
   await expect(multiMenu.getByRole("menuitem", { name: "Open details" })).toHaveCount(0);
   await expect(multiMenu.getByRole("menuitem", { name: "Copy for assistant" })).toHaveCount(0);
   await expect(multiMenu.getByRole("menuitem", { name: "Open in Codex" })).toHaveCount(0);
-  for (const property of ["List", "Label", "Priority", "Plan", "Due date"]) {
+  for (const property of ["List", "Label", "Priority", "Status", "Plan", "Due date"]) {
     await expect(multiMenu.getByRole("menuitem", { name: property, exact: true })).toBeVisible();
   }
-  await expect(multiMenu.getByRole("menuitem", { name: "Status", exact: true })).toHaveCount(0);
   await multiMenu.getByRole("menuitem", { name: "Copy as Markdown" }).hover();
   await multiMenu.getByRole("menuitem", { name: "Copy as Markdown" }).click();
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
@@ -223,6 +222,47 @@ test("sets task status from the desktop Planner context menu", async ({ page }, 
   await expect(task.getByRole("button", { name: `Reopen: ${title}` })).toBeVisible();
   await expect(task.getByText("Done", { exact: true })).toBeVisible();
   await expect(plannerActionStatus(page)).toContainText(`${title} moved to Done.`);
+});
+
+test("sets status for a desktop Planner multi-selection", async ({ page }, testInfo) => {
+  test.skip(
+    testInfo.project.name !== "chromium-desktop-1280",
+    "Fine-pointer context-menu status paths need one desktop reference."
+  );
+  await gotoPlanner(page);
+
+  const firstTitle = "Shape the day before it shapes you";
+  const secondTitle = "Review launch notes";
+  const firstTask = plannerTask(page, "demo-focus", "2026-07-27");
+  const secondTask = plannerTask(page, "demo-review", "2026-07-27");
+  const secondDetails = plannerTaskDetails(page, "demo-review", secondTitle, "2026-07-27");
+
+  const firstCardPoint = await nonInteractiveTaskCardPoint(page, firstTask);
+  await page.keyboard.down("Meta");
+  await page.mouse.click(firstCardPoint.x, firstCardPoint.y);
+  await page.keyboard.up("Meta");
+  const secondCardPoint = await nonInteractiveTaskCardPoint(page, secondTask);
+  await page.keyboard.down("Shift");
+  await page.mouse.click(secondCardPoint.x, secondCardPoint.y);
+  await page.keyboard.up("Shift");
+  await expect(firstTask.getByRole("article")).toHaveAttribute("data-selected", "true");
+  await expect(secondTask.getByRole("article")).toHaveAttribute("data-selected", "true");
+
+  await secondDetails.click({ button: "right" });
+  const menu = page.getByRole("menu", { name: "Actions for 2 tasks selected" });
+  await menu.getByRole("menuitem", { name: "Status", exact: true }).hover();
+  await page
+    .getByRole("menu", { name: "Status", exact: true })
+    .getByRole("menuitem", { name: "Doing", exact: true })
+    .click();
+
+  await expect(
+    firstTask.getByRole("button", { name: `Status for ${firstTitle}: Doing` })
+  ).toBeVisible();
+  await expect(
+    secondTask.getByRole("button", { name: `Status for ${secondTitle}: Doing` })
+  ).toBeVisible();
+  await expect(plannerActionStatus(page)).toContainText("moved to Doing.");
 });
 
 test("opens the complete single-task menu from the mobile ellipsis", async ({

@@ -14,6 +14,7 @@ import {
   DropdownMenuSeparator
 } from "./dropdown-menu";
 import { LabelColorIcon } from "./task-label-picker";
+import { TaskStatusContextMenu } from "./task-status-picker";
 import {
   TaskActionsContextMenuContent,
   TaskActionsDropdownMenu,
@@ -229,6 +230,7 @@ export const MultipleReadOnlyTasks: Story = {
           <ContextMenuLabel>No labels available</ContextMenuLabel>
         </TaskLabelContextMenuSubmenu>
         <TaskPriorityContextMenuSubmenu disabled onSelect={fn()} />
+        <TaskStatusContextMenu value={null} options={[]} disabled onSelect={fn()} />
         <TaskPlanContextMenuSubmenu options={planOptions} disabled onSelect={fn()} />
         <TaskDueContextMenuSubmenu options={dueOptions} disabled onSelect={fn()} />
       </TaskActionsContextMenuContent>
