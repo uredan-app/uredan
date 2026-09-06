@@ -128,7 +128,7 @@ function DayColumn({
 }: DayColumnProps) {
   const swipeOriginRef = useRef<SwipeOrigin | null>(null);
   const swipeEnabled = Boolean(onSwipePrevious || onSwipeNext);
-  const [completedOpen, setCompletedOpen] = useState(true);
+  const [completedOpen, setCompletedOpen] = useState(isPast);
   const resolvedRemainingMinutes =
     remainingMinutes === undefined
       ? calculateRemainingMinutes(tasks) + calculatePlannedRepeatMinutes(plannedRepeatPreviews)

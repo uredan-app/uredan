@@ -163,10 +163,12 @@ List management follows existing interaction escalation:
   selection mode for batch assignment; persistent row checkboxes do not
   compete with completion controls.
 
-Planner completed work moves behind a per-column **Completed, _n_** disclosure
-that defaults collapsed. Opening it and reopening a task takes two actions
-instead of the current one, a deliberate `+1` for lower-priority historical
-work. The count remains visible and completed duration never contributes to
+Planner completed work moves behind a per-column **Completed, _n_** disclosure.
+Today, future days, and weekly Backlog default collapsed so remaining work
+stays in front; previous days default expanded so completed work is visible on
+review. Opening a collapsed group and reopening a task takes two actions, a
+deliberate `+1` for lower-priority historical work on current and future days.
+The count remains visible and completed duration never contributes to
 remaining-minute totals.
 
 Ordinary task deletion becomes **Move to Trash**:

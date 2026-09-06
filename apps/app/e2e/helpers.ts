@@ -72,6 +72,25 @@ export function plannerTask(page: Page, taskId: string, group?: string): Locator
   return scope.locator(`[data-task-id="${taskId}"]:not([aria-hidden="true"])`);
 }
 
+export function plannerCompletedDisclosure(page: Page, group: string, count: number): Locator {
+  return page.locator(`[data-task-group="${group}"]`).getByRole("button", {
+    name: `Completed, ${count}`
+  });
+}
+
+export async function expandPlannerCompletedSection(
+  page: Page,
+  group: string,
+  count: number
+): Promise<Locator> {
+  const disclosure = plannerCompletedDisclosure(page, group, count);
+  if ((await disclosure.getAttribute("aria-expanded")) !== "true") {
+    await disclosure.click();
+  }
+  await expect(disclosure).toHaveAttribute("aria-expanded", "true");
+  return disclosure;
+}
+
 export function plannerTaskDetails(
   page: Page,
   taskId: string,

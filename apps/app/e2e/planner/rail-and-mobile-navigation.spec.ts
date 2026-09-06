@@ -11,6 +11,7 @@ import {
   isCompactLayout,
   openPlannerTaskPlanning,
   plannerActionStatus,
+  plannerCompletedDisclosure,
   plannerComposer,
   plannerTask,
   plannerTaskDayPicker,
@@ -675,9 +676,11 @@ test("returns to Today first when the current Backlog has only completed tasks",
 
   const backlogTask = plannerTask(page, "demo-week", "backlog:2026-07-27");
   await backlogTask.getByRole("button", { name: "Complete: Outline next week" }).click();
-  await expect(
-    backlogTask.getByRole("button", { name: "Reopen: Outline next week" })
-  ).toBeVisible();
+  await expect(plannerCompletedDisclosure(page, "backlog:2026-07-27", 1)).toHaveAttribute(
+    "aria-expanded",
+    "false"
+  );
+  await expect(backlogTask).toHaveCount(0);
 
   await page.getByRole("button", { name: "Go to next week" }).click();
   await expect.poll(() => plannerGroupInset(page, "2026-08-03")).toBeGreaterThanOrEqual(10);
