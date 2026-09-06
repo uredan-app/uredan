@@ -6,6 +6,10 @@
       {
         "manifestVersion": 1,
         "sha256": "2bd0c6e1331583b5520b804e0a91338f0e673f05ef2a1bdc3bd03bf4c8a91049"
+      },
+      {
+        "manifestVersion": 2,
+        "sha256": "8934be8796ff3e1ed721cd18aa5645b0c139a74267d612b475f7ca4dc4093697"
       }
     ],
     "gmail": [

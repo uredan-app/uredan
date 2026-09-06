@@ -109,7 +109,7 @@ const syncTaskOriginSchema = z.discriminatedUnion("kind", [
       repositoryOwner: z.string().trim().min(1).max(100),
       repositoryName: z.string().trim().min(1).max(100),
       itemNumber: z.number().int().positive(),
-      itemKind: z.enum(["issue", "pull_request"]),
+      itemKind: z.enum(["issue", "pull_request", "discussion"]),
       lifecycleState: z.enum(["open", "draft", "closed", "merged"]),
       relationship: z.enum(["none", "assigned", "review_requested", "author"]),
       stale: z.boolean(),

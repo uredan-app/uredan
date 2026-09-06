@@ -170,7 +170,7 @@ export interface PlannerTask {
         repositoryOwner: string;
         repositoryName: string;
         itemNumber: number;
-        itemKind: "issue" | "pull_request";
+        itemKind: "issue" | "pull_request" | "discussion";
         lifecycleState: "open" | "draft" | "closed" | "merged";
         relationship: "none" | "assigned" | "review_requested" | "author";
         stale: boolean;

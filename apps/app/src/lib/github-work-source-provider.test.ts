@@ -224,6 +224,118 @@ describe("GitHub work-source provider", () => {
     expect(items[0]).not.toHaveProperty("body");
   });
 
+  it("lists open Discussions through GraphQL without retaining bodies", async () => {
+    const fetchProvider = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(json([]))
+      .mockResolvedValueOnce(json([]))
+      .mockResolvedValueOnce(
+        json({
+          data: {
+            repository: {
+              discussions: {
+                pageInfo: { hasNextPage: false, endCursor: null },
+                nodes: [
+                  {
+                    id: "D_1",
+                    number: 524,
+                    title: "Capture GitHub Discussions",
+                    url: "https://github.com/uredan-app/uredan/discussions/524",
+                    updatedAt: "2026-09-06T09:00:00.000Z",
+                    closed: false,
+                    author: { login: "aleks" },
+                    body: "must be discarded"
+                  }
+                ]
+              }
+            }
+          }
+        })
+      );
+
+    const items = await listGithubRepositoryWork(
+      fetchProvider,
+      "installation-token",
+      { nodeId: "R_1", owner: "uredan-app", name: "uredan" },
+      "aleks",
+      { includeDiscussions: true }
+    );
+    expect(items).toEqual([
+      expect.objectContaining({
+        itemNodeId: "D_1",
+        itemKind: "discussion",
+        lifecycleState: "open",
+        relationship: "author",
+        externalUrl: "https://github.com/uredan-app/uredan/discussions/524"
+      })
+    ]);
+    expect(items[0]).not.toHaveProperty("body");
+    const graphqlRequest = fetchProvider.mock.calls[2]![0];
+    expect(String(graphqlRequest)).toBe("https://api.github.com/graphql");
+  });
+
+  it("skips Discussions when GraphQL reports the permission is missing", async () => {
+    const fetchProvider = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(json([]))
+      .mockResolvedValueOnce(json([]))
+      .mockResolvedValueOnce(
+        json({
+          data: { repository: null },
+          errors: [{ type: "FORBIDDEN", message: "Resource not accessible by integration" }]
+        })
+      );
+
+    await expect(
+      listGithubRepositoryWork(
+        fetchProvider,
+        "installation-token",
+        { nodeId: "R_1", owner: "uredan-app", name: "uredan" },
+        "aleks",
+        { includeDiscussions: true }
+      )
+    ).resolves.toEqual([]);
+  });
+
+  it("fetches a retained Discussion by GraphQL number and node identity", async () => {
+    const fetchProvider = vi.fn<typeof fetch>().mockResolvedValueOnce(
+      json({
+        data: {
+          repository: {
+            discussion: {
+              id: "D_closed",
+              number: 524,
+              title: "Closed but still linked",
+              url: "https://github.com/uredan-app/renamed-repository/discussions/524",
+              updatedAt: "2026-09-06T10:00:00.000Z",
+              closed: true,
+              author: { login: "aleks" }
+            }
+          }
+        }
+      })
+    );
+
+    await expect(
+      getGithubRepositoryWorkItem(
+        fetchProvider,
+        "installation-token",
+        { nodeId: "R_current", owner: "uredan-app", name: "renamed-repository" },
+        "aleks",
+        { itemNodeId: "D_closed", itemNumber: 524, itemKind: "discussion" }
+      )
+    ).resolves.toEqual(
+      expect.objectContaining({
+        itemNodeId: "D_closed",
+        itemKind: "discussion",
+        lifecycleState: "closed",
+        relationship: "author",
+        externalUrl: "https://github.com/uredan-app/renamed-repository/discussions/524"
+      })
+    );
+    expect(String(fetchProvider.mock.calls[0]![0])).toBe("https://api.github.com/graphql");
+  });
+
   it("fetches retained closed issues and merged pull requests by their exact identity", async () => {
     const fetchProvider = vi
       .fn<typeof fetch>()

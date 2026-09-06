@@ -6,6 +6,7 @@ import { z } from "zod";
 import type { GithubLiveConfig } from "./work-source-config";
 
 const API_ORIGIN = "https://api.github.com";
+const GRAPHQL_ENDPOINT = `${API_ORIGIN}/graphql`;
 const AUTHORIZATION_ENDPOINT = "https://github.com/login/oauth/authorize";
 const TOKEN_ENDPOINT = "https://github.com/login/oauth/access_token";
 const REQUEST_TIMEOUT_MS = 5_000;
@@ -145,6 +146,69 @@ const pullSchema = z
     requested_reviewers: z.array(actorSchema).max(100)
   })
   .passthrough();
+const discussionNodeSchema = z
+  .object({
+    id: z.string().min(1).max(256),
+    number: z.number().int().positive(),
+    title: boundedProviderText(500),
+    url: z.url().max(2_048),
+    updatedAt: z.iso.datetime({ offset: true }),
+    closed: z.boolean(),
+    author: actorSchema.nullable()
+  })
+  .passthrough();
+const listDiscussionsDataSchema = z
+  .object({
+    repository: z
+      .object({
+        discussions: z
+          .object({
+            pageInfo: z
+              .object({
+                hasNextPage: z.boolean(),
+                endCursor: z.string().min(1).max(256).nullable()
+              })
+              .strict(),
+            nodes: z.array(discussionNodeSchema.nullable()).max(100)
+          })
+          .passthrough()
+      })
+      .passthrough()
+      .nullable()
+  })
+  .passthrough();
+const getDiscussionDataSchema = z
+  .object({
+    repository: z
+      .object({
+        discussion: discussionNodeSchema.nullable()
+      })
+      .passthrough()
+      .nullable()
+  })
+  .passthrough();
+const graphqlErrorSchema = z
+  .object({
+    type: z.string().trim().min(1).max(100).optional(),
+    message: z.string().trim().min(1).max(500)
+  })
+  .passthrough();
+
+const LIST_DISCUSSIONS_QUERY = `query UredanGithubDiscussions($owner: String!, $name: String!, $after: String) {
+  repository(owner: $owner, name: $name) {
+    discussions(first: 100, after: $after, states: [OPEN], orderBy: {field: UPDATED_AT, direction: DESC}) {
+      pageInfo { hasNextPage endCursor }
+      nodes { id number title url updatedAt closed author { login } }
+    }
+  }
+}`;
+const GET_DISCUSSION_QUERY = `query UredanGithubDiscussion($owner: String!, $name: String!, $number: Int!) {
+  repository(owner: $owner, name: $name) {
+    discussion(number: $number) {
+      id number title url updatedAt closed author { login }
+    }
+  }
+}`;
 
 export class GithubProviderError extends Error {
   readonly retryAt: Date | null;
@@ -199,7 +263,7 @@ export type GithubWorkItem = Readonly<{
   repositoryOwner: string;
   repositoryName: string;
   itemNumber: number;
-  itemKind: "issue" | "pull_request";
+  itemKind: "issue" | "pull_request" | "discussion";
   title: string;
   lifecycleState: "open" | "draft" | "closed" | "merged";
   externalUrl: string;
@@ -209,14 +273,14 @@ export type GithubWorkItem = Readonly<{
 export type GithubWorkItemLocator = Readonly<{
   itemNodeId: string;
   itemNumber: number;
-  itemKind: "issue" | "pull_request";
+  itemKind: "issue" | "pull_request" | "discussion";
 }>;
 
 const workItemLocatorSchema = z
   .object({
     itemNodeId: z.string().min(1).max(256),
     itemNumber: z.number().int().positive().max(2_147_483_647),
-    itemKind: z.enum(["issue", "pull_request"])
+    itemKind: z.enum(["issue", "pull_request", "discussion"])
   })
   .strict();
 
@@ -314,6 +378,44 @@ async function requestJson(
     throw new GithubProviderError("provider_response", `GitHub returned HTTP ${response.status}.`);
   }
   return boundedJson(response);
+}
+
+async function requestGraphql(
+  fetchProvider: ProviderFetch,
+  token: string,
+  query: string,
+  variables: Record<string, unknown>
+): Promise<{ data: unknown; errors: z.output<typeof graphqlErrorSchema>[] }> {
+  const value = await requestJson(fetchProvider, GRAPHQL_ENDPOINT, token, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ query, variables })
+  });
+  const parsed = z
+    .object({
+      data: z.unknown().optional(),
+      errors: z.array(graphqlErrorSchema).max(50).optional()
+    })
+    .passthrough()
+    .safeParse(value);
+  if (!parsed.success) {
+    throw new GithubProviderError("provider_response", "GitHub returned invalid GraphQL JSON.");
+  }
+  return { data: parsed.data.data ?? null, errors: parsed.data.errors ?? [] };
+}
+
+function discussionsUnavailable(errors: readonly z.output<typeof graphqlErrorSchema>[]): boolean {
+  return errors.some((error) => {
+    const type = error.type?.toUpperCase() ?? "";
+    const message = error.message.toLowerCase();
+    return (
+      type === "FORBIDDEN" ||
+      type === "NOT_FOUND" ||
+      message.includes("discussions") ||
+      message.includes("not enabled") ||
+      message.includes("resource not accessible")
+    );
+  });
 }
 
 function oauthFailureReason(value: unknown): GithubOauthFailureReason {
@@ -563,7 +665,12 @@ function canonicalGithubItemUrl(input: {
 }): string {
   const url = new URL(input.value);
   const parts = url.pathname.split("/").filter(Boolean).map(decodeURIComponent);
-  const expectedKind = input.itemKind === "issue" ? "issues" : "pull";
+  const expectedKind =
+    input.itemKind === "issue"
+      ? "issues"
+      : input.itemKind === "pull_request"
+        ? "pull"
+        : "discussions";
   if (
     url.protocol !== "https:" ||
     url.hostname.toLowerCase() !== "github.com" ||
@@ -641,6 +748,31 @@ function githubPullWorkItem(
   };
 }
 
+function githubDiscussionWorkItem(
+  repository: GithubRepository,
+  connectedLogin: string,
+  discussion: z.output<typeof discussionNodeSchema>
+): GithubWorkItem {
+  return {
+    repositoryNodeId: repository.nodeId,
+    itemNodeId: discussion.id,
+    repositoryOwner: repository.owner,
+    repositoryName: repository.name,
+    itemNumber: discussion.number,
+    itemKind: "discussion",
+    title: discussion.title,
+    lifecycleState: discussion.closed ? "closed" : "open",
+    externalUrl: canonicalGithubItemUrl({
+      value: discussion.url,
+      repository,
+      itemKind: "discussion",
+      itemNumber: discussion.number
+    }),
+    providerUpdatedAt: new Date(discussion.updatedAt),
+    relationship: relationship(connectedLogin, discussion.author?.login ?? "", [])
+  };
+}
+
 export async function getGithubRepositoryWorkItem(
   fetchProvider: ProviderFetch,
   installationToken: string,
@@ -654,6 +786,32 @@ export async function getGithubRepositoryWorkItem(
       "provider_response",
       "A retained GitHub work item has an invalid identity."
     );
+  }
+  if (locator.data.itemKind === "discussion") {
+    const graphql = await requestGraphql(fetchProvider, installationToken, GET_DISCUSSION_QUERY, {
+      owner: repository.owner,
+      name: repository.name,
+      number: locator.data.itemNumber
+    });
+    const parsed = getDiscussionDataSchema.safeParse(graphql.data);
+    const discussion = parsed.success ? parsed.data.repository?.discussion : null;
+    if (graphql.errors.length > 0 && (!discussion || discussionsUnavailable(graphql.errors))) {
+      throw new GithubProviderError(
+        discussionsUnavailable(graphql.errors) ? "resource_unavailable" : "provider_response",
+        "GitHub returned a different work item than requested."
+      );
+    }
+    if (
+      !discussion ||
+      discussion.id !== locator.data.itemNodeId ||
+      discussion.number !== locator.data.itemNumber
+    ) {
+      throw new GithubProviderError(
+        "provider_response",
+        "GitHub returned a different work item than requested."
+      );
+    }
+    return githubDiscussionWorkItem(repository, connectedLogin, discussion);
   }
   const itemPath = locator.data.itemKind === "issue" ? "issues" : "pulls";
   const value = await requestJson(
@@ -694,11 +852,13 @@ export async function listGithubRepositoryWork(
   fetchProvider: ProviderFetch,
   installationToken: string,
   repository: GithubRepository,
-  connectedLogin: string
+  connectedLogin: string,
+  options: { includeDiscussions?: boolean } = {}
 ): Promise<GithubWorkItem[]> {
   const base = `${API_ORIGIN}/repos/${encodeURIComponent(repository.owner)}/${encodeURIComponent(repository.name)}`;
   const issues: z.output<typeof issueSchema>[] = [];
   const pulls: z.output<typeof pullSchema>[] = [];
+  const discussions: z.output<typeof discussionNodeSchema>[] = [];
   for (let page = 1; page <= MAX_PAGES; page += 1) {
     const issuePage = z
       .array(issueSchema)
@@ -739,9 +899,57 @@ export async function listGithubRepositoryWork(
       );
     }
   }
+  if (options.includeDiscussions) {
+    let after: string | null = null;
+    for (let page = 1; page <= MAX_PAGES; page += 1) {
+      try {
+        const graphql = await requestGraphql(
+          fetchProvider,
+          installationToken,
+          LIST_DISCUSSIONS_QUERY,
+          { owner: repository.owner, name: repository.name, after }
+        );
+        if (graphql.errors.length > 0 && discussionsUnavailable(graphql.errors)) break;
+        const parsed = listDiscussionsDataSchema.safeParse(graphql.data);
+        if (!parsed.success || !parsed.data.repository) {
+          if (graphql.errors.length > 0) break;
+          throw new GithubProviderError(
+            "provider_response",
+            "GitHub returned invalid Discussion JSON."
+          );
+        }
+        const connection = parsed.data.repository.discussions;
+        discussions.push(
+          ...connection.nodes.filter(
+            (node): node is z.output<typeof discussionNodeSchema> =>
+              node !== null && node.closed === false
+          )
+        );
+        if (!connection.pageInfo.hasNextPage || !connection.pageInfo.endCursor) break;
+        after = connection.pageInfo.endCursor;
+        if (page === MAX_PAGES) {
+          throw new GithubProviderError(
+            "provider_response",
+            "GitHub Discussion pagination exceeded its safety bound."
+          );
+        }
+      } catch (error) {
+        if (
+          error instanceof GithubProviderError &&
+          (error.code === "resource_unavailable" || error.code === "provider_response")
+        ) {
+          break;
+        }
+        throw error;
+      }
+    }
+  }
   return [
     ...issues.map((issue) => githubIssueWorkItem(repository, connectedLogin, issue)),
-    ...pulls.map((pull) => githubPullWorkItem(repository, connectedLogin, pull))
+    ...pulls.map((pull) => githubPullWorkItem(repository, connectedLogin, pull)),
+    ...discussions.map((discussion) =>
+      githubDiscussionWorkItem(repository, connectedLogin, discussion)
+    )
   ];
 }
 

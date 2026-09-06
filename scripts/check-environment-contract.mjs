@@ -256,6 +256,7 @@ const APP_VARIABLES = Object.freeze([
   }),
   variable("UREDAN_WORK_SOURCES_ENABLED", { format: "flag" }),
   variable("UREDAN_GITHUB_ENABLED", { format: "flag" }),
+  variable("UREDAN_GITHUB_DISCUSSIONS_ENABLED", { format: "flag" }),
   variable("UREDAN_GITHUB_MODE", {
     format: "enum",
     allowed: { production: ["live"], preview: ["live"], development: ["live", "mock"] }
@@ -779,6 +780,16 @@ const CROSS_RULES = Object.freeze([
           report(`${name} is required in ${target} while UREDAN_GITHUB_ENABLED is true.`);
         }
       }
+    }
+    const githubDiscussions = get("UREDAN_GITHUB_DISCUSSIONS_ENABLED");
+    if (
+      githubDiscussions.available &&
+      githubDiscussions.value === "true" &&
+      (!github.available || github.value !== "true")
+    ) {
+      report(
+        `UREDAN_GITHUB_ENABLED must be true in ${target} while UREDAN_GITHUB_DISCUSSIONS_ENABLED is true.`
+      );
     }
     if (azure.available && azure.value === "true") {
       if (!platform.available || platform.value !== "true") {

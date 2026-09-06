@@ -3156,7 +3156,7 @@ export const externalWorkItems = pgTable(
     repositoryOwner: text("repository_owner").notNull(),
     repositoryName: text("repository_name").notNull(),
     itemNumber: integer("item_number").notNull(),
-    itemKind: text("item_kind").$type<"issue" | "pull_request">().notNull(),
+    itemKind: text("item_kind").$type<"issue" | "pull_request" | "discussion">().notNull(),
     title: text("title").notNull(),
     lifecycleState: text("lifecycle_state")
       .$type<"open" | "draft" | "closed" | "merged">()
@@ -3198,7 +3198,10 @@ export const externalWorkItems = pgTable(
       sql`char_length(btrim(${table.repositoryOwner})) between 1 and 100 and char_length(btrim(${table.repositoryName})) between 1 and 100`
     ),
     check("external_work_items_number_valid", sql`${table.itemNumber} between 1 and 2147483647`),
-    check("external_work_items_kind_valid", sql`${table.itemKind} in ('issue', 'pull_request')`),
+    check(
+      "external_work_items_kind_valid",
+      sql`${table.itemKind} in ('issue', 'pull_request', 'discussion')`
+    ),
     check(
       "external_work_items_title_valid",
       sql`char_length(btrim(${table.title})) between 1 and 500`
@@ -3286,7 +3289,7 @@ export const taskExternalWorkLinks = pgTable(
     repositoryOwner: text("repository_owner").notNull(),
     repositoryName: text("repository_name").notNull(),
     itemNumber: integer("item_number").notNull(),
-    itemKind: text("item_kind").$type<"issue" | "pull_request">().notNull(),
+    itemKind: text("item_kind").$type<"issue" | "pull_request" | "discussion">().notNull(),
     lifecycleState: text("lifecycle_state")
       .$type<"open" | "draft" | "closed" | "merged">()
       .notNull(),
@@ -3322,7 +3325,7 @@ export const taskExternalWorkLinks = pgTable(
     check("task_external_work_links_provider_valid", sql`${table.provider} = 'github'`),
     check(
       "task_external_work_links_snapshot_valid",
-      sql`char_length(btrim(${table.repositoryOwner})) between 1 and 100 and char_length(btrim(${table.repositoryName})) between 1 and 100 and ${table.itemNumber} between 1 and 2147483647 and ${table.itemKind} in ('issue', 'pull_request') and ${table.lifecycleState} in ('open', 'draft', 'closed', 'merged') and ${table.relationship} in ('none', 'assigned', 'review_requested', 'author') and char_length(btrim(${table.title})) between 1 and 500 and char_length(${table.externalUrl}) between 1 and 2048`
+      sql`char_length(btrim(${table.repositoryOwner})) between 1 and 100 and char_length(btrim(${table.repositoryName})) between 1 and 100 and ${table.itemNumber} between 1 and 2147483647 and ${table.itemKind} in ('issue', 'pull_request', 'discussion') and ${table.lifecycleState} in ('open', 'draft', 'closed', 'merged') and ${table.relationship} in ('none', 'assigned', 'review_requested', 'author') and char_length(btrim(${table.title})) between 1 and 500 and char_length(${table.externalUrl}) between 1 and 2048`
     ),
     check("task_external_work_links_version_valid", sql`${table.version} >= 1`)
   ]

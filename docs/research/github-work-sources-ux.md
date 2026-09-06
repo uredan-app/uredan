@@ -345,14 +345,12 @@ Result rows, Add, Add to..., drag, and Load more keep their existing authority.
 Connection management remains exclusively in Settings and is not duplicated in
 the source panel.
 
-GitHub Discussions are not rendered in this slice. ADR 0038 explicitly excludes
-the Discussions permission and the current provider, persistence, application,
-browser, and MCP schemas accept only Issue and Pull request identity. A working
-Discussions tab therefore needs a separately accepted read-only projection,
-minimum-permission change, exact URL/identity and lifecycle rules, additive
-migration, capability parity, provider conformance, staged rollout, and live
-permission verification. Do not ship a disabled or permanently empty tab that
-implies this contract already exists.
+GitHub Discussions are accepted by
+[ADR 0051](../adr/0051-read-only-github-discussions-work-sources.md). The kind
+tablist gains **Discussions** only while `UREDAN_GITHUB_DISCUSSIONS_ENABLED` is
+on; the tab is absent when the capability is off. Do not ship a disabled or
+permanently empty tab that implies Discussions are available. The updated
+journey is recorded in [GitHub Discussions Available work](#github-discussions-available-work).
 
 ### State, responsive, accessibility, and data contract
 
@@ -1539,17 +1537,19 @@ setup, and webhook URLs. Preview and development use synthetic repositories and
 test identities; production tokens, installations, private titles, and
 projections never enter Preview.
 
-Request only:
+Request:
 
 - mandatory repository metadata read access;
-- Issues: read; and
-- Pull requests: read.
+- Issues: read;
+- Pull requests: read; and
+- Discussions: read only when ADR 0051's independent Discussions capability is
+  enabled.
 
 Do not request Contents, Actions, Checks, Commit statuses, Deployments,
-Discussions, Members, Administration, Workflows, Secrets, Codespaces, Pages,
-Webhooks write, Issues write, or Pull requests write. A future permission
-increase requires a new product/security decision and a fresh GitHub approval;
-it must not be bundled with this read-only release.
+Members, Administration, Workflows, Secrets, Codespaces, Pages, Webhooks write,
+Issues write, Pull requests write, or Discussions write. Discussions read is
+an additive later permission; it must not be required for Issue or Pull Request
+observation.
 
 Use Authorization Code with PKCE, signed owner/session-bound state, exact HTTPS
 callback validation, and expiring GitHub App user access tokens. Encrypt access
@@ -1588,7 +1588,8 @@ changes:
 - `github_app_authorization`;
 - `installation` and `installation_repositories`;
 - `issues`;
-- `pull_request`; and
+- `pull_request`;
+- `discussion` when ADR 0051's Discussions capability is enabled; and
 - `pull_request_review` when needed to refresh review-request relationship.
 
 Verify the webhook signature against the raw request bytes before parsing.
@@ -1805,6 +1806,81 @@ migrations. Provider permissions are never increased during rollback.
   and authenticated public/private repository smoke. A merge, green CI, HTTP
   200, or enabled flag alone is not complete production evidence.
 
+## GitHub Discussions Available work
+
+Reviewed: 2026-09-06
+
+Related decisions: [ADR 0038](../adr/0038-read-only-github-work-sources.md),
+[ADR 0040](../adr/0040-bounded-provider-integration-platform.md), and
+[ADR 0051](../adr/0051-read-only-github-discussions-work-sources.md).
+
+External pattern evidence, revalidated 2026-09-06 from GitHub's Discussions
+product and GraphQL API documentation and from the already-accepted Uredan
+Available work kind tabs: GitHub treats Discussions as a first-class repository
+object with `/discussions/{number}` URLs, Open/Closed state, and author
+identity; Sunsama and Linear keep external discussions or comments out of a
+separate inbox and capture them only into the current task list. Additional
+live competitor walkthroughs would not change the insertion point: Uredan
+already owns a kind tablist for GitHub work.
+
+### User outcome and frequency
+
+An owner reviewing GitHub Discussions should Add, Add to..., or drag one
+unlinked Discussion into the current Planner or Tasks destination the same way
+as an Issue or Pull Request. This is an occasional capture from the existing
+GitHub source tab, not a daily ritual.
+
+### Existing journey and regression surface
+
+The standard GitHub Available work flow is: open the GitHub source tab, search
+or filter, then Add / Add to... / drag. Adjacent surfaces: Braindump composer,
+Quick Add exact-URL suggestion, task-origin chip, Settings GitHub connection,
+Issue/PR kind tabs, and MCP `work_items_available` v1/v2.
+
+### Options and rejected alternatives
+
+1. Fourth kind tab in the current GitHub panel (chosen). Zero extra destinations
+   or steps when the capability is off; +0 steps when on except choosing the
+   Discussions tab.
+2. Separate GitHub Discussions source tab next to GitHub: duplicates connection
+   identity and rejected by ADR 0038/0051.
+3. Disabled empty Discussions tab before the contract exists: rejected; implies
+   availability.
+4. Fold Discussions into Issues: false identity and URL contract.
+
+### Recommended integration and before/after steps
+
+Before: All / Issues / PRs. After, when the gate is on: All / Issues / PRs /
+Discussions. Capture, filters, focus, and collapse stay on the selected tab.
+v1 MCP lists remain Issue/PR only; v2 lists may return `discussion`.
+
+### State, responsive, accessibility, and data contract
+
+- Desktop 320 px rail and 375 px mobile keep the shared side-panel contract.
+  Four kind tabs stay one compact row with icons, truncated labels, and 44 px
+  coarse-pointer targets.
+- Keyboard: existing tablist semantics; switching kind leaves focus on the
+  selected tab.
+- Loading, empty, error, stale, offline, read-only, pagination, Add, Add to...,
+  drag, and rollback stay scoped to GitHub. Missing Discussions permission or a
+  repository with Discussions disabled yields an empty Discussions list without
+  failing Issues/PRs.
+- Relationship Assigned/Review requested never match Discussions. Lifecycle is
+  open or closed. Canonical URL is `/discussions/{n}` only.
+- GraphQL observation requests id, number, title, url, updatedAt, closed, and
+  author login only.
+
+### Verification plan
+
+- Story: Discussions tab appears only when enabled; All/Issues/PRs remain; icon
+  names, focus, 320 px, 375 px, dark, reduced motion.
+- Provider tests: GraphQL list/get, URL canonicalization, 403/disabled skip,
+  bodies excluded, webhook `discussion` hints.
+- Application/MCP: v1 omits discussions; v2 filters `itemKind=discussion`;
+  create-task/unlink unchanged ids.
+- Planner/Tasks: Add, Add to..., Quick Add discussion URL, origin chip
+  "Discussion", Braindump round-trip.
+
 ## Decision required before implementation
 
 Accept or revise the following as one ADR-backed product decision:
@@ -1816,9 +1892,10 @@ Accept or revise the following as one ADR-backed product decision:
    Add to... placement; Quick Add retains exact-URL recognition only. No
    top-level destination or raw Planner projection is added.
 3. Version one includes every open Issue and open or draft Pull Request in the
-   repositories granted to the GitHub App. Assignment, review request,
-   authorship, repository, kind, and provider are explicit filters, not hidden
-   inclusion rules; closed and merged history is excluded by default.
+   repositories granted to the GitHub App. ADR 0051 adds open Discussions as a
+   separately gated kind. Assignment, review request, authorship, repository,
+   kind, and provider are explicit filters, not hidden inclusion rules; closed
+   and merged history is excluded by default.
 4. GitHub App repository access is GitHub-owned; Uredan adds no duplicate
    repository selector and ingests only the privacy-minimal projection needed
    to list and link available work.
@@ -1836,4 +1913,5 @@ Accept or revise the following as one ADR-backed product decision:
    the accepted account-administration exemption.
 
 No feature code, live GitHub App, migration, production configuration, or
-rollout should begin until this boundary is accepted.
+rollout should begin until this boundary is accepted. ADR 0038 accepted the
+Issue/PR boundary. ADR 0051 accepted Discussions as a separately gated kind.

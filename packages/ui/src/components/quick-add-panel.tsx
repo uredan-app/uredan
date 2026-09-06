@@ -4,6 +4,7 @@ import {
   ChevronDownIcon,
   CircleDotIcon,
   GitPullRequestIcon,
+  MessagesSquareIcon,
   PaperclipIcon,
   PlusIcon,
   XIcon
@@ -568,8 +569,10 @@ function QuickAddPanel({
               <div className="flex min-w-0 items-start gap-2">
                 {sourceSuggestion.itemKind === "issue" ? (
                   <CircleDotIcon className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-                ) : (
+                ) : sourceSuggestion.itemKind === "pull_request" ? (
                   <GitPullRequestIcon className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+                ) : (
+                  <MessagesSquareIcon className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
                 )}
                 <div className="min-w-0 flex-1">
                   <p className="text-sm font-medium">{sourceSuggestion.title}</p>

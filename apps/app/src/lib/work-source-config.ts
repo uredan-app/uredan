@@ -18,6 +18,7 @@ export interface WorkSourceEnvironment {
   readonly NEXT_PUBLIC_APP_URL?: string;
   readonly NODE_ENV?: string;
   readonly UREDAN_GITHUB_ENABLED?: string;
+  readonly UREDAN_GITHUB_DISCUSSIONS_ENABLED?: string;
   readonly UREDAN_GITHUB_MODE?: string;
   readonly UREDAN_GITHUB_ROLLOUT_OWNER_IDS?: string;
   readonly UREDAN_WORK_SOURCES_CREDENTIAL_ACTIVE_KEY?: string;
@@ -51,6 +52,7 @@ export type WorkSourceConfig = Readonly<{
   appOrigin: string;
   platformEnabled: boolean;
   githubEnabled: boolean;
+  githubDiscussionsEnabled: boolean;
   github: GithubLiveConfig | GithubMockConfig | null;
   secrets: null | {
     credentialKeys: WorkSourceSecretKeyring;
@@ -138,10 +140,13 @@ export function resolveWorkSourceConfig(
   const platform = resolveWorkSourcePlatformConfig(environment);
   const githubEnabled =
     platform.platformEnabled && flag.parse(environment.UREDAN_GITHUB_ENABLED) === "true";
+  const githubDiscussionsEnabled =
+    githubEnabled && flag.parse(environment.UREDAN_GITHUB_DISCUSSIONS_ENABLED) === "true";
   if (!platform.platformEnabled) {
     return {
       ...platform,
       githubEnabled: false,
+      githubDiscussionsEnabled: false,
       github: null
     };
   }
@@ -149,6 +154,7 @@ export function resolveWorkSourceConfig(
     return {
       ...platform,
       githubEnabled: false,
+      githubDiscussionsEnabled: false,
       github: null
     };
   }
@@ -162,6 +168,7 @@ export function resolveWorkSourceConfig(
     return {
       ...platform,
       githubEnabled: true,
+      githubDiscussionsEnabled,
       github: { mode, appSlug: "uredan-local", callbackUrl, webhookUrl }
     };
   }
@@ -176,6 +183,7 @@ export function resolveWorkSourceConfig(
   return {
     ...platform,
     githubEnabled: true,
+    githubDiscussionsEnabled,
     github: {
       mode,
       appId: z
@@ -203,21 +211,23 @@ export function resolveWorkSourceConfig(
 export function resolveWorkSourceRolloutState(
   environment: WorkSourceEnvironment = process.env,
   ownerId?: string
-): { enabled: boolean; available: boolean } {
+): { enabled: boolean; available: boolean; discussionsAvailable: boolean } {
   const enabled = environment.UREDAN_WORK_SOURCES_ENABLED === "true";
   if (!enabled || environment.UREDAN_GITHUB_ENABLED !== "true") {
-    return { enabled, available: false };
+    return { enabled, available: false, discussionsAvailable: false };
   }
   try {
     const config = resolveWorkSourceConfig(environment);
     const allowlist = ownerAllowlist(environment);
     const availableToOwner =
       ownerId === undefined || allowlist === null || allowlist.has(rolloutOwnerId.parse(ownerId));
+    const available = config.githubEnabled && availableToOwner;
     return {
       enabled: config.platformEnabled,
-      available: config.githubEnabled && availableToOwner
+      available,
+      discussionsAvailable: available && config.githubDiscussionsEnabled
     };
   } catch {
-    return { enabled: true, available: false };
+    return { enabled: true, available: false, discussionsAvailable: false };
   }
 }

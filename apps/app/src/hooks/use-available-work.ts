@@ -104,7 +104,7 @@ const availableWorkResponseSchema = z
             id: z.uuid(),
             provider: z.literal("github"),
             title: safeProviderText(500),
-            itemKind: z.enum(["issue", "pull_request"]),
+            itemKind: z.enum(["issue", "pull_request", "discussion"]),
             lifecycleState: z.enum(["open", "draft", "closed", "merged"]),
             relationship: z.enum(["none", "assigned", "review_requested", "author"]),
             repository: z
@@ -243,9 +243,16 @@ type AvailableWorkTaskDraft = Readonly<{
   labelIds?: string[];
 }>;
 
+function visibleAvailableWorkItems(
+  items: readonly AvailableWorkItem[],
+  discussionsEnabled: boolean
+): AvailableWorkItem[] {
+  return discussionsEnabled ? [...items] : items.filter((item) => item.itemKind !== "discussion");
+}
+
 function exactGithubItemQuery(value: string): {
   query: string;
-  itemKind: "issue" | "pull_request";
+  itemKind: "issue" | "pull_request" | "discussion";
   owner: string;
   repository: string;
   number: number;
@@ -264,7 +271,7 @@ function exactGithubItemQuery(value: string): {
       parts.length !== 4 ||
       !/^[A-Za-z0-9][A-Za-z0-9-]{0,99}$/.test(parts[0]!) ||
       !/^[A-Za-z0-9._-]{1,100}$/.test(parts[1]!) ||
-      !["issues", "pull"].includes(parts[2]!) ||
+      !["issues", "pull", "discussions"].includes(parts[2]!) ||
       !/^[1-9]\d*$/.test(parts[3]!) ||
       url.pathname !== `/${parts.join("/")}`
     ) {
@@ -272,7 +279,8 @@ function exactGithubItemQuery(value: string): {
     }
     return {
       query: `${parts[0]}/${parts[1]}`,
-      itemKind: parts[2] === "issues" ? "issue" : "pull_request",
+      itemKind:
+        parts[2] === "issues" ? "issue" : parts[2] === "pull" ? "pull_request" : "discussion",
       owner: parts[0]!,
       repository: parts[1]!,
       number: Number(parts[3])
@@ -284,6 +292,7 @@ function exactGithubItemQuery(value: string): {
 
 export function useAvailableWork(input: {
   enabled: boolean;
+  discussionsEnabled?: boolean;
   seenStateIdentity?: string | null;
   defaultDestination: AvailableWorkDestinationInput;
   destinations: readonly AvailableWorkDestinationOption[];
@@ -298,7 +307,7 @@ export function useAvailableWork(input: {
   const [facets, setFacets] = useState<AvailableWorkFacets>(EMPTY_FACETS);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [query, setQuery] = useState("");
-  const [itemKind, setItemKind] = useState<"all" | "issue" | "pull_request">("all");
+  const [itemKind, setItemKind] = useState<"all" | "issue" | "pull_request" | "discussion">("all");
   const [relationship, setRelationship] = useState<
     "all" | "none" | "assigned" | "review_requested" | "author"
   >("all");
@@ -317,6 +326,12 @@ export function useAvailableWork(input: {
     () => ({ query, itemKind, relationship, organization, repository, lifecycle, updated }),
     [itemKind, lifecycle, organization, query, relationship, repository, updated]
   );
+
+  useEffect(() => {
+    if (!input.discussionsEnabled && itemKind === "discussion") {
+      setItemKind("all");
+    }
+  }, [input.discussionsEnabled, itemKind]);
 
   const setUpdated = useCallback((nextUpdated: AvailableWorkUpdatedFilter) => {
     setUpdatedReferenceTime(new Date());
@@ -373,7 +388,7 @@ export function useAvailableWork(input: {
           return parseAvailableWorkResponse(await response.json());
         })
         .then((page) => {
-          setItems(page.items);
+          setItems(visibleAvailableWorkItems(page.items, Boolean(input.discussionsEnabled)));
           setNextCursor(page.nextCursor);
           setSourcesConfigured(page.sourcesConfigured);
           setFacets(page.facets);
@@ -393,7 +408,7 @@ export function useAvailableWork(input: {
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [filters, input.enabled, revision, updatedReferenceTime]);
+  }, [filters, input.discussionsEnabled, input.enabled, revision, updatedReferenceTime]);
 
   const destinationById = useMemo(
     () => new Map(input.destinations.map((entry) => [entry.id, entry.destination])),
@@ -490,30 +505,34 @@ export function useAvailableWork(input: {
     [input]
   );
 
-  const resolveExactUrl = useCallback(async (value: string): Promise<AvailableWorkItem | null> => {
-    const exact = exactGithubItemQuery(value.trim());
-    if (!exact) return null;
-    const search = new URLSearchParams({
-      query: exact.query,
-      itemKind: exact.itemKind,
-      pageSize: "100"
-    });
-    const response = await fetch(`/api/work-sources/available/v2?${search.toString()}`, {
-      cache: "no-store",
-      headers: { Accept: "application/json" }
-    });
-    if (!response.ok) return null;
-    const page = parseAvailableWorkResponse(await response.json());
-    return (
-      page.items.find(
-        (item) =>
-          item.repository.owner.toLowerCase() === exact.owner.toLowerCase() &&
-          item.repository.name.toLowerCase() === exact.repository.toLowerCase() &&
-          item.repository.number === exact.number &&
-          item.itemKind === exact.itemKind
-      ) ?? null
-    );
-  }, []);
+  const resolveExactUrl = useCallback(
+    async (value: string): Promise<AvailableWorkItem | null> => {
+      const exact = exactGithubItemQuery(value.trim());
+      if (!exact) return null;
+      if (exact.itemKind === "discussion" && !input.discussionsEnabled) return null;
+      const search = new URLSearchParams({
+        query: exact.query,
+        itemKind: exact.itemKind,
+        pageSize: "100"
+      });
+      const response = await fetch(`/api/work-sources/available/v2?${search.toString()}`, {
+        cache: "no-store",
+        headers: { Accept: "application/json" }
+      });
+      if (!response.ok) return null;
+      const page = parseAvailableWorkResponse(await response.json());
+      return (
+        page.items.find(
+          (item) =>
+            item.repository.owner.toLowerCase() === exact.owner.toLowerCase() &&
+            item.repository.name.toLowerCase() === exact.repository.toLowerCase() &&
+            item.repository.number === exact.number &&
+            item.itemKind === exact.itemKind
+        ) ?? null
+      );
+    },
+    [input.discussionsEnabled]
+  );
 
   const loadMore = useCallback(async () => {
     if (!nextCursor || loadingMore) return;
@@ -532,7 +551,9 @@ export function useAvailableWork(input: {
       const page = parseAvailableWorkResponse(await response.json());
       setItems((current) => [
         ...current,
-        ...page.items.filter((item) => !current.some((existing) => existing.id === item.id))
+        ...visibleAvailableWorkItems(page.items, Boolean(input.discussionsEnabled)).filter(
+          (item) => !current.some((existing) => existing.id === item.id)
+        )
       ]);
       setNextCursor(page.nextCursor);
       setSourcesConfigured(page.sourcesConfigured);
@@ -542,7 +563,7 @@ export function useAvailableWork(input: {
     } finally {
       setLoadingMore(false);
     }
-  }, [filters, loadingMore, nextCursor, updatedReferenceTime]);
+  }, [filters, input.discussionsEnabled, loadingMore, nextCursor, updatedReferenceTime]);
 
   return {
     items,
@@ -555,6 +576,7 @@ export function useAvailableWork(input: {
     loaded,
     query,
     itemKind,
+    discussionsEnabled: Boolean(input.discussionsEnabled),
     relationship,
     organization,
     repository,

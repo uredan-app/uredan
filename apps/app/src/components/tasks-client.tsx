@@ -524,6 +524,7 @@ export function TasksClient({
   aiTaskSuggestionsEnabled = false,
   automaticDurationEnabled = true,
   workSourcesEnabled = false,
+  githubDiscussionsEnabled = false,
   initialView,
   initialQuery = "",
   initialPriorities = [],
@@ -2740,6 +2741,7 @@ export function TasksClient({
     : "Braindump";
   const availableWork = useAvailableWork({
     enabled: workSourcesEnabled && mode === "live" && !offlineRestore,
+    discussionsEnabled: githubDiscussionsEnabled,
     seenStateIdentity: user.id ?? null,
     defaultDestination: availableWorkDefaultDestination,
     destinations: availableWorkDestinations,
@@ -8928,6 +8930,7 @@ export function TasksClient({
                 onAddToPlanning={availableWork.addToPlanning}
                 onRetry={availableWork.retry}
                 onQueryChange={availableWork.setQuery}
+                discussionsEnabled={availableWork.discussionsEnabled}
                 onItemKindChange={availableWork.setItemKind}
                 onRelationshipChange={availableWork.setRelationship}
                 onOrganizationChange={availableWork.setOrganization}

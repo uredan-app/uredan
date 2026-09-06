@@ -188,6 +188,7 @@ async function TasksPageContent({ params, searchParams }: TasksPageProps) {
     }
     throw error;
   });
+  const workSourceConfig = resolveWorkSourceRolloutState(process.env, payload.user.id);
 
   return (
     <TasksClient
@@ -213,10 +214,8 @@ async function TasksPageContent({ params, searchParams }: TasksPageProps) {
       initialTasks={payload.tasks}
       aiTaskSuggestionsEnabled={payload.mode === "live" && isAiTaskSuggestionsEnabled()}
       automaticDurationEnabled={payload.automaticDurationEnabled}
-      workSourcesEnabled={
-        payload.mode === "live" &&
-        resolveWorkSourceRolloutState(process.env, payload.user.id).available
-      }
+      workSourcesEnabled={payload.mode === "live" && workSourceConfig.available}
+      githubDiscussionsEnabled={payload.mode === "live" && workSourceConfig.discussionsAvailable}
       initialView={view}
       initialQuery={query}
       initialPriorities={priorities}

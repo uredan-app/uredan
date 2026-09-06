@@ -123,6 +123,36 @@ export const GithubClosedIssue: Story = {
   }
 };
 
+export const GithubDiscussion: Story = {
+  args: {
+    origin: {
+      kind: "github",
+      externalHref: "https://github.com/uredan-app/uredan/discussions/524",
+      repositoryOwner: "uredan-app",
+      repositoryName: "uredan",
+      itemNumber: 524,
+      itemKind: "discussion",
+      lifecycleState: "open",
+      relationship: "author",
+      stale: false,
+      linkVersion: 1
+    }
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const link = canvas.getByRole("link", {
+      name: "Open uredan-app/uredan#524 · Discussion · Open · Author for Weekly product review in GitHub"
+    });
+    await expect(canvas.getByText(/uredan-app\/uredan#524 · Discussion/)).toBeVisible();
+    await userEvent.tab();
+    await expect(link).toHaveFocus();
+    await expect(link).toHaveAttribute(
+      "href",
+      "https://github.com/uredan-app/uredan/discussions/524"
+    );
+  }
+};
+
 export const UnsafeGithubLink: Story = {
   args: {
     origin: {

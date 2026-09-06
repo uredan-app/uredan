@@ -95,7 +95,7 @@ export const normalizedWorkSourceProviderStateSchema = z
 export const normalizedWorkSourceItemSchema = z
   .object({
     identity: integrationSourceIdentitySchema,
-    itemKind: z.enum(["issue", "pull_request", "work_item"]),
+    itemKind: z.enum(["issue", "pull_request", "work_item", "discussion"]),
     sourceNumber: z.number().int().positive(),
     title: boundedWorkSourceDisplayText(TASK_TITLE_MAX_LENGTH),
     providerTypeLabel: boundedWorkSourceDisplayText(128),

@@ -56,6 +56,14 @@ const sourceTabs = (
 const meta = {
   title: "Product/AvailableWorkPanel",
   component: AvailableWorkPanel,
+  decorators: [
+    (Story) => (
+      <div className="w-80 max-w-full">
+        <Story />
+      </div>
+    )
+  ],
+  parameters: { layout: "padded" },
   args: {
     id: "available-work-github",
     items: [item],
@@ -113,6 +121,7 @@ export const Default: Story = {
         .getByRole("tab", { name: "Pull requests" })
         .querySelector('[data-work-kind-icon="pull-request"]')
     ).toBeInTheDocument();
+    await expect(canvas.queryByRole("tab", { name: "Discussions" })).not.toBeInTheDocument();
     const filter = canvas.getByRole("button", {
       name: "Filter GitHub work, no additional filters"
     });
@@ -313,6 +322,52 @@ export const ReadOnlyNarrow: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await expect(canvas.getByRole("button", { name: `Add ${item.title} to Today` })).toBeDisabled();
+    await expect(canvasElement.scrollWidth).toBeLessThanOrEqual(canvasElement.clientWidth);
+  }
+};
+
+export const DiscussionsEnabled: Story = {
+  args: {
+    discussionsEnabled: true,
+    items: [
+      {
+        ...item,
+        id: "10000000-0000-4000-8000-000000000003",
+        title: "Decide GitHub Discussions capture",
+        itemKind: "discussion",
+        relationship: "author",
+        repository: { owner: "uredan-app", name: "uredan", number: 524 },
+        externalUrl: "https://github.com/uredan-app/uredan/discussions/524"
+      }
+    ]
+  },
+  parameters: { viewport: { defaultViewport: "tablet" } },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const discussions = await waitFor(() => {
+      const tab = canvas.getByRole("tab", { name: "Discussions" });
+      expect(tab).toBeVisible();
+      return tab;
+    });
+    await expect(canvas.getByRole("tab", { name: "All" })).toBeInTheDocument();
+    await expect(canvas.getByRole("tab", { name: "Issues" })).toBeInTheDocument();
+    await expect(canvas.getByRole("tab", { name: "Pull requests" })).toBeInTheDocument();
+    await expect(discussions).toHaveTextContent("Discuss");
+    await expect(
+      discussions.querySelector('[data-work-kind-icon="discussion"]')
+    ).toBeInTheDocument();
+    await expect(canvas.getByText(/Discussion · Open · Authored/)).toBeVisible();
+    await userEvent.click(discussions);
+    await expect(onItemKindChange).toHaveBeenCalledWith("discussion");
+  }
+};
+
+export const DiscussionsEnabledNarrow: Story = {
+  ...DiscussionsEnabled,
+  parameters: { viewport: { defaultViewport: "mobile1" } },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByRole("tab", { name: "Discussions" })).toBeVisible();
     await expect(canvasElement.scrollWidth).toBeLessThanOrEqual(canvasElement.clientWidth);
   }
 };
