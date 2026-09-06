@@ -108,6 +108,21 @@ describe("GitHub webhook identity-key rotation", () => {
     expect(webhookMocks.listRefreshTargetsByInstallationIdentity).not.toHaveBeenCalled();
   });
 
+  it("accepts discussion deliveries as content-free refresh hints", async () => {
+    const response = await POST(
+      request("discussion", {
+        action: "created",
+        installation: { id: 155335442, app_id: 123 }
+      })
+    );
+
+    expect(response.status).toBe(202);
+    expect(webhookMocks.listRefreshTargetsByInstallationIdentity).toHaveBeenCalledWith({
+      installationId: "155335442",
+      installationHashes: [identityCandidates[0].hash, identityCandidates[1].hash]
+    });
+  });
+
   it("runs one owner's refreshes sequentially while different owners may proceed", async () => {
     const firstOwnerId = "91000000-0000-4000-8000-000000000001";
     const otherOwnerId = "91000000-0000-4000-8000-000000000002";

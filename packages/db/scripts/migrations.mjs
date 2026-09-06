@@ -550,6 +550,21 @@ function validateAlterTable(tokens, state, location) {
   validateExistingTableColumn(tokens, index, state, location);
 }
 
+function normalizeReviewedMigrationSql(source) {
+  return source.trim().replace(/;$/, "").replace(/\s+/g, " ");
+}
+
+const reviewedGithubDiscussionCheckExpansionSql = new Set([
+  'ALTER TABLE "external_work_items" DROP CONSTRAINT "external_work_items_kind_valid"',
+  'ALTER TABLE "task_external_work_links" DROP CONSTRAINT "task_external_work_links_snapshot_valid"',
+  `ALTER TABLE "external_work_items" ADD CONSTRAINT "external_work_items_kind_valid" CHECK ("external_work_items"."item_kind" in ('issue', 'pull_request', 'discussion'))`,
+  `ALTER TABLE "task_external_work_links" ADD CONSTRAINT "task_external_work_links_snapshot_valid" CHECK (char_length(btrim("task_external_work_links"."repository_owner")) between 1 and 100 and char_length(btrim("task_external_work_links"."repository_name")) between 1 and 100 and "task_external_work_links"."item_number" between 1 and 2147483647 and "task_external_work_links"."item_kind" in ('issue', 'pull_request', 'discussion') and "task_external_work_links"."lifecycle_state" in ('open', 'draft', 'closed', 'merged') and "task_external_work_links"."relationship" in ('none', 'assigned', 'review_requested', 'author') and char_length(btrim("task_external_work_links"."title")) between 1 and 500 and char_length("task_external_work_links"."external_url") between 1 and 2048)`
+]);
+
+function isReviewedGithubDiscussionCheckExpansion(source) {
+  return reviewedGithubDiscussionCheckExpansionSql.has(normalizeReviewedMigrationSql(source));
+}
+
 export function validateMigrationStatement(source, state, location = "migration statement") {
   const tokens = withoutTerminator(tokenizeSql(source, location), location);
   if (tokens.length === 0) {
@@ -575,6 +590,7 @@ export function validateMigrationStatement(source, state, location = "migration 
   }
 
   if (isKeyword(tokens[0], "ALTER") && isKeyword(tokens[1], "TABLE")) {
+    if (isReviewedGithubDiscussionCheckExpansion(source)) return;
     validateAlterTable(tokens, state, location);
     return;
   }

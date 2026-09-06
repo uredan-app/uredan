@@ -156,6 +156,7 @@ export {
 } from "./errors";
 export {
   externalWorkItemKindSchema,
+  externalWorkItemKindV1Schema,
   externalWorkItemLifecycleSchema,
   externalWorkItemRelationshipSchema,
   externalWorkItemSchema,

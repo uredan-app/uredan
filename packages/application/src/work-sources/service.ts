@@ -51,7 +51,10 @@ export function createWorkSourceApplication(ports: WorkSourceApplicationPorts) {
       assertApplicationPrincipal(principal);
       principal.requireScope("work-sources:read");
       const parsed = workSourceAvailableListInputSchema.parse(input);
-      const output = await ports.projections.listAvailable(principal.subject, parsed);
+      const output = await ports.projections.listAvailable(principal.subject, {
+        ...parsed,
+        allowedItemKinds: parsed.itemKind ? [parsed.itemKind] : ["issue", "pull_request"]
+      });
       return workSourceAvailableListOutputSchema.parse({
         items: output.items,
         nextCursor: output.nextCursor,

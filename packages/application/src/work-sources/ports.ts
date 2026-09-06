@@ -13,7 +13,9 @@ import type {
 export interface WorkSourceProjectionPort {
   listAvailable(
     ownerId: string,
-    input: WorkSourceAvailableListV2Input
+    input: WorkSourceAvailableListV2Input & {
+      allowedItemKinds?: ReadonlyArray<"issue" | "pull_request" | "discussion">;
+    }
   ): Promise<WorkSourceAvailableListV2Output>;
   listTaskSources?(ownerId: string, taskId: string): Promise<TaskIntegrationSourcesListOutput>;
 }

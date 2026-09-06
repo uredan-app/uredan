@@ -31,6 +31,7 @@ environment-specific OAuth configuration passes validation. The Settings
 | `calendar_event_set_planner_visibility` | `calendar:write`                       | Dismiss or restore one event in Planner                 |
 | `calendar_event_create_task`            | `tasks:write`                          | Explicitly create one populated Uredan task             |
 | `work_items_available`                  | `work-sources:read`                    | Active unlinked GitHub issues and pull requests         |
+| `work_items_available_v2`               | `work-sources:read`                    | Refined Available work; may include Discussions         |
 | `work_item_create_task`                 | `work-sources:read` + `tasks:write`    | Explicit atomic task creation and source link           |
 | `task_external_source_unlink`           | `tasks:write`                          | Remove only the Uredan task/source association          |
 | `external_draft_preview_v1`             | `tasks:read` + `external-drafts:write` | Bind reviewed fields to an exact task and account       |

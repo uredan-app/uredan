@@ -134,6 +134,41 @@ describe("automatic migration SQL policy", () => {
     }
   });
 
+  it("allows only the ADR 0051 GitHub Discussion check expansions on existing tables", () => {
+    expect(() =>
+      validateMigrationStatement(
+        `ALTER TABLE "external_work_items" DROP CONSTRAINT "external_work_items_kind_valid";`,
+        migrationState()
+      )
+    ).not.toThrow();
+    expect(() =>
+      validateMigrationStatement(
+        `ALTER TABLE "external_work_items" ADD CONSTRAINT "external_work_items_kind_valid" CHECK ("external_work_items"."item_kind" in ('issue', 'pull_request', 'discussion'));`,
+        migrationState()
+      )
+    ).not.toThrow();
+    expect(() =>
+      validateMigrationStatement(
+        `ALTER TABLE "task_external_work_links" DROP CONSTRAINT "task_external_work_links_snapshot_valid";`,
+        migrationState()
+      )
+    ).not.toThrow();
+    expect(() =>
+      validateMigrationStatement(
+        `ALTER TABLE "task_external_work_links" ADD CONSTRAINT "task_external_work_links_snapshot_valid" CHECK (char_length(btrim("task_external_work_links"."repository_owner")) between 1 and 100 and char_length(btrim("task_external_work_links"."repository_name")) between 1 and 100 and "task_external_work_links"."item_number" between 1 and 2147483647 and "task_external_work_links"."item_kind" in ('issue', 'pull_request', 'discussion') and "task_external_work_links"."lifecycle_state" in ('open', 'draft', 'closed', 'merged') and "task_external_work_links"."relationship" in ('none', 'assigned', 'review_requested', 'author') and char_length(btrim("task_external_work_links"."title")) between 1 and 500 and char_length("task_external_work_links"."external_url") between 1 and 2048);`,
+        migrationState()
+      )
+    ).not.toThrow();
+
+    for (const sql of [
+      'ALTER TABLE "external_work_items" DROP CONSTRAINT "external_work_items_provider_valid";',
+      `ALTER TABLE "external_work_items" ADD CONSTRAINT "external_work_items_kind_valid" CHECK ("external_work_items"."item_kind" in ('issue', 'pull_request'));`,
+      'ALTER TABLE "tasks" DROP CONSTRAINT "external_work_items_kind_valid";'
+    ]) {
+      expect(() => validateMigrationStatement(sql, migrationState())).toThrow(MigrationSafetyError);
+    }
+  });
+
   it("allows only the ADR 0025 reminder due index on an existing table", () => {
     expect(() =>
       validateMigrationStatement(

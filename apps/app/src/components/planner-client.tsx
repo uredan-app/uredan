@@ -449,6 +449,7 @@ export function PlannerClient({
   automaticDurationEnabled = true,
   calendarEventsEnabled = false,
   workSourcesEnabled = false,
+  githubDiscussionsEnabled = false,
   initialNextCursor = null,
   initialStartDate,
   initialToday,
@@ -1013,6 +1014,7 @@ export function PlannerClient({
     selectedDate === today ? "Today" : format(parseISO(selectedDate), "EEE, MMM d");
   const availableWork = useAvailableWork({
     enabled: workSourcesEnabled && mode === "live" && !offlineRestore,
+    discussionsEnabled: githubDiscussionsEnabled,
     seenStateIdentity: user.id ?? null,
     defaultDestination: availableWorkDefaultDestination,
     destinations: availableWorkDestinations,
@@ -6298,6 +6300,7 @@ export function PlannerClient({
             onAddToPlanning={availableWork.addToPlanning}
             onRetry={availableWork.retry}
             onQueryChange={availableWork.setQuery}
+            discussionsEnabled={availableWork.discussionsEnabled}
             onItemKindChange={availableWork.setItemKind}
             onRelationshipChange={availableWork.setRelationship}
             onOrganizationChange={availableWork.setOrganization}

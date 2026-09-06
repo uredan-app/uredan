@@ -59,7 +59,7 @@ export type ExternalWorkObservationInput = Readonly<{
   repositoryOwner: string;
   repositoryName: string;
   itemNumber: number;
-  itemKind: "issue" | "pull_request";
+  itemKind: "issue" | "pull_request" | "discussion";
   title: string;
   lifecycleState: "open" | "draft" | "closed" | "merged";
   externalUrl: string;
@@ -77,7 +77,7 @@ export type GithubLinkedItemRepairCandidate = Readonly<{
   itemId: string;
   repositoryNodeId: string;
   itemNodeId: string;
-  itemKind: "issue" | "pull_request";
+  itemKind: "issue" | "pull_request" | "discussion";
   itemNumber: number;
 }>;
 
@@ -137,7 +137,7 @@ type RetainedExternalWorkItemIdentity = Readonly<{
   resourceType: string | null;
   providerResourceId: string | null;
   itemNodeId: string;
-  itemKind: "issue" | "pull_request";
+  itemKind: "issue" | "pull_request" | "discussion";
   providerUpdatedAt: Date;
 }>;
 
@@ -1814,7 +1814,8 @@ export function createWorkSourceRepository(database: Database = getDb()) {
         connectionId?: string;
         sourceOrganization?: string;
         sourceContainer?: string;
-        itemKind?: "issue" | "pull_request";
+        itemKind?: "issue" | "pull_request" | "discussion";
+        allowedItemKinds?: ReadonlyArray<"issue" | "pull_request" | "discussion">;
         lifecycleState?: "open" | "draft" | "closed" | "merged";
         relationship?: "none" | "assigned" | "review_requested" | "author";
         updatedAfter?: string;
@@ -2025,6 +2026,9 @@ export function createWorkSourceRepository(database: Database = getDb()) {
           ? eq(candidates.lifecycleState, input.lifecycleState)
           : inArray(candidates.lifecycleState, ["open", "draft"]),
         input.itemKind ? eq(candidates.effectiveResourceType, input.itemKind) : undefined,
+        input.allowedItemKinds && input.allowedItemKinds.length > 0
+          ? inArray(candidates.effectiveResourceType, [...input.allowedItemKinds])
+          : undefined,
         input.sourceOrganization
           ? eq(candidates.repositoryOwner, input.sourceOrganization)
           : undefined,

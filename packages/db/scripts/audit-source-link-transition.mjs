@@ -312,7 +312,7 @@ select
         )
         or (
           constraint_name = 'task_external_work_links_snapshot_valid'
-          and constraint_definition = 'CHECK (char_length(btrim(repository_owner)) >= 1 AND char_length(btrim(repository_owner)) <= 100 AND char_length(btrim(repository_name)) >= 1 AND char_length(btrim(repository_name)) <= 100 AND item_number >= 1 AND item_number <= 2147483647 AND (item_kind = ANY (ARRAY[''issue''::text, ''pull_request''::text])) AND (lifecycle_state = ANY (ARRAY[''open''::text, ''draft''::text, ''closed''::text, ''merged''::text])) AND (relationship = ANY (ARRAY[''none''::text, ''assigned''::text, ''review_requested''::text, ''author''::text])) AND char_length(btrim(title)) >= 1 AND char_length(btrim(title)) <= 500 AND char_length(external_url) >= 1 AND char_length(external_url) <= 2048)'
+          and constraint_definition = 'CHECK (char_length(btrim(repository_owner)) >= 1 AND char_length(btrim(repository_owner)) <= 100 AND char_length(btrim(repository_name)) >= 1 AND char_length(btrim(repository_name)) <= 100 AND item_number >= 1 AND item_number <= 2147483647 AND (item_kind = ANY (ARRAY[''issue''::text, ''pull_request''::text, ''discussion''::text])) AND (lifecycle_state = ANY (ARRAY[''open''::text, ''draft''::text, ''closed''::text, ''merged''::text])) AND (relationship = ANY (ARRAY[''none''::text, ''assigned''::text, ''review_requested''::text, ''author''::text])) AND char_length(btrim(title)) >= 1 AND char_length(btrim(title)) <= 500 AND char_length(external_url) >= 1 AND char_length(external_url) <= 2048)'
         )
       )
   ) as "linkValidatedCheckConstraintCount",
@@ -390,7 +390,7 @@ select
         )
         or (
           constraint_name = 'external_work_items_kind_valid'
-          and constraint_definition = 'CHECK (item_kind = ANY (ARRAY[''issue''::text, ''pull_request''::text]))'
+          and constraint_definition = 'CHECK (item_kind = ANY (ARRAY[''issue''::text, ''pull_request''::text, ''discussion''::text]))'
         )
       )
   ) as "externalItemValidatedIdentityCheckConstraintCount",

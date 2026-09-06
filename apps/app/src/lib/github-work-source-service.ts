@@ -667,7 +667,24 @@ export function createGithubWorkSourceService(
               externalUrl: "https://github.com/uredan-local/tasks/issues/1",
               providerUpdatedAt: new Date(),
               relationship: "assigned"
-            }
+            },
+            ...(config.githubDiscussionsEnabled
+              ? [
+                  {
+                    repositoryNodeId: "R_local",
+                    itemNodeId: "D_local_1",
+                    repositoryOwner: "uredan-local",
+                    repositoryName: "tasks",
+                    itemNumber: 2,
+                    itemKind: "discussion" as const,
+                    title: "Decide the GitHub Discussions capture path",
+                    lifecycleState: "open" as const,
+                    externalUrl: "https://github.com/uredan-local/tasks/discussions/2",
+                    providerUpdatedAt: new Date(),
+                    relationship: "author" as const
+                  }
+                ]
+              : [])
           ];
           await repository.replaceInstallationItems(
             ownerId,
@@ -735,7 +752,8 @@ export function createGithubWorkSourceService(
                   fetchProvider,
                   cohort.token,
                   repository,
-                  connection.displayLogin
+                  connection.displayLogin,
+                  { includeDiscussions: config.githubDiscussionsEnabled }
                 )
               )
             ).flat();

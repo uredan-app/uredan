@@ -426,6 +426,15 @@ describe("URL and mode formats", () => {
     ]);
   });
 
+  it("keeps GitHub Discussions dependent on the GitHub provider gate", () => {
+    const inventory = compliantApp();
+    inventory.production.UREDAN_GITHUB_DISCUSSIONS_ENABLED = "true";
+
+    expect(evaluateApp(inventory).violations).toEqual([
+      "UREDAN_GITHUB_ENABLED must be true in production while UREDAN_GITHUB_DISCUSSIONS_ENABLED is true."
+    ]);
+  });
+
   it("requires a protected Gmail owner cohort in every hosted environment", () => {
     const inventory = compliantApp();
     Object.assign(inventory.preview, {

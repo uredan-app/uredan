@@ -9,6 +9,7 @@ import {
   CircleDotIcon,
   GitPullRequestIcon,
   ListFilterIcon,
+  MessagesSquareIcon,
   UserRoundCheckIcon
 } from "lucide-react";
 import type { DragEvent, ReactNode } from "react";
@@ -35,7 +36,7 @@ export type AvailableWorkItem = Readonly<{
   id: string;
   provider: "github";
   title: string;
-  itemKind: "issue" | "pull_request";
+  itemKind: "issue" | "pull_request" | "discussion";
   lifecycleState: "open" | "draft" | "closed" | "merged";
   relationship: "none" | "assigned" | "review_requested" | "author";
   repository: { owner: string; name: string; number: number };
@@ -93,8 +94,27 @@ export type AvailableWorkPanelProps = {
   onLoadMore?: () => void;
   onItemDragStart?: (item: AvailableWorkItem, event: DragEvent<HTMLElement>) => void;
   onClose?: () => void;
+  discussionsEnabled?: boolean;
   footer?: ReactNode;
 };
+
+function githubWorkKindLabel(itemKind: AvailableWorkItem["itemKind"]): string {
+  return itemKind === "issue"
+    ? "Issue"
+    : itemKind === "pull_request"
+      ? "Pull request"
+      : "Discussion";
+}
+
+function GithubWorkKindIcon({ itemKind }: { itemKind: AvailableWorkItem["itemKind"] }) {
+  const Icon =
+    itemKind === "issue"
+      ? CircleDotIcon
+      : itemKind === "pull_request"
+        ? GitPullRequestIcon
+        : MessagesSquareIcon;
+  return <Icon className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />;
+}
 
 function relationshipLabel(value: AvailableWorkItem["relationship"]): string {
   return {
@@ -166,6 +186,7 @@ export function AvailableWorkPanel({
   onLoadMore,
   onItemDragStart,
   onClose,
+  discussionsEnabled = false,
   footer
 }: AvailableWorkPanelProps) {
   const destinationValuePrefix = "available-work-destination:";
@@ -356,7 +377,12 @@ export function AvailableWorkPanel({
         <Tabs.Root
           value={itemKind}
           onValueChange={(value) => {
-            if (value === "all" || value === "issue" || value === "pull_request") {
+            if (
+              value === "all" ||
+              value === "issue" ||
+              value === "pull_request" ||
+              (discussionsEnabled && value === "discussion")
+            ) {
               onItemKindChange?.(value);
             }
           }}
@@ -364,7 +390,10 @@ export function AvailableWorkPanel({
           <Tabs.List
             aria-label="GitHub work type"
             activateOnFocus
-            className="grid grid-cols-3 rounded-lg bg-muted/70 p-1"
+            className={cn(
+              "grid rounded-lg bg-muted/70 p-1",
+              discussionsEnabled ? "grid-cols-4" : "grid-cols-3"
+            )}
           >
             <Tabs.Tab
               value="all"
@@ -400,6 +429,20 @@ export function AvailableWorkPanel({
               <GitPullRequestIcon data-work-kind-icon="pull-request" aria-hidden="true" />
               PRs
             </Tabs.Tab>
+            {discussionsEnabled ? (
+              <Tabs.Tab
+                value="discussion"
+                aria-label="Discussions"
+                disabled={!onItemKindChange}
+                className={cn(
+                  buttonVariants({ variant: "ghost", size: "sm" }),
+                  "min-w-0 gap-1 px-2 text-xs data-[active]:bg-background data-[active]:shadow-sm"
+                )}
+              >
+                <MessagesSquareIcon data-work-kind-icon="discussion" aria-hidden="true" />
+                Discuss
+              </Tabs.Tab>
+            ) : null}
           </Tabs.List>
         </Tabs.Root>
       </div>
@@ -430,7 +473,6 @@ export function AvailableWorkPanel({
         <>
           <ul className="space-y-2">
             {items.map((item) => {
-              const Icon = item.itemKind === "issue" ? CircleDotIcon : GitPullRequestIcon;
               const busy = item.id === busyItemId;
               const isNew = newItemIdSet.has(item.id);
               return (
@@ -449,10 +491,7 @@ export function AvailableWorkPanel({
                     className="rounded-lg border bg-background p-3 outline-none focus-within:ring-2 focus-within:ring-ring"
                   >
                     <div className="flex min-w-0 items-start gap-2">
-                      <Icon
-                        className="mt-0.5 size-4 shrink-0 text-muted-foreground"
-                        aria-hidden="true"
-                      />
+                      <GithubWorkKindIcon itemKind={item.itemKind} />
                       <div className="min-w-0 flex-1">
                         <a
                           href={item.externalUrl}
@@ -465,7 +504,7 @@ export function AvailableWorkPanel({
                         </a>
                         <p className="mt-1 text-[0.6875rem] leading-4 text-muted-foreground">
                           {item.repository.owner}/{item.repository.name}#{item.repository.number} ·{" "}
-                          {item.itemKind === "pull_request" ? "Pull request" : "Issue"} ·{" "}
+                          {githubWorkKindLabel(item.itemKind)} ·{" "}
                           {item.lifecycleState[0]!.toUpperCase() + item.lifecycleState.slice(1)} ·{" "}
                           {relationshipLabel(item.relationship)}
                           {item.stale ? " · Last confirmed data" : ""}

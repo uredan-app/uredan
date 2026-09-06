@@ -123,6 +123,23 @@ export const GithubClosedIssue: Story = {
   }
 };
 
+export const GithubDiscussion: Story = {
+  args: {
+    origin: {
+      kind: "github",
+      externalHref: "https://github.com/uredan-app/uredan/discussions/524",
+      repositoryOwner: "uredan-app",
+      repositoryName: "uredan",
+      itemNumber: 524,
+      itemKind: "discussion",
+      lifecycleState: "open",
+      relationship: "author",
+      stale: false,
+      linkVersion: 1
+    }
+  }
+};
+
 export const UnsafeGithubLink: Story = {
   args: {
     origin: {

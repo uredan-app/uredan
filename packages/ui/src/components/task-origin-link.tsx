@@ -16,7 +16,7 @@ export type TaskOrigin =
       repositoryOwner: string;
       repositoryName: string;
       itemNumber: number;
-      itemKind: "issue" | "pull_request";
+      itemKind: "issue" | "pull_request" | "discussion";
       lifecycleState: "open" | "draft" | "closed" | "merged";
       relationship: "none" | "assigned" | "review_requested" | "author";
       stale: boolean;
@@ -74,7 +74,7 @@ function safeGithubItemHref(value: string): string | null {
       parts.length === 4 &&
       /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,99})$/.test(parts[0]!) &&
       /^[A-Za-z0-9._-]{1,100}$/.test(parts[1]!) &&
-      ["issues", "pull"].includes(parts[2]!) &&
+      ["issues", "pull", "discussions"].includes(parts[2]!) &&
       /^[1-9]\d*$/.test(parts[3]!) &&
       url.pathname === `/${parts.join("/")}`
       ? url.toString()
@@ -152,7 +152,11 @@ function TaskOriginLink({
   const githubSummary =
     origin.kind === "github"
       ? `${origin.repositoryOwner}/${origin.repositoryName}#${origin.itemNumber} · ${
-          origin.itemKind === "issue" ? "Issue" : "Pull request"
+          origin.itemKind === "issue"
+            ? "Issue"
+            : origin.itemKind === "pull_request"
+              ? "Pull request"
+              : "Discussion"
         } · ${origin.lifecycleState[0]!.toUpperCase()}${origin.lifecycleState.slice(1)}${
           origin.relationship === "review_requested"
             ? " · Review requested"

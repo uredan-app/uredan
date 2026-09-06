@@ -5,7 +5,9 @@ import {
   createWorkSourceApplication,
   githubExternalUrlSchema,
   workItemCreateTaskInputSchema,
+  workSourceAvailableListInputSchema,
   workSourceAvailableListOutputSchema,
+  workSourceAvailableListV2InputSchema,
   type WorkSourceApplicationPorts
 } from "../src";
 
@@ -97,10 +99,13 @@ function ports(): WorkSourceApplicationPorts {
 }
 
 describe("work-source application contract", () => {
-  it("accepts only canonical GitHub Issue and Pull Request URLs", () => {
+  it("accepts only canonical GitHub Issue, Pull Request, and Discussion URLs", () => {
     expect(
       githubExternalUrlSchema.parse("https://github.com/uredan-app/uredan/pull/344#discussion")
     ).toBe("https://github.com/uredan-app/uredan/pull/344");
+    expect(
+      githubExternalUrlSchema.parse("https://github.com/uredan-app/uredan/discussions/524")
+    ).toBe("https://github.com/uredan-app/uredan/discussions/524");
     for (const invalid of [
       "http://github.com/uredan-app/uredan/issues/344",
       "https://evil.example/uredan-app/uredan/issues/344",
@@ -121,7 +126,8 @@ describe("work-source application contract", () => {
       application.listAvailable(principal(["work-sources:read"]), { pageSize: 25 })
     ).resolves.toEqual({ items: [availableItem], nextCursor: null, sourcesConfigured: true });
     expect(applicationPorts.projections.listAvailable).toHaveBeenCalledWith(ownerId, {
-      pageSize: 25
+      pageSize: 25,
+      allowedItemKinds: ["issue", "pull_request"]
     });
     await expect(
       application.listAvailable(principal(["tasks:write"]), { pageSize: 50 })
@@ -149,6 +155,41 @@ describe("work-source application contract", () => {
       }
     });
     expect(applicationPorts.projections.listAvailable).toHaveBeenCalledWith(ownerId, input);
+  });
+
+  it("keeps v1 discovery on Issue and Pull Request kinds while v2 accepts Discussions", async () => {
+    const applicationPorts = ports();
+    const application = createWorkSourceApplication(applicationPorts);
+    const discussionItem = {
+      ...availableItem,
+      itemKind: "discussion" as const,
+      relationship: "author" as const,
+      repository: { owner: "uredan-app", name: "uredan", number: 524 },
+      externalUrl: "https://github.com/uredan-app/uredan/discussions/524"
+    };
+
+    expect(workSourceAvailableListInputSchema.safeParse({ itemKind: "discussion" }).success).toBe(
+      false
+    );
+    expect(workSourceAvailableListV2InputSchema.safeParse({ itemKind: "discussion" }).success).toBe(
+      true
+    );
+    expect(
+      workSourceAvailableListOutputSchema.safeParse({
+        items: [discussionItem],
+        nextCursor: null,
+        sourcesConfigured: true
+      }).success
+    ).toBe(false);
+
+    await application.listAvailableV2(principal(["work-sources:read"]), {
+      itemKind: "discussion",
+      pageSize: 25
+    });
+    expect(applicationPorts.projections.listAvailable).toHaveBeenCalledWith(
+      ownerId,
+      expect.objectContaining({ itemKind: "discussion", pageSize: 25 })
+    );
   });
 
   it("requires both discovery and task-write scopes plus writable entitlement", async () => {

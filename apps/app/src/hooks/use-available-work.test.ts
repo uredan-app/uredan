@@ -62,6 +62,24 @@ describe("Available work response", () => {
     ).toMatchObject({ items: [item] });
   });
 
+  it("accepts a Discussion projection without requiring Issue or Pull Request identity", () => {
+    const discussion = {
+      ...item,
+      itemKind: "discussion" as const,
+      relationship: "author" as const,
+      repository: { owner: "uredan-app", name: "uredan", number: 524 },
+      externalUrl: "https://github.com/uredan-app/uredan/discussions/524"
+    };
+    expect(
+      parseAvailableWorkResponse({
+        items: [discussion],
+        nextCursor: null,
+        sourcesConfigured: true,
+        facets
+      })
+    ).toMatchObject({ items: [discussion] });
+  });
+
   it("rejects raw payload fields and URLs that disagree with authoritative identity", () => {
     expect(() =>
       parseAvailableWorkResponse({

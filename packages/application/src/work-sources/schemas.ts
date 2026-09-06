@@ -12,7 +12,8 @@ const localIdSchema = z.uuid();
 const boundedText = (maximum: number) => z.string().trim().min(1).max(maximum);
 
 export const workSourceProviderSchema = z.literal("github");
-export const externalWorkItemKindSchema = z.enum(["issue", "pull_request"]);
+export const externalWorkItemKindV1Schema = z.enum(["issue", "pull_request"]);
+export const externalWorkItemKindSchema = z.enum(["issue", "pull_request", "discussion"]);
 export const externalWorkItemLifecycleSchema = z.enum(["open", "draft", "closed", "merged"]);
 export const externalWorkItemRelationshipSchema = z.enum([
   "none",
@@ -39,7 +40,7 @@ function isSafeGithubItemUrl(value: string): boolean {
       parts.length === 4 &&
       /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,99})$/.test(parts[0]!) &&
       /^[A-Za-z0-9._-]{1,100}$/.test(parts[1]!) &&
-      ["issues", "pull"].includes(parts[2]!) &&
+      ["issues", "pull", "discussions"].includes(parts[2]!) &&
       /^[1-9]\d*$/.test(parts[3]!) &&
       url.pathname === `/${parts.join("/")}`
     );
@@ -51,33 +52,47 @@ function isSafeGithubItemUrl(value: string): boolean {
 export const githubExternalUrlSchema = z
   .url()
   .max(2_048)
-  .refine(isSafeGithubItemUrl, "Expected a canonical GitHub Issue or Pull Request URL.")
+  .refine(
+    isSafeGithubItemUrl,
+    "Expected a canonical GitHub Issue, Pull Request, or Discussion URL."
+  )
   .overwrite((value) => {
     const url = new URL(value);
     url.hash = "";
     return url.toString();
   });
 
+const externalWorkItemFields = {
+  id: localIdSchema,
+  provider: workSourceProviderSchema,
+  title: boundedText(TASK_TITLE_MAX_LENGTH),
+  lifecycleState: externalWorkItemLifecycleSchema,
+  relationship: externalWorkItemRelationshipSchema,
+  repository: z
+    .object({
+      owner: boundedText(100),
+      name: boundedText(100),
+      number: z.number().int().positive()
+    })
+    .strict(),
+  accountLabels: z.array(boundedText(100)).max(25),
+  externalUrl: githubExternalUrlSchema,
+  providerUpdatedAt: z.iso.datetime({ offset: true }),
+  lastConfirmedAt: z.iso.datetime({ offset: true }),
+  stale: z.boolean()
+} as const;
+
+export const externalWorkItemV1Schema = z
+  .object({
+    ...externalWorkItemFields,
+    itemKind: externalWorkItemKindV1Schema
+  })
+  .strict();
+
 export const externalWorkItemSchema = z
   .object({
-    id: localIdSchema,
-    provider: workSourceProviderSchema,
-    title: boundedText(TASK_TITLE_MAX_LENGTH),
-    itemKind: externalWorkItemKindSchema,
-    lifecycleState: externalWorkItemLifecycleSchema,
-    relationship: externalWorkItemRelationshipSchema,
-    repository: z
-      .object({
-        owner: boundedText(100),
-        name: boundedText(100),
-        number: z.number().int().positive()
-      })
-      .strict(),
-    accountLabels: z.array(boundedText(100)).max(25),
-    externalUrl: githubExternalUrlSchema,
-    providerUpdatedAt: z.iso.datetime({ offset: true }),
-    lastConfirmedAt: z.iso.datetime({ offset: true }),
-    stale: z.boolean()
+    ...externalWorkItemFields,
+    itemKind: externalWorkItemKindSchema
   })
   .strict();
 
@@ -87,7 +102,7 @@ export const workSourceAvailableListInputSchema = z
     provider: workSourceProviderSchema.optional(),
     connectionId: localIdSchema.optional(),
     sourceContainer: z.string().trim().min(1).max(220).optional(),
-    itemKind: externalWorkItemKindSchema.optional(),
+    itemKind: externalWorkItemKindV1Schema.optional(),
     lifecycleState: externalWorkItemLifecycleSchema.optional(),
     relationship: externalWorkItemRelationshipSchema.optional(),
     pageSize: z.number().int().min(1).max(100).optional().default(50),
@@ -96,8 +111,9 @@ export const workSourceAvailableListInputSchema = z
   .strict();
 
 export const workSourceAvailableListV2InputSchema = workSourceAvailableListInputSchema
-  .omit({ cursor: true })
+  .omit({ cursor: true, itemKind: true })
   .extend({
+    itemKind: externalWorkItemKindSchema.optional(),
     sourceOrganization: boundedText(100).optional(),
     updatedAfter: z.iso.datetime({ offset: true }).optional(),
     cursor: opaqueCursorSchema.optional()
@@ -106,7 +122,7 @@ export const workSourceAvailableListV2InputSchema = workSourceAvailableListInput
 
 export const workSourceAvailableListOutputSchema = z
   .object({
-    items: z.array(externalWorkItemSchema).max(100),
+    items: z.array(externalWorkItemV1Schema).max(100),
     nextCursor: opaqueCursorSchema.nullable(),
     sourcesConfigured: z.boolean()
   })
@@ -130,7 +146,11 @@ export const workSourceAvailableFacetsSchema = z
   .strict();
 
 export const workSourceAvailableListV2OutputSchema = workSourceAvailableListOutputSchema
-  .extend({ facets: workSourceAvailableFacetsSchema })
+  .omit({ items: true })
+  .extend({
+    items: z.array(externalWorkItemSchema).max(100),
+    facets: workSourceAvailableFacetsSchema
+  })
   .strict();
 
 const destinationAnchors = {

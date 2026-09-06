@@ -251,6 +251,7 @@ teardown, so no standing production-restore access exists between drills.
 | Gmail provider-identity keyring              | production-only keys     | separate nonproduction keys           |
 | `UREDAN_WORK_SOURCES_ENABLED`                | `false` until rollout    | `false` unless isolated smoke enabled |
 | `UREDAN_GITHUB_ENABLED`                      | `false` until rollout    | `false` unless isolated smoke enabled |
+| `UREDAN_GITHUB_DISCUSSIONS_ENABLED`          | `false` until rollout    | `false` unless isolated smoke enabled |
 | `UREDAN_GITHUB_ROLLOUT_OWNER_IDS`            | omit after verification  | isolated owner IDs only               |
 | `UREDAN_GITHUB_MODE`                         | `live`                   | `live` in hosted environments         |
 | GitHub App credentials                       | production-only app      | separate nonproduction app            |
@@ -596,8 +597,10 @@ event projections, credential keys, or provider-identity keys to Preview.
 ### Read-only GitHub work-source rollout gate
 
 The provider-neutral work-source platform and GitHub provider are independently
-disabled by default. Keep both flags `false` until migration `0032` has landed
-and the isolated environment has all of the following:
+disabled by default. Keep both flags `false` until migration `0032` has landed.
+Keep `UREDAN_GITHUB_DISCUSSIONS_ENABLED` false until migration
+`0047_simple_maria_hill` has also landed. The isolated environment then needs
+all of the following:
 
 1. `NEXT_PUBLIC_APP_URL` set to the canonical HTTPS app origin. Configure the
    GitHub App callback as the exact derived
@@ -605,7 +608,9 @@ and the isolated environment has all of the following:
    `/api/integrations/github/webhook` URL;
 2. a separate GitHub App for the environment, with issue and pull-request
    metadata read access and only the repository/account metadata needed to list
-   installations and repositories. Do not grant content or write permissions;
+   installations and repositories. Request Discussions read only when enabling
+   `UREDAN_GITHUB_DISCUSSIONS_ENABLED`. Do not grant content or write
+   permissions;
 3. Authorization Code with PKCE, expiring user access tokens, webhook delivery,
    and installation access enabled on that App;
 4. one active 32-byte AES-GCM credential key, any still-required historical
@@ -658,6 +663,14 @@ receipts plus unlinked projections not confirmed for seven days. Alert on a
 nonzero failed-refresh count or repeated HTTP 503 responses; logs must remain
 free of owner IDs, GitHub identities, repositories, titles, URLs, and provider
 errors.
+
+Keep `UREDAN_GITHUB_DISCUSSIONS_ENABLED=false` until the GitHub App has
+Discussions read, installations have accepted the permission update, and GraphQL
+read of public and private Discussions is verified. The Discussions gate
+requires `UREDAN_GITHUB_ENABLED=true`. Disablement stops Discussion discovery,
+the Discussions tab, Quick Add Discussion URLs, and new Discussion capture while
+retaining linked-task provenance. Rollback turns the Discussions gate off first
+and does not increase GitHub permissions.
 
 Rollback sets `UREDAN_GITHUB_ENABLED=false` first. If provider access must be
 fully removed, disconnect each account so local credentials are deleted, then

@@ -39,7 +39,17 @@ const supportedActions: Readonly<Record<string, ReadonlySet<string>>> = {
   ]),
   installation: new Set(["created", "deleted", "new_permissions_accepted", "suspend", "unsuspend"]),
   installation_repositories: new Set(["added", "removed"]),
-  github_app_authorization: new Set(["revoked"])
+  github_app_authorization: new Set(["revoked"]),
+  discussion: new Set([
+    "answered",
+    "closed",
+    "created",
+    "deleted",
+    "edited",
+    "reopened",
+    "transferred",
+    "unanswered"
+  ])
 };
 const deliveryHeader = z.string().regex(/^[0-9a-f-]{36}$/i);
 const eventHeader = z.string().regex(/^[a-z_]{1,50}$/);
