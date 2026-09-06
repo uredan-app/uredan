@@ -1,6 +1,14 @@
 "use client";
 
-import { ChevronDownIcon, Clock3Icon, FlagTriangleRightIcon, LoaderCircleIcon } from "lucide-react";
+import {
+  CheckIcon,
+  ChevronDownIcon,
+  Clock3Icon,
+  FlagTriangleRightIcon,
+  InfoIcon,
+  LoaderCircleIcon,
+  XIcon
+} from "lucide-react";
 import { type FormEvent, useId, useRef, useState } from "react";
 
 import { cn } from "../lib/utils";
@@ -18,6 +26,7 @@ import {
   PopoverTrigger
 } from "./popover";
 import type { TaskPriority } from "./task-card";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "./tooltip";
 
 export const TASK_PRIORITY_OPTIONS = [
   { value: "none", label: "No priority" },
@@ -38,6 +47,8 @@ const priorityFlagClasses: Record<TaskPriority, string> = {
 };
 
 const durationPresets = [5, 15, 30, 45, 60] as const;
+
+const durationFormatHint = "Enter minutes or a compact duration such as 1h30 or 1 30.";
 
 export type PlannedDurationFormat = "compact" | "long";
 
@@ -286,7 +297,6 @@ function TaskDurationPicker({
   pending = false,
   className
 }: TaskDurationPickerProps) {
-  const durationInputId = useId();
   const errorId = useId();
   const [open, setOpen] = useState(false);
   const [draftDuration, setDraftDuration] = useState(() => durationDraft(value));
@@ -297,6 +307,7 @@ function TaskDurationPicker({
   const [suggestionError, setSuggestionError] = useState<string | null>(null);
   const draftRevision = useRef(0);
   const openRef = useRef(false);
+  const durationInputRef = useRef<HTMLInputElement>(null);
   const valueLabel = pending
     ? "Estimating"
     : value
@@ -413,92 +424,118 @@ function TaskDurationPicker({
           </span>
         )}
       </PopoverTrigger>
-      <PopoverContent align="start" aria-busy={busy || undefined} className="w-64 p-3">
+      <PopoverContent
+        align="start"
+        aria-busy={busy || undefined}
+        initialFocus={durationInputRef}
+        className="w-64 p-3"
+      >
         <div className="flex items-start justify-between gap-2">
-          <PopoverHeader className="min-w-0 flex-1">
+          <PopoverHeader className="mb-0 min-w-0 flex-1 flex-row items-center gap-1">
             <PopoverTitle>Planned time</PopoverTitle>
-            <PopoverDescription>
-              Enter minutes or a compact duration such as 1h30 or 1 30.
-            </PopoverDescription>
+            <TooltipProvider>
+              <Tooltip>
+                <TooltipTrigger
+                  aria-label="Planned time format"
+                  data-task-duration-hint
+                  className={cn(
+                    buttonVariants({ variant: "ghost", size: "icon-xs" }),
+                    "-my-1 shrink-0 text-muted-foreground"
+                  )}
+                >
+                  <InfoIcon aria-hidden="true" className="size-3.5" />
+                </TooltipTrigger>
+                <TooltipContent>{durationFormatHint}</TooltipContent>
+              </Tooltip>
+            </TooltipProvider>
+            <PopoverDescription className="sr-only">{durationFormatHint}</PopoverDescription>
           </PopoverHeader>
-          {onSuggest ? (
-            <AiSuggestionButton
-              label="Suggest time"
-              loadingLabel="Suggesting time..."
-              loading={suggesting}
-              disabled={busy}
-              className="-mr-1 -mt-1 shrink-0"
-              onClick={() => void suggestMinutes()}
-            />
-          ) : null}
+          <div className="-mr-1 -mt-1 flex shrink-0 items-center gap-0.5">
+            {value ? (
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                aria-label="Clear planned time"
+                disabled={busy}
+                className="text-muted-foreground"
+                onClick={() => void saveMinutes(null)}
+              >
+                <XIcon aria-hidden="true" />
+              </Button>
+            ) : null}
+            {onSuggest ? (
+              <AiSuggestionButton
+                label="Suggest time"
+                loadingLabel="Suggesting time..."
+                loading={suggesting}
+                disabled={busy}
+                onClick={() => void suggestMinutes()}
+              />
+            ) : null}
+          </div>
         </div>
         {pending ? (
-          <p role="status" className="mb-2 text-xs text-muted-foreground">
+          <p role="status" className="mt-2 text-xs text-muted-foreground">
             Estimating a planned time. Choosing one now keeps your value.
           </p>
         ) : null}
-        <div className="grid grid-cols-5 gap-1" aria-label="Planned time presets">
-          {durationPresets.map((minutes) => (
-            <Button
-              key={minutes}
-              type="button"
-              variant={minutes === value ? "secondary" : "ghost"}
-              size="sm"
-              disabled={busy}
-              onClick={() => void saveMinutes(minutes)}
-            >
-              {minutes === 60 ? "1h" : `${minutes}m`}
-            </Button>
-          ))}
-        </div>
-        {onSuggest && (suggestionMessage || suggestionError) ? (
-          <div className="mt-2 grid gap-1">
-            {suggestionMessage ? (
-              <p role="status" className="text-xs text-muted-foreground">
-                {suggestionMessage}
-              </p>
-            ) : null}
-            {suggestionError ? (
-              <InlineError className="text-xs">{suggestionError}</InlineError>
-            ) : null}
-          </div>
-        ) : null}
         <form className="mt-3 grid gap-2" onSubmit={submitCustomMinutes}>
-          <label htmlFor={durationInputId} className="grid min-w-0 gap-1 text-xs font-medium">
-            Duration
-            <Input
-              id={durationInputId}
-              type="text"
-              inputMode="text"
-              autoComplete="off"
-              placeholder="1h 30m"
-              value={draftDuration}
-              disabled={busy}
-              aria-invalid={Boolean(error) || undefined}
-              aria-describedby={error ? errorId : undefined}
-              onChange={(event) => {
-                draftRevision.current += 1;
-                setDraftDuration(event.currentTarget.value);
-                setError(null);
-                setSuggestionMessage(null);
-              }}
-            />
-          </label>
+          <Input
+            ref={durationInputRef}
+            type="text"
+            inputMode="text"
+            autoComplete="off"
+            aria-label="Duration"
+            placeholder="1h 30m"
+            value={draftDuration}
+            disabled={busy}
+            aria-invalid={Boolean(error) || undefined}
+            aria-describedby={error ? errorId : undefined}
+            onChange={(event) => {
+              draftRevision.current += 1;
+              setDraftDuration(event.currentTarget.value);
+              setError(null);
+              setSuggestionMessage(null);
+            }}
+          />
+          <div className="grid grid-cols-5 gap-1" aria-label="Planned time presets">
+            {durationPresets.map((minutes) => (
+              <Button
+                key={minutes}
+                type="button"
+                variant={minutes === value ? "secondary" : "ghost"}
+                size="sm"
+                disabled={busy}
+                onClick={() => void saveMinutes(minutes)}
+              >
+                {minutes === 60 ? "1h" : `${minutes}m`}
+              </Button>
+            ))}
+          </div>
+          {onSuggest && (suggestionMessage || suggestionError) ? (
+            <div className="grid gap-1">
+              {suggestionMessage ? (
+                <p role="status" className="text-xs text-muted-foreground">
+                  {suggestionMessage}
+                </p>
+              ) : null}
+              {suggestionError ? (
+                <InlineError className="text-xs">{suggestionError}</InlineError>
+              ) : null}
+            </div>
+          ) : null}
           <Button type="submit" size="sm" disabled={busy}>
+            {busy ? (
+              <LoaderCircleIcon
+                className="animate-spin motion-reduce:animate-none"
+                aria-hidden="true"
+              />
+            ) : (
+              <CheckIcon aria-hidden="true" />
+            )}
             {busy ? "Saving…" : "Save"}
           </Button>
-          {value ? (
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              disabled={busy}
-              className="justify-start"
-              onClick={() => void saveMinutes(null)}
-            >
-              Clear planned time
-            </Button>
-          ) : null}
           {error ? (
             <InlineError id={errorId} className="text-xs">
               {error}
