@@ -1,4 +1,4 @@
-import { createDemoTasks, getPlannerDates, groupTasks } from "@/lib/planner";
+import { createDemoTasks, getPlannerDates, getPlannerWeekStart, groupTasks } from "@/lib/planner";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -32,6 +32,19 @@ describe("planner week entry", () => {
     const today = "2026-08-05";
     const groups = groupTasks(createDemoTasks("2026-07-27"), getPlannerDates("2026-07-27", 28));
 
+    expect(plannerTodayEntryGroup(groups, today)).toBe(today);
+  });
+
+  it("anchors a late-week current visit at Today when the Backlog has no incomplete work", () => {
+    const today = "2026-08-02";
+    const groups = groupTasks(
+      createDemoTasks(today).map((task) =>
+        task.id === "demo-week" ? { ...task, completed: true } : task
+      ),
+      getPlannerDates(getPlannerWeekStart(today), 28)
+    );
+
+    expect(plannerWeekEntryGroup(groups, getPlannerWeekStart(today))).toBe("2026-07-27");
     expect(plannerTodayEntryGroup(groups, today)).toBe(today);
   });
 

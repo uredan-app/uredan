@@ -395,10 +395,33 @@ export function isVisibleTabStop(element: HTMLElement): boolean {
   return style.visibility !== "hidden" && style.display !== "none";
 }
 
-export function plannerKeyboardAnchorLeft(container: HTMLElement): number {
+export function plannerVisibleRailEdge(container: HTMLElement): number {
   const containerRect = container.getBoundingClientRect();
   const pinnedRail = container.querySelector<HTMLElement>("[data-planner-left-rail]");
+  // Sticky Braindump is inside the scroller; Quick Links sit outside it, so the
+  // scroller's left edge is already the first visible planner column edge.
   return pinnedRail?.getBoundingClientRect().right ?? containerRect.left;
+}
+
+export function plannerAlignmentAnchorLeft(container: HTMLElement): number {
+  return plannerVisibleRailEdge(container) + PLANNER_DATE_ALIGNMENT_INSET_PX;
+}
+
+export function leadingPlannerAlignmentGroup(container: HTMLElement): string | null {
+  const anchorLeft = plannerAlignmentAnchorLeft(container);
+  const nodes = container.querySelectorAll<HTMLElement>(
+    "[data-planner-alignment-group], [data-task-group]"
+  );
+  for (const node of nodes) {
+    const group = node.dataset.plannerAlignmentGroup ?? node.dataset.taskGroup;
+    if (!group || group === BRAINDUMP_GROUP) continue;
+    if (node.getBoundingClientRect().left >= anchorLeft - 1) return group;
+  }
+  return null;
+}
+
+export function plannerKeyboardAnchorLeft(container: HTMLElement): number {
+  return plannerVisibleRailEdge(container);
 }
 
 export function plannerGroupIsHiddenLeft(element: HTMLElement, container: HTMLElement): boolean {
