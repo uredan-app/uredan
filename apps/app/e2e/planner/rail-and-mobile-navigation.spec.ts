@@ -667,6 +667,61 @@ test("uses task presence to anchor explicit desktop week navigation", async ({
   }
 });
 
+test("opens a late-week current visit at Today when the Backlog has no incomplete work", async ({
+  page,
+  context
+}, testInfo) => {
+  test.skip(
+    !testInfo.project.name.endsWith("desktop-1280"),
+    "Desktop browser references own current-week rail alignment."
+  );
+  const today = "2026-08-02";
+  await context.addCookies([
+    {
+      name: WEEKLY_REVIEW_MOCK_COOKIE_NAME,
+      value: "2026-07-27",
+      url: APP_URL
+    }
+  ]);
+  await page.goto(`${APP_URL}/planner?start=${today}`);
+  await expect(page.locator('[data-planner-ready="true"]')).toBeVisible();
+
+  await expect.poll(() => plannerGroupInset(page, "backlog:2026-07-27")).toBeGreaterThanOrEqual(10);
+  await expect.poll(() => plannerGroupInset(page, "backlog:2026-07-27")).toBeLessThanOrEqual(14);
+
+  const backlogTask = plannerTask(page, "demo-week", "backlog:2026-07-27");
+  await page.getByRole("button", { name: "Show Backlog for week of July 27, 2026" }).click();
+  await backlogTask.getByRole("button", { name: "Complete: Outline next week" }).click();
+  await expect(
+    backlogTask.getByRole("button", { name: "Reopen: Outline next week" })
+  ).toBeVisible();
+
+  await page.goto(`${APP_URL}/planner?start=${today}`);
+  await expect(page.locator('[data-planner-ready="true"]')).toBeVisible();
+  await expect.poll(() => plannerGroupInset(page, today)).toBeGreaterThanOrEqual(10);
+  await expect.poll(() => plannerGroupInset(page, today)).toBeLessThanOrEqual(14);
+  await expect(page.getByRole("heading", { name: "Today" })).toBeVisible();
+  await expect.poll(() => plannerGroupInset(page, "2026-07-27")).toBeLessThan(-200);
+
+  const assertTodayAligned = async () => {
+    await expect.poll(() => plannerGroupInset(page, today)).toBeGreaterThanOrEqual(10);
+    await expect.poll(() => plannerGroupInset(page, today)).toBeLessThanOrEqual(14);
+  };
+
+  await page.getByRole("button", { name: "Hide Braindump" }).click();
+  await assertTodayAligned();
+  await page.getByRole("button", { name: "Show Braindump" }).click();
+  await assertTodayAligned();
+
+  const sidebar = page.getByRole("complementary", { name: "Planner quick links" });
+  await sidebar.hover();
+  const dismissQuickLinks = sidebar.getByRole("button", { name: "Dismiss quick links" });
+  await dismissQuickLinks.hover();
+  await dismissQuickLinks.click();
+  await expect(sidebar).toHaveCount(0);
+  await assertTodayAligned();
+});
+
 test("returns to Today first when the current Backlog has only completed tasks", async ({
   page
 }) => {

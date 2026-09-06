@@ -350,7 +350,6 @@ import {
   completedAtMinutesForPlannedDate,
   PLANNER_RECYCLE_DAYS,
   PLANNER_SCROLL_EDGE_PX,
-  PLANNER_DATE_ALIGNMENT_INSET_PX,
   PLANNER_LEADING_DATE_PROBE_PX,
   BULK_PRIORITY_OPTIONS,
   PLANNER_PAN_DISTANCE_PX,
@@ -361,7 +360,8 @@ import {
   PLANNER_PAN_EXCLUDED_SELECTOR,
   PLANNER_TABBABLE_SELECTOR,
   isVisibleTabStop,
-  plannerKeyboardAnchorLeft,
+  plannerAlignmentAnchorLeft,
+  leadingPlannerAlignmentGroup,
   plannerGroupIsHiddenLeft,
   leadingVisiblePlannerDay,
   plannerDayEntryTarget,
@@ -783,10 +783,13 @@ export function PlannerClient({
     );
   const completedBraindumpLoadRef = useRef<Promise<void> | null>(null);
   const scrollTargetWeekRef = useRef<string | null>(initialWeekStart);
-  const scrollTargetTodayRef = useRef(false);
+  const scrollTargetTodayRef = useRef(
+    restoredSelectedDate == null && initialWeekStart === getPlannerWeekStart(initialToday)
+  );
   const scrollTargetDateRef = useRef<string | null>(restoredSelectedDate);
   const scrollRecycleRef = useRef<{ left: number } | null>(null);
   const scrollRecycleLockedRef = useRef(false);
+  const programmaticAlignGroupRef = useRef<string | null>(null);
 
   const resolveWeekEntryGroup = useCallback(
     (weekStart: string) => plannerWeekEntryGroup(groupsRef.current, weekStart),
@@ -804,10 +807,8 @@ export function PlannerClient({
     );
     if (!container || !target) return;
 
-    const containerRect = container.getBoundingClientRect();
-    const pinnedRail = container.querySelector<HTMLElement>("[data-planner-left-rail]");
-    const railRect = pinnedRail?.getBoundingClientRect();
-    const anchorLeft = (railRect?.right ?? containerRect.left) + PLANNER_DATE_ALIGNMENT_INSET_PX;
+    programmaticAlignGroupRef.current = group;
+    const anchorLeft = plannerAlignmentAnchorLeft(container);
     container.scrollLeft += target.getBoundingClientRect().left - anchorLeft;
     plannerScrollLeftRef.current = container.scrollLeft;
   }, []);
@@ -917,7 +918,12 @@ export function PlannerClient({
         if (scrollTargetWeekRef.current === nextStartDate) {
           scrollTargetWeekRef.current = null;
           scrollTargetDateRef.current = null;
-          alignPlannerGroup(restoredDate || resolveWeekEntryGroup(nextStartDate));
+          alignPlannerGroup(
+            restoredDate ||
+              (nextDate === today
+                ? resolveTodayEntryGroup(today)
+                : resolveWeekEntryGroup(nextStartDate))
+          );
         }
         requestAnimationFrame(() => {
           requestAnimationFrame(() => {
@@ -929,7 +935,13 @@ export function PlannerClient({
 
     window.addEventListener("popstate", restorePlannerDateFromHistory);
     return () => window.removeEventListener("popstate", restorePlannerDateFromHistory);
-  }, [alignPlannerGroup, resolveWeekEntryGroup, setMobileView, today]);
+  }, [
+    alignPlannerGroup,
+    resolveTodayEntryGroup,
+    resolveWeekEntryGroup,
+    setMobileView,
+    today
+  ]);
 
   const replicaReadOnly = replicaSnapshot?.entitlement?.canWrite === false;
   const readOnly =
@@ -1266,6 +1278,7 @@ export function PlannerClient({
     const recycle = scrollRecycleRef.current;
     if (recycle) {
       scrollRecycleRef.current = null;
+      programmaticAlignGroupRef.current = null;
       const previousLeft = container.scrollLeft;
       container.scrollLeft = Math.max(0, recycle.left);
       const panOrigin = plannerPanOriginRef.current;
@@ -1319,6 +1332,25 @@ export function PlannerClient({
     resolveWeekEntryGroup,
     today,
     usesReplica
+  ]);
+
+  useLayoutEffect(() => {
+    if (!replicaStartupReady || isNarrowViewport) return;
+    const group = programmaticAlignGroupRef.current;
+    if (!group) return;
+    scrollRecycleLockedRef.current = true;
+    alignPlannerGroup(group);
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        scrollRecycleLockedRef.current = false;
+      });
+    });
+  }, [
+    alignPlannerGroup,
+    braindumpCollapsed,
+    isNarrowViewport,
+    plannerQuickLinks.visible,
+    replicaStartupReady
   ]);
 
   useLayoutEffect(() => {
@@ -4928,6 +4960,13 @@ export function PlannerClient({
     today
   });
 
+  function handlePlannerScrollWithEntryRelease(event: UIEvent<HTMLDivElement>) {
+    handlePlannerScroll(event);
+    if (scrollRecycleLockedRef.current) return;
+    const leadingGroup = leadingPlannerAlignmentGroup(event.currentTarget);
+    if (leadingGroup) programmaticAlignGroupRef.current = leadingGroup;
+  }
+
   // The expanded Timeline shows one day, so its header chevrons step by day instead of by week.
   const plannerNavigationRange: PlannerNavigationRange =
     plannerMode === "timeline" ? "day" : "week";
@@ -6733,7 +6772,7 @@ export function PlannerClient({
               onLostPointerCapture={(event) =>
                 finishPlannerPan(event.currentTarget, event.pointerId)
               }
-              onScroll={handlePlannerScroll}
+              onScroll={handlePlannerScrollWithEntryRelease}
               className={cn(
                 "-mx-2 overflow-x-auto overscroll-x-contain px-2 pb-2 sm:-mx-4 sm:px-4 md:mx-0 md:min-h-0 md:min-w-0 md:flex-1 md:flex-col md:px-0 md:pb-0",
                 !desktopBraindumpCollapsed && "md:pl-3",

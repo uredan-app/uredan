@@ -1020,3 +1020,93 @@ browser, or MCP contract.
   collapsed. Retain mobile Today selection and week-arrow coverage.
 - Run focused Planner/navigation tests, browser accessibility and layout,
   formatting, architecture, MCP, lint, typecheck, tests, and app build.
+
+## Narrow follow-up: current-week visit uses Backlog or Today
+
+Reviewed: 2026-09-06
+
+### User outcome and frequency
+
+Opening `/planner` for the saved-local current week shows incomplete Backlog
+work first, or Today when that Backlog has no incomplete tasks. This is the
+default Planner entry and happens on every ordinary visit. Success means a
+Sunday or other late-week visit with an empty current Backlog starts at Today
+rather than Monday, while incomplete Backlog work remains the leading column.
+
+### Existing journey and regression surface
+
+Initial desktop entry currently reuses week-arrow alignment: Backlog when the
+current group has incomplete tasks, otherwise Monday. On Sunday 6 September
+2026 that empty-week path made Monday 31 August the first visible column.
+Return to Today already uses Backlog-or-Today. Week arrows still enter a week
+overview, so they keep Backlog-or-Monday. The standard-flow step delta is zero.
+
+Adjacent regressions are restored `?date=` URLs, previous/next week, compact
+and expanded Backlog, pinned or collapsed Braindump, dismissed or visible Quick
+Links, bounded recycling, Timeline follow, virtualization, mobile selected-day
+navigation, and read-only/offline replica startup.
+
+The accepted continuous-rail, uniform Backlog, and Today-recovery briefs remain
+exact for inset, canonical order, and incomplete-work priority. The 2026-08-20
+brief rejected changing initial entry because week commands enter a week; this
+follow-up accepts that distinction for week arrows and applies Backlog-or-Today
+only to a current-week visit without a restored date.
+
+### Current pattern evidence
+
+No new workflow is introduced. Sunsama's left-justified day and Google
+Calendar's Today recovery already informed the accepted 12 px alignment helper.
+Additional external research would not change this target choice.
+
+### Options and rejected alternatives
+
+1. Keep Monday as the empty current-week visit target. Rejected because visiting
+   Planner hides Today later in the week.
+2. Always start at Today, even with incomplete Backlog work. Rejected because it
+   hides the accepted week-boundary work.
+3. Change week arrows to Backlog-or-Today as well. Rejected because those
+   commands enter another week, where Today is not a meaningful leading column.
+4. Use Backlog-or-Today for current-week visits and Return to Today, keep
+   Backlog-or-Monday for other weeks, and measure the 12 px inset from the
+   visible Braindump rail or, when that rail is collapsed, from the scroller
+   edge after Quick Links. Selected because it matches the reported visit
+   outcome without adding a control or changing week overview.
+
+### Recommended integration and before/after steps
+
+On desktop, a current-week visit without a restored date waits for the current
+entry data boundary, then aligns `backlog:<week-start>` when it has incomplete
+tasks or the Today group when it does not. Completed-only Backlogs stay empty
+for navigation. The 12 px inset uses the pinned Braindump right edge when that
+panel is open, otherwise the Planner scroller's left edge, which already sits
+after a visible Quick Links sidebar. Re-apply that same target when Braindump or
+Quick Links visibility changes before the owner scrolls. Mobile keeps one
+selected day.
+
+- Incomplete current Backlog before/after: enter -> Backlog first. Step delta: 0.
+- Empty current Backlog before: enter -> Monday first.
+- Empty current Backlog after: enter -> Today first. Step delta: 0.
+
+### State, responsive, accessibility, and data contract
+
+- **Desktop:** alignment remains an immediate `scrollLeft` adjustment with the
+  existing 12 px inset relative to the currently visible left chrome.
+- **Mobile and touch:** not applicable to the multi-column rail.
+- **Keyboard and focus:** alignment still does not move focus.
+- **Loading:** wait for confirmed replica data before treating a Backlog as
+  empty. Incomplete work may align as soon as it is present.
+- **Empty, completed-only, error, disabled, read-only, offline:** empty and
+  completed-only current Backlogs use Today; incomplete Backlogs use Backlog;
+  navigation remains available.
+- **Reduced motion, rollback, destructive, data, and parity:** unchanged and
+  presentation-only.
+
+### Verification plan
+
+- Unit-test late-week current visits at Today when empty or completed-only, and
+  at Backlog when incomplete. Keep other-week arrows at Monday when empty.
+- In desktop browser coverage, visit a Sunday current week with Braindump and
+  Quick Links visible, then collapsed/dismissed, and assert the 12 px target.
+- Retain restored-date alignment, week-arrow empty Monday, Return to Today,
+  mobile Today selection, formatting, architecture, MCP, lint, typecheck, and
+  focused Planner tests.
