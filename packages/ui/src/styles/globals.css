@@ -574,6 +574,16 @@ html[data-alpha-notice-dismissed="true"] [data-slot="alpha-banner"] {
     overflow: hidden;
     pointer-events: none;
     opacity: 0;
+    /* Collapsing is held for a moment so a control that has just closed its
+       popup is still focusable when the popup returns focus to its trigger. */
+    transition-delay: 150ms;
+    transition-property: visibility;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .uredan-task-card-unset-control {
+      transition-property: visibility;
+    }
   }
 
   [data-slot="task-card"]:hover .uredan-task-card-unset-control,
@@ -582,11 +592,17 @@ html[data-alpha-notice-dismissed="true"] [data-slot="alpha-banner"] {
     .uredan-task-card-unset-control,
   [data-slot="task-card"][data-selected]
     > [data-slot="task-card-action-row"]
-    .uredan-task-card-unset-control {
+    .uredan-task-card-unset-control,
+  /* An open control keeps its own trigger reachable. Its popup is portalled out
+     of the card, so the card stops being hovered and focused within, and a
+     collapsed trigger cannot take focus back when the popup closes. */
+  .uredan-task-card-unset-control:has([data-popup-open]),
+  .uredan-task-card-unset-control:has([aria-expanded="true"]) {
     visibility: visible;
     width: auto;
     overflow: visible;
     pointer-events: auto;
     opacity: 1;
+    transition-delay: 0s;
   }
 }
