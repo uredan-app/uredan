@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 
 import {
   APP_URL,
@@ -168,6 +168,30 @@ test("settings navigation opens one canonical section page at a time", async ({
   await expect(page.getByRole("heading", { level: 2, name: "Appearance" })).toHaveCount(0);
 });
 
+// The website appearance controls are Base UI selects, so they carry a rendered
+// label rather than a native value.
+const APPEARANCE_LABELS = {
+  system: "System",
+  light: "Light",
+  dark: "Dark",
+  neutral: "Neutral",
+  ocean: "Ocean",
+  violet: "Violet",
+  aurora: "Aurora",
+  ember: "Ember",
+  time: "Time of day"
+} as const;
+
+async function chooseAppearance(
+  page: Page,
+  control: Locator,
+  value: keyof typeof APPEARANCE_LABELS
+): Promise<void> {
+  await control.click();
+  await page.getByRole("option", { name: APPEARANCE_LABELS[value], exact: true }).click();
+  await expect(control).toContainText(APPEARANCE_LABELS[value]);
+}
+
 test("website appearance follows the device and persists every curated theme", async ({
   page
 }, testInfo) => {
@@ -187,14 +211,14 @@ test("website appearance follows the device and persists every curated theme", a
   const colorMode = page.getByRole("combobox", { name: "Color mode" });
   const visualTheme = page.getByRole("combobox", { name: "Theme", exact: true });
 
-  await expect(colorMode).toHaveValue("system");
-  await expect(visualTheme).toHaveValue("neutral");
+  await expect(colorMode).toContainText(APPEARANCE_LABELS.system);
+  await expect(visualTheme).toContainText(APPEARANCE_LABELS.neutral);
   await expect(root).toHaveAttribute("data-color-mode", "system");
   await expect(root).toHaveAttribute("data-resolved-color-mode", "dark");
   await expect(page.locator('meta[name="theme-color"]')).toHaveAttribute("content", "#1c1917");
 
   await colorMode.focus();
-  await colorMode.selectOption("light");
+  await chooseAppearance(page, colorMode, "light");
   await expect(colorMode).toBeFocused();
   await expect(root).toHaveAttribute("data-resolved-color-mode", "light");
   await expect(page.getByRole("status").filter({ hasText: "Light mode selected." })).toBeVisible();
@@ -203,7 +227,7 @@ test("website appearance follows the device and persists every curated theme", a
   const themedBackgrounds = new Set<string>();
   const themedSelections = new Set<string>();
   for (const theme of ["ocean", "violet", "aurora", "ember"] as const) {
-    await visualTheme.selectOption(theme);
+    await chooseAppearance(page, visualTheme, theme);
     await expect(root).toHaveAttribute("data-visual-theme", theme);
     const background = await canvas.evaluate(
       (element) => getComputedStyle(element).backgroundImage
@@ -218,11 +242,11 @@ test("website appearance follows the device and persists every curated theme", a
   expect(themedBackgrounds.size).toBe(4);
   expect(themedSelections.size).toBe(4);
 
-  await colorMode.selectOption("dark");
-  await visualTheme.selectOption("aurora");
+  await chooseAppearance(page, colorMode, "dark");
+  await chooseAppearance(page, visualTheme, "aurora");
   await page.reload();
-  await expect(colorMode).toHaveValue("dark");
-  await expect(visualTheme).toHaveValue("aurora");
+  await expect(colorMode).toContainText(APPEARANCE_LABELS.dark);
+  await expect(visualTheme).toContainText(APPEARANCE_LABELS.aurora);
   await expect(root).toHaveAttribute("data-resolved-color-mode", "dark");
   await expect(root).toHaveAttribute("data-visual-theme", "aurora");
   expect(await selectionPair(page, "html")).toEqual({
@@ -230,7 +254,7 @@ test("website appearance follows the device and persists every curated theme", a
     border: "#5eead4"
   });
 
-  await visualTheme.selectOption("time");
+  await chooseAppearance(page, visualTheme, "time");
   await expect(root).toHaveAttribute("data-logo-phase", /^(dawn|day|sunset|night)$/);
   const timeBackground = await canvas.evaluate(
     (element) => getComputedStyle(element).backgroundImage
@@ -713,6 +737,8 @@ test("appearance changes stop transitioning when reduced motion is requested", a
   await chooseRadio(page, /^Violet/);
   await expect(canvas).toHaveAttribute("data-visual-theme", "violet");
   await expectReducedTransition(canvas);
+  // Sign out moved to the Account section when Settings split into section routes.
+  await page.goto(`${APP_URL}/settings/account`);
   await expectReducedTransition(page.getByRole("button", { name: "Sign out" }));
 
   await gotoPlanner(page);

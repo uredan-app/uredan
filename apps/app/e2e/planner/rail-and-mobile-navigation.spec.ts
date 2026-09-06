@@ -712,9 +712,12 @@ test("opens a late-week current visit at Today when the Backlog has no incomplet
   const backlogTask = plannerTask(page, "demo-week", "backlog:2026-07-27");
   await page.getByRole("button", { name: "Show Backlog for week of July 27, 2026" }).click();
   await backlogTask.getByRole("button", { name: "Complete: Outline next week" }).click();
-  await expect(
-    backlogTask.getByRole("button", { name: "Reopen: Outline next week" })
-  ).toBeVisible();
+  // A completed Backlog task moves into that week's collapsed Completed group.
+  await expect(plannerCompletedDisclosure(page, "backlog:2026-07-27", 1)).toHaveAttribute(
+    "aria-expanded",
+    "false"
+  );
+  await expect(backlogTask).toHaveCount(0);
 
   await page.goto(`${APP_URL}/planner?start=${today}`);
   await expect(page.locator('[data-planner-ready="true"]')).toBeVisible();
@@ -981,14 +984,28 @@ test("pans the continuous desktop rail by dragging empty board space", async ({
   await page.mouse.up();
   await expect(scroller).not.toHaveAttribute("data-planner-panning", "true");
 
-  const afterLeft = await scroller.evaluate((element) => element.scrollLeft);
+  // Panning back can cross the recycling boundary, which rewrites scrollLeft, so
+  // the return pan is measured by the leading visible day instead.
+  const leadingDate = () =>
+    scroller.evaluate((element) => {
+      const bounds = element.getBoundingClientRect();
+      return (
+        Array.from(element.querySelectorAll<HTMLElement>("[data-task-group]")).find((group) => {
+          if (!/^\d{4}-\d{2}-\d{2}$/.test(group.dataset.taskGroup ?? "")) return false;
+          const groupBounds = group.getBoundingClientRect();
+          return groupBounds.left >= bounds.left - 1 && groupBounds.left < bounds.right - 1;
+        })?.dataset.taskGroup ?? null
+      );
+    });
+  const leadingAfterPan = await leadingDate();
+  expect(leadingAfterPan).not.toBeNull();
   const returnStart = await emptyDesktopPlannerPoint(page);
   await page.mouse.move(returnStart.x, returnStart.y);
   await page.mouse.down();
-  await page.mouse.move(returnStart.x + 100, returnStart.y, { steps: 8 });
-  await expect
-    .poll(() => scroller.evaluate((element) => element.scrollLeft))
-    .toBeLessThan(afterLeft - 70);
+  await page.mouse.move(returnStart.x + 12, returnStart.y, { steps: 2 });
+  await expect(scroller).toHaveAttribute("data-planner-panning", "true");
+  await page.mouse.move(returnStart.x + 240, returnStart.y, { steps: 8 });
+  await expect.poll(leadingDate).not.toBe(leadingAfterPan);
   await page.mouse.up();
 
   const beforeClick = await scroller.evaluate((element) => element.scrollLeft);

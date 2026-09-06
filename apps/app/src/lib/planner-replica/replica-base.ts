@@ -485,10 +485,19 @@ export abstract class PlannerReplicaBase {
         const meta = await this.meta();
         const active = await this.db.meta.get(ACTIVE_REPLICA_META_KEY);
         this.assertActiveSession(meta, active);
+        // Adopting the first projection epoch has no cached range to invalidate,
+        // so it must not ask the planner to discard and refetch what it just
+        // loaded. Only a later epoch replacing a known one is a purge.
+        const adoptsFirstEpoch = meta.calendarProjectionEpoch === undefined;
         const next = reconcileCalendarProjectionEpochMeta(meta, projectionEpoch);
         if (next.status === "stale") return next.status;
         if (next.status === "changed") {
-          await this.db.calendarEventRanges.where("ownerId").equals(this.options.ownerId).delete();
+          if (!adoptsFirstEpoch) {
+            await this.db.calendarEventRanges
+              .where("ownerId")
+              .equals(this.options.ownerId)
+              .delete();
+          }
           await this.db.meta.put(next.meta);
         }
         await this.db.calendarEventRanges.put(record);
@@ -509,7 +518,7 @@ export abstract class PlannerReplicaBase {
             .map((range) => calendarEventRangeKey(range.ownerId, range.startDate, range.endDate));
           await this.db.calendarEventRanges.bulkDelete(oldestKeys);
         }
-        return next.status;
+        return next.status === "changed" && adoptsFirstEpoch ? "current" : next.status;
       }
     );
     if (reconciliation === "stale") return null;
