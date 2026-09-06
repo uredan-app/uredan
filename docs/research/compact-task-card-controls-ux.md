@@ -120,8 +120,9 @@ state.
   duration, all four priority values, unset/future/today/overdue due values,
   keyboard focus return, pending/error, read-only, long title, 375 px, and
   reduced motion.
-- Verify completed tasks render expanded initially and can still be collapsed
-  in DayColumn and List sections; remaining-minute totals stay incomplete-only.
+- Verify Planner completed tasks start collapsed on Today, future days, and
+  weekly Backlog, start expanded on previous days, and can still be toggled
+  locally in DayColumn; remaining-minute totals stay incomplete-only.
 - End-to-end test priority, duration, and due changes from a row, visible and
   accessible due states, mobile ellipsis placement, exclusive placement
   updates, and failed property rollback.
@@ -1699,3 +1700,103 @@ Step delta: zero.
   unrowed, and the planned-date icon and value stay centered together.
 - Re-run shared UI tests, Storybook accessibility, formatting, architecture,
   MCP parity, lint, typecheck, and the app build.
+
+## Narrow follow-up: date-relative Planner completed disclosure
+
+Reviewed: 2026-09-06
+
+### User outcome and frequency
+
+People reviewing a previous Planner day can see what they finished without
+opening a disclosure. People working Today or a future day keep remaining work
+in front, with completed rows one expand away. This is the resting state of an
+existing per-column control, encountered whenever a day has completed tasks.
+Success means previous days start expanded, Today/future/Backlog start
+collapsed, local expand/collapse still works, and completion itself stays one
+action.
+
+### Existing journey and regression surface
+
+Planner columns already group completed tasks behind **Completed, _n_**. The
+current product and compact-card follow-up start that group expanded on every
+day, while Braindump stays collapsed and lazily loads history. Completing a
+visible task is one action. Opening a collapsed group and reopening is two
+actions. Adjacent regressions are remaining-minute totals, dense-day geometry,
+keyboard complete/reopen, selection after completion, completed-card surfaces,
+past-day de-emphasis, weekly Backlog, Plan/Timeline (which do not use this
+disclosure), List sections, and 375 px single-day navigation.
+
+The current `DayColumn` disclosure, Planner stories, shared component tests,
+and Planner completion e2e were inspected. Mock planner data uses a fixed
+Today of 2026-07-27. No live authenticated account was required.
+
+### Current pattern evidence
+
+This revises the default of an accepted Planner disclosure rather than adding
+a workflow. [Task library UX](./task-library-ux.md) already chose a collapsed
+Planner completed group so historical work stays one expand away.
+[Compact task-card controls](#user-outcome-and-frequency) later expanded that
+group by default so completed context could be scanned immediately. Braindump
+already starts collapsed. Things keeps finished work out of Today via Logbook;
+Todoist Today also hides completed tasks by default. Sunsama keeps completed
+rows in the day, which remains useful for reviewing a previous Uredan day.
+Additional live competitor passes would not change the date-relative split:
+remaining-work days stay collapsed, review days stay expanded.
+
+### Options and rejected alternatives
+
+1. Keep every Planner day expanded. Rejected because Today and future days
+   bury remaining work under finished rows.
+2. Collapse every Planner day, including previous days. Rejected because
+   reviewing yesterday would add a disclosure step before completed work is
+   visible.
+3. Auto-expand when the owner completes a task during the session. Rejected
+   because that would dump earlier completed rows back onto Today as soon as
+   one more task is finished.
+4. Date-relative default on the existing disclosure: previous days expanded,
+   Today/future/Backlog collapsed, local toggle unchanged. Chosen because it
+   uses the current control, keeps completion at one action, and matches how
+   people use current vs historical days.
+
+### Recommended integration and before/after steps
+
+- No new surface, destination, or recurring step.
+- Standard completion stays one action. On a collapsed day the row leaves the
+  active list and the **Completed, _n_** count updates.
+- Previous-day completed scan stays one step (already visible).
+- Today/future completed scan is disclosure → review, `+1` versus the previous
+  expanded default, matching Braindump and the original task-library choice.
+- Local expand/collapse, remaining-minute totals, and reopen-after-expand are
+  unchanged.
+
+### State, responsive, accessibility, and data contract
+
+- **Entry/completion/focus:** the disclosure remains the existing ghost
+  button. Completing does not open it. Reopening a hidden completed task
+  requires expanding first, then Reopen; focus fallback after that reopen is
+  unchanged.
+- **Desktop/mobile:** the same per-column default applies to the rolling
+  desktop week and the selected mobile day. Weekly Backlog is not a previous
+  day, so it starts collapsed.
+- **Keyboard/touch:** the disclosure stays a named button with
+  `aria-expanded`. No new shortcut.
+- **Loading/empty:** no completed rows means no disclosure. The empty day
+  remains composer-only.
+- **Error/rollback:** failed completion keeps the active row and its focus.
+- **Read-only:** the disclosure still toggles locally; mutation controls stay
+  disabled.
+- **Data/parity:** presentation-only. No schema, owner, entitlement, browser
+  capability, or MCP contract changes.
+
+### Verification plan
+
+- Shared DayColumn markup and Storybook: Today/future start
+  `aria-expanded="false"` with completed titles absent; a past day starts
+  expanded; local toggle still hides and shows the group.
+- Planner e2e: complete a future-day task and assert the disclosure starts
+  collapsed; expand to reopen; complete on Today and inspect completed-card
+  treatment after expand; keep a previous-day column expanded for review;
+  dense-day geometry still places the disclosure below the last active card.
+- Re-run DayColumn stories, shared UI tests, focused Planner completion
+  journeys, formatting, architecture, MCP parity, lint, typecheck, and the app
+  build.

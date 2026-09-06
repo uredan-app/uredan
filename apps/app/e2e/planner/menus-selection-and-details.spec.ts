@@ -3,12 +3,14 @@ import { expect, test } from "@playwright/test";
 import {
   APP_URL,
   appNotification,
+  expandPlannerCompletedSection,
   expectNoDocumentOverflow,
   gotoPlanner,
   installSoundFeedbackProbe,
   isCompactLayout,
   openBraindumpOnCompactLayout,
   plannerActionStatus,
+  plannerCompletedDisclosure,
   plannerComposer,
   plannerTask,
   plannerTaskDayPicker,
@@ -214,11 +216,11 @@ test("sets task status from the desktop Planner context menu", async ({ page }, 
   statusMenu = page.getByRole("menu", { name: "Status", exact: true });
   await statusMenu.getByRole("menuitem", { name: "Done", exact: true }).click();
 
-  const day = page.locator('[data-task-group="2026-07-27"]');
-  await expect(day.getByRole("button", { name: "Completed, 1" })).toHaveAttribute(
+  await expect(plannerCompletedDisclosure(page, "2026-07-27", 1)).toHaveAttribute(
     "aria-expanded",
-    "true"
+    "false"
   );
+  await expandPlannerCompletedSection(page, "2026-07-27", 1);
   await expect(task.getByRole("button", { name: `Reopen: ${title}` })).toBeVisible();
   await expect(task.getByText("Done", { exact: true })).toBeVisible();
   await expect(plannerActionStatus(page)).toContainText(`${title} moved to Done.`);
@@ -360,7 +362,12 @@ test("clears a confirmed completion from desktop task selection", async ({ page 
   await firstTask
     .getByRole("button", { name: "Complete: Shape the day before it shapes you" })
     .click();
-  await expect(firstTask.getByRole("article")).not.toHaveAttribute("data-selected");
+  await expect(plannerCompletedDisclosure(page, "2026-07-27", 1)).toHaveAttribute(
+    "aria-expanded",
+    "false"
+  );
+  await expect(firstTask).toHaveCount(0);
+  await expect(page.locator('[data-slot="task-card"][data-selected]')).toHaveCount(0);
 
   await plannerTaskDetails(page, "demo-review", "Review launch notes", "2026-07-27").click({
     modifiers: ["Meta"]
@@ -570,6 +577,11 @@ test("runs frequent actions and opens the full task menu from a focused card", a
   await expect(plannerActionStatus(page)).toContainText("Copied 1 task as Markdown.");
 
   await page.keyboard.press("e");
+  await expect(plannerCompletedDisclosure(page, "2026-07-27", 1)).toHaveAttribute(
+    "aria-expanded",
+    "false"
+  );
+  await expandPlannerCompletedSection(page, "2026-07-27", 1);
   await expect(
     plannerTask(page, "demo-focus", "2026-07-27").getByRole("button", {
       name: `Reopen: ${title}`

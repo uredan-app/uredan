@@ -325,10 +325,24 @@ describe("shared product components", () => {
     expect(pastUnavailable).toContain(">—</span>");
   });
 
-  it("shows completed day tasks initially while preserving the disclosure", () => {
+  it("keeps completed day tasks collapsed on current and future days", () => {
     const html = renderToStaticMarkup(
       <DayColumn
         dateLabel="Today"
+        tasks={[task, { ...task, id: "task-2", title: "Finished review", completed: true }]}
+      />
+    );
+
+    expect(html).not.toContain("Finished review");
+    expect(html).toContain('aria-expanded="false"');
+    expect(html).toContain("Completed, 1");
+  });
+
+  it("shows completed day tasks on previous days", () => {
+    const html = renderToStaticMarkup(
+      <DayColumn
+        dateLabel="Yesterday"
+        isPast
         tasks={[task, { ...task, id: "task-2", title: "Finished review", completed: true }]}
       />
     );

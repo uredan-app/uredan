@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 
 import {
   APP_URL,
+  expandPlannerCompletedSection,
   gotoPlanner,
   installSoundFeedbackProbe,
   plannerTask,
@@ -47,6 +48,7 @@ test("changes task Status from the task card with a full touch target", async ({
       .getByRole("button", { name: "Status for Shape the day before it shapes you: Doing" })
       .click();
     await picker.getByRole("button", { name: "Done" }).click();
+    await expandPlannerCompletedSection(page, "2026-07-27", 1);
     await expect(
       task.getByRole("button", { name: "Reopen: Shape the day before it shapes you" })
     ).toBeVisible();

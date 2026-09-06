@@ -2,6 +2,7 @@ import { expect, test, type Locator } from "@playwright/test";
 
 import {
   appNotification,
+  expandPlannerCompletedSection,
   expectNoAxeViolations,
   expectNoDocumentOverflow,
   gotoPlanner,
@@ -9,6 +10,7 @@ import {
   isCompactLayout,
   openPlannerTaskPlanning,
   plannerActionStatus,
+  plannerCompletedDisclosure,
   plannerComposer,
   plannerTask,
   plannerTaskDate,
@@ -446,7 +448,7 @@ test("keeps a failed compact property edit open and rolls back its value", async
   await expect(duration).toHaveAccessibleName(`Planned time for ${title}: 45 minutes`);
 });
 
-test("shows completed planner tasks by default and still allows local collapse", async ({
+test("keeps completed future-day tasks collapsed by default and still allows local expand", async ({
   page
 }, testInfo) => {
   test.skip(
@@ -461,17 +463,47 @@ test("shows completed planner tasks by default and still allows local collapse",
   await completedTask.getByRole("button", { name: "Complete: Take a screen-free walk" }).click();
   await expect(tomorrow.getByLabel("0 minutes remaining planned time")).toHaveText("0m");
 
-  const disclosure = page
-    .locator('[data-task-group="2026-07-28"]')
-    .getByRole("button", { name: "Completed, 1" });
+  const disclosure = plannerCompletedDisclosure(page, "2026-07-28", 1);
+  await expect(disclosure).toHaveAttribute("aria-expanded", "false");
+  await expect(completedTask).toHaveCount(0);
+
+  await disclosure.click();
   await expect(disclosure).toHaveAttribute("aria-expanded", "true");
   await expect(
-    completedTask.getByRole("button", { name: "Reopen: Take a screen-free walk" })
+    plannerTask(page, "demo-walk", "2026-07-28").getByRole("button", {
+      name: "Reopen: Take a screen-free walk"
+    })
   ).toBeVisible();
 
   await disclosure.click();
   await expect(disclosure).toHaveAttribute("aria-expanded", "false");
-  await expect(completedTask).toHaveCount(0);
+  await expect(plannerTask(page, "demo-walk", "2026-07-28")).toHaveCount(0);
+});
+
+test("keeps completed previous-day tasks expanded by default", async ({ page }, testInfo) => {
+  test.skip(
+    testInfo.project.name !== "chromium-desktop-1280",
+    "One desktop reference covers the previous-day completed disclosure default."
+  );
+  await gotoPlanner(page);
+  await page.getByRole("button", { name: "Go to previous week" }).click();
+
+  const pastDay = page.locator('[data-task-group="2026-07-20"]');
+  const composer = pastDay.getByRole("textbox", { name: "Add task to Monday, July 20, 2026" });
+  await composer.fill("Review archived notes");
+  await composer.press("Enter");
+  await expect(composer).toHaveValue("");
+
+  const pastTask = pastDay.locator('[data-slot="task-card"]').filter({
+    hasText: "Review archived notes"
+  });
+  await pastTask.getByRole("button", { name: "Complete: Review archived notes" }).click();
+
+  const disclosure = pastDay.getByRole("button", { name: "Completed, 1" });
+  await expect(disclosure).toHaveAttribute("aria-expanded", "true");
+  await expect(
+    pastTask.getByRole("button", { name: "Reopen: Review archived notes" })
+  ).toBeVisible();
 });
 
 test("keeps the Completed disclosure below the final task in a dense day", async ({
@@ -520,6 +552,7 @@ test("uses a near-transparent completed surface and de-emphasizes past cards", a
   const today = page.locator('[data-task-group="2026-07-27"]');
   const task = plannerTask(page, "demo-focus", "2026-07-27");
   await task.getByRole("button", { name: "Complete: Shape the day before it shapes you" }).click();
+  await expandPlannerCompletedSection(page, "2026-07-27", 1);
   const completedCard = task.locator('[data-slot="task-card"]');
   const completedTitle = completedCard.locator('[data-slot="task-card-title"]');
   const reopen = task.getByRole("button", { name: "Reopen: Shape the day before it shapes you" });

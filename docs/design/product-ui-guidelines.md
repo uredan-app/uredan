@@ -2219,10 +2219,15 @@ day, Backlog, and no placement never changes List membership or due fields.
 No placement renders in Braindump. The same canonical task can appear in its
 single Planner destination, its optional List, and one or more smart views.
 
-Within each planner column and List section, completed tasks are expanded by
-default behind a labelled disclosure with a visible count. Braindump is the
-narrow exception: its completed section starts collapsed and lazily loads
-completed history only when opened. A user may collapse either group locally.
+Within each List section, completed tasks are expanded by default behind a
+labelled disclosure with a visible count. Planner day columns use a
+date-relative default: previous days start expanded so completed work is
+visible on review, while Today, future days, and weekly Backlog start
+collapsed so remaining work stays in front. Completing a task on a collapsed
+day hides that row behind the visible **Completed, _n_** count without adding
+a step to the completion action. Braindump remains the history-loading
+exception: its completed section starts collapsed and lazily loads completed
+history only when opened. A user may expand or collapse any group locally.
 Completed minutes are excluded from remaining totals, and direct reopening
 uses the same predictable focus fallback as active rows.
 

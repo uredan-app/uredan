@@ -106,6 +106,10 @@ export const Today: Story = {
     await expect(
       canvas.getByRole("textbox", { name: "Add task to Monday, July 27, 2026" })
     ).toHaveAttribute("placeholder", "Add a task");
+    const completedDisclosure = canvas.getByRole("button", { name: "Completed, 1" });
+    await expect(completedDisclosure).toHaveAttribute("aria-expanded", "false");
+    await expect(canvas.queryByText("Reply to Maya")).not.toBeInTheDocument();
+    await userEvent.click(completedDisclosure);
     await expect(canvas.getByText("Reply to Maya")).toBeVisible();
     await userEvent.click(canvas.getByRole("button", { name: "Completed, 1" }));
     await expect(canvas.queryByText("Reply to Maya")).not.toBeInTheDocument();
@@ -261,6 +265,23 @@ export const WeeklyBacklog: Story = {
   }
 };
 export const ReadOnly: Story = { args: { readOnly: true } };
+export const FutureDay: Story = {
+  args: {
+    dateLabel: "Tue",
+    dateSubLabel: "July 28",
+    dateAccessibleLabel: "Tuesday, July 28, 2026",
+    destinationId: "2026-07-28",
+    isToday: false
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByRole("button", { name: "Completed, 1" })).toHaveAttribute(
+      "aria-expanded",
+      "false"
+    );
+    await expect(canvas.queryByText("Reply to Maya")).not.toBeInTheDocument();
+  }
+};
 export const PastDay: Story = {
   args: { isToday: false, isPast: true },
   play: async ({ canvasElement }) => {
@@ -275,6 +296,7 @@ export const PastDay: Story = {
       "45m"
     );
     await expect(getComputedStyle(completedDisclosure.parentElement!).borderTopWidth).toBe("0px");
+    await expect(completedDisclosure).toHaveAttribute("aria-expanded", "true");
     await expect(getComputedStyle(composer).opacity).toBe("0.7");
     await expect(cards).toHaveLength(2);
     await expect(cards[0]).toHaveAttribute("data-deemphasized", "true");
