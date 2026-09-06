@@ -260,7 +260,7 @@ test("reorders full Plan task cards and drops one onto a snapped scheduled start
   await page.mouse.move(scheduleStart.x, scheduleStart.y);
   await page.mouse.down();
   await page.mouse.move(scheduleStart.x + 12, scheduleStart.y + 8, { steps: 3 });
-  await expect(taskToSchedule.locator("[data-task-drag-source-ghost]")).toBeVisible();
+  await expect(taskToSchedule).toHaveAttribute("data-task-dragging", "true");
   await page.mouse.move(targetBox!.x + targetBox!.width / 2, targetBox!.y + targetBox!.height / 2, {
     steps: 16
   });

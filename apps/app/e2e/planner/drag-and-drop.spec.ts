@@ -59,6 +59,7 @@ test("reorders a day with the keyboard and announces the final position", async 
   );
   await moveControl.focus();
   await moveControl.press("Space");
+  await expect(plannerDragStatus(page)).toContainText("Shape the day before it shapes you");
   await page.keyboard.press("ArrowDown");
   await page.keyboard.press("Space");
 
@@ -100,6 +101,7 @@ test("rolls back a failed reorder and reports it as one notification", async ({
   );
   await moveControl.focus();
   await moveControl.press("Space");
+  await expect(plannerDragStatus(page)).toContainText("Shape the day before it shapes you");
   await page.keyboard.press("ArrowDown");
   await page.keyboard.press("Space");
 
@@ -258,7 +260,7 @@ test("keeps dense-list pointer dragging free of catastrophic main-thread stalls"
   await page.mouse.move(start.x, start.y);
   await page.mouse.down();
   await page.mouse.move(start.x + 12, start.y + 8);
-  await expect(source.locator("[data-task-drag-source-ghost]")).toBeVisible();
+  await expect(source).toHaveAttribute("data-task-dragging", "true");
   await page.mouse.move(
     destinationBox!.x + destinationBox!.width * 0.8,
     destinationBox!.y + Math.min(destinationBox!.height - 120, 360),
@@ -307,8 +309,10 @@ test("reorders the first task to the end from empty space through a card-height 
   const trailingInsertion = today.locator('[data-planning-insertion="2026-07-27:2"]');
   const destinationBox = await destinationTask.boundingBox();
   const todayBox = await today.boundingBox();
+  const sourceBox = await source.boundingBox();
   expect(destinationBox).not.toBeNull();
   expect(todayBox).not.toBeNull();
+  expect(sourceBox).not.toBeNull();
 
   const start = await nonInteractiveTaskCardPoint(page, source);
   await page.mouse.move(start.x, start.y);
@@ -318,7 +322,7 @@ test("reorders the first task to the end from empty space through a card-height 
     "data-planner-panning",
     "true"
   );
-  await expect(source.locator("[data-task-drag-source-ghost]")).toBeVisible();
+  await expect(source).toHaveAttribute("data-task-dragging", "true");
   await page.mouse.move(
     destinationBox!.x + destinationBox!.width / 2,
     Math.min(todayBox!.y + todayBox!.height - 80, destinationBox!.y + destinationBox!.height + 240),
@@ -326,7 +330,10 @@ test("reorders the first task to the end from empty space through a card-height 
   );
 
   await expect(trailingInsertion).toHaveAttribute("data-drop-target", "true");
-  await expect(trailingInsertion).toHaveCSS("height", "80px");
+  // The gap opens to the dragged card's own height, not a fixed placeholder.
+  await expect
+    .poll(() => trailingInsertion.evaluate((element) => element.getBoundingClientRect().height))
+    .toBeCloseTo(sourceBox!.height, 0);
   await expect(trailingInsertion).toHaveCSS("margin-top", "0px");
   await expect(trailingInsertion).toHaveCSS("margin-bottom", "0px");
   await expect
@@ -361,6 +368,8 @@ test("opens the preceding insertion gap over the upper half of a task card", asy
   const destinationBox = await destinationTask.boundingBox();
   expect(destinationBox).not.toBeNull();
 
+  const sourceBox = await source.boundingBox();
+  expect(sourceBox).not.toBeNull();
   const start = await nonInteractiveTaskCardPoint(page, source);
   await page.mouse.move(start.x, start.y);
   await page.mouse.down();
@@ -376,7 +385,10 @@ test("opens the preceding insertion gap over the upper half of a task card", asy
   );
 
   await expect(precedingInsertion).toHaveAttribute("data-drop-target", "true");
-  await expect(precedingInsertion).toHaveCSS("height", "80px");
+  // The gap opens to the dragged card's own height, not a fixed placeholder.
+  await expect
+    .poll(() => precedingInsertion.evaluate((element) => element.getBoundingClientRect().height))
+    .toBeCloseTo(sourceBox!.height, 0);
   await page.mouse.up();
 
   await expect(todayTasks.nth(0)).toHaveAttribute("data-task-id", "demo-review");
@@ -400,6 +412,8 @@ test("opens the following insertion gap over the lower half of a task card", asy
   const destinationBox = await destinationTask.boundingBox();
   expect(destinationBox).not.toBeNull();
 
+  const sourceBox = await source.boundingBox();
+  expect(sourceBox).not.toBeNull();
   const start = await nonInteractiveTaskCardPoint(page, source);
   await page.mouse.move(start.x, start.y);
   await page.mouse.down();
@@ -422,7 +436,10 @@ test("opens the following insertion gap over the lower half of a task card", asy
   );
 
   await expect(followingInsertion).toHaveAttribute("data-drop-target", "true");
-  await expect(followingInsertion).toHaveCSS("height", "80px");
+  // The gap opens to the dragged card's own height, not a fixed placeholder.
+  await expect
+    .poll(() => followingInsertion.evaluate((element) => element.getBoundingClientRect().height))
+    .toBeCloseTo(sourceBox!.height, 0);
   await page.mouse.up();
 
   await expect(todayTasks.nth(0)).toHaveAttribute("data-task-id", "demo-review");
