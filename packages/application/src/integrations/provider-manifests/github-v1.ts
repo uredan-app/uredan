@@ -1,14 +1,10 @@
 import { parseIntegrationProviderManifest } from "../provider-manifest";
 
 const unsupported = { support: "unsupported" } as const;
-const githubIssuePullRequestPermissions = [
+const githubReadPermissions = [
   "github-app:repository-metadata:read",
   "github-app:issues:read",
   "github-app:pull-requests:read"
-] as const;
-const githubDiscussionPermissions = [
-  "github-app:repository-metadata:read",
-  "github-app:discussions:read"
 ] as const;
 const unsupportedOperation = { observation: unsupported, command: unsupported } as const;
 const observedOperation = {
@@ -57,11 +53,6 @@ export const githubProviderManifestV1 = parseIntegrationProviderManifest({
       {
         resourceType: "pull_request",
         pattern: "^/[A-Za-z0-9](?:[A-Za-z0-9-]{0,99})/[A-Za-z0-9._-]{1,100}/pull/[1-9][0-9]*$"
-      },
-      {
-        resourceType: "discussion",
-        pattern:
-          "^/[A-Za-z0-9](?:[A-Za-z0-9-]{0,99})/[A-Za-z0-9._-]{1,100}/discussions/[1-9][0-9]*$"
       }
     ],
     query: "forbidden",
@@ -94,7 +85,7 @@ export const githubProviderManifestV1 = parseIntegrationProviderManifest({
       directions: {
         observe: {
           support: "supported",
-          minimumScopes: githubIssuePullRequestPermissions,
+          minimumScopes: githubReadPermissions,
           escalatedScopes: [],
           providerAccess: "read_only",
           activation: "explicit",
@@ -103,66 +94,7 @@ export const githubProviderManifestV1 = parseIntegrationProviderManifest({
         },
         capture_link: {
           support: "supported",
-          minimumScopes: githubIssuePullRequestPermissions,
-          escalatedScopes: [],
-          providerAccess: "read_only",
-          activation: "explicit",
-          confirmation: "explicit_action",
-          disableBehavior: "stop_future_work"
-        },
-        prepare_externally: unsupported,
-        publish_after_review: unsupported,
-        keep_selected_fields_in_sync: unsupported
-      },
-      fields: [
-        {
-          field: "source.title",
-          authority: "provider",
-          directions: ["observe", "capture_link"]
-        },
-        {
-          field: "source.lifecycle_state",
-          authority: "provider",
-          directions: ["observe", "capture_link"]
-        },
-        {
-          field: "source.relationship",
-          authority: "provider",
-          directions: ["observe", "capture_link"]
-        },
-        {
-          field: "source.external_url",
-          authority: "provider",
-          directions: ["observe", "capture_link"]
-        },
-        {
-          field: "task.lifecycle",
-          authority: "uredan",
-          directions: ["capture_link"]
-        },
-        {
-          field: "task.planning",
-          authority: "uredan",
-          directions: ["capture_link"]
-        }
-      ]
-    },
-    {
-      id: "available_discussions_work",
-      resourceTypes: ["discussion"],
-      directions: {
-        observe: {
-          support: "supported",
-          minimumScopes: githubDiscussionPermissions,
-          escalatedScopes: [],
-          providerAccess: "read_only",
-          activation: "explicit",
-          confirmation: "not_required",
-          disableBehavior: "stop_future_work"
-        },
-        capture_link: {
-          support: "supported",
-          minimumScopes: githubDiscussionPermissions,
+          minimumScopes: githubReadPermissions,
           escalatedScopes: [],
           providerAccess: "read_only",
           activation: "explicit",

@@ -8,6 +8,7 @@ import {
   createIntegrationProviderRegistry,
   gmailProviderManifestV1,
   githubProviderManifestV1,
+  githubProviderManifestV2,
   googleCalendarProviderManifestV1,
   integrationDirections,
   integrationProviderRegistry,
@@ -99,6 +100,7 @@ describe("integration provider manifests", () => {
   it("registers only exact, unique provider manifest versions", () => {
     expect(integrationProviderRegistry.manifests.map(({ provider }) => provider)).toEqual([
       "github",
+      "github",
       "gmail",
       "google_calendar"
     ]);
@@ -106,7 +108,9 @@ describe("integration provider manifests", () => {
       githubProviderManifestV1
     );
     expect(integrationProviderRegistry.getExact("gmail", 1)).toStrictEqual(gmailProviderManifestV1);
-    expect(integrationProviderRegistry.getExact("github", 2)).toBeNull();
+    expect(integrationProviderRegistry.getExact("github", 2)).toStrictEqual(
+      githubProviderManifestV2
+    );
     expectRegistryConstructionError(
       [githubProviderManifestV1, githubProviderManifestV1],
       "duplicate_manifest_version"
@@ -286,7 +290,7 @@ describe("integration provider manifests", () => {
       })
     ).toBe("https://github.com/uredan-app/uredan/issues/193");
     expect(
-      assertIntegrationProviderUrl(githubProviderManifestV1, {
+      assertIntegrationProviderUrl(githubProviderManifestV2, {
         resourceType: "discussion",
         url: "https://github.com/uredan-app/uredan/discussions/524"
       })
@@ -380,9 +384,9 @@ describe("integration provider manifests", () => {
 
   it("activates Discussions only with the independent Discussions-read permission", () => {
     expect(
-      assertIntegrationProviderPolicy(githubProviderManifestV1, {
+      assertIntegrationProviderPolicy(githubProviderManifestV2, {
         provider: "github",
-        manifestVersion: 1,
+        manifestVersion: 2,
         grantedScopes: ["github-app:repository-metadata:read", "github-app:discussions:read"],
         enabledCapabilities: [
           {
@@ -401,9 +405,9 @@ describe("integration provider manifests", () => {
       }
     ]);
     expect(() =>
-      assertIntegrationProviderPolicy(githubProviderManifestV1, {
+      assertIntegrationProviderPolicy(githubProviderManifestV2, {
         provider: "github",
-        manifestVersion: 1,
+        manifestVersion: 2,
         grantedScopes: githubReadPermissions,
         enabledCapabilities: [
           {

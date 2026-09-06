@@ -3,6 +3,7 @@ import {
   type ReadonlyIntegrationProviderManifest
 } from "./provider-manifest";
 import { githubProviderManifestV1 } from "./provider-manifests/github-v1";
+import { githubProviderManifestV2 } from "./provider-manifests/github-v2";
 import { gmailProviderManifestV1 } from "./provider-manifests/gmail-v1";
 import { googleCalendarProviderManifestV1 } from "./provider-manifests/google-calendar-v1";
 
@@ -79,5 +80,6 @@ export function createIntegrationProviderRegistry(
 export const integrationProviderRegistry = createIntegrationProviderRegistry([
   gmailProviderManifestV1,
   githubProviderManifestV1,
+  githubProviderManifestV2,
   googleCalendarProviderManifestV1
 ]);
