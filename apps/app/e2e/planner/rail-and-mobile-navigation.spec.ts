@@ -1455,9 +1455,12 @@ test("keeps each weekly backlog isolated while preserving it across navigation",
     await nextWeekBacklogButton.click();
   }
   await expect(plannerTask(page, "demo-focus", "backlog:2026-08-03")).toHaveCount(0);
-  await expect(
-    page.getByRole("group", { name: "Backlog for week of August 3, 2026" })
-  ).toBeVisible();
+  if (!isCompactLayout(page)) {
+    // The continuous rail keeps an unopened Backlog collapsed into its group.
+    await expect(
+      page.getByRole("group", { name: "Backlog for week of August 3, 2026" })
+    ).toBeVisible();
+  }
 
   await page.getByRole("button", { name: "Go to previous week" }).click();
   if (isCompactLayout(page)) {
