@@ -56,6 +56,14 @@ const sourceTabs = (
 const meta = {
   title: "Product/AvailableWorkPanel",
   component: AvailableWorkPanel,
+  decorators: [
+    (Story) => (
+      <div className="w-80 max-w-full">
+        <Story />
+      </div>
+    )
+  ],
+  parameters: { layout: "padded" },
   args: {
     id: "available-work-github",
     items: [item],
@@ -333,16 +341,33 @@ export const DiscussionsEnabled: Story = {
       }
     ]
   },
+  parameters: { viewport: { defaultViewport: "tablet" } },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const discussions = await waitFor(() => {
+      const tab = canvas.getByRole("tab", { name: "Discussions" });
+      expect(tab).toBeVisible();
+      return tab;
+    });
+    await expect(canvas.getByRole("tab", { name: "All" })).toBeInTheDocument();
+    await expect(canvas.getByRole("tab", { name: "Issues" })).toBeInTheDocument();
+    await expect(canvas.getByRole("tab", { name: "Pull requests" })).toBeInTheDocument();
+    await expect(discussions).toHaveTextContent("Discuss");
+    await expect(
+      discussions.querySelector('[data-work-kind-icon="discussion"]')
+    ).toBeInTheDocument();
+    await expect(canvas.getByText(/Discussion · Open · Authored/)).toBeVisible();
+    await userEvent.click(discussions);
+    await expect(onItemKindChange).toHaveBeenCalledWith("discussion");
+  }
+};
+
+export const DiscussionsEnabledNarrow: Story = {
+  ...DiscussionsEnabled,
+  parameters: { viewport: { defaultViewport: "mobile1" } },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await expect(canvas.getByRole("tab", { name: "Discussions" })).toBeVisible();
-    await expect(
-      canvas
-        .getByRole("tab", { name: "Discussions" })
-        .querySelector('[data-work-kind-icon="discussion"]')
-    ).toBeInTheDocument();
-    await expect(canvas.getByText(/Discussion · Open · Authored/)).toBeVisible();
-    await userEvent.click(canvas.getByRole("tab", { name: "Discussions" }));
-    await expect(onItemKindChange).toHaveBeenCalledWith("discussion");
+    await expect(canvasElement.scrollWidth).toBeLessThanOrEqual(canvasElement.clientWidth);
   }
 };

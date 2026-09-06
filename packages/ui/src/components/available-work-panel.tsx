@@ -116,6 +116,11 @@ function GithubWorkKindIcon({ itemKind }: { itemKind: AvailableWorkItem["itemKin
   return <Icon className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />;
 }
 
+const githubKindTabClassName = cn(
+  buttonVariants({ variant: "ghost", size: "sm" }),
+  "min-w-0 flex-1 gap-1 px-1.5 text-xs data-[active]:bg-background data-[active]:shadow-sm"
+);
+
 function relationshipLabel(value: AvailableWorkItem["relationship"]): string {
   return {
     none: "Available",
@@ -390,57 +395,38 @@ export function AvailableWorkPanel({
           <Tabs.List
             aria-label="GitHub work type"
             activateOnFocus
-            className={cn(
-              "grid rounded-lg bg-muted/70 p-1",
-              discussionsEnabled ? "grid-cols-4" : "grid-cols-3"
-            )}
+            className="flex min-w-0 rounded-lg bg-muted/70 p-1"
           >
-            <Tabs.Tab
-              value="all"
-              disabled={!onItemKindChange}
-              className={cn(
-                buttonVariants({ variant: "ghost", size: "sm" }),
-                "min-w-0 px-2 text-xs data-[active]:bg-background data-[active]:shadow-sm"
-              )}
-            >
-              All
+            <Tabs.Tab value="all" disabled={!onItemKindChange} className={githubKindTabClassName}>
+              <span className="truncate">All</span>
             </Tabs.Tab>
             <Tabs.Tab
               value="issue"
               aria-label="Issues"
               disabled={!onItemKindChange}
-              className={cn(
-                buttonVariants({ variant: "ghost", size: "sm" }),
-                "min-w-0 gap-1 px-2 text-xs data-[active]:bg-background data-[active]:shadow-sm"
-              )}
+              className={githubKindTabClassName}
             >
               <CircleDotIcon data-work-kind-icon="issue" aria-hidden="true" />
-              Issues
+              <span className="truncate">Issues</span>
             </Tabs.Tab>
             <Tabs.Tab
               value="pull_request"
               aria-label="Pull requests"
               disabled={!onItemKindChange}
-              className={cn(
-                buttonVariants({ variant: "ghost", size: "sm" }),
-                "min-w-0 gap-1 px-2 text-xs data-[active]:bg-background data-[active]:shadow-sm"
-              )}
+              className={githubKindTabClassName}
             >
               <GitPullRequestIcon data-work-kind-icon="pull-request" aria-hidden="true" />
-              PRs
+              <span className="truncate">PRs</span>
             </Tabs.Tab>
             {discussionsEnabled ? (
               <Tabs.Tab
                 value="discussion"
                 aria-label="Discussions"
                 disabled={!onItemKindChange}
-                className={cn(
-                  buttonVariants({ variant: "ghost", size: "sm" }),
-                  "min-w-0 gap-1 px-2 text-xs data-[active]:bg-background data-[active]:shadow-sm"
-                )}
+                className={githubKindTabClassName}
               >
                 <MessagesSquareIcon data-work-kind-icon="discussion" aria-hidden="true" />
-                Discuss
+                <span className="truncate">Discuss</span>
               </Tabs.Tab>
             ) : null}
           </Tabs.List>
