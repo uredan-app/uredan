@@ -235,6 +235,7 @@ describe("inert Azure DevOps provider manifest", () => {
     expect(integrationProviderRegistry.getExact("azure_devops", 1)).toBeNull();
     expect(integrationProviderRegistry.manifests.map(({ provider }) => provider)).toEqual([
       "github",
+      "github",
       "gmail",
       "google_calendar"
     ]);
