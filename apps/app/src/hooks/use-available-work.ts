@@ -491,33 +491,30 @@ export function useAvailableWork(input: {
     [input]
   );
 
-  const resolveExactUrl = useCallback(
-    async (value: string): Promise<AvailableWorkItem | null> => {
-      const exact = exactGithubItemQuery(value.trim());
-      if (!exact) return null;
-      const search = new URLSearchParams({
-        query: exact.query,
-        itemKind: exact.itemKind,
-        pageSize: "100"
-      });
-      const response = await fetch(`/api/work-sources/available/v2?${search.toString()}`, {
-        cache: "no-store",
-        headers: { Accept: "application/json" }
-      });
-      if (!response.ok) return null;
-      const page = parseAvailableWorkResponse(await response.json());
-      return (
-        page.items.find(
-          (item) =>
-            item.repository.owner.toLowerCase() === exact.owner.toLowerCase() &&
-            item.repository.name.toLowerCase() === exact.repository.toLowerCase() &&
-            item.repository.number === exact.number &&
-            item.itemKind === exact.itemKind
-        ) ?? null
-      );
-    },
-    []
-  );
+  const resolveExactUrl = useCallback(async (value: string): Promise<AvailableWorkItem | null> => {
+    const exact = exactGithubItemQuery(value.trim());
+    if (!exact) return null;
+    const search = new URLSearchParams({
+      query: exact.query,
+      itemKind: exact.itemKind,
+      pageSize: "100"
+    });
+    const response = await fetch(`/api/work-sources/available/v2?${search.toString()}`, {
+      cache: "no-store",
+      headers: { Accept: "application/json" }
+    });
+    if (!response.ok) return null;
+    const page = parseAvailableWorkResponse(await response.json());
+    return (
+      page.items.find(
+        (item) =>
+          item.repository.owner.toLowerCase() === exact.owner.toLowerCase() &&
+          item.repository.name.toLowerCase() === exact.repository.toLowerCase() &&
+          item.repository.number === exact.number &&
+          item.itemKind === exact.itemKind
+      ) ?? null
+    );
+  }, []);
 
   const loadMore = useCallback(async () => {
     if (!nextCursor || loadingMore) return;
