@@ -935,13 +935,7 @@ export function PlannerClient({
 
     window.addEventListener("popstate", restorePlannerDateFromHistory);
     return () => window.removeEventListener("popstate", restorePlannerDateFromHistory);
-  }, [
-    alignPlannerGroup,
-    resolveTodayEntryGroup,
-    resolveWeekEntryGroup,
-    setMobileView,
-    today
-  ]);
+  }, [alignPlannerGroup, resolveTodayEntryGroup, resolveWeekEntryGroup, setMobileView, today]);
 
   const replicaReadOnly = replicaSnapshot?.entitlement?.canWrite === false;
   const readOnly =
@@ -1339,6 +1333,9 @@ export function PlannerClient({
     const group = programmaticAlignGroupRef.current;
     if (!group) return;
     scrollRecycleLockedRef.current = true;
+    // Re-read Braindump and Quick Links geometry after those flags commit.
+    void braindumpCollapsed;
+    void plannerQuickLinks.visible;
     alignPlannerGroup(group);
     requestAnimationFrame(() => {
       requestAnimationFrame(() => {
