@@ -73,9 +73,35 @@ export const Duration: Story = {
     await expect(trigger).toHaveTextContent("45m");
     await userEvent.click(trigger);
     const dialog = body.getByRole("dialog", { name: "Planned time" });
-    await expect(within(dialog).getByLabelText("Duration")).toHaveValue("45m");
+    const duration = within(dialog).getByLabelText("Duration");
+    await expect(duration).toHaveValue("45m");
+    await expect(within(dialog).queryByText("Duration")).not.toBeInTheDocument();
+    await waitFor(async () => {
+      await expect(duration).toHaveFocus();
+    });
     await waitFor(async () => {
       await expect(within(dialog).getByRole("button", { name: "5m" })).toBeVisible();
+    });
+
+    const preset = within(dialog).getByRole("button", { name: "5m" });
+    const save = within(dialog).getByRole("button", { name: "Save" });
+    await expect(
+      duration.compareDocumentPosition(preset) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeGreaterThan(0);
+    await expect(
+      preset.compareDocumentPosition(save) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeGreaterThan(0);
+    await expect(save.querySelector("svg")).toBeInTheDocument();
+
+    const hint = within(dialog).getByRole("button", { name: "Planned time format" });
+    await expect(
+      within(dialog).getByText("Enter minutes or a compact duration such as 1h30 or 1 30.")
+    ).toHaveClass("sr-only");
+    await userEvent.hover(hint);
+    await waitFor(async () => {
+      await expect(
+        canvasElement.ownerDocument.querySelector('[data-slot="tooltip-content"]')
+      ).toHaveTextContent("Enter minutes or a compact duration such as 1h30 or 1 30.");
     });
   }
 };
@@ -117,6 +143,39 @@ export const DurationSuggestion: Story = {
     await waitFor(async () => {
       await expect(body.queryByRole("dialog", { name: "Planned time" })).not.toBeInTheDocument();
     });
+  }
+};
+
+const clearDuration = fn();
+
+export const DurationClear: Story = {
+  render: () => (
+    <TaskDurationPicker
+      value={45}
+      taskTitle="Prepare weekly review"
+      onSuggest={suggestDuration}
+      onSelect={clearDuration}
+    />
+  ),
+  play: async ({ canvasElement }) => {
+    clearDuration.mockClear();
+    const canvas = within(canvasElement);
+    const body = within(canvasElement.ownerDocument.body);
+    await userEvent.click(
+      canvas.getByRole("button", {
+        name: "Planned time for Prepare weekly review: 45 minutes"
+      })
+    );
+    const dialog = body.getByRole("dialog", { name: "Planned time" });
+    const clear = within(dialog).getByRole("button", { name: "Clear planned time" });
+    const suggestion = within(dialog).getByRole("button", { name: "Suggest time" });
+    await expect(clear).not.toHaveTextContent("Clear planned time");
+    await expect(
+      clear.compareDocumentPosition(suggestion) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeGreaterThan(0);
+    await expect(within(dialog).getByLabelText("Duration")).toHaveValue("45m");
+    await userEvent.click(clear);
+    await expect(clearDuration).toHaveBeenCalledWith(null);
   }
 };
 
@@ -202,11 +261,16 @@ export const UnsetDuration: Story = {
   ),
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
+    const body = within(canvasElement.ownerDocument.body);
+    const trigger = canvas.getByRole("button", {
+      name: "Planned time for Prepare weekly review: Not set"
+    });
+    await expect(trigger).toBeVisible();
+    await userEvent.click(trigger);
+    const dialog = body.getByRole("dialog", { name: "Planned time" });
     await expect(
-      canvas.getByRole("button", {
-        name: "Planned time for Prepare weekly review: Not set"
-      })
-    ).toBeVisible();
+      within(dialog).queryByRole("button", { name: "Clear planned time" })
+    ).not.toBeInTheDocument();
   }
 };
 
