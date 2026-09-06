@@ -538,8 +538,11 @@ test("keeps the week Backlog first in the continuous dated rail", async ({ page 
       element.scrollLeft += 480;
     });
     await page.getByRole("button", { name: "Return to Today" }).click();
-    await expect.poll(currentInset).toBeGreaterThanOrEqual(10);
-    await expect.poll(currentInset).toBeLessThanOrEqual(14);
+    // With Braindump collapsed, Backlog is the first rail column and sits flush
+    // with the scroller after Quick Links. The 12px inset applies after the
+    // pinned Braindump rail or when a later column such as Today is the target.
+    await expect.poll(currentInset).toBeGreaterThanOrEqual(-1);
+    await expect.poll(currentInset).toBeLessThanOrEqual(2);
 
     const collapseBacklog = page.getByRole("button", {
       name: "Collapse Backlog for week of July 27, 2026"
@@ -909,7 +912,18 @@ test("keeps Backlog before Monday when Today is late in the week", async ({
     element.scrollLeft += 480;
   });
   await page.getByRole("button", { name: "Return to Today" }).click();
-  await assertWeekFirst();
+  await expect.poll(() => plannerGroupInset(page, "backlog:2026-07-27")).toBeGreaterThanOrEqual(-1);
+  await expect.poll(() => plannerGroupInset(page, "backlog:2026-07-27")).toBeLessThanOrEqual(2);
+  await expect
+    .poll(
+      async () =>
+        (await plannerGroupInset(page, "2026-07-27")) -
+        (await plannerGroupInset(page, "backlog:2026-07-27"))
+    )
+    .toBeGreaterThan(70);
+  await expect(
+    page.getByRole("button", { name: "Show Backlog for week of July 27, 2026" })
+  ).toHaveAttribute("aria-expanded", "false");
 });
 
 test("pans the continuous desktop rail by dragging empty board space", async ({
