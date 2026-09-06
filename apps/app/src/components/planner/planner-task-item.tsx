@@ -852,6 +852,7 @@ export function SortableTask({
     <div
       ref={cardContainerRef}
       data-task-id={task.id}
+      data-task-dragging={isDragging || undefined}
       data-task-dropping={isDropping || undefined}
       className={cn(
         "relative w-full min-w-0 max-w-full",

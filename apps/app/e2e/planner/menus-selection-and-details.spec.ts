@@ -220,7 +220,7 @@ test("sets task status from the desktop Planner context menu", async ({ page }, 
     "true"
   );
   await expect(task.getByRole("button", { name: `Reopen: ${title}` })).toBeVisible();
-  await expect(task.getByText("Done", { exact: true })).toBeVisible();
+  await expect(task.getByRole("button", { name: `Status for ${title}: Done` })).toBeVisible();
   await expect(plannerActionStatus(page)).toContainText(`${title} moved to Done.`);
 });
 

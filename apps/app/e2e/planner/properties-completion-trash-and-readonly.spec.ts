@@ -47,8 +47,9 @@ test("keeps the focused composer outline inside the day and exposes List assignm
     contentBox!.x + contentBox!.width - composerBox!.x - composerBox!.width
   ).toBeGreaterThanOrEqual(4);
 
-  const listControl = plannerTask(page, "demo-focus", "2026-07-27").getByRole("combobox", {
-    name: "List for Shape the day before it shapes you: No list"
+  const focusTask = plannerTask(page, "demo-focus", "2026-07-27");
+  const listControl = focusTask.getByRole("combobox", {
+    name: "List for Shape the day before it shapes you: Planning"
   });
   await expect(listControl).toBeVisible();
   await listControl.click();
@@ -61,10 +62,14 @@ test("uses the compact default List action for an unassigned task", async ({ pag
   test.skip(!runsInteractionChecks(testInfo), "Runs on the browser/form-factor reference matrix.");
   await gotoPlanner(page);
 
-  const task = plannerTask(page, "demo-focus", "2026-07-27");
+  // Every demo task planned into a day belongs to the Planning List, so the
+  // unassigned affordance is only reachable from a Braindump card.
+  const task = plannerTask(page, "demo-book", "braindump");
   const listControl = task.getByRole("combobox", {
-    name: "List for Shape the day before it shapes you: No list"
+    name: "List for Book the dentist appointment: No list"
   });
+  // An unset card control stays collapsed until the card is hovered or focused.
+  await task.hover();
   await expect(listControl).toBeVisible();
   await expect(listControl.locator('[data-task-list-icon="default"]')).toBeVisible();
   await expect(listControl.locator('[data-task-list-icon="none"]')).toHaveCount(0);
@@ -76,7 +81,7 @@ test("uses the compact default List action for an unassigned task", async ({ pag
   await page.keyboard.press("Escape");
   await expect(listControl).toBeFocused();
   await expectNoDocumentOverflow(page);
-  await expectNoAxeViolations(page, '[data-task-id="demo-focus"]');
+  await expectNoAxeViolations(page, '[data-task-id="demo-book"]');
 });
 
 test("keeps canonical and planned-repeat cards on the same composer spacing rhythm", async ({
@@ -367,8 +372,8 @@ test("edits compact task properties without badges or task details", async ({ pa
 
   await task.getByRole("button", { name: `Planned time for ${title}: 30 minutes` }).click();
   const durationEditor = page.getByRole("dialog", { name: "Planned time" });
-  await durationEditor.getByLabel("Hours").fill("5");
-  await durationEditor.getByLabel("Minutes").fill("30");
+  // The editor takes one combined duration value rather than hour and minute fields.
+  await durationEditor.getByLabel("Duration").fill("5h 30m");
   await durationEditor.getByRole("button", { name: "Save" }).click();
   const multiHourDuration = task.getByRole("button", {
     name: `Planned time for ${title}: 5 hours 30 minutes`
