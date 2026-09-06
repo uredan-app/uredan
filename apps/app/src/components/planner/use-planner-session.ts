@@ -183,9 +183,19 @@ export function usePlannerSession({
         const currentTasks = new Map(
           flattenTaskGroups(current.authoritative).map((task) => [task.id, task])
         );
-        const tasks = snapshot.tasks.map((task) =>
-          mergePlannerReplicaSnapshotTask(task, currentTasks.get(task.id))
+        const replicaTaskIds = new Set(snapshot.tasks.map(({ id }) => id));
+        // A checklist task belongs to its parent, and the replica may not hold
+        // one yet. Rebuilding from the replica alone would drop a child the
+        // owner just planned into a day before it has been synchronized.
+        const retainedChecklistTasks = [...currentTasks.values()].filter(
+          (task) => task.parentTaskId != null && !replicaTaskIds.has(task.id)
         );
+        const tasks = [
+          ...snapshot.tasks.map((task) =>
+            mergePlannerReplicaSnapshotTask(task, currentTasks.get(task.id))
+          ),
+          ...retainedChecklistTasks
+        ];
         return {
           ...current,
           authoritative: createPlannerMutationState(
