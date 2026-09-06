@@ -666,6 +666,8 @@ test("exposes next week's Backlog in the menu and moves a focused task with B", 
   );
 
   await page.getByRole("button", { name: "Go to next week" }).click();
+  // A week the owner has not opened keeps its Backlog collapsed.
+  await page.getByRole("button", { name: "Show Backlog for week of August 3, 2026" }).click();
   const movedTask = plannerTask(page, "demo-focus", "backlog:2026-08-03");
   await expect(movedTask).toBeVisible();
   await plannerTaskDetails(page, "demo-focus", title, "backlog:2026-08-03").focus();

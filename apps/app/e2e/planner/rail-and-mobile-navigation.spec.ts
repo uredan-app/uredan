@@ -183,11 +183,12 @@ test("configures, filters, dismisses, and restores desktop Planner quick links",
   await expect(plannerTask(page, "demo-review", "2026-07-27")).toBeVisible();
   await expect(plannerTask(page, "demo-book")).toHaveCount(0);
   await expect(plannerTask(page, "demo-idea")).toHaveCount(0);
+  // Card moves stay available under a sidebar filter (#603).
   await expect(
     plannerTask(page, "demo-focus", "2026-07-27").getByRole("button", {
       name: /Move Shape the day before it shapes you/
     })
-  ).toBeDisabled();
+  ).toBeEnabled();
 
   await planning.click({ button: "right" });
   const options = page.getByRole("menu");
@@ -413,7 +414,15 @@ test("enters the recycled desktop rail at its leading visible day without repagi
 
   const noticeDismissal = page.getByRole("button", { name: "Dismiss alpha notice" });
   await noticeDismissal.focus();
-  await page.keyboard.press("Tab");
+  // The quick-links sidebar sits between the notice and the rail, so tab until
+  // focus first enters the rail rather than assuming it is one stop away.
+  for (let step = 0; step < 12; step += 1) {
+    await page.keyboard.press("Tab");
+    const enteredRail = await page.evaluate(() =>
+      Boolean(document.activeElement?.closest("[data-planner-scroll-container]"))
+    );
+    if (enteredRail) break;
+  }
   await expect(
     page.locator(
       `[data-task-group="${before.leadingDate}"] [data-slot="task-composer"] [data-task-composer-title]`
@@ -428,7 +437,14 @@ test("enters the recycled desktop rail at its leading visible day without repagi
     )
     .toBeLessThanOrEqual(1);
 
-  await page.keyboard.press("Shift+Tab");
+  // Leaving the rail passes back through the quick-links sidebar.
+  for (let step = 0; step < 12; step += 1) {
+    await page.keyboard.press("Shift+Tab");
+    const atNotice = await page.evaluate(
+      () => document.activeElement?.getAttribute("aria-label") === "Dismiss alpha notice"
+    );
+    if (atNotice) break;
+  }
   await expect(noticeDismissal).toBeFocused();
   await expect
     .poll(() =>
@@ -1360,6 +1376,10 @@ test("keeps an arbitrary date-only task across navigation and reload", async ({
   await expect(page.getByRole("button", { name: "Return to Today" })).toBeVisible();
 
   async function openDestinationRange() {
+    await expect(page.locator('[data-planner-ready="true"]')).toBeVisible();
+    // A reload restores the visible week, so anchor on Today before advancing.
+    const returnToToday = page.getByRole("button", { name: "Return to Today" });
+    if (await returnToToday.isVisible()) await returnToToday.click();
     for (let offset = 0; offset < 3; offset += 1) {
       await page.getByRole("button", { name: "Go to next week" }).click();
     }
@@ -1419,7 +1439,7 @@ test("keeps each weekly backlog isolated while preserving it across navigation",
   }
   await expect(plannerTask(page, "demo-focus", "backlog:2026-08-03")).toHaveCount(0);
   await expect(
-    page.getByRole("region", { name: "Weekly backlog for August 3, 2026 tasks" })
+    page.getByRole("group", { name: "Backlog for week of August 3, 2026" })
   ).toBeVisible();
 
   await page.getByRole("button", { name: "Go to previous week" }).click();
