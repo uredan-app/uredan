@@ -358,7 +358,6 @@ export type TasksClientProps = {
    */
   automaticDurationEnabled?: boolean;
   workSourcesEnabled?: boolean;
-  githubDiscussionsEnabled?: boolean;
   initialView: TaskLibraryView;
   initialQuery?: string;
   initialPriorities?: TaskLibraryPriority[];

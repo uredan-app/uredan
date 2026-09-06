@@ -121,7 +121,7 @@ export const Default: Story = {
         .getByRole("tab", { name: "Pull requests" })
         .querySelector('[data-work-kind-icon="pull-request"]')
     ).toBeInTheDocument();
-    await expect(canvas.queryByRole("tab", { name: "Discussions" })).not.toBeInTheDocument();
+    await expect(canvas.getByRole("tab", { name: "Discussions" })).toBeInTheDocument();
     const filter = canvas.getByRole("button", {
       name: "Filter GitHub work, no additional filters"
     });
@@ -326,9 +326,8 @@ export const ReadOnlyNarrow: Story = {
   }
 };
 
-export const DiscussionsEnabled: Story = {
+export const DiscussionItem: Story = {
   args: {
-    discussionsEnabled: true,
     items: [
       {
         ...item,
@@ -362,8 +361,8 @@ export const DiscussionsEnabled: Story = {
   }
 };
 
-export const DiscussionsEnabledNarrow: Story = {
-  ...DiscussionsEnabled,
+export const DiscussionItemNarrow: Story = {
+  ...DiscussionItem,
   parameters: { viewport: { defaultViewport: "mobile1" } },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);

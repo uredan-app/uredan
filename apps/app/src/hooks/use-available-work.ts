@@ -243,13 +243,6 @@ type AvailableWorkTaskDraft = Readonly<{
   labelIds?: string[];
 }>;
 
-function visibleAvailableWorkItems(
-  items: readonly AvailableWorkItem[],
-  discussionsEnabled: boolean
-): AvailableWorkItem[] {
-  return discussionsEnabled ? [...items] : items.filter((item) => item.itemKind !== "discussion");
-}
-
 function exactGithubItemQuery(value: string): {
   query: string;
   itemKind: "issue" | "pull_request" | "discussion";
@@ -292,7 +285,6 @@ function exactGithubItemQuery(value: string): {
 
 export function useAvailableWork(input: {
   enabled: boolean;
-  discussionsEnabled?: boolean;
   seenStateIdentity?: string | null;
   defaultDestination: AvailableWorkDestinationInput;
   destinations: readonly AvailableWorkDestinationOption[];
@@ -326,12 +318,6 @@ export function useAvailableWork(input: {
     () => ({ query, itemKind, relationship, organization, repository, lifecycle, updated }),
     [itemKind, lifecycle, organization, query, relationship, repository, updated]
   );
-
-  useEffect(() => {
-    if (!input.discussionsEnabled && itemKind === "discussion") {
-      setItemKind("all");
-    }
-  }, [input.discussionsEnabled, itemKind]);
 
   const setUpdated = useCallback((nextUpdated: AvailableWorkUpdatedFilter) => {
     setUpdatedReferenceTime(new Date());
@@ -388,7 +374,7 @@ export function useAvailableWork(input: {
           return parseAvailableWorkResponse(await response.json());
         })
         .then((page) => {
-          setItems(visibleAvailableWorkItems(page.items, Boolean(input.discussionsEnabled)));
+          setItems([...page.items]);
           setNextCursor(page.nextCursor);
           setSourcesConfigured(page.sourcesConfigured);
           setFacets(page.facets);
@@ -408,7 +394,7 @@ export function useAvailableWork(input: {
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [filters, input.discussionsEnabled, input.enabled, revision, updatedReferenceTime]);
+  }, [filters, input.enabled, revision, updatedReferenceTime]);
 
   const destinationById = useMemo(
     () => new Map(input.destinations.map((entry) => [entry.id, entry.destination])),
@@ -509,7 +495,6 @@ export function useAvailableWork(input: {
     async (value: string): Promise<AvailableWorkItem | null> => {
       const exact = exactGithubItemQuery(value.trim());
       if (!exact) return null;
-      if (exact.itemKind === "discussion" && !input.discussionsEnabled) return null;
       const search = new URLSearchParams({
         query: exact.query,
         itemKind: exact.itemKind,
@@ -531,7 +516,7 @@ export function useAvailableWork(input: {
         ) ?? null
       );
     },
-    [input.discussionsEnabled]
+    []
   );
 
   const loadMore = useCallback(async () => {
@@ -551,9 +536,7 @@ export function useAvailableWork(input: {
       const page = parseAvailableWorkResponse(await response.json());
       setItems((current) => [
         ...current,
-        ...visibleAvailableWorkItems(page.items, Boolean(input.discussionsEnabled)).filter(
-          (item) => !current.some((existing) => existing.id === item.id)
-        )
+        ...page.items.filter((item) => !current.some((existing) => existing.id === item.id))
       ]);
       setNextCursor(page.nextCursor);
       setSourcesConfigured(page.sourcesConfigured);
@@ -563,7 +546,7 @@ export function useAvailableWork(input: {
     } finally {
       setLoadingMore(false);
     }
-  }, [filters, input.discussionsEnabled, loadingMore, nextCursor, updatedReferenceTime]);
+  }, [filters, loadingMore, nextCursor, updatedReferenceTime]);
 
   return {
     items,
@@ -576,7 +559,6 @@ export function useAvailableWork(input: {
     loaded,
     query,
     itemKind,
-    discussionsEnabled: Boolean(input.discussionsEnabled),
     relationship,
     organization,
     repository,

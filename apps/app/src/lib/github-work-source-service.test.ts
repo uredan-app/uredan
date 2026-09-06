@@ -102,7 +102,17 @@ function liveRefreshResponses(itemNodeId: string): Response[] {
         assignees: [{ login: "uredan-user" }]
       }
     ]),
-    Response.json([])
+    Response.json([]),
+    Response.json({
+      data: {
+        repository: {
+          discussions: {
+            pageInfo: { hasNextPage: false, endCursor: null },
+            nodes: []
+          }
+        }
+      }
+    })
   ];
 }
 
@@ -339,46 +349,6 @@ describe("GitHub work-source OAuth completion", () => {
         itemNodeId: "I_local_1",
         itemKind: "issue",
         sourceIdentityDigest: expectedSourceIdentityDigest("issue", "I_local_1")
-      })
-    ]);
-  });
-
-  it("adds a mock Discussion observation only while the Discussions gate is on", async () => {
-    vi.stubEnv("UREDAN_GITHUB_MODE", "mock");
-    vi.stubEnv("UREDAN_GITHUB_DISCUSSIONS_ENABLED", "true");
-    const connectionId = "40cc9fd4-9cc2-4c0a-8609-c5eab9f8b6e3";
-    const replaceInstallationItems = vi.fn(
-      async (
-        _ownerId: string,
-        _connectionId: string,
-        _installationHash: string,
-        _items: readonly unknown[]
-      ) => undefined
-    );
-    const repository = {
-      getConnection: vi.fn(async () => ({
-        id: connectionId,
-        ownerId,
-        provider: "github",
-        providerSubjectKeyVersion: identityKeyVersion,
-        displayLogin: "uredan-local",
-        consecutiveFailures: 0
-      })),
-      getInstallationHash: vi.fn(async () => "a".repeat(64)),
-      markConnectionStatus: vi.fn(async () => true),
-      replaceInstallations: vi.fn(async () => undefined),
-      replaceInstallationItems
-    } as unknown as WorkSourceRepository;
-
-    await createGithubWorkSourceService(repository, vi.fn<typeof fetch>()).refresh(
-      ownerId,
-      connectionId
-    );
-
-    expect(replaceInstallationItems).toHaveBeenCalledWith(ownerId, connectionId, "a".repeat(64), [
-      expect.objectContaining({
-        itemNodeId: "I_local_1",
-        itemKind: "issue"
       }),
       expect.objectContaining({
         itemNodeId: "D_local_1",
@@ -599,7 +569,7 @@ describe("GitHub work-source OAuth completion", () => {
       "b".repeat(64),
       { limit: 100, repositoryNodeIds: ["R_live"] }
     );
-    expect(fetchProvider).toHaveBeenCalledTimes(7);
+    expect(fetchProvider).toHaveBeenCalledTimes(8);
     expect(fetchProvider).toHaveBeenCalledWith(
       "https://api.github.com/repos/uredan-app/uredan/issues/194",
       expect.objectContaining({

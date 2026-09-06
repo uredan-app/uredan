@@ -215,7 +215,6 @@ async function TasksPageContent({ params, searchParams }: TasksPageProps) {
       aiTaskSuggestionsEnabled={payload.mode === "live" && isAiTaskSuggestionsEnabled()}
       automaticDurationEnabled={payload.automaticDurationEnabled}
       workSourcesEnabled={payload.mode === "live" && workSourceConfig.available}
-      githubDiscussionsEnabled={payload.mode === "live" && workSourceConfig.discussionsAvailable}
       initialView={view}
       initialQuery={query}
       initialPriorities={priorities}

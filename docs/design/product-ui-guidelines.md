@@ -3012,11 +3012,11 @@ do not acknowledge IDs or clear an active visit, and no explicit mark-read
 action is added.
 Loading preserves source tabs and panel geometry; stale rows remain readable
 but cannot create tasks; failures stay scoped; offline and read-only states
-disable creation without hiding provenance or cleanup. Render a **Discussions** kind tab only while the accepted GitHub Discussions
-capability is enabled. Use the same compact All / Issues / PRs / Discussions
+disable creation without hiding provenance or cleanup. Render a **Discussions** kind tab
+whenever GitHub Available work is shown. Use the same compact All / Issues / PRs / Discussions
 tablist, Discussion glyph on result rows, and exact `discussions/{number}`
-backlink as Issues and Pull Requests. When the capability is off, omit the tab
-rather than showing a disabled or empty placeholder.
+backlink as Issues and Pull Requests. Missing Discussions permission yields an
+empty list rather than hiding the tab.
 
 Fine-pointer drag begins only from non-interactive row space after the existing
 movement threshold. No task or link exists until drop. Valid drop destinations

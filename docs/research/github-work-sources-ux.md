@@ -347,10 +347,9 @@ the source panel.
 
 GitHub Discussions are accepted by
 [ADR 0051](../adr/0051-read-only-github-discussions-work-sources.md). The kind
-tablist gains **Discussions** only while `UREDAN_GITHUB_DISCUSSIONS_ENABLED` is
-on; the tab is absent when the capability is off. Do not ship a disabled or
-permanently empty tab that implies Discussions are available. The updated
-journey is recorded in [GitHub Discussions Available work](#github-discussions-available-work).
+tablist includes **Discussions** whenever GitHub Available work is shown.
+Missing Discussions permission yields an empty list rather than hiding the tab.
+The updated journey is recorded in [GitHub Discussions Available work](#github-discussions-available-work).
 
 ### State, responsive, accessibility, and data contract
 
@@ -1589,7 +1588,7 @@ changes:
 - `installation` and `installation_repositories`;
 - `issues`;
 - `pull_request`;
-- `discussion` when ADR 0051's Discussions capability is enabled; and
+- `discussion`; and
 - `pull_request_review` when needed to refresh review-request relationship.
 
 Verify the webhook signature against the raw request bytes before parsing.
@@ -1840,17 +1839,18 @@ Issue/PR kind tabs, and MCP `work_items_available` v1/v2.
 ### Options and rejected alternatives
 
 1. Fourth kind tab in the current GitHub panel (chosen). Zero extra destinations
-   or steps when the capability is off; +0 steps when on except choosing the
-   Discussions tab.
+   or steps except choosing the Discussions tab when GitHub Available work is
+   already open.
 2. Separate GitHub Discussions source tab next to GitHub: duplicates connection
    identity and rejected by ADR 0038/0051.
-3. Disabled empty Discussions tab before the contract exists: rejected; implies
-   availability.
+3. Independent default-off Discussions environment flag: rejected after the
+   GitHub work-source contract shipped; Discussions follow the GitHub provider
+   gate, and missing permission already yields an empty list.
 4. Fold Discussions into Issues: false identity and URL contract.
 
 ### Recommended integration and before/after steps
 
-Before: All / Issues / PRs. After, when the gate is on: All / Issues / PRs /
+Before and after GitHub Available work is shown: All / Issues / PRs /
 Discussions. Capture, filters, focus, and collapse stay on the selected tab.
 v1 MCP lists remain Issue/PR only; v2 lists may return `discussion`.
 
@@ -1872,7 +1872,7 @@ v1 MCP lists remain Issue/PR only; v2 lists may return `discussion`.
 
 ### Verification plan
 
-- Story: Discussions tab appears only when enabled; All/Issues/PRs remain; icon
+- Story: Discussions tab appears with GitHub Available work; All/Issues/PRs remain; icon
   names, focus, 320 px, 375 px, dark, reduced motion.
 - Provider tests: GraphQL list/get, URL canonicalization, 403/disabled skip,
   bodies excluded, webhook `discussion` hints.
@@ -1893,9 +1893,10 @@ Accept or revise the following as one ADR-backed product decision:
    top-level destination or raw Planner projection is added.
 3. Version one includes every open Issue and open or draft Pull Request in the
    repositories granted to the GitHub App. ADR 0051 adds open Discussions as a
-   separately gated kind. Assignment, review request, authorship, repository,
-   kind, and provider are explicit filters, not hidden inclusion rules; closed
-   and merged history is excluded by default.
+   third GitHub kind whenever GitHub Available work is shown. Assignment,
+   review request, authorship, repository, kind, and provider are explicit
+   filters, not hidden inclusion rules; closed and merged history is excluded
+   by default.
 4. GitHub App repository access is GitHub-owned; Uredan adds no duplicate
    repository selector and ingests only the privacy-minimal projection needed
    to list and link available work.
@@ -1914,4 +1915,5 @@ Accept or revise the following as one ADR-backed product decision:
 
 No feature code, live GitHub App, migration, production configuration, or
 rollout should begin until this boundary is accepted. ADR 0038 accepted the
-Issue/PR boundary. ADR 0051 accepted Discussions as a separately gated kind.
+Issue/PR boundary. ADR 0051 accepted Discussions as a third GitHub kind that
+follows the GitHub provider gate.
