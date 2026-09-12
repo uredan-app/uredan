@@ -15,7 +15,7 @@ export default function PrivacyPage() {
       <header>
         <p className="section-kicker">Legal</p>
         <h1>Privacy notice</h1>
-        <p className="legal-updated">Last updated September 1, 2026</p>
+        <p className="legal-updated">Last updated September 12, 2026</p>
       </header>
 
       <div className="legal-summary">
@@ -23,9 +23,10 @@ export default function PrivacyPage() {
         <p>
           We use the information needed to run Uredan, protect your account, show Google Calendar
           events you explicitly connect, provide optional bounded task suggestions when available,
-          and, only when separately enabled and authorized, prepare a fully reviewed Gmail-owned
-          draft. We do not sell your task, Google Calendar, Gmail account, or reviewed-draft
-          content.
+          and, only when separately enabled and authorized, explicitly capture the Gmail message
+          already in view as one linked task or prepare a fully reviewed Gmail-owned draft. We do
+          not sell your task, Google Calendar, Gmail account, captured-message metadata, or
+          reviewed-draft content.
         </p>
       </div>
 
@@ -74,15 +75,21 @@ export default function PrivacyPage() {
             responses.
           </li>
           <li>
-            <strong>Gmail connection and reviewed-draft information:</strong> if the separately
-            gated Gmail integration is available to you and you connect an account, we store its
-            verified email label, a pseudonymous binding to the immutable Google account, granted
-            permission and connection-health state, and encrypted credentials. If you explicitly
-            prepare a draft, Uredan processes the exact connected account, task and task version,
-            To, Cc, and Bcc recipients, subject, complete body, and whether to create a new message
-            or use an eligible retained thread. Current-message capture remains unavailable. Uredan
-            does not scan or search a mailbox or retain Gmail message bodies, quoted history,
-            attachments, labels, or raw Gmail responses.
+            <strong>
+              Gmail connection, current-message capture, and reviewed-draft information:
+            </strong>{" "}
+            if the separately gated Gmail integration is available to you and you connect an
+            account, we store its verified email label, a pseudonymous binding to the immutable
+            Google account, granted permission and connection-health state, and encrypted
+            credentials. If you explicitly invoke current-message capture from the Gmail add-on,
+            Uredan processes only the exact message already in view and retains a bounded
+            projection: its message and thread identifiers, subject, normalized reply address, valid
+            reply-thread identifiers, capture time, and a provider-generated, account-aware backlink
+            after exact validation. If you explicitly prepare a draft, Uredan processes the exact
+            connected account, task and task version, To, Cc, and Bcc recipients, subject, complete
+            body, and whether to create a new message or use an eligible retained thread. Uredan
+            does not scan or search a mailbox or retain Gmail message bodies, snippets, quoted
+            history, attachments, labels, or raw Gmail responses from capture.
           </li>
         </ul>
       </section>
@@ -100,6 +107,12 @@ export default function PrivacyPage() {
           <li>
             Show selected Google Calendar events read-only beside your tasks and keep that view
             synchronized across your signed-in devices.
+          </li>
+          <li>
+            When separately enabled for your protected alpha cohort and explicitly invoked from the
+            Gmail add-on, validate the exact current message and connected account, then atomically
+            create one linked Uredan task without scanning the mailbox or creating an unlinked
+            fallback.
           </li>
           <li>
             When the separately enabled Gmail draft capability is available and you explicitly
@@ -131,13 +144,23 @@ export default function PrivacyPage() {
         </p>
         <p>
           Connecting Gmail is optional and separate from Google sign-in and every Google Calendar
-          connection. Gmail account administration and reviewed-draft creation are independently
-          disabled by default and limited to a protected owner cohort while their provider and
-          release gates are evaluated. Current-message capture is unavailable: Uredan does not scan
-          a mailbox, and an add-on metadata verifier or permission is not a claim that capture
-          works. Capture cannot become available unless Google provides a live-verified,
-          account-aware backlink that Uredan can validate; an unsafe or missing link never creates
+          connection. Gmail account administration, current-message capture, and reviewed-draft
+          creation are separate capabilities, independently disabled by default, and limited to a
+          protected owner cohort while their provider and release gates are evaluated. When capture
+          is enabled for you, the Gmail add-on acts only after you invoke it for the message already
+          in view. It resolves that exact message under temporary current-message authority and
+          obtains a provider-generated, account-aware backlink. Uredan validates the exact account,
+          message, thread, host, path, and bounded link fields before any write. Only then does one
+          transaction create the canonical task, source link, bounded Gmail projection, and
+          content-free receipt. A missing or unsafe backlink creates none of them and never creates
           an unlinked fallback task.
+        </p>
+        <p>
+          Current-message capture keeps only the minimal metadata described in section 2. The add-on
+          does not traverse the thread, scan or search the mailbox, or retain a message body,
+          snippet, quoted history, attachment, label, temporary current-message token, or raw
+          provider event. A broader temporary current-message permission is not permission for
+          Uredan to inspect other messages or retain their content.
         </p>
         <p>
           If reviewed-draft creation is separately enabled and you invoke it for one connected
@@ -164,8 +187,10 @@ export default function PrivacyPage() {
           Google OAuth verification, the restricted-scope security assessment, Workspace Marketplace
           or add-on approval and listing visibility, supported-host conformance, protected-cohort
           smoke, exact-release deployment, and live production behavior are separate evidence gates.
-          Until the applicable gates pass, Gmail draft creation stays default-off, and Gmail message
-          capture stays unavailable regardless of draft status.
+          Until the applicable gates pass for each capability, Gmail draft creation and Gmail
+          current-message capture stay default-off and unavailable outside the approved protected
+          cohort. Enabling one does not enable the other. A protected alpha enablement is not public
+          Marketplace availability or global release.
         </p>
         <p>
           <strong>Who receives Google user data.</strong> Uredan shares, transfers, or otherwise
@@ -176,19 +201,22 @@ export default function PrivacyPage() {
         <ul>
           <li>
             <strong>Google:</strong> Google provides sign-in, Calendar authorization, Gmail
-            authorization, and the Google APIs from which Uredan requests the data you authorize.
-            Only after you explicitly confirm a separately enabled reviewed-draft action does Uredan
-            transfer its exact reviewed MIME content to Gmail&apos;s create-draft endpoint for the
-            connected account.
+            authorization, the explicitly invoked Gmail add-on, and the Google APIs from which
+            Uredan requests the data you authorize. During separately enabled current-message
+            capture, Google supplies temporary authority for only the message in view and the
+            provider-generated backlink that Uredan validates. Only after you explicitly confirm a
+            separately enabled reviewed-draft action does Uredan transfer its exact reviewed MIME
+            content to Gmail&apos;s create-draft endpoint for the connected account.
           </li>
           <li>
             <strong>Vercel and Neon:</strong> Vercel hosts Uredan and processes sign-in and Calendar
             requests and responses, plus separately enabled Gmail requests and responses. Neon
             provides database and authentication infrastructure where Google account identifiers,
             encrypted Calendar credentials, encrypted Gmail credentials, calendar selections,
-            bounded event projections, encrypted draft replay commands, and content-free draft
-            receipts are stored. They process Google user data on Uredan&apos;s behalf only to host,
-            store, secure, and operate the corresponding user-facing features.
+            bounded event projections, bounded Gmail current-message projections and capture
+            receipts, encrypted draft replay commands, and content-free draft receipts are stored.
+            They process Google user data on Uredan&apos;s behalf only to host, store, secure, and
+            operate the corresponding user-facing features.
           </li>
           <li>
             <strong>Vercel AI Gateway and OpenAI:</strong> when optional built-in task suggestions
@@ -312,16 +340,16 @@ export default function PrivacyPage() {
           Uredan uses carefully selected infrastructure and service providers. These currently
           include Neon for database and authentication, Vercel for application hosting, Google for
           sign-in, optional Google Calendar authorization and data access, and separately gated
-          Gmail authorization and draft creation; WorkOS for optional external-client authorization;
-          Vercel AI Gateway and OpenAI for the optional bounded task suggestions described in
-          section 4; and Stripe Managed Payments for checkout, subscriptions, payment processing,
-          tax, and merchant-of-record services. A separately authorized ChatGPT or Codex client
-          operates under OpenAI&apos;s terms during the protected owner-cohort validation described
-          in section 4. Claude, Cursor, other compatible clients, public setup, and the separate
-          assistant handoff actions remain unavailable. If you enable browser reminders, your
-          browser&apos;s push service also processes the subscription endpoint and delivery request.
-          They process information under their own terms or our instructions, depending on their
-          role.
+          Gmail authorization, explicit current-message capture, and draft creation; WorkOS for
+          optional external-client authorization; Vercel AI Gateway and OpenAI for the optional
+          bounded task suggestions described in section 4; and Stripe Managed Payments for checkout,
+          subscriptions, payment processing, tax, and merchant-of-record services. A separately
+          authorized ChatGPT or Codex client operates under OpenAI&apos;s terms during the protected
+          owner-cohort validation described in section 4. Claude, Cursor, other compatible clients,
+          public setup, and the separate assistant handoff actions remain unavailable. If you enable
+          browser reminders, your browser&apos;s push service also processes the subscription
+          endpoint and delivery request. They process information under their own terms or our
+          instructions, depending on their role.
         </p>
         <p>
           Only the recipients and limited circumstances identified in section 4 receive Google user
@@ -364,6 +392,18 @@ export default function PrivacyPage() {
           that keeps ordinary copied fields including its title, planned date, and duration when
           present, but not its Calendar source link or planned start. Those duplicated fields follow
           the same edit, permanent-deletion, and account-deletion retention rules.
+        </p>
+        <p>
+          An explicit Gmail capture retains the exact message and thread identifiers, bounded
+          subject and reply metadata, validated account-aware backlink, capture timestamps, source
+          state, and a content-free interaction receipt with the linked task. The task and source
+          remain local Uredan data when completed, moved, or recoverably trashed. Disconnect removes
+          the credential, account label, permission state, retained subject, and future-draft reply
+          metadata and makes the source action unavailable; it does not change the task or Gmail.
+          Removing the Gmail link follows Uredan&apos;s recoverable unlink flow. Permanent task
+          deletion removes the link and eligible unreferenced Gmail source identity, and Uredan
+          account deletion removes the remaining Gmail capture data. Neither action deletes or
+          changes a Gmail message.
         </p>
         <p>
           A temporary Gmail authorization transaction stores its encrypted OAuth handshake and
@@ -421,20 +461,22 @@ export default function PrivacyPage() {
           account from account settings. You can choose individual calendars, disconnect a Google
           Calendar account in Integrations, and also revoke Uredan in your Google Account access
           controls. If the separately gated Gmail connection is available to you, you decide whether
-          to connect each account and whether to request its separate restricted draft permission.
-          Disconnect first purges retained encrypted commands and removes the local connection. Only
-          after that local cleanup succeeds does Uredan ask Google to revoke the grant. When Google
-          cannot confirm remote revocation, Uredan reports it as unconfirmed rather than claiming
-          success, and you can revoke Uredan directly in Google Account access controls. A local
-          cleanup failure keeps the connection and skips remote revocation rather than claiming that
-          it was removed. Denying or revoking draft permission leaves ordinary Uredan tasks
-          unchanged. You may also revoke an authorized MCP client in Settings; its ninth
-          external-draft permission does not bypass the Gmail connection, rollout, exact review, or
-          confirmation requirements. When built-in task suggestions are available, you choose
-          whether to request a manual suggestion; automatic new-task duration is on by default and
-          can be disabled in Planning settings. You can disable browser reminders in Uredan settings
-          and in your browser or operating system. Use <Link href="/support">Uredan support</Link>{" "}
-          for another privacy request.
+          to connect each account, whether to invoke current-message capture for a message already
+          in view, and whether to request its separate restricted draft permission. You can remove a
+          retained Gmail source link without changing Gmail. Disconnect first purges retained
+          encrypted commands and removes the local connection. Only after that local cleanup
+          succeeds does Uredan ask Google to revoke the grant. When Google cannot confirm remote
+          revocation, Uredan reports it as unconfirmed rather than claiming success, and you can
+          revoke Uredan directly in Google Account access controls. A local cleanup failure keeps
+          the connection and skips remote revocation rather than claiming that it was removed.
+          Denying or revoking draft permission leaves ordinary Uredan tasks unchanged. You may also
+          revoke an authorized MCP client in Settings; its ninth external-draft permission does not
+          bypass the Gmail connection, rollout, exact review, or confirmation requirements. When
+          built-in task suggestions are available, you choose whether to request a manual
+          suggestion; automatic new-task duration is on by default and can be disabled in Planning
+          settings. You can disable browser reminders in Uredan settings and in your browser or
+          operating system. Use <Link href="/support">Uredan support</Link> for another privacy
+          request.
         </p>
       </section>
 
