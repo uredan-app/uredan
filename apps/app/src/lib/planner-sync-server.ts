@@ -2,7 +2,8 @@ import { createHash } from "node:crypto";
 
 import {
   ApplicationError,
-  createTaskInputSchema as canonicalCreateTaskInputSchema
+  createTaskInputSchema as canonicalCreateTaskInputSchema,
+  setTaskDueInputSchema as canonicalSetTaskDueInputSchema
 } from "@uredan/application";
 import {
   createTaskAttachmentRepository,
@@ -185,6 +186,21 @@ export function canonicalSyncCreateInput(mutation: CreateMutation) {
       : null
   });
   return result.success ? result.data : null;
+}
+
+export function canonicalSyncSetDueInput(input: {
+  mutationId: string;
+  taskId: string;
+  expectedVersion: number;
+  dueDate: string;
+  dueTime: string | null;
+}) {
+  return canonicalSetTaskDueInputSchema.parse({
+    mutationId: input.mutationId,
+    taskId: input.taskId,
+    expectedVersion: input.expectedVersion,
+    due: { date: input.dueDate, time: input.dueTime }
+  });
 }
 
 function createCanonicalSyncApplication(
@@ -748,13 +764,16 @@ function createPostgresSyncPersistence(database: Database = getDb()): PlannerSyn
                   expectedVersion: current.version ?? 0
                 });
               } else {
-                await canonical.application.setDue(canonical.principal, {
-                  mutationId: mutation.mutationId,
-                  taskId: mutation.taskId,
-                  expectedVersion: current.version ?? 0,
-                  dueDate: mutation.values.dueDate,
-                  dueTime: mutation.values.dueTime ?? null
-                });
+                await canonical.application.setDue(
+                  canonical.principal,
+                  canonicalSyncSetDueInput({
+                    mutationId: mutation.mutationId,
+                    taskId: mutation.taskId,
+                    expectedVersion: current.version ?? 0,
+                    dueDate: mutation.values.dueDate,
+                    dueTime: mutation.values.dueTime ?? null
+                  })
+                );
               }
             } else if (mutation.values.plannedStartMinutes !== undefined) {
               await canonical.application.setTimeline(canonical.principal, {

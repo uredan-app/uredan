@@ -764,20 +764,28 @@ test("keeps All-view ordering reachable from the 375 px task menu", async ({ pag
     .getByRole("button", { name: "More actions for Shape the day before it shapes you" })
     .click();
   const menu = page.getByRole("menu", { name: "Actions for Shape the day before it shapes you" });
-  await expect(menu.getByRole("menuitem", { name: "Move down" })).toBeVisible();
-  await menu.getByRole("menuitem", { name: "Move down" }).click();
   const titles = page
     .locator('[data-task-library-group="tasks"]')
     .locator('[data-slot="task-card"] button[aria-label^="View details"]');
-  await expect
-    .poll(() =>
-      titles.evaluateAll((elements) =>
-        elements.map((element) =>
-          element.getAttribute("aria-label")?.replace("View details for ", "")
-        )
+  const visibleTitles = () =>
+    titles.evaluateAll((elements) =>
+      elements.map((element) =>
+        element.getAttribute("aria-label")?.replace("View details for ", "")
       )
-    )
-    .toEqual(expect.arrayContaining(["Shape the day before it shapes you"]));
+    );
+
+  // The All view orders by creation like the server does, so the direction that
+  // is available depends on where this task currently sits.
+  const before = await visibleTitles();
+  const title = "Shape the day before it shapes you";
+  const moveName = before.indexOf(title) === before.length - 1 ? "Move up" : "Move down";
+  const move = menu.getByRole("menuitem", { name: moveName });
+  await expect(move).toBeVisible();
+  await expect(move).toBeEnabled();
+  await move.click();
+  await expect
+    .poll(async () => (await visibleTitles()).indexOf(title))
+    .not.toBe(before.indexOf(title));
 });
 
 test("shares the header Braindump toggle across Tasks and Planner without reserving space", async ({

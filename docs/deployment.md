@@ -1129,6 +1129,61 @@ monitor failures through aggregate counts, retain the queue until Blob deletion
 succeeds, and verify the private store and environment token before clearing a
 deployment incident.
 
+## Preview database cleanup
+
+The Vercel-managed Neon integration creates `preview/<git-ref>` branches, but
+deletes them only after their last associated Vercel deployment is deleted.
+Closing a PR or deleting its Git branch does not itself delete the database.
+Deployment retention exceptions can delay that cleanup beyond the configured
+retention period. Archived and suspended branches still count toward Neon's
+included branch allowance. See [Neon's cleanup guidance](https://neon.com/docs/guides/vercel-branch-cleanup)
+and [branch pricing](https://neon.com/pricing).
+
+`.github/workflows/cleanup-neon-previews.yml` reconciles on PR closure, Git
+branch deletion, and daily at 03:17 UTC. A manual dispatch defaults to a dry
+run; choose `apply` to delete. The job executes only trusted `main` code, uses
+read-only GitHub permissions, and serializes runs without canceling cleanup.
+The daily reconciliation also catches missed events and branches recreated by
+late preview deployments.
+
+The cleanup is deliberately pinned to synthetic project
+`frosty-sunset-76415945` (`neon-copper-globe`) and its default parent
+`br-mute-sea-auaj8t0t`. Production project `lively-firefly-04728120` is outside
+its authority. A branch is eligible only when it is an unprotected direct
+`preview/` child, has no children, has a same-repository closed PR, has no
+remaining Git ref, and is neither the head nor base of an open PR. Retained
+Git refs, unknown branches, the default parent, and recovery branches are
+preserved. Revalidation immediately before each deletion catches reopened
+PRs, reused refs, new children, and protection changes. API or inventory
+failures stop cleanup; they never count as proof that work is obsolete.
+
+CI environment map (these are not application environment variables):
+
+| Variable                       | Location                                    | Authority                                                |
+| ------------------------------ | ------------------------------------------- | -------------------------------------------------------- |
+| `NEON_PREVIEW_CLEANUP_API_KEY` | GitHub `preview-cleanup` environment secret | Neon API key restricted to the synthetic preview project |
+| `GITHUB_TOKEN`                 | Per-job GitHub token                        | Read repository refs and PR state                        |
+
+Restrict the `preview-cleanup` environment to the `main` branch. Create its
+Neon key with project scope, never account-wide or organization-wide scope.
+Do not reuse production release credentials or place the key in Vercel.
+For a local dry run, supply the same two credentials securely and execute
+`node scripts/cleanup-neon-previews.mjs`; add `--apply` only to enact the
+reported policy. Logs contain branch metadata and counts, never credentials,
+database contents, connection strings, or raw upstream error bodies.
+
+Deletion retires the database and Auth state behind old preview URLs; those
+URLs can no longer serve a working planner. Reopen the PR and redeploy to
+create a fresh synthetic preview. Cleanup does not recover deleted preview
+data. To stop automatic cleanup, disable the workflow and revoke its scoped
+key; production, the shared development branch, and active feature previews
+remain unaffected. Inspect failed Actions runs and their aggregate summaries.
+
+This is an internal infrastructure lifecycle change with no product journey,
+browser/MCP capability, UI, or schema change. Verification covers selection
+safety, pagination, dry runs, races during deletion, upstream failures, and
+readback of the Neon inventory. No UX feature gate or Storybook change applies.
+
 ## Migrations
 
 The app build script applies checked-in migrations only when

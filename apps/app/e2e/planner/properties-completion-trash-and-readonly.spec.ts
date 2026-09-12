@@ -18,6 +18,7 @@ import {
   plannerTaskDayOption,
   plannerTaskDetails,
   plannerTaskInspector,
+  revealPlannerTaskControls,
   runsInteractionChecks,
   soundFeedbackOscillatorCount
 } from "../helpers";
@@ -288,6 +289,35 @@ test("rolls back a failed date change and explains it at the originating surface
     await page.keyboard.press("Escape");
     await expect(dayPicker).toBeHidden();
     await expect(trigger).toBeFocused();
+  }
+});
+
+test("returns focus to an unset card property control when its popover closes", async ({
+  page
+}, testInfo) => {
+  test.skip(
+    testInfo.project.name !== "chromium-desktop-1280",
+    "One desktop reference covers collapsed card control focus recovery."
+  );
+  const title = "Shape the day before it shapes you";
+
+  // Reduced motion must not change whether the trigger can take focus back.
+  for (const reducedMotion of ["no-preference", "reduce"] as const) {
+    await page.emulateMedia({ reducedMotion });
+    await gotoPlanner(page);
+
+    const task = plannerTask(page, "demo-focus", "2026-07-27");
+    await revealPlannerTaskControls(task);
+    const labels = task.getByRole("button", { name: `Labels for ${title}: No labels` });
+    await expect(labels).toBeVisible();
+
+    await labels.click();
+    await expect(page.getByText("No active labels are available.")).toBeVisible();
+    // The popup is portalled outside the card, so the card is no longer hovered
+    // while it is open. The trigger has to stay reachable to take focus back.
+    await expect(labels).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(labels).toBeFocused();
   }
 });
 

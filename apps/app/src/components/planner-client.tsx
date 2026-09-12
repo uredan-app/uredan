@@ -2301,6 +2301,16 @@ export function PlannerClient({
     return replica;
   }
 
+  /**
+   * A checklist task belongs to its parent rather than to a planning list, so it
+   * is not always a replica row. Routing one through the replica fails to find
+   * the task and drops the change without reporting it, so callers fall back to
+   * the canonical task path for anything the replica does not hold.
+   */
+  function replicaHasTask(taskId: string): boolean {
+    return replicaRef.current?.getSnapshot().tasks.some(({ id }) => id === taskId) ?? false;
+  }
+
   async function synchronizeCanonicalTask(task: PlannerTask): Promise<PlannerTask> {
     const selectedTask = currentTask(task);
     if (!usesReplica || mode !== "live") return selectedTask;
@@ -3286,7 +3296,7 @@ export function PlannerClient({
       const saved = await enqueueMutationRef.current(keys, async () => {
         const persistedTaskId = resolveTaskId(taskId);
         const persistedTask = currentTask({ ...selectedTask, id: persistedTaskId });
-        if (usesReplica) {
+        if (usesReplica && replicaHasTask(persistedTaskId)) {
           await currentReplica().patch(persistedTaskId, toReplicaTaskPatch(values));
           return undefined;
         }
@@ -3889,7 +3899,7 @@ export function PlannerClient({
             labels: labels.map(({ name }) => name)
           };
         }
-        if (usesReplica) {
+        if (usesReplica && replicaHasTask(persistedTaskId)) {
           const replicaSaved = await currentReplica().setLabels(
             persistedTaskId,
             nextLabelIds.flatMap((labelId) => {
@@ -4726,7 +4736,8 @@ export function PlannerClient({
           : destinationTasks.length;
       if (selectedTask.parentTaskId && !taskIsLoaded) {
         const placement = placementForGroup(destinationGroup);
-        const saved = usesReplica
+        const placesInReplica = usesReplica && replicaHasTask(selectedTask.id);
+        const saved = placesInReplica
           ? await currentReplica().place(selectedTask.id, {
               ...placement,
               index: destinationIndex

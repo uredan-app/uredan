@@ -91,6 +91,19 @@ export async function expandPlannerCompletedSection(
   return disclosure;
 }
 
+/**
+ * A task card keeps an unset property control collapsed until the card is
+ * hovered, so it is absent from the accessibility tree and unreachable by role.
+ * Revealing the card first lets a test address those controls directly instead
+ * of depending on where an earlier step happened to leave the pointer.
+ */
+export async function revealPlannerTaskControls(task: Locator): Promise<Locator> {
+  await task.hover();
+  const actionRow = task.locator('[data-slot="task-card-action-row"]').first();
+  await expect(actionRow).toBeVisible();
+  return actionRow;
+}
+
 export function plannerTaskDetails(
   page: Page,
   taskId: string,

@@ -8,6 +8,7 @@ import type { SyncMutation } from "./planner-sync-protocol";
 import {
   canonicalSyncTaskProfile,
   canonicalSyncCreateInput,
+  canonicalSyncSetDueInput,
   PlannerSyncExecutionError,
   syncPlanner,
   type PlannerSyncContext,
@@ -95,6 +96,39 @@ describe("planner sync server", () => {
         task: { ...create.task, title: "x".repeat(TASK_TITLE_MAX_LENGTH + 1) }
       })
     ).toBeNull();
+  });
+
+  it("shapes a reconnect due-date patch the way the canonical set-due contract expects", () => {
+    const mutationId = "44444444-4444-4444-8444-444444444444";
+
+    expect(
+      canonicalSyncSetDueInput({
+        mutationId,
+        taskId,
+        expectedVersion: 3,
+        dueDate: "2026-09-08",
+        dueTime: null
+      })
+    ).toEqual({
+      mutationId,
+      taskId,
+      expectedVersion: 3,
+      due: { date: "2026-09-08", time: null }
+    });
+    expect(
+      canonicalSyncSetDueInput({
+        mutationId,
+        taskId,
+        expectedVersion: 3,
+        dueDate: "2026-09-08",
+        dueTime: "09:30"
+      })
+    ).toEqual({
+      mutationId,
+      taskId,
+      expectedVersion: 3,
+      due: { date: "2026-09-08", time: "09:30" }
+    });
   });
 
   it("serializes database-only sync fields without using timestamps as revisions", () => {
