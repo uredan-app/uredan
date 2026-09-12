@@ -48,9 +48,14 @@ reviewed-draft implementation; browser/MCP parity for retained source and draft
 operations; provider contracts; an active versioned Gmail provider manifest;
 and default-off production gates. ADR 0050 accepts the Apps Script capture
 runtime, exact staged-web backlink shape, additive provider-neutral source
-persistence, and a protected alpha capture gate. This candidate must still
-pass repository, hosted-environment, and staged conformance before any hosted
-flag is enabled.
+persistence, and a protected alpha capture gate. PR
+[#600](https://github.com/uredan-app/uredan/pull/600) merged that candidate as
+`c32b185733f4abfa95ef468e00e1b31eb6b8fe95`; its exact merge passed protected
+CI, the expand-only production migration chain, and the serialized application
+promotion. Current production artifacts remain descendants of that merge.
+Those delivery facts do not satisfy staged provider conformance, Google review,
+or cohort enablement, and no hosted Gmail flag or credential was configured as
+of the 2026-09-12 readback.
 
 This backlink decision was revalidated against Google's documentation on
 2026-09-01. The
@@ -89,6 +94,32 @@ to infer mobile support or production availability.
 Draft rollout also remains off until the restricted-scope and staged
 conformance gates below are complete. Local code and tests are not authorization
 to set a production flag.
+
+### Verified delivery checkpoint — 2026-09-12
+
+- Repository implementation: PR
+  [#600](https://github.com/uredan-app/uredan/pull/600), merged at exact SHA
+  `c32b185733f4abfa95ef468e00e1b31eb6b8fe95`.
+- Protected candidate CI: [run
+  33635633757](https://github.com/uredan-app/uredan/actions/runs/33635633757)
+  passed quality/unit, PostgreSQL and migration integration, Storybook
+  accessibility, mobile/desktop browser smoke, Vercel previews, and the tested
+  merge guard.
+- Protected production release: [run
+  33636888399](https://github.com/uredan-app/uredan/actions/runs/33636888399)
+  revalidated the exact merge, applied the locked hash-verified migrations, and
+  promoted Ready `uredan-app` and `uredan-web` production artifacts for that
+  SHA. The 2026-09-12 production readback is also Ready at current `main`, which
+  is a descendant of the Gmail merge.
+- Hosted configuration: the `uredan-app` Production and Preview inventories had
+  no `UREDAN_GMAIL_*` or `GOOGLE_GMAIL_*` variables. Gmail therefore remained
+  fail-closed; no connection, capture, draft, owner cohort, provider call, or
+  live smoke is inferred from deployment readiness.
+
+This checkpoint may be reused only for the immutable repository/release facts
+above. Google OAuth verification, restricted-scope assessment, Marketplace
+review, add-on deployment, staged provider smoke, protected cohort enablement,
+and kill-switch proof still require their own later evidence.
 
 ## Exact capability, scope, and endpoint inventory
 
@@ -472,27 +503,27 @@ Do not use a production customer account to manufacture rollback evidence.
 Use one row per immutable candidate. A URL may point to a protected system; do
 not paste its confidential contents into the repository.
 
-| Evidence                            | Allowed states                                                                             | Candidate value                                                                              |
-| ----------------------------------- | ------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------- |
-| Repository implementation           | incomplete / complete at SHA                                                               | Complete in the local candidate; record its immutable merged SHA before rollout              |
-| Local Node 22 checks                | not run / failed / passed                                                                  | Passed for the local candidate on 2026-09-02                                                 |
-| Protected exact-SHA CI              | not run / failed / passed                                                                  | Not run for this candidate; earlier baseline evidence is not reusable                        |
-| Exact-SHA staged app and website    | absent / building / ready / failed                                                         | Absent for this candidate                                                                    |
-| Add-on deployment                   | absent / test installed / review deployment / published                                    | Test installed on 2026-09-02 for the isolated unpublished probe                              |
-| OAuth verification                  | not submitted / submitted / changes requested / approved                                   | Not submitted; isolated tester app remains External/Testing                                  |
-| Restricted-scope assessment         | not started / in progress / remediation / Letter of Validation issued / accepted by Google | Not started                                                                                  |
-| Marketplace review                  | draft / submitted / changes requested / approved                                           | Not recorded                                                                                 |
-| Listing visibility                  | absent / tester-only / private / public                                                    | Absent; unpublished test deployment only                                                     |
-| Capture backlink/validator          | blocked / staged web only / staged supported hosts / accepted                              | Staged web mechanism and repository validator accepted for alpha; full capture smoke pending |
-| Desktop web draft smoke             | not run / failed / passed                                                                  | Not recorded                                                                                 |
-| iOS browser/PWA draft smoke         | not run / failed / passed                                                                  | Not recorded                                                                                 |
-| Android browser/PWA draft smoke     | not run / failed / passed                                                                  | Not recorded                                                                                 |
-| Gmail web/iOS/Android capture smoke | blocked / failed / passed per host                                                         | Web task capture not run; mobile source-return proof not run                                 |
-| OAuth/keyring rotation inventory    | not run / blocked / ready twice / retired                                                  | Not recorded                                                                                 |
-| Owner cohort                        | disabled / enabled / rolled back                                                           | Not recorded                                                                                 |
-| Live provider acknowledgement       | absent / uncertain / acknowledged                                                          | Not recorded                                                                                 |
-| Kill-switch drill                   | not run / failed / passed                                                                  | Not recorded                                                                                 |
-| Global release                      | protected / approved / released / rolled back                                              | Protected; unbounded cohort rejected                                                         |
+| Evidence                            | Allowed states                                                                             | Candidate value                                                                                |
+| ----------------------------------- | ------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------- |
+| Repository implementation           | incomplete / complete at SHA                                                               | Complete at merged SHA `c32b185733f4abfa95ef468e00e1b31eb6b8fe95` in PR #600                   |
+| Local Node 22 checks                | not run / failed / passed                                                                  | Passed for candidate `f8d083317f110f793314f454bc931573249413d8` on 2026-09-02                  |
+| Protected exact-SHA CI              | not run / failed / passed                                                                  | Passed for candidate `f8d083317f110f793314f454bc931573249413d8` in run 33635633757             |
+| Exact-SHA staged app and website    | absent / building / ready / failed                                                         | Ready production artifacts promoted for merge `c32b1857` in release run 33636888399            |
+| Add-on deployment                   | absent / test installed / review deployment / published                                    | Test installed on 2026-09-02 for the isolated unpublished probe                                |
+| OAuth verification                  | not submitted / submitted / changes requested / approved                                   | Not submitted; isolated tester app remains External/Testing                                    |
+| Restricted-scope assessment         | not started / in progress / remediation / Letter of Validation issued / accepted by Google | Not started                                                                                    |
+| Marketplace review                  | draft / submitted / changes requested / approved                                           | Not recorded                                                                                   |
+| Listing visibility                  | absent / tester-only / private / public                                                    | Absent; unpublished test deployment only                                                       |
+| Capture backlink/validator          | blocked / staged web only / staged supported hosts / accepted                              | Staged web mechanism and repository validator accepted for alpha; full capture smoke pending   |
+| Desktop web draft smoke             | not run / failed / passed                                                                  | Not recorded                                                                                   |
+| iOS browser/PWA draft smoke         | not run / failed / passed                                                                  | Not recorded                                                                                   |
+| Android browser/PWA draft smoke     | not run / failed / passed                                                                  | Not recorded                                                                                   |
+| Gmail web/iOS/Android capture smoke | blocked / failed / passed per host                                                         | Web task capture not run; mobile source-return proof not run                                   |
+| OAuth/keyring rotation inventory    | not run / blocked / ready twice / retired                                                  | Not recorded                                                                                   |
+| Owner cohort                        | disabled / enabled / rolled back                                                           | Disabled; no hosted Gmail variables were present in the 2026-09-12 Production/Preview readback |
+| Live provider acknowledgement       | absent / uncertain / acknowledged                                                          | Not recorded                                                                                   |
+| Kill-switch drill                   | not run / failed / passed                                                                  | Not recorded                                                                                   |
+| Global release                      | protected / approved / released / rolled back                                              | Protected; unbounded cohort rejected                                                           |
 
 Issue GMAIL-06 is not complete while any required row remains blocked or
 unrecorded. In particular, deterministic mocks, green CI, a submitted security
