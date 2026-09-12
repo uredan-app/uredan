@@ -11,6 +11,12 @@ export const PRODUCTION_WEB_ORIGIN = "https://uredan.com";
 export const DEPLOYED_TARGETS = Object.freeze(["production", "preview"]);
 export const ALL_TARGETS = Object.freeze(["production", "preview", "development"]);
 
+// Management credentials are CI-only and must never join APP_VARIABLES.
+export const PREVIEW_CLEANUP_ENVIRONMENT = Object.freeze({
+  name: "preview-cleanup",
+  secret: "NEON_PREVIEW_CLEANUP_API_KEY"
+});
+
 const MCP_RESOURCE_PATH = "/mcp";
 const MINIMUM_SECRET_LENGTH = 32;
 const VERCEL_API_ORIGIN = "https://api.vercel.com";
@@ -1156,6 +1162,22 @@ export function validateContractSources(root = repositoryRoot) {
     path.join(root, ".github", "workflows", "release-production.yml"),
     "utf8"
   );
+  const cleanupWorkflow = readFileSync(
+    path.join(root, ".github", "workflows", "cleanup-neon-previews.yml"),
+    "utf8"
+  );
+  for (const required of [
+    `environment: ${PREVIEW_CLEANUP_ENVIRONMENT.name}`,
+    `${PREVIEW_CLEANUP_ENVIRONMENT.secret}: \${{ secrets.${PREVIEW_CLEANUP_ENVIRONMENT.secret} }}`,
+    "ref: main",
+    "persist-credentials: false"
+  ]) {
+    if (!cleanupWorkflow.includes(required)) {
+      violations.push(
+        "Preview cleanup must use trusted main and its dedicated CI environment secret."
+      );
+    }
+  }
   for (const [variableName, origin] of Object.values(PRODUCTION_HOST_VARIABLES)) {
     const host = workflow.match(new RegExp(`^\\s*${variableName}:\\s*(\\S+)\\s*$`, "m"))?.[1];
     if (!host) {
