@@ -40,9 +40,10 @@ mutates GitHub.
 - Discussions reuse the existing GitHub connection in Settings and the
   provider-neutral **Available work** panel. They add no destination, onboarding
   step, Planner-header action, or Settings duplicate.
-- When the Discussions capability is enabled, the existing kind tablist gains
-  **Discussions** beside All, Issues, and PRs. When the capability is off, the
-  tab is absent. A permanently empty stub tab is not shipped.
+- When GitHub Available work is shown, the existing kind tablist includes
+  **Discussions** beside All, Issues, and PRs. Missing Discussions permission
+  yields an empty Discussions list rather than hiding the tab or failing
+  Issue/PR refresh.
 - **Add**, **Add to...**, desktop drag, Quick Add of an exact canonical
   Discussion URL, keyboard/touch alternatives, loading, empty, error, stale,
   offline, and read-only behavior retain ADR 0038's atomic capture contract.
@@ -92,16 +93,20 @@ and unlink keep their existing item-id capabilities.
 
 ### Rollout and rollback
 
-Use an independent default-off `UREDAN_GITHUB_DISCUSSIONS_ENABLED` gate. The
-gate requires `UREDAN_WORK_SOURCES_ENABLED` and `UREDAN_GITHUB_ENABLED`.
-Disablement stops Discussion discovery, the Discussions tab, Quick Add
-Discussion URL recognition, and new Discussion capture while retaining stale
-linked-task provenance and Settings cleanup.
+Discussions follow the existing GitHub work-source gates:
+`UREDAN_WORK_SOURCES_ENABLED`, `UREDAN_GITHUB_ENABLED`, and the optional
+`UREDAN_GITHUB_ROLLOUT_OWNER_IDS` owner allowlist. There is no independent
+Discussions environment flag. When GitHub Available work is shown, Discussion
+discovery, the Discussions tab, Quick Add URL recognition, and capture are on.
 
-Production enablement requires a verified GitHub App permission update,
-installation `new_permissions_accepted` evidence, GraphQL read of public and
-private Discussions, and the existing owner allowlist. Rollback turns the
-Discussions gate off first and does not increase GitHub permissions.
+Installations that have not accepted Discussions read, repositories with
+Discussions disabled, or GraphQL `FORBIDDEN` skip Discussion discovery without
+failing Issue/PR refresh.
+
+Production still requires a GitHub App Discussions-read permission, installation
+`new_permissions_accepted` evidence, and GraphQL read of public and private
+Discussions. Rollback sets `UREDAN_GITHUB_ENABLED=false` and does not increase
+GitHub permissions.
 
 ## Consequences
 
@@ -112,7 +117,7 @@ Discussions gate off first and does not increase GitHub permissions.
 - Additive `discussion` identity, URL, CHECK, and v2 schema coverage is
   required, plus GraphQL observation and `discussion` webhook hints.
   Migration `0047_simple_maria_hill` widens the existing `item_kind` CHECKs;
-  existing Issue and Pull Request rows remain valid. Rollback turns the
-  Discussions gate off first and leaves the wider CHECKs in place.
+  existing Issue and Pull Request rows remain valid. Rollback sets
+  `UREDAN_GITHUB_ENABLED=false` and leaves the wider CHECKs in place.
 - Repositories with Discussions disabled, missing permission, or GraphQL
   `FORBIDDEN` skip Discussion discovery without failing Issue/PR refresh.

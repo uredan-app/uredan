@@ -90,9 +90,9 @@ and workflow automation remain separately gated.
 
 [ADR 0051](./docs/adr/0051-read-only-github-discussions-work-sources.md) accepts
 read-only GitHub Discussions as a third GitHub work-item kind in that same
-Available work panel. Discussions use a separate default-off capability and
-Discussions-read permission, never widen Issue or Pull Request authority, and
-keep GitHub as the source authority with browser/MCP v2 parity.
+Available work panel. Discussions follow the GitHub work-source gates, use a
+separate Discussions-read permission, never widen Issue or Pull Request
+authority, and keep GitHub as the source authority with browser/MCP v2 parity.
 
 [ADR 0040](./docs/adr/0040-bounded-provider-integration-platform.md) accepts
 the provider-neutral generalization of the Calendar, GitHub, MCP, and work-session

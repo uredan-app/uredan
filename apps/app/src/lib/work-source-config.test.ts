@@ -48,7 +48,6 @@ describe("work-source configuration", () => {
       appOrigin: "http://localhost:3000",
       platformEnabled: false,
       githubEnabled: false,
-      githubDiscussionsEnabled: false,
       github: null,
       secrets: null
     });
@@ -59,7 +58,6 @@ describe("work-source configuration", () => {
 
     expect(config.platformEnabled).toBe(true);
     expect(config.githubEnabled).toBe(false);
-    expect(config.githubDiscussionsEnabled).toBe(false);
     expect(config.github).toBeNull();
     expect(config.secrets?.credentialKeys.activeKeyVersion).toBe(credentialKeyVersion);
     expect(config.secrets?.identityKeys.activeKeyVersion).toBe(identityKeyVersion);
@@ -123,18 +121,15 @@ describe("work-source configuration", () => {
 
     expect(resolveWorkSourceRolloutState(environment, allowedOwnerId)).toEqual({
       enabled: true,
-      available: true,
-      discussionsAvailable: false
+      available: true
     });
     expect(resolveWorkSourceRolloutState(environment, otherOwnerId)).toEqual({
       enabled: true,
-      available: false,
-      discussionsAvailable: false
+      available: false
     });
     expect(resolveWorkSourceRolloutState(environment)).toEqual({
       enabled: true,
-      available: true,
-      discussionsAvailable: false
+      available: true
     });
   });
 
@@ -145,13 +140,11 @@ describe("work-source configuration", () => {
 
     expect(resolveWorkSourceRolloutState(environment, firstOwnerId)).toEqual({
       enabled: true,
-      available: true,
-      discussionsAvailable: false
+      available: true
     });
     expect(resolveWorkSourceRolloutState(environment, secondOwnerId)).toEqual({
       enabled: true,
-      available: true,
-      discussionsAvailable: false
+      available: true
     });
   });
 
@@ -162,21 +155,22 @@ describe("work-source configuration", () => {
         liveEnvironment({ UREDAN_GITHUB_ROLLOUT_OWNER_IDS: "not-an-owner" }),
         ownerId
       )
-    ).toEqual({ enabled: true, available: false, discussionsAvailable: false });
+    ).toEqual({ enabled: true, available: false });
     expect(
       resolveWorkSourceRolloutState(
         liveEnvironment({ UREDAN_GITHUB_ROLLOUT_OWNER_IDS: `${ownerId},${ownerId}` }),
         ownerId
       )
-    ).toEqual({ enabled: true, available: false, discussionsAvailable: false });
+    ).toEqual({ enabled: true, available: false });
   });
 
-  it("keeps Discussions off until their independent gate is enabled", () => {
-    expect(
-      resolveWorkSourceRolloutState(liveEnvironment({ UREDAN_GITHUB_DISCUSSIONS_ENABLED: "true" }))
-    ).toEqual({ enabled: true, available: true, discussionsAvailable: true });
+  it("keeps Discussions available whenever GitHub work sources are available", () => {
+    expect(resolveWorkSourceRolloutState(liveEnvironment())).toEqual({
+      enabled: true,
+      available: true
+    });
     expect(
       resolveWorkSourceRolloutState(liveEnvironment({ UREDAN_GITHUB_ENABLED: "false" }))
-    ).toEqual({ enabled: true, available: false, discussionsAvailable: false });
+    ).toEqual({ enabled: true, available: false });
   });
 });

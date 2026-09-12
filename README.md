@@ -91,7 +91,7 @@ GitHub work sources follow the same two-stage, off-by-default rollout shape.
 foundation; `UREDAN_GITHUB_ENABLED` permits GitHub App authorization, read-only
 synchronization, Available work, and exact-URL Quick Add suggestions. The
 integration reads only selected repository metadata, issues, pull requests,
-assignment, and review-request state. It never changes GitHub. Hosted
+discussions, assignment, and review-request state. It never changes GitHub. Hosted
 environments require `UREDAN_GITHUB_MODE=live`, an environment-specific GitHub
 App, exact same-origin callback and webhook URLs, and separate versioned
 credential-encryption and provider-identity keyrings. See

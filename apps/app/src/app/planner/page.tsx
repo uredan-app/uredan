@@ -119,7 +119,6 @@ async function PlannerPageContent({ searchParams }: PlannerPageProps) {
       automaticDurationEnabled={payload.automaticDurationEnabled}
       calendarEventsEnabled={calendarConfig.enabled}
       workSourcesEnabled={payload.mode === "live" && workSourceConfig.available}
-      githubDiscussionsEnabled={payload.mode === "live" && workSourceConfig.discussionsAvailable}
       initialNextCursor={payload.nextCursor}
       initialStartDate={payload.startDate}
       initialSelectedDate={selectedDate}

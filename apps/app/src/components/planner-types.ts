@@ -77,8 +77,6 @@ export type PlannerClientProps = {
   calendarEventsEnabled?: boolean;
   /** Enables the provider-neutral Available work projection. */
   workSourcesEnabled?: boolean;
-  /** Enables the GitHub Discussions kind tab inside Available work. */
-  githubDiscussionsEnabled?: boolean;
   /** Opaque cursor for explicitly loading the next bounded server page. */
   initialNextCursor?: string | null;
   initialStartDate: string;

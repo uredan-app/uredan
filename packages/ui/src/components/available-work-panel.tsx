@@ -94,7 +94,6 @@ export type AvailableWorkPanelProps = {
   onLoadMore?: () => void;
   onItemDragStart?: (item: AvailableWorkItem, event: DragEvent<HTMLElement>) => void;
   onClose?: () => void;
-  discussionsEnabled?: boolean;
   footer?: ReactNode;
 };
 
@@ -191,7 +190,6 @@ export function AvailableWorkPanel({
   onLoadMore,
   onItemDragStart,
   onClose,
-  discussionsEnabled = false,
   footer
 }: AvailableWorkPanelProps) {
   const destinationValuePrefix = "available-work-destination:";
@@ -386,7 +384,7 @@ export function AvailableWorkPanel({
               value === "all" ||
               value === "issue" ||
               value === "pull_request" ||
-              (discussionsEnabled && value === "discussion")
+              value === "discussion"
             ) {
               onItemKindChange?.(value);
             }
@@ -418,17 +416,15 @@ export function AvailableWorkPanel({
               <GitPullRequestIcon data-work-kind-icon="pull-request" aria-hidden="true" />
               <span className="truncate">PRs</span>
             </Tabs.Tab>
-            {discussionsEnabled ? (
-              <Tabs.Tab
-                value="discussion"
-                aria-label="Discussions"
-                disabled={!onItemKindChange}
-                className={githubKindTabClassName}
-              >
-                <MessagesSquareIcon data-work-kind-icon="discussion" aria-hidden="true" />
-                <span className="truncate">Discuss</span>
-              </Tabs.Tab>
-            ) : null}
+            <Tabs.Tab
+              value="discussion"
+              aria-label="Discussions"
+              disabled={!onItemKindChange}
+              className={githubKindTabClassName}
+            >
+              <MessagesSquareIcon data-work-kind-icon="discussion" aria-hidden="true" />
+              <span className="truncate">Discuss</span>
+            </Tabs.Tab>
           </Tabs.List>
         </Tabs.Root>
       </div>
