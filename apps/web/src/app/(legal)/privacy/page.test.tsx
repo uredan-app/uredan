@@ -108,18 +108,33 @@ describe("Privacy notice", () => {
     expect(html).toContain("does not prefill Stripe Checkout");
   });
 
-  it("discloses the default-off reviewed Gmail draft and MCP privacy boundary", () => {
+  it("discloses protected alpha Gmail capture, reviewed drafts, and the MCP privacy boundary", () => {
     const html = renderToStaticMarkup(<PrivacyPage />);
     const googleSection = html.slice(html.indexOf("<h2>4."), html.indexOf("<h2>5."));
     const retentionSection = html.slice(html.indexOf("<h2>6."), html.indexOf("<h2>7."));
 
-    expect(html).toContain("Last updated September 1, 2026");
-    expect(html).toContain("Gmail connection and reviewed-draft information");
-    expect(html).toContain("reviewed-draft creation are independently disabled by default");
-    expect(googleSection).toContain("Current-message capture is unavailable");
-    expect(googleSection).toContain("does not scan a mailbox");
-    expect(googleSection).toContain("live-verified, account-aware backlink");
+    expect(html).toContain("Last updated September 12, 2026");
+    expect(html).toContain(
+      "Gmail connection, current-message capture, and reviewed-draft information"
+    );
+    expect(html).toContain("only the exact message already in view");
+    expect(html).toContain("message and thread identifiers");
+    expect(html).toContain("normalized reply address");
+    expect(html).toContain("provider-generated, account-aware backlink after exact validation");
+    expect(googleSection).toContain("independently disabled by default");
+    expect(googleSection).toContain("limited to a protected owner cohort");
+    expect(googleSection).toContain(
+      "resolves that exact message under temporary current-message authority"
+    );
+    expect(googleSection).toContain("validates the exact account");
+    expect(googleSection).toContain("canonical task, source link, bounded Gmail projection");
+    expect(googleSection).toContain("content-free receipt");
     expect(googleSection).toContain("never creates an unlinked fallback task");
+    expect(googleSection).toContain("does not traverse the thread");
+    expect(googleSection).toContain("scan or search the mailbox");
+    expect(googleSection).toContain("retain a message body");
+    expect(googleSection).toContain("quoted history, attachment, label");
+    expect(googleSection).toContain("temporary current-message token");
     expect(googleSection).toContain("restricted");
     expect(googleSection).toContain("gmail.compose");
     expect(googleSection).toContain("just in time");
@@ -134,8 +149,11 @@ describe("Privacy notice", () => {
     expect(googleSection).toContain("are not Google approval or live proof");
     expect(googleSection).toContain("restricted-scope security assessment");
     expect(googleSection).toContain("Workspace Marketplace or add-on approval");
-    expect(googleSection).toContain("Gmail draft creation stays default-off");
-    expect(googleSection).toContain("Gmail message capture stays unavailable");
+    expect(googleSection).toContain("Gmail draft creation and Gmail current-message capture");
+    expect(googleSection).toContain(
+      "stay default-off and unavailable outside the approved protected cohort"
+    );
+    expect(googleSection).toContain("not public Marketplace availability or global release");
     expect(googleSection).toContain("exact reviewed MIME content");
     expect(googleSection).toContain("encrypted draft replay commands");
     expect(googleSection).toContain("content-free draft receipts");
@@ -157,6 +175,10 @@ describe("Privacy notice", () => {
     expect(retentionSection).toContain("A durable draft receipt contains no recipient");
     expect(retentionSection).toContain("can remain after task deletion or Gmail disconnect");
     expect(retentionSection).toContain("is deleted with the Uredan account");
+    expect(retentionSection).toContain("An explicit Gmail capture retains the exact message");
+    expect(retentionSection).toContain("validated account-aware backlink");
+    expect(retentionSection).toContain("makes the source action unavailable");
+    expect(retentionSection).toContain("Neither action deletes or changes a Gmail message");
     expect(html).toContain("When Google cannot confirm remote revocation");
     expect(html).toContain("Only after that local cleanup succeeds");
     expect(html).toContain(
