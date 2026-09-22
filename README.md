@@ -107,7 +107,7 @@ roadmap does not enable it or widen the shipped Calendar and GitHub boundaries.
 enabled with a dedicated
 `UREDAN_TASK_SUGGESTIONS_AI_GATEWAY_API_KEY`, the existing duration, label, and
 task-grouping controls can request bounded suggestions from
-`openai/gpt-5.6-luna` through Vercel AI Gateway. Suggestions never save or
+`openai/gpt-6-luna` through Vercel AI Gateway. Suggestions never save or
 assign values themselves. Use a separate Gateway project key in each
 environment, do not reuse these keys for future chat AI, and keep Gateway
 prompt logging disabled.

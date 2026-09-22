@@ -11,7 +11,7 @@ import {
 import { APICallError, generateText, Output } from "ai";
 import { z } from "zod";
 
-const TASK_SUGGESTION_MODEL = "openai/gpt-5.6-luna";
+const TASK_SUGGESTION_MODEL = "openai/gpt-6-luna";
 const DURATION_SCHEMA = z.object({ minutes: z.number().int().min(1).max(1440) }).strict();
 const LABELS_SCHEMA = z
   .object({ labelRefs: z.array(z.string().trim().min(1).max(32)).max(3) })

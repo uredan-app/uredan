@@ -43,7 +43,7 @@ describe("task AI suggestions", () => {
     expect(aiMocks.createGateway).toHaveBeenCalledWith({ apiKey: "task-suggestion-secret" });
     expect(aiMocks.generateText).toHaveBeenCalledWith(
       expect.objectContaining({
-        model: { model: "openai/gpt-5.6-luna" },
+        model: { model: "openai/gpt-6-luna" },
         maxOutputTokens: 24,
         maxRetries: 0,
         reasoning: "none",

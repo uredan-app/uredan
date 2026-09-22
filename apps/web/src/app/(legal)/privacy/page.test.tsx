@@ -43,7 +43,7 @@ describe("Privacy notice", () => {
     expect(googleSection).toContain("encrypted Calendar credentials");
     expect(googleSection).toContain("Vercel AI Gateway");
     expect(googleSection).toContain("routes requests only to OpenAI");
-    expect(googleSection).toContain("openai/gpt-5.6-luna");
+    expect(googleSection).toContain("openai/gpt-6-luna");
     expect(googleSection).toContain("A manual or automatic duration request");
     expect(googleSection).toContain("up to four relevant prior task titles");
     expect(googleSection).toContain("Automatic new-task duration is on by default");
@@ -113,7 +113,7 @@ describe("Privacy notice", () => {
     const googleSection = html.slice(html.indexOf("<h2>4."), html.indexOf("<h2>5."));
     const retentionSection = html.slice(html.indexOf("<h2>6."), html.indexOf("<h2>7."));
 
-    expect(html).toContain("Last updated September 12, 2026");
+    expect(html).toContain("Last updated September 22, 2026");
     expect(html).toContain(
       "Gmail connection, current-message capture, and reviewed-draft information"
     );

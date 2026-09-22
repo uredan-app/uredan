@@ -383,7 +383,7 @@ user-entered title intact and does not add an error that blocks grouping.
   return, read-only/offline absence, and no duplicate card-level control at 375,
   768, 1280, and 1440 px.
 - Verify the current Gateway model list still contains
-  `openai/gpt-5.6-luna`, the dedicated key and budgets are isolated, prompt
+  `openai/gpt-6-luna`, the dedicated key and budgets are isolated, prompt
   and response content are absent from synthetic request-detail readback, the
   provider remains under its default API no-training policy without a
   data-sharing opt-in, and deployment scopes do not cross Production, Preview,
