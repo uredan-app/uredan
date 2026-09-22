@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-08-08
-- Amended: 2026-08-16, 2026-08-20, 2026-08-29, and 2026-09-01
+- Amended: 2026-08-16, 2026-08-20, 2026-08-29, 2026-09-01, and 2026-09-22
 - Partially supersedes:
   [ADR 0013](./0013-personal-task-system-and-navigation.md) and
   [ADR 0014](./0014-advanced-personal-task-workflows.md)
@@ -133,7 +133,7 @@ schemas.
 
 The application calls an injected task-suggestion port. The production adapter
 uses Vercel AI Gateway with the exact reviewed model ID
-`openai/gpt-5.6-luna`; deterministic mock adapters serve tests. The model ID,
+`openai/gpt-6-luna`; deterministic mock adapters serve tests. The model ID,
 system instruction, schemas, output bounds, provider route, and timeouts are
 server-owned. Changing to another model family or using general chat requires a
 separate reviewed configuration and, when behavior changes materially, a new
@@ -143,6 +143,25 @@ The MCP tool uses `tasks:read` because it only reads owner data and returns a
 proposal. It does not inherit mutation authority. Read-only entitlement may
 request suggestions; offline browser state may not, because Gateway inference
 is server-only.
+
+#### GPT-6 Luna model amendment (2026-09-22)
+
+The product owner chose to move the reviewed model from `openai/gpt-5.6-luna`
+to its GPT-6 successor, `openai/gpt-6-luna`. It is the same efficient Luna tier
+from the same provider, so the Gateway-to-OpenAI-only route, system
+instructions, structured-output schemas, output bounds, timeouts, dedicated key,
+budgets, tags, and pseudonymous user remain unchanged. On 2026-09-22 the public
+Gateway model catalog listed `openai/gpt-6-luna` with one `openai` endpoint that
+supports `response_format` and `structured_outputs`. Its listed base price of
+USD 0.10 input and USD 0.50 output per million tokens is below the previous
+USD 0.20 and USD 1.20, so the existing budget ceiling remains conservative.
+
+No interaction, capability, schema, MCP, or data-minimization behavior changes.
+The privacy notice names the new model ID. The rollout gate below still
+applies: before or immediately after enabling the new model in Production, run
+the structured-output smoke with synthetic task text only. If the OpenAI-only
+GPT-6 Luna route fails, leave the flag off or revert this model ID; the manual
+flows remain complete.
 
 ### Privacy, security, and cost controls
 
@@ -179,7 +198,7 @@ later manual or automatic duration request. The current Calendar origin is not
 a durable classification because unlinking deliberately clears it.
 
 The built-in provider chain is Vercel AI Gateway to OpenAI only, using
-`openai/gpt-5.6-luna`. No other gateway, downstream model provider,
+`openai/gpt-6-luna`. No other gateway, downstream model provider,
 self-hosted model, or offline model is part of this capability. The no-training
 and retention boundary remains the one above: Uredan's team data-sharing
 preference is off, Vercel AI Gateway request-detail logs do not store prompt

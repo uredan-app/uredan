@@ -961,7 +961,7 @@ task or Azure DevOps resource is mutated.
 ### AI task-suggestion rollout gate
 
 Manual duration, existing-label, grouping-title, and automatic new-task
-duration suggestions use `openai/gpt-5.6-luna` through Vercel AI Gateway.
+duration suggestions use `openai/gpt-6-luna` through Vercel AI Gateway.
 Generation remains absent unless both
 `UREDAN_AI_TASK_SUGGESTIONS_ENABLED=true` and the dedicated
 `UREDAN_TASK_SUGGESTIONS_AI_GATEWAY_API_KEY` are present. Create task-suggestion
