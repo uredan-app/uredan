@@ -2890,7 +2890,11 @@ provider-neutral event model and its stories. Compose connection UI from the
 existing shared `Checkbox`, `Dialog`, `InlineError`, `Sidebar`, and `Select`
 primitives.
 
-Healthy synchronization is visually quiet. Keep last-confirmed events visible
+Healthy synchronization is visually quiet. An online background calendar read
+keeps the current confirmed cards and their action availability stable until
+the response, without briefly adding **Last confirmed**. Initial device-cache
+restoration, offline/cache-only display, failed refreshes, and server-reported
+stale events retain the timestamped stale explanation. Keep last-confirmed events visible
 during refresh or provider failure and mark stale state at the smallest useful
 account or calendar scope; one failed work account does not make a healthy
 personal account stale. Reconnect, removed-calendar, partial-failure, and

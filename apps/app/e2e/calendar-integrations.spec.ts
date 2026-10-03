@@ -239,6 +239,90 @@ test("loads calendar events with Planner and retains them in Plan and Timeline",
   expect(calendarRequestCount).toBe(1);
 });
 
+test("keeps confirmed calendar cards quiet on refocus and retains failure recovery", async ({
+  page
+}, testInfo) => {
+  test.skip(
+    ![
+      "chromium-desktop-1280",
+      "chromium-mobile-375",
+      "webkit-desktop-1280",
+      "webkit-mobile-375"
+    ].includes(testInfo.project.name),
+    "Desktop and 375 px references cover stable actions, focus, and recovery."
+  );
+  let requestCount = 0;
+  let shouldFail = false;
+  let responseGate: Promise<void> | null = null;
+  let updated = false;
+  await page.route("**/api/calendar/events**", async (route) => {
+    requestCount += 1;
+    if (responseGate) await responseGate;
+    await route.fulfill({
+      status: shouldFail ? 503 : 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        ...calendarEvents,
+        events: calendarEvents.events.map((event) => ({
+          ...event,
+          // Keep this saved projection within the replica's 30-day retention
+          // window so the refresh exercises the same cache path as production.
+          lastConfirmedAt: new Date().toISOString(),
+          title:
+            updated && event.id === calendarEvents.events[0]!.id
+              ? "Updated planning call"
+              : event.title
+        }))
+      })
+    });
+  });
+
+  await gotoPlanner(page);
+  const eventCard = page.locator('[data-calendar-event-id="00000000-0000-4000-8000-000000000201"]');
+  const dismiss = eventCard.getByRole("button", { name: /Dismiss/ });
+  const create = eventCard.getByRole("button", { name: /Create task/ });
+  await expect(eventCard).toBeVisible();
+  await expect(dismiss).toBeEnabled();
+  await dismiss.focus();
+
+  let releaseResponse!: () => void;
+  responseGate = new Promise<void>((resolve) => {
+    releaseResponse = resolve;
+  });
+  const previousRequestCount = requestCount;
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect.poll(() => requestCount).toBeGreaterThan(previousRequestCount);
+  try {
+    await expect(eventCard).not.toHaveAttribute("data-stale", "true");
+    await expect(eventCard).not.toContainText("Last confirmed");
+    await expect(dismiss).toBeEnabled();
+    await expect(create).toBeEnabled();
+    await expect(dismiss).toBeFocused();
+    await expectNoDocumentOverflow(page);
+    await page.screenshot({ path: testInfo.outputPath("quiet-calendar-refresh.png") });
+  } finally {
+    updated = true;
+    releaseResponse();
+    responseGate = null;
+  }
+  await expect(eventCard).toContainText("Updated planning call");
+  await expect(dismiss).toBeFocused();
+
+  shouldFail = true;
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(eventCard).toHaveAttribute("data-stale", "true");
+  await expect(eventCard).toContainText("Last confirmed");
+  await expect(dismiss).toBeDisabled();
+  await expect(create).toBeDisabled();
+
+  shouldFail = false;
+  await page.evaluate(() => window.dispatchEvent(new Event("online")));
+  await expect(eventCard).not.toHaveAttribute("data-stale", "true");
+  await expect(eventCard).not.toContainText("Last confirmed");
+  await expect(dismiss).toBeEnabled();
+  await expect(create).toBeEnabled();
+});
+
 test("dismisses, restores, and explicitly creates a task from a Planner event", async ({
   page
 }, testInfo) => {

@@ -11,6 +11,113 @@ Issues: [#194](https://github.com/uredan-app/uredan/issues/194),
 [#196](https://github.com/uredan-app/uredan/issues/196), and
 [#199](https://github.com/uredan-app/uredan/issues/199)
 
+## Quiet background calendar refresh addendum
+
+Reviewed: 2026-10-03
+
+### User outcome and frequency
+
+Returning to Planner keeps confirmed calendar cards visually stable while the
+browser checks for updates. Focus, visibility, reconnect, and the existing
+30-second refresh are frequent passive events. Success means a healthy refresh
+does not briefly add **Last confirmed** or disable event actions.
+
+### Existing journey and regression surface
+
+The supplied production Planner capture, `usePlannerCalendar`, event projection
+mapping, `CalendarEventCard` stories, and calendar browser tests were inspected.
+Every refresh currently replays the device cache with `forceStale` before the
+server read, even when that range is already confirmed on screen. This adds
+temporary stale text and disables Dismiss/Create task until the response.
+
+The journey remains **return to Planner -> continue planning**, with zero added
+steps, focus transitions, controls, or destinations. Initial range restoration,
+offline use, failed refreshes, server-reported staleness, Plan/Timeline overlays,
+event actions, and projection purges after deselection/disconnect are the
+regression surface. The production capture is baseline evidence only; no live
+account or provider data is changed for verification. Local mock browser
+verification will use synthetic events and isolated ports.
+
+### Current pattern evidence
+
+The accepted connection/event states and responsive/accessibility contract in
+this brief already require healthy synchronization to remain quiet, retained
+stale/offline events to explain their timestamp, and background work to preserve
+focus. ADR 0027 requires stale data to remain identifiable and projection purges
+to prevent removed events from returning. These exact patterns were revalidated
+against the current hook, cache epoch checks, shared stale-event story, and
+product UI/brand guides. This is a correction to the accepted refresh behavior;
+another external workflow comparison would not change its insertion point.
+Figtree, Stone tokens, logo assets, and the existing event primitive remain
+appropriate, so no shared component or visual token is added.
+
+### Options and rejected alternatives
+
+1. Remove the stale indicator everywhere. Rejected because offline, failed, and
+   provider-stale projections still need a truthful freshness explanation.
+2. Delay stale text with a timer or replace it with a spinner. Rejected because
+   routine background work would still introduce visual activity and new timing
+   behavior.
+3. Retain the current projection during an online background read, and restore
+   the visibly stale device snapshot only for initial/offline display or a
+   failed read. Selected because it removes the flash at its cause and keeps
+   existing recovery semantics.
+
+### Recommended integration and before/after steps
+
+The existing hook continues reading the owner/session-fenced cache and the same
+calendar API. An online refresh of an initialized range leaves the current
+cards and actions in place until the response. Initial cache restoration and
+cache-only/offline display remain visibly stale. A failed request restores the
+retained cache as stale and keeps the existing error/retry state. Successful
+reads apply the server's actual stale flag, including partial provider failure.
+Cancelled reads cannot publish cache or network results. Entry, completion,
+cancellation, and focus return use the existing path; the step delta is zero.
+
+### State, responsive, accessibility, and data contract
+
+- Desktop and 375 px touch views share the hook. Cards, names, action targets,
+  and layout stay stable during a healthy background read.
+- Keyboard focus remains on the current control; refreshing does not briefly
+  disable a focused event action or add a live announcement. No animation is
+  added, so reduced motion uses the same behavior.
+- Initial loading/empty states remain unchanged. Offline/cache-only display,
+  failed requests, and server-stale events retain **Last confirmed** and the
+  existing disabled event actions. Task work remains usable.
+- Read-only entitlement, provider flags, pending event mutations, their
+  rollback, Dismiss/Undo, and Create task retain their existing policies. No
+  destructive operation is introduced.
+- The response remains authoritative for event content, disposition, freshness,
+  and epoch. Owner/session isolation, retention, purge fences, capabilities,
+  schemas, browser/MCP semantics, auth, and billing do not change.
+
+### Verification plan
+
+- Hook tests hold requests open through focus, visibility, online, and periodic
+  refresh; assert no transient stale projection and apply the returned update.
+- Cover initial cached display, offline restoration, failed-read fallback and
+  recovery, server-reported staleness, and cancellation/purge isolation.
+- Browser coverage at desktop and 375 px holds a focus refresh, checks text,
+  action availability and focus stability, then checks failed refresh and
+  recovery. Re-run event Dismiss/Undo/Create task, Plan/Timeline display, and
+  the held pre-deselect response regression.
+- Run formatting, architecture, environment, recovery, MCP, lint, typecheck,
+  unit tests, database-chain checks, and product builds. Existing shared
+  CalendarEventCard stories continue covering stale/disabled presentation;
+  no shared UI implementation or export changes.
+
+Local verification on 2026-10-03 passed all 11 hook regressions under React
+Strict Mode, 24 focused hook/projection/cache tests, the root unit test gate
+(1,447 app tests passed; 18 opt-in PostgreSQL cases skipped), formatting,
+architecture, environment, MCP, recovery, migration-chain, lint, typecheck, and
+both product builds. Eight focused browser checks passed with 12 deliberate
+project exclusions: the new refocus/failure/recovery journey in desktop and
+375 px Chromium/WebKit, plus the existing Planner/Plan/Timeline display,
+Dismiss/Undo/Create task, mobile Plan, and pre-deselect purge regressions in
+their reference projects. Desktop and mobile held-refresh screenshots were
+inspected. The browser fixture uses a current confirmation timestamp so it
+exercises the retained cache rather than aging out under the 30-day policy.
+
 ## Calendar-account choice truncation addendum
 
 Reviewed: 2026-08-25
