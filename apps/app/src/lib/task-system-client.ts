@@ -217,6 +217,13 @@ export type RecurringTaskTransition = {
   nextTask: PlannerTask | null;
 };
 
+export class RecurringTaskTransitionError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "RecurringTaskTransitionError";
+  }
+}
+
 function createMutationId(): string {
   if (typeof crypto.randomUUID === "function") return crypto.randomUUID();
   const bytes = crypto.getRandomValues(new Uint8Array(16));
@@ -283,14 +290,20 @@ export async function transitionRecurringTask(
   if (!series) return { handled: false, closedTask: preparedTask, nextTask: null };
   if (series.currentOccurrence?.id !== preparedTask.id) {
     if (series.status === "active" || series.status === "paused") {
-      throw new Error(
-        "A completed recurring occurrence cannot be changed after the series moves on."
+      throw new RecurringTaskTransitionError(
+        kind === "trash"
+          ? "This is a past occurrence of a repeating task. It cannot be moved to Trash after the series has moved on."
+          : "A completed recurring occurrence cannot be changed after the series moves on."
       );
     }
     return { handled: false, closedTask: preparedTask, nextTask: null };
   }
   if (series.status !== "active") {
-    throw new Error("Resume or stop repeating before changing this occurrence.");
+    throw new RecurringTaskTransitionError(
+      kind === "trash"
+        ? "This repeating task is paused and cannot be moved to Trash. Open Edit repeat and choose Stop repeating, or Resume if you want the next occurrence to be created."
+        : "Resume or stop repeating before changing this occurrence."
+    );
   }
 
   const result = await readTaskSystemJson<{

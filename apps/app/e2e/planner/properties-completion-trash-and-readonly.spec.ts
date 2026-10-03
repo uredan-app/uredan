@@ -741,6 +741,103 @@ test("moves a task to Trash directly and offers Undo", async ({ page }, testInfo
   await expect(plannerTask(page, "demo-review").locator(":focus")).toHaveCount(1);
 });
 
+test("explains paused recurring Trash and recovers after stopping the repeat", async ({
+  page
+}, testInfo) => {
+  test.skip(!runsInteractionChecks(testInfo), "Runs on the browser/form-factor reference matrix.");
+  let recurrenceReads = 0;
+  let recurrenceMutations = 0;
+  let trashMutations = 0;
+  page.on("request", (request) => {
+    if (request.method() === "PATCH" && request.url().includes("/api/task-system/recurrence/")) {
+      recurrenceMutations += 1;
+    }
+  });
+  await page.route("**/api/task-system/recurrence?*", async (route) => {
+    recurrenceReads += 1;
+    await route.fulfill({
+      json: {
+        series: {
+          id: "44444444-4444-4444-8444-444444444444",
+          version: 4,
+          status: "paused",
+          currentOccurrence: { id: "demo-focus", sequence: 1, anchorDate: "2026-07-27" }
+        }
+      }
+    });
+  });
+  await page.route("**/api/task-system/tasks/demo-focus", async (route) => {
+    expect(route.request().method()).toBe("PATCH");
+    const command = route.request().postDataJSON();
+    expect(command.action).toBe("trash");
+    trashMutations += 1;
+    await route.fulfill({
+      json: {
+        task: {
+          id: "demo-focus",
+          title: "Shape the day before it shapes you",
+          notes: "Choose the one outcome that would make today feel complete.",
+          plannedMinutes: 60,
+          priority: "high",
+          plannedDate: "2026-07-27",
+          backlogWeekStart: null,
+          completedAt: null,
+          rolloverCount: 0,
+          sortKey: 1024,
+          version: command.expectedVersion + 1,
+          deletedAt: "2026-07-27T12:00:00.000Z"
+        }
+      }
+    });
+  });
+  // The existing failure fixture uses the canonical mutation client with
+  // synthetic task data; only the expected requests above are intercepted.
+  await gotoPlanner(page, { failMutations: true });
+  await plannerTaskDetails(page, "demo-focus", "Shape the day before it shapes you").click();
+  const inspector = plannerTaskInspector(page);
+  await inspector.getByRole("button", { name: "Add repeat" }).click();
+  await inspector.getByRole("button", { name: "Add repeat", exact: true }).click();
+  await inspector.getByRole("button", { name: "Edit repeat", exact: true }).click();
+  await inspector.getByRole("button", { name: "Pause", exact: true }).click();
+  await expect(inspector.getByText("Every day · Paused", { exact: true })).toBeVisible();
+  const notes = inspector.getByRole("textbox", { name: "Notes", exact: true });
+  await expect(notes).toContainText("Choose the one outcome that would make today feel complete.");
+
+  const trash = inspector.getByRole("button", { name: "Move to Trash", exact: true });
+  if (isCompactLayout(page)) {
+    await trash.tap();
+  } else {
+    await trash.focus();
+    await trash.press("Enter");
+    await expect(trash).toBeFocused();
+  }
+  await expect(inspector.getByRole("alert")).toHaveText(
+    "This repeating task is paused and cannot be moved to Trash. Open Edit repeat and choose Stop repeating, or Resume if you want the next occurrence to be created."
+  );
+  await expect(inspector).toBeVisible();
+  await expect(notes).toContainText("Choose the one outcome that would make today feel complete.");
+  await expect(plannerTask(page, "demo-focus", "2026-07-27")).toHaveCount(1);
+  await expect(trash).toBeEnabled();
+  await expect(appNotification(page)).toHaveCount(0);
+  expect(recurrenceReads).toBe(1);
+  expect(recurrenceMutations).toBe(0);
+  expect(trashMutations).toBe(0);
+  await expectNoDocumentOverflow(page);
+  await expectNoAxeViolations(page, "[data-task-inspector]");
+
+  await inspector.getByRole("button", { name: "Edit repeat", exact: true }).click();
+  await inspector.getByRole("button", { name: "Stop repeating", exact: true }).click();
+  await expect(inspector.getByRole("button", { name: "Add repeat" })).toBeVisible();
+  await trash.click();
+  await expect(inspector).toBeHidden();
+  await expect(plannerTask(page, "demo-focus", "2026-07-27")).toHaveCount(0);
+  await expect(
+    appNotification(page, /Moved Shape the day before it shapes you to Trash/)
+  ).toBeVisible();
+  expect(trashMutations).toBe(1);
+  expect(recurrenceMutations).toBe(0);
+});
+
 test("restores a failed move to Trash without losing newer work", async ({ page }, testInfo) => {
   test.skip(!runsInteractionChecks(testInfo), "Runs on the browser/form-factor reference matrix.");
   await gotoPlanner(page, { failMutations: true });

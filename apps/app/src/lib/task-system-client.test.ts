@@ -4,6 +4,7 @@ import {
   setRecurrencePreviewVisibility,
   taskSystemTaskToPlannerTask,
   transitionRecurringTask,
+  RecurringTaskTransitionError,
   type TaskSystemTaskPayload
 } from "./task-system-client";
 import { TaskSystemRequestError } from "./task-system-request";
@@ -181,83 +182,179 @@ describe("task-system client mapping", () => {
     }
   });
 
-  it("marks the authoritative next occurrence as repeating without another query", async () => {
-    const nextTaskId = "33333333-3333-4333-8333-333333333333";
-    const seriesId = "44444444-4444-4444-8444-444444444444";
-    const fetchMock = vi
-      .fn<typeof fetch>()
-      .mockResolvedValueOnce(
-        Response.json({
-          series: {
-            id: seriesId,
-            version: 1,
-            status: "active",
-            currentOccurrence: { id: task.id, sequence: 1, anchorDate: "2026-07-29" }
-          }
-        })
-      )
-      .mockResolvedValueOnce(
-        Response.json({
-          series: {
-            id: seriesId,
-            version: 2,
-            status: "active",
-            timezone: "Europe/Zagreb",
-            template: {
+  it.each(["complete", "trash"] as const)(
+    "marks the authoritative next occurrence as repeating after %s without another query",
+    async (kind) => {
+      const nextTaskId = "33333333-3333-4333-8333-333333333333";
+      const seriesId = "44444444-4444-4444-8444-444444444444";
+      const fetchMock = vi
+        .fn<typeof fetch>()
+        .mockResolvedValueOnce(
+          Response.json({
+            series: {
+              id: seriesId,
+              version: 1,
+              status: "active",
+              currentOccurrence: { id: task.id, sequence: 1, anchorDate: "2026-07-29" }
+            }
+          })
+        )
+        .mockResolvedValueOnce(
+          Response.json({
+            series: {
+              id: seriesId,
+              version: 2,
+              status: "active",
+              timezone: "Europe/Zagreb",
+              template: {
+                title: task.title,
+                notes: task.notes,
+                plannedMinutes: 45,
+                priority: "high",
+                organization: { kind: "list", listId: "55555555-5555-4555-8555-555555555555" },
+                labelIds: ["22222222-2222-4222-8222-222222222222"],
+                checklistTitles: ["Review", "Ship"],
+                reminder: { dayOffsetFromAnchor: -1, localTime: "09:30" }
+              },
+              currentOccurrence: { id: nextTaskId, sequence: 2, anchorDate: "2026-07-30" }
+            },
+            futureDates: ["2026-07-31"]
+          })
+        )
+        .mockResolvedValueOnce(
+          Response.json({
+            task: {
+              ...task,
+              id: nextTaskId,
+              version: 1,
+              recurrenceStatus: undefined
+            }
+          })
+        );
+      vi.stubGlobal("fetch", fetchMock);
+
+      try {
+        const result = await transitionRecurringTask(
+          taskSystemTaskToPlannerTask({ ...task, recurrenceStatus: "active" }),
+          kind
+        );
+
+        expect(result).toMatchObject({
+          handled: true,
+          closedTask: { completed: kind === "complete" },
+          nextTask: {
+            id: nextTaskId,
+            recurrenceStatus: "active",
+            recurrencePreviewTemplate: {
               title: task.title,
               notes: task.notes,
               plannedMinutes: 45,
               priority: "high",
-              organization: { kind: "list", listId: "55555555-5555-4555-8555-555555555555" },
+              listId: "55555555-5555-4555-8555-555555555555",
               labelIds: ["22222222-2222-4222-8222-222222222222"],
-              checklistTitles: ["Review", "Ship"],
-              reminder: { dayOffsetFromAnchor: -1, localTime: "09:30" }
-            },
-            currentOccurrence: { id: nextTaskId, sequence: 2, anchorDate: "2026-07-30" }
-          },
-          futureDates: ["2026-07-31"]
-        })
-      )
-      .mockResolvedValueOnce(
-        Response.json({
-          task: {
-            ...task,
-            id: nextTaskId,
-            version: 1,
-            recurrenceStatus: undefined
+              checklistTotal: 2,
+              reminder: {
+                dayOffsetFromAnchor: -1,
+                localTime: "09:30",
+                timezone: "Europe/Zagreb"
+              }
+            }
           }
-        })
-      );
+        });
+        expect(fetchMock).toHaveBeenCalledTimes(3);
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    }
+  );
+
+  it("explains paused Trash recovery using authoritative series state without a mutation", async () => {
+    const fetchMock = vi.fn<typeof fetch>(async () =>
+      Response.json({
+        series: {
+          id: "44444444-4444-4444-8444-444444444444",
+          version: 4,
+          status: "paused",
+          currentOccurrence: { id: task.id, sequence: 1, anchorDate: "2026-07-29" }
+        }
+      })
+    );
     vi.stubGlobal("fetch", fetchMock);
 
     try {
-      const result = await transitionRecurringTask(
+      const error = await transitionRecurringTask(
         taskSystemTaskToPlannerTask({ ...task, recurrenceStatus: "active" }),
-        "complete"
-      );
+        "trash"
+      ).catch((failure: unknown) => failure);
 
-      expect(result).toMatchObject({
-        handled: true,
-        nextTask: {
-          id: nextTaskId,
-          recurrenceStatus: "active",
-          recurrencePreviewTemplate: {
-            title: task.title,
-            notes: task.notes,
-            plannedMinutes: 45,
-            priority: "high",
-            listId: "55555555-5555-4555-8555-555555555555",
-            labelIds: ["22222222-2222-4222-8222-222222222222"],
-            checklistTotal: 2,
-            reminder: {
-              dayOffsetFromAnchor: -1,
-              localTime: "09:30",
-              timezone: "Europe/Zagreb"
+      expect(error).toBeInstanceOf(RecurringTaskTransitionError);
+      expect(error).toMatchObject({
+        message:
+          "This repeating task is paused and cannot be moved to Trash. Open Edit repeat and choose Stop repeating, or Resume if you want the next occurrence to be created."
+      });
+      expect(fetchMock).toHaveBeenCalledOnce();
+      expect(fetchMock).toHaveBeenCalledWith(
+        `/api/task-system/recurrence?taskId=${encodeURIComponent(task.id)}`,
+        { cache: "no-store" }
+      );
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it.each(["active", "paused"])(
+    "explains historical Trash rejection in a %s series without a mutation",
+    async (status) => {
+      const fetchMock = vi.fn<typeof fetch>(async () =>
+        Response.json({
+          series: {
+            id: "44444444-4444-4444-8444-444444444444",
+            version: 4,
+            status,
+            currentOccurrence: {
+              id: "33333333-3333-4333-8333-333333333333",
+              sequence: 2,
+              anchorDate: "2026-08-05"
             }
           }
+        })
+      );
+      vi.stubGlobal("fetch", fetchMock);
+
+      try {
+        await expect(
+          transitionRecurringTask(taskSystemTaskToPlannerTask(task), "trash")
+        ).rejects.toThrow(
+          "This is a past occurrence of a repeating task. It cannot be moved to Trash after the series has moved on."
+        );
+        expect(fetchMock).toHaveBeenCalledOnce();
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    }
+  );
+
+  it("allows the ordinary Trash path after repeating is stopped", async () => {
+    const fetchMock = vi.fn<typeof fetch>(async () =>
+      Response.json({
+        series: {
+          id: "44444444-4444-4444-8444-444444444444",
+          version: 5,
+          status: "stopped",
+          currentOccurrence: null
         }
+      })
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    try {
+      const plannerTask = taskSystemTaskToPlannerTask(task);
+      await expect(transitionRecurringTask(plannerTask, "trash")).resolves.toEqual({
+        handled: false,
+        closedTask: plannerTask,
+        nextTask: null
       });
-      expect(fetchMock).toHaveBeenCalledTimes(3);
+      expect(fetchMock).toHaveBeenCalledOnce();
     } finally {
       vi.unstubAllGlobals();
     }

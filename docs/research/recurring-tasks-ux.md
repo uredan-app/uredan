@@ -1030,6 +1030,87 @@ cancelled. A past, delivered, expired, removed, rescheduled, completed,
 trashed, or skip-cancelled reminder stays unchanged. Failure rolls back both
 reattachment and reminder restoration.
 
+## Blocked Trash action UX impact (2026-10-03)
+
+### User outcome and frequency
+
+When moving a paused repeating task to Trash is rejected, explain the reason
+and how to resolve it. This is an occasional recovery path for the same owner
+who manages the repeat; success means the task stays intact and the existing
+inspector error names the paused state and the Edit repeat recovery actions.
+
+### Existing journey and regression surface
+
+The production Planner inspector exposes Move to Trash on a task labelled
+Every week · Paused. Its recurrence loader succeeds, but the client rejects
+closing a paused occurrence before issuing a mutation and replaces the reason
+with a generic failure. The user has no next step. The affected journey is
+open details -> Move to Trash -> read error -> Edit repeat -> Stop repeating
+or Resume -> retry Trash. Adjacent paths are active recurring Trash and next
+occurrence creation, standalone Trash and Undo, historical occurrence guards,
+conflict reconciliation, field autosave, and failed optimistic deletion.
+
+### Current pattern evidence
+
+Revalidated against the production report and deployed commit
+`b8484989e1e4a3e32d1b009dceabc4a4abcf3a7c`, the recurrence transition client,
+Planner deletion handler, task inspector, InlineError story, and existing
+Planner browser tests. ADR 0014 and this brief already accept separate Stop
+repeating and occurrence Trash actions; the current application requires an
+active series for closing an occurrence. The product UI guide requires retained
+errors beside their recovery context and actionable sanitized copy. This exact
+pattern needs no additional external-product research. Production was inspected
+read-only; local synthetic browser coverage will exercise recovery.
+
+### Options and rejected alternatives
+
+Disabling Trash would remove the opportunity to explain a failed activation.
+Automatically stopping or resuming would change recurrence intent. A new modal
+or notification would add interruption and duplicate the inspector's retained
+error. Preserve the recurrence guard and carry its known, safe explanation to
+the existing inline error instead. Unknown transport failures retain the
+generic fallback; structured conflicts retain their current reconciliation.
+
+### Recommended integration and before/after steps
+
+Keep the standard Trash flow at the same step count (delta zero). For a paused
+series, explain that Trash is blocked and direct the user to Edit repeat: Stop
+repeating keeps this task standalone, while Resume permits closing this
+occurrence and creating the next one. A historical occurrence has its own
+explanation that the series moved on. Keep details open, preserve edits and
+placement, and let the user use the existing repeat controls or close details.
+
+### State, responsive, accessibility, and data contract
+
+Reuse the existing InlineError alert, Figtree, paired semantic error tokens,
+logo assets, and design tokens; no shared primitive, story, navigation, or
+animation changes are needed. Desktop and 375 px copy wraps inside the inspector.
+Pointer, touch, and keyboard use the same Trash and repeat controls. Failure
+retains focus, resets pending state, and rolls back only the attempted deletion.
+Empty, loading, offline, read-only, and disabled behavior stays unchanged.
+Deletion remains recoverable; no confirmation or irreversible action is added.
+The live series response is authoritative, including when the card's metadata
+is stale. No application capability, owner check, schema, browser/MCP contract,
+or server mutation behavior changes; this is presentation of an existing guard.
+
+### Verification plan
+
+Unit-test paused and historical guards without mutation, including stale card
+metadata and a stopped series' standalone fallback. In synthetic desktop and
+375 px browser coverage, activate Trash with the keyboard and touch, assert
+the accessible reason, retained task/edits/focus, no mutation and no duplicate
+notification, then stop repeating and successfully retry Trash. Retain existing
+ordinary deletion/Undo, generic failure, read-only, active recurrence, and
+conflict checks. Run formatting, architecture, environment, MCP, recovery,
+lint, typecheck, relevant tests, and product builds.
+
+Local verification on 2026-10-03 passed 16 browser checks across Chromium and
+WebKit at desktop 1280 px and mobile 375 px, including keyboard/touch failure,
+accessibility, retained task/notes, no rejected mutation, stop-and-retry recovery,
+ordinary Trash/Undo, generic failure, and read-only behavior. The final focused
+unit run passed 44 tests, and the root test suite, required source gates, and
+both product builds passed. Shared components and their stories are unchanged.
+
 ## State, responsive, accessibility, and data contract
 
 | Concern            | Required behavior                                                                                                                                                                                                                                                                                          |
