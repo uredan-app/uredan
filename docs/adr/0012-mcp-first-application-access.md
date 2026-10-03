@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-07-29
-- Amended: 2026-07-31, 2026-08-23, 2026-08-26, 2026-08-29, 2026-08-30, 2026-09-01
+- Amended: 2026-07-31, 2026-08-23, 2026-08-26, 2026-08-29, 2026-08-30, 2026-09-01, 2026-10-03
 - Extends: [ADR 0003](./0003-neon-auth-environment-isolation.md),
   [ADR 0004](./0004-stripe-managed-payments-and-entitlements.md),
   [ADR 0006](./0006-postgres-backed-rate-limits.md),
@@ -174,8 +174,14 @@ retryable tool failure that could duplicate the mutation.
 AI access extends authenticated Settings after Subscription and before Delete
 account. It adds no planner navigation item, modal, or step to daily planning.
 The section presents the canonical endpoint, a keyboard-accessible copy action,
-OAuth and scope explanations, read-only behavior, permanent-delete guidance,
-client documentation, and active connection revocation. The full interaction
+one short client-setup instruction, conditional read-only state, client
+documentation, and active connection revocation. The October 3 owner-directed
+presentation amendment removes the preconnection validation-permissions section
+and redundant feature prose. Connected clients retain granted scopes in an
+inline disclosure and retain dates
+and gain neutral recognition marks; disconnect consequences remain in its
+confirmation. This does not change OAuth consent, effective authority, host
+availability, or protected rollout gates. The full interaction
 contract is recorded in
 [`mcp-ai-access-ux.md`](../research/mcp-ai-access-ux.md).
 

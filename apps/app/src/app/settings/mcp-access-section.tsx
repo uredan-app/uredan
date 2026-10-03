@@ -21,6 +21,8 @@ import {
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
+import { AiClientIcon } from "./ai-client-icon";
+
 export const mcpScopes = [
   "tasks:read",
   "tasks:write",
@@ -230,10 +232,6 @@ export function McpAccessSection({
           >
             AI access
           </h2>
-          <p className="mt-1 max-w-2xl text-sm leading-6 text-muted-foreground">
-            Connect an AI client to Uredan through your account. OAuth keeps your password and
-            access tokens out of Settings.
-          </p>
         </div>
       </div>
 
@@ -249,7 +247,7 @@ export function McpAccessSection({
           <div className="mt-5">
             <p className="text-sm font-medium">MCP endpoint</p>
             <p id="mcp-endpoint-description" className="mt-1 text-sm text-muted-foreground">
-              Add this Streamable HTTP address in your client. Authorization opens Uredan sign-in.
+              Add this URL in your AI client, then sign in to Uredan.
             </p>
             <div className="mt-3 flex min-w-0 flex-col gap-2 sm:flex-row sm:items-start">
               <code
@@ -291,56 +289,12 @@ export function McpAccessSection({
             </p>
           </div>
 
-          <div className="mt-5 border-t pt-5">
-            <h3 className="text-sm font-medium">Permissions for this validation</h3>
-            <p className="mt-1 max-w-2xl text-sm leading-6 text-muted-foreground">
-              WorkOS assigns these Uredan permissions from your account role. Dynamic clients ask
-              only for standard sign-in and offline-access scopes and cannot currently select a
-              smaller Uredan subset.
-            </p>
-            <ul className="mt-3 grid gap-2 text-sm sm:grid-cols-2">
-              {mcpScopes.map((scope) => (
-                <li
-                  key={scope}
-                  className="flex min-w-0 items-start gap-2 rounded-lg border bg-background/70 px-3 py-2.5"
-                >
-                  <CheckIcon
-                    className="mt-0.5 size-4 shrink-0 text-muted-foreground"
-                    aria-hidden="true"
-                  />
-                  <span>
-                    <span className="font-medium">{scopeLabels[scope]}</span>
-                    <code className="mt-0.5 block break-all text-xs text-muted-foreground">
-                      {scope}
-                    </code>
-                  </span>
-                </li>
-              ))}
-            </ul>
+          {readOnly ? (
             <p className="mt-3 rounded-lg border bg-muted/55 p-3 text-sm leading-6">
-              <strong className="font-medium">Protected validation only.</strong> Connect the
-              approved ChatGPT or Codex account with model improvement disabled. Other hosts and
-              public setup remain unavailable until their data-use controls are verified.
+              Your planner is currently read-only. AI clients can view tasks, but cannot change
+              them.
             </p>
-            <p className="mt-3 max-w-2xl text-sm leading-6 text-muted-foreground">
-              <strong className="font-medium text-foreground">Permanent delete is separate.</strong>{" "}
-              A client needs <code className="font-mono text-xs">tasks:delete</code> to permanently
-              remove a task. Disconnecting a client does not delete tasks or sign you out.
-            </p>
-            {readOnly ? (
-              <p className="mt-3 rounded-lg border bg-muted/55 p-3 text-sm leading-6">
-                Your planner is currently read-only. Clients can still read tasks and read or change
-                your time zone and appearance, but Uredan rejects task changes until planner access
-                is restored.
-              </p>
-            ) : (
-              <p className="mt-3 text-sm leading-6 text-muted-foreground">
-                Alpha access stays writable until subscriptions launch. If later trial or
-                subscription access expires, clients can still read your planner, but Uredan rejects
-                task changes.
-              </p>
-            )}
-          </div>
+          ) : null}
 
           <div className="mt-5 border-t pt-5">
             <h3 className="text-sm font-medium">Client setup guides</h3>
@@ -371,9 +325,6 @@ export function McpAccessSection({
                 <h3 id="mcp-connections-heading" className="text-sm font-medium">
                   Connected clients
                 </h3>
-                <p className="mt-1 text-sm leading-6 text-muted-foreground">
-                  Disconnecting revokes this client’s Uredan access immediately.
-                </p>
               </div>
               {connectionsStatus === "loading" ? (
                 <p className="text-sm text-muted-foreground" role="status">
@@ -417,49 +368,60 @@ export function McpAccessSection({
                     key={connection.id}
                     className="flex min-w-0 flex-col gap-3 rounded-lg border bg-background/70 p-4 sm:flex-row sm:items-start sm:justify-between"
                   >
-                    <div className="min-w-0">
-                      <p className="break-words text-sm font-medium">{connection.clientLabel}</p>
-                      <ul
-                        className="mt-2 flex flex-wrap gap-1.5"
-                        aria-label={`${connection.clientLabel} permissions`}
-                      >
-                        {connection.scopes.map((scope) => (
-                          <li
-                            key={scope}
-                            className="rounded-full border bg-muted/55 px-2 py-1 text-xs text-muted-foreground"
-                            aria-label={`${scopeLabels[scope]} (${scope})`}
+                    <div className="flex min-w-0 items-start gap-3">
+                      <span className="grid size-10 shrink-0 place-items-center rounded-lg border bg-muted/55 text-foreground">
+                        <AiClientIcon clientLabel={connection.clientLabel} />
+                      </span>
+                      <div className="min-w-0">
+                        <p className="break-words text-sm font-medium">{connection.clientLabel}</p>
+                        <p className="mt-2 text-xs leading-5 text-muted-foreground">
+                          {connection.connectedAt ? (
+                            <>
+                              Connected{" "}
+                              <time dateTime={connection.connectedAt}>
+                                {formatMcpConnectionDate(connection.connectedAt, timeZone)}
+                              </time>
+                            </>
+                          ) : (
+                            "Connection date unavailable"
+                          )}
+                          {connection.lastUsedAt ? (
+                            <>
+                              {" · Last used "}
+                              <time dateTime={connection.lastUsedAt}>
+                                {formatMcpConnectionDate(connection.lastUsedAt, timeZone)}
+                              </time>
+                            </>
+                          ) : (
+                            " · Not used yet"
+                          )}
+                        </p>
+                        <details className="mt-1">
+                          <summary className="min-h-11 cursor-pointer content-center rounded-sm text-xs text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background sm:min-h-8">
+                            Permissions
+                            <span className="sr-only"> for {connection.clientLabel}</span>
+                          </summary>
+                          <ul
+                            className="mt-1 flex flex-wrap gap-1.5"
+                            aria-label={`${connection.clientLabel} permissions`}
                           >
-                            <code className="font-mono">{scope}</code>
-                          </li>
-                        ))}
-                      </ul>
-                      <p className="mt-2 text-xs leading-5 text-muted-foreground">
-                        {connection.connectedAt ? (
-                          <>
-                            Connected{" "}
-                            <time dateTime={connection.connectedAt}>
-                              {formatMcpConnectionDate(connection.connectedAt, timeZone)}
-                            </time>
-                          </>
-                        ) : (
-                          "Connection date unavailable"
-                        )}
-                        {connection.lastUsedAt ? (
-                          <>
-                            {" · Last used "}
-                            <time dateTime={connection.lastUsedAt}>
-                              {formatMcpConnectionDate(connection.lastUsedAt, timeZone)}
-                            </time>
-                          </>
-                        ) : (
-                          " · Not used yet"
-                        )}
-                      </p>
+                            {connection.scopes.map((scope) => (
+                              <li
+                                key={scope}
+                                className="rounded-full border bg-muted/55 px-2 py-1 text-xs text-muted-foreground"
+                                aria-label={`${scopeLabels[scope]} (${scope})`}
+                              >
+                                <code className="font-mono">{scope}</code>
+                              </li>
+                            ))}
+                          </ul>
+                        </details>
+                      </div>
                     </div>
                     <Button
                       type="button"
                       variant="outline"
-                      className="min-h-11 w-full sm:w-auto"
+                      className="min-h-11 w-full shrink-0 sm:w-auto"
                       aria-label={`Disconnect ${connection.clientLabel}`}
                       onClick={(event) => openDisconnectDialog(connection, event.currentTarget)}
                     >

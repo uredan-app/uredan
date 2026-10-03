@@ -38,17 +38,19 @@ describe("McpAccessSection", () => {
     expect(html).not.toContain("tasks:read");
   });
 
-  it("shows the canonical endpoint, consent guidance, read-only state, and empty state", () => {
+  it("prioritizes setup and connections without validation explanations", () => {
     const html = renderToStaticMarkup(<McpAccessSection {...baseProps} readOnly />);
 
     expect(html).toContain("https://app.uredan.example/mcp");
     expect(html).toContain("Copy endpoint");
-    expect(html).toContain("tasks:delete");
-    expect(html).toContain("calendar:write");
-    expect(html).toContain("work-sources:read");
-    expect(html).toContain("external-drafts:write");
-    expect(html).toContain("cannot currently select a smaller Uredan subset");
-    expect(html).toContain("model improvement disabled");
+    expect(html).toContain("Add this URL in your AI client, then sign in to Uredan.");
+    expect(html).not.toContain("Permissions for this validation");
+    expect(html).not.toContain("WorkOS");
+    expect(html).not.toContain("Protected validation only");
+    expect(html).not.toContain("OAuth keeps your password");
+    expect(html).not.toContain("Permanent delete is separate");
+    expect(html).not.toContain("Alpha access stays writable");
+    expect(html).not.toContain("tasks:delete");
     expect(html).toContain("currently read-only");
     expect(html).toContain("No AI clients are connected");
     expect(html).toContain("Codex setup");
@@ -56,6 +58,52 @@ describe("McpAccessSection", () => {
     expect(html).toContain("MCP OAuth guide");
     expect(html).toContain("break-all");
   });
+
+  it("omits the read-only notice for a writable planner", () => {
+    const html = renderToStaticMarkup(<McpAccessSection {...baseProps} />);
+    expect(html).not.toContain("currently read-only");
+  });
+
+  it.each([
+    ["Codex", "codex"],
+    ["Codex MCP testing", "codex"],
+    ["Uredan for ChatGPT", "chatgpt"],
+    ["claude desktop", "claude"],
+    ["Planning assistant", null],
+    ["NotCodex", null]
+  ])(
+    "adds decorative recognition for %s while retaining its name and permissions",
+    (name, icon) => {
+      const html = renderToStaticMarkup(
+        <McpAccessSection
+          {...baseProps}
+          connections={[
+            {
+              id: "grant-1",
+              clientLabel: name,
+              scopes: ["tasks:read", "tasks:delete"],
+              connectedAt: "2026-10-03T10:00:00.000Z",
+              lastUsedAt: null
+            }
+          ]}
+        />
+      );
+
+      expect(html).toContain(name);
+      expect(html).toContain(`aria-label="Disconnect ${name}"`);
+      expect(html).toContain("Permanently delete tasks (tasks:delete)");
+      expect(html).toContain("<details");
+      expect(html).not.toMatch(/<details[^>]*\bopen[=>\s]/);
+      expect(html).toContain(`for ${name}`);
+      expect(html).toContain("Oct 3, 2026");
+      expect(html).toContain('aria-hidden="true"');
+      if (icon) expect(html).toContain(`data-ai-client="${icon}"`);
+      else {
+        expect(html).not.toContain("data-ai-client=");
+        expect(html).toContain("lucide-bot");
+      }
+    }
+  );
 
   it("shows only content-free connection metadata", () => {
     const html = renderToStaticMarkup(

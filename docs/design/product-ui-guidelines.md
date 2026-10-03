@@ -3331,8 +3331,15 @@ Do not add an AI button to the planner header, a top-level navigation
 destination, a setup wizard, or vendor-specific connection controls.
 
 The section exposes one canonical, wrapping endpoint with a labelled copy
-action; concise OAuth, scope, read-only, and permanent-delete explanations;
-client setup documentation; and content-free active connection management.
+action and one short setup instruction; client setup documentation; and
+content-free active connection management. Omit the preconnection validation
+permission grid and technical feature explanations. Show current read-only
+state only when applicable and disconnect consequences in its confirmation.
+Connected clients retain dates and granted permissions in an inline native
+**Permissions** disclosure, with a small
+decorative neutral client mark beside the complete name and a generic fallback
+for unknown clients. Display-name recognition never indicates verification or
+changes authorization.
 Never render or copy tokens, secrets, OAuth codes, internal environment values,
 provider identifiers, or owner IDs.
 
