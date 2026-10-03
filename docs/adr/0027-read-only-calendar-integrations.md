@@ -487,7 +487,7 @@ role because dynamic DCR/CIMD clients cannot select a smaller custom-permission
 subset. The public setup surface and every other host remain unapproved; a host
 name is display metadata and cannot expand the cohort or authorization. The
 separate **Copy for assistant**, **Open in Codex**, and assistant-copy Settings
-remain paused. Built-in suggestions are governed instead by ADR 0023's reviewed
+follow ADR 0033's 2026-10-03 local-export restoration. Built-in suggestions are governed instead by ADR 0023's reviewed
 in-app provider and post-approval rollout gate.
 
 This protected pilot covers Calendar projections and Google-derived ordinary
@@ -646,3 +646,8 @@ in place for a forward fix; production migrations are not reversed.
   existing task-write authority.
 - Calendar publishing, non-Google providers, task-source synchronization, and
   arbitrary automation remain unaccepted or separately gated work.
+
+The 2026-10-03 ADR 0033 amendment restores explicit local task handoffs and their
+device-local settings independently of MCP authorization. Earlier handoff-pause
+references in this document are historical and superseded only for those
+presentation actions; protected MCP cohort and provider-policy gates continue.

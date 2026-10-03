@@ -54,8 +54,8 @@ export default function AiAccessPage() {
           <p className="ai-hero__lede">
             Google approved Uredan&apos;s read-only Calendar data-access review. ChatGPT and Codex
             validation remains limited to one approved production owner cohort while public
-            connection setup, other client providers, and Uredan&apos;s separate assistant handoff
-            actions remain unavailable.
+            connection setup and other MCP client providers remain unavailable. Task menus and
+            details offer explicit Copy for assistant and Open in Codex actions for local review.
           </p>
           <div className="hero__actions">
             <Link className="button button--primary" href="/privacy">
@@ -137,9 +137,10 @@ export default function AiAccessPage() {
             <li>
               <CheckCircle2 aria-hidden="true" size={19} />
               <span>
-                <strong>Other transfer paths stay closed.</strong> Copy for assistant, Open in
-                Codex, other hosts, and public setup remain unavailable. Optional in-app task
-                suggestions have their own reviewed provider and rollout boundary.
+                <strong>Task handoffs are explicit.</strong> Copy for assistant and Open in Codex
+                prepare one task locally for your review and never submit it automatically. Other
+                MCP hosts and public setup remain unavailable. Optional in-app task suggestions have
+                their own reviewed provider boundary.
               </span>
             </li>
           </ul>

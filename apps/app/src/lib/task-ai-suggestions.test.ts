@@ -17,7 +17,6 @@ import { createAiTaskSuggestionPort } from "./task-ai-suggestions";
 describe("task AI suggestions", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.stubEnv("UREDAN_AI_TASK_SUGGESTIONS_ENABLED", "true");
     vi.stubEnv("UREDAN_TASK_SUGGESTIONS_AI_GATEWAY_API_KEY", "task-suggestion-secret");
     vi.stubEnv("VERCEL_ENV", "preview");
     aiMocks.createGateway.mockReturnValue((model: string) => ({ model }));
@@ -103,11 +102,12 @@ describe("task AI suggestions", () => {
     expect(call.prompt).not.toContain("owner-private-id");
   });
 
-  it("stays absent unless both the rollout flag and dedicated key are configured", () => {
+  it("ignores the retired rollout flag and requires the dedicated key", () => {
     vi.stubEnv("UREDAN_AI_TASK_SUGGESTIONS_ENABLED", "false");
-    expect(createAiTaskSuggestionPort({ listActiveLabels: vi.fn() })).toBeUndefined();
-    vi.stubEnv("UREDAN_AI_TASK_SUGGESTIONS_ENABLED", "true");
+    expect(createAiTaskSuggestionPort({ listActiveLabels: vi.fn() })).toBeDefined();
     vi.stubEnv("UREDAN_TASK_SUGGESTIONS_AI_GATEWAY_API_KEY", "");
+    expect(createAiTaskSuggestionPort({ listActiveLabels: vi.fn() })).toBeUndefined();
+    vi.stubEnv("UREDAN_TASK_SUGGESTIONS_AI_GATEWAY_API_KEY", "   ");
     expect(createAiTaskSuggestionPort({ listActiveLabels: vi.fn() })).toBeUndefined();
   });
 

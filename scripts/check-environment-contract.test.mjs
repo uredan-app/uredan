@@ -40,6 +40,7 @@ function compliantApp() {
       DATABASE_URL: "postgresql://app:production@production.neon.tech/uredan",
       DATABASE_URL_UNPOOLED: "postgresql://app:production@production-direct.neon.tech/uredan",
       NEON_AUTH_BASE_URL: "https://production.neonauth.example",
+      UREDAN_TASK_SUGGESTIONS_AI_GATEWAY_API_KEY: "ai_gateway_production_task_suggestions",
       NEON_AUTH_COOKIE_SECRET: "production-cookie-secret-000000000000",
       RATE_LIMIT_SECRET: "production-rate-limit-secret-0000000",
       CRON_SECRET: "production-cron-secret-000000000000000",
@@ -344,10 +345,10 @@ describe("URL and mode formats", () => {
 
   it("requires a dedicated Gateway key for production suggestions without widening MCP", () => {
     const inventory = compliantApp();
-    inventory.production.UREDAN_AI_TASK_SUGGESTIONS_ENABLED = "true";
+    delete inventory.production.UREDAN_TASK_SUGGESTIONS_AI_GATEWAY_API_KEY;
 
     expect(evaluateApp(inventory).violations).toEqual([
-      "UREDAN_TASK_SUGGESTIONS_AI_GATEWAY_API_KEY is required in production while UREDAN_AI_TASK_SUGGESTIONS_ENABLED is true."
+      "UREDAN_TASK_SUGGESTIONS_AI_GATEWAY_API_KEY is missing from the production environment of uredan-app."
     ]);
 
     inventory.production.UREDAN_TASK_SUGGESTIONS_AI_GATEWAY_API_KEY =
@@ -392,12 +393,12 @@ describe("URL and mode formats", () => {
     ]);
   });
 
-  it("requires an AI Gateway key once task suggestions are enabled outside production", () => {
+  it("allows nonproduction without an AI credential and rejects the retired flag", () => {
     const inventory = compliantApp();
-    inventory.preview.UREDAN_AI_TASK_SUGGESTIONS_ENABLED = "true";
-
+    expect(evaluateApp(inventory).violations).toEqual([]);
+    inventory.preview.UREDAN_AI_TASK_SUGGESTIONS_ENABLED = "false";
     expect(evaluateApp(inventory).violations).toEqual([
-      "UREDAN_TASK_SUGGESTIONS_AI_GATEWAY_API_KEY is required in preview while UREDAN_AI_TASK_SUGGESTIONS_ENABLED is true."
+      "UREDAN_AI_TASK_SUGGESTIONS_ENABLED is configured on uredan-app but is not part of the hosted environment contract."
     ]);
   });
 

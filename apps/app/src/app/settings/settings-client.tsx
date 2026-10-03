@@ -83,6 +83,11 @@ import {
 
 import { ThemePreferenceSync, useThemeRuntime } from "@/components/theme-runtime";
 import {
+  ASSISTANT_HANDOFF_MESSAGE_MAX_LENGTH,
+  setAssistantHandoffMessages,
+  useAssistantHandoffMessages
+} from "@/lib/assistant-handoff-preference";
+import {
   setCompletionCelebrationEnabled,
   useCompletionCelebrationPreference
 } from "@/lib/completion-celebration-preference";
@@ -302,6 +307,12 @@ export function SettingsClient({
   const themeRuntime = useThemeRuntime();
   const completionCelebration = useCompletionCelebrationPreference();
   const soundFeedback = useSoundFeedbackPreference();
+  const savedAssistantCopy = useAssistantHandoffMessages();
+  const [assistantPrefixDraft, setAssistantPrefixDraft] = useState<string | null>(null);
+  const [assistantSuffixDraft, setAssistantSuffixDraft] = useState<string | null>(null);
+  const [assistantCopyMessage, setAssistantCopyMessage] = useState<string | null>(null);
+  const assistantPrefix = assistantPrefixDraft ?? savedAssistantCopy.prefix;
+  const assistantSuffix = assistantSuffixDraft ?? savedAssistantCopy.suffix;
   const plannerQuickLinks = usePlannerQuickLinksPreference({
     initialAccountState: initialPlannerQuickLinks,
     mode: quickAdd.mode,
@@ -775,6 +786,21 @@ export function SettingsClient({
     } finally {
       setAutomaticDurationPending(false);
     }
+  }
+
+  function saveAssistantCopy(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const saved = setAssistantHandoffMessages({
+      prefix: assistantPrefix,
+      suffix: assistantSuffix
+    });
+    setAssistantPrefixDraft(null);
+    setAssistantSuffixDraft(null);
+    setAssistantCopyMessage(
+      saved.prefix || saved.suffix
+        ? "Assistant copy messages saved on this device."
+        : "Assistant copy messages cleared on this device."
+    );
   }
 
   async function saveAppearance(
@@ -1407,6 +1433,61 @@ export function SettingsClient({
               </span>
             </label>
           </fieldset>
+
+          <form onSubmit={saveAssistantCopy} className="mt-6 max-w-xl border-t pt-5">
+            <fieldset>
+              <legend className="text-sm font-medium">Assistant copy</legend>
+              <p
+                id="assistant-copy-description"
+                className="mt-1 text-sm leading-6 text-muted-foreground"
+              >
+                Optional text added before or after each Copy for assistant and Open in Codex
+                message. These stay on this device and are not added to Copy as Markdown.
+              </p>
+              <label className="mt-3 grid gap-1 text-sm font-medium">
+                Before each task
+                <Textarea
+                  value={assistantPrefix}
+                  maxLength={ASSISTANT_HANDOFF_MESSAGE_MAX_LENGTH}
+                  aria-describedby="assistant-copy-description"
+                  placeholder="Optional context for every assistant handoff"
+                  onChange={(event) => {
+                    setAssistantPrefixDraft(event.currentTarget.value);
+                    setAssistantCopyMessage(null);
+                  }}
+                />
+              </label>
+              <label className="mt-3 grid gap-1 text-sm font-medium">
+                After each task
+                <Textarea
+                  value={assistantSuffix}
+                  maxLength={ASSISTANT_HANDOFF_MESSAGE_MAX_LENGTH}
+                  aria-describedby="assistant-copy-description"
+                  placeholder="Optional closing instruction for every assistant handoff"
+                  onChange={(event) => {
+                    setAssistantSuffixDraft(event.currentTarget.value);
+                    setAssistantCopyMessage(null);
+                  }}
+                />
+              </label>
+              <div className="mt-3 flex items-center gap-3">
+                <Button
+                  type="submit"
+                  disabled={
+                    assistantPrefix === savedAssistantCopy.prefix &&
+                    assistantSuffix === savedAssistantCopy.suffix
+                  }
+                >
+                  Save assistant copy
+                </Button>
+                {assistantCopyMessage ? (
+                  <p className="text-sm text-muted-foreground" role="status" aria-live="polite">
+                    {assistantCopyMessage}
+                  </p>
+                ) : null}
+              </div>
+            </fieldset>
+          </form>
 
           {appearanceError ? (
             <p className="mt-4 text-sm text-error-foreground" role="alert">

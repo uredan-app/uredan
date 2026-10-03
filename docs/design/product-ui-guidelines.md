@@ -3377,7 +3377,7 @@ performs on the user's behalf so later automatic properties reuse one visual
 language. It carries no provider branding, no percentage, and no new action, it
 stops animating under reduced motion, and the trigger reports its state through
 its existing accessible name plus `aria-busy`. It never appears while offline,
-read-only, in mock previews, or when the rollout or the owner preference is off;
+read-only, in mock previews, or when the adapter is unconfigured or the owner preference is off;
 a truly unset duration keeps its existing collapsed action-row affordance.
 
 The duration and label affordances use the same borderless Sparkles icon action
@@ -3395,7 +3395,7 @@ shared indicator instead.
 Manual controls remain enabled during inference. Use one quiet inline
 unavailable message, keep focus in the current control, and let Escape retain
 its existing focus-return behavior. Suggestions are absent while offline,
-read-only, or disabled by rollout configuration. The complete context,
+read-only, or without the dedicated server credential. The complete context,
 responsive, privacy, state, and regression contract is recorded in
 `docs/research/ai-task-suggestions-ux.md`.
 
@@ -3405,9 +3405,9 @@ After Google approved Uredan's read-only Calendar data-access review on August 3
 **/ai** remains a current-status page rather than a public setup page. Lead with
 the protected ChatGPT/Codex owner-cohort validation and distinguish Google's
 approval from the separate external-client release gates. Identify that public
-setup, other providers, and explicit handoffs remain unavailable, while optional
-built-in suggestions have their own reviewed in-app provider and rollout
-boundary. Link to Privacy and Support, and expose no Settings setup action,
+setup and other MCP providers remain unavailable. Explicit local task handoffs
+are available under ADR 0033; built-in suggestions keep their reviewed provider
+and dedicated credential boundary. Link to Privacy and Support, and expose no Settings setup action,
 endpoint, or external-client instructions. The page may explain the account-wide
 model-improvement control, nine role-derived permissions, and broader-release
 gates without implying that a non-cohort owner or another host can connect.
@@ -3604,11 +3604,9 @@ on this device**, and, when external assistant handoffs are available,
 Assistant prefix and suffix start empty. These are device-local presentation
 preferences rather than task or account data. The sound preference governs
 confirmed task-completion and in-app notification tones. Assistant copy wraps
-only **Copy for assistant** and **Open in Codex**. Under ADR 0033's continuing
-Google-derived-data transfer pause, both actions and Assistant copy settings
-remain absent after Google approval until the separate consent, lineage,
-provider-policy, and production-readback gates pass; ordinary copy remains
-available. `prefers-reduced-motion: reduce`
+only **Copy for assistant** and **Open in Codex**. Under ADR 0033's 2026-10-03 amendment, both actions and Assistant copy settings
+are available as explicit local exports for review before external submission.
+Ordinary copy excludes those messages. `prefers-reduced-motion: reduce`
 always suppresses confetti even when its device setting remains enabled; it
 does not silently change the independent sound preference. The confetti removes
 itself after its bounded animation. The sound uses accepted short Sonaut recipes

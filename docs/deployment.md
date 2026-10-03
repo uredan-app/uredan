@@ -262,8 +262,7 @@ teardown, so no standing production-restore access exists between drills.
 | Azure DevOps Entra client ID and secret      | production-only app      | separate nonproduction app            |
 | Work-source credential keyring               | production-only keys     | separate nonproduction keys           |
 | Work-source provider-identity keyring        | production-only keys     | separate nonproduction keys           |
-| `UREDAN_AI_TASK_SUGGESTIONS_ENABLED`         | `false` until AI gate    | `false` unless isolated test enabled  |
-| `UREDAN_TASK_SUGGESTIONS_AI_GATEWAY_API_KEY` | dedicated production key | separate nonproduction key            |
+| `UREDAN_TASK_SUGGESTIONS_AI_GATEWAY_API_KEY` | required dedicated key   | optional separate nonproduction key   |
 | `UREDAN_WEB_PUSH_ENABLED`                    | `true`                   | `true`                                |
 | `UREDAN_REMINDER_DELIVERY_SCHEDULED`         | `true`                   | `false`                               |
 | `UREDAN_REMINDER_DELIVERY_MANUAL`            | `false`                  | `true`                                |
@@ -958,83 +957,38 @@ owners must not interpret local cleanup as proof that tenant consent was
 removed. Additive records remain available for a forward fix, and no Uredan
 task or Azure DevOps resource is mutated.
 
-### AI task-suggestion rollout gate
+### AI task-suggestion availability
 
 Manual duration, existing-label, grouping-title, and automatic new-task
-duration suggestions use `openai/gpt-6-luna` through Vercel AI Gateway.
-Generation remains absent unless both
-`UREDAN_AI_TASK_SUGGESTIONS_ENABLED=true` and the dedicated
-`UREDAN_TASK_SUGGESTIONS_AI_GATEWAY_API_KEY` are present. Create task-suggestion
-keys separately for Production and nonproduction; never reuse them for chat or
-another AI complexity tier.
+duration suggestions use `openai/gpt-6-luna` through Vercel AI Gateway whenever
+the dedicated server-only `UREDAN_TASK_SUGGESTIONS_AI_GATEWAY_API_KEY` is
+configured. Production requires this credential; Development and Preview may
+omit it and retain complete manual controls. Use separate scoped keys, an
+OpenAI-only provider route, bounded budget, provider-default API no-training
+policy with data sharing off, and content-free application and Gateway logs.
+Standard provider abuse-monitoring retention may apply; no ZDR claim is made.
 
-Google approved OAuth app verification for project number `988200095692`
-(project ID `uredan`) on August 31, 2026, for
-`https://www.googleapis.com/auth/calendar.events.readonly`. This removes the
-verification-only contract prohibition on Production task suggestions; it did
-not change the hosted flag and is not evidence that the feature is live. Any
-new Google scope or OAuth consent-screen change requires a new verification
-decision before the affected data path is enabled.
+`UREDAN_AI_TASK_SUGGESTIONS_ENABLED` is retired and ignored by runtime code.
+Remove its hosted entries before the next release so the environment inventory
+matches the checked-in contract. Existing immutable deployments retain their
+captured environment. Never print credentials or copy them between environments.
+The owner may still disable automatic new-task duration in Planning settings.
 
-MCP remains a separate protected-cohort rollout. It may be enabled only for the
-protected ChatGPT/Codex owner cohort after the host account's account-wide
-model-improvement setting is verified off and the owner explicitly accepts all
-nine WorkOS role-derived permissions. Public setup, other hosts, and explicit
-assistant handoffs remain paused. The repository-owned
-`EXTERNAL_AI_HANDOFFS_ENABLED=false` pause also makes the clipboard and Codex
-side-effect helpers fail before preparing task context. The Assistant copy
-Settings controls are removed rather than controlled by that constant, so the
-full feature cannot return through one local switch. Ordinary provider-neutral
-task copy remains available.
+Use the protected exact-SHA release workflow. Verify its hosted environment
+audit, promoted deployment and alias, authenticated
+`aiTaskSuggestionsEnabled: true` payload, manual time/label/grouping controls,
+automatic-duration bypass, read-only/offline absence, and synthetic
+provider-failure/manual-fallback behavior. Read back content-free telemetry.
+Configuration alone is not proof of a live release. Reverting the reviewed
+change restores the previous runtime contract; an operational credential-removal
+rollback also needs a compatible reviewed environment contract and exact-SHA
+release, never a protected-gate bypass.
 
-Before enabling either environment:
-
-1. confirm a synthetic Gateway request-detail readback contains only
-   content-free operational metadata and no prompt or response content;
-2. confirm the selected route remains OpenAI and the relevant provider account
-   and the Uredan team have not opted in to data sharing for model training. Per
-   the accepted ADR 0023 amendment, task-suggestion requests rely on the
-   provider's default API no-training policy and do not send Gateway ZDR or
-   no-training routing filters. Standard abuse-monitoring retention, currently
-   up to 30 days unless legally required longer, may apply;
-3. confirm the published privacy notice still names Vercel AI Gateway, OpenAI, the
-   exact model and bounded purpose, the possible Google-derived title and
-   planned-duration path, excluded Calendar fields, no-training position, and
-   retention boundary, and that the OAuth consent screen and approved
-   `calendar.events.readonly` scope are unchanged. A changed screen or new
-   scope must complete a new Google verification before the affected data path
-   is enabled;
-4. verify the manual-suggestion 20-request-per-owner-per-minute browser limit,
-   the task-mutation and MCP limits, the general eight-second timeout and
-   128-output-token budget, the automatic-duration 2.5-second timeout with no
-   retry and a 24-output-token ceiling, and content-free telemetry;
-5. run a structured-output smoke with synthetic task text only, then test
-   duration review-and-save, automatic duration with similar synthetic history,
-   explicit-duration and owner-preference bypass, manual label application,
-   grouping-title edit protection, offline/read-only behavior, version
-   conflict, provider failure, and flag rollback.
-
-Production enablement uses a fresh deployment, not an edit-and-assume step:
-
-1. configure the dedicated Production key and
-   `UREDAN_AI_TASK_SUGGESTIONS_ENABLED=true` without printing either value;
-2. create and release fresh staged artifacts for the exact reviewed `main` SHA
-   through the protected workflow, including the hosted environment audit;
-3. prove the promoted deployment and canonical alias use that SHA, read the
-   authenticated payload as `aiTaskSuggestionsEnabled: true`, and verify the
-   accepted controls, manual fallback, and read-only/offline absence at narrow
-   and desktop widths; and
-4. read back content-free application telemetry and synthetic Gateway request
-   details with no prompt or response content.
-
-Only then record Production as enabled. Until those checks pass, its live state
-is unconfirmed. Rollback removes the flag or sets it to `false`, produces and
-promotes a fresh exact-SHA deployment through the same workflow, and verifies
-`aiTaskSuggestionsEnabled: false`, absent suggestion controls and progress,
-working manual task properties, and unaffected Calendar behavior.
-
-If any gate fails, leave the flag `false` or remove it. Removing the flag is the
-rollback: the existing manual task controls and stored data remain unchanged.
+**Copy for assistant**, **Open in Codex**, and device-local Assistant copy
+settings are available under ADR 0033's 2026-10-03 local-export amendment. They
+prepare the selected task's visible Markdown for review; no prompt is submitted
+and no client grant is created. Broader MCP/public-host access remains governed
+by its independent cohort, consent, and provider-policy gates.
 
 ### Reminder delivery rollout gate
 

@@ -242,8 +242,8 @@ WorkOS dynamic clients cannot select a smaller custom-permission subset.
 
 This is not a general host allowlist: client labels are untrusted display text.
 Claude, Cursor, generic hosts, public setup, and marketplace publication remain
-unapproved. The separate **Copy for assistant** and **Open in Codex** handoffs
-remain paused under ADR 0033. Broader release still requires the consent,
+unapproved. The separate **Copy for assistant** and **Open in Codex** local exports
+are restored under ADR 0033's 2026-10-03 amendment. Broader release still requires the consent,
 durable-lineage, provider-policy, and production-readback gates in ADR 0027;
 changing a WorkOS role alone is insufficient.
 
@@ -373,3 +373,8 @@ disables both the endpoint and Settings onboarding. Removing both cohort
 variables also fails Production closed. Additive grant/audit tables remain for
 a forward fix. Public MCP Registry and plugin marketplace publication are
 separate gated releases.
+
+The 2026-10-03 ADR 0033 amendment restores explicit local task handoffs and their
+device-local settings independently of MCP authorization. Earlier handoff-pause
+references in this document are historical and superseded only for those
+presentation actions; protected MCP cohort and provider-policy gates continue.

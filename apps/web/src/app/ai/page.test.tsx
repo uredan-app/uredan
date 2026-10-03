@@ -14,8 +14,9 @@ describe("public AI access page", () => {
     expect(html).toContain("Approved production owner cohort only");
     expect(html).toContain("Host account model improvement is off");
     expect(html).toContain("Google Calendar review approved");
-    expect(html).toContain("Copy for assistant, Open in Codex");
+    expect(html).toContain("Copy for assistant and Open in Codex");
     expect(html).toContain("Optional in-app task suggestions");
+    expect(html).toContain("never submit it automatically");
     expect(html).toContain("All nine permissions are disclosed");
     expect(html).toContain('href="/privacy"');
     expect(html).toContain('href="/support"');

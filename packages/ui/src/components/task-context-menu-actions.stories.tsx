@@ -38,7 +38,6 @@ const meta = {
     selectionCount: 1,
     allCompleted: false,
     mutationDisabled: false,
-    assistantHandoffsEnabled: true,
     duplicate: { onSelect: fn() },
     group: { onSelect: fn() },
     onCopyForAssistant: fn(),
@@ -144,12 +143,11 @@ export const SingleTask: Story = {
   }
 };
 
-export const AssistantHandoffsPaused: Story = {
-  args: { assistantHandoffsEnabled: false },
+export const AssistantHandoffsAvailable: Story = {
   render: (args) => (
     <ContextMenu>
       <ContextMenuTrigger className="w-72 rounded-lg border border-border bg-card p-4 shadow-sm">
-        Right-click paused task
+        Right-click task
       </ContextMenuTrigger>
       <TaskActionsContextMenuContent {...args}>{null}</TaskActionsContextMenuContent>
     </ContextMenu>
@@ -157,7 +155,7 @@ export const AssistantHandoffsPaused: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const body = within(canvasElement.ownerDocument.body);
-    const trigger = canvas.getByText("Right-click paused task");
+    const trigger = canvas.getByText("Right-click task");
     const bounds = trigger.getBoundingClientRect();
     fireEvent.contextMenu(trigger, {
       clientX: bounds.x + bounds.width / 2,
@@ -165,8 +163,8 @@ export const AssistantHandoffsPaused: Story = {
     });
 
     const menu = within(await body.findByRole("menu"));
-    await expect(menu.queryByRole("menuitem", { name: "Copy for assistant" })).toBeNull();
-    await expect(menu.queryByRole("menuitem", { name: "Open in Codex" })).toBeNull();
+    await expect(menu.getByRole("menuitem", { name: "Copy for assistant" })).toBeEnabled();
+    await expect(menu.getByRole("menuitem", { name: "Open in Codex" })).toBeEnabled();
     await expect(menu.getByRole("menuitem", { name: "Copy as Markdown" })).toBeEnabled();
     await userEvent.keyboard("{Escape}");
     await waitFor(() => expect(body.queryByRole("menu")).not.toBeInTheDocument());
@@ -262,7 +260,6 @@ export const MobileSingleTask: Story = {
       taskTitle={args.taskTitle}
       completed={false}
       mutationDisabled={false}
-      assistantHandoffsEnabled={args.assistantHandoffsEnabled}
       duplicate={args.duplicate}
       onCopyForAssistant={args.onCopyForAssistant}
       onOpenInCodex={args.onOpenInCodex}
@@ -357,9 +354,8 @@ export const MobileSingleTask: Story = {
   }
 };
 
-export const MobileAssistantHandoffsPaused: Story = {
+export const MobileAssistantHandoffsAvailable: Story = {
   ...MobileSingleTask,
-  args: { assistantHandoffsEnabled: false },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const body = within(canvasElement.ownerDocument.body);
@@ -371,8 +367,8 @@ export const MobileAssistantHandoffsPaused: Story = {
     const menu = within(
       await body.findByRole("menu", { name: "Actions for Prepare weekly review" })
     );
-    await expect(menu.queryByRole("menuitem", { name: "Copy for assistant" })).toBeNull();
-    await expect(menu.queryByRole("menuitem", { name: "Open in Codex" })).toBeNull();
+    await expect(menu.getByRole("menuitem", { name: "Copy for assistant" })).toBeEnabled();
+    await expect(menu.getByRole("menuitem", { name: "Open in Codex" })).toBeEnabled();
     await expect(menu.getByRole("menuitem", { name: "Copy as Markdown" })).toBeEnabled();
     await userEvent.keyboard("{Escape}");
     await waitFor(() => expect(trigger).toHaveFocus());
@@ -382,13 +378,11 @@ export const MobileAssistantHandoffsPaused: Story = {
 
 export const MobileReadOnlyTask: Story = {
   ...MobileSingleTask,
-  args: { assistantHandoffsEnabled: false },
   render: (args) => (
     <TaskActionsDropdownMenu
       taskTitle={args.taskTitle}
       completed
       mutationDisabled
-      assistantHandoffsEnabled={args.assistantHandoffsEnabled}
       duplicate={{ ...args.duplicate, disabled: true }}
       onCopyForAssistant={args.onCopyForAssistant}
       onOpenInCodex={args.onOpenInCodex}
@@ -415,8 +409,8 @@ export const MobileReadOnlyTask: Story = {
       await body.findByRole("menu", { name: "Actions for Prepare weekly review" })
     );
     await expect(menu.getByRole("menuitem", { name: "Open details" })).toBeEnabled();
-    await expect(menu.queryByRole("menuitem", { name: "Copy for assistant" })).toBeNull();
-    await expect(menu.queryByRole("menuitem", { name: "Open in Codex" })).toBeNull();
+    await expect(menu.getByRole("menuitem", { name: "Copy for assistant" })).toBeEnabled();
+    await expect(menu.getByRole("menuitem", { name: "Open in Codex" })).toBeEnabled();
     await expect(menu.getByRole("menuitem", { name: "Copy as Markdown" })).toBeEnabled();
     await expect(menu.getByRole("menuitem", { name: "Duplicate task" })).toHaveAttribute(
       "data-disabled"
