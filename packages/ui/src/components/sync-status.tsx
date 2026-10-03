@@ -89,8 +89,6 @@ export function SyncStatus({
 }: SyncStatusProps) {
   const active = activities.some((activity) => activity.status === "syncing");
   const [open, setOpen] = useState(false);
-  const [hovered, setHovered] = useState(false);
-  const [focused, setFocused] = useState(false);
   const [grace, setGrace] = useState(active);
   const [now, setNow] = useState(() => Date.now());
 
@@ -110,18 +108,12 @@ export function SyncStatus({
     return () => window.clearInterval(timer);
   }, [open]);
 
-  const visible = active || grace || hovered || focused || open;
+  const visible = active || grace || open;
   const hasHistory = activities.length > 0;
   return (
     <div
       data-sync-status-slot
-      className="flex size-8 shrink-0 items-center justify-center max-md:size-11"
-      onMouseEnter={() => setHovered(true)}
-      onMouseLeave={() => setHovered(false)}
-      onFocus={() => setFocused(true)}
-      onBlur={(event) => {
-        if (!event.currentTarget.contains(event.relatedTarget)) setFocused(false);
-      }}
+      className="group/sync-status flex size-8 shrink-0 items-center justify-center max-md:size-11"
     >
       {hasHistory ? (
         <Popover open={open} onOpenChange={setOpen}>
@@ -129,12 +121,11 @@ export function SyncStatus({
             render={<Button type="button" variant="ghost" size="icon-sm" />}
             aria-label={active ? "Sync details, syncing" : "Sync details"}
             data-sync-status-trigger
-            data-visible={visible && hasHistory ? "true" : "false"}
             className={cn(
-              "max-md:size-11 text-muted-foreground transition-[opacity,transform] duration-[180ms] motion-reduce:transition-none",
+              "group-hover/sync-status:[transform:scale(1)] group-hover/sync-status:opacity-100 group-hover/sync-status:duration-[120ms] group-focus-within/sync-status:[transform:scale(1)] group-focus-within/sync-status:opacity-100 group-focus-within/sync-status:duration-[120ms] starting:[transform:scale(.9)] starting:opacity-0 max-md:size-11 text-muted-foreground transition-[opacity,transform] duration-[180ms] motion-reduce:transition-none",
               visible && hasHistory
-                ? "scale-100 opacity-100 duration-[120ms]"
-                : "scale-90 opacity-0"
+                ? "[transform:scale(1)] opacity-100 duration-[120ms]"
+                : "[transform:scale(.9)] opacity-0"
             )}
           >
             {active ? (

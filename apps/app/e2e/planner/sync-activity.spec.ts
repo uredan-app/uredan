@@ -59,8 +59,9 @@ test("inspects live sync counts and timings while retaining hover, open state, a
   try {
     await gotoPlanner(page);
     const trigger = page.getByRole("button", { name: /^Sync details/ });
-    await expect(trigger).toHaveAttribute("data-visible", "true");
-    const before = await trigger.boundingBox();
+    await expect(trigger).toHaveCSS("opacity", "1");
+    const slot = page.locator("[data-sync-status-slot]");
+    const before = await slot.boundingBox();
     if (!isCompactLayout(page)) {
       const timeline = await page
         .getByRole("button", { name: "Timeline", exact: true })
@@ -84,29 +85,29 @@ test("inspects live sync counts and timings while retaining hover, open state, a
     const frozen = await elapsed.textContent();
     await page.waitForTimeout(1_400);
     expect(await elapsed.textContent()).toBe(frozen);
-    await expect(trigger).toHaveAttribute("data-visible", "true");
-    const after = await trigger.boundingBox();
+    await expect(trigger).toHaveCSS("opacity", "1");
+    const after = await slot.boundingBox();
     expect(after?.x).toBe(before?.x);
     await expectNoDocumentOverflow(page);
     await expectNoAxeViolations(page);
     await page.screenshot({ path: testInfo.outputPath("sync-details.png") });
     await page.keyboard.press("Escape");
     await expect(trigger).toBeFocused();
-    await expect(trigger).toHaveAttribute("data-visible", "true");
+    await expect(trigger).toHaveCSS("opacity", "1");
     if (!isCompactLayout(page)) {
       // Completion remains visible under the pointer after keyboard focus leaves.
       await page.keyboard.press("Tab");
       // WebKit's platform Tab policy can retain button focus; explicitly move
       // focus to the adjacent control to isolate pointer retention.
       await page.getByRole("button", { name: "Timeline", exact: true }).focus();
-      await expect(trigger).toHaveAttribute("data-visible", "true");
+      await expect(trigger).toHaveCSS("opacity", "1");
       await page.mouse.move(0, 600);
-      await expect(trigger).toHaveAttribute("data-visible", "false");
+      await expect(trigger).toHaveCSS("opacity", "0");
       await page.getByRole("button", { name: "Timeline", exact: true }).click();
       await expect(page.getByRole("complementary", { name: /Timeline/ })).toBeVisible();
     } else {
       await page.keyboard.press("Tab");
-      await expect(trigger).toHaveAttribute("data-visible", "false");
+      await expect(trigger).toHaveCSS("opacity", "0");
     }
   } finally {
     release();
@@ -171,7 +172,7 @@ test("settles an aborted calendar range as cancelled while the next range syncs"
   try {
     await gotoPlanner(page);
     const trigger = page.getByRole("button", { name: /^Sync details/ });
-    await expect(trigger).toHaveAttribute("data-visible", "true");
+    await expect(trigger).toHaveCSS("opacity", "1");
     await page.getByRole("button", { name: /Go to next (week|day)/ }).click();
     await trigger.click();
     const panel = page.getByRole("dialog", { name: "Sync activity" });
