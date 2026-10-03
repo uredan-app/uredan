@@ -151,8 +151,8 @@ const APP_VARIABLES = Object.freeze([
     secret: true
   }),
   variable("WEB_PUSH_VAPID_SUBJECT", { format: "push-subject" }),
-  variable("UREDAN_AI_TASK_SUGGESTIONS_ENABLED", { format: "flag" }),
   variable("UREDAN_TASK_SUGGESTIONS_AI_GATEWAY_API_KEY", {
+    requiredIn: ["production"],
     isolation: "environment-specific",
     secret: true
   }),
@@ -832,15 +832,6 @@ const CROSS_RULES = Object.freeze([
     if (credential.available && identity.available && credential.value === identity.value) {
       report(
         `UREDAN_WORK_SOURCES_CREDENTIAL_ACTIVE_KEY and UREDAN_WORK_SOURCES_IDENTITY_ACTIVE_KEY must name separate keys in ${target}.`
-      );
-    }
-  },
-  function taskSuggestions(target, get, report) {
-    const enabled = get("UREDAN_AI_TASK_SUGGESTIONS_ENABLED");
-    if (!enabled.available || enabled.value !== "true") return;
-    if (!get("UREDAN_TASK_SUGGESTIONS_AI_GATEWAY_API_KEY").present) {
-      report(
-        `UREDAN_TASK_SUGGESTIONS_AI_GATEWAY_API_KEY is required in ${target} while UREDAN_AI_TASK_SUGGESTIONS_ENABLED is true.`
       );
     }
   },

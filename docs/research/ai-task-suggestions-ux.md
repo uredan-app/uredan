@@ -677,3 +677,20 @@ that choosing a value now keeps it.
   card keeping one duration control in the timing row at 1280 px and 375 px.
 - Re-run planner, Tasks, offline, and accessibility gates plus format,
   architecture, MCP, lint, typecheck, unit, and Storybook checks.
+
+## 2026-10-03 remove the suggestion rollout switch
+
+The product owner's restoration request removes the shared disabling flag.
+Production's existing **Suggest time** control was observed live before the
+change; this is availability simplification of the accepted pattern. The dedicated
+server-only Gateway credential now determines adapter availability. Missing
+credentials remain unavailable, while legacy false flag values are ignored.
+Owner-scoped automatic-duration opt-out, offline/read-only absence, advisory
+review, manual fallback, loading, focus, input-wins, and all bounded provider
+controls remain as specified above. Standard-flow step delta is zero. Removing
+the dedicated credential and releasing the reviewed SHA is the operational
+rollback; the owner preference remains the personal rollback.
+
+The complete restoration brief, rejected alternatives, affected states, and
+whole-journey verification are recorded in
+[Task AI action restoration](./task-context-menu-multi-select-ux.md#2026-10-03-restore-existing-task-ai-actions).

@@ -7,7 +7,6 @@ import {
   taskAssistantHandoffPrompt,
   type TaskAssistantHandoff
 } from "./task-assistant-handoff";
-import { requireExternalAiHandoffsEnabled } from "./external-ai-handoff-rollout";
 
 const UREDAN_REPOSITORY_ORIGIN_URL = "https://github.com/uredan-app/uredan.git";
 
@@ -32,10 +31,8 @@ export function codexTaskDeepLink(
 export async function openCodexTaskHandoff(
   task: CodexTaskHandoff,
   navigate: (href: string) => void = (href) => window.location.assign(href),
-  messages: AssistantHandoffMessages = assistantHandoffMessages(),
-  enabled?: boolean
+  messages: AssistantHandoffMessages = assistantHandoffMessages()
 ): Promise<void> {
-  requireExternalAiHandoffsEnabled(enabled);
   const preparedTask = await prepareTaskAssistantHandoff(task);
   navigate(codexTaskDeepLink(preparedTask, messages));
 }

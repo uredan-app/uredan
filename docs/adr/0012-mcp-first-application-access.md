@@ -290,3 +290,8 @@ publication is a later release.
 - Client-specific OAuth registration and package configuration are permitted
   only as thin interoperability adapters around the same resource, tools,
   scopes, and application behavior.
+
+The 2026-10-03 ADR 0033 amendment restores explicit local task handoffs and their
+device-local settings independently of MCP authorization. Earlier handoff-pause
+references in this document are historical and superseded only for those
+presentation actions; protected MCP cohort and provider-policy gates continue.

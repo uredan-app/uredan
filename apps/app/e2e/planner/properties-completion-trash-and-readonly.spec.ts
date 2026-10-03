@@ -885,8 +885,8 @@ test("disables every planner mutation in the read-only fixture", async ({ page }
       name: "Actions for Shape the day before it shapes you"
     });
     await expect(readOnlyMenu.getByRole("menuitem", { name: "Open details" })).toBeEnabled();
-    await expect(readOnlyMenu.getByRole("menuitem", { name: "Copy for assistant" })).toHaveCount(0);
-    await expect(readOnlyMenu.getByRole("menuitem", { name: "Open in Codex" })).toHaveCount(0);
+    await expect(readOnlyMenu.getByRole("menuitem", { name: "Copy for assistant" })).toBeVisible();
+    await expect(readOnlyMenu.getByRole("menuitem", { name: "Open in Codex" })).toBeVisible();
     await expect(readOnlyMenu.getByRole("menuitem", { name: "Copy as Markdown" })).toBeEnabled();
     await expect(readOnlyMenu.getByRole("menuitem", { name: "Mark complete" })).toHaveAttribute(
       "data-disabled"
@@ -941,6 +941,6 @@ test("disables every planner mutation in the read-only fixture", async ({ page }
   await expect(inspector.getByRole("button", { name: "Add reminder" })).toBeDisabled();
   await expect(inspector.getByRole("button", { name: "Move to Trash" })).toBeDisabled();
   await expect(inspector.getByRole("button", { name: "Save changes" })).toHaveCount(0);
-  await expect(inspector.getByRole("button", { name: "Copy for assistant" })).toHaveCount(0);
-  await expect(inspector.getByRole("button", { name: "Open in Codex" })).toHaveCount(0);
+  await expect(inspector.getByRole("button", { name: "Copy for assistant" })).toBeVisible();
+  await expect(inspector.getByRole("button", { name: "Open in Codex" })).toBeVisible();
 });

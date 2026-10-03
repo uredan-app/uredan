@@ -103,8 +103,7 @@ permission, browser/MCP, and pull-request evidence contract in
 [`docs/integrations.md`](./docs/integrations.md). Registering a provider in the
 roadmap does not enable it or widen the shipped Calendar and GitHub boundaries.
 
-`UREDAN_AI_TASK_SUGGESTIONS_ENABLED` also defaults to `false`. When explicitly
-enabled with a dedicated
+With a dedicated server-only
 `UREDAN_TASK_SUGGESTIONS_AI_GATEWAY_API_KEY`, the existing duration, label, and
 task-grouping controls can request bounded suggestions from
 `openai/gpt-6-luna` through Vercel AI Gateway. Suggestions never save or
@@ -192,12 +191,13 @@ subscription reconciliation route. Also set a high-entropy
 and request-source identifiers before storing rate-limit windows in Postgres;
 use different values for production and nonproduction.
 
-AI task suggestions are a separate opt-in rollout. Configure an
-environment-specific Gateway project key, turn off prompt logging, and verify
-the provider's no-training and zero-data-retention eligibility before setting
-`UREDAN_AI_TASK_SUGGESTIONS_ENABLED=true`. The request-level zero-retention
-filter requires a Vercel plan that supports it; on an unsupported plan the
-feature deliberately fails closed without changing task data.
+Task suggestions are available when the dedicated, environment-specific Gateway
+key is configured; Production requires it and local development may leave it
+empty. There is no suggestion rollout flag. Keep prompt logging disabled and
+retain the OpenAI-only route, default API no-training policy, bounded budgets,
+and environment isolation in ADR 0023. **Copy for assistant** and **Open in
+Codex** are explicit local exports from the existing task surfaces; they prepare
+content for user review and never submit it automatically.
 
 After a successful `main` CI run, GitHub Actions automatically verifies the
 immutable migration ledger, applies the expand-only chain under a PostgreSQL

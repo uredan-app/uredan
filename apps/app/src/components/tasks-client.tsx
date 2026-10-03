@@ -40,7 +40,6 @@ import {
 import { createAvailableWorkPlanningOptions, createDueDateOptions } from "@/lib/task-date-options";
 import { attachDraftsToTask, type ClientTaskAttachment } from "@/lib/task-attachments-client";
 import { openCodexTaskHandoff } from "@/lib/codex-task-deep-link";
-import { EXTERNAL_AI_HANDOFFS_ENABLED } from "@/lib/external-ai-handoff-rollout";
 import { copyTaskAssistantHandoff } from "@/lib/task-assistant-handoff";
 import { copyTasksToClipboard } from "@/lib/task-copy";
 import { sharedTaskListId, taskLabelSelectionState } from "@/lib/task-label-context";
@@ -6834,7 +6833,6 @@ export function TasksClient({
         selectionCount={contextTaskCount}
         allCompleted={contextSelectionAllCompleted}
         mutationDisabled={contextMutationDisabled}
-        assistantHandoffsEnabled={EXTERNAL_AI_HANDOFFS_ENABLED}
         duplicate={{
           disabled: contextMutationDisabled || (mode === "live" && !offlineQuickAdd.online),
           onSelect: () => duplicateTask(task)
@@ -7005,7 +7003,6 @@ export function TasksClient({
         taskTitle={task.title}
         completed={task.completed}
         mutationDisabled={contextMutationDisabled}
-        assistantHandoffsEnabled={EXTERNAL_AI_HANDOFFS_ENABLED}
         duplicate={{
           disabled: contextMutationDisabled || (mode === "live" && !offlineQuickAdd.online),
           onSelect: () => duplicateTask(task)

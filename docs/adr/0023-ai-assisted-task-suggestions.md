@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-08-08
-- Amended: 2026-08-16, 2026-08-20, 2026-08-29, 2026-09-01, and 2026-09-22
+- Amended: 2026-08-16, 2026-08-20, 2026-08-29, 2026-09-01, 2026-09-22, and 2026-10-03
 - Partially supersedes:
   [ADR 0013](./0013-personal-task-system-and-navigation.md) and
   [ADR 0014](./0014-advanced-personal-task-workflows.md)
@@ -66,8 +66,8 @@ recoverable Trash consequence.
 No chat UI, planner header action, top-level destination, recurring prompt, or
 provider-branded visual treatment is added. Apart from the bounded automatic
 duration amendment below, suggestions remain user-requested and advisory.
-Suggestions remain absent while offline, read-only, or disabled by rollout
-configuration.
+Suggestions remain absent while offline, read-only, or without the dedicated
+server credential.
 
 #### Automatic new-task duration amendment (2026-08-16)
 
@@ -160,7 +160,7 @@ No interaction, capability, schema, MCP, or data-minimization behavior changes.
 The privacy notice names the new model ID. The rollout gate below still
 applies: before or immediately after enabling the new model in Production, run
 the structured-output smoke with synthetic task text only. If the OpenAI-only
-GPT-6 Luna route fails, leave the flag off or revert this model ID; the manual
+GPT-6 Luna route fails, remove the credential in a reviewed rollback or revert this model ID; the manual
 flows remain complete.
 
 ### Privacy, security, and cost controls
@@ -251,55 +251,41 @@ retain only request ID, suggestion kind, model identifier, token counts,
 latency, outcome, and a one-way owner pseudonym. They contain no task or label
 content.
 
-### Rollout and rollback
+### Availability and rollback amendment (2026-10-03)
 
-`UREDAN_AI_TASK_SUGGESTIONS_ENABLED` gates browser entry points and the
-production adapter. The MCP capability remains schema-registered for parity
-and returns the same stable unavailable result while the adapter is disabled.
-Partial configuration fails closed. The initial rollout remains off until the
-dedicated Gateway key, content-free request-detail readback, provider
-restriction, budget, preview smoke, rate-limit behavior, and production
-environment isolation are verified.
+The product owner requested restoration of all existing task AI features and
+removal of disabling feature flags. The retired
+`UREDAN_AI_TASK_SUGGESTIONS_ENABLED` flag no longer gates browser entry points,
+automatic duration, or the production adapter. Adapter availability now depends
+only on the dedicated server-only Gateway credential. Production's protected
+environment audit requires that credential; nonproduction may omit it for
+service-free local and CI work. Browser/MCP capability schemas and stable
+unavailable errors are unchanged.
 
-Google's 2026-08-31 approval removes the verification-only prohibition on a
-Production `true` value. It does not change the hosted value or count as
-release evidence. Before Production is reported enabled, operators must:
+The accepted OpenAI-only route, bounded context, independent environment keys,
+no-training account policy, content-free telemetry, request budgets, rate
+limits, read-only/offline browser rules, and owner preference all remain.
+Production **Suggest time** was observed live before this change. Availability
+simplification does not establish a new provider review or authorize another
+provider, scope, client, or data field.
 
-1. revalidate the approved public disclosure, exact Google scope, OpenAI-only
-   route, no-training account setting, bounded budget, and content-free
-   synthetic Gateway request-detail readback;
-2. configure the dedicated Production key and flag without printing either
-   value, then create a fresh staged deployment of the exact reviewed `main`
-   SHA so the protected environment audit and release gates evaluate that
-   configuration;
-3. verify the promoted deployment and canonical alias resolve to that SHA,
-   then read the authenticated Production payload as
-   `aiTaskSuggestionsEnabled: true` and exercise duration, labels, grouping,
-   automatic-duration bypass, manual fallback, read-only/offline absence, and
-   provider-failure behavior with synthetic task text; and
-4. read back content-free application telemetry and Gateway request details
-   without prompt or response content.
-
-Until every item passes, Production enablement remains unconfirmed. A hosted
-configuration edit or approval email alone must never be described as a live
-release.
-
-Rollback removes the flag or sets it to `false`, creates and promotes a fresh
-exact-SHA deployment under the same protected workflow, and reads back
-`aiTaskSuggestionsEnabled: false` plus absent suggestion controls and progress.
-That rollback also removes the fallback duration and progress indicator while
-Calendar and manual duration, label, and grouping flows remain complete.
-Owners may independently disable automatic new-task duration in Planning
-settings. The preference adds one backward-compatible profile column whose
-default is enabled; rollback may leave that inert value in place. Content-free
-usage records may remain for operational accounting.
+Remove the obsolete hosted flag entries before the next protected release.
+Keep the existing dedicated credentials. Release the exact reviewed main SHA
+through the protected workflow, verify the canonical alias and authenticated
+suggestion controls, and exercise synthetic suggestion/manual-fallback paths.
+Retain content-free operational readback. To disable inference operationally,
+remove the dedicated credential and deploy a compatible reviewed revision whose
+environment contract records that incident state, or revert this release;
+never bypass the protected environment audit. Owners may independently disable
+automatic new-task duration in Planning settings without affecting manual
+suggestions or existing tasks. No stored task or preference is removed.
 
 ## Consequences
 
 - Three small decisions gain optional assistance without introducing a general
   assistant or changing the day-first information architecture.
 - New tasks without an explicit duration always receive one editable duration
-  while the rollout and preference are enabled, and the card shows that work in
+  while the adapter and preference are enabled, and the card shows that work in
   place instead of shifting when the value arrives. An owner-level preference
   restores the prior no-inference behavior.
 - Users review every proposal before any canonical mutation.

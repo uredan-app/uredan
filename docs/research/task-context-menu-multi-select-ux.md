@@ -2,12 +2,75 @@
 
 Reviewed: 2026-09-01
 
-Current operational exception: ADR 0033's Google-derived-data transfer pause
-continues after Google OAuth data-access approval and omits **Copy for
-assistant** and **Open in Codex** from desktop, mobile, details, read-only, and
-offline task surfaces. The ordering and state guidance below describes those
-actions only when the separately reviewed handoff capability is available.
-Ordinary Markdown and plain-text copy remain.
+## 2026-10-03 restore existing task AI actions
+
+### User outcome and frequency
+
+The product owner requested restoration of all existing task AI features and
+removal of their disabling flags. Occasional task handoffs return to the
+single-task desktop context menu, mobile ellipsis, and details header.
+
+### Existing journey and regression surface
+
+The supplied production screenshots and live Planner show ordinary task copy
+but omit both assistant actions. Live inspection of the duration popover on
+2026-10-03 still exposes **Suggest time**: built-in suggestions are configured;
+the missing menu/header actions come from the hard-coded handoff pause. Settings
+also removed the existing device-local prefix/suffix form. Code, shared menu
+stories, handoff helpers, and Planner/Tasks e2e tests confirm those gates.
+
+### Current pattern evidence
+
+The accepted handoff and details-header research in this document still matches
+the exact interaction: one selected task, explicit local export, review in the
+receiving client, no automatic submission. ADR 0033 now records the owner's
+restoration decision. This restores an existing workflow, so new competitor
+research would not change its insertion point. Brand, logo, paired Stone tokens,
+Figtree, Base UI primitives, and existing menu/header hierarchy remain suitable.
+
+### Options and rejected alternatives
+
+Flipping the constant retains an unnecessary kill switch and misses the removed
+Settings form. A new assistant destination or confirmation modal adds an
+unrequested journey. Remove the runtime handoff gate, restore the original
+Settings form, and make built-in suggestions depend only on their dedicated
+server credential. Retain owner preference, entitlement, offline, validated
+context, rate limits, provider route, and failure handling.
+
+### Recommended integration and before/after steps
+
+Ordinary creation and editing retain zero additional steps. Handoff becomes
+open the existing menu/details -> choose Copy for assistant or Open in Codex ->
+review and submit in the chosen client. Prefix/suffix settings remain optional
+and device-local. Ordinary copy excludes them. No task mutation or client grant
+is added; MCP protected-cohort access is independent.
+
+### State, responsive, accessibility, and data contract
+
+Use the existing labelled header icons at 375 px, full labels on desktop,
+touch ellipsis, keyboard menus, focus return, and reduced-motion busy glyphs.
+Preparing context disables only the initiating handoff action; clipboard or
+context-load failure stays contextual and never reports success. Empty optional
+messages are valid. Read-only exports remain available because they do not
+mutate tasks. Offline context that cannot be loaded fails through the existing
+manual-copy recovery. Multi-selection keeps both handoffs absent. Cancellation
+is menu Escape or unsent client-composer dismissal. No destructive operation,
+optimistic task mutation, schema change, or new rollback state is introduced.
+Public disclosure explains exported visible task content, including possible
+Google-derived text, and user review before external submission; no external
+client training or retention setting is claimed to be enforced by Uredan.
+
+### Verification plan
+
+Verify single-task Planner/Tasks menus and details at desktop and 375 px,
+keyboard focus and menu Escape, read-only export, multi-selection exclusions,
+clipboard content, checklist/attachment preparation failures, prefix/suffix
+save/reload and ordinary-copy isolation. Keep shared menu interaction/accessibility
+stories. Test that legacy false suggestion flags cannot disable a configured
+adapter, missing credentials still fail closed, and bounded provider failures
+stay content-free. Run root format, architecture, environment, MCP, recovery,
+lint, typecheck, unit tests, relevant builds, Storybook, and focused e2e checks.
+Production verification must distinguish merge, exact-SHA release, and live UI.
 
 ## 2026-08-15 custom planned-date follow-up
 

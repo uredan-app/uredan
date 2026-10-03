@@ -52,7 +52,6 @@ import {
   type PlannerTaskGroups
 } from "@/lib/planner-mutations";
 import { tomorrowTaskInsertionIndex } from "@/lib/tomorrow-task-order";
-import { EXTERNAL_AI_HANDOFFS_ENABLED } from "@/lib/external-ai-handoff-rollout";
 import {
   createPlannerReplica,
   recoverPlannerReplicaSession,
@@ -1050,7 +1049,6 @@ export function SortableTask({
                 taskTitle={task.title}
                 completed={task.completed}
                 mutationDisabled={inlinePropertiesDisabled}
-                assistantHandoffsEnabled={EXTERNAL_AI_HANDOFFS_ENABLED}
                 duplicate={{
                   disabled: duplicateDisabled,
                   onSelect: () => onDuplicate(task)
@@ -1178,7 +1176,6 @@ export function SortableTask({
           selectionCount={contextTaskCount}
           allCompleted={contextSelectionAllCompleted}
           mutationDisabled={readOnly}
-          assistantHandoffsEnabled={EXTERNAL_AI_HANDOFFS_ENABLED}
           duplicate={{ disabled: duplicateDisabled, onSelect: () => onDuplicate(task) }}
           group={{
             disabled:

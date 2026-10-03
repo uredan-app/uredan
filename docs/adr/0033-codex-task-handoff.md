@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-08-14
-- Amended: 2026-08-15, 2026-08-23, 2026-08-25, 2026-08-26, 2026-08-29, 2026-09-01
+- Amended: 2026-08-15, 2026-08-23, 2026-08-25, 2026-08-26, 2026-08-29, 2026-09-01, 2026-10-03
 - Extends:
   [ADR 0012](./0012-mcp-first-application-access.md),
   [ADR 0013](./0013-personal-task-system-and-navigation.md), and
@@ -112,6 +112,29 @@ an observable subordinate work session after the user submits an explicit
 handoff. That later capability does not rename, relocate, duplicate, or add a
 step to **Open in Codex**, and it does not let the presentation handoff claim
 that submission or work began.
+
+### Explicit local-export restoration amendment (2026-10-03)
+
+The product owner explicitly requested restoration of all existing task AI
+features and removal of disabling feature flags. This supersedes the temporary
+handoff pause above and its cross-references in ADRs 0012 and 0027 for these two
+presentation actions only. **Copy for assistant**, **Open in Codex**, and the
+existing device-local Assistant copy settings return without a rollout switch.
+
+Each action prepares only the selected task's user-visible Markdown, task ID,
+and optional owner-written prefix/suffix. This may include Google-derived text
+already in an ordinary task. Copy writes to the owner's local clipboard; Codex
+opens an unsent local composer. The owner chooses the receiving client, reviews
+content, and explicitly submits it there. Public disclosure describes that
+boundary and asks owners to use clients whose data-use settings are appropriate
+for their content; Uredan makes no provider-wide no-training or retention promise
+for this local export. There is no automatic transfer, assistant execution,
+new Google scope, external-client grant, or broader MCP cohort. Existing
+owner-scoped attachment access and preparation failures remain authoritative.
+
+Built-in suggestions retain ADR 0023's separate reviewed provider boundary.
+The restoration brief and regression coverage are in the existing
+[task-menu research](../research/task-context-menu-multi-select-ux.md#2026-10-03-restore-existing-task-ai-actions).
 
 ## Consequences
 

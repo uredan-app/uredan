@@ -160,20 +160,20 @@ describe("TaskInspector AI suggestions", () => {
     expect(html).toContain(`maxLength="4000"`);
   });
 
-  it("omits external assistant handoffs from the header during verification", () => {
+  it("offers explicit assistant handoffs in the task header", () => {
     const html = renderInspector(false);
     const header = html.match(/<header[^>]*>[\s\S]*?<\/header>/)?.[0] ?? "";
-    expect(header).not.toContain("data-task-inspector-copy-assistant");
-    expect(header).not.toContain("data-task-inspector-open-codex");
-    expect(header).not.toContain("Copy for assistant");
-    expect(header).not.toContain("Open in Codex");
+    expect(header).toContain("data-task-inspector-copy-assistant");
+    expect(header).toContain("data-task-inspector-open-codex");
+    expect(header).toContain("Copy for assistant");
+    expect(header).toContain("Open in Codex");
     expect(header).toContain("data-task-inspector-close");
   });
 
-  it("keeps external assistant handoffs absent when task details are read only", () => {
+  it("keeps non-mutating assistant handoffs available when task details are read only", () => {
     const html = renderInspector(false, task, true);
-    expect(html).not.toContain("data-task-inspector-copy-assistant");
-    expect(html).not.toContain("data-task-inspector-open-codex");
+    expect(html).toContain("data-task-inspector-copy-assistant");
+    expect(html).toContain("data-task-inspector-open-codex");
   });
 
   it("keeps the owner primary and lets them cancel an active external work session", async () => {

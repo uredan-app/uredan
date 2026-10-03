@@ -81,15 +81,18 @@ describe("Privacy notice", () => {
     expect(googleSection).toContain("account-wide model-improvement control to remain off");
     expect(googleSection).toContain("all nine canonical Uredan permissions");
     expect(googleSection).toContain("cannot select a smaller custom-permission subset");
-    expect(googleSection).toContain("External AI access is limited to protected validation");
+    expect(googleSection).toContain("MCP access is limited to protected validation");
     expect(googleSection).toContain("OAuth completion, bearer use, and Settings reject");
     expect(googleSection).toContain("Claude from Anthropic");
     expect(googleSection).toContain("Cursor from Anysphere");
-    expect(googleSection).toContain("other compatible clients remain unavailable");
+    expect(googleSection).toContain("other compatible MCP clients remain unavailable");
     expect(googleSection).toContain("Copy for assistant");
     expect(googleSection).toContain("Open in Codex");
-    expect(googleSection).toContain("actions and their Settings controls are also unavailable");
-    expect(googleSection).toContain("ordinary provider-neutral copy remains available");
+    expect(googleSection).toContain("Explicit local task handoffs");
+    expect(googleSection).toContain("opens an unsent local composer");
+    expect(googleSection).toContain("Uredan never submits the prompt");
+    expect(googleSection).toContain("originally copied from Google Calendar");
+    expect(googleSection).toContain("Ordinary provider-neutral copy remains available");
     expect(googleSection).toContain(
       "Google approved Uredan&#x27;s read-only Calendar data-access review on August 31, 2026"
     );

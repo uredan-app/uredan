@@ -28,10 +28,7 @@ type TaskAiSuggestionDependencies = {
 };
 
 export function isAiTaskSuggestionsEnabled(): boolean {
-  return (
-    process.env.UREDAN_AI_TASK_SUGGESTIONS_ENABLED === "true" &&
-    Boolean(process.env.UREDAN_TASK_SUGGESTIONS_AI_GATEWAY_API_KEY)
-  );
+  return Boolean(process.env.UREDAN_TASK_SUGGESTIONS_AI_GATEWAY_API_KEY?.trim());
 }
 
 function privacyPreservingUser(ownerId: string, apiKey: string): string {

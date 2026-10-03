@@ -998,8 +998,8 @@ test("opens Task Library details, saves changes, and restores row focus", async 
   await page.goForward();
   await expect(page).toHaveURL(taskUrl.href);
   await expect(inspector.getByRole("heading", { name: "Task details" })).toBeVisible();
-  await expect(inspector.getByRole("button", { name: "Copy for assistant" })).toHaveCount(0);
-  await expect(inspector.getByRole("button", { name: "Open in Codex" })).toHaveCount(0);
+  await expect(inspector.getByRole("button", { name: "Copy for assistant" })).toBeVisible();
+  await expect(inspector.getByRole("button", { name: "Open in Codex" })).toBeVisible();
   await expect(
     page.getByRole("dialog", { name: "Task details for Review launch notes" })
   ).toHaveAttribute("aria-modal", "true");
@@ -1305,8 +1305,8 @@ test("uses the complete task-actions menu from the mobile ellipsis", async ({
     await item.scrollIntoViewIfNeeded();
     await expect(item).toBeVisible();
   }
-  await expect(menu.getByRole("menuitem", { name: "Copy for assistant" })).toHaveCount(0);
-  await expect(menu.getByRole("menuitem", { name: "Open in Codex" })).toHaveCount(0);
+  await expect(menu.getByRole("menuitem", { name: "Copy for assistant" })).toBeVisible();
+  await expect(menu.getByRole("menuitem", { name: "Open in Codex" })).toBeVisible();
   await expect(page.getByRole("checkbox", { name: `Select ${title}` })).toHaveCount(0);
 
   await menu.getByRole("menuitem", { name: "Copy as Markdown" }).click();
@@ -1384,8 +1384,8 @@ test("activates Tasks batch selection from native modifiers and right-click", as
   const singleMenu = page.getByRole("menu", {
     name: "Actions for Book the dentist appointment"
   });
-  await expect(singleMenu.getByRole("menuitem", { name: "Copy for assistant" })).toHaveCount(0);
-  await expect(singleMenu.getByRole("menuitem", { name: "Open in Codex" })).toHaveCount(0);
+  await expect(singleMenu.getByRole("menuitem", { name: "Copy for assistant" })).toBeVisible();
+  await expect(singleMenu.getByRole("menuitem", { name: "Open in Codex" })).toBeVisible();
   for (const property of ["List", "Label", "Priority", "Status", "Plan", "Due date"]) {
     await expect(singleMenu.getByRole("menuitem", { name: property, exact: true })).toBeVisible();
   }

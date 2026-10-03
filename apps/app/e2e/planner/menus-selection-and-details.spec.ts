@@ -109,8 +109,8 @@ test("uses native desktop selection and copies the task context as Markdown", as
       )
   ).toEqual(beforeContextOrder);
   await expect(singleMenu.getByRole("menuitem", { name: "Open details" })).toBeVisible();
-  await expect(singleMenu.getByRole("menuitem", { name: "Copy for assistant" })).toHaveCount(0);
-  await expect(singleMenu.getByRole("menuitem", { name: "Open in Codex" })).toHaveCount(0);
+  await expect(singleMenu.getByRole("menuitem", { name: "Copy for assistant" })).toBeVisible();
+  await expect(singleMenu.getByRole("menuitem", { name: "Open in Codex" })).toBeVisible();
   for (const property of ["List", "Label", "Priority", "Status", "Plan", "Due date"]) {
     await expect(singleMenu.getByRole("menuitem", { name: property, exact: true })).toBeVisible();
   }
@@ -173,11 +173,76 @@ test("uses native desktop selection and copies the task context as Markdown", as
     name: "Task details for Shape the day before it shapes you"
   });
   await expect(taskDetailsDialog).toBeVisible();
-  await expect(taskDetailsDialog.getByRole("button", { name: "Copy for assistant" })).toHaveCount(
-    0
-  );
-  await expect(taskDetailsDialog.getByRole("button", { name: "Open in Codex" })).toHaveCount(0);
+  await expect(taskDetailsDialog.getByRole("button", { name: "Copy for assistant" })).toBeVisible();
+  await expect(taskDetailsDialog.getByRole("button", { name: "Open in Codex" })).toBeVisible();
   await expectNoDocumentOverflow(page);
+});
+
+test("restores assistant copy and device messages without changing ordinary copy", async ({
+  page,
+  context
+}, testInfo) => {
+  test.skip(
+    !["chromium-desktop-1280", "chromium-mobile-375"].includes(testInfo.project.name),
+    "Keyboard desktop and narrow touch references cover the restored handoff."
+  );
+  await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin: APP_URL });
+  await page.goto(`${APP_URL}/settings/appearance`);
+  const prefix = page.getByRole("textbox", { name: "Before each task" });
+  const suffix = page.getByRole("textbox", { name: "After each task" });
+  await prefix.fill("Keep changes scoped.");
+  await suffix.fill("Report the verification.");
+  await page.getByRole("button", { name: "Save assistant copy" }).click();
+  await expect(page.getByText("Assistant copy messages saved on this device.")).toBeVisible();
+  await page.reload();
+  await expect(prefix).toHaveValue("Keep changes scoped.");
+  await expect(suffix).toHaveValue("Report the verification.");
+  await gotoPlanner(page);
+  await plannerTaskDetails(
+    page,
+    "demo-focus",
+    "Shape the day before it shapes you",
+    "2026-07-27"
+  ).click();
+  const inspector = page.getByRole("dialog", {
+    name: "Task details for Shape the day before it shapes you"
+  });
+  const copy = inspector.getByRole("button", { name: "Copy for assistant" });
+  await copy.focus();
+  await copy.press("Enter");
+  await expect(
+    inspector.getByRole("status").filter({ hasText: "Assistant handoff copied" })
+  ).toBeVisible();
+  await expect
+    .poll(() => page.evaluate(() => navigator.clipboard.readText()))
+    .toBe(
+      "Keep changes scoped.\n\nWork on this Uredan task. Use the task ID to reference it through Uredan if needed.\n\n" +
+        "Uredan task ID: demo-focus\n\n- [ ] Shape the day before it shapes you\n    Choose the one outcome that would make today feel complete.\n\nReport the verification."
+    );
+  await expect(inspector.getByRole("button", { name: "Open in Codex" })).toBeEnabled();
+  await expectNoDocumentOverflow(page);
+  await page.screenshot({ path: testInfo.outputPath("restored-assistant-handoff.png") });
+  await page.keyboard.press("Escape");
+  const task = plannerTask(page, "demo-focus", "2026-07-27");
+  if (isCompactLayout(page)) {
+    await task
+      .getByRole("button", { name: "More actions for Shape the day before it shapes you" })
+      .click();
+  } else {
+    await plannerTaskDetails(
+      page,
+      "demo-focus",
+      "Shape the day before it shapes you",
+      "2026-07-27"
+    ).click({ button: "right" });
+  }
+  const menu = page.getByRole("menu", { name: "Actions for Shape the day before it shapes you" });
+  await menu.getByRole("menuitem", { name: "Copy as Markdown" }).click();
+  await expect
+    .poll(() => page.evaluate(() => navigator.clipboard.readText()))
+    .toBe(
+      "- [ ] Shape the day before it shapes you\n    Choose the one outcome that would make today feel complete."
+    );
 });
 
 test("sets task status from the desktop Planner context menu", async ({ page }, testInfo) => {
@@ -303,8 +368,8 @@ test("opens the complete single-task menu from the mobile ellipsis", async ({
     await item.scrollIntoViewIfNeeded();
     await expect(item).toBeVisible();
   }
-  await expect(menu.getByRole("menuitem", { name: "Copy for assistant" })).toHaveCount(0);
-  await expect(menu.getByRole("menuitem", { name: "Open in Codex" })).toHaveCount(0);
+  await expect(menu.getByRole("menuitem", { name: "Copy for assistant" })).toBeVisible();
+  await expect(menu.getByRole("menuitem", { name: "Open in Codex" })).toBeVisible();
   const rootItems = menu.getByRole("menuitem");
   for (let index = 0; index < (await rootItems.count()); index += 1) {
     await expect
