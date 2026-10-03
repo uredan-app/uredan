@@ -183,8 +183,8 @@ test("restores assistant copy and device messages without changing ordinary copy
   context
 }, testInfo) => {
   test.skip(
-    !["chromium-desktop-1280", "chromium-mobile-375"].includes(testInfo.project.name),
-    "Keyboard desktop and narrow touch references cover the restored handoff."
+    !testInfo.project.name.startsWith("chromium-"),
+    "Chromium covers clipboard export at all four responsive reference sizes."
   );
   await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin: APP_URL });
   await page.goto(`${APP_URL}/settings/appearance`);
@@ -223,21 +223,13 @@ test("restores assistant copy and device messages without changing ordinary copy
   await expectNoDocumentOverflow(page);
   await page.screenshot({ path: testInfo.outputPath("restored-assistant-handoff.png") });
   await page.keyboard.press("Escape");
-  const task = plannerTask(page, "demo-focus", "2026-07-27");
-  if (isCompactLayout(page)) {
-    await task
-      .getByRole("button", { name: "More actions for Shape the day before it shapes you" })
-      .click();
-  } else {
-    await plannerTaskDetails(
-      page,
-      "demo-focus",
-      "Shape the day before it shapes you",
-      "2026-07-27"
-    ).click({ button: "right" });
-  }
-  const menu = page.getByRole("menu", { name: "Actions for Shape the day before it shapes you" });
-  await menu.getByRole("menuitem", { name: "Copy as Markdown" }).click();
+  await plannerTaskDetails(
+    page,
+    "demo-focus",
+    "Shape the day before it shapes you",
+    "2026-07-27"
+  ).focus();
+  await page.keyboard.press("Control+C");
   await expect
     .poll(() => page.evaluate(() => navigator.clipboard.readText()))
     .toBe(

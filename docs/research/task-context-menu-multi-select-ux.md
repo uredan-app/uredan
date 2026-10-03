@@ -1131,3 +1131,20 @@ shortcuts, and its existing menu unchanged. No long-press behavior is enabled.
 - Run format, architecture, MCP, lint, typecheck, focused app/UI tests,
   Storybook interaction/accessibility coverage and build, app build, and the
   affected Planner/Tasks Playwright projects.
+
+## 2026-10-03 complete responsive handoff verification
+
+The restored assistant-copy journey now runs at all four Chromium reference
+sizes: 375, 768, 1280, and 1440 px. Each exercises prefix/suffix persistence,
+keyboard activation, exact clipboard text, unsent Codex-action availability,
+ordinary Markdown isolation through the task keyboard shortcut, planner return,
+and document overflow. This is test coverage of the accepted restored journey,
+with no product behavior or step change. Additional local tablet/wide inspection
+confirmed dark and reduced-motion layouts, visible header actions, and Escape
+dismissal.
+
+The first restoration PR's production attempt correctly stopped because another
+main merge advanced the base after its successful CI run. The follow-up is based
+on that restoration merge and validates the combined current tree through the
+normal PR CI and protected release pipeline; no exact-merge or migration guard
+is relaxed. Merge, release, and live acceptance remain separate checks.
