@@ -89,6 +89,7 @@ import {
   taskSystemTaskToPlannerTask,
   loadTaskSystemTask,
   transitionRecurringTask,
+  RecurringTaskTransitionError,
   type TaskSystemTaskPayload
 } from "@/lib/task-system-client";
 import {
@@ -4605,6 +4606,7 @@ export function PlannerClient({
       const conflictMessage = reconcileTaskSystemConflict(error, { contextual: true });
       throw new Error(
         conflictMessage ??
+          (error instanceof RecurringTaskTransitionError ? error.message : null) ??
           `"${selectedTask.title}" was not moved to Trash. Other changes were kept.`
       );
     } finally {
