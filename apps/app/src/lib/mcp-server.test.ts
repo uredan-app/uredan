@@ -1,9 +1,19 @@
 import type * as DbModule from "@uredan/db";
+import {
+  createTrustedApplicationPrincipal,
+  type ApplicationPrincipal,
+  type TaskApplication
+} from "@uredan/application";
+import { invokeTaskCapability } from "@uredan/mcp";
 import type * as RateLimitModule from "./rate-limit";
+import type * as TaskSystemModule from "./task-system-server";
+import type * as PersistenceModule from "./advanced-task-persistence";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mcpServerMocks = vi.hoisted(() => ({
   applicationExecute: vi.fn(),
+  advancedExecuteOnce: vi.fn<DbModule.AdvancedMutationReceiptRepository["executeOnce"]>(),
+  advancedRepositories: vi.fn(),
   auditFinish: vi.fn(),
   auditStart: vi.fn(),
   calendarApplication: { listEvents: vi.fn() },
@@ -12,6 +22,9 @@ const mcpServerMocks = vi.hoisted(() => ({
   enforceRateLimit: vi.fn(),
   gmailRolloutState: vi.fn(),
   grantRegisterOrTouch: vi.fn(),
+  getAccess: vi.fn(),
+  profileGet: vi.fn(),
+  rollover: vi.fn(),
   protectedMetadata: vi.fn(),
   proxyMetadata: vi.fn(),
   resolveConfig: vi.fn(),
@@ -23,6 +36,10 @@ vi.mock("@uredan/db", async (importOriginal) => {
   const original = await importOriginal<typeof DbModule>();
   return {
     ...original,
+    createAdvancedMutationReceiptRepository: () => ({
+      executeOnce: mcpServerMocks.advancedExecuteOnce
+    }),
+    createProfileRepository: () => ({ get: mcpServerMocks.profileGet }),
     createMcpAuditEventRepository: () => ({
       finish: mcpServerMocks.auditFinish,
       start: mcpServerMocks.auditStart
@@ -73,10 +90,26 @@ vi.mock("@uredan/mcp/server", async () => {
 
 vi.mock("./application-server", () => ({
   createApplicationServerRuntime: () => ({
+    ports: { accounts: { getAccess: mcpServerMocks.getAccess, rollover: mcpServerMocks.rollover } },
     application: {
       execute: mcpServerMocks.applicationExecute
     }
   })
+}));
+
+vi.mock("./task-system-server", async (importOriginal) => {
+  const original = await importOriginal<typeof TaskSystemModule>();
+  return {
+    ...original,
+    createTaskSystemContextForOwner: (input: { ownerId: string; today: string; now: Date }) => ({
+      ...input
+    })
+  };
+});
+
+vi.mock("./advanced-task-persistence", async (importOriginal) => ({
+  ...(await importOriginal<typeof PersistenceModule>()),
+  createAdvancedRepositories: mcpServerMocks.advancedRepositories
 }));
 
 vi.mock("./calendar-application-server", () => ({
@@ -410,6 +443,285 @@ describe("MCP server adapter", () => {
     expect(mcpServerMocks.createHandler.mock.calls[0]![0]).not.toHaveProperty(
       "calendarApplicationFor"
     );
+  });
+
+  describe("MCP task persistence runtime", () => {
+    const taskId = "11111111-1111-4111-8111-111111111111";
+    const sessionId = "22222222-2222-4222-8222-222222222222";
+    const catalogId = "33333333-3333-4333-8333-333333333333";
+    const statusId = "44444444-4444-4444-8444-444444444444";
+    const completeStatusId = "55555555-5555-4555-8555-555555555555";
+    const transaction = {};
+    const statuses = [
+      {
+        id: statusId,
+        name: "Doing",
+        normalizedName: "doing",
+        colorToken: "amber" as const,
+        category: "in_progress" as const,
+        isDefault: true,
+        position: 0
+      },
+      {
+        id: completeStatusId,
+        name: "Done",
+        normalizedName: "done",
+        colorToken: "green" as const,
+        category: "complete" as const,
+        isDefault: true,
+        position: 1
+      }
+    ];
+    const selection = {
+      taskId,
+      taskVersion: 7,
+      catalog: {
+        id: catalogId,
+        listId: null,
+        enabled: true,
+        assignByDefault: false,
+        inherited: false,
+        version: 1,
+        privateVersion: 1,
+        statuses
+      },
+      status: statuses[0]!
+    };
+    const session = {
+      id: sessionId,
+      taskId,
+      provider: "codex",
+      clientName: "Codex",
+      role: "worker" as const,
+      status: "working" as const,
+      referenceId: null,
+      referenceUrl: null,
+      version: 1,
+      startedAt: new Date("2026-10-04T03:00:00.000Z"),
+      updatedAt: new Date("2026-10-04T03:00:00.000Z"),
+      finishedAt: null
+    };
+    const base = {
+      statuses: { getForTasks: vi.fn(), listCatalog: vi.fn() },
+      workSessions: { listForTask: vi.fn(), getById: vi.fn() }
+    };
+    const transactional = {
+      statuses: { getForTasks: vi.fn(), assign: vi.fn() },
+      tasks: { getById: vi.fn() },
+      workSessions: { start: vi.fn(), update: vi.fn() }
+    };
+    const start = {
+      taskId,
+      sessionId,
+      provider: "codex",
+      clientName: "Codex",
+      role: "worker",
+      idempotencyKey: "session-start-command-0001"
+    };
+    const principal = (clientId = "client-1", scopes = ["tasks:read", "tasks:write"] as const) =>
+      createTrustedApplicationPrincipal({ subject: ownerId, transport: "mcp", clientId, scopes });
+
+    async function applicationFor(candidate = principal()) {
+      await handleMcpPost(mcpRequest());
+      const dependencies = mcpServerMocks.createHandler.mock.lastCall![0] as {
+        taskApplicationFor(principal: ApplicationPrincipal): Promise<TaskApplication>;
+      };
+      return dependencies.taskApplicationFor(candidate);
+    }
+
+    beforeEach(() => {
+      mcpServerMocks.getAccess.mockResolvedValue({ timezone: "Pacific/Auckland", canWrite: true });
+      mcpServerMocks.profileGet.mockResolvedValue({ timezone: "Pacific/Auckland" });
+      mcpServerMocks.rollover.mockResolvedValue(undefined);
+      mcpServerMocks.advancedRepositories.mockImplementation((database) =>
+        database === transaction ? transactional : base
+      );
+      base.statuses.getForTasks.mockResolvedValue([selection]);
+      base.statuses.listCatalog.mockResolvedValue(selection.catalog);
+      base.workSessions.listForTask.mockResolvedValue([session]);
+      base.workSessions.getById.mockResolvedValue({ session, taskVersion: 8 });
+      transactional.statuses.getForTasks.mockResolvedValue([selection]);
+      transactional.statuses.assign.mockResolvedValue({ ...selection, taskVersion: 8 });
+      transactional.tasks.getById.mockResolvedValue({ completedAt: null });
+      transactional.workSessions.start.mockResolvedValue({ session, taskVersion: 8 });
+      transactional.workSessions.update.mockResolvedValue({
+        session: {
+          ...session,
+          status: "completed",
+          version: 2,
+          finishedAt: new Date("2026-10-04T04:00:00.000Z")
+        },
+        taskVersion: 9
+      });
+      const receipts = new Map<
+        string,
+        {
+          fingerprint: string;
+          operation: string;
+          result: DbModule.AdvancedMutationResult;
+        }
+      >();
+      mcpServerMocks.advancedExecuteOnce.mockImplementation(async (owner, input, mutation) => {
+        const key = `${owner}:${input.idempotencyKey}`;
+        const existing = receipts.get(key);
+        if (existing) {
+          if (
+            existing.fingerprint !== input.fingerprint ||
+            existing.operation !== input.operation
+          ) {
+            const { AdvancedMutationReplayConflictError } = await import("@uredan/db");
+            throw new AdvancedMutationReplayConflictError();
+          }
+          return { replayed: true, result: existing.result };
+        }
+        const result = await mutation(transaction as never);
+        receipts.set(key, { ...input, result });
+        return { replayed: false, result };
+      });
+    });
+
+    it("resolves Status and session reads through the production MCP composition", async () => {
+      const application = await applicationFor();
+      await expect(
+        invokeTaskCapability("statuses.get_for_tasks_v3", application, principal(), {
+          taskIds: [taskId]
+        })
+      ).resolves.toMatchObject({ structuredContent: { selections: [selection] } });
+      await expect(
+        invokeTaskCapability("work_sessions.list", application, principal(), {
+          taskId
+        })
+      ).resolves.toMatchObject({ structuredContent: { taskId, sessions: [{ id: sessionId }] } });
+      expect(base.statuses.getForTasks).toHaveBeenCalledWith(ownerId, [taskId]);
+      expect(base.workSessions.listForTask).toHaveBeenCalledWith(ownerId, taskId);
+      expect(mcpServerMocks.advancedExecuteOnce).not.toHaveBeenCalled();
+    });
+
+    it("assigns a global Status transactionally and replays v3 without a second write", async () => {
+      const application = await applicationFor();
+      const input = {
+        taskId,
+        statusId,
+        expectedTaskVersion: 7,
+        idempotencyKey: "status-assignment-command-0001"
+      };
+      await expect(application.assignTaskStatusV3(principal(), input)).resolves.toMatchObject({
+        selection: { taskVersion: 8, status: { name: "Doing" } }
+      });
+      base.statuses.getForTasks.mockResolvedValue([{ ...selection, taskVersion: 8 }]);
+      await expect(application.assignTaskStatusV3(principal(), input)).resolves.toEqual({
+        selection: { ...selection, taskVersion: 8 }
+      });
+      expect(transactional.statuses.assign).toHaveBeenCalledExactlyOnceWith(
+        ownerId,
+        taskId,
+        statusId,
+        7
+      );
+      expect(mcpServerMocks.advancedExecuteOnce).toHaveBeenCalledWith(
+        ownerId,
+        expect.objectContaining({ operation: "statuses.assign_v3" }),
+        expect.any(Function)
+      );
+      expect(mcpServerMocks.advancedRepositories).toHaveBeenCalledWith(transaction);
+      expect(base.statuses.getForTasks).toHaveBeenCalledWith(ownerId, [taskId]);
+    });
+
+    it("starts and finishes a client-owned session with safe idempotent retries", async () => {
+      const application = await applicationFor();
+      await expect(application.startWorkSession(principal(), start)).resolves.toMatchObject({
+        session: { id: sessionId },
+        taskVersion: 8
+      });
+      await application.startWorkSession(principal(), start);
+      expect(transactional.workSessions.start).toHaveBeenCalledExactlyOnceWith(
+        ownerId,
+        expect.objectContaining({ sessionId, source: "mcp", clientId: "client-1" })
+      );
+      expect(base.workSessions.getById).toHaveBeenCalledWith(ownerId, sessionId, {
+        source: "mcp",
+        clientId: "client-1"
+      });
+      const update = {
+        taskId,
+        sessionId,
+        status: "completed",
+        expectedVersion: 1,
+        idempotencyKey: "session-finish-command-0001"
+      };
+      await application.updateWorkSession(principal(), update);
+      base.workSessions.getById.mockResolvedValue(
+        await transactional.workSessions.update.mock.results[0]!.value
+      );
+      await expect(application.updateWorkSession(principal(), update)).resolves.toMatchObject({
+        session: { status: "completed", version: 2 },
+        taskVersion: 9
+      });
+      expect(transactional.workSessions.update).toHaveBeenCalledExactlyOnceWith(
+        ownerId,
+        expect.objectContaining({ expectedVersion: 1, source: "mcp", clientId: "client-1" })
+      );
+      expect(transactional.statuses.assign).not.toHaveBeenCalled();
+    });
+
+    it("rejects another client's replay even when the session ID and payload match", async () => {
+      const application = await applicationFor();
+      await application.startWorkSession(principal(), start);
+      const otherClient = principal("client-2");
+      const otherApplication = await applicationFor(otherClient);
+      await expect(otherApplication.startWorkSession(otherClient, start)).rejects.toThrow(
+        "idempotency key was already used"
+      );
+      expect(base.workSessions.getById).not.toHaveBeenCalled();
+      expect(transactional.workSessions.start).toHaveBeenCalledTimes(1);
+    });
+
+    it("enforces scopes, entitlement, and owner isolation before advanced writes", async () => {
+      const application = await applicationFor();
+      const reader = createTrustedApplicationPrincipal({
+        subject: ownerId,
+        transport: "mcp",
+        clientId: "client-1",
+        scopes: ["tasks:read"]
+      });
+      await expect(application.startWorkSession(reader, start)).rejects.toMatchObject({
+        code: "PERMISSION_DENIED"
+      });
+      const foreign = createTrustedApplicationPrincipal({
+        subject: "66666666-6666-4666-8666-666666666666",
+        transport: "mcp",
+        clientId: "client-1",
+        scopes: ["tasks:read", "tasks:write"]
+      });
+      await expect(application.startWorkSession(foreign, start)).rejects.toMatchObject({
+        code: "NOT_FOUND"
+      });
+      mcpServerMocks.getAccess.mockResolvedValue({ timezone: "Pacific/Auckland", canWrite: false });
+      const readOnly = await applicationFor();
+      await expect(readOnly.startWorkSession(principal(), start)).rejects.toMatchObject({
+        code: "READ_ONLY"
+      });
+      await expect(readOnly.listWorkSessions(principal(), { taskId })).resolves.toMatchObject({
+        taskId
+      });
+      expect(mcpServerMocks.advancedExecuteOnce).not.toHaveBeenCalled();
+    });
+
+    it("uses the request instant for rollover in the saved timezone", async () => {
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date("2026-10-04T03:00:00.000Z"));
+      try {
+        const application = await applicationFor();
+        await application.getTaskStatusesV3(principal(), { taskIds: [taskId] });
+        expect(mcpServerMocks.rollover).toHaveBeenCalledWith(
+          ownerId,
+          "2026-10-04",
+          new Date("2026-10-04T03:00:00.000Z")
+        );
+      } finally {
+        vi.useRealTimers();
+      }
+    });
   });
 });
 

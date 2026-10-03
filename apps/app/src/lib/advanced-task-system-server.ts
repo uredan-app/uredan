@@ -7,6 +7,8 @@ import {
   type AdvancedTaskApplicationDependencies,
   type AdvancedTaskApplicationPort,
   type ApplicationPrincipal,
+  type TaskApplicationPorts,
+  type TaskWorkSessionActor,
   type TaskScope
 } from "@uredan/application";
 import {
@@ -60,6 +62,7 @@ function createDatabaseIdempotency(
     getRepositories(): AdvancedRepositories;
     setRepositories(repositories: AdvancedRepositories): void;
     port: AdvancedTaskApplicationPort;
+    workSessionActor?: TaskWorkSessionActor;
   }
 ): ExecuteIdempotently {
   const receipts = createAdvancedMutationReceiptRepository();
@@ -73,7 +76,14 @@ function createDatabaseIdempotency(
       {
         idempotencyKey: input.idempotencyKey,
         operation: input.operation,
-        fingerprint: taskSystemRequestHash(input.operation, input.payload)
+        fingerprint: taskSystemRequestHash(
+          input.operation,
+          options.workSessionActor?.source === "mcp" &&
+            (input.operation === "work_sessions.start" ||
+              input.operation === "work_sessions.update")
+            ? { payload: input.payload, actor: options.workSessionActor }
+            : input.payload
+        )
       },
       async (database) => {
         const previous = options.getRepositories();
@@ -96,6 +106,7 @@ function createDatabaseIdempotency(
         ownerId: input.ownerId,
         payload: input.payload,
         localToday: context.today,
+        workSessionActor: options.workSessionActor,
         repositories: options.getRepositories(),
         port: options.port
       }) as ReturnType<typeof mutation> extends Promise<infer TResult> ? TResult : never;
@@ -107,13 +118,14 @@ function createDatabaseIdempotency(
   };
 }
 
-export function createAdvancedBrowserTaskApplication(
+export function createAdvancedTaskApplicationPorts(
   context: AdvancedBrowserTaskContext,
   options: {
     port?: AdvancedTaskApplicationPort;
     executeIdempotently?: ExecuteIdempotently;
+    workSessionActor?: TaskWorkSessionActor;
   } = {}
-): AdvancedBrowserTaskApplication {
+): Required<Pick<TaskApplicationPorts, "advanced" | "advancedIdempotency">> {
   let activeRepositories: AdvancedRepositories | undefined;
   const getActiveRepositories = () => (activeRepositories ??= createAdvancedRepositories());
   const port =
@@ -129,11 +141,23 @@ export function createAdvancedBrowserTaskApplication(
       setRepositories(repositories) {
         activeRepositories = repositories;
       },
-      port
+      port,
+      workSessionActor: options.workSessionActor
     });
+  return { advanced: port, advancedIdempotency: { execute: executeIdempotently } };
+}
+
+export function createAdvancedBrowserTaskApplication(
+  context: AdvancedBrowserTaskContext,
+  options: {
+    port?: AdvancedTaskApplicationPort;
+    executeIdempotently?: ExecuteIdempotently;
+  } = {}
+): AdvancedBrowserTaskApplication {
+  const ports = createAdvancedTaskApplicationPorts(context, options);
   const principal = createBrowserPrincipal(context.ownerId);
   const application = createAdvancedTaskApplication({
-    port,
+    port: ports.advanced,
     prepare(candidate, scope) {
       assertOwner(context, candidate.ownerId);
       requireTaskScope(candidate, scope);
@@ -143,7 +167,7 @@ export function createAdvancedBrowserTaskApplication(
         now: context.now
       });
     },
-    executeIdempotently
+    executeIdempotently: ports.advancedIdempotency.execute
   });
   return { application, principal };
 }
