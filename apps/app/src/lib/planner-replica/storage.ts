@@ -1,3 +1,4 @@
+import type { SyncActivityTracker } from "../sync-activity";
 import type { TaskLabelOption, TaskListColorToken, TaskListIconName } from "@uredan/ui";
 import Dexie, { type Table } from "dexie";
 
@@ -299,6 +300,7 @@ export type PlannerReplicaLabel = {
 };
 
 export type PlannerReplicaOptions = {
+  syncActivity?: SyncActivityTracker;
   ownerId: string;
   mode: ReplicaMode;
   initialTasks?: readonly (PlannerTask | SyncTask)[];

@@ -1,5 +1,7 @@
 "use client";
 
+import type { SyncActivityTracker } from "@/lib/sync-activity";
+import { PlannerSyncStatus } from "./planner-sync-status";
 import { ProductShellActions, ProductShellCenter } from "@/components/authenticated-product-shell";
 import { Button, OfflineCaptureStatus } from "@uredan/ui";
 import {
@@ -20,6 +22,10 @@ import type { PlannerMode } from "./planner-core";
 export type PlannerNavigationRange = "week" | "day";
 
 type PlannerShellControlsProps = {
+  syncActivity: SyncActivityTracker;
+  syncPendingCount: number;
+  syncOffline: boolean;
+  timeZone: string;
   navigationRange: PlannerNavigationRange;
   offlineCaptureEnabled: boolean;
   offlineItems: ComponentProps<typeof OfflineCaptureStatus>["items"];
@@ -41,6 +47,10 @@ type PlannerShellControlsProps = {
 };
 
 export function PlannerShellControls({
+  syncActivity,
+  syncPendingCount,
+  syncOffline,
+  timeZone,
   navigationRange,
   offlineCaptureEnabled,
   offlineItems,
@@ -125,6 +135,13 @@ export function PlannerShellControls({
               <SlidersHorizontalIcon aria-hidden="true" />
             </Button>
           ) : null}
+
+          <PlannerSyncStatus
+            tracker={syncActivity}
+            timeZone={timeZone}
+            pendingCount={syncPendingCount}
+            offline={syncOffline}
+          />
 
           {plannerMode === "tasks" ? (
             <Button

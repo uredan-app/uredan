@@ -25,6 +25,7 @@ import {
   weeklyBacklogGroup,
   type PlannerTask
 } from "@/lib/planner";
+import { SyncActivityTracker } from "@/lib/sync-activity";
 import { resolveLabelCustomIconUrl } from "@/lib/task-label-custom-icon";
 import { listCustomIconUrl } from "@/lib/task-list-custom-icon";
 import { taskListIdentityProps } from "@/lib/task-list-presentation";
@@ -670,6 +671,8 @@ export function PlannerClient({
   const [pricingOpen, setPricingOpen] = useState(false);
   const pricingOpenRef = useRef(false);
   const [loadingPlan, setLoadingPlan] = useState<PricingPlanKey | null>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: reset transient history whenever the authenticated owner or session changes.
+  const syncActivity = useMemo(() => new SyncActivityTracker(), [user.id, syncScopeToken]);
   const {
     calendarEventPurgeRevision,
     localRestoreError,
@@ -697,6 +700,7 @@ export function PlannerClient({
     persistenceKey,
     setMutationState,
     syncScopeToken,
+    syncActivity,
     user,
     usesLocalPersistence,
     usesReplica
@@ -718,7 +722,8 @@ export function PlannerClient({
     startDate,
     storageReady,
     timeZone: user.timeZone,
-    usesReplica
+    usesReplica,
+    syncActivity
   });
   const [syncReviewOpen, setSyncReviewOpen] = useState(false);
   const [signOutRecoveryOpen, setSignOutRecoveryOpen] = useState(false);
@@ -1452,6 +1457,7 @@ export function PlannerClient({
   useEffect(() => {
     if (mode !== "live" || offlineRestore) return;
     const controller = new AbortController();
+    const activity = syncActivity.start("Lists");
     void fetch("/api/task-system/lists", {
       cache: "no-store",
       signal: controller.signal
@@ -1471,6 +1477,7 @@ export function PlannerClient({
         }>(response)
       )
       .then(({ lists }) => {
+        activity.counts([{ label: "Lists received", value: lists.length }]);
         const activeLists = lists
           .filter((list) => !list.archivedAt)
           .map((list) => ({
@@ -1490,12 +1497,17 @@ export function PlannerClient({
         setListOrderAvailable(true);
       })
       .catch((error: unknown) => {
+        activity.finish(controller.signal.aborted ? "cancelled" : "failed");
         if (error instanceof DOMException && error.name === "AbortError") return;
         setListOrderAvailable(false);
         setNotice("Lists could not be loaded for Quick Add. Default capture is still available.");
-      });
-    return () => controller.abort();
-  }, [mode, offlineRestore]);
+      })
+      .finally(() => activity.finish());
+    return () => {
+      controller.abort();
+      activity.finish("cancelled");
+    };
+  }, [mode, offlineRestore, syncActivity]);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: the active owner-bound replica is intentionally read from the mutable ref when the request resolves.
   useEffect(() => {
@@ -1506,6 +1518,7 @@ export function PlannerClient({
       return;
     }
     const controller = new AbortController();
+    const activity = syncActivity.start("List labels");
     void Promise.all(
       quickAddLists.map((list) =>
         fetch(`/api/task-system/lists/${encodeURIComponent(list.id)}/labels?archived=false`, {
@@ -1521,6 +1534,7 @@ export function PlannerClient({
       .then((payloads) => {
         if (!controller.signal.aborted) {
           const labels = payloads.flatMap(({ labels }) => labels).map(withLabelCustomIcon);
+          activity.counts([{ label: "Labels received", value: labels.length }]);
           setListScopedLabels(labels.filter((label) => !label.archived));
           void replicaRef.current
             ?.updateTaskMetadataCatalog({ listLabels: labels })
@@ -1528,17 +1542,23 @@ export function PlannerClient({
         }
       })
       .catch((error: unknown) => {
+        activity.finish(controller.signal.aborted ? "cancelled" : "failed");
         if (error instanceof DOMException && error.name === "AbortError") return;
         setNotice("List labels could not be loaded. Global labels remain available.");
-      });
-    return () => controller.abort();
-  }, [labelRefreshRevision, mode, offlineRestore, quickAddLists]);
+      })
+      .finally(() => activity.finish());
+    return () => {
+      controller.abort();
+      activity.finish("cancelled");
+    };
+  }, [labelRefreshRevision, mode, offlineRestore, quickAddLists, syncActivity]);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: the active owner-bound replica is intentionally read from the mutable ref when the request resolves.
   useEffect(() => {
     void labelRefreshRevision;
     if (mode !== "live" || offlineRestore) return;
     const controller = new AbortController();
+    const activity = syncActivity.start("Labels");
     void fetch("/api/task-system/labels?archived=false", {
       cache: "no-store",
       signal: controller.signal
@@ -1549,6 +1569,7 @@ export function PlannerClient({
         }>(response)
       )
       .then(({ labels: payloadLabels }) => {
+        activity.counts([{ label: "Labels received", value: payloadLabels.length }]);
         const labels = payloadLabels.map(withLabelCustomIcon);
         setQuickAddLabels(labels.filter((label) => !label.archived));
         void replicaRef.current
@@ -1556,14 +1577,21 @@ export function PlannerClient({
           .catch(() => undefined);
       })
       .catch((error: unknown) => {
+        activity.finish(controller.signal.aborted ? "cancelled" : "failed");
         if (error instanceof DOMException && error.name === "AbortError") return;
         setNotice(
           "Labels could not be loaded. Task label actions are unavailable; capture still works."
         );
       })
-      .finally(() => setQuickAddLabelsLoading(false));
-    return () => controller.abort();
-  }, [labelRefreshRevision, mode, offlineRestore]);
+      .finally(() => {
+        activity.finish();
+        setQuickAddLabelsLoading(false);
+      });
+    return () => {
+      controller.abort();
+      activity.finish("cancelled");
+    };
+  }, [labelRefreshRevision, mode, offlineRestore, syncActivity]);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: the key handler reads the mutable drag state at event time.
   useEffect(() => {
@@ -6504,6 +6532,10 @@ export function PlannerClient({
         </p>
 
         <PlannerShellControls
+          syncActivity={syncActivity}
+          syncPendingCount={replicaSnapshot?.pendingCount ?? 0}
+          syncOffline={replicaSnapshot?.phase === "offline" || offlineRestore}
+          timeZone={user.timeZone}
           offlineCaptureEnabled={offlineCaptureEnabled}
           offlineItems={offlineQuickAdd.items.map(({ id, title, createdAt, status }) => ({
             id,

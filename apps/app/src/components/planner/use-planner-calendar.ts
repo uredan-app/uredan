@@ -5,6 +5,7 @@ import {
   parseCalendarEventsListResponse
 } from "@/lib/calendar-events-client";
 import type { PlannerReplica, PlannerReplicaCalendarEventRange } from "@/lib/planner-replica";
+import type { SyncActivityTracker } from "@/lib/sync-activity";
 import type { DayTimelineEvent } from "@uredan/ui";
 import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 
@@ -20,6 +21,7 @@ type UsePlannerCalendarOptions = {
   storageReady: boolean;
   timeZone: string;
   usesReplica: boolean;
+  syncActivity?: SyncActivityTracker;
 };
 
 export function usePlannerCalendar({
@@ -31,7 +33,8 @@ export function usePlannerCalendar({
   startDate,
   storageReady,
   timeZone,
-  usesReplica
+  usesReplica,
+  syncActivity
 }: UsePlannerCalendarOptions) {
   const [eventsByDate, setEventsByDate] = useState<Record<string, DayTimelineEvent[]>>({});
   const [statusByDate, setStatusByDate] = useState<Record<string, CalendarEventsStatus>>({});
@@ -78,6 +81,7 @@ export function usePlannerCalendar({
     }
     const controller = new AbortController();
     let cancelled = false;
+    let activity: ReturnType<SyncActivityTracker["start"]> | undefined;
     const requestStartDate = startDate;
     const requestEndDate = dates.at(-1)!;
     const initialLoad = dates.some((date) => !initializedDatesRef.current.has(date));
@@ -147,6 +151,7 @@ export function usePlannerCalendar({
         return;
       }
 
+      activity = syncActivity?.start("Calendar events");
       try {
         const response = await fetch(
           `/api/calendar/events/v3?start=${encodeURIComponent(requestStartDate)}&days=${dates.length}`,
@@ -171,12 +176,15 @@ export function usePlannerCalendar({
           if (!cached) throw new Error("An older calendar projection was ignored.");
         }
         if (cancelled || controller.signal.aborted) return;
+        activity?.counts([{ label: "Events received", value: events.length }]);
+        activity?.finish();
         setEventsByDate((current) => ({ ...current, ...projectRange(events) }));
         setStatusByDate((current) => ({
           ...current,
           ...Object.fromEntries(dates.map((date) => [date, "ready" as const]))
         }));
       } catch {
+        activity?.finish(controller.signal.aborted ? "cancelled" : "failed");
         if (cancelled || controller.signal.aborted) return;
         if (cachedRange) {
           const retainedEvents = projectRange(cachedRange.events, true);
@@ -191,6 +199,7 @@ export function usePlannerCalendar({
     return () => {
       cancelled = true;
       controller.abort();
+      activity?.finish("cancelled");
     };
   }, [
     calendarEventsEnabled,
@@ -202,7 +211,8 @@ export function usePlannerCalendar({
     startDate,
     storageReady,
     timeZone,
-    usesReplica
+    usesReplica,
+    syncActivity
   ]);
 
   const setEventPending = useCallback((eventId: string, pending: boolean): void => {

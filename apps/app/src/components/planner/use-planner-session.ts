@@ -1,5 +1,7 @@
 "use client";
 
+import type { SyncActivityTracker } from "@/lib/sync-activity";
+
 import { readAndMigrateStorageValue } from "@/lib/browser-storage-migration";
 import type { BillingMode } from "@/lib/billing-mode";
 import {
@@ -42,6 +44,7 @@ type UsePlannerSessionOptions = {
   persistenceKey?: string;
   setMutationState: SetPlannerMutationState;
   syncScopeToken?: string | null;
+  syncActivity: SyncActivityTracker;
   user: PlannerUser;
   usesLocalPersistence: boolean;
   usesReplica: boolean;
@@ -60,6 +63,7 @@ export function usePlannerSession({
   persistenceKey,
   setMutationState,
   syncScopeToken,
+  syncActivity,
   user,
   usesLocalPersistence,
   usesReplica
@@ -114,6 +118,7 @@ export function usePlannerSession({
         entitlement,
         bootstrap: replicaBootstrap,
         syncScopeToken,
+        syncActivity,
         online: offlineRestore ? () => false : undefined
       }),
     [
@@ -123,7 +128,8 @@ export function usePlannerSession({
       offlineRestore,
       replicaBootstrap,
       replicaOwnerId,
-      syncScopeToken
+      syncScopeToken,
+      syncActivity
     ]
   );
 
@@ -153,6 +159,7 @@ export function usePlannerSession({
       entitlement,
       bootstrap: replicaBootstrap,
       syncScopeToken,
+      syncActivity,
       online: offlineRestore ? () => false : undefined
     });
     replicaRef.current = replica;
@@ -261,6 +268,7 @@ export function usePlannerSession({
     setMutationState,
     syncReplica,
     syncScopeToken,
+    syncActivity,
     usesReplica
   ]);
 

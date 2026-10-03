@@ -248,3 +248,17 @@ does not reverse the migration; defects ship as forward fixes.
   rollover remain intact.
 - Ordering and task serialization become richer, but old APIs remain
   temporarily compatible through additive dual-write behavior.
+
+## 2026-10-03 healthy sync visibility amendment
+
+Accepted product direction: the owner explicitly requested a compact animated
+header indicator before Timeline with on-demand sync details, retained while
+hovered, focused, or open. The [UX brief](../research/sync-activity-ux.md) records
+the current-pattern evidence, alternatives, states, and verification contract.
+Healthy sync may now show this transient glyph and read-only anchored inspector;
+it still produces no routine toast, announcement, navigation step, or modal.
+Diagnostics are owner-session-local in-memory aggregates of actual browser
+operations. Counts and timestamps do not imply provider-job progress or weaken
+server authority. ADR 0012's presentation exemption applies; no API or task
+capability changes. Brand, logo, Figtree, Stone tokens, Lucide, and radius policy
+remain confirmed by the existing guides.
