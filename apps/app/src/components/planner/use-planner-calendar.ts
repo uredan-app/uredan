@@ -4,7 +4,7 @@ import {
   calendarEventsForDate,
   parseCalendarEventsListResponse
 } from "@/lib/calendar-events-client";
-import type { PlannerReplica } from "@/lib/planner-replica";
+import type { PlannerReplica, PlannerReplicaCalendarEventRange } from "@/lib/planner-replica";
 import type { DayTimelineEvent } from "@uredan/ui";
 import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 
@@ -96,21 +96,28 @@ export function usePlannerCalendar({
         dates.map((date) => [date, calendarEventsForDate(events, date, timeZone, { forceStale })])
       );
     void (async () => {
-      let cachedRangeFound = false;
+      let cachedRange: PlannerReplicaCalendarEventRange | null = null;
       const replica = usesReplica ? replicaRef.current : null;
+      const browserOffline = typeof navigator !== "undefined" && !navigator.onLine;
+      const cacheOnly = !calendarEventsEnabled || offlineRestore || browserOffline;
       if (replica) {
         try {
-          const cachedRange = await replica.loadCalendarEventRange(
-            requestStartDate,
-            requestEndDate
-          );
+          cachedRange = await replica.loadCalendarEventRange(requestStartDate, requestEndDate);
           if (cancelled || controller.signal.aborted) return;
           if (cachedRange) {
-            cachedRangeFound = true;
-            setEventsByDate((current) => ({
-              ...current,
-              ...projectRange(cachedRange.events, true)
-            }));
+            // Routine background reads keep the already-confirmed projection
+            // stable. Only a restored/cache-only snapshot needs stale feedback.
+            const cachedEvents = cachedRange.events;
+            setEventsByDate((current) => {
+              if (
+                !initialLoad &&
+                !cacheOnly &&
+                dates.every((date) => current[date] !== undefined)
+              ) {
+                return current;
+              }
+              return { ...current, ...projectRange(cachedEvents, true) };
+            });
           } else if (initialLoad) {
             setEventsByDate((current) => {
               const next = { ...current };
@@ -129,13 +136,12 @@ export function usePlannerCalendar({
         }
       }
 
-      const browserOffline = typeof navigator !== "undefined" && !navigator.onLine;
-      if (!calendarEventsEnabled || offlineRestore || browserOffline) {
+      if (cacheOnly) {
         if (cancelled || controller.signal.aborted) return;
         setStatusByDate((current) => ({
           ...current,
           ...Object.fromEntries(
-            dates.map((date) => [date, cachedRangeFound ? ("ready" as const) : ("error" as const)])
+            dates.map((date) => [date, cachedRange ? ("ready" as const) : ("error" as const)])
           )
         }));
         return;
@@ -172,6 +178,10 @@ export function usePlannerCalendar({
         }));
       } catch {
         if (cancelled || controller.signal.aborted) return;
+        if (cachedRange) {
+          const retainedEvents = projectRange(cachedRange.events, true);
+          setEventsByDate((current) => ({ ...current, ...retainedEvents }));
+        }
         setStatusByDate((current) => ({
           ...current,
           ...Object.fromEntries(dates.map((date) => [date, "error" as const]))
