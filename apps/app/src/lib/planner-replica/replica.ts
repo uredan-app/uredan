@@ -209,9 +209,17 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
   retry = () => this.sync();
 
   private async performSync(): Promise<PlannerReplicaSnapshot> {
+    const activity = this.options.syncActivity?.start("Tasks", [
+      { label: "Changes acknowledged", value: 0 },
+      { label: "Task updates received", value: 0 },
+      { label: "Pages received", value: 0 }
+    ]);
+    let acknowledged = 0;
+    let received = 0;
+    let succeeded = false;
     this.syncing = true;
-    await this.refresh();
     try {
+      await this.refresh();
       for (let page = 0; page < 1_000; page += 1) {
         const meta = await this.meta();
         const active = await this.db.meta.get(ACTIVE_REPLICA_META_KEY);
@@ -256,10 +264,23 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
           throw new Error("The sync response did not settle the uploaded changes.");
         }
         await this.rebase(response);
+        acknowledged += response.results.filter(
+          (result) => result.status === "applied" || result.status === "duplicate"
+        ).length;
+        received += response.changes.length;
+        activity?.counts([
+          { label: "Changes acknowledged", value: acknowledged },
+          { label: "Task updates received", value: received },
+          { label: "Pages received", value: page + 1 }
+        ]);
         const pullAgain =
           response.hasMore ||
           (await this.db.outbox.where("ownerId").equals(this.options.ownerId).count()) > 0;
-        if (!pullAgain) return await this.refresh();
+        if (!pullAgain) {
+          const snapshot = await this.refresh();
+          succeeded = true;
+          return snapshot;
+        }
       }
       throw new Error("Planner sync exceeded its bounded page limit.");
     } catch (error) {
@@ -268,6 +289,7 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
       throw error;
     } finally {
       this.syncing = false;
+      activity?.finish(succeeded ? "succeeded" : "failed");
       await this.refresh();
     }
   }

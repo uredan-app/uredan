@@ -3763,3 +3763,18 @@ interaction tests and accessibility checks.
 
 The brand `Logo` is independently reusable and therefore ships with its own
 Storybook story in `@uredan/brand`.
+
+## Sync activity inspector
+
+The explicitly requested [sync activity UX brief](../research/sync-activity-ux.md)
+amends quiet healthy-sync presentation with one compact reserved header slot
+immediately before Timeline. Actual task delivery, calendar projection refresh,
+and metadata catalog reads may animate the glyph. A 120 ms entry and 180 ms exit
+use opacity/transform only; reduced motion uses a static glyph and immediate
+transitions. Hover, focus, or an open anchored Popover keeps it visible after
+completion. Idle history is visually quiet. Aggregate confirmed counts, live
+seconds, and owner-timezone start/completion dates are available on demand.
+This presentation adds zero standard-flow steps. Existing offline/conflict/error
+notices remain the recovery authority; healthy sync produces no toast or live
+announcement. Never infer server provider-job progress, bytes, or success from
+browser connectivity or local durability.
