@@ -2,7 +2,107 @@
 
 Status: Accepted implementation brief
 
-Reviewed: 2026-09-01
+Reviewed: 2026-10-03
+
+## 2026-10-03 connection-page simplification UX impact
+
+### User outcome and frequency
+
+Occasional AI setup should lead directly to copying the endpoint, opening a
+client guide, and recognizing an existing connection. The owner requested
+removal of the entire validation-permissions section and redundant feature
+explanations, plus client recognition icons.
+
+### Existing journey and regression surface
+
+The supplied production Settings screenshot and current `McpAccessSection`
+show a permission grid, provider implementation details, validation notice,
+deletion explanation, and alpha-access explanation between setup and clients.
+Copy endpoint -> authorize in the external client -> return to manage clients
+keeps the same actions and zero step-count delta. Clipboard fallback, setup
+links, connection dates/scopes, loading, empty, refresh failure, unavailable
+configuration, read-only state, disconnect confirmation, and focus restoration
+are the adjacent regression surface.
+
+### Current pattern evidence
+
+Revalidated the accepted endpoint-first research below against the current
+component, controller, and tests. This is a narrow presentation extension of
+that exact journey; no new workflow needs external-product comparison. The
+supplied live screenshot establishes the current hierarchy; local desktop and
+375 px verification will cover the revised hierarchy with synthetic clients.
+Authenticated provider authorization remains outside local mock verification.
+
+Client marks come from the current official [OpenAI developer site](https://developers.openai.com/)
+and [Claude site](https://claude.com/), reviewed October 3, 2026; use neutral,
+decorative marks beside complete visible names under the existing brand rules.
+The [OpenAI brand guidance](https://openai.com/brand/) keeps the mark subordinate
+to Uredan. Display-name matching is recognition metadata, never a trust signal,
+provider verification, or authorization allowlist.
+
+### Options and rejected alternatives
+
+- Retaining the grid or moving it into another setup step preserves unnecessary
+  reading and was rejected by the owner's explicit product direction.
+- Vendor-specific connect buttons or a new connection wizard would add actions
+  to an existing client-initiated OAuth flow and are rejected.
+- Keep one short endpoint instruction, client setup links, active client
+  dates, granted permissions in an inline native disclosure, and existing
+  disconnect controls. Add small ChatGPT,
+  Codex, and Claude marks with a neutral generic-client fallback. Selected.
+
+### Recommended integration and before/after steps
+
+Remove the feature-description paragraph and the complete validation section,
+including its protected-validation, permanent-delete, and alpha-access prose.
+Keep a short read-only notice only when it describes the current planner state.
+Keep disconnect consequences in the existing confirmation. Each connected row
+starts with its name and dates; a keyboard-accessible **Permissions** disclosure
+keeps exact granted scopes available without dominating the list. Reviewing
+scopes adds one optional disclosure activation; setup adds zero steps. No navigation,
+action, setup step, or authorization changes. This section supersedes earlier
+requirements in this brief for preconnection validation explanations.
+
+### State, responsive, accessibility, and data contract
+
+At 375 px, endpoint/copy and client/disconnect rows still stack with 44 px
+targets, wrapping names and permissions, and no overflow. Decorative icons are
+hidden from assistive technology; visible client names and button names remain
+the authority. Keyboard order, copy announcements, focus return, pointer/touch,
+loading/empty/error/retry, disabled/unavailable, read-only, offline, rollback,
+and destructive confirmation retain their existing semantics. Native disclosure
+supports Enter/Space, retains focus, and keeps a 44 px touch target. No motion is
+added. Existing Stone tokens, Figtree, logo assets, and shared Button/Dialog
+primitives are confirmed; a client icon is used only in this production list
+and needs no new shared export. Authorization, grants, rollout, and MCP
+contracts are unchanged; a Claude mark does not enable that host.
+
+### Verification plan
+
+Update section coverage to assert absent validation prose, available endpoint
+and guides, conditional read-only notice, client icons and unknown fallback,
+permissions/dates, and existing failure states. Exercise copy and disconnect
+confirmation/cancel/success/failure with synthetic grants on desktop and 375 px,
+inspect light/dark screenshots and accessibility, then run repository gates and
+the app build. Record any unavailable runtime/provider evidence in the PR.
+
+### Local verification evidence
+
+On October 3, Chromium checks of the real component with synthetic grants in
+the local Settings shell passed at 1280 px and 375 px: no horizontal overflow,
+all three client marks plus unknown fallback, collapsed permissions by default,
+Enter/Space disclosure activation with retained focus, endpoint copy feedback,
+disconnect Escape/cancel focus return, failure/retry, confirmed row removal,
+and success focus at the section heading. Light/dark section and disconnect
+dialog WCAG A/AA checks reported zero axe violations. Screenshots were visually
+reviewed. The synthetic fixture was temporary and is not shipped.
+
+The stock mock owner uses a non-UUID identity and cannot enter the existing MCP
+owner gate; local connection-management checks therefore used synthetic
+callbacks, not WorkOS revocation or a live OAuth grant. Production auth and
+provider verification are outside this presentation change. Existing Next.js
+development diagnostics on the unchanged Settings route were observed; the
+production app build passed separately.
 
 ## User outcome and frequency
 
