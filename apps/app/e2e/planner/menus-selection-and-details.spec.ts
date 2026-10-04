@@ -477,15 +477,15 @@ test("offers Remove from plan in task details only after a task is planned", asy
   const unplannedField = inspector.getByRole("button", { name: /^Change task date/ });
   await expect(unplannedField).toHaveAccessibleName("Change task date");
   await unplannedField.click();
-  const dayPicker = plannerTaskDayPicker(page);
+  const dayPicker = page.getByRole("dialog").filter({
+    has: page.getByRole("heading", { name: "Move task", exact: true })
+  });
   await expect(dayPicker.getByRole("button", { name: "Remove from plan" })).toHaveCount(0);
   await dayPicker.getByRole("button", { name: "Today" }).click();
   await expect(dayPicker).toBeHidden();
   await expect(unplannedField).toHaveAccessibleName("Change task date: Today");
   await unplannedField.click();
-  await expect(
-    plannerTaskDayPicker(page).getByRole("button", { name: "Remove from plan" })
-  ).toBeVisible();
+  await expect(dayPicker.getByRole("button", { name: "Remove from plan" })).toBeVisible();
 });
 
 test("consumes the first outside press when dismissing a task property popover", async ({
@@ -1487,7 +1487,7 @@ test("manages checklist, labels, recurrence, and reminder from task details", as
   if (showsAdjacentDay) {
     await expect(scheduledChild).toBeVisible();
   } else {
-    await expect(scheduledChild).toHaveCount(0);
+    await expect(scheduledChild).toBeHidden();
   }
 
   await shareOutlineItem.getByRole("button", { name: "More actions for Share outline" }).click();

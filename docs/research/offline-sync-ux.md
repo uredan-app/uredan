@@ -4,6 +4,43 @@ Status: implementation gate
 
 Reviewed: 2026-07-28
 
+## 2026-10-05 offline appearance boot recovery
+
+- **Outcome and insertion point:** reopening the saved Planner without a network
+  retains the current device appearance and timezone mirrors. Reload remains
+  reload -> saved tasks, with zero additional capture, planning, or setup steps.
+- **Current evidence:** epic #34's expanded browser release check reproduced an
+  offline appearance failure on a clean main checkout. The affected code and
+  tests are unchanged from the epic's starting point. The current offline boot
+  script marks the shell only in its unavailable state; the normal loading and
+  ready states allow cached server `ThemePreferenceSync` to commit its stale
+  defaults over current mirror cookies. The real PWA browser scenario covers
+  legacy-cookie migration, cached tasks, dark/time theme, phase, and reconnect.
+- **Pattern and design:** revalidate this accepted offline journey, ADR 0010,
+  theme preferences, current root layout, offline Planner, and ThemeRuntime.
+  This repairs the exact established cached-shell behavior and adds no materially
+  new workflow requiring competitor research. Existing Figtree, Stone surfaces,
+  theme tokens, logo, and shared controls remain applicable.
+- **Options:** emit the existing appearance boot script for every offline
+  Planner phase (chosen); run only after React effects (rejected because cached
+  preference sync can already overwrite mirrors); change authenticated layout
+  synchronization globally (rejected because normal online preference sync is
+  correct). Keep parsing limited to the existing validated preference mirrors.
+- **States and input:** loading, ready, empty, and unavailable shells all receive
+  the same early appearance and offline marker. Keyboard, focus, touch, narrow
+  viewport, reduced motion, read-only, failure, rollback, and destructive task
+  behavior keep their current controls. No task, entitlement, owner, OAuth,
+  storage, or application/MCP contract changes; this is offline presentation.
+- **Verification:** repeat the production-build PWA browser scenario before and
+  after the correction, including cookie migration, root/canvas theme, saved
+  task access, offline edits, reconnect, and cache privacy. Correct two adjacent
+  test assumptions using Task details' actual date dialog and visibility
+  rather than DOM absence for offscreen day columns. The PWA fixture waits for
+  both cached shell documents and detaches the online layout before replacing
+  mirrors, preventing a late online preference effect from rewriting the fixture. Retain desktop/mobile
+  task-details cases, root gates, MCP boundaries, and the product builds before
+  resuming the broader browser release matrix.
+
 ## 2026-10-04 work-session sync recovery
 
 - **Outcome and frequency:** restore automatic task synchronization for an owner
