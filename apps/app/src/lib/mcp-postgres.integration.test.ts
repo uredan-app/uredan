@@ -198,17 +198,29 @@ describePostgres("MCP and browser conformance with disposable PostgreSQL", () =>
         outputSchema: { type: "object" }
       });
     }
+    expect(
+      tools.find((tool: { name: string }) => tool.name === "tasks_create").description
+    ).toContain("created first in its destination");
     for (const method of [GET, DELETE, OPTIONS]) expect(method().status).toBe(405);
   });
 
   it("shares all eight task operations and authoritative ordering with browser routes", async () => {
     const first = await taskCall("tasks_create", { title: "MCP first" });
     const second = await taskCall("tasks_create", { title: "MCP second" });
+    const captured = await call("tasks_list", { filter: { kind: "braindump" } });
+    expect((captured.structuredContent!.tasks as TaskResult[]).map(({ id }) => id)).toEqual([
+      second.id,
+      first.id
+    ]);
     const created = await createBrowserTask(
       browserRequest("/api/tasks", "POST", { title: "Browser third" })
     );
     expect(created.status).toBe(201);
     const third = (await created.json()).task;
+    const afterBrowserCapture = await call("tasks_list", { filter: { kind: "braindump" } });
+    expect(
+      (afterBrowserCapture.structuredContent!.tasks as TaskResult[]).map(({ id }) => id)
+    ).toEqual([third.id, second.id, first.id]);
     const read = await taskCall("tasks_get", { taskId: third.id });
     expect(read.title).toBe(third.title);
     await taskCall("tasks_update", {

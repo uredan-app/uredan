@@ -94,7 +94,7 @@ const toolDescriptions = {
   "tasks.get":
     "Get one owned Uredan task. Missing and foreign task IDs both return NOT_FOUND. Reads may perform saved-timezone automatic rollover.",
   "tasks.create":
-    "Create an owned Uredan task in Braindump, on an explicit YYYY-MM-DD date, or in a Monday-scoped Weekly Backlog. The task is appended unless semantic anchors are supplied by a later move.",
+    "Create an owned Uredan task in Braindump, on an explicit YYYY-MM-DD date, or in a Monday-scoped Weekly Backlog. The task is created first in its destination; use a later semantic move or reorder for another position.",
   "tasks.update":
     "Update only title, notes, planned minutes, or priority on an owned task. This never changes placement or toggles completion.",
   "tasks.set_completion":
