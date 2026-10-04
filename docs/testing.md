@@ -151,6 +151,46 @@ must prove that a task projection and its outbox command commit atomically,
 that reload restores pending work, and that server changes are rebased before
 remaining semantic commands are replayed.
 
+### Task Library stale-page race
+
+`apps/app/src/components/tasks-client-replica.test.tsx` mounts the actual
+`TasksClient` against a live-mode replica, disposable fake IndexedDB, and the
+injectable `heldFetch` barrier from `planner-replica-test-support.ts`. It runs in
+ordinary `pnpm test`, with no database, authentication provider, or network access:
+
+```sh
+pnpm --filter @uredan/app exec vitest run src/components/tasks-client-replica.test.tsx
+```
+
+The tests finish an initial sync, begin a background Task Library page load,
+complete or create a task through the component's action callbacks, and hold the
+resulting `/api/sync` response. While the real replica outbox remains non-empty,
+they resolve a page that still lists the completed task or omits the creation.
+A server-only title change confirms that the page reached the DOM before
+asserting that completion stays hidden and creation keeps its position. After
+acknowledging the mutation and observing an empty outbox, a fresh page supplies
+new titles, membership, and order to prove server authority resumes.
+
+Only shell presentation, pointer sorting, completion audio, and the action
+controls are simplified. Replica persistence, subscription, synchronization,
+mutations, task-page loading, filtering, and reconciliation use production code.
+The affected journey is `/tasks` completion and capture during background
+refresh; this test-only change adds no user-visible behavior or flow steps.
+
+The existing mock-auth Playwright lane cannot produce this race: mock replicas
+commit directly without an outbox. A browser lane with live synchronization would
+require an additional server configuration or a disposable PostgreSQL setup.
+The component lane covers the defect without widening runtime configuration;
+the opt-in route tests below separately cover the real sync server contract.
+
+Historical replay for [issue #607](https://github.com/uredan-app/uredan/issues/607)
+copied only the new test and `heldFetch` helper into temporary `git archive`
+snapshots, reusing the installed test dependencies under Node 22. Both DOM
+assertions fail on `8150074`: completion reappears after the stale page, and the
+creation disappears from its previous position. Both pass on `da1c438`, the
+merge of [PR #606](https://github.com/uredan-app/uredan/pull/606), and current
+`main`. Historical production source was not patched during these runs.
+
 The live PostgreSQL route suite is also the authoritative proof for:
 
 - immutable mutation receipt replay after a lost response;
