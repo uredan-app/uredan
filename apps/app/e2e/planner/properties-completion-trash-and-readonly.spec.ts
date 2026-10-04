@@ -8,6 +8,7 @@ import {
   gotoPlanner,
   installSoundFeedbackProbe,
   isCompactLayout,
+  openBraindumpOnCompactLayout,
   openPlannerTaskPlanning,
   plannerActionStatus,
   plannerCompletedDisclosure,
@@ -64,6 +65,7 @@ test("keeps the focused composer outline inside the day and exposes List assignm
 test("uses the compact default List action for an unassigned task", async ({ page }, testInfo) => {
   test.skip(!runsInteractionChecks(testInfo), "Runs on the browser/form-factor reference matrix.");
   await gotoPlanner(page);
+  await openBraindumpOnCompactLayout(page);
 
   // Every demo task planned into a day belongs to the Planning List, so the
   // unassigned affordance is only reachable from a Braindump card.
@@ -171,7 +173,6 @@ test("moves a task from its date popover without a success notification", async 
   await plannerTaskDayOption(page, /Tomorrow/).click();
   await expect(dayPicker).toBeHidden();
   await expect(plannerTask(page, "demo-focus", "2026-07-27")).toHaveCount(0);
-  await expect(plannerTask(page, "demo-focus", "2026-07-28")).toHaveCount(1);
   await expect(appNotification(page, /Moved Shape the day before it shapes you/)).toHaveCount(0);
   await expect(plannerActionStatus(page)).toHaveText(
     "Moved Shape the day before it shapes you to Tuesday, July 28, 2026."
@@ -183,12 +184,12 @@ test("moves a task from its date popover without a success notification", async 
   if (isCompactLayout(page)) {
     await page.getByRole("button", { name: "Tuesday, July 28, 2026", exact: true }).click();
   }
+  await expect(plannerTask(page, "demo-focus", "2026-07-28")).toBeVisible();
   await openPlannerTaskPlanning(page, "demo-focus", title, "2026-07-28");
   dayPicker = plannerTaskDayPicker(page);
   await plannerTaskDayOption(page, "Remove from plan").click();
   await expect(dayPicker).toBeHidden();
   await expect(plannerTask(page, "demo-focus", "2026-07-28")).toHaveCount(0);
-  await expect(plannerTask(page, "demo-focus", "braindump")).toBeAttached();
   await expect(appNotification(page, /Moved Shape the day before it shapes you/)).toHaveCount(0);
   await expect(plannerActionStatus(page)).toHaveText(
     "Moved Shape the day before it shapes you to Braindump."
@@ -196,6 +197,8 @@ test("moves a task from its date popover without a success notification", async 
   if (isCompactLayout(page)) {
     await expect(page.getByRole("region", { name: "Weekly planner" })).toBeVisible();
   }
+  await openBraindumpOnCompactLayout(page);
+  await expect(plannerTask(page, "demo-focus", "braindump")).toBeVisible();
 });
 
 test("does not publish a late planner failure after navigation", async ({ page }, testInfo) => {
