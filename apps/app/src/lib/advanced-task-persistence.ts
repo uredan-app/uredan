@@ -138,7 +138,7 @@ export async function reopenCompletedRecurringOccurrence(
   return reopened;
 }
 
-function canonicalWorkSession(
+export function canonicalWorkSession(
   session: Awaited<ReturnType<AdvancedRepositories["workSessions"]["listForTask"]>>[number]
 ): taskAdvancedWorkSessions.TaskWorkSession {
   return taskAdvancedWorkSessions.taskWorkSessionSchema.parse({

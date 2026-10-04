@@ -4,6 +4,44 @@ Status: implementation gate
 
 Reviewed: 2026-07-28
 
+## 2026-10-04 work-session sync recovery
+
+- **Outcome and frequency:** restore automatic task synchronization for an owner
+  whose tasks have external work-session history. This affects every background
+  pull until the affected task revision is acknowledged.
+- **Existing journey and evidence:** the authenticated production Planner shows
+  task sync failures while Calendar sync completes. Production `/api/sync` logs
+  classify empty-upload failures as response-phase `ZodError`s. The shared
+  Planner metadata loader spreads repository work-session rows, including
+  `ownerId`, into the strict public sync shape. The application/MCP adapter
+  already projects an explicit public work-session allowlist.
+- **Current pattern:** revalidated ADR 0010, this brief, and the existing
+  work-session UX contract against the Planner, sync protocol, and application
+  adapter. This is repair of the accepted automatic-sync journey, so additional
+  competitor research would not change the insertion point. Brand, UI guide,
+  logo, tokens, and existing components remain applicable.
+- **Options:** reuse the canonical work-session projection for Planner metadata
+  (selected); widen the public schema to accept repository ownership fields
+  (rejected because internal persistence data is not public task metadata); drop
+  work-session history (rejected because it hides valid owner-visible history).
+- **Integration and steps:** reuse the canonical projection before initial
+  Planner serialization and background sync. Standard-flow step delta is zero;
+  no new command, modal, destination, or recovery step.
+- **States and input:** desktop, 375 px mobile, keyboard, touch, focus, and reduced
+  motion keep the existing controls and behavior. Empty history stays empty;
+  loading and retryable errors retain the durable outbox and current notices.
+  Read-only owners still pull history; rejected edits, rollback, deletion, and
+  conflict Review remain server-authoritative. No storage reset or data deletion
+  is part of recovery. Cancellation and focus return are unchanged because this
+  repair adds no interaction.
+- **Verification:** reproduce a nonempty repository row failing the strict sync
+  response before the fix; cover initial Planner metadata and background pulls
+  with working and terminal history, backlinks, dates, and absence of internal
+  owner/client fields. Exercise the real sync route against disposable PostgreSQL
+  with another owner isolated and read-only pulls allowed. Retain desktop/mobile
+  sync, cross-tab, and offline recovery browser coverage; after the protected
+  release, verify the affected production tab receives a successful task pull.
+
 ## User outcome and frequency
 
 An authenticated Uredan user who has opened the planner online at least once can
