@@ -1,0 +1,108 @@
+# MCP epic 34 implementation and release evidence
+
+Reviewed: 2026-10-04. Tracks [epic #34](https://github.com/uredan-app/uredan/issues/34).
+
+## Implemented contract
+
+The source implementation covers the original epic across application, database,
+MCP, OAuth, security, and Settings layers. The epic remains open for the external
+release criteria recorded below. This review does not enable public MCP access.
+
+Later accepted decisions supersede several original issue details:
+
+- ADR 0012 and ADR 0006 use isolated PostgreSQL rate limits rather than Upstash,
+  omit task IDs and content from audit records, and require a durable started
+  event before application execution.
+- ADR 0012's OAuth amendments advertise standard `openid` and `offline_access`
+  scopes. Tool authority comes from signed, allowlisted Uredan permissions,
+  active provider authorization, an owner-scoped local grant, and canonical
+  entitlements. Standard OAuth scopes never confer mutation authority.
+- ADR 0014 and the accepted task journeys provide ordinary Trash with Undo and
+  separately confirmed permanent deletion. The original tools remain compatible.
+- The accepted August 13 text-capacity brief in
+  [task details research](research/task-details-and-braindump-ux.md#2026-08-13-task-text-capacity-and-details-header-follow-up)
+  establishes 360-character titles and 4,000-character notes for browser and MCP.
+- Later capabilities use the versioned manifest and TaskApplication facade;
+  the original registry and use cases remain a frozen compatibility surface.
+- Production remains limited to the protected owner cohort under ADR 0012.
+  Calendar approval and successful tool reads do not satisfy the broader host,
+  per-client consent, provider-policy, or public-release gates.
+
+## Child issue evidence
+
+| Issue | Implementation and evidence                                                                                                                                                                                                                     | Remaining acceptance                                                                                                                                       |
+| ----- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| #35   | Accepted ADR 0012; typed registry and versioned manifest; generated registrations; PR template and repository guidance; `mcp-check` failure fixtures; both executable MCP checks pass.                                                          | None for the architecture slice.                                                                                                                           |
+| #36   | Server-only application ports and public entrypoints; canonical schemas and errors; shared owner, timezone, rollover, entitlement, and ordering policy; browser/MCP PostgreSQL conformance.                                                     | None for the application slice under later accepted contracts.                                                                                             |
+| #37   | Transactional owner locks, exact unions, revision/change records and tombstones; stale/foreign anchors and concurrency/rollback coverage; accessible Trash/Undo and permanent-delete confirmation; Storybook and browser regressions.           | None for the ordering/deletion slice under ADR 0014.                                                                                                       |
+| #39   | Stable SDK 1.29.0 and mcp-handler 1.1.0; stateless JSON; generated schemas/annotations and validated structured outputs; eight-tool PostgreSQL lifecycle; generic SDK client; Inspector 2.9.0 loopback HTTP smoke.                              | Production host OAuth acceptance remains in #40/#43.                                                                                                       |
+| #40   | Guarded Neon-to-WorkOS completion, standard-scope metadata, signed-permission checks, exact resource/issuer/client/owner binding, local/provider revocation, isolated configuration, failure-path tests.                                        | Fresh isolated nonproduction and protected-production OAuth flows, current signed permission readback, refresh/revocation/reconnect and environment proof. |
+| #41   | Origin/size checks, pre-verification guard, persisted owner/client/category limits, canonical mutation limit, content-free audit and telemetry; token/provider/store failures; real PostgreSQL grant revocation and storage-outage conformance. | Provider release/readback remains in #40/#43.                                                                                                              |
+| #42   | Endpoint-first Settings, copy feedback/fallback, client guidance, connection dates/permissions, independent revocation, read-only/unavailable/feature-off states; accepted responsive/accessibility research and tests.                         | Fresh working setup evidence for each documented host under the approved rollout policy.                                                                   |
+| #43   | Shared protocol/database suites, public readiness audit, environment contracts, rollout/kill switch, operational alerts and rollout documentation.                                                                                              | Full external host matrix and explicit production release acceptance remain open.                                                                          |
+
+## Changes delivered in this review
+
+- [PR #633](https://github.com/uredan-app/uredan/pull/633) makes explicit GET,
+  DELETE, and OPTIONS share POST's MCP availability gate. Disabled returns
+  no-store 404; incomplete configuration returns no-store 503; enabled retains
+  405 with `Allow: POST`. Merge: `5d87b1809910888b3a8b664b8062159d7de4f952`.
+- [PR #635](https://github.com/uredan-app/uredan/pull/635) dispatches generated
+  tool calls through the SDK's public request-handler API to the existing
+  audited, rate-limited canonical callbacks. Invalid known-tool arguments now
+  return bounded `INVALID_INPUT` instead of SDK validation text. Schemas,
+  permissions, application contracts, and output validation remain unchanged.
+  The required database CI lane includes the new production-adapter conformance.
+  Merge: `ee69087cccf96cf0ff1355180096f55144e51401`.
+
+## Verification on October 4
+
+Both PRs passed required CI and their committed heads were verified as ancestors
+of fetched `origin/main`. [PR #635 CI](https://github.com/uredan-app/uredan/actions/runs/37237553757)
+passed quality/unit, PostgreSQL/migration, and browser/product lanes. The browser
+lane runs the repository smoke suite, not the full eight-project browser matrix.
+
+- Node 22: `pnpm check` passed, including formatting, lint, typecheck, unit tests,
+  architecture, environment, MCP, plugin, and recovery contracts. The MCP
+  package has 101 passing tests, including the generic SDK HTTP client.
+- `pnpm db:check` passed. All 48 checked-in migrations applied to a new local,
+  test-scoped PostgreSQL database; all 30 application database tests passed,
+  including 11 MCP cases. No production database or identity was copied.
+- `pnpm build:products` and `pnpm storybook:build` passed. Storybook's 511
+  browser interaction/accessibility checks passed.
+- Targeted Planner checks at 1280 px and 375 px covered keyboard reordering,
+  mutation rollback, completion, Trash/Undo, and read-only states: 14 passed on
+  their first attempt, one mobile keyboard reorder passed on retry, and one
+  input-mode-inapplicable case skipped. This is not the full browser matrix.
+- Inspector 2.9.0 connected over real loopback Streamable HTTP to the production
+  MCP adapter with signed synthetic mock OAuth and disposable PostgreSQL. It
+  completed initialization, discovery, and all eight original task tools,
+  including cleanup. Its temporary fixture was removed after the smoke.
+  CLI usage was checked against the
+  [official Inspector guide](https://github.com/modelcontextprotocol/inspector/blob/main/clients/cli/README.md).
+- The secret-free public production audit passed with the exact `/mcp` resource
+  and two standard OAuth scopes. An existing connected client successfully
+  called `preferences_get`; that is a protected read, not fresh OAuth,
+  refresh/revocation, account-control, or multi-host acceptance evidence.
+- Read-only Vercel Preview configuration listing contained no MCP/WorkOS
+  variables. An approved isolated provider environment and validation account
+  were requested for the outstanding external checks. No provider role,
+  production flag, cohort, or permission was changed. The available WorkOS
+  dashboard browser session was signed out, so provider environment and signed
+  permission settings could not be inspected through that session.
+
+## External release gate
+
+Keep #34, #40, #42, #43, and host-validation issue #475 open until their actual
+external criteria pass. For each approved host, record its exact build,
+nonproduction/protected-production environment, reviewed application SHA,
+metadata and OAuth negotiation, fresh consent, signed permission projection,
+refresh, revocation/reconnect, authoritative task results, failure paths,
+owner/account controls, and content-free evidence. Inspector/SDK mock smokes
+and a working existing connection cannot replace that matrix.
+
+Do not widen the production cohort, enable other client providers, publish to a
+marketplace, or change WorkOS role permissions from this implementation review.
+Broader enablement follows the accepted ADR 0012 and ADR 0027 gates. Rollback
+uses `UREDAN_MCP_ENABLED=false`; all explicit `/mcp` methods and Settings then
+become unavailable together. Additive grants/audits remain for a forward fix.
