@@ -2,6 +2,9 @@
 
 Status: protected ChatGPT/Codex owner-cohort validation; public client release blocked
 
+See [epic #34 implementation and release evidence](./mcp-epic-34-status.md) for
+validated implementation slices and outstanding external acceptance.
+
 Uredan exposes provider-neutral AI access through a stateless Streamable HTTP MCP
 server at the exact environment-specific `POST /mcp` URL. The bounded
 transport boundary converts adapter-level SSE response framing to one plain
