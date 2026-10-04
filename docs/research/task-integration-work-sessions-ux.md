@@ -15,6 +15,35 @@ later broader release; they do not imply public host availability.
 
 ## User outcome and frequency
 
+### Work-session public projection repair, reviewed 2026-10-04
+
+The same accepted ADR 0037 journey fails with `INVALID_INPUT` when a client
+starts a work session. Both captured requests validate against the canonical
+input schema. The repository returns an owner-scoped session view containing
+`ownerId`; spreading it into the strict public session schema rejects that
+internal field. The transaction rolls back, so a successful empty history read
+does not establish that registration works. Adding the real repository field
+to the MCP composition fixture reproduces the failure.
+
+Project only the existing public session fields before schema validation. Keep
+the repository's owner predicate and client binding, rather than widening the
+public schema or weakening its strict validation. This is an exact-pattern
+repair under the accepted research below: no new workflow, UI primitive,
+navigation, modal, focus transition, or standard-flow step is introduced.
+Existing Stone/Figtree tokens, logo assets, shared session chips and stories,
+desktop/mobile layouts, keyboard, touch, and reduced-motion behavior remain
+applicable. Loading, empty, error, read-only, disabled, conflict, rollback, and
+browser cancellation semantics continue through the existing adapters.
+
+Verification uses complete, typed repository session records for start, update,
+nonempty list, and idempotent replay through the MCP composition and the shared
+browser persistence port. Public responses must omit both owner and OAuth
+client fields, preserve nullable references and timestamps, and keep session
+completion separate from task completion. No database or migration change is
+needed. Runtime product rendering cannot reproduce this persistence failure
+with the offline mock replica; production registration remains unverified until
+the corrected build is released and its MCP result is read back.
+
 ### MCP persistence repair, reviewed 2026-10-04
 
 The existing externally assisted task journey must resolve the enabled Status

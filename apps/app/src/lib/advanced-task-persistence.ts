@@ -142,7 +142,15 @@ function canonicalWorkSession(
   session: Awaited<ReturnType<AdvancedRepositories["workSessions"]["listForTask"]>>[number]
 ): taskAdvancedWorkSessions.TaskWorkSession {
   return taskAdvancedWorkSessions.taskWorkSessionSchema.parse({
-    ...session,
+    id: session.id,
+    taskId: session.taskId,
+    provider: session.provider,
+    clientName: session.clientName,
+    role: session.role,
+    status: session.status,
+    referenceId: session.referenceId,
+    referenceUrl: session.referenceUrl,
+    version: session.version,
     startedAt: session.startedAt.toISOString(),
     updatedAt: session.updatedAt.toISOString(),
     finishedAt: session.finishedAt?.toISOString() ?? null
