@@ -489,6 +489,7 @@ describe("MCP server adapter", () => {
     };
     const session = {
       id: sessionId,
+      ownerId,
       taskId,
       provider: "codex",
       clientName: "Codex",
@@ -500,7 +501,7 @@ describe("MCP server adapter", () => {
       startedAt: new Date("2026-10-04T03:00:00.000Z"),
       updatedAt: new Date("2026-10-04T03:00:00.000Z"),
       finishedAt: null
-    };
+    } satisfies DbModule.TaskWorkSessionView;
     const base = {
       statuses: { getForTasks: vi.fn(), listCatalog: vi.fn() },
       workSessions: { listForTask: vi.fn(), getById: vi.fn() }
