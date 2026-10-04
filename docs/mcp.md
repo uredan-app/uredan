@@ -23,7 +23,7 @@ environment-specific OAuth configuration passes validation. The Settings
 | --------------------------------------- | -------------------------------------- | ------------------------------------------------------- |
 | `tasks_list`                            | `tasks:read`                           | Braindump and 1–31 local days, bounded opaque paging    |
 | `tasks_get`                             | `tasks:read`                           | One owned task; foreign and missing both mean not found |
-| `tasks_create`                          | `tasks:write`                          | Append to a date, Weekly Backlog, or Braindump          |
+| `tasks_create`                          | `tasks:write`                          | Create first in a date, Weekly Backlog, or Braindump    |
 | `tasks_update`                          | `tasks:write`                          | Title, notes, planned minutes, or priority              |
 | `tasks_set_completed`                   | `tasks:write`                          | Set an explicit completion boolean                      |
 | `tasks_move`                            | `tasks:write`                          | Semantic placement with an optional owned anchor        |

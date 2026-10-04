@@ -4,6 +4,40 @@ Status: Accepted implementation brief
 
 Reviewed: 2026-10-03
 
+## 2026-10-05 task capture order help correction
+
+### User outcome, existing journey, and pattern evidence
+
+A client can predict where an explicitly captured task appears from the tool
+help. Source review found `tasks_create` still described append even though the
+accepted August 7 [capture-order brief](exclusive-braindump-placement-ux.md#narrow-follow-up-terminal-placement-and-capture-order)
+requires browser, MCP, repository, and offline creation to place the new task
+first. The current repository and real PostgreSQL/browser/MCP lifecycle retain
+that shared behavior. This exact accepted pattern is revalidated here; no new
+workflow or competitor comparison is needed. Capture remains submit -> see the
+new task at the top, with zero extra planning, connection, or confirmation steps.
+
+### Options and integration
+
+Correct the existing tool description and MCP reference to describe first
+position, while retaining semantic move/reorder for a different destination
+position. Reverting persistence to append would contradict the accepted capture
+journey; silently reordering in the client would break authoritative parity.
+This is a help correction with no mutation or schema change, and no duplicate
+command or UI primitive. Existing brand, tokens, typography, logo, and shared
+controls remain applicable.
+
+### State, accessibility, and regression plan
+
+No browser layout, keyboard, touch, focus, loading, empty, error, disabled,
+read-only, reduced-motion, rollback, or destructive behavior changes. Existing
+permission, entitlement, ownership, and rate-limit checks remain authoritative.
+Extend the real PostgreSQL lifecycle to check first-position creation through
+MCP and browser before semantic moves, and verify tool discovery describes that
+order. Retain all eight operations, strict schemas, validated output, boundary
+checks, root quality gates, and builds. Fresh provider OAuth and host acceptance
+remain separate open release criteria.
+
 ## 2026-10-04 invalid tool arguments UX impact
 
 ### User outcome, journey, and evidence

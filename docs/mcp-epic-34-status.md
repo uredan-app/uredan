@@ -22,6 +22,9 @@ Later accepted decisions supersede several original issue details:
 - The accepted August 13 text-capacity brief in
   [task details research](research/task-details-and-braindump-ux.md#2026-08-13-task-text-capacity-and-details-header-follow-up)
   establishes 360-character titles and 4,000-character notes for browser and MCP.
+- The accepted August 7 [capture-order brief](research/exclusive-braindump-placement-ux.md#narrow-follow-up-terminal-placement-and-capture-order)
+  places new tasks first in their destination through browser and MCP. The
+  original append wording predates that shared behavior.
 - Later capabilities use the versioned manifest and TaskApplication facade;
   the original registry and use cases remain a frozen compatibility surface.
 - Production remains limited to the protected owner cohort under ADR 0012.
