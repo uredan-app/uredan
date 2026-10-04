@@ -6,6 +6,7 @@ import {
   createTaskLabelRepository,
   createTaskListRepository,
   createTaskRepository,
+  createTaskWorkSessionRepository,
   lockTaskSyncOwner,
   recordOwnerTaskChanges,
   tasks
@@ -16,7 +17,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import { TEST_NOW_HEADER } from "@/lib/clock";
 import { TEST_SESSION_HEADER, TEST_SESSION_SIGNATURE_HEADER } from "@/lib/runtime";
 import { createPlannerSyncScopeToken } from "@/lib/planner-sync-scope";
-import { PLANNER_SYNC_CHANGE_LIMIT } from "@/lib/planner-sync-protocol";
+import { PLANNER_SYNC_CHANGE_LIMIT, plannerSyncResponseSchema } from "@/lib/planner-sync-protocol";
 
 import { POST } from "./route";
 
@@ -106,6 +107,93 @@ describePostgres("planner sync route with disposable PostgreSQL", () => {
     vi.restoreAllMocks();
     await harness.reset();
     await harness.seedAuthUsers([ownerId]);
+  });
+
+  it("pulls nonempty work-session history without internal fields, including when read-only", async () => {
+    const foreignOwnerId = "10000000-0000-4000-8000-000000000009";
+    await harness.seedAuthUsers([foreignOwnerId]);
+    const profiles = createProfileRepository(harness.database);
+    const taskRepository = createTaskRepository(harness.database);
+    const sessions = createTaskWorkSessionRepository(harness.database);
+    const ownerTasks = new Map<string, string>();
+    for (const owner of [ownerId, foreignOwnerId]) {
+      await profiles.ensureWithTrial({ userId: owner, timezone: "UTC", now: initialNow });
+      const task = await taskRepository.create(owner, {
+        title: owner === ownerId ? "Owner work-session task" : "Foreign work-session task",
+        plannedDate: null,
+        backlogWeekStart: null,
+        sortKey: 1024
+      });
+      ownerTasks.set(owner, task.id);
+      await sessions.start(owner, {
+        sessionId:
+          owner === ownerId
+            ? "41000000-0000-4000-8000-000000000001"
+            : "41000000-0000-4000-8000-000000000009",
+        taskId: task.id,
+        source: "mcp",
+        clientId: "private-test-oauth-client",
+        provider: "codex",
+        clientName: "Codex",
+        role: "worker",
+        referenceId: "test-conversation",
+        referenceUrl: "codex://threads/test-conversation"
+      });
+    }
+
+    const response = await POST(request({ cursor: null, mutations: [] }));
+    expect(response.status).toBe(200);
+    const body = plannerSyncResponseSchema.parse(await response.json());
+    expect(body.changes).toHaveLength(1);
+    const change = body.changes[0]!;
+    expect(change.kind).toBe("upsert");
+    if (change.kind !== "upsert") throw new Error("Expected the owner's task projection.");
+    expect(change.task.id).toBe(ownerTasks.get(ownerId));
+    expect(change.task.workSessions).toEqual([
+      {
+        id: "41000000-0000-4000-8000-000000000001",
+        taskId: change.task.id,
+        provider: "codex",
+        clientName: "Codex",
+        role: "worker",
+        status: "working",
+        referenceId: "test-conversation",
+        referenceUrl: "codex://threads/test-conversation",
+        version: 1,
+        startedAt: expect.any(String),
+        updatedAt: expect.any(String),
+        finishedAt: null
+      }
+    ]);
+    expect(JSON.stringify(body)).not.toContain(foreignOwnerId);
+    expect(JSON.stringify(body)).not.toContain(ownerTasks.get(foreignOwnerId));
+    expect(JSON.stringify(body)).not.toContain("ownerId");
+    expect(JSON.stringify(body)).not.toContain("oauthClientId");
+    expect(JSON.stringify(body)).not.toContain("private-test-oauth-client");
+
+    await sessions.update(ownerId, {
+      sessionId: "41000000-0000-4000-8000-000000000001",
+      taskId: change.task.id,
+      source: "mcp",
+      clientId: "private-test-oauth-client",
+      expectedVersion: 1,
+      status: "completed"
+    });
+    const readOnlyResponse = await POST(
+      request({ cursor: body.cursor, mutations: [] }, new Date("2026-07-31T10:00:00.000Z"))
+    );
+    expect(readOnlyResponse.status).toBe(200);
+    const readOnlyBody = plannerSyncResponseSchema.parse(await readOnlyResponse.json());
+    expect(readOnlyBody.entitlement.canWrite).toBe(false);
+    expect(readOnlyBody.changes).toMatchObject([
+      {
+        kind: "upsert",
+        task: {
+          id: change.task.id,
+          workSessions: [{ status: "completed", version: 2, finishedAt: expect.any(String) }]
+        }
+      }
+    ]);
   });
 
   it("applies once, returns duplicates, preserves conflicts, and still pulls when read-only", async () => {

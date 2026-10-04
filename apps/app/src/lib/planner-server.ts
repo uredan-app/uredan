@@ -22,7 +22,11 @@ import {
   type TaskView
 } from "@uredan/db";
 
-import { canonicalReminder, persistedReminder } from "./advanced-task-persistence";
+import {
+  canonicalReminder,
+  canonicalWorkSession,
+  persistedReminder
+} from "./advanced-task-persistence";
 import { requestNow } from "./clock";
 import {
   createDemoTasks,
@@ -441,12 +445,7 @@ async function loadTaskCardMetadata(
   const workSessionsByTask = new Map<string, NonNullable<PlannerTask["workSessions"]>>();
   for (const session of workSessionRows) {
     const sessions = workSessionsByTask.get(session.taskId) ?? [];
-    sessions.push({
-      ...session,
-      startedAt: session.startedAt.toISOString(),
-      updatedAt: session.updatedAt.toISOString(),
-      finishedAt: session.finishedAt?.toISOString() ?? null
-    });
+    sessions.push(canonicalWorkSession(session));
     workSessionsByTask.set(session.taskId, sessions);
   }
   return new Map(

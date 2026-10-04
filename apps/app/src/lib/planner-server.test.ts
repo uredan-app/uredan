@@ -89,8 +89,10 @@ import {
   loadPlanner,
   loadPlannerShell,
   localDate,
-  PlannerReadOnlyError
+  PlannerReadOnlyError,
+  serializeSyncTasksWithMetadata
 } from "./planner-server";
+import { syncTaskSchema } from "./planner-sync-protocol";
 
 const ownerId = "01980000-0000-7000-8000-000000000001";
 const taskId = "01980000-0000-7000-8000-000000000101";
@@ -388,6 +390,56 @@ describe("planner entitlement clock", () => {
       externalHref: "https://calendar.google.com/calendar/event?eid=test-task"
     });
   });
+
+  it.each(["working", "completed"] as const)(
+    "projects %s work-session history for initial Planner reads and strict sync responses",
+    async (status) => {
+      const db = await import("@uredan/db");
+      const session = {
+        id: "01980000-0000-7000-8000-000000000701",
+        ownerId,
+        taskId,
+        provider: "codex",
+        clientName: "Codex",
+        role: "worker" as const,
+        status,
+        referenceId: "test-conversation",
+        referenceUrl: "codex://threads/test-conversation",
+        version: 2,
+        startedAt: trialStartedAt,
+        updatedAt: trialStartedAt,
+        finishedAt: status === "completed" ? trialStartedAt : null
+      };
+      repositoryMocks.getWorkSessionsForTasks.mockResolvedValue([session]);
+      const tasks = (await repositoryMocks.getPlannerRangePage()).tasks;
+      const [syncTask] = await serializeSyncTasksWithMetadata(ownerId, tasks, {
+        checklist: db.createTaskChecklistRepository(),
+        labels: db.createTaskLabelRepository(),
+        recurrence: db.createTaskRecurrenceRepository(),
+        reminders: db.createTaskReminderRepository(),
+        attachments: db.createTaskAttachmentRepository(),
+        statuses: db.createTaskStatusRepository(),
+        workSessions: db.createTaskWorkSessionRepository()
+      });
+
+      expect(syncTaskSchema.safeParse(syncTask).success).toBe(true);
+      const { ownerId: _ownerId, ...publicSession } = session;
+      const expected = {
+        ...publicSession,
+        startedAt: trialStartedAt.toISOString(),
+        updatedAt: trialStartedAt.toISOString(),
+        finishedAt: session.finishedAt?.toISOString() ?? null
+      };
+      expect(syncTask?.workSessions).toEqual([expected]);
+      const page = await loadActivePlannerRangePage(requestHeaders(trialStartedAt), {
+        startDate: "2026-07-27",
+        days: 28,
+        limit: 25
+      });
+      expect(page.tasks[0]?.workSessions).toEqual([expected]);
+      expect(repositoryMocks.getWorkSessionsForTasks).toHaveBeenCalledWith(ownerId, [taskId]);
+    }
+  );
 
   it("adds bounded authoritative planned-repeat dates to planner task metadata", async () => {
     repositoryMocks.getRecurrencePreviewSources.mockResolvedValue([
