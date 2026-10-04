@@ -4,6 +4,47 @@ Status: Accepted implementation brief
 
 Reviewed: 2026-10-03
 
+## 2026-10-04 MCP disable and recovery UX impact
+
+### User outcome and existing journey
+
+An owner or external client sees the same availability decision for every
+explicit `/mcp` method. This extends the accepted endpoint and Settings rollout
+contract in ADR 0012; connecting, planning, and revoking access retain zero
+additional steps. Current route inspection found that POST and Settings obeyed
+the rollout gate while GET, DELETE, and OPTIONS always exposed the enabled
+endpoint's method response. The public production discovery audit passes; it
+cannot verify the protected kill switch without changing production.
+
+### Evidence, options, and integration
+
+The accepted endpoint-first research below remains applicable. Reuse the
+existing availability resolver and content-free responses. Keeping unconditional
+405 responses would leave a partial disable; changing the shared method-error
+helper would also affect OAuth metadata routes. A dedicated `/mcp` method
+boundary is the narrowest integration. No new product workflow or external
+pattern comparison is needed. Brand, Figtree, Stone tokens, logo assets, and
+shared primitives remain applicable; this change renders no UI.
+
+### State, accessibility, and data contract
+
+With the flag off, explicit GET, DELETE, and OPTIONS return no-store 404 and no
+Allow header. Incomplete configuration returns no-store 503. Enabled methods
+retain no-store 405 and Allow: POST. POST's authentication, permissions,
+entitlement, origin checks, limits, auditing, and JSON transport are unchanged.
+Settings loading, empty, read-only, error, copy, revocation confirmation,
+rollback, keyboard, touch, focus, mobile, and reduced-motion behavior do not
+change because no browser control or task mutation changes. Enabling again
+restores the existing method response without a new owner action.
+
+### Verification plan
+
+Exercise enabled, disabled, and partially configured method handlers and assert
+status, no-store, absent/present Allow, and no authentication or tool work.
+Retain existing POST, Settings gating, metadata, and MCP configuration tests.
+Run root architecture, environment, MCP, recovery, formatting, lint, typecheck,
+tests, and product builds. Do not toggle the live production flag for this test.
+
 ## 2026-10-03 connection-page simplification UX impact
 
 ### User outcome and frequency

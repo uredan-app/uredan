@@ -130,6 +130,13 @@ export function resolveMcpAvailability(): McpAvailability {
   }
 }
 
+export function handleMcpUnsupportedMethod(): Response {
+  const availability = resolveMcpAvailability();
+  if (availability.status === "disabled") return mcpNotFoundResponse();
+  if (availability.status === "unavailable") return mcpUnavailableResponse();
+  return mcpMethodNotAllowedResponse();
+}
+
 function workosAvailability():
   | { readonly status: "enabled"; readonly config: WorkosMcpConfig }
   | { readonly status: "disabled" }

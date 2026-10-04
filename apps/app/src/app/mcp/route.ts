@@ -1,4 +1,4 @@
-import { handleMcpPost, mcpMethodNotAllowedResponse } from "@/lib/mcp-server";
+import { handleMcpPost, handleMcpUnsupportedMethod } from "@/lib/mcp-server";
 
 export const maxDuration = 30;
 
@@ -7,13 +7,13 @@ export function POST(request: Request): Promise<Response> {
 }
 
 export function GET(): Response {
-  return mcpMethodNotAllowedResponse();
+  return handleMcpUnsupportedMethod();
 }
 
 export function DELETE(): Response {
-  return mcpMethodNotAllowedResponse();
+  return handleMcpUnsupportedMethod();
 }
 
 export function OPTIONS(): Response {
-  return mcpMethodNotAllowedResponse();
+  return handleMcpUnsupportedMethod();
 }
