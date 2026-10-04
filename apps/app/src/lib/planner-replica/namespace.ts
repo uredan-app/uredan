@@ -48,7 +48,11 @@ function hasReplicaNamespaceData(snapshot: ReplicaNamespaceSnapshot): boolean {
   return (
     snapshot.tasks.length > 0 ||
     snapshot.outbox.length > 0 ||
-    snapshot.meta.length > 0 ||
+    snapshot.meta.some(
+      (record) =>
+        record.ownerId !== TRANSITIONAL_SESSION_ACTIVATION_META_KEY ||
+        record.activationState !== "cancelled"
+    ) ||
     snapshot.conflicts.length > 0 ||
     snapshot.calendarEventRanges.length > 0 ||
     snapshot.attachmentThumbnails.length > 0
@@ -78,14 +82,24 @@ async function replicaNamespaceSnapshot(
           database.calendarEventRanges.toArray(),
           database.attachmentThumbnails.toArray()
         ]);
-      await Promise.all([
-        database.meta.delete(TRANSITIONAL_ACTIVE_REPLICA_META_KEY),
-        database.meta.put({
-          ...sessionActivationMeta(crypto.randomUUID(), "cancelled"),
-          ownerId: TRANSITIONAL_SESSION_ACTIVATION_META_KEY
-        })
-      ]);
-      return { tasks, outbox, meta, conflicts, calendarEventRanges, attachmentThumbnails };
+      const snapshot = {
+        tasks,
+        outbox,
+        meta,
+        conflicts,
+        calendarEventRanges,
+        attachmentThumbnails
+      };
+      if (hasReplicaNamespaceData(snapshot)) {
+        await Promise.all([
+          database.meta.delete(TRANSITIONAL_ACTIVE_REPLICA_META_KEY),
+          database.meta.put({
+            ...sessionActivationMeta(crypto.randomUUID(), "cancelled"),
+            ownerId: TRANSITIONAL_SESSION_ACTIVATION_META_KEY
+          })
+        ]);
+      }
+      return snapshot;
     }
   );
 }
@@ -136,11 +150,11 @@ async function performPlannerReplicaNamespaceMigration(
   try {
     await source.open();
     const snapshot = await replicaNamespaceSnapshot(source);
-    broadcastTransitionalReplicaQuarantine(TRANSITIONAL_REPLICA_DATABASE_NAME);
     if (!hasReplicaNamespaceData(snapshot)) {
       await requestReplicaDatabaseDeletion(source);
       return false;
     }
+    broadcastTransitionalReplicaQuarantine(TRANSITIONAL_REPLICA_DATABASE_NAME);
 
     await destination.open();
     const destinationCounts = await Promise.all([
