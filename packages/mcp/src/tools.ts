@@ -28,7 +28,13 @@ import {
 } from "@uredan/application";
 import type { AuthInfo } from "@modelcontextprotocol/sdk/server/auth/types.js";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import type { CallToolResult, ToolAnnotations } from "@modelcontextprotocol/sdk/types.js";
+import {
+  CallToolRequestSchema,
+  ErrorCode,
+  McpError,
+  type CallToolResult,
+  type ToolAnnotations
+} from "@modelcontextprotocol/sdk/types.js";
 
 import { mcpPrincipalFromAuthInfo } from "./auth";
 import { uredanMcpToolOAuthScopes } from "./metadata";
@@ -640,6 +646,41 @@ export async function invokeTaskCapability(
   }
 }
 
+type CanonicalToolHandler = (
+  input: unknown,
+  extra: { readonly authInfo?: AuthInfo }
+) => Promise<CallToolResult>;
+
+function canonicalToolRegistrar(server: McpServer) {
+  const handlers = new Map<string, CanonicalToolHandler>();
+  return {
+    register(
+      name: string,
+      config: Parameters<McpServer["registerTool"]>[1],
+      handler: CanonicalToolHandler
+    ) {
+      server.registerTool(name, config, handler as never);
+      handlers.set(name, handler);
+    },
+    install() {
+      // Keep the canonical schemas in discovery, but let Uredan's callbacks
+      // validate input after auditing and limiting the attempt. The SDK's
+      // default dispatcher validates first and returns raw validation text.
+      server.server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
+        if (request.params.task !== undefined) {
+          throw new McpError(
+            ErrorCode.InvalidParams,
+            "Experimental task requests are unsupported."
+          );
+        }
+        const handler = handlers.get(request.params.name);
+        if (!handler) throw new McpError(ErrorCode.InvalidParams, "Unknown tool.");
+        return handler(request.params.arguments ?? {}, extra);
+      });
+    }
+  };
+}
+
 export function registerTaskTools(
   server: McpServer,
   dependencies: {
@@ -647,10 +688,11 @@ export function registerTaskTools(
     principal: ApplicationPrincipal;
   }
 ): void {
+  const registrar = canonicalToolRegistrar(server);
   for (const id of taskCapabilityIds) {
     const capability = taskCapabilityRegistry[id];
     if (!capability.mcp) continue;
-    server.registerTool(
+    registrar.register(
       capability.mcp.tool,
       {
         title: taskTitles[id],
@@ -671,6 +713,7 @@ export function registerTaskTools(
         invokeTaskCapability(id, dependencies.application, dependencies.principal, input)) as never
     );
   }
+  registrar.install();
 }
 
 function categoryForScope(scope: string): McpToolCategory {
@@ -746,6 +789,7 @@ export function registerUredanMcpTools(
   server: McpServer,
   dependencies: UredanMcpToolDependencies
 ): void {
+  const registrar = canonicalToolRegistrar(server);
   for (const registration of mcpCapabilityRegistrations) {
     const handler = async (input: unknown, extra: { readonly authInfo?: AuthInfo }) => {
       const requestId = randomUUID();
@@ -819,7 +863,7 @@ export function registerUredanMcpTools(
       }
     };
 
-    server.registerTool(
+    registrar.register(
       registration.name,
       {
         title: registration.name,
@@ -931,7 +975,7 @@ export function registerUredanMcpTools(
         }
       };
 
-      server.registerTool(
+      registrar.register(
         mapping.tool,
         {
           title: calendarTitles[id],
@@ -1037,7 +1081,7 @@ export function registerUredanMcpTools(
           );
         }
       };
-      server.registerTool(
+      registrar.register(
         mapping.tool,
         {
           title: workSourceTitles[id],
@@ -1166,7 +1210,7 @@ export function registerUredanMcpTools(
         }
       };
 
-      server.registerTool(
+      registrar.register(
         mapping.tool,
         {
           title: externalDraftTitles[id],
@@ -1197,7 +1241,10 @@ export function registerUredanMcpTools(
   }
 
   const taskApplicationFor = dependencies.taskApplicationFor;
-  if (!taskApplicationFor) return;
+  if (!taskApplicationFor) {
+    registrar.install();
+    return;
+  }
 
   for (const id of taskCapabilityIds) {
     const capability = taskCapabilityRegistry[id];
@@ -1279,7 +1326,7 @@ export function registerUredanMcpTools(
       }
     };
 
-    server.registerTool(
+    registrar.register(
       mapping.tool,
       {
         title: taskTitles[id],
@@ -1299,6 +1346,7 @@ export function registerUredanMcpTools(
       handler as never
     );
   }
+  registrar.install();
 }
 
 export { toolDescriptions };

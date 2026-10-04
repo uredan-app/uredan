@@ -4,6 +4,51 @@ Status: Accepted implementation brief
 
 Reviewed: 2026-10-03
 
+## 2026-10-04 invalid tool arguments UX impact
+
+### User outcome, journey, and evidence
+
+An external client receives the accepted bounded `INVALID_INPUT` task-domain
+result when a known tool has invalid arguments, instead of SDK exception text.
+The real pinned handler and disposable PostgreSQL conformance test reproduced
+SDK input validation before Uredan's handler, bypassing its audit and category
+limit. Existing tool callbacks already validate canonical input and output;
+accepted ADR 0012 requires that same boundary and stable errors. This is a narrow
+correction of that exact contract, with zero extra connection or planning steps.
+
+### Options and integration
+
+Do not loosen the advertised schemas, patch SDK private methods, or classify
+exception strings in HTTP responses. Register the generated tools as before,
+then dispatch tools/call through the SDK's public request-handler API to those
+same callbacks. Uredan records the audit start, consumes the category budget,
+and validates arguments before application execution. Unknown tools and
+unsupported experimental task requests remain bounded protocol failures.
+No new workflow needs external competitor research; the pinned SDK source and
+its documented public Server API provide current implementation evidence.
+
+### State, accessibility, and data contract
+
+Known-tool validation failures are retryable after correcting arguments and
+never mutate tasks. Missing tokens, scope denial, read-only access, rate limits,
+storage outages, rollback, destructive deletion consent, and valid structured
+outputs retain their existing authority. No UI, focus, keyboard, touch, mobile,
+loading, empty, disabled, or motion behavior changes. Existing brand, typeface,
+logo, tokens, and primitives remain applicable. Canonical schema versions and
+permissions remain unchanged, including strict rejection of owner IDs,
+timezone overrides, and numeric sort keys. No raw SDK validation detail is
+returned or logged by the dispatcher.
+
+### Verification plan
+
+Run the real `/mcp` protocol and database lane with invalid authority fields,
+assert bounded errors and durable failed audit outcomes, and prove no task was
+created. Exercise unknown tools and experimental task requests before any
+mutation. Retain generated discovery/schema tests, scope/entitlement tests,
+all eight task operations, atomic anchors, JSON responses, storage outage tests,
+and root package-boundary checks. These local tests do not prove live WorkOS
+OAuth or third-party host account controls.
+
 ## 2026-10-04 MCP disable and recovery UX impact
 
 ### User outcome and existing journey

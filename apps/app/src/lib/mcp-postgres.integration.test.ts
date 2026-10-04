@@ -1,0 +1,533 @@
+import { createHmac } from "node:crypto";
+
+import { mcpCapabilityRegistrations, type ApplicationScope } from "@uredan/application";
+import { createTaskRepository } from "@uredan/db";
+import { createPostgresTestHarness, type PostgresTestHarness } from "@uredan/db/testing";
+import { createMockMcpToken, resolveMcpConfig } from "@uredan/mcp/server";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { TEST_NOW_HEADER } from "@/lib/clock";
+import { TEST_SESSION_HEADER, TEST_SESSION_SIGNATURE_HEADER } from "@/lib/runtime";
+
+import { GET as listBrowserTasks, POST as createBrowserTask } from "../app/api/tasks/route";
+import {
+  DELETE as deleteBrowserTask,
+  GET as getBrowserTask,
+  PATCH as updateBrowserTask
+} from "../app/api/tasks/[taskId]/route";
+import { PUT as reorderBrowserTasks } from "../app/api/tasks/reorder/route";
+import { DELETE, GET, OPTIONS, POST } from "../app/mcp/route";
+
+const describePostgres =
+  process.env.UREDAN_RUN_DB_INTEGRATION === "1" ? describe.sequential : describe.skip;
+const origin = "https://app.uredan.test";
+const ownerA = "10000000-0000-4000-8000-000000000001";
+const ownerB = "20000000-0000-4000-8000-000000000002";
+const missingId = "30000000-0000-4000-8000-000000000003";
+const secret = "mcp-postgres-conformance-test-only-secret-at-least-32-characters";
+const now = new Date("2026-10-04T23:30:00.000Z");
+const today = "2026-10-05";
+const taskScopes = ["tasks:read", "tasks:write", "tasks:delete"] as const;
+let harness: PostgresTestHarness;
+let sequence = 0;
+
+type ToolResult = {
+  content: { type: "text"; text: string }[];
+  structuredContent?: Record<string, unknown>;
+  isError?: boolean;
+};
+
+type TaskResult = {
+  id: string;
+  title: string;
+  notes: string | null;
+  plannedMinutes: number | null;
+  priority: string;
+  placement: { kind: string; plannedDate?: string };
+  completed: boolean;
+};
+
+function token(
+  ownerId = ownerA,
+  scopes: readonly ApplicationScope[] = taskScopes,
+  clientId = "conformance-client"
+): string {
+  const config = resolveMcpConfig();
+  if (!config.enabled) throw new Error("The conformance adapter must be explicitly enabled.");
+  return createMockMcpToken(config, {
+    ownerId,
+    clientId,
+    scopes: [...scopes],
+    sessionId: `${clientId}-${scopes.join("-")}`,
+    exp: Math.floor(Date.now() / 1000) + 3600
+  });
+}
+
+function mcpRequest(method: string, params: unknown, bearer = token()): Request {
+  return new Request(`${origin}/mcp`, {
+    method: "POST",
+    headers: {
+      accept: "application/json, text/event-stream",
+      "content-type": "application/json",
+      authorization: `Bearer ${bearer}`,
+      [TEST_NOW_HEADER]: now.toISOString()
+    },
+    body: JSON.stringify({ jsonrpc: "2.0", id: ++sequence, method, params })
+  });
+}
+
+async function rpc(method: string, params: unknown, bearer = token()) {
+  const response = await POST(mcpRequest(method, params, bearer));
+  expect(response.status).toBe(200);
+  expect(response.headers.get("cache-control")).toBe("no-store");
+  expect(response.headers.get("content-type")).toMatch(/^application\/json/);
+  expect(response.headers.get("mcp-session-id")).toBeNull();
+  const payload = await response.json();
+  expect(payload.jsonrpc).toBe("2.0");
+  expect(payload.error).toBeUndefined();
+  return payload.result;
+}
+
+async function call(
+  name: string,
+  args: Record<string, unknown>,
+  bearer = token()
+): Promise<ToolResult> {
+  const result: ToolResult = await rpc("tools/call", { name, arguments: args }, bearer);
+  if (!result.isError) {
+    const registration = mcpCapabilityRegistrations.find((entry) => entry.name === name);
+    if (!registration) throw new Error("Expected an original registered capability.");
+    expect(registration.outputSchema.safeParse(result.structuredContent).success).toBe(true);
+    expect(JSON.parse(result.content[0]!.text)).toEqual(result.structuredContent);
+  }
+  return result;
+}
+
+async function taskCall(name: string, args: Record<string, unknown>): Promise<TaskResult> {
+  const result = await call(name, args);
+  expect(result.isError).not.toBe(true);
+  return result.structuredContent!.task as TaskResult;
+}
+
+function browserRequest(path: string, method = "GET", body?: unknown, ownerId = ownerA): Request {
+  const payload = Buffer.from(
+    JSON.stringify({
+      userId: ownerId,
+      email: "conformance@example.test",
+      name: null,
+      sessionId: `browser-${ownerId}`,
+      expiresAt: "2027-01-01T00:00:00.000Z"
+    })
+  ).toString("base64url");
+  return new Request(new URL(path, origin), {
+    method,
+    headers: {
+      "content-type": "application/json",
+      origin,
+      [TEST_NOW_HEADER]: now.toISOString(),
+      [TEST_SESSION_HEADER]: payload,
+      [TEST_SESSION_SIGNATURE_HEADER]: createHmac("sha256", secret).update(payload).digest("hex")
+    },
+    body: body === undefined ? undefined : JSON.stringify(body)
+  });
+}
+
+function context(taskId: string) {
+  return { params: Promise.resolve({ taskId }) };
+}
+
+function errorCode(result: ToolResult): string {
+  expect(result.isError).toBe(true);
+  return JSON.parse(result.content[0]!.text).error.code;
+}
+
+describePostgres("MCP and browser conformance with disposable PostgreSQL", () => {
+  beforeAll(async () => {
+    vi.stubEnv("NEXT_PUBLIC_APP_URL", origin);
+    vi.stubEnv("UREDAN_AUTH_MODE", "test");
+    vi.stubEnv("UREDAN_TEST_AUTH_SECRET", secret);
+    vi.stubEnv("UREDAN_BILLING_MODE", "disabled");
+    vi.stubEnv("UREDAN_MCP_ENABLED", "true");
+    vi.stubEnv("UREDAN_MCP_AUTH_MODE", "mock");
+    vi.stubEnv("UREDAN_MCP_RESOURCE_URL", `${origin}/mcp`);
+    vi.stubEnv("UREDAN_MCP_ROLLOUT_OWNER_IDS", "");
+    vi.stubEnv("RATE_LIMIT_SECRET", secret);
+    harness = await createPostgresTestHarness();
+    await harness.assertMigrationsApplied();
+  });
+
+  beforeEach(async () => {
+    vi.stubEnv("UREDAN_BILLING_MODE", "disabled");
+    vi.stubEnv("UREDAN_MCP_ENABLED", "true");
+    vi.stubEnv("UREDAN_MCP_AUTH_MODE", "mock");
+    await harness.reset();
+    await harness.seedAuthUsers([ownerA, ownerB]);
+    await harness.queryRows(
+      "insert into profiles (user_id, timezone) values ($1, 'Pacific/Auckland'), ($2, 'Pacific/Auckland')",
+      [ownerA, ownerB]
+    );
+  });
+
+  afterAll(async () => {
+    try {
+      if (harness) {
+        await harness.reset();
+        await harness.close();
+      }
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("negotiates stateless JSON and discovers the registry's exact original tools", async () => {
+    const initialized = await rpc("initialize", {
+      protocolVersion: "2025-11-25",
+      capabilities: {},
+      clientInfo: { name: "generic-conformance-client", version: "1.0.0" }
+    });
+    expect(initialized.protocolVersion).toBe("2025-11-25");
+    expect(initialized.serverInfo.name).toBe("uredan");
+    expect(initialized.capabilities.resources).toBeUndefined();
+    expect(initialized.capabilities.prompts).toBeUndefined();
+    const { tools } = await rpc("tools/list", {});
+    for (const entry of mcpCapabilityRegistrations) {
+      expect(tools.find((tool: { name: string }) => tool.name === entry.name)).toMatchObject({
+        name: entry.name,
+        annotations: entry.annotations,
+        inputSchema: { type: "object" },
+        outputSchema: { type: "object" }
+      });
+    }
+    for (const method of [GET, DELETE, OPTIONS]) expect(method().status).toBe(405);
+  });
+
+  it("shares all eight task operations and authoritative ordering with browser routes", async () => {
+    const first = await taskCall("tasks_create", { title: "MCP first" });
+    const second = await taskCall("tasks_create", { title: "MCP second" });
+    const created = await createBrowserTask(
+      browserRequest("/api/tasks", "POST", { title: "Browser third" })
+    );
+    expect(created.status).toBe(201);
+    const third = (await created.json()).task;
+    const read = await taskCall("tasks_get", { taskId: third.id });
+    expect(read.title).toBe(third.title);
+    await taskCall("tasks_update", {
+      taskId: first.id,
+      title: "Reviewed title",
+      notes: "Synthetic notes",
+      plannedMinutes: 30,
+      priority: "high"
+    });
+    const browserRead = await getBrowserTask(
+      browserRequest(`/api/tasks/${first.id}`),
+      context(first.id)
+    );
+    expect(browserRead.status).toBe(200);
+    expect((await browserRead.json()).task).toMatchObject({
+      title: "Reviewed title",
+      notes: "Synthetic notes",
+      plannedMinutes: 30,
+      priority: "high"
+    });
+    const complete = await taskCall("tasks_set_completed", { taskId: first.id, completed: true });
+    expect(complete.completed).toBe(true);
+    expect(await taskCall("tasks_set_completed", { taskId: first.id, completed: true })).toEqual(
+      complete
+    );
+    const reopened = await updateBrowserTask(
+      browserRequest(`/api/tasks/${first.id}`, "PATCH", { action: "complete", completed: false }),
+      context(first.id)
+    );
+    expect(reopened.status).toBe(200);
+    expect((await taskCall("tasks_get", { taskId: first.id })).completed).toBe(false);
+    await taskCall("tasks_move", {
+      taskId: first.id,
+      placement: { kind: "date", plannedDate: today }
+    });
+    await taskCall("tasks_move", {
+      taskId: second.id,
+      placement: { kind: "date", plannedDate: today },
+      beforeId: first.id
+    });
+    await taskCall("tasks_reorder", { taskId: first.id, beforeId: second.id });
+    const browserList = await listBrowserTasks(
+      browserRequest(`/api/tasks?startDate=${today}&days=1`)
+    );
+    expect(browserList.status).toBe(200);
+    expect(
+      (await browserList.json()).tasks
+        .filter((task: { plannedDate: string }) => task.plannedDate === today)
+        .map((task: { id: string }) => task.id)
+    ).toEqual([first.id, second.id]);
+    const reordered = await reorderBrowserTasks(
+      browserRequest("/api/tasks/reorder", "PUT", {
+        lists: [{ plannedDate: today, taskIds: [second.id, first.id] }]
+      })
+    );
+    expect(reordered.status).toBe(200);
+    const listed = await call("tasks_list", {
+      filter: { kind: "range", startDate: today, endDate: today, includeBraindump: false }
+    });
+    expect((listed.structuredContent!.tasks as TaskResult[]).map((task) => task.id)).toEqual([
+      second.id,
+      first.id
+    ]);
+    expect(listed.structuredContent!.context).toMatchObject({
+      today,
+      timezone: "Pacific/Auckland"
+    });
+    const deleted = await call("tasks_delete", { taskId: second.id });
+    expect(deleted.structuredContent).toEqual({ deleted: true, taskId: second.id });
+    expect(
+      (await getBrowserTask(browserRequest(`/api/tasks/${second.id}`), context(second.id))).status
+    ).toBe(404);
+    expect(
+      (
+        await deleteBrowserTask(
+          browserRequest(`/api/tasks/${first.id}`, "DELETE"),
+          context(first.id)
+        )
+      ).status
+    ).toBe(204);
+    expect(errorCode(await call("tasks_get", { taskId: first.id }))).toBe("NOT_FOUND");
+    expect((await createTaskRepository().getById(ownerA, third.id))?.title).toBe("Browser third");
+  });
+
+  it("paginates opaquely, rolls saved-local overdue tasks once, and isolates owners", async () => {
+    const repository = createTaskRepository();
+    const overdue = await repository.create(ownerA, {
+      title: "Overdue synthetic task",
+      plannedDate: "2026-10-04"
+    });
+    await repository.create(ownerA, { title: "Braindump synthetic task", plannedDate: null });
+    const foreign = await repository.create(ownerB, {
+      title: "Foreign synthetic task",
+      plannedDate: today
+    });
+    const first = await call("tasks_list", { limit: 1 });
+    const cursor = first.structuredContent!.nextCursor;
+    expect(typeof cursor).toBe("string");
+    expect(cursor).not.toContain(ownerA);
+    const second = await call("tasks_list", { limit: 1, cursor });
+    const ids = [first, second].flatMap((page) =>
+      (page.structuredContent!.tasks as TaskResult[]).map((task) => task.id)
+    );
+    expect(new Set(ids).size).toBe(2);
+    expect(ids).not.toContain(foreign.id);
+    expect(await repository.getById(ownerA, overdue.id)).toMatchObject({
+      plannedDate: today,
+      rolloverCount: 1
+    });
+    await call("tasks_list", {});
+    expect((await repository.getById(ownerA, overdue.id))?.rolloverCount).toBe(1);
+    const foreignResult = await call("tasks_get", { taskId: foreign.id });
+    const missingResult = await call("tasks_get", { taskId: missingId });
+    expect(foreignResult).toEqual(missingResult);
+    expect(errorCode(foreignResult)).toBe("NOT_FOUND");
+  });
+
+  it("enforces separate deletion consent and immediate durable grant revocation", async () => {
+    const task = await taskCall("tasks_create", { title: "Keep without delete permission" });
+    const readWrite = token(ownerA, ["tasks:read", "tasks:write"], "limited-client");
+    expect(errorCode(await call("tasks_delete", { taskId: task.id }, readWrite))).toBe(
+      "PERMISSION_DENIED"
+    );
+    expect(await createTaskRepository().getById(ownerA, task.id)).not.toBeNull();
+    await harness.queryRows(
+      "update mcp_oauth_grants set revoked_at = now() where owner_id = $1 and client_id = $2",
+      [ownerA, "limited-client"]
+    );
+    const denied = await POST(
+      mcpRequest("tools/call", { name: "tasks_get", arguments: { taskId: task.id } }, readWrite)
+    );
+    expect(denied.status).toBe(401);
+    expect(denied.headers.get("www-authenticate")).toContain("invalid_token");
+    expect(denied.headers.get("cache-control")).toBe("no-store");
+    expect((await call("tasks_get", { taskId: task.id })).isError).not.toBe(true);
+  });
+
+  it("rejects transport authority and invalid anchors without partially moving a task", async () => {
+    const first = await taskCall("tasks_create", { title: "First canonical task" });
+    const second = await taskCall("tasks_create", { title: "Second canonical task" });
+    const before = await call("tasks_list", { filter: { kind: "braindump" } });
+    const foreign = await createTaskRepository().create(ownerB, {
+      title: "Foreign anchor",
+      plannedDate: today
+    });
+    for (const forbidden of [{ ownerId: ownerB }, { timezone: "UTC" }, { sortKey: 1024 }]) {
+      expect(
+        errorCode(await call("tasks_create", { title: "Rejected authority", ...forbidden }))
+      ).toBe("INVALID_INPUT");
+    }
+    const invalidMove = (beforeId: string) =>
+      call("tasks_move", {
+        taskId: first.id,
+        placement: { kind: "date", plannedDate: today },
+        beforeId
+      });
+    const foreignResult = await invalidMove(foreign.id);
+    expect(foreignResult).toEqual(await invalidMove(missingId));
+    expect(errorCode(foreignResult)).toBe("CONFLICT");
+    const listed = await call("tasks_list", { filter: { kind: "braindump" } });
+    expect(listed.structuredContent).toEqual(before.structuredContent);
+    expect(new Set((listed.structuredContent!.tasks as TaskResult[]).map(({ id }) => id))).toEqual(
+      new Set([first.id, second.id])
+    );
+    expect((await createTaskRepository().getById(ownerA, first.id))?.plannedDate).toBeNull();
+    const [failed] = await harness.queryRows<{ count: number }>(
+      "select count(*)::integer as count from mcp_audit_events where outcome = 'failed' and reason = 'invalid_input'"
+    );
+    expect(failed?.count).toBe(3);
+  });
+
+  it("rejects unknown tools and experimental task execution before any mutation", async () => {
+    for (const [params, code] of [
+      [{ name: "unknown_tool", arguments: {} }, -32602],
+      [
+        {
+          name: "tasks_create",
+          arguments: { title: "Unsupported task request" },
+          task: { ttl: 1000 }
+        },
+        -32603
+      ]
+    ]) {
+      const response = await POST(mcpRequest("tools/call", params));
+      expect(response.status).toBe(200);
+      expect(await response.json()).toMatchObject({ jsonrpc: "2.0", error: { code } });
+    }
+    const [count] = await harness.queryRows<{ count: number }>(
+      "select count(*)::integer as count from tasks"
+    );
+    expect(count?.count).toBe(0);
+  });
+
+  it("keeps expired access readable and rejects browser and MCP writes", async () => {
+    const task = await taskCall("tasks_create", { title: "Readable after expiry" });
+    vi.stubEnv("UREDAN_BILLING_MODE", "live");
+    await harness.queryRows(
+      "update profiles set trial_started_at = $1, trial_ends_at = $2 where user_id = $3",
+      [new Date("2026-09-01T00:00:00Z"), new Date("2026-09-04T00:00:00Z"), ownerA]
+    );
+    const listed = await call("tasks_list", {});
+    expect(listed.structuredContent!.context).toMatchObject({ readOnly: true });
+    expect((await taskCall("tasks_get", { taskId: task.id })).title).toBe(task.title);
+    expect(errorCode(await call("tasks_create", { title: "Rejected MCP write" }))).toBe(
+      "READ_ONLY"
+    );
+    const browser = await createBrowserTask(
+      browserRequest("/api/tasks", "POST", { title: "Rejected browser write" })
+    );
+    expect(browser.status).toBe(403);
+    expect(
+      (await createTaskRepository().getPlannerRange(ownerA, { startDate: today, days: 1 })).map(
+        (entry) => entry.id
+      )
+    ).toEqual([task.id]);
+  });
+
+  it("shares persisted limits across requests while isolating owner, client, and category", async () => {
+    await call("tasks_create", { title: "Budget seed" });
+    await harness.queryRows("update rate_limits set request_count = 60 where scope = 'mcp-write'");
+    expect(errorCode(await call("tasks_create", { title: "Rejected over budget" }))).toBe(
+      "RATE_LIMITED"
+    );
+    expect((await call("tasks_list", {})).isError).not.toBe(true);
+    expect(
+      (
+        await call(
+          "tasks_create",
+          { title: "Independent client" },
+          token(ownerA, taskScopes, "second-client")
+        )
+      ).isError
+    ).not.toBe(true);
+    expect(
+      (await call("tasks_create", { title: "Independent owner" }, token(ownerB))).isError
+    ).not.toBe(true);
+    const [audit] = await harness.queryRows<{ outcome: string; reason: string }>(
+      "select outcome, reason from mcp_audit_events where reason = 'rate_limited'"
+    );
+    expect(audit).toEqual({ outcome: "denied", reason: "rate_limited" });
+  });
+
+  it("records only bounded audit metadata and fails closed before an unaudited mutation", async () => {
+    const title = "Synthetic private title marker";
+    const bearer = token();
+    await call("tasks_create", { title, notes: "Synthetic private notes marker" }, bearer);
+    const records = await harness.queryRows("select * from mcp_audit_events");
+    expect(records).toHaveLength(1);
+    expect(records[0]).toMatchObject({
+      tool: "tasks_create",
+      category: "write",
+      outcome: "succeeded"
+    });
+    const serialized = JSON.stringify(records);
+    for (const value of [
+      title,
+      "Synthetic private notes marker",
+      bearer,
+      "conformance-client",
+      secret
+    ])
+      expect(serialized).not.toContain(value);
+    await harness.queryRows(
+      "create function mcp_test_reject_audit() returns trigger language plpgsql as $$ begin raise exception 'private audit outage'; end $$"
+    );
+    try {
+      await harness.queryRows(
+        "create trigger mcp_test_audit_outage before insert on mcp_audit_events for each row execute function mcp_test_reject_audit()"
+      );
+      const failed = await call("tasks_create", { title: "Must not be created" });
+      expect(errorCode(failed)).toBe("INTERNAL");
+      expect(JSON.stringify(failed)).not.toContain("private audit outage");
+      const [count] = await harness.queryRows<{ count: number }>(
+        "select count(*)::integer as count from tasks where owner_id = $1",
+        [ownerA]
+      );
+      expect(count?.count).toBe(1);
+    } finally {
+      await harness.queryRows("drop trigger if exists mcp_test_audit_outage on mcp_audit_events");
+      await harness.queryRows("drop function mcp_test_reject_audit()");
+    }
+  });
+
+  it("fails closed when the distributed rate-limit store rejects writes", async () => {
+    await harness.queryRows(
+      "create function mcp_test_reject_limit() returns trigger language plpgsql as $$ begin raise exception 'private limiter outage'; end $$"
+    );
+    try {
+      await harness.queryRows(
+        "create trigger mcp_test_limit_outage before insert on rate_limits for each row execute function mcp_test_reject_limit()"
+      );
+      const response = await POST(
+        mcpRequest("tools/call", {
+          name: "tasks_create",
+          arguments: { title: "Must not bypass limits" }
+        })
+      );
+      expect(response.status).toBe(503);
+      expect(await response.text()).not.toContain("private limiter outage");
+      const [count] = await harness.queryRows<{ count: number }>(
+        "select count(*)::integer as count from tasks"
+      );
+      expect(count?.count).toBe(0);
+    } finally {
+      await harness.queryRows("drop trigger if exists mcp_test_limit_outage on rate_limits");
+      await harness.queryRows("drop function mcp_test_reject_limit()");
+    }
+  });
+
+  it("disables every endpoint method without touching grants, limits, or audit storage", async () => {
+    const bearer = token();
+    vi.stubEnv("UREDAN_MCP_ENABLED", "false");
+    expect((await POST(mcpRequest("tools/list", {}, bearer))).status).toBe(404);
+    for (const method of [GET, DELETE, OPTIONS]) expect(method().status).toBe(404);
+    for (const table of ["mcp_oauth_grants", "mcp_audit_events", "rate_limits"]) {
+      const [count] = await harness.queryRows<{ count: number }>(
+        `select count(*)::integer as count from ${table}`
+      );
+      expect(count?.count).toBe(0);
+    }
+  });
+});
