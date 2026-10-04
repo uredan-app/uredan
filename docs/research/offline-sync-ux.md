@@ -4,6 +4,42 @@ Status: implementation gate
 
 Reviewed: 2026-07-28
 
+## 2026-10-05 empty legacy namespace cleanup recovery
+
+- **Outcome and insertion point:** current Planner tasks remain available across
+  reload when cleanup of an empty legacy IndexedDB namespace fails. Startup and
+  capture retain their existing controls and zero extra flow steps.
+- **Evidence:** the expanded browser matrix encountered an intermittent
+  unverified-replica quarantine. A separate deterministic regression reproduces
+  the defect on current `main`: reading an empty legacy namespace writes a
+  cancelled activation marker; failed deletion retains it; the next read treats
+  that marker as legacy user data and rejects an existing canonical store.
+  This establishes the cleanup defect independently of the broader browser
+  failure's trigger. Validation uses synthetic local stores; live owner data
+  and production browser storage were not inspected.
+- **Accepted pattern and design:** revalidate this offline recovery brief,
+  ADR 0010, namespace/session tests, and the existing migration boundary. This
+  repairs the established data-preserving startup journey. Brand/UI guidance,
+  logo, tokens, controls, and Storybook primitives remain applicable; no new
+  workflow or competitor pattern is introduced.
+- **Options:** classify the exact reserved cancelled activation marker as
+  cleanup metadata and avoid creating/quarantining an empty source (chosen);
+  reset current tasks, ignore every legacy metadata record, or bypass the
+  conflicting-store guard (rejected because these risk data loss or authority).
+- **States and input:** empty legacy cleanup may retry safely; real legacy
+  tasks, outbox, owner/session metadata, conflicts, and caches still follow
+  verified migration and fail closed on an unverified populated destination.
+  Loading, empty/error, offline/read-only, keyboard/touch/focus, narrow viewport,
+  reduced motion, rollback, and destructive controls retain their existing
+  behavior. This does not change server ownership, entitlements, task capability
+  contracts, browser/MCP semantics, or the migration ledger.
+- **Verification:** reproduce failure before the fix; retain current task and
+  metadata counts through deletion failure and a previous-version marker;
+  preserve populated-source migration and conflicting-store rejection tests.
+  Run replica namespace, session, ownership, projection, coordination, and sync
+  suites, repeated production-build capture/reload, root gates, and required CI.
+  Keep the full browser and external OAuth gates separate.
+
 ## 2026-10-05 offline appearance boot recovery
 
 - **Outcome and insertion point:** reopening the saved Planner without a network
