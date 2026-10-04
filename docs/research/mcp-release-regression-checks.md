@@ -56,3 +56,54 @@ WebKit without retries or snapshot updates. Inspect the refreshed images at
 375 and 1280 px. Run root quality gates, required CI, and the full browser matrix
 separately. These focused checks do not turn an incomplete or failing full
 matrix into release approval, and they do not replace fresh host OAuth evidence.
+
+## Follow-up: settled interactions and full-CI isolation
+
+Reviewed 2026-10-05. The completed local matrix and a focused reproduction
+expose additional fixture boundaries. A temporary browser probe waited for
+Select popup transitions and then scanned the unchanged product: the website
+theme picker and mobile WebKit timezone picker both passed the full WCAG axe
+scan. The original assertions scanned during entrance or exit opacity
+transitions. Wait for those bounded popup transitions before accessibility
+analysis, and retain scans of both opened website controls so closed-menu
+success cannot hide an open-menu regression. No axe rule or contrast threshold
+is removed.
+
+WebKit does not accept Playwright's Chromium clipboard permissions. Keep the
+complete task-detail workflow on both engines; grant/read the native clipboard
+only in Chromium, where the existing dedicated clipboard matrix verifies exact
+export content. Both engines retain Copy activation and its success feedback.
+
+The optional Full CI workflow currently overrides the one-worker contract with
+two workers and uses development Strict Mode. Run the same root production-build
+runner used locally with one worker and fresh matching loopback origins. This
+matches the documented test isolation; the ordinary smoke lane remains
+separate. Do not treat retries or focused reruns as a passing full matrix.
+
+These are extensions of the accepted theme, Profile, checklist, keyboard, and
+continuous-rail journeys cited above and in
+[theme preferences](theme-preferences-ux.md) and
+[keyboard accessibility](planner-keyboard-accessibility-ux.md). They introduce
+no production step, control, capability, token, or shared component. Preserve
+keyboard/pointer movement, focus, rollback and rail anchoring assertions while
+waiting for observed interaction state rather than elapsed time.
+
+The dense pointer performance fixture must keep its target inside the visible
+rail, away from horizontal auto-pan. Collapse the ordinary Braindump rail
+before measuring the 120-task day and aim at the adjacent day centre. The
+observed active target is its accepted terminal insertion gap, not the enclosing
+day. Assert that exact gap's drop-target marker and retain the 1,000 ms Long
+Tasks threshold. Pointer auto-pan
+remains covered separately. Checklist pointer movement waits for its observed
+dragging marker before the target movement/drop. The checklist focus assertion
+now exercises keyboard expansion/collapse explicitly; Safari pointer activation
+does not promise native button focus. Keyboard geometry and recycled-rail fixes
+are production changes with their separate
+[UX brief](planner-keyboard-accessibility-ux.md#2026-10-05-keyboard-drag-geometry-follow-up).
+
+The dense Calendar link/z-order fixture must also fix its browser clock at
+09:00 on its planned day. A late-night run placed the first automatic task at
+22:55 and left the second task past midnight without a resize control; that is
+valid product placement, not a missing control. Keep the 44 px link targets,
+exact pointer hit testing and task-control overlap checks under the intended
+morning fixture.

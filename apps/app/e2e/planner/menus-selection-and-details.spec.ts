@@ -1233,7 +1233,10 @@ test("manages checklist, labels, recurrence, and reminder from task details", as
 }, testInfo) => {
   test.slow();
   test.skip(!runsInteractionChecks(testInfo), "Runs on the browser/form-factor reference matrix.");
-  await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin: APP_URL });
+  const canReadClipboard = testInfo.project.name.startsWith("chromium");
+  if (canReadClipboard) {
+    await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin: APP_URL });
+  }
   await gotoPlanner(page);
 
   await plannerTaskDetails(page, "demo-focus", "Shape the day before it shapes you").click();
@@ -1276,9 +1279,14 @@ test("manages checklist, labels, recurrence, and reminder from task details", as
   await expect(inspector.getByText("1 of 2 complete")).toBeVisible();
 
   await inspector.getByRole("button", { name: "Copy", exact: true }).click();
-  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
-    "- [x] Draft outline\n- [ ] Share outline"
-  );
+  await expect(
+    inspector.getByRole("status").filter({ hasText: "Copied 2 checklist items." })
+  ).toBeVisible();
+  if (canReadClipboard) {
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
+      "- [x] Draft outline\n- [ ] Share outline"
+    );
+  }
 
   const shareReorder = inspector.getByRole("button", { name: "Reorder Share outline" });
   if (isCompactLayout(page)) {
@@ -1299,6 +1307,11 @@ test("manages checklist, labels, recurrence, and reminder from task details", as
     await page.mouse.move(source!.x + source!.width / 2 + 8, source!.y + source!.height / 2, {
       steps: 2
     });
+    await expect(
+      inspector
+        .locator('[data-checklist-item-id]:not([aria-hidden="true"])')
+        .filter({ hasText: "Share outline" })
+    ).toHaveAttribute("data-dragging", "true");
     await page.mouse.move(target!.x + target!.width / 2, target!.y + target!.height / 2, {
       steps: 5
     });
@@ -1414,6 +1427,11 @@ test("manages checklist, labels, recurrence, and reminder from task details", as
   await checklistTrigger.click();
   await expect(expandedChecklist).toBeHidden();
   await expect(checklistTrigger).toHaveAttribute("aria-expanded", "false");
+  await checklistTrigger.focus();
+  await checklistTrigger.press("Enter");
+  await expect(expandedChecklist).toBeVisible();
+  await checklistTrigger.press("Enter");
+  await expect(expandedChecklist).toBeHidden();
   await expect(checklistTrigger).toBeFocused();
 
   if (!isCompactLayout(page)) {
@@ -1426,12 +1444,17 @@ test("manages checklist, labels, recurrence, and reminder from task details", as
       .getByRole("menu", { name: "Actions for Shape the day before it shapes you" })
       .getByRole("menuitem", { name: "Copy as Markdown" })
       .click();
-    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
-      "- [ ] Shape the day before it shapes you\n" +
-        "    Choose the one outcome that would make today feel complete.\n" +
-        "    - [x] Draft outline\n" +
-        "    - [ ] Share outline"
+    await expect(plannerActionStatus(page)).toHaveText(
+      /^Copied (?:1 task|Shape the day before it shapes you) as Markdown\.$/
     );
+    if (canReadClipboard) {
+      expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
+        "- [ ] Shape the day before it shapes you\n" +
+          "    Choose the one outcome that would make today feel complete.\n" +
+          "    - [x] Draft outline\n" +
+          "    - [ ] Share outline"
+      );
+    }
     const emptyPoint = await emptyDesktopPlannerPoint(page);
     await page.mouse.click(emptyPoint.x, emptyPoint.y);
     await expect(parentCard.getByRole("article")).not.toHaveAttribute("data-selected");

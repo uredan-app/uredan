@@ -60,6 +60,10 @@ test("reorders a day with the keyboard and announces the final position", async 
   await moveControl.focus();
   await moveControl.press("Space");
   await expect(plannerDragStatus(page)).toContainText("Shape the day before it shapes you");
+  await expect(plannerTask(page, "demo-focus", "2026-07-27")).toHaveAttribute(
+    "data-task-dragging",
+    "true"
+  );
   await page.keyboard.press("ArrowDown");
   await page.keyboard.press("Space");
 
@@ -219,6 +223,7 @@ test("keeps dense-list pointer dragging free of catastrophic main-thread stalls"
     `[data-task-group="${date}"] [data-task-id]:not([aria-hidden="true"])`
   );
   await expect(todayTasks).toHaveCount(120);
+  await page.getByRole("button", { name: "Collapse Braindump" }).click();
   await page.evaluate(async () => {
     await document.fonts.ready;
     await new Promise<void>((resolve) =>
@@ -262,11 +267,14 @@ test("keeps dense-list pointer dragging free of catastrophic main-thread stalls"
   await page.mouse.move(start.x + 12, start.y + 8);
   await expect(source).toHaveAttribute("data-task-dragging", "true");
   await page.mouse.move(
-    destinationBox!.x + destinationBox!.width * 0.8,
+    destinationBox!.x + destinationBox!.width * 0.5,
     destinationBox!.y + Math.min(destinationBox!.height - 120, 360),
     { steps: 24 }
   );
-  await expect(destination).toHaveAttribute("data-drop-target", "true");
+  await expect(destination.locator('[data-planning-insertion="2026-07-28:1"]')).toHaveAttribute(
+    "data-drop-target",
+    "true"
+  );
 
   // Capture deferred React and sensor work, not only the activation event.
   await page.waitForTimeout(1_500);
