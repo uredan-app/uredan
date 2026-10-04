@@ -11,6 +11,7 @@ import {
   taskAdvancedWorkSessions,
   taskAdvancedShared,
   type AdvancedTaskApplicationPort,
+  type TaskWorkSessionActor,
   type AdvancedTaskMutationCapabilityId
 } from "@uredan/application";
 import {
@@ -3866,15 +3867,17 @@ export async function replayAdvancedTaskMutation(input: {
   localToday?: string;
   repositories: AdvancedRepositories;
   port: AdvancedTaskApplicationPort;
+  workSessionActor?: TaskWorkSessionActor;
 }): Promise<unknown> {
   const payload = recordValue(input.payload);
   switch (input.operation) {
     case "work_sessions.start":
     case "work_sessions.update": {
-      const result = await input.port.getWorkSession(input.ownerId, String(payload.sessionId), {
-        source: "browser",
-        clientId: null
-      });
+      const result = await input.port.getWorkSession(
+        input.ownerId,
+        String(payload.sessionId),
+        input.workSessionActor ?? { source: "browser", clientId: null }
+      );
       if (!result) throw new ApplicationError("NOT_FOUND", "The work session was not found.");
       return result;
     }
@@ -4056,16 +4059,32 @@ export async function replayAdvancedTaskMutation(input: {
         removed: true,
         version: Number(payload.expectedVersion)
       };
-    case "statuses.update": {
+    case "statuses.update":
+    case "statuses.update_v2":
+    case "statuses.update_v3": {
       const command = recordValue(payload.command);
+      const listStatuses =
+        input.operation === "statuses.update_v3"
+          ? input.port.listStatusesV3
+          : input.operation === "statuses.update_v2"
+            ? input.port.listStatusesV2
+            : input.port.listStatuses;
       return {
-        catalog: await input.port.listStatuses(input.ownerId, {
+        catalog: await listStatuses(input.ownerId, {
           listId: command.listId === null ? null : String(command.listId)
         })
       };
     }
-    case "statuses.assign": {
-      const [selection] = await input.port.getTaskStatuses(input.ownerId, {
+    case "statuses.assign":
+    case "statuses.assign_v2":
+    case "statuses.assign_v3": {
+      const getTaskStatuses =
+        input.operation === "statuses.assign_v3"
+          ? input.port.getTaskStatusesV3
+          : input.operation === "statuses.assign_v2"
+            ? input.port.getTaskStatusesV2
+            : input.port.getTaskStatuses;
+      const [selection] = await getTaskStatuses(input.ownerId, {
         taskIds: [String(payload.taskId)]
       });
       if (!selection) throw new ApplicationError("NOT_FOUND", "The task was not found.");

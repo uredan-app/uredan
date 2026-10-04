@@ -132,7 +132,16 @@ export type BrowserTaskApplication = {
 
 type ActiveRepositories = ReturnType<TaskSystemContext["repositoriesFor"]>;
 type TaskApplicationAuthority = Partial<
-  Pick<TaskApplicationPorts, "profiles" | "entitlements" | "rollover" | "suggestions">
+  Pick<
+    TaskApplicationPorts,
+    | "profiles"
+    | "entitlements"
+    | "rollover"
+    | "suggestions"
+    | "advanced"
+    | "advancedIdempotency"
+    | "clock"
+  >
 >;
 
 function createDatabaseProfileAuthority(
@@ -725,6 +734,8 @@ export function createBrowserTaskApplication(
   }
 
   const ports: TaskApplicationPorts = {
+    advanced: authority?.advanced,
+    advancedIdempotency: authority?.advancedIdempotency,
     profiles: authority?.profiles ?? {
       async ensure({ ownerId }) {
         assertOwner(ownerId);
@@ -1421,7 +1432,7 @@ export function createBrowserTaskApplication(
         };
       }
     },
-    clock: () => new Date(`${context.today}T12:00:00.000Z`)
+    clock: authority?.clock ?? (() => new Date(`${context.today}T12:00:00.000Z`))
   };
 
   const application = createTaskApplication(ports);

@@ -29,6 +29,30 @@ function fakePort(methods: Partial<AdvancedTaskApplicationPort>): AdvancedTaskAp
 }
 
 describe("advanced browser task application", () => {
+  it.each([
+    ["statuses.assign_v2", "getTaskStatusesV2"],
+    ["statuses.assign_v3", "getTaskStatusesV3"],
+    ["statuses.update_v2", "listStatusesV2"],
+    ["statuses.update_v3", "listStatusesV3"]
+  ] as const)("replays %s using its matching versioned read", async (operation, readMethod) => {
+    const taskId = "11111111-1111-4111-8111-111111111111";
+    const isAssignment = operation.startsWith("statuses.assign");
+    const value = { taskId, status: null, catalog: { enabled: false } };
+    const read = vi.fn().mockResolvedValue(isAssignment ? [value] : value);
+    const result = await replayAdvancedTaskMutation({
+      operation,
+      ownerId,
+      payload: isAssignment ? { taskId } : { command: { listId: null } },
+      repositories: {} as AdvancedRepositories,
+      port: fakePort({ [readMethod]: read })
+    });
+    expect(result).toEqual(isAssignment ? { selection: value } : { catalog: value });
+    expect(read).toHaveBeenCalledExactlyOnceWith(
+      ownerId,
+      isAssignment ? { taskIds: [taskId] } : { listId: null }
+    );
+  });
+
   it("binds reads to the server-derived owner and canonical application schema", async () => {
     const listLabels = vi.fn().mockResolvedValue([
       {

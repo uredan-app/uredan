@@ -15,6 +15,45 @@ later broader release; they do not imply public host availability.
 
 ## User outcome and frequency
 
+### MCP persistence repair, reviewed 2026-10-04
+
+The existing externally assisted task journey must resolve the enabled Status
+catalog, register one client-owned session, and allow separate Status assignment
+without asking the owner to repeat the action in the browser. Live MCP reads
+reproduced `UNAVAILABLE` for Status and work sessions while `tasks_get_v2`
+succeeded; the referenced task's browser Status picker saved **Doing**. Code
+tracing found that the MCP task application omitted both advanced persistence
+and mutation-receipt ports, although the browser's advanced adapter already
+provides them. The accepted ADR 0032/0037 pattern and the existing Status picker,
+work-session stories, browser routes, and application tests remain applicable;
+this repairs that exact contract and needs no new external workflow research.
+
+Reuse the browser's advanced persistence and transactional receipt runtime in
+the MCP task application. Reject transport-specific repository logic and a
+browser-automation fallback: both would duplicate authority or add recovery
+steps. The standard flow and step count stay unchanged, with a zero-step delta
+for capture, planning, completion, and browser Status selection. Brand guidance,
+logo assets, Stone/Figtree tokens, and existing shared UI/stories are confirmed;
+the repair introduces no UI primitive, navigation, modal, or focus transition.
+
+Loading, empty catalogs/session history, disabled Status scopes, conflicts,
+read-only entitlement, ownership, server versions, and failed-write rollback
+keep their existing semantics. Session completion remains separate from task
+completion. MCP retries use transactional receipts; work-session receipts and
+replay must retain the verified MCP client identity so retries cannot bypass
+client ownership. Desktop, 375 px, keyboard, touch, focus return, and reduced
+motion continue through the unchanged picker/session components. No new
+destructive action or offline mutation is introduced.
+
+Verification covers the actual MCP task-application composition with Status
+reads/assignment and session start/update, transaction-bound persistence and
+idempotent replay, owner/client isolation, scopes, read-only denial, and saved
+timezone context. Existing browser/application/MCP tests and root architecture,
+environment, recovery, format, lint, type, and capability-parity gates cover
+adjacent regressions. Local mock product verification cannot prove production
+OAuth or persistence; re-read the failing production MCP tools after the
+merged release before claiming the live failure resolved.
+
 When a person gives an existing Uredan task to ChatGPT, Codex, Claude, Cursor,
 or another connected tool, the task should show that the tool is actively
 contributing without transferring human accountability. A copied **Work on this

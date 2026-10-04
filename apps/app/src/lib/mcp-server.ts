@@ -34,6 +34,7 @@ import {
 } from "@uredan/mcp/server";
 
 import { createApplicationServerRuntime } from "./application-server";
+import { createAdvancedTaskApplicationPorts } from "./advanced-task-system-server";
 import { createCalendarApplicationRuntime } from "./calendar-application-server";
 import { resolveCalendarIntegrationRolloutState } from "./calendar-integration-config";
 import { createExternalDraftApplicationRuntime } from "./external-draft-application-server";
@@ -325,6 +326,16 @@ async function createMcpTaskApplication(
     now
   });
   return createBrowserTaskApplication(context, {
+    ...createAdvancedTaskApplicationPorts(
+      {
+        ownerId: principal.subject,
+        today: context.today,
+        timezone: access.timezone,
+        now: now.toISOString()
+      },
+      { workSessionActor: { source: "mcp", clientId: principal.clientId } }
+    ),
+    clock: () => now,
     profiles: {
       async ensure({ ownerId }) {
         assertOwner(ownerId);

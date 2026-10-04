@@ -91,6 +91,12 @@ resource versions where applicable. Browser `/api/task-system/*` adapters and
 these MCP tools call the same task application capabilities. The previous
 legacy browser mutation URLs return `410 Gone`.
 
+The MCP task runtime supplies the same advanced persistence and transactional
+mutation-receipt ports as the browser adapter, including Status catalogs,
+Status assignment, and integration work sessions. Work-session receipt
+fingerprints and replay reads retain the verified MCP client identity;
+display names and provider slugs never authorize a session update.
+
 Reminder configuration and state are portable capabilities. Web Push delivery
 is a browser channel rather than an MCP transport: Production uses the
 scheduled delivery mode, while Preview exposes an isolated authorized manual
