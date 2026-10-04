@@ -1,6 +1,6 @@
 # MCP epic 34 implementation and release evidence
 
-Reviewed: 2026-10-04. Tracks [epic #34](https://github.com/uredan-app/uredan/issues/34).
+Reviewed: 2026-10-05. Tracks [epic #34](https://github.com/uredan-app/uredan/issues/34).
 
 ## Implemented contract
 
@@ -57,13 +57,26 @@ Later accepted decisions supersede several original issue details:
   permissions, application contracts, and output validation remain unchanged.
   The required database CI lane includes the new production-adapter conformance.
   Merge: `ee69087cccf96cf0ff1355180096f55144e51401`.
+- [PR #636](https://github.com/uredan-app/uredan/pull/636) records implementation,
+  accepted amendments, and the remaining external acceptance gates.
+  Merge: `172d5c0bdf7e4d8aaa0976b12d356465c6047660`.
+- [PR #637](https://github.com/uredan-app/uredan/pull/637) aligns create-tool help
+  with the accepted prepend behavior and verifies browser/MCP capture order.
+  Merge: `013e2b570bebcb92f61b08a468d88fa59e6c4fa4`.
+- [PR #638](https://github.com/uredan-app/uredan/pull/638) preserves mirrored
+  appearance preferences in every offline-shell phase and repairs stale date
+  popover and scheduled-card browser assertions. A stabilized offline fixture
+  fails with the original component and passes with the fix.
+  Merge: `5c15b72ac68271f1459517993c2b95f3dd00ffc1`.
 
-## Verification on October 4
+## Verification on October 4–5
 
-Both PRs passed required CI and their committed heads were verified as ancestors
-of fetched `origin/main`. [PR #635 CI](https://github.com/uredan-app/uredan/actions/runs/37237553757)
+All five PRs passed required CI and their committed heads were verified as
+ancestors of fetched `origin/main`. [PR #635 CI](https://github.com/uredan-app/uredan/actions/runs/37237553757)
 passed quality/unit, PostgreSQL/migration, and browser/product lanes. The browser
 lane runs the repository smoke suite, not the full eight-project browser matrix.
+[The protected release containing PR #638](https://github.com/uredan-app/uredan/actions/runs/37240440715)
+also passed; that workflow result does not replace host acceptance.
 
 - Node 22: `pnpm check` passed, including formatting, lint, typecheck, unit tests,
   architecture, environment, MCP, plugin, and recovery contracts. The MCP
@@ -87,12 +100,50 @@ lane runs the repository smoke suite, not the full eight-project browser matrix.
   and two standard OAuth scopes. An existing connected client successfully
   called `preferences_get`; that is a protected read, not fresh OAuth,
   refresh/revocation, account-control, or multi-host acceptance evidence.
-- Read-only Vercel Preview configuration listing contained no MCP/WorkOS
-  variables. An approved isolated provider environment and validation account
-  were requested for the outstanding external checks. No provider role,
-  production flag, cohort, or permission was changed. The available WorkOS
-  dashboard browser session was signed out, so provider environment and signed
-  permission settings could not be inspected through that session.
+- Expansion to the full browser matrix exposed baseline failures beyond the
+  ordinary CI smoke lane. The first three reproduced against clean `main` and
+  were resolved in PR #638. The next compact List test attempted to hover a
+  hidden Braindump card; opening the existing compact Braindump first passes
+  that case on mobile/desktop Chromium and WebKit without changing product
+  behavior. The date-move case also needed to select Tomorrow before asserting
+  its card, then open Braindump after removing it from the plan. Both corrected
+  cases pass all four reference profiles with retries disabled. Full-matrix
+  completion remains unverified while that run continues.
+- Read-only Vercel metadata confirms all eight configured MCP/WorkOS variables
+  target Production only, with none in Preview. Their secret values were not
+  exported. No provider role, production flag, cohort, or permission changed.
+- The existing Uredan WorkOS project has distinct Production and Staging
+  environments. Staging's default Member role has no MCP permissions; DCR and
+  CIMD are disabled, and its MCP resource and external sign-in URI are unset.
+  Production's default Member role contains eight canonical permissions:
+  `tasks:read`, `tasks:write`, `tasks:delete`, `preferences:read`,
+  `preferences:write`, `calendar:read`, `calendar:write`, and `work-sources:read`.
+  The documented ninth permission, `external-drafts:write`, is absent. This
+  role readback neither proves a fresh token's signed claims nor authorizes
+  widening the production role.
+
+## Isolated OAuth acceptance preparation
+
+Use the existing WorkOS Staging environment with a disposable nonproduction
+Neon branch and a dedicated validation owner. Keep its preview branch active
+through the matrix so preview cleanup cannot retire the test database midway.
+Before enabling a test deployment, record and verify its exact HTTPS `/mcp`
+resource and same-origin `/auth/mcp` completion URI. The resource, issuer,
+credentials, owner, and grants must be distinct from Production.
+
+The pending provider setup is concrete: enable Staging CIMD and DCR, set those
+two exact URIs, provision a Staging-only introspection client and API credential,
+and configure the reviewed canonical owner permissions. Supply credentials
+directly to branch-scoped Preview variables; never copy Production secrets.
+Keep outbound-provider capabilities disabled during task-tool acceptance. The
+current eight-versus-nine role discrepancy requires a separate permission
+decision before claiming the documented full-capability production gate.
+
+Then run fresh consent, signed permission readback, task lifecycle, refresh,
+revocation/reconnect, wrong-resource/environment rejection, and outage cases
+through Inspector, Codex, Claude, and the generic OAuth client. Record exact
+host versions and application SHA. Broader hosts run in Staging; protected
+Production remains limited to its accepted ChatGPT/Codex owner cohort.
 
 ## External release gate
 
