@@ -215,6 +215,49 @@ export function jsonResponse(value: unknown): Response {
   });
 }
 
+/** A transport barrier: requests stay in flight until the test supplies a response. */
+export function heldFetch() {
+  type HeldRequest = {
+    input: RequestInfo | URL;
+    init?: RequestInit;
+    respond(value: unknown): void;
+  };
+  const queued: HeldRequest[] = [];
+  const waiting: Array<(request: HeldRequest) => void> = [];
+  const pending = new Map<HeldRequest, (response: Response) => void>();
+  const fetcher = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+    return new Promise<Response>((resolve) => {
+      const request: HeldRequest = {
+        input,
+        init,
+        respond(value) {
+          pending.delete(request);
+          resolve(jsonResponse(value));
+        }
+      };
+      pending.set(request, resolve);
+      const waiter = waiting.shift();
+      if (waiter) waiter(request);
+      else queued.push(request);
+    });
+  });
+
+  return {
+    fetch: fetcher as typeof fetch,
+    nextRequest(): Promise<HeldRequest> {
+      const request = queued.shift();
+      return request ? Promise.resolve(request) : new Promise((resolve) => waiting.push(resolve));
+    },
+    dispose(fallback?: (request: HeldRequest) => unknown) {
+      for (const [request, resolve] of pending) {
+        resolve(fallback ? jsonResponse(fallback(request)) : new Response(null, { status: 503 }));
+      }
+      pending.clear();
+      queued.length = 0;
+    }
+  };
+}
+
 export async function removeTaskProjectionVersion(databaseName: string): Promise<void> {
   await new Promise<void>((resolve, reject) => {
     const request = indexedDB.open(databaseName);
