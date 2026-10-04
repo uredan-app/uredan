@@ -879,10 +879,10 @@ test("app exposes an installable manifest and a private offline planner shell", 
             return cache.keys();
           })
         );
-        return entries.flat().length;
+        return entries.flat().map((entry) => new URL(entry.url).pathname);
       })
     )
-    .toBeGreaterThan(0);
+    .toEqual(expect.arrayContaining(["/offline", "/offline/planner"]));
 
   const syncRequests: string[] = [];
   const recordSyncRequest = (browserRequest: Request) => {
@@ -892,6 +892,9 @@ test("app exposes an installable manifest and a private offline planner shell", 
   };
   page.on("request", recordSyncRequest);
 
+  // Detach the online layout before replacing its mirrors so a late server
+  // preference effect cannot rewrite this offline-only fixture.
+  await page.goto("about:blank");
   const appearanceChangedAt = new Date();
   const cachedUtcPhase = logoPhaseForTimeZone("UTC", appearanceChangedAt);
   const mirrorTimeZone =

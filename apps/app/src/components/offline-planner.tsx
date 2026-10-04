@@ -13,7 +13,7 @@ import {
   type AppearancePreferences,
   type LogoAppearance
 } from "@uredan/brand";
-import { useEffect, useLayoutEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useState, type ReactNode } from "react";
 
 import { PlannerClient } from "./planner-client";
 import { PlannerLoadingSkeleton } from "./planner-loading-skeleton";
@@ -189,7 +189,6 @@ function OfflinePlannerStatus({
 }) {
   return (
     <>
-      <script dangerouslySetInnerHTML={{ __html: offlinePlannerAppearanceScript }} />
       <main
         className="uredan-app-canvas grid min-h-dvh place-items-center pb-[max(2rem,env(safe-area-inset-bottom))] pl-[max(1.25rem,env(safe-area-inset-left))] pr-[max(1.25rem,env(safe-area-inset-right))] pt-[max(2rem,env(safe-area-inset-top))] text-foreground"
         data-uredan-theme-scope
@@ -236,37 +235,42 @@ export function OfflinePlanner() {
     };
   }, []);
 
+  let content: ReactNode;
   if (state.phase === "loading") {
-    return <PlannerLoadingSkeleton />;
-  }
-
-  if (state.phase === "unavailable") {
-    return (
+    content = <PlannerLoadingSkeleton />;
+  } else if (state.phase === "unavailable") {
+    content = (
       <OfflinePlannerStatus
         title="Your saved planner isn’t available."
         description="Connect once and open the planner before using Uredan offline on this device."
         logoAppearance={logoAppearance}
       />
     );
+  } else {
+    const { bootstrap, entitlement, ownerId } = state.snapshot;
+    const today = dateInTimeZone(new Date(), bootstrap.user.timeZone);
+    const startDate = requestedStartDate(today);
+    content = (
+      <PlannerClient
+        key={`${ownerId}:${bootstrap.user.timeZone}:${today}:offline`}
+        initialTasks={[]}
+        initialStartDate={startDate}
+        initialToday={today}
+        initialSelectedDate={startDate}
+        offlineAccessEndsAt={bootstrap.offlineAccessEndsAt}
+        mode={bootstrap.mode}
+        offlineEnabled
+        offlineRestore
+        billingMode={bootstrap.billingMode}
+        entitlement={entitlement}
+        user={bootstrap.user}
+      />
+    );
   }
-
-  const { bootstrap, entitlement, ownerId } = state.snapshot;
-  const today = dateInTimeZone(new Date(), bootstrap.user.timeZone);
-  const startDate = requestedStartDate(today);
   return (
-    <PlannerClient
-      key={`${ownerId}:${bootstrap.user.timeZone}:${today}:offline`}
-      initialTasks={[]}
-      initialStartDate={startDate}
-      initialToday={today}
-      initialSelectedDate={startDate}
-      offlineAccessEndsAt={bootstrap.offlineAccessEndsAt}
-      mode={bootstrap.mode}
-      offlineEnabled
-      offlineRestore
-      billingMode={bootstrap.billingMode}
-      entitlement={entitlement}
-      user={bootstrap.user}
-    />
+    <>
+      <script dangerouslySetInnerHTML={{ __html: offlinePlannerAppearanceScript }} />
+      {content}
+    </>
   );
 }
