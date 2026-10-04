@@ -52,6 +52,7 @@ function captureTools(): {
   const callbacks = new Map<string, CapturedTool>();
   const configs = new Map<string, Record<string, unknown>>();
   const server = {
+    server: { setRequestHandler: vi.fn() },
     registerTool: vi.fn((name: string, config: Record<string, unknown>, callback: CapturedTool) => {
       callbacks.set(name, callback);
       configs.set(name, config);

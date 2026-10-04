@@ -295,10 +295,48 @@ pnpm --filter @uredan/app test
 generated registration boundaries, forbidden transport-to-repository imports,
 and client/server package isolation.
 
+Known tools dispatch through Uredan's audited, rate-limited callback before
+canonical argument validation. Invalid arguments return a bounded
+`INVALID_INPUT` tool-domain result; SDK exception text does not become a tool
+response. Discovery still advertises the unchanged canonical schemas. Unknown
+tools and unsupported experimental MCP task requests are protocol failures.
+The generic SDK Streamable HTTP client tests exercise initialization, discovery,
+structured output, and audited invalid arguments through the real pinned handler.
+
 Every production-registered tool input and output must also convert to JSON
 Schema. Same-type canonicalization in a published schema must use a
 schema-preserving refinement or overwrite rather than a type-changing transform;
 the MCP tool tests enforce this for stable, task, and calendar registrations.
+
+### Disposable PostgreSQL transport conformance
+
+The application database lane runs
+[`lib/mcp-postgres.integration.test.ts`](../apps/app/src/lib/mcp-postgres.integration.test.ts)
+through the production `/mcp` adapter and the real pinned protocol handler.
+It uses signed mock OAuth tokens and signed browser test sessions with synthetic
+owners, while grants, category limits, audit events, task repositories, ordering,
+rollover, and deletion use the disposable PostgreSQL database. Run it with the
+same guarded test database and complete migrations used by the existing
+application integration suite:
+
+```sh
+UREDAN_RUN_DB_INTEGRATION=1 pnpm --filter @uredan/app test:db
+```
+
+The suite negotiates stateless JSON, discovers original registry mappings and
+annotations, validates successful structured outputs and text fallbacks,
+exercises all eight original task tools alongside browser routes, checks opaque
+pagination and saved-local rollover, rejects foreign/missing IDs equivalently,
+and verifies read-only writes, deletion permission, immediate local grant
+revocation, owner/client/category limits, content-free audit storage, storage
+outages, and the kill switch. Browser and MCP changes must be visible to each
+other through the same persisted state.
+
+These are deterministic protocol/application proofs. They do not complete a
+WorkOS browser OAuth flow, inspect live signed provider permissions, validate
+external host account controls, or prove Inspector/Codex/Claude interoperability
+against an isolated provider environment or protected production. Those remain
+separate #40, #42, and #43 release gates.
 
 ### Public readiness audit
 
