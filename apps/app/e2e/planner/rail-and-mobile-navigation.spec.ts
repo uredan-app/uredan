@@ -809,10 +809,14 @@ test("keeps an empty following-week Backlog compact until it has a task", async 
     "Moved Shape the day before it shapes you to Backlog for the week of August 3."
   );
 
+  await expect(
+    page.getByRole("button", { name: "Plan Monday, July 27, 2026", exact: true })
+  ).toBeFocused();
+  await page.getByRole("button", { name: "Return to Today", exact: true }).click();
+  await expect.poll(() => plannerGroupInset(page, "backlog:2026-07-27")).toBeGreaterThanOrEqual(10);
+  await expect.poll(() => plannerGroupInset(page, "backlog:2026-07-27")).toBeLessThanOrEqual(14);
+  await page.getByRole("button", { name: "Go to next week" }).click();
   const followingWeekVirtualItem = page.locator('[data-planner-virtual-item="backlog:2026-08-03"]');
-  await followingWeekVirtualItem.evaluate((element) => {
-    element.scrollIntoView({ block: "nearest", inline: "center" });
-  });
   await expect(followingWeekVirtualItem).toHaveAttribute("data-planner-virtual-state", "mounted");
   const showBacklog = page.getByRole("button", {
     name: "Show Backlog for week of August 3, 2026"
