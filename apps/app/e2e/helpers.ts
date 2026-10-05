@@ -291,6 +291,20 @@ export async function expectReducedTransition(locator: Locator): Promise<void> {
 }
 
 export async function expectNoAxeViolations(page: Page, include?: string): Promise<void> {
+  // A partially faded Select can still be in the accessibility tree. Scan its
+  // settled open state or wait for its closing state to detach, preserving all
+  // rules instead of treating transient opacity as a contrast failure.
+  await expect(page.locator('[data-slot="select-content"][data-ending-style]')).toHaveCount(0);
+  await expect(page.locator('[data-slot="select-content"][data-starting-style]')).toHaveCount(0);
+  for (const popup of await page.locator('[data-slot="select-content"]').all()) {
+    await expect(popup).toHaveCSS("opacity", "1");
+  }
+  await page.evaluate(async () => {
+    const animations = Array.from(
+      document.querySelectorAll('[data-slot="select-content"]')
+    ).flatMap((element) => element.getAnimations({ subtree: true }));
+    await Promise.all(animations.map((animation) => animation.finished.catch(() => undefined)));
+  });
   // Base UI's Safari focus sentinels are intentionally keyboard-only implementation
   // details. WebKit exposes their role while the other engines omit them, so keep
   // axe focused on the user-operable surface rather than those focus-loop guards.

@@ -1254,6 +1254,132 @@ export const UnsetControlsKeepStableOrder: Story = {
   }
 };
 
+export const UnsetControlsStayVisibleWithOpenPicker: Story = {
+  ...UnsetControlsKeepStableOrder,
+  decorators: [
+    (Story) => (
+      <div className="w-[18rem]">
+        <Story />
+      </div>
+    )
+  ],
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const body = within(canvasElement.ownerDocument.body);
+    const card = canvas.getByRole("article");
+    canvas.getByRole("button", { name: `View details for ${task.title}` }).focus();
+    const duration = await canvas.findByRole("button", {
+      name: `Planned time for ${task.title}: Not set`
+    });
+    const before = duration.getBoundingClientRect();
+    await userEvent.click(duration);
+    const dialog = await body.findByRole("dialog", { name: "Planned time" });
+    const input = within(dialog).getByRole("textbox", { name: "Duration" });
+    await userEvent.hover(input);
+    await waitFor(() => expect(input).toHaveFocus());
+    for (const property of ["status", "priority", "duration", "due"]) {
+      const slot = card.querySelector<HTMLElement>(
+        `[data-task-card-${property === "status" ? "property" : "optional"}-control="${property}"]`
+      )!;
+      await expect(getComputedStyle(slot).opacity).toBe("1");
+      await expect(slot.getBoundingClientRect().width).toBeGreaterThan(0);
+    }
+    const after = duration.getBoundingClientRect();
+    await expect(after.x).toBe(before.x);
+    await expect(after.y).toBe(before.y);
+    await userEvent.type(input, "30m");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    await expect(updateDuration).toHaveBeenCalledWith(30);
+    await waitFor(() => expect(body.queryByRole("dialog", { name: "Planned time" })).toBeNull());
+    await waitFor(() => expect(duration).toHaveFocus());
+  }
+};
+
+export const NestedPickerKeepsAncestorControlsVisible: Story = {
+  ...UnsetControlsKeepStableOrder,
+  args: {
+    ...UnsetControlsKeepStableOrder.args,
+    task: {
+      ...task,
+      plannedMinutes: null,
+      priority: "none",
+      dueLabel: null,
+      checklistProgress: { completed: 0, total: 2 }
+    },
+    checklistExpandedContent: (
+      <>
+        <TaskCard
+          task={{
+            ...task,
+            id: "sibling-1",
+            title: "Other checklist task",
+            plannedMinutes: null,
+            priority: "none"
+          }}
+          onToggle={fn()}
+          onEdit={fn()}
+          durationControl={
+            <TaskDurationPicker
+              value={null}
+              taskTitle="Other checklist task"
+              onSelect={updateDuration}
+            />
+          }
+        />
+        <TaskCard
+          task={{
+            ...task,
+            id: "child-1",
+            title: "Draft outline",
+            plannedMinutes: null,
+            priority: "none"
+          }}
+          onToggle={fn()}
+          onEdit={fn()}
+          durationControl={
+            <TaskDurationPicker value={null} taskTitle="Draft outline" onSelect={updateDuration} />
+          }
+        />
+      </>
+    )
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const body = within(canvasElement.ownerDocument.body);
+    await userEvent.click(
+      canvas.getByRole("button", { name: `Expand checklist for ${task.title}: 0 of 2 complete` })
+    );
+    canvas.getByRole("button", { name: "View details for Draft outline" }).focus();
+    const duration = await canvas.findByRole("button", {
+      name: "Planned time for Draft outline: Not set"
+    });
+    const before = duration.getBoundingClientRect();
+    await userEvent.hover(duration);
+    const sibling = canvas
+      .getByRole("button", { name: "View details for Other checklist task" })
+      .closest("article")!;
+    const siblingDuration = sibling.querySelector<HTMLElement>(
+      '[data-task-card-optional-control="duration"]'
+    )!;
+    await expect(siblingDuration.getBoundingClientRect().width).toBe(0);
+    await userEvent.click(duration);
+    const dialog = await body.findByRole("dialog", { name: "Planned time" });
+    const input = within(dialog).getByRole("textbox", { name: "Duration" });
+    await userEvent.hover(input);
+    await waitFor(() => expect(input).toHaveFocus());
+    const parent = canvas.getAllByRole("article")[0]!;
+    const status = parent.querySelector<HTMLElement>(
+      ':scope > [data-slot="task-card-action-row"] [data-task-card-property-control="status"]'
+    )!;
+    await expect(getComputedStyle(status).opacity).toBe("1");
+    const after = duration.getBoundingClientRect();
+    await expect(after.x).toBe(before.x);
+    await expect(after.y).toBe(before.y);
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(duration).toHaveFocus());
+  }
+};
+
 export const MobileUnsetControlsStayVisible: Story = {
   ...UnsetControlsKeepStableOrder,
   parameters: { viewport: { defaultViewport: "mobile1" } },

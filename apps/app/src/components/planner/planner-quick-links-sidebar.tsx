@@ -537,6 +537,7 @@ export function PlannerQuickLinksSidebar({
             render={
               <SidebarMenuButton
                 aria-label="Dismiss quick links"
+                tabIndex={0}
                 className="size-8 min-h-0 w-8 justify-center gap-0 p-0 text-muted-foreground"
                 disabled={!canConfigure}
                 onClick={() => {

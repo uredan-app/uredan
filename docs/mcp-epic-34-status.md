@@ -68,14 +68,27 @@ Later accepted decisions supersede several original issue details:
   popover and scheduled-card browser assertions. A stabilized offline fixture
   fails with the original component and passes with the fix.
   Merge: `5c15b72ac68271f1459517993c2b95f3dd00ffc1`.
+- [PR #639](https://github.com/uredan-app/uredan/pull/639) repairs compact
+  Braindump and date-move fixtures around the existing selected-day journey.
+  Merge: `0e41785c164c179fbbd84f48820a825b520a3e78`.
+- [PR #641](https://github.com/uredan-app/uredan/pull/641) makes the root browser
+  command build with matching loopback URLs and mock adapters, serialize workers
+  and avoid Preview migrations. It also repairs List/cached-shell assertions
+  and revalidates the four stale Planner visual references.
+  Merge: `203cb958aecb3c10435dd1a24688c5d0400af361`.
+- [PR #642](https://github.com/uredan-app/uredan/pull/642) recovers retained empty
+  legacy namespaces without quarantining valid current replica data. Failed
+  cleanup and older cancellation markers are covered alongside genuine
+  populated-source conflict rejection.
+  Merge: `a534065d8050c9cd35f0f5d56ef461c4fc52be9e`.
 
 ## Verification on October 4–5
 
-All five PRs passed required CI and their committed heads were verified as
+All eight preceding PRs passed required CI and their committed heads were verified as
 ancestors of fetched `origin/main`. [PR #635 CI](https://github.com/uredan-app/uredan/actions/runs/37237553757)
 passed quality/unit, PostgreSQL/migration, and browser/product lanes. The browser
 lane runs the repository smoke suite, not the full eight-project browser matrix.
-[The protected release containing PR #638](https://github.com/uredan-app/uredan/actions/runs/37240440715)
+[The protected release containing PR #642](https://github.com/uredan-app/uredan/actions/runs/37244173272)
 also passed; that workflow result does not replace host acceptance.
 
 - Node 22: `pnpm check` passed, including formatting, lint, typecheck, unit tests,
@@ -107,8 +120,24 @@ also passed; that workflow result does not replace host acceptance.
   that case on mobile/desktop Chromium and WebKit without changing product
   behavior. The date-move case also needed to select Tomorrow before asserting
   its card, then open Braindump after removing it from the plan. Both corrected
-  cases pass all four reference profiles with retries disabled. Full-matrix
-  completion remains unverified while that run continues.
+  cases pass all four reference profiles with retries disabled. The completed
+  local matrix recorded 505 passed, 16 failed, nine flaky and 1,230 intentional
+  input/profile skips. The earlier optional [Full CI run](https://github.com/uredan-app/uredan/actions/runs/37241358970)
+  ended cancelled. A passing full matrix remains a separate open gate.
+- The next focused regression pass fixes keyboard source geometry in WebKit
+  and explicit keyboard reachability of the existing quick-links footer.
+  Settled Select scans, engine-specific clipboard reads, observed pointer
+  activation, the exact dense-drag insertion gap and a morning Calendar fixture
+  preserve the existing contracts. Research and verification are recorded in
+  [browser regressions](research/mcp-release-regression-checks.md) and the
+  [keyboard UX brief](research/planner-keyboard-accessibility-ux.md#2026-10-05-keyboard-drag-geometry-follow-up).
+  A later WebKit Save trace also exposed sibling collapse moving a property
+  popup's anchor by 32 px. Keeping that card's direct action row revealed while
+  a popup is open repairs the cause, including ancestor rows for a nested
+  editor. Both shared regressions fail with the previous corresponding CSS;
+  all 45 TaskCard stories pass with the fix. The decision and
+  regression plan are in the
+  [compact-card UX brief](research/compact-task-card-controls-ux.md#2026-10-05-property-popup-anchor-stability).
 - Read-only Vercel metadata confirms all eight configured MCP/WorkOS variables
   target Production only, with none in Preview. Their secret values were not
   exported. No provider role, production flag, cohort, or permission changed.
@@ -131,7 +160,9 @@ Before enabling a test deployment, record and verify its exact HTTPS `/mcp`
 resource and same-origin `/auth/mcp` completion URI. The resource, issuer,
 credentials, owner, and grants must be distinct from Production.
 
-The pending provider setup is concrete: enable Staging CIMD and DCR, set those
+The pending provider setup is concrete: [draft PR #640](https://github.com/uredan-app/uredan/pull/640)
+retains the disposable acceptance Preview and its reviewed
+[setup and teardown plan](https://github.com/uredan-app/uredan/blob/0945248471a28b54cdc156ea061cbf96faf37070/docs/mcp-staging-acceptance-plan.md). Enable Staging CIMD and DCR, set those
 two exact URIs, provision a Staging-only introspection client and API credential,
 and configure the reviewed canonical owner permissions. Supply credentials
 directly to branch-scoped Preview variables; never copy Production secrets.

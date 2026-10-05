@@ -262,6 +262,13 @@ test("website appearance follows the device and persists every curated theme", a
   expect(timeBackground).not.toBe("none");
   await expectNoDocumentOverflow(page);
   await expectNoAxeViolations(page);
+  for (const control of [colorMode, visualTheme]) {
+    await control.click();
+    await expect(page.getByRole("option").first()).toBeVisible();
+    await expectNoAxeViolations(page);
+    await page.keyboard.press("Escape");
+    await expect(control).toBeFocused();
+  }
 });
 
 test("dark mode preserves the active mobile day summary contrast", async ({

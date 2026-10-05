@@ -967,6 +967,7 @@ test("keeps dense short-event links fully hit-testable at minimum Timeline zoom"
     testInfo.project.name !== "chromium-desktop-1280",
     "One Chromium reference covers exact pointer hit testing and task-control z-order."
   );
+  await page.clock.setFixedTime(new Date("2026-07-27T09:00:00.000Z"));
   await page.route("**/api/calendar/events**", async (route) => {
     await route.fulfill({
       status: 200,

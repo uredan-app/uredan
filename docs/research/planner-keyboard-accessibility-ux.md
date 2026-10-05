@@ -1,5 +1,48 @@
 # Planner keyboard accessibility UX impact
 
+## 2026-10-05 keyboard drag geometry follow-up
+
+The #34 full browser gate and an isolated production-build probe reproduce
+failed same-day keyboard reordering in mobile and desktop WebKit even after
+observing drag activation. The task wrapper currently collapses to zero height
+for every drag. That pointer insertion treatment also moves adjacent cards into
+the source's former geometry before the keyboard plugin chooses its next
+directional target. Preserve the source wrapper's height during keyboard drag;
+retain the established collapsing insertion gap for pointer drag.
+
+This repairs the exact accepted Space -> arrow -> Space journey below. Standard
+step delta is zero, with no new control, destination, capability or storage
+contract. The existing brand guide, Figtree, paired Stone surfaces, tokens,
+icons, radii and identity remain applicable. No shared primitive changes.
+
+The accepted keyboard, continuous-day and task-insertion research is revalidated
+against current code and synthetic local Chromium/WebKit product runs. Fresh
+external-product research would not change this existing directional movement
+contract. Reject sleeps between keystrokes, repeated arrow presses, altered
+keyboard offsets and skipping WebKit: they would hide rather than repair the
+geometry boundary. Verify the before/after cause with the failing browser case.
+
+The same run traces a separate desktop entry failure to the existing **Dismiss
+quick links** button. In WebKit's native tab mode, the composed draggable and
+Base UI buttons with explicit `tabindex="0"` are visited, while this plain
+footer button is skipped. The boundary handler predicts it as the next stop,
+so WebKit enters the partially hidden preceding day's Plan button. An isolated
+probe that adds only `tabindex="0"` reaches Dismiss and then the leading day's
+composer without changing `scrollLeft`. Give this existing Planner footer
+button that explicit index, matching the adjacent controls. Retain ordinary
+order, the disabled state and the current Shift+Tab exit behavior; do not change
+shared Sidebar defaults or add an entry sentinel, focus repair or navigation
+step. The unchanged recycled-rail browser test remains the regression gate.
+
+Keyboard focus and announcements, drop persistence, Escape cancellation, failed
+save rollback, cross-day/Braindump placement and reduced motion keep their
+existing behavior. Touch/pointer insertion remains unchanged, including dense
+list performance. Read-only and loading states still cannot begin a mutation;
+empty targets retain ordinary placement. No new destructive or error state is
+introduced. Verify all four mobile/desktop browser references, activation and
+cancellation, same-day reorder, rollback, pointer insertion, and the complete
+browser gate. Host OAuth acceptance remains separate.
+
 Reviewed: 2026-08-07
 
 ## User outcome and frequency

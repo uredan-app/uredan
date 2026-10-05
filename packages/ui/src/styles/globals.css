@@ -586,16 +586,23 @@ html[data-alpha-notice-dismissed="true"] [data-slot="alpha-banner"] {
     }
   }
 
-  [data-slot="task-card"]:hover .uredan-task-card-unset-control,
+  [data-slot="task-card"]:hover
+    > [data-slot="task-card-action-row"]
+    .uredan-task-card-unset-control,
   [data-slot="task-card"]:focus-within
     > [data-slot="task-card-action-row"]
     .uredan-task-card-unset-control,
   [data-slot="task-card"][data-selected]
     > [data-slot="task-card-action-row"]
     .uredan-task-card-unset-control,
-  /* An open control keeps its own trigger reachable. Its popup is portalled out
-     of the card, so the card stops being hovered and focused within, and a
-     collapsed trigger cannot take focus back when the popup closes. */
+  /* Portalled editors remove hover/focus from the card and its ancestors. Hold
+     their direct rows open so collapse cannot move a nested popup's anchor. */
+  [data-slot="task-card"]:has([data-popup-open])
+    > [data-slot="task-card-action-row"]
+    .uredan-task-card-unset-control,
+  [data-slot="task-card"]:has([data-slot="popover-trigger"][aria-expanded="true"])
+    > [data-slot="task-card-action-row"]
+    .uredan-task-card-unset-control,
   .uredan-task-card-unset-control:has([data-popup-open]),
   .uredan-task-card-unset-control:has([aria-expanded="true"]) {
     visibility: visible;
