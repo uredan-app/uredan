@@ -107,3 +107,10 @@ The dense Calendar link/z-order fixture must also fix its browser clock at
 valid product placement, not a missing control. Keep the 44 px link targets,
 exact pointer hit testing and task-control overlap checks under the intended
 morning fixture.
+
+A later WebKit checklist trace identified a product defect rather than another
+fixture race: sibling unset controls collapse when focus and the pointer enter
+a portalled property editor, moving its anchor during Save. The shared card
+repair and before/after Storybook regression are specified in
+[compact task controls](compact-task-card-controls-ux.md#2026-10-05-property-popup-anchor-stability).
+Keep the existing duration Save and resulting child/inspector value assertions.

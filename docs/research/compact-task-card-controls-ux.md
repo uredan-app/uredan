@@ -8,6 +8,47 @@ Decisions:
 [ADR 0017](../adr/0017-expanded-completion-and-inline-task-properties.md) and
 [ADR 0020](../adr/0020-card-surface-task-movement-and-translucent-planner-chrome.md)
 
+## 2026-10-05 property-popup anchor stability
+
+The complete checklist editing browser journey exposed a desktop pointer
+regression: moving from an unset duration trigger into its portalled popup
+hides neighboring unset controls. The action row wraps differently and moves
+the anchor. A WebKit trace records the popup moving 32 px horizontally and
+vertically during the Save click, which consequently misses the button. The
+synthetic production planner, current shared CSS, TaskCard stories, and the
+accepted compact-property pattern below establish the cause; no production
+owner data was accessed.
+
+The outcome remains a frequent inline property edit: open the picker, enter a
+value, save. The step delta is zero. Keep all unset controls in that card's
+direct action row revealed while one of its property popups is open. This
+preserves anchor geometry and the existing Escape/focus-return path. Keeping
+only the active trigger revealed was rejected because sibling collapse moves
+the anchor. Making every card's unset controls permanently visible was rejected
+because it changes the accepted resting density. Retrying a missed click in
+the test would conceal the interaction defect.
+
+This is an exact repair of the accepted anchored-editor and stable-control
+patterns in this document, revalidated against current code and the local
+browser trace. It introduces no workflow or external-pattern choice. The brand
+guide, paired Stone tokens, Figtree, icon and radius policy remain applicable.
+The shared primitive remains TaskCard and its existing property pickers.
+
+Only desktop fine-pointer hiding changes. Touch/narrow controls remain visible;
+keyboard entry, focus return, and reduced-motion settings retain their current
+behavior. Empty/unset properties still collapse at rest. Loading, disabled,
+read-only, pending, error, and rollback continue to be owned by each existing
+picker; the open editor keeps its anchor stable in those states. No destructive
+action, task mutation, schema, ownership, or browser/MCP capability changes.
+Nested checklist cards retain their own action-row state independently.
+
+Verify a shared narrow-card story with several unset controls: opening duration
+and focusing its portalled input must keep sibling geometry, Save must submit,
+and closing must return focus. Verify the unmodified full checklist edit path
+in desktop Chromium/WebKit, touch/mobile references, existing unset/assigned,
+read-only, error and reduced-motion stories, Storybook accessibility, and the
+root architecture, MCP, lint, type, unit and build gates.
+
 ## User outcome and frequency
 
 A user can scan completed context immediately and adjust planned time,

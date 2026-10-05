@@ -1254,6 +1254,47 @@ export const UnsetControlsKeepStableOrder: Story = {
   }
 };
 
+export const UnsetControlsStayVisibleWithOpenPicker: Story = {
+  ...UnsetControlsKeepStableOrder,
+  decorators: [
+    (Story) => (
+      <div className="w-[18rem]">
+        <Story />
+      </div>
+    )
+  ],
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const body = within(canvasElement.ownerDocument.body);
+    const card = canvas.getByRole("article");
+    canvas.getByRole("button", { name: `View details for ${task.title}` }).focus();
+    const duration = await canvas.findByRole("button", {
+      name: `Planned time for ${task.title}: Not set`
+    });
+    const before = duration.getBoundingClientRect();
+    await userEvent.click(duration);
+    const dialog = await body.findByRole("dialog", { name: "Planned time" });
+    const input = within(dialog).getByRole("textbox", { name: "Duration" });
+    await userEvent.hover(input);
+    await waitFor(() => expect(input).toHaveFocus());
+    for (const property of ["status", "priority", "duration", "due"]) {
+      const slot = card.querySelector<HTMLElement>(
+        `[data-task-card-${property === "status" ? "property" : "optional"}-control="${property}"]`
+      )!;
+      await expect(getComputedStyle(slot).opacity).toBe("1");
+      await expect(slot.getBoundingClientRect().width).toBeGreaterThan(0);
+    }
+    const after = duration.getBoundingClientRect();
+    await expect(after.x).toBe(before.x);
+    await expect(after.y).toBe(before.y);
+    await userEvent.type(input, "30m");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    await expect(updateDuration).toHaveBeenCalledWith(30);
+    await waitFor(() => expect(body.queryByRole("dialog", { name: "Planned time" })).toBeNull());
+    await waitFor(() => expect(duration).toHaveFocus());
+  }
+};
+
 export const MobileUnsetControlsStayVisible: Story = {
   ...UnsetControlsKeepStableOrder,
   parameters: { viewport: { defaultViewport: "mobile1" } },
