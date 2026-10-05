@@ -134,3 +134,29 @@ The full Storybook run also exposed an immediate visibility assertion while
 the existing Task progress popup was entering. Reuse the story's established
 bounded `waitFor` for that reopened popup, keeping its visibility and focus
 assertions intact.
+
+## Follow-up: settled navigation fixtures
+
+Reviewed 2026-10-05 against production-build traces. The renewed matrix reveals
+three fixture boundaries in already accepted journeys. The Tasks-to-Planner
+Braindump test enters the real current Monday and opens the existing weekly
+review modal, hiding the header it measures; mark the current server UTC week reviewed
+for that one fixture. Dedicated review coverage still
+exercises the modal. Quick Add closes and returns focus on the next frame;
+wait for removal and the existing New task focus before pressing Q again.
+
+The keyboard Backlog move publishes status before its existing focus restoration
+finishes. Scrolling the destination during that restoration is undone by focus
+return to Today's Plan button. Wait for the observed focus return, align
+Return to Today, then use the ordinary next-week control and retain exact Backlog expansion, task and duration
+assertions.
+
+These changes add no product step, component, visual token, data capability or
+permission. They revalidate the existing navigation, keyboard and weekly-review
+patterns above. Run each affected browser profile with retries disabled,
+repeated desktop references, then the complete release matrix. The separate
+List and offline-notification traces show a shared deferred-dismissal race;
+retain those existing journey assertions while repairing the shared primitive.
+Initial WebKit page-load failures with empty request traces remain a separate
+runner concern until reproduced independently; do not weaken product assertions
+or silently accept those failures.

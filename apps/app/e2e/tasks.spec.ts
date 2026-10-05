@@ -809,6 +809,15 @@ test("shares the header Braindump toggle across Tasks and Planner without reserv
     testInfo.project.name !== "chromium-desktop-1280",
     "One desktop reference covers the shared Braindump rail state and geometry."
   );
+  const reviewedWeek = new Date();
+  reviewedWeek.setUTCDate(reviewedWeek.getUTCDate() - ((reviewedWeek.getUTCDay() + 6) % 7));
+  await page.context().addCookies([
+    {
+      name: "uredan_mock_weekly_reviewed",
+      value: reviewedWeek.toISOString().slice(0, 10),
+      url: APP_URL
+    }
+  ]);
   await gotoTasks(page);
 
   const braindump = page.getByRole("complementary", { name: "Braindump" });

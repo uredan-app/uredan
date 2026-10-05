@@ -297,6 +297,8 @@ test("opens the same anchored Quick Add from New task and Q without stealing edi
       Math.abs(popupBounds!.x + popupBounds!.width - (triggerBounds!.x + triggerBounds!.width))
     ).toBeLessThanOrEqual(1);
     await quickAdd.getByRole("button", { name: "Close Quick Add" }).click();
+    await expect(quickAdd).toHaveCount(0);
+    await expect(taskButton).toBeFocused();
   }
 
   await page.keyboard.press("q");
