@@ -65,7 +65,10 @@ Select popup transitions and then scanned the unchanged product: the website
 theme picker and mobile WebKit timezone picker both passed the full WCAG axe
 scan. The original assertions scanned during entrance or exit opacity
 transitions. Wait for those bounded popup transitions before accessibility
-analysis, and retain scans of both opened website controls so closed-menu
+analysis, including removal of the starting-style marker and computed opacity
+of 1 before awaiting active animations. Repeated website scans exposed the
+window before an entrance transition starts; waiting only for the currently
+active animation list missed that window. Retain scans of both opened website controls so closed-menu
 success cannot hide an open-menu regression. No axe rule or contrast threshold
 is removed.
 
@@ -74,8 +77,8 @@ complete task-detail workflow on both engines; grant/read the native clipboard
 only in Chromium, where the existing dedicated clipboard matrix verifies exact
 export content. Both engines retain Copy activation and its success feedback.
 
-The optional Full CI workflow currently overrides the one-worker contract with
-two workers and uses development Strict Mode. Run the same root production-build
+The optional Full CI workflow previously overrode the one-worker contract with
+two workers and development Strict Mode. Run the same root production-build
 runner used locally with one worker and fresh matching loopback origins. This
 matches the documented test isolation; the ordinary smoke lane remains
 separate. Do not treat retries or focused reruns as a passing full matrix.

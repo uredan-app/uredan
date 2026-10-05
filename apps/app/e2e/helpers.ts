@@ -295,6 +295,10 @@ export async function expectNoAxeViolations(page: Page, include?: string): Promi
   // settled open state or wait for its closing state to detach, preserving all
   // rules instead of treating transient opacity as a contrast failure.
   await expect(page.locator('[data-slot="select-content"][data-ending-style]')).toHaveCount(0);
+  await expect(page.locator('[data-slot="select-content"][data-starting-style]')).toHaveCount(0);
+  for (const popup of await page.locator('[data-slot="select-content"]').all()) {
+    await expect(popup).toHaveCSS("opacity", "1");
+  }
   await page.evaluate(async () => {
     const animations = Array.from(
       document.querySelectorAll('[data-slot="select-content"]')
