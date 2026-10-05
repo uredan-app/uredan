@@ -1,4 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
+import { useState } from "react";
 import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 
 import { Button } from "./button";
@@ -12,7 +13,11 @@ const retrySyncNarrow = fn();
 const meta = {
   title: "Primitives/NotificationToaster",
   component: NotificationToaster,
-  parameters: { layout: "centered" }
+  parameters: { layout: "centered" },
+  beforeEach: () => {
+    notifications.dismiss();
+    return () => notifications.dismiss();
+  }
 } satisfies Meta<typeof NotificationToaster>;
 
 export default meta;
@@ -525,5 +530,93 @@ export const DismissBeforeFirstPublication: Story = {
     await waitFor(() =>
       expect(body.queryByText("A filter is unavailable")).not.toBeInTheDocument()
     );
+  }
+};
+
+function NotificationBeforeMountFixture() {
+  const [mounted, setMounted] = useState(false);
+  return (
+    <>
+      {mounted ? <NotificationToaster /> : null}
+      <Button
+        type="button"
+        onClick={() => {
+          notifications.info("Offline tasks remain available", {
+            id: "storybook-early-status",
+            duration: Number.POSITIVE_INFINITY
+          });
+          setMounted(true);
+        }}
+      >
+        Show planner
+      </Button>
+    </>
+  );
+}
+
+export const NotificationBeforeMount: Story = {
+  render: () => <NotificationBeforeMountFixture />,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const body = within(canvasElement.ownerDocument.body);
+    const feedback = fn();
+    const unsubscribe = notifications.subscribe(feedback);
+    try {
+      await userEvent.click(canvas.getByRole("button", { name: "Show planner" }));
+      await waitFor(() => expect(body.getByText("Offline tasks remain available")).toBeVisible());
+      await expect(feedback).toHaveBeenCalledTimes(1);
+      notifications.dismiss("storybook-early-status");
+      await waitFor(() =>
+        expect(body.queryByText("Offline tasks remain available")).not.toBeInTheDocument()
+      );
+    } finally {
+      unsubscribe();
+    }
+  }
+};
+
+export const NotificationBeforeMountNarrow: Story = {
+  ...NotificationBeforeMount,
+  parameters: { viewport: { defaultViewport: "mobile1" } }
+};
+
+function ScopedNotificationBeforeMountFixture() {
+  const [mounted, setMounted] = useState(false);
+  return (
+    <>
+      {mounted ? <NotificationToaster id="storybook-early-scope" /> : null}
+      <Button
+        type="button"
+        onClick={() => {
+          notifications.info("Global message", { id: "storybook-other-scope" });
+          notifications.info("Dismissed scoped message", {
+            id: "storybook-dismissed-scope",
+            toasterId: "storybook-early-scope"
+          });
+          notifications.dismiss("storybook-dismissed-scope");
+          notifications.info("Current scoped message", {
+            id: "storybook-current-scope",
+            toasterId: "storybook-early-scope"
+          });
+          setMounted(true);
+        }}
+      >
+        Open scoped recovery
+      </Button>
+    </>
+  );
+}
+
+export const ScopedNotificationBeforeMount: Story = {
+  render: () => <ScopedNotificationBeforeMountFixture />,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const body = within(canvasElement.ownerDocument.body);
+    await userEvent.click(canvas.getByRole("button", { name: "Open scoped recovery" }));
+    await waitFor(() => expect(body.getByText("Current scoped message")).toBeVisible());
+    await expect(body.queryByText("Global message")).not.toBeInTheDocument();
+    await expect(body.queryByText("Dismissed scoped message")).not.toBeInTheDocument();
+    notifications.dismiss("storybook-current-scope");
+    notifications.dismiss("storybook-other-scope");
   }
 };

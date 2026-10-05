@@ -883,9 +883,36 @@ offline capture/reconnect/reload cases on Chromium/WebKit, desktop and mobile
 where applicable. Keep sound, persistence, focus and rollback assertions and
 run root gates, builds and the complete release matrix.
 
-Validation receipt: seven shared unit tests and all 515 Storybook interaction
+Validation receipt: seven shared unit tests and all 518 Storybook interaction
 and accessibility cases pass. The original List journey passes three times in
 each of the four reference profiles, including its exact unavailable-filter
-warning and tone assertions. An independently reproduced offline case still
-sometimes publishes no notification despite a native connectivity event; that
-initial status issue and the full browser release gate remain open.
+warning and tone assertions. The original offline journey passes four of six
+desktop repetitions, with two WebKit misses of its initial status message.
+That independent status issue and the full browser release gate remain open.
+
+### Cold-start delivery refinement
+
+A bounded phase probe confirms that the missing offline case receives the
+native offline event, stores an initialized offline replica and publishes its
+notification; the message can still be absent in the DOM. The installed Sonner
+toaster subscribes after mounting with an empty local list and does not replay
+messages emitted before that subscription. Selective application hydration can
+make the planner ready before its global toaster. Revalidate this with an
+explicit publish-before-mount shared story before changing the primitive.
+
+Keep the existing global/scoped toaster placement. On mounting, replay only
+still-active messages addressed to that toaster using Sonner's own public
+store; preserve each presentation ID, contents, duration and actions, and
+avoid a second feedback event or sound. Dismissed messages must stay absent.
+This introduces no waiting step, new surface, ownership change, permission or
+MCP capability. Cover cold start at desktop/375 px, scoped isolation, dismissed
+messages, one feedback event, existing timing, keyboard recovery and the
+original offline capture/reconnect/reload journey.
+
+The publish-before-mount story fails before replay and passes afterwards at
+desktop and 375 px, with one feedback event. The scoped story also verifies
+that global and already-dismissed messages stay absent. Global cleanup now
+marks every stored message dismissed explicitly: Sonner's dismiss-all only
+notifies currently mounted subscribers, so it otherwise leaves messages eligible
+for replay. All 518 shared interaction/accessibility cases, root checks,
+Storybook and production builds pass; the remaining offline case is retained.

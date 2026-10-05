@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const sonner = vi.hoisted(() => {
   const toast = Object.assign(vi.fn(), {
     dismiss: vi.fn(),
+    getToasts: vi.fn(() => [] as { id: string | number }[]),
     error: vi.fn(),
     info: vi.fn(),
     success: vi.fn(),
@@ -165,7 +166,10 @@ describe("NotificationToaster", () => {
   it("gives messages after global dismissal a new lifetime", () => {
     notifications.error("First", { id: "unit-dismiss-all" });
     const first = sonner.toast.error.mock.calls[0]![1]!.id;
+    sonner.toast.getToasts.mockReturnValueOnce([{ id: first! }, { id: "unkeyed-message" }]);
     notifications.dismiss();
+    expect(sonner.toast.dismiss).toHaveBeenCalledWith(first);
+    expect(sonner.toast.dismiss).toHaveBeenCalledWith("unkeyed-message");
     expect(sonner.toast.dismiss).toHaveBeenCalledWith();
     notifications.error("Next", { id: "unit-dismiss-all" });
     expect(sonner.toast.error.mock.calls[1]![1]!.id).not.toBe(first);

@@ -1,6 +1,6 @@
 "use client";
 
-import type { CSSProperties, MouseEvent, ReactNode } from "react";
+import { useEffect, type CSSProperties, type MouseEvent, type ReactNode } from "react";
 import { Toaster as SonnerToaster, toast, type ExternalToast, type ToasterProps } from "sonner";
 
 import { cn } from "../lib/utils";
@@ -115,6 +115,9 @@ const notifications = {
   dismiss(id?: string | number) {
     if (id === undefined) {
       activeNotificationIds.clear();
+      // Sonner's global dismissal only informs mounted subscribers. Mark each
+      // stored message dismissed too, so a later toaster cannot replay it.
+      for (const notification of toast.getToasts()) toast.dismiss(notification.id);
       return toast.dismiss();
     }
     const presentationId = activeNotificationIds.get(id);
@@ -138,6 +141,17 @@ function NotificationToaster({
   visibleToasts = 3,
   ...props
 }: ToasterProps) {
+  useEffect(() => {
+    // Selective hydration can publish a status before Sonner subscribes. Its
+    // child effects have subscribed by this effect; restore only our active
+    // messages without publishing a second feedback event.
+    for (const notification of toast.getToasts()) {
+      if (!("title" in notification)) continue;
+      if (props.id ? notification.toasterId !== props.id : notification.toasterId) continue;
+      toast(notification.title, notification);
+    }
+  }, [props.id]);
+
   const isTopPosition = position.startsWith("top");
   const resolvedMobileOffset =
     mobileOffset ??
