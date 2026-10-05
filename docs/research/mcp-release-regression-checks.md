@@ -95,7 +95,11 @@ observed active target is its accepted terminal insertion gap, not the enclosing
 day. Assert that exact gap's drop-target marker and retain the 1,000 ms Long
 Tasks threshold. Pointer auto-pan
 remains covered separately. Checklist pointer movement waits for its observed
-dragging marker before the target movement/drop. The checklist focus assertion
+dragging marker, measures the current target after activation and waits for the
+existing destination announcement before dropping. Reveal the child card before
+addressing each unset desktop property, rather than relying on an ancestor's
+hover or the prior popup's pointer position. Confirm label selection before
+closing that editor. The checklist focus assertion
 now exercises keyboard expansion/collapse explicitly; Safari pointer activation
 does not promise native button focus. Keyboard geometry and recycled-rail fixes
 are production changes with their separate

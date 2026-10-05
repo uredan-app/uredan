@@ -1304,36 +1304,64 @@ export const NestedPickerKeepsAncestorControlsVisible: Story = {
       plannedMinutes: null,
       priority: "none",
       dueLabel: null,
-      checklistProgress: { completed: 0, total: 1 }
+      checklistProgress: { completed: 0, total: 2 }
     },
     checklistExpandedContent: (
-      <TaskCard
-        task={{
-          ...task,
-          id: "child-1",
-          title: "Draft outline",
-          plannedMinutes: null,
-          priority: "none"
-        }}
-        onToggle={fn()}
-        onEdit={fn()}
-        durationControl={
-          <TaskDurationPicker value={null} taskTitle="Draft outline" onSelect={updateDuration} />
-        }
-      />
+      <>
+        <TaskCard
+          task={{
+            ...task,
+            id: "sibling-1",
+            title: "Other checklist task",
+            plannedMinutes: null,
+            priority: "none"
+          }}
+          onToggle={fn()}
+          onEdit={fn()}
+          durationControl={
+            <TaskDurationPicker
+              value={null}
+              taskTitle="Other checklist task"
+              onSelect={updateDuration}
+            />
+          }
+        />
+        <TaskCard
+          task={{
+            ...task,
+            id: "child-1",
+            title: "Draft outline",
+            plannedMinutes: null,
+            priority: "none"
+          }}
+          onToggle={fn()}
+          onEdit={fn()}
+          durationControl={
+            <TaskDurationPicker value={null} taskTitle="Draft outline" onSelect={updateDuration} />
+          }
+        />
+      </>
     )
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const body = within(canvasElement.ownerDocument.body);
     await userEvent.click(
-      canvas.getByRole("button", { name: `Expand checklist for ${task.title}: 0 of 1 complete` })
+      canvas.getByRole("button", { name: `Expand checklist for ${task.title}: 0 of 2 complete` })
     );
     canvas.getByRole("button", { name: "View details for Draft outline" }).focus();
     const duration = await canvas.findByRole("button", {
       name: "Planned time for Draft outline: Not set"
     });
     const before = duration.getBoundingClientRect();
+    await userEvent.hover(duration);
+    const sibling = canvas
+      .getByRole("button", { name: "View details for Other checklist task" })
+      .closest("article")!;
+    const siblingDuration = sibling.querySelector<HTMLElement>(
+      '[data-task-card-optional-control="duration"]'
+    )!;
+    await expect(siblingDuration.getBoundingClientRect().width).toBe(0);
     await userEvent.click(duration);
     const dialog = await body.findByRole("dialog", { name: "Planned time" });
     const input = within(dialog).getByRole("textbox", { name: "Duration" });

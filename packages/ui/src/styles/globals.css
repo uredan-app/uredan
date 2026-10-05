@@ -586,7 +586,9 @@ html[data-alpha-notice-dismissed="true"] [data-slot="alpha-banner"] {
     }
   }
 
-  [data-slot="task-card"]:hover .uredan-task-card-unset-control,
+  [data-slot="task-card"]:hover
+    > [data-slot="task-card-action-row"]
+    .uredan-task-card-unset-control,
   [data-slot="task-card"]:focus-within
     > [data-slot="task-card-action-row"]
     .uredan-task-card-unset-control,

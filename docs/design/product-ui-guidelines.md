@@ -1722,7 +1722,8 @@ no action row.
 - Desktop fine-pointer cards show no action name at rest, on hover, on
   `focus-within`, or when selected; only unset controls change, revealing their
   icons. The existing 120 ms visual feedback applies to that unset reveal;
-  reduced motion makes it immediate.
+  reduced motion makes it immediate. Hover reveals only that card's direct
+  action row, keeping sibling checklist cards at rest.
 - An open property popup keeps every unset control in that card's direct action
   row revealed. Moving into the portalled editor must not collapse siblings,
   rewrap the row or move its anchor during an edit. A nested editor also holds

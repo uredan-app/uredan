@@ -23,7 +23,10 @@ The outcome remains a frequent inline property edit: open the picker, enter a
 value, save. The step delta is zero. Keep all unset controls in that card's
 direct action row revealed while one of its property popups is open. For a
 nested checklist editor, hold its ancestor cards' direct rows too: collapsing
-the parent's row above the checklist also moves the child anchor. This
+the parent's row above the checklist also moves the child anchor. Scope hover
+reveal to each card's direct row: the previous descendant selector also reveals
+other checklist cards when their parent is hovered, then collapses those rows
+above the edited child on popup entry. This
 preserves anchor geometry and the existing Escape/focus-return path. Keeping
 only the active trigger revealed was rejected because sibling collapse moves
 the anchor. Making every card's unset controls permanently visible was rejected
@@ -48,7 +51,7 @@ retain independent resting state.
 Verify a shared narrow-card story with several unset controls: opening duration
 and focusing its portalled input must keep sibling geometry, Save must submit,
 and closing must return focus. A nested-editor story must also retain ancestor
-row geometry. Verify the unmodified full checklist edit path
+row geometry and keep sibling controls collapsed. Verify the unmodified full checklist edit path
 in desktop Chromium/WebKit, touch/mobile references, existing unset/assigned,
 read-only, error and reduced-motion stories, Storybook accessibility, and the
 root architecture, MCP, lint, type, unit and build gates.
