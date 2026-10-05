@@ -833,3 +833,86 @@ unchanged.
 - Inspect the rendered story at desktop and 375 px, including keyboard-only
   playback and horizontal overflow, then run format, architecture, MCP, lint,
   typecheck, UI/app tests, Storybook build/tests, and product builds.
+
+## 2026-10-05 deferred dismissal and repeated recovery
+
+### User outcome, frequency and existing journey
+
+A user can Undo an archive and immediately archive again, or move between
+online and offline state, without the prior notification's dismissal removing
+the new recovery message. These occasional rapid retries use the current
+non-blocking toast and introduce zero flow steps. Production browser traces
+reproduce disappearing List archive/filter and offline status messages. The
+installed Sonner implementation defers dismiss to a frame and unmount to a timer;
+reusing the same presentation ID during that interval targets the new toast.
+
+### Current pattern evidence and options
+
+The accepted Undo, deduplication, timing, focus and audible-feedback research
+above remains the exact pattern. Inspecting the running production-build
+Planner/List journeys, existing notification stories and the installed Sonner
+source revalidates it; no new external workflow is introduced. Waiting in every
+caller would delay messages and still race asynchronous state. Dropping stable
+logical IDs would lose active-message deduplication and scoped cleanup. Keep
+logical IDs, but give a newly published message a new presentation identity
+after dismissal. Updating a still-active message retains its presentation ID.
+
+### State, design and authority contract
+
+Confirm existing brand/UI guides, logo and tokens: no font, color, radius,
+markup, placement or animation changes. Desktop, 375 px, keyboard, touch,
+reduced-motion, live region, focus return, five-second passive timing and
+persistent error/Undo behavior remain unchanged. A dismissal stays silent;
+feedback events and the returned ID retain the caller's logical identity.
+Unkeyed notifications keep Sonner's generated identity. Internal identities
+contain no task data. This presentation-only repair changes no owner,
+entitlement, browser/MCP capability, permission, mutation, rollback or
+destructive authority. Loading, empty and read-only journeys retain their
+existing messages and controls.
+
+### Verification
+
+Before implementation, add shared stories for dismiss-and-republish and
+dismiss-before-first-publication. The repeated-lifetime story fails on the
+current primitive after observing the prior toast's actual unmount; both pass
+with distinct lifetime identities.
+Assert active deduplication, new IDs only after dismissal, keyed/global cleanup,
+logical feedback IDs and unkeyed behavior in unit tests. Run shared Storybook
+interaction/accessibility coverage, then original List archive/Undo/filter and
+offline capture/reconnect/reload cases on Chromium/WebKit, desktop and mobile
+where applicable. Keep sound, persistence, focus and rollback assertions and
+run root gates, builds and the complete release matrix.
+
+Validation receipt: seven shared unit tests and all 518 Storybook interaction
+and accessibility cases pass. The original List journey passes three times in
+each of the four reference profiles, including its exact unavailable-filter
+warning and tone assertions. The original offline journey passes four of six
+desktop repetitions, with two WebKit misses of its initial status message.
+That independent status issue and the full browser release gate remain open.
+
+### Cold-start delivery refinement
+
+A bounded phase probe confirms that the missing offline case receives the
+native offline event, stores an initialized offline replica and publishes its
+notification; the message can still be absent in the DOM. The installed Sonner
+toaster subscribes after mounting with an empty local list and does not replay
+messages emitted before that subscription. Selective application hydration can
+make the planner ready before its global toaster. Revalidate this with an
+explicit publish-before-mount shared story before changing the primitive.
+
+Keep the existing global/scoped toaster placement. On mounting, replay only
+still-active messages addressed to that toaster using Sonner's own public
+store; preserve each presentation ID, contents, duration and actions, and
+avoid a second feedback event or sound. Dismissed messages must stay absent.
+This introduces no waiting step, new surface, ownership change, permission or
+MCP capability. Cover cold start at desktop/375 px, scoped isolation, dismissed
+messages, one feedback event, existing timing, keyboard recovery and the
+original offline capture/reconnect/reload journey.
+
+The publish-before-mount story fails before replay and passes afterwards at
+desktop and 375 px, with one feedback event. The scoped story also verifies
+that global and already-dismissed messages stay absent. Global cleanup now
+marks every stored message dismissed explicitly: Sonner's dismiss-all only
+notifies currently mounted subscribers, so it otherwise leaves messages eligible
+for replay. All 518 shared interaction/accessibility cases, root checks,
+Storybook and production builds pass; the remaining offline case is retained.
