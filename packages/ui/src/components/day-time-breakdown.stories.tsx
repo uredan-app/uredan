@@ -99,7 +99,7 @@ export const Default: Story = {
     await userEvent.keyboard("{Escape}");
     await expect(trigger).toHaveAttribute("aria-expanded", "false");
     await userEvent.click(trigger);
-    await expect(body.getByRole("dialog", { name: "Task progress" })).toBeVisible();
+    await waitFor(() => expect(body.getByRole("dialog", { name: "Task progress" })).toBeVisible());
     await userEvent.keyboard("{Escape}");
     await waitFor(() => expect(trigger).toHaveFocus());
   }

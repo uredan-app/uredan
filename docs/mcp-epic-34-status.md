@@ -133,8 +133,9 @@ also passed; that workflow result does not replace host acceptance.
   [keyboard UX brief](research/planner-keyboard-accessibility-ux.md#2026-10-05-keyboard-drag-geometry-follow-up).
   A later WebKit Save trace also exposed sibling collapse moving a property
   popup's anchor by 32 px. Keeping that card's direct action row revealed while
-  a popup is open repairs the cause; the new shared regression fails with the
-  previous CSS and all 44 TaskCard stories pass with the fix. The decision and
+  a popup is open repairs the cause, including ancestor rows for a nested
+  editor. Both shared regressions fail with the previous corresponding CSS;
+  all 45 TaskCard stories pass with the fix. The decision and
   regression plan are in the
   [compact-card UX brief](research/compact-task-card-controls-ux.md#2026-10-05-property-popup-anchor-stability).
 - Read-only Vercel metadata confirms all eight configured MCP/WorkOS variables

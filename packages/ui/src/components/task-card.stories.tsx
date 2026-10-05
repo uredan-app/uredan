@@ -1295,6 +1295,63 @@ export const UnsetControlsStayVisibleWithOpenPicker: Story = {
   }
 };
 
+export const NestedPickerKeepsAncestorControlsVisible: Story = {
+  ...UnsetControlsKeepStableOrder,
+  args: {
+    ...UnsetControlsKeepStableOrder.args,
+    task: {
+      ...task,
+      plannedMinutes: null,
+      priority: "none",
+      dueLabel: null,
+      checklistProgress: { completed: 0, total: 1 }
+    },
+    checklistExpandedContent: (
+      <TaskCard
+        task={{
+          ...task,
+          id: "child-1",
+          title: "Draft outline",
+          plannedMinutes: null,
+          priority: "none"
+        }}
+        onToggle={fn()}
+        onEdit={fn()}
+        durationControl={
+          <TaskDurationPicker value={null} taskTitle="Draft outline" onSelect={updateDuration} />
+        }
+      />
+    )
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const body = within(canvasElement.ownerDocument.body);
+    await userEvent.click(
+      canvas.getByRole("button", { name: `Expand checklist for ${task.title}: 0 of 1 complete` })
+    );
+    canvas.getByRole("button", { name: "View details for Draft outline" }).focus();
+    const duration = await canvas.findByRole("button", {
+      name: "Planned time for Draft outline: Not set"
+    });
+    const before = duration.getBoundingClientRect();
+    await userEvent.click(duration);
+    const dialog = await body.findByRole("dialog", { name: "Planned time" });
+    const input = within(dialog).getByRole("textbox", { name: "Duration" });
+    await userEvent.hover(input);
+    await waitFor(() => expect(input).toHaveFocus());
+    const parent = canvas.getAllByRole("article")[0]!;
+    const status = parent.querySelector<HTMLElement>(
+      ':scope > [data-slot="task-card-action-row"] [data-task-card-property-control="status"]'
+    )!;
+    await expect(getComputedStyle(status).opacity).toBe("1");
+    const after = duration.getBoundingClientRect();
+    await expect(after.x).toBe(before.x);
+    await expect(after.y).toBe(before.y);
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(duration).toHaveFocus());
+  }
+};
+
 export const MobileUnsetControlsStayVisible: Story = {
   ...UnsetControlsKeepStableOrder,
   parameters: { viewport: { defaultViewport: "mobile1" } },

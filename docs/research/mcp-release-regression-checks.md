@@ -114,3 +114,7 @@ a portalled property editor, moving its anchor during Save. The shared card
 repair and before/after Storybook regression are specified in
 [compact task controls](compact-task-card-controls-ux.md#2026-10-05-property-popup-anchor-stability).
 Keep the existing duration Save and resulting child/inspector value assertions.
+The full Storybook run also exposed an immediate visibility assertion while
+the existing Task progress popup was entering. Reuse the story's established
+bounded `waitFor` for that reopened popup, keeping its visibility and focus
+assertions intact.

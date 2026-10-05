@@ -593,14 +593,12 @@ html[data-alpha-notice-dismissed="true"] [data-slot="alpha-banner"] {
   [data-slot="task-card"][data-selected]
     > [data-slot="task-card-action-row"]
     .uredan-task-card-unset-control,
-  /* Portalled editors remove hover/focus from the card. Hold the whole direct
-     row open so sibling collapse cannot rewrap it and move the popup anchor. */
-  [data-slot="task-card"]:has(> [data-slot="task-card-action-row"] [data-popup-open])
+  /* Portalled editors remove hover/focus from the card and its ancestors. Hold
+     their direct rows open so collapse cannot move a nested popup's anchor. */
+  [data-slot="task-card"]:has([data-popup-open])
     > [data-slot="task-card-action-row"]
     .uredan-task-card-unset-control,
-  [data-slot="task-card"]:has(
-      > [data-slot="task-card-action-row"] [data-slot="popover-trigger"][aria-expanded="true"]
-    )
+  [data-slot="task-card"]:has([data-slot="popover-trigger"][aria-expanded="true"])
     > [data-slot="task-card-action-row"]
     .uredan-task-card-unset-control,
   .uredan-task-card-unset-control:has([data-popup-open]),
