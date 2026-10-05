@@ -59,6 +59,15 @@ matrix into release approval, and they do not replace fresh host OAuth evidence.
 
 ## Follow-up: settled interactions and full-CI isolation
 
+The renewed full run uses alternate loopback ports. Its comparison canonical
+URL assertion still defaults to port 3001 while the production build correctly
+uses the selected web port. The root runner must pass that same web origin as
+the metadata expectation, overriding a stale inherited expectation just as it
+already overrides build origins. Keep the exact canonical-link assertion;
+cover both child processes in the runner receipt and verify all four comparison
+reference profiles on alternate ports. This changes test setup only, with no
+product journey, schema or capability change.
+
 Reviewed 2026-10-05. The completed local matrix and a focused reproduction
 expose additional fixture boundaries. A temporary browser probe waited for
 Select popup transitions and then scanned the unchanged product: the website
