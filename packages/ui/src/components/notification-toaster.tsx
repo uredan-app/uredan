@@ -41,6 +41,52 @@ function withDefaultDuration(options: ExternalToast | undefined, duration: numbe
   };
 }
 
+// Caller IDs deduplicate active messages. Each new lifetime needs a distinct
+// Sonner ID so a deferred dismissal cannot remove its replacement.
+const activeNotificationIds = new Map<string | number, string>();
+let notificationSequence = 0;
+
+function publishNotification(
+  publish: (message: ReactNode, options: ExternalToast) => string | number,
+  kind: NotificationFeedbackKind,
+  message: ReactNode,
+  options?: ExternalToast
+): string | number {
+  const logicalId = options?.id;
+  let presentationId: string | undefined;
+  if (logicalId !== undefined) {
+    presentationId = activeNotificationIds.get(logicalId);
+    if (!presentationId) {
+      presentationId = `uredan-notification-instance-${++notificationSequence}`;
+      activeNotificationIds.set(logicalId, presentationId);
+    }
+  }
+  const release = () => {
+    if (logicalId !== undefined && activeNotificationIds.get(logicalId) === presentationId) {
+      activeNotificationIds.delete(logicalId);
+    }
+  };
+  const publishedId = publish(message, {
+    ...withDefaultDuration(options, DEFAULT_NOTIFICATION_DURATION),
+    ...(presentationId
+      ? {
+          id: presentationId,
+          onDismiss: (notification) => {
+            release();
+            options?.onDismiss?.({ ...notification, id: logicalId! });
+          },
+          onAutoClose: (notification) => {
+            release();
+            options?.onAutoClose?.({ ...notification, id: logicalId! });
+          }
+        }
+      : {})
+  });
+  const id = logicalId ?? publishedId;
+  publishNotificationFeedback(kind, id);
+  return id;
+}
+
 const notifications = {
   subscribe(listener: NotificationFeedbackListener) {
     notificationFeedbackListeners.add(listener);
@@ -49,37 +95,31 @@ const notifications = {
     };
   },
   message(message: ReactNode, options?: ExternalToast) {
-    const id = toast(message, withDefaultDuration(options, DEFAULT_NOTIFICATION_DURATION));
-    publishNotificationFeedback("standard", id);
-    return id;
+    return publishNotification(toast, "standard", message, options);
   },
   info(message: ReactNode, options?: ExternalToast) {
-    const id = toast.info(message, withDefaultDuration(options, DEFAULT_NOTIFICATION_DURATION));
-    publishNotificationFeedback("standard", id);
-    return id;
+    return publishNotification(toast.info, "standard", message, options);
   },
   success(message: ReactNode, options?: ExternalToast) {
-    const id = toast.success(message, withDefaultDuration(options, DEFAULT_NOTIFICATION_DURATION));
-    publishNotificationFeedback("standard", id);
-    return id;
+    return publishNotification(toast.success, "standard", message, options);
   },
   warning(message: ReactNode, options?: ExternalToast) {
-    const id = toast.warning(message, withDefaultDuration(options, DEFAULT_NOTIFICATION_DURATION));
-    publishNotificationFeedback("warning", id);
-    return id;
+    return publishNotification(toast.warning, "warning", message, options);
   },
   error(message: ReactNode, options?: ExternalToast) {
-    const id = toast.error(message, withDefaultDuration(options, DEFAULT_NOTIFICATION_DURATION));
-    publishNotificationFeedback("error", id);
-    return id;
+    return publishNotification(toast.error, "error", message, options);
   },
   action(message: ReactNode, options: ActionNotificationOptions) {
-    const id = toast(message, withDefaultDuration(options, DEFAULT_NOTIFICATION_DURATION));
-    publishNotificationFeedback("standard", id);
-    return id;
+    return publishNotification(toast, "standard", message, options);
   },
   dismiss(id?: string | number) {
-    return toast.dismiss(id);
+    if (id === undefined) {
+      activeNotificationIds.clear();
+      return toast.dismiss();
+    }
+    const presentationId = activeNotificationIds.get(id);
+    activeNotificationIds.delete(id);
+    return toast.dismiss(presentationId ?? id);
   }
 };
 

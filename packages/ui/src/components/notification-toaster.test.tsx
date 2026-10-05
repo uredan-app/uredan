@@ -117,4 +117,58 @@ describe("NotificationToaster", () => {
       expect.objectContaining({ duration: DEFAULT_NOTIFICATION_DURATION })
     );
   });
+  it("deduplicates active logical IDs but isolates replacement lifetimes", () => {
+    const listener = vi.fn();
+    const unsubscribe = notifications.subscribe(listener);
+    const id = "unit-repeated-notification";
+    expect(notifications.warning("First", { id })).toBe(id);
+    notifications.warning("Updated", { id });
+    const firstOptions = sonner.toast.warning.mock.calls[0]![1]!;
+    expect(sonner.toast.warning.mock.calls[1]![1]!.id).toBe(firstOptions.id);
+    notifications.dismiss(id);
+    expect(sonner.toast.dismiss).toHaveBeenCalledWith(firstOptions.id);
+    notifications.warning("Replacement", { id });
+    const nextOptions = sonner.toast.warning.mock.calls[2]![1]!;
+    expect(nextOptions.id).not.toBe(firstOptions.id);
+    // The old toast's later callback must not release the new lifetime.
+    firstOptions.onDismiss?.({ id: firstOptions.id! });
+    notifications.warning("Updated replacement", { id });
+    expect(sonner.toast.warning.mock.calls[3]![1]!.id).toBe(nextOptions.id);
+    expect(listener.mock.calls.map(([event]) => event)).toEqual(
+      Array.from({ length: 4 }, () => ({ id, kind: "warning" }))
+    );
+    notifications.dismiss(id);
+    unsubscribe();
+  });
+
+  it("preserves logical IDs for native dismissal and auto-close callbacks", () => {
+    const onDismiss = vi.fn();
+    const onAutoClose = vi.fn();
+    const id = "unit-native-dismissal";
+    notifications.info("First", { id, onDismiss, onAutoClose });
+    const options = sonner.toast.info.mock.calls[0]![1]!;
+    options.onDismiss?.({ id: options.id! });
+    expect(onDismiss).toHaveBeenCalledWith({ id });
+    notifications.info("Next", { id });
+    expect(sonner.toast.info.mock.calls[1]![1]!.id).not.toBe(options.id);
+    notifications.dismiss(id);
+    const autoId = "unit-auto-close";
+    notifications.info("Timed", { id: autoId, onAutoClose });
+    const timed = sonner.toast.info.mock.calls[2]![1]!;
+    timed.onAutoClose?.({ id: timed.id! });
+    expect(onAutoClose).toHaveBeenCalledWith({ id: autoId });
+    notifications.info("New", { id: autoId });
+    expect(sonner.toast.info.mock.calls[3]![1]!.id).not.toBe(timed.id);
+    notifications.dismiss(autoId);
+  });
+
+  it("gives messages after global dismissal a new lifetime", () => {
+    notifications.error("First", { id: "unit-dismiss-all" });
+    const first = sonner.toast.error.mock.calls[0]![1]!.id;
+    notifications.dismiss();
+    expect(sonner.toast.dismiss).toHaveBeenCalledWith();
+    notifications.error("Next", { id: "unit-dismiss-all" });
+    expect(sonner.toast.error.mock.calls[1]![1]!.id).not.toBe(first);
+    notifications.dismiss("unit-dismiss-all");
+  });
 });

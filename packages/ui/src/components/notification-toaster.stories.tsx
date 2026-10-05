@@ -436,3 +436,94 @@ export const NarrowSyncFailureRecovery: Story = {
     await expect(retrySyncNarrow).toHaveBeenCalledTimes(1);
   }
 };
+
+export const RepeatedActionAfterDismissal: Story = {
+  render: () => (
+    <>
+      <NotificationToaster />
+      <Button
+        type="button"
+        onClick={() =>
+          notifications.action("Archived List", {
+            id: "storybook-repeated-action",
+            duration: Number.POSITIVE_INFINITY,
+            action: {
+              label: "Undo",
+              onClick: () => notifications.dismiss("storybook-repeated-action")
+            }
+          })
+        }
+      >
+        Archive List
+      </Button>
+      <Button
+        type="button"
+        onClick={() => {
+          notifications.dismiss("storybook-repeated-action");
+          notifications.action("Archived again", {
+            id: "storybook-repeated-action",
+            duration: Number.POSITIVE_INFINITY,
+            action: {
+              label: "Undo",
+              onClick: () => notifications.dismiss("storybook-repeated-action")
+            }
+          });
+        }}
+      >
+        Undo and archive again
+      </Button>
+    </>
+  ),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const body = within(canvasElement.ownerDocument.body);
+    await userEvent.click(canvas.getByRole("button", { name: "Archive List" }));
+    await waitFor(() => expect(body.getByText("Archived List", { exact: true })).toBeVisible());
+    const previousToast = body
+      .getByText("Archived List", { exact: true })
+      .closest("[data-sonner-toast]");
+    await userEvent.click(canvas.getByRole("button", { name: "Undo and archive again" }));
+    await waitFor(() => expect(previousToast).not.toBeInTheDocument());
+    await waitFor(() => expect(body.getByText("Archived again", { exact: true })).toBeVisible());
+    await userEvent.click(body.getByRole("button", { name: "Undo" }));
+    await waitFor(() =>
+      expect(body.queryByText("Archived again", { exact: true })).not.toBeInTheDocument()
+    );
+  }
+};
+
+export const DismissBeforeFirstPublication: Story = {
+  render: () => (
+    <>
+      <NotificationToaster />
+      <Button
+        type="button"
+        onClick={() => {
+          notifications.dismiss("storybook-fresh-warning");
+          notifications.warning("A filter is unavailable", {
+            id: "storybook-fresh-warning",
+            duration: Number.POSITIVE_INFINITY
+          });
+        }}
+      >
+        Show current warning
+      </Button>
+    </>
+  ),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const body = within(canvasElement.ownerDocument.body);
+    await userEvent.click(canvas.getByRole("button", { name: "Show current warning" }));
+    await waitFor(() => expect(body.getByText("A filter is unavailable")).toBeVisible());
+    await userEvent.keyboard("{Alt>}t{/Alt}");
+    await userEvent.tab();
+    await expect(
+      body.getByText("A filter is unavailable").closest("[data-sonner-toast]")
+    ).toHaveFocus();
+    await userEvent.tab();
+    await userEvent.keyboard("{Enter}");
+    await waitFor(() =>
+      expect(body.queryByText("A filter is unavailable")).not.toBeInTheDocument()
+    );
+  }
+};
