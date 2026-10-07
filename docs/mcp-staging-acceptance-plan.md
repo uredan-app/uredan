@@ -1,7 +1,8 @@
 # MCP epic 34 isolated host acceptance plan
 
-Prepared 2026-10-05. This is pending provider setup and actual host evidence,
-not a release approval. Tracks #34, #40, #42, #43, and #475.
+Prepared 2026-10-05; source refreshed 2026-10-07 through merged PR #648
+(`6355489eec41317eff049d1dd39326efd1653027`). This is pending provider setup
+and actual host evidence, not a release approval. Tracks #34, #40, #42, #43, and #475.
 
 ## Test deployment
 
@@ -10,10 +11,11 @@ Neon preview cleanup policy retains its disposable branch. Verify the deployment
 alias and reviewed SHA before configuring the provider. The planned origin is
 `https://uredan-app-git-feat-mcp-host-acceptance-uredan.vercel.app`.
 
-Use the Uredan WorkOS project's existing **Staging** environment. Its default
-Member role currently has no MCP permissions; CIMD and DCR are disabled; the MCP
-resource and external sign-in URI are unset. Production configuration remains a
-separate authority.
+Use the Uredan WorkOS project's existing **Staging** environment. The October
+4–5 readback found no MCP permissions in its default Member role, disabled CIMD
+and DCR, and unset MCP resource and external sign-in URI. Dashboard readback
+currently awaits the business account's passkey; refresh those observations
+before configuration. Production configuration remains a separate authority.
 
 ## Reviewed configuration
 
@@ -43,8 +45,8 @@ approval or handoff. No such action is recorded as completed here. Credential
 values belong in the provider/Vercel secret stores, never this document, host
 prompts, screenshots, logs, or a PR.
 
-Production's current default Member role has eight permissions and lacks the
-documented `external-drafts:write` ninth permission. Resolving that discrepancy
+The October 4–5 Production readback found eight default Member permissions
+and lacked the documented `external-drafts:write` ninth permission. Resolving that discrepancy
 is a separate full-capability permission decision; this three-permission test
 does not authorize changing Production.
 
