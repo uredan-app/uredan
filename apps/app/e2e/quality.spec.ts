@@ -134,6 +134,52 @@ test("uses the configured app origin for every website-to-app link", async ({ pa
   expect([...new Set(externalDestinations)]).toEqual([APP_URL]);
 });
 
+test("renders each website wordmark fully in the bundled brand typeface", async ({
+  page
+}, testInfo) => {
+  test.skip(
+    !runsQualityReferenceChecks(testInfo),
+    "Runs once per browser engine across mobile and desktop references."
+  );
+  await gotoWebsite(page);
+  await page.evaluate(async () => document.fonts.ready);
+
+  const wordmarks = await page.locator('svg[viewBox="0 0 226 64"] > text').evaluateAll((elements) =>
+    elements.map((element) => {
+      const text = element as SVGTextElement;
+      const bounds = text.getBBox();
+      const viewBox = text.ownerSVGElement!.viewBox.baseVal;
+      const primaryFont = getComputedStyle(text).fontFamily.split(",")[0]!.replaceAll('"', "");
+      return {
+        content: text.textContent,
+        primaryFont,
+        loaded: [...document.fonts].some(
+          (font) => font.family.replaceAll('"', "") === primaryFont && font.status === "loaded"
+        ),
+        left: bounds.x,
+        right: bounds.x + bounds.width,
+        top: bounds.y,
+        bottom: bounds.y + bounds.height,
+        viewportLeft: viewBox.x,
+        viewportRight: viewBox.x + viewBox.width,
+        viewportTop: viewBox.y,
+        viewportBottom: viewBox.y + viewBox.height
+      };
+    })
+  );
+
+  expect(wordmarks.length).toBeGreaterThan(0);
+  for (const wordmark of wordmarks) {
+    expect(wordmark.content).toBe("uredan");
+    expect(wordmark.primaryFont).toBe("Figtree Variable");
+    expect(wordmark.loaded).toBe(true);
+    expect(wordmark.left).toBeGreaterThanOrEqual(wordmark.viewportLeft);
+    expect(wordmark.right).toBeLessThanOrEqual(wordmark.viewportRight);
+    expect(wordmark.top).toBeGreaterThanOrEqual(wordmark.viewportTop);
+    expect(wordmark.bottom).toBeLessThanOrEqual(wordmark.viewportBottom);
+  }
+});
+
 test("matches the approved planner, date picker, task details, and website visual baselines", async ({
   page
 }, testInfo) => {

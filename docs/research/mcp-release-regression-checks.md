@@ -62,6 +62,29 @@ All repetitions use zero retries. Root `pnpm check`, five focus unit tests and
 fresh product builds pass. These focused receipts remain separate from the
 next complete Linux matrix and fresh external-host acceptance.
 
+The subsequent [Linux diagnostic run](https://github.com/uredan-app/uredan/actions/runs/37701931090)
+passes the affected interactions and current app visual frames in three
+repetitions, but all three Chromium 375 px website frames fail at 4,709 pixels.
+Inspection exposes a cropped final wordmark glyph. Both product layouts import
+Fontsource's variable Figtree face, registered as `Figtree Variable`; the brand
+token requests only `Figtree` and therefore renders a system fallback. An
+isolated Chromium font readback confirms the macOS fallback is `.SF NS`; selecting
+the bundled family instead renders Figtree Semibold. The browser brand token's
+TypeScript, CSS and JSON forms now put `Figtree Variable` first, consistent with
+the existing interface font stack and [brand typography](../design/brand-guidelines.md#typography).
+Logo geometry, font size, weight and tracking stay unchanged. Static editable
+masters retain their installed-desktop Figtree family.
+
+A new browser regression fails against the former token and checks each website
+wordmark's loaded primary family and complete bounds inside its SVG viewport.
+It passes on mobile/desktop Chromium and WebKit after the repair. The Lockup
+Storybook story checks the same font and geometry contract; all 519 Storybook
+interaction/accessibility checks pass. All four macOS visual cases pass, and
+their website references are refreshed to the inspected corrected wordmark.
+Temporary capture instrumentation is removed. Linux font measurement and the
+next complete matrix remain separate validation receipts; no clipped logo is
+accepted as a platform reference.
+
 ## Follow-up: macOS browser process failures
 
 Reviewed 2026-10-08 on committed source head

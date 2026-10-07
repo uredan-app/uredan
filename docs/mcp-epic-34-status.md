@@ -225,6 +225,15 @@ failures, plus filtered-keyboard and checkout-focus retries, are traced in the
 [regression review](research/mcp-release-regression-checks.md#follow-up-linux-task-details-and-action-recovery).
 The complete Linux gate remains open.
 
+The subsequent [focused Linux diagnostic](https://github.com/uredan-app/uredan/actions/runs/37701931090)
+passes the affected interactions and app visual frames, but exposes a clipped
+website wordmark. The brand font token omitted the bundled `Figtree Variable`
+family, selecting a system fallback. The follow-up aligns the browser font
+stack while retaining master geometry and adds real font-loading/SVG-bounds
+checks. The new regression fails before the repair, then passes all four macOS
+mobile/desktop browser references; all 519 Storybook checks and the four visual
+cases pass. Linux diagnostics and full-matrix verification remain open.
+
 Two complete macOS repeats on that same source tree record 519 passed/11 failed
 and 520 passed/ten failed, respectively, with 1,230 intentional skips and zero
 retries. Every failed trace has zero network events and fails during browser

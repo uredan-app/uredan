@@ -184,7 +184,12 @@ gradient, or the flat planning accent, and never rely on hue alone.
 Figtree is the product and brand typeface. Use the variable font when
 available, with this fallback stack:
 
-`Figtree, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`
+`"Figtree Variable", Figtree, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`
+
+The bundled Fontsource variable face registers as `Figtree Variable`. Browser
+brand tokens and wordmarks must select that family before the installed Figtree
+fallback; otherwise the fixed lockup can use a wider system face and crop its
+last glyph. The master geometry and Figtree Semibold weight remain unchanged.
 
 - Wordmark: 600.
 - Display: 600, compact line height.
