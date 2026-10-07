@@ -115,7 +115,7 @@ exact merge SHA. Merge, deployment and authenticated host acceptance are separat
 receipts.
 
 Fresh Node 22 root `pnpm check`, matching app/web production builds, and the
-secret-free public MCP readiness audit passed. The latest completed
+secret-free public MCP readiness audit passed. The earlier completed
 [Full CI run](https://github.com/uredan-app/uredan/actions/runs/37248137771)
 recorded 517 passed, nine failed, four flaky and 1,230 intentional profile/input
 skips. It predates PRs #644–#646. The remaining fixture and platform-reference
@@ -148,8 +148,8 @@ database or identity was copied.
 Installed host preparation was read without invoking an agent: Codex CLI
 0.160.1 exposes MCP OAuth login with automatic/CIMD/DCR registration; Claude Code
 2.1.292 exposes native MCP login. These version/help checks do not prove a fresh
-connection or the same tool smoke in those hosts. The acceptance Preview was subsequently refreshed as recorded below; host
-validation remains pending.
+connection or the same tool smoke in those hosts. The acceptance Preview was
+subsequently refreshed as recorded below; host validation remains pending.
 
 WorkOS and Neon dashboard access currently await the business account's passkey.
 The role and Staging configuration observations below are from October 4–5;
@@ -176,10 +176,16 @@ Root checks, all builds, 519 Storybook tests and the full disposable PostgreSQL
 conformance described above also passed. These receipts do not prove OAuth or
 native-host acceptance.
 
-[PR #649](https://github.com/uredan-app/uredan/pull/649) provides the narrow
-Ubuntu mirror follow-up. Its [new Linux full matrix](https://github.com/uredan-app/uredan/actions/runs/37686605134)
+[PR #649](https://github.com/uredan-app/uredan/pull/649) merged as
+`05edb73d2f23ab855647329eac6eaab1bf994564` after all
+[required CI lanes](https://github.com/uredan-app/uredan/actions/runs/37686683587)
+passed. It provides the narrow Ubuntu mirror follow-up. Its [new Linux full matrix](https://github.com/uredan-app/uredan/actions/runs/37686605134)
 completed browser dependency installation in 89 seconds and reached tests;
-the complete matrix result is still pending.
+the complete matrix result is still pending. A subsequent protected release
+failed closed because #649's successful CI receipt records its former stacked
+base rather than the eventual `main` merge base. The tested file trees match,
+but the release contract requires both base and tree. A fresh CI-verified repair
+PR adds CI on base-ref edits and preserves the release guard.
 
 Draft [PR #640](https://github.com/uredan-app/uredan/pull/640) now contains the
 merged #648 application code. Vercel reports its refreshed acceptance Preview
