@@ -36,8 +36,15 @@ Scope the MCP/WorkOS variables and application origin to this Preview Git branch
 First prove the Neon branch and Auth endpoint are nonproduction, sign in with
 the selected validation Google account, and derive the owner from the validated
 server session. Never supply an owner ID from client input or reuse a Production
-identity record. Enable the branch's MCP flag only after complete configuration
-passes readback. Keep calendar, external work-source, and outbound-provider
+identity record. A distinct branch endpoint is not proof of an empty identity
+store: [Neon Auth branching documentation](https://neon.com/docs/auth/branching-authentication)
+explains that ordinary branching clones users, sessions and application data.
+Before any host tool reads, verify the actual branch's data provenance and a
+clean validation identity/application store using aggregate readback. If it
+contains production-derived identities or tasks, select a clean nonproduction
+store for acceptance; do not treat a cloned business-account record as a fresh
+owner or purge copied records as part of this plan. Enable the branch's MCP flag
+only after complete configuration passes readback. Keep calendar, external work-source, and outbound-provider
 capabilities disabled during this original task-tool smoke.
 
 Creating credentials and granting new access require the applicable provider
