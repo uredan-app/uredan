@@ -43,6 +43,21 @@ With both Drawer states covered, all 519 Storybook interaction/accessibility tes
 passed. Root `pnpm check`, the updated Storybook build and all package builds
 passed on Node 22. The next complete macOS/Linux matrices remain separate gates.
 
+## Follow-up: Ubuntu browser dependency installation
+
+Full CI run 37680352018 never began tests: APT retried the Azure Ubuntu mirror,
+used the runner's HTTPS fallback for release indexes, then stalled again on the
+Azure package index until cancellation more than 35 minutes later. The runner's
+[official mirror configuration](https://github.com/actions/runner-images/blob/main/images/ubuntu/scripts/build/configure-apt-sources.sh)
+lists Ubuntu HTTPS fallbacks. Remove only the failing Azure entry from that
+runner mirror list before browser installation. Bound HTTP/HTTPS connection and
+data stalls to 30 seconds with three package-download retries, using the
+[documented APT transport](https://manpages.ubuntu.com/manpages/noble/man1/apt-transport-http.1.html)
+and [retry options](https://manpages.ubuntu.com/manpages/noble/man5/apt.conf.5.html).
+Keep certificate/signature verification, browser engines, the complete matrix,
+one worker, test retry policy and the 45-minute job budget unchanged. Verify the
+next hosted installation and matrix; a shell syntax check alone is insufficient.
+
 ## Follow-up: pointer activation and rail alignment
 
 Reviewed 2026-10-07 against Full CI run 37248137771 and the installed drag
