@@ -1,6 +1,6 @@
 # MCP epic 34 implementation and release evidence
 
-Reviewed: 2026-10-07. Tracks [epic #34](https://github.com/uredan-app/uredan/issues/34).
+Reviewed: 2026-10-08. Tracks [epic #34](https://github.com/uredan-app/uredan/issues/34).
 
 ## Implemented contract
 
@@ -197,9 +197,25 @@ edits use a separate concurrency group and skip validation. A new recorder
 regression fails with the former event-SHA implementation and passes with the
 explicit checked-out SHA; all 39 release safeguard tests pass.
 
+[PR #650](https://github.com/uredan-app/uredan/pull/650) merged as
+`44f50c82235cce81ee69272da490cded1aa88809` after its actual main-retarget
+[CI run](https://github.com/uredan-app/uredan/actions/runs/37692536873) passed all
+lanes. Its receipt records base `05edb73d2f23ab855647329eac6eaab1bf994564` and
+tree `f8f6f348ef6f3c585652ee16f10062285b452d99`, matching the actual merge.
+The subsequent [protected release](https://github.com/uredan-app/uredan/actions/runs/37693792601)
+passed its provenance guard, migration, verification and promotion. Read-only
+Vercel alias metadata confirms both app and website Production READY at that
+exact merge. The redundant queued manual release was cancelled. This repairs
+the #649 release gap without a provenance override or weaker guard.
+
+The Linux visual/fixture follow-up passes root checks, all four macOS visual
+reference cases and 60 focused original pointer/theme repetitions, with 20
+intentional input/profile skips and zero retries. Its fresh complete matrices
+remain required before claiming the Linux gate passed.
+
 Draft [PR #640](https://github.com/uredan-app/uredan/pull/640) now contains the
 merged #648 application code. Vercel reports its refreshed acceptance Preview
-READY at `765fd2b4e1de62f5c6ec05e655f991fc599335bd`. An authenticated Vercel CLI
+READY at `16cb5953aaf812755de0b90946eb8471a4ff5c16`. An authenticated Vercel CLI
 request reaches the application and receives `/mcp` 404 with the feature disabled.
 No deployment-protection or provider access setting changed. WorkOS/Neon
 passkey sign-in, the separately reviewed Staging permission/configuration action,
