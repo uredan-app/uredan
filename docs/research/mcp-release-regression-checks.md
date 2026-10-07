@@ -1,5 +1,49 @@
 # MCP release browser regression follow-up
 
+## Follow-up: pointer activation and rail alignment
+
+Reviewed 2026-10-07 against Full CI run 37248137771 and the installed drag
+adapter/navigation controller. Pointer fixtures must observe activation before
+measuring timeline destinations, because dragging changes surrounding card
+geometry. The lower-half insertion fixture remeasures the same card as its gap
+opens, retaining the exact gap, dragged-card height and final order assertions.
+Quick-link pointer sorting waits for the SDK's existing `aria-grabbed` state and
+the exact destination announcement before release, then checks persisted order.
+
+Rail alignment holds recycling through two or three animation frames after
+layout/navigation. Observe committed layout and stable geometry across that
+frame boundary before a fixture sets scrollLeft directly. Retain exact recycled
+dates, leading-day keyboard focus, one-Back URL and 10–14 px inset assertions.
+Missing geometry during a cached-route transition must retry the inset assertion.
+Quick Add starts from its unique, ready, non-editable header trigger after the
+property popup closes. Filtered keyboard movement waits for pickup before its
+first arrow. Draft values and every target/order assertion remain required.
+
+These fixture repairs reuse the accepted navigation, keyboard, pointer and
+planning journeys below and introduce no product step, control, token,
+permission or capability change. Repeat affected Chromium/WebKit desktop cases
+without retries, then run root gates and both complete release matrices.
+
+The insertion target's enabled marker is already present before pickup. Wait
+for the source's `data-task-dragging=true` and stable destination geometry across
+three animation frames before moving into the card. A temporary geometry probe
+showed that the adapter can measure the collapsed layout after the scripted
+pointer stops; its collision observer ignores updates at unchanged coordinates.
+The settled probe passed ten WebKit repetitions. With instrumentation removed,
+the real gap, height and final-order fixture passed ten repetitions on each
+desktop engine without retries. Root `pnpm check` and matching product builds
+also passed. The complete macOS/Linux matrices remain separate open gates.
+
+The Linux Chromium 375 px Planner screenshot and its retry are byte-identical
+(SHA-256 `2b18edb55ea035b094dbb0768575297512d41021b704287c25b4f1e7a1fb4e1f`).
+Visual inspection of the actual image and pixel diff confirms matching layout,
+cards, controls and content, with differences concentrated around glyphs.
+[Playwright documents platform-specific rendering references](https://playwright.dev/docs/test-snapshots).
+Keep one explicit Linux reference for that failing frame, taken unchanged from
+run 37248137771. Keep the macOS reference, all other images, the 1% pixel budget
+and 0.2 color threshold. Verify the new reference in the next complete Linux
+run; importing the reviewed image alone is not a passing release gate.
+
 Reviewed 2026-10-05 for #34/#43. This follow-up changes test infrastructure and
 fixtures; the production journeys, controls, capabilities, and visual system
 remain as accepted on `main`.

@@ -147,7 +147,11 @@ test("matches the approved planner, date picker, task details, and website visua
   await gotoPlanner(page);
   await expect(page.locator("html")).toHaveAttribute("data-logo-phase", "day");
   await page.evaluate(async () => document.fonts.ready);
-  await expect(page).toHaveScreenshot("planner.png");
+  const plannerReference =
+    process.platform === "linux" && testInfo.project.name === "chromium-mobile-375"
+      ? "planner-linux.png"
+      : "planner.png";
+  await expect(page).toHaveScreenshot(plannerReference);
 
   await openPlannerTaskPlanning(page, "demo-focus", "Shape the day before it shapes you");
   const dayPicker = plannerTaskDayPicker(page);

@@ -217,14 +217,16 @@ test("configures, filters, dismisses, and restores desktop Planner quick links",
   const planningItem = sidebar.locator('[data-planner-quick-link-item="list:demo-planning"]');
   const allTasksItem = sidebar.locator('[data-planner-quick-link-item="smart:all"]');
   const planningBox = await planning.boundingBox();
-  const allTasksBox = await allTasks.boundingBox();
-  if (!planningBox || !allTasksBox) throw new Error("Quick-link drag targets are not visible.");
+  if (!planningBox) throw new Error("Quick-link drag source is not visible.");
   await page.mouse.move(
     planningBox.x + planningBox.width / 2,
     planningBox.y + planningBox.height / 2
   );
   await page.mouse.down();
   await page.mouse.move(planningBox.x + planningBox.width / 2, planningBox.y - 8, { steps: 4 });
+  await expect(planning).toHaveAttribute("aria-grabbed", "true");
+  const allTasksBox = await allTasks.boundingBox();
+  if (!allTasksBox) throw new Error("Quick-link drag destination is not visible.");
   await page.mouse.move(
     allTasksBox.x + allTasksBox.width / 2,
     allTasksBox.y + allTasksBox.height / 2,
@@ -232,6 +234,7 @@ test("configures, filters, dismisses, and restores desktop Planner quick links",
       steps: 12
     }
   );
+  await expect(sidebar.getByRole("status")).toHaveText("Planning over position 1 of 5.");
   await page.mouse.up();
   await expect
     .poll(async () =>
@@ -348,12 +351,33 @@ async function plannerGroupInset(page: Page, group: string): Promise<number> {
     );
     const rail = document.querySelector<HTMLElement>("[data-planner-left-rail]");
     const scroller = document.querySelector<HTMLElement>("[data-planner-scroll-container]");
-    if (!column || !scroller) throw new Error(`Planner group ${targetGroup} is not rendered.`);
+    // Missing geometry during a cached-route transition must fail and retry
+    // the inset expectation rather than abort the poll.
+    if (!column || !scroller) return Number.NaN;
 
     const visibleRailEdge =
       rail?.getBoundingClientRect().right ?? scroller.getBoundingClientRect().left;
     return column.getBoundingClientRect().left - visibleRailEdge;
   }, group);
+}
+
+async function expectPlannerRailSettled(page: Page): Promise<void> {
+  await expect
+    .poll(() =>
+      page.locator("[data-planner-scroll-container]").evaluate(async (element) => {
+        const geometry = () => {
+          const bounds = element.getBoundingClientRect();
+          return [element.scrollLeft, element.scrollWidth, bounds.left, bounds.width].join(":");
+        };
+        const before = geometry();
+        // Navigation releases alignment/recycling after three frames.
+        for (let frame = 0; frame < 3; frame += 1) {
+          await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+        }
+        return before === geometry();
+      })
+    )
+    .toBe(true);
 }
 
 async function scrollPlannerToLeadingDay(page: Page, date: string): Promise<void> {
@@ -382,6 +406,8 @@ test("enters the recycled desktop rail at its leading visible day without repagi
   );
   await gotoPlanner(page);
   await page.getByRole("button", { name: "Collapse Braindump" }).click();
+  await expect(page.getByRole("button", { name: "Show Braindump" })).toBeVisible();
+  await expectPlannerRailSettled(page);
 
   const scroller = page.locator("[data-planner-scroll-container]");
   await scroller.evaluate((element) => {
@@ -516,6 +542,7 @@ test("keeps the week Backlog first in the continuous dated rail", async ({ page 
     });
     await page.getByRole("button", { name: "Return to Today" }).click();
     await expectWeekAligned();
+    await expectPlannerRailSettled(page);
 
     await scroller.evaluate((element) => {
       element.scrollLeft = element.scrollWidth;
