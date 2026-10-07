@@ -53,5 +53,21 @@ export const BottomMobile: Story = {
 
     await userEvent.keyboard("{Escape}");
     await waitFor(() => expect(trigger).toHaveFocus());
+    await waitFor(() => expect(document.querySelector('[data-slot="drawer-popup"]')).toBeNull());
+  }
+};
+
+export const BottomMobileOpen: Story = {
+  ...BottomMobile,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(canvas.getByRole("button", { name: "Open views" }));
+    const body = within(document.body);
+    const popup = body.getByRole("dialog", { name: "Views" });
+    await expect(popup).toHaveAttribute("data-open");
+    await waitFor(() => expect(popup).not.toHaveAttribute("data-starting-style"));
+    await Promise.allSettled(popup.getAnimations().map((animation) => animation.finished));
+    await expect(body.getByRole("button", { name: "Done" })).toBeVisible();
+    // The automatic accessibility scan must also cover the fully opened drawer.
   }
 };

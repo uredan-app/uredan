@@ -163,6 +163,18 @@ describe("NotificationToaster", () => {
     notifications.dismiss(autoId);
   });
 
+  it("ignores missing messages while preserving native returned-ID dismissal", () => {
+    notifications.dismiss("unit-never-published");
+    expect(sonner.toast.dismiss).not.toHaveBeenCalled();
+
+    sonner.toast.info.mockReturnValueOnce("unit-unkeyed-message");
+    const id = notifications.info("Saved without a caller ID");
+    sonner.toast.getToasts.mockReturnValueOnce([{ id }]);
+    notifications.dismiss(id);
+    expect(sonner.toast.dismiss).toHaveBeenCalledOnce();
+    expect(sonner.toast.dismiss).toHaveBeenCalledWith(id);
+  });
+
   it("gives messages after global dismissal a new lifetime", () => {
     notifications.error("First", { id: "unit-dismiss-all" });
     const first = sonner.toast.error.mock.calls[0]![1]!.id;

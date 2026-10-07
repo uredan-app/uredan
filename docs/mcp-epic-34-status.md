@@ -99,9 +99,15 @@ Later accepted decisions supersede several original issue details:
   cannot remove the replacement; dismiss-all explicitly marks retained messages.
   Merge: `388f8c7006f82e3947c5feefb80573c105ff527d`.
 
+- [PR #647](https://github.com/uredan-app/uredan/pull/647) observes pointer
+  activation and settled card/rail geometry, awaits quick-link and Quick Add
+  interaction state, and adds one reviewed Linux Planner rendering reference
+  without changing image thresholds or behavioral assertions.
+  Merge: `4e376df5b2407cb4dd8753e3682582b7e665762c`.
+
 ## Verification on October 7
 
-The twelve merged PRs above are ancestors of fetched `origin/main`.
+The thirteen merged PRs above are ancestors of fetched `origin/main`.
 [PR #646 required CI](https://github.com/uredan-app/uredan/actions/runs/37252394869)
 and its [protected release](https://github.com/uredan-app/uredan/actions/runs/37252993647)
 passed. Read-only Vercel deployment metadata reports Production READY for that
@@ -116,7 +122,37 @@ skips. It predates PRs #644–#646. The remaining fixture and platform-reference
 follow-up is recorded in [browser regressions](research/mcp-release-regression-checks.md).
 Focused repetitions do not satisfy the complete browser gate.
 
-WorkOS dashboard access currently awaits the business account's passkey.
+[PR #647 required CI](https://github.com/uredan-app/uredan/actions/runs/37680307913)
+and its [protected release](https://github.com/uredan-app/uredan/actions/runs/37681303915)
+passed; Vercel reports Production READY for merge SHA
+`4e376df5b2407cb4dd8753e3682582b7e665762c`. The complete macOS matrix on its
+source head recorded 528 passed, two failed and 1,230 intentional skips with
+retries disabled. All fixtures changed by #647 passed. The two remaining cases
+are focused-card shortcut sequencing and intermittent WebKit offline-notice
+publication; their traced follow-up is in the regression review above.
+
+The traced notification/interaction follow-up passes eight notification unit
+tests, all 519 Storybook interaction/accessibility tests, root `pnpm check`,
+Storybook and all package builds. The original failing browser workflows pass
+30 repetitions without retries. These checks do not replace a complete matrix.
+The renewed Linux [Full CI run](https://github.com/uredan-app/uredan/actions/runs/37680352018)
+was cancelled after its browser dependency installation stalled on the runner's
+Azure Ubuntu APT mirror for over 35 minutes. No browser tests began in that run.
+
+Fresh loopback-only PostgreSQL conformance passed against an empty cluster:
+all 48 migrations applied and reran idempotently, 30 application tests
+(including 11 MCP cases), 183 database capability tests and 21 migration
+integration tests passed. The test server was stopped afterward. No production
+database or identity was copied.
+
+Installed host preparation was read without invoking an agent: Codex CLI
+0.160.1 exposes MCP OAuth login with automatic/CIMD/DCR registration; Claude Code
+2.1.292 exposes native MCP login. These version/help checks do not prove a fresh
+connection or the same tool smoke in those hosts. The acceptance Preview remains
+READY at its earlier `0945248471a28b54cdc156ea061cbf96faf37070` head and must be
+refreshed to the reviewed release before host validation.
+
+WorkOS and Neon dashboard access currently await the business account's passkey.
 The role and Staging configuration observations below are from October 4–5;
 they have not been refreshed through that sign-in barrier. The reviewed Staging
 permission/configuration change still awaits its separate security confirmation.
