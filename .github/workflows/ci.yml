@@ -38,10 +38,7 @@ env:
   UREDAN_BILLING_MODE: mock
   UREDAN_MCP_ENABLED: "false"
   UREDAN_E2E_SERVER_MODE: development
-  MIGRATION_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before || '' }}
   MIGRATION_TEST_DATABASE_URL_UNPOOLED: postgresql://postgres:postgres@localhost:5432/uredan_migration_test
-  TURBO_SCM_BASE: ${{ github.event.pull_request.base.sha || '' }}
-  TURBO_SCM_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
 
 jobs:
   classify:
@@ -55,6 +52,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 3
     outputs:
+      merge_sha: ${{ steps.pin.outputs.merge_sha }}
+      base_sha: ${{ steps.pin.outputs.base_sha }}
       all: ${{ steps.impact.outputs.all }}
       app: ${{ steps.impact.outputs.app }}
       browser: ${{ steps.impact.outputs.browser }}
@@ -67,12 +66,33 @@ jobs:
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
+          # A base-edit event can retain the former synthetic merge in github.sha.
+          ref: ${{ github.event_name == 'pull_request' && format('refs/pull/{0}/merge', github.event.number) || github.sha }}
+
+      - name: Pin the checked-out validation commit
+        id: pin
+        env:
+          CI_EVENT_NAME: ${{ github.event_name }}
+          CI_BASE_REF: ${{ github.event.pull_request.base.ref }}
+          CI_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          merge_sha="$(git rev-parse HEAD)"
+          if [ "$CI_EVENT_NAME" = "pull_request" ]; then
+            read -r base_sha head_sha extra_parent <<< "$(git show -s --format=%P HEAD)"
+            current_base_sha="$(git rev-parse "origin/$CI_BASE_REF")"
+            if [ -n "$extra_parent" ] || [ "$head_sha" != "$CI_HEAD_SHA" ] || [ "$base_sha" != "$current_base_sha" ]; then
+              echo "::error::The PR merge is stale or does not match the requested head/base."
+              exit 1
+            fi
+            echo "base_sha=$base_sha" >> "$GITHUB_OUTPUT"
+          fi
+          echo "merge_sha=$merge_sha" >> "$GITHUB_OUTPUT"
 
       - name: Classify CI impact
         id: impact
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          BASE_SHA: ${{ steps.pin.outputs.base_sha }}
+          HEAD_SHA: ${{ steps.pin.outputs.merge_sha }}
         run: |
           if [[ "${{ github.event_name }}" == "pull_request" ]]; then
             node scripts/ci-impact.mjs \
@@ -88,11 +108,15 @@ jobs:
     needs: classify
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    env:
+      TURBO_SCM_BASE: ${{ needs.classify.outputs.base_sha }}
+      TURBO_SCM_HEAD: ${{ needs.classify.outputs.merge_sha }}
     steps:
       - name: Check out repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
+          ref: ${{ needs.classify.outputs.merge_sha }}
 
       - name: Install pnpm
         uses: pnpm/action-setup@f40ffcd9367d9f12939873eb1018b921a783ffaa # v4
@@ -115,8 +139,8 @@ jobs:
 
       - name: Check affected formatting
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          BASE_SHA: ${{ needs.classify.outputs.base_sha }}
+          HEAD_SHA: ${{ needs.classify.outputs.merge_sha }}
         run: |
           if [[ "${{ github.event_name }}" == "pull_request" ]]; then
             pnpm format:changed --base "$BASE_SHA" --head "$HEAD_SHA"
@@ -161,8 +185,8 @@ jobs:
       - name: Test affected workspaces
         if: needs.classify.outputs.code == 'true'
         env:
-          VITEST_CHANGED_BASE: ${{ github.event.pull_request.base.sha || '' }}
-          VITEST_CHANGED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+          VITEST_CHANGED_BASE: ${{ needs.classify.outputs.base_sha || '' }}
+          VITEST_CHANGED_HEAD: ${{ needs.classify.outputs.merge_sha }}
         run: |
           if [[ "${{ needs.classify.outputs.all }}" == "true" ]]; then
             VITEST_FORCE_FULL=1 pnpm test
@@ -191,11 +215,16 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
+    env:
+      TURBO_SCM_BASE: ${{ needs.classify.outputs.base_sha }}
+      TURBO_SCM_HEAD: ${{ needs.classify.outputs.merge_sha }}
+      MIGRATION_BASE_SHA: ${{ needs.classify.outputs.base_sha }}
     steps:
       - name: Check out repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
+          ref: ${{ needs.classify.outputs.merge_sha }}
 
       - name: Install pnpm
         uses: pnpm/action-setup@f40ffcd9367d9f12939873eb1018b921a783ffaa # v4
@@ -272,9 +301,14 @@ jobs:
       needs.classify.outputs.web == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    env:
+      TURBO_SCM_BASE: ${{ needs.classify.outputs.base_sha }}
+      TURBO_SCM_HEAD: ${{ needs.classify.outputs.merge_sha }}
     steps:
       - name: Check out repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ needs.classify.outputs.merge_sha }}
 
       - name: Install pnpm
         uses: pnpm/action-setup@f40ffcd9367d9f12939873eb1018b921a783ffaa # v4
@@ -388,6 +422,8 @@ jobs:
       - name: Check out the tested merge
         if: github.event_name == 'pull_request'
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ needs.classify.outputs.merge_sha }}
 
       - name: Require every affected macro-lane to pass
         env:
@@ -427,5 +463,6 @@ jobs:
         if: github.event_name == 'pull_request'
         env:
           CI_PULL_REQUEST_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          CI_PULL_REQUEST_MERGE_SHA: ${{ needs.classify.outputs.merge_sha }}
           GITHUB_TOKEN: ${{ github.token }}
         run: node scripts/release-production.mjs --record-pr-ci-merge

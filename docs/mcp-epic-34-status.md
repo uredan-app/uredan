@@ -180,12 +180,22 @@ native-host acceptance.
 `05edb73d2f23ab855647329eac6eaab1bf994564` after all
 [required CI lanes](https://github.com/uredan-app/uredan/actions/runs/37686683587)
 passed. It provides the narrow Ubuntu mirror follow-up. Its [new Linux full matrix](https://github.com/uredan-app/uredan/actions/runs/37686605134)
-completed browser dependency installation in 89 seconds and reached tests;
-the complete matrix result is still pending. A subsequent protected release
+completed browser dependency installation in 89 seconds, then recorded **526
+passed, one failed, three flaky and 1,230 intentional skips**. The failed case
+is the Chromium 375 px date-picker visual reference; the first-attempt failures
+are scheduled pointer placement, sign-in theme transition and upper-card pointer
+insertion. Its traces remain diagnostic evidence; the Linux gate remains open.
+A subsequent protected release
 failed closed because #649's successful CI receipt records its former stacked
 base rather than the eventual `main` merge base. The tested file trees match,
 but the release contract requires both base and tree. A fresh CI-verified repair
-PR adds CI on base-ref edits and preserves the release guard.
+PR adds CI on base-ref edits and preserves the release guard. Actual retargeting
+also exposed a stale event merge SHA: CI now resolves the current PR merge ref,
+checks its two parents against the requested head and current base, and pins that
+commit across every validation lane and the provenance recorder. Metadata-only
+edits use a separate concurrency group and skip validation. A new recorder
+regression fails with the former event-SHA implementation and passes with the
+explicit checked-out SHA; all 39 release safeguard tests pass.
 
 Draft [PR #640](https://github.com/uredan-app/uredan/pull/640) now contains the
 merged #648 application code. Vercel reports its refreshed acceptance Preview
