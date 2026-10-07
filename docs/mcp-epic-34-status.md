@@ -148,15 +148,47 @@ database or identity was copied.
 Installed host preparation was read without invoking an agent: Codex CLI
 0.160.1 exposes MCP OAuth login with automatic/CIMD/DCR registration; Claude Code
 2.1.292 exposes native MCP login. These version/help checks do not prove a fresh
-connection or the same tool smoke in those hosts. The acceptance Preview remains
-READY at its earlier `0945248471a28b54cdc156ea061cbf96faf37070` head and must be
-refreshed to the reviewed release before host validation.
+connection or the same tool smoke in those hosts. The acceptance Preview was subsequently refreshed as recorded below; host
+validation remains pending.
 
 WorkOS and Neon dashboard access currently await the business account's passkey.
 The role and Staging configuration observations below are from October 4–5;
 they have not been refreshed through that sign-in barrier. The reviewed Staging
 permission/configuration change still awaits its separate security confirmation.
 No production or preview OAuth configuration was changed in this follow-up.
+
+## Completed validation follow-up on October 7
+
+[PR #648](https://github.com/uredan-app/uredan/pull/648) merged as
+`6355489eec41317eff049d1dd39326efd1653027` after
+[required CI](https://github.com/uredan-app/uredan/actions/runs/37685556260) passed.
+Its [protected release](https://github.com/uredan-app/uredan/actions/runs/37686967009)
+passed, and read-only Vercel metadata confirms Production READY for that exact
+merge SHA. Its missing-notification guard preserves active logical/native-ID
+dismissal; the shortcut fixture awaits existing source-day focus restoration;
+Drawer accessibility coverage now includes settled-open and fully closed states.
+
+The complete macOS matrix on its committed source head
+`eb5056033c09800db3051842ccdfcf9104c89130` passed **530 tests**, with **1,230
+intentional profile/input skips**, **zero retries**, and a 13.7-minute duration.
+The earlier 528-pass/two-failure run remains historical diagnostic evidence.
+Root checks, all builds, 519 Storybook tests and the full disposable PostgreSQL
+conformance described above also passed. These receipts do not prove OAuth or
+native-host acceptance.
+
+[PR #649](https://github.com/uredan-app/uredan/pull/649) provides the narrow
+Ubuntu mirror follow-up. Its [new Linux full matrix](https://github.com/uredan-app/uredan/actions/runs/37686605134)
+completed browser dependency installation in 89 seconds and reached tests;
+the complete matrix result is still pending.
+
+Draft [PR #640](https://github.com/uredan-app/uredan/pull/640) now contains the
+merged #648 application code. Vercel reports its refreshed acceptance Preview
+READY at `765fd2b4e1de62f5c6ec05e655f991fc599335bd`. An authenticated Vercel CLI
+request reaches the application and receives `/mcp` 404 with the feature disabled.
+No deployment-protection or provider access setting changed. WorkOS/Neon
+passkey sign-in, the separately reviewed Staging permission/configuration action,
+and fresh OAuth/host acceptance remain open. Keep the draft branch through
+validation and teardown.
 
 ## Verification on October 4–5
 

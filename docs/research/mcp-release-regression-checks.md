@@ -41,7 +41,10 @@ passed; this is not a claimed baseline reproduction of the intermittent failure.
 
 With both Drawer states covered, all 519 Storybook interaction/accessibility tests
 passed. Root `pnpm check`, the updated Storybook build and all package builds
-passed on Node 22. The next complete macOS/Linux matrices remain separate gates.
+passed on Node 22. The subsequent complete macOS run on committed head
+`eb5056033c09800db3051842ccdfcf9104c89130` passed 530 tests with 1,230
+intentional skips and zero retries in 13.7 minutes. The Linux matrix and fresh
+external-host acceptance remain separate gates.
 
 ## Follow-up: pointer activation and rail alignment
 
