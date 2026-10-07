@@ -122,6 +122,11 @@ const notifications = {
     }
     const presentationId = activeNotificationIds.get(id);
     activeNotificationIds.delete(id);
+    // Sonner broadcasts unknown IDs too, rerendering even an empty toaster.
+    // Avoid reopening its subscription during an unrelated status publication.
+    if (presentationId === undefined && !toast.getToasts().some((toast) => toast.id === id)) {
+      return id;
+    }
     return toast.dismiss(presentationId ?? id);
   }
 };

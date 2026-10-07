@@ -1,5 +1,48 @@
 # MCP release browser regression follow-up
 
+## Follow-up: notification subscription and shortcut focus
+
+Reviewed 2026-10-07 after the complete macOS matrix recorded 528 passed, two
+failed and 1,230 intentional profile/input skips without retries. All fixtures
+from PR #647 passed. A focused shortcut sequence must await the move's observed
+source-day Plan-button focus restoration before focusing another task and
+sending Duplicate. Keep clipboard, completion, destination, duplication and
+read-only assertions.
+
+The WebKit offline trace is a publication failure: `navigator.onLine` is false,
+the offline event fires, Planner publishes the exact notice and Sonner retains
+it, but the mounted toaster sometimes never renders it. Eight instrumented
+repetitions produced four failures. Sonner 2.0.7 broadcasts dismissal of unknown
+IDs and recreates even an empty toast array; its subscription depends on that
+array. Planner's idle-state dismissal can therefore reopen the subscription
+while a sibling publishes the offline state. Skip a dismissal when the logical
+ID has no active presentation and the raw ID is absent from Sonner's active
+store. Keep dismissal for active logical IDs and native unkeyed IDs, caller
+feedback, explicit durations and cold-start replay. This changes no journey
+step or message. Remove diagnostic instrumentation before verification, then
+run notification coverage, Storybook, repeated original browser cases and the
+complete browser gate.
+
+The unknown-ID regression fails with the previous adapter (one failed, seven
+passed). With the guard and instrumentation removed, the original offline and
+reconnect case passed ten repetitions on each desktop engine, and the focused
+shortcut case passed ten Chromium repetitions. WebKit's inapplicable focused
+shortcut profile remains explicitly skipped. These 30 passes used no retries;
+they are separate from the next full-matrix receipt.
+
+The complete Storybook run passed all fourteen notification stories but exposed
+an exit-state `aria-hidden-focus` failure in the existing Drawer story. Its play
+function ends when focus returns, before requiring the closing popup and focus
+guards to leave the DOM. Keep that focus assertion and await popup removal
+before the automatic scan. Add a separate settled-open Drawer story so the
+accessibility gate covers both open and closed states. No accessibility rule,
+Drawer behavior or animation is changed. A fresh pre-guard Storybook baseline
+passed; this is not a claimed baseline reproduction of the intermittent failure.
+
+With both Drawer states covered, all 519 Storybook interaction/accessibility tests
+passed. Root `pnpm check`, the updated Storybook build and all package builds
+passed on Node 22. The next complete macOS/Linux matrices remain separate gates.
+
 ## Follow-up: pointer activation and rail alignment
 
 Reviewed 2026-10-07 against Full CI run 37248137771 and the installed drag

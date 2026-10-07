@@ -665,6 +665,10 @@ test("runs frequent actions and opens the full task menu from a focused card", a
   await expect(plannerActionStatus(page)).toContainText(
     "Moved Review launch notes to Tuesday, July 28, 2026."
   );
+  // Let the move's scheduled source-day focus restoration finish before the next shortcut.
+  await expect(
+    page.getByRole("button", { name: "Plan Monday, July 27, 2026", exact: true })
+  ).toBeFocused();
 
   await plannerTaskDetails(page, "demo-focus", title, "2026-07-27").focus();
   await page.keyboard.press("Shift+d");
