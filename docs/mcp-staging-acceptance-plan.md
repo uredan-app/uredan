@@ -1,7 +1,7 @@
 # MCP epic 34 isolated host acceptance plan
 
-Prepared 2026-10-05; source refreshed 2026-10-07 through merged PR #648
-(`6355489eec41317eff049d1dd39326efd1653027`). This is pending provider setup
+Prepared 2026-10-05; source refreshed 2026-10-08 through merged PR #651
+(`dbe60b5dfa73a851e228e9d1a8cf3ded56939413`). This is pending provider setup
 and actual host evidence, not a release approval. Tracks #34, #40, #42, #43, and #475.
 
 ## Test deployment
@@ -16,6 +16,12 @@ Use the Uredan WorkOS project's existing **Staging** environment. The October
 and DCR, and unset MCP resource and external sign-in URI. Dashboard readback
 currently awaits the business account's passkey; refresh those observations
 before configuration. Production configuration remains a separate authority.
+
+The October 8 Vercel branch-specific environment inventory contains no overrides
+for this Preview branch. The preceding reviewed deployment remains feature-disabled
+and returns `/mcp` 404 through authenticated Vercel access. Neither observation
+proves the branch's identity/data provenance or a working Staging OAuth mapping;
+those require provider readback before the configuration below.
 
 ## Reviewed configuration
 
