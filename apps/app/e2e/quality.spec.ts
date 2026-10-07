@@ -167,7 +167,11 @@ test("matches the approved planner, date picker, task details, and website visua
     await plannerTaskDetails(page, "demo-focus", "Shape the day before it shapes you").click();
   }
   await expect(plannerTaskInspector(page)).toBeVisible();
-  await expect(page).toHaveScreenshot("task-details.png", denseOverlayScreenshotOptions);
+  const taskDetailsReference =
+    process.platform === "linux" && testInfo.project.name === "chromium-mobile-375"
+      ? "task-details-linux.png"
+      : "task-details.png";
+  await expect(page).toHaveScreenshot(taskDetailsReference, denseOverlayScreenshotOptions);
 
   await gotoWebsite(page);
   await page.evaluate(async () => document.fonts.ready);

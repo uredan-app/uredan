@@ -573,17 +573,13 @@ test("moves a sidebar-filtered task across days with the keyboard", async ({ pag
   await expect(dragStatus).toHaveText(
     /^(?:Picked up )?Shape the day before it shapes you(?:\.|, Monday, July 27, 2026, position 1 of 2\.)$/
   );
-  let reachedTuesday = false;
-  for (let step = 0; step < 8; step += 1) {
-    const previousStatus = await dragStatus.textContent();
-    await page.keyboard.press("ArrowRight");
-    await expect.poll(() => dragStatus.textContent()).not.toBe(previousStatus);
-    if ((await dragStatus.textContent())?.includes("Tuesday, July 28, 2026")) {
-      reachedTuesday = true;
-      break;
-    }
-  }
-  expect(reachedTuesday).toBe(true);
+  const source = plannerTask(page, "demo-focus", "2026-07-27");
+  await expect(source).toHaveAttribute("data-task-dragging", "true");
+  await waitForStableDragGeometry(source);
+  await page.keyboard.press("ArrowRight");
+  await expect(dragStatus).toHaveText(
+    /^Shape the day before it shapes you, Tuesday, July 28, 2026, position [12] of 2\.$/
+  );
   await page.keyboard.press("Space");
 
   await expect(plannerActionStatus(page)).toHaveText(
