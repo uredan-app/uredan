@@ -3,6 +3,25 @@ import { expect, type Locator, type Page } from "@playwright/test";
 export const taskCardInteractiveSelector =
   'a[href], button:not([data-task-card-details]), input, textarea, select, summary, [role="button"], [role="link"], [contenteditable="true"]';
 
+export async function waitForStableDragGeometry(target: Locator): Promise<void> {
+  await expect
+    .poll(() =>
+      target.evaluate(async (element) => {
+        const geometry = () => {
+          const bounds = element.getBoundingClientRect();
+          return [bounds.left, bounds.top, bounds.width, bounds.height].join(":");
+        };
+        const before = geometry();
+        // Let the drag adapter observe layout changes before moving the pointer.
+        for (let frame = 0; frame < 3; frame += 1) {
+          await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+        }
+        return before === geometry();
+      })
+    )
+    .toBe(true);
+}
+
 export async function emptyDesktopPlannerPoint(page: Page): Promise<{ x: number; y: number }> {
   const point = await page.evaluate(() => {
     const excludedSelector =

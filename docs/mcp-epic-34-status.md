@@ -1,6 +1,6 @@
 # MCP epic 34 implementation and release evidence
 
-Reviewed: 2026-10-07. Tracks [epic #34](https://github.com/uredan-app/uredan/issues/34).
+Reviewed: 2026-10-08. Tracks [epic #34](https://github.com/uredan-app/uredan/issues/34).
 
 ## Implemented contract
 
@@ -115,7 +115,7 @@ exact merge SHA. Merge, deployment and authenticated host acceptance are separat
 receipts.
 
 Fresh Node 22 root `pnpm check`, matching app/web production builds, and the
-secret-free public MCP readiness audit passed. The latest completed
+secret-free public MCP readiness audit passed. The earlier completed
 [Full CI run](https://github.com/uredan-app/uredan/actions/runs/37248137771)
 recorded 517 passed, nine failed, four flaky and 1,230 intentional profile/input
 skips. It predates PRs #644–#646. The remaining fixture and platform-reference
@@ -148,15 +148,79 @@ database or identity was copied.
 Installed host preparation was read without invoking an agent: Codex CLI
 0.160.1 exposes MCP OAuth login with automatic/CIMD/DCR registration; Claude Code
 2.1.292 exposes native MCP login. These version/help checks do not prove a fresh
-connection or the same tool smoke in those hosts. The acceptance Preview remains
-READY at its earlier `0945248471a28b54cdc156ea061cbf96faf37070` head and must be
-refreshed to the reviewed release before host validation.
+connection or the same tool smoke in those hosts. The acceptance Preview was
+subsequently refreshed as recorded below; host validation remains pending.
 
 WorkOS and Neon dashboard access currently await the business account's passkey.
 The role and Staging configuration observations below are from October 4–5;
 they have not been refreshed through that sign-in barrier. The reviewed Staging
 permission/configuration change still awaits its separate security confirmation.
 No production or preview OAuth configuration was changed in this follow-up.
+
+## Completed validation follow-up on October 7
+
+[PR #648](https://github.com/uredan-app/uredan/pull/648) merged as
+`6355489eec41317eff049d1dd39326efd1653027` after
+[required CI](https://github.com/uredan-app/uredan/actions/runs/37685556260) passed.
+Its [protected release](https://github.com/uredan-app/uredan/actions/runs/37686967009)
+passed, and read-only Vercel metadata confirms Production READY for that exact
+merge SHA. Its missing-notification guard preserves active logical/native-ID
+dismissal; the shortcut fixture awaits existing source-day focus restoration;
+Drawer accessibility coverage now includes settled-open and fully closed states.
+
+The complete macOS matrix on its committed source head
+`eb5056033c09800db3051842ccdfcf9104c89130` passed **530 tests**, with **1,230
+intentional profile/input skips**, **zero retries**, and a 13.7-minute duration.
+The earlier 528-pass/two-failure run remains historical diagnostic evidence.
+Root checks, all builds, 519 Storybook tests and the full disposable PostgreSQL
+conformance described above also passed. These receipts do not prove OAuth or
+native-host acceptance.
+
+[PR #649](https://github.com/uredan-app/uredan/pull/649) merged as
+`05edb73d2f23ab855647329eac6eaab1bf994564` after all
+[required CI lanes](https://github.com/uredan-app/uredan/actions/runs/37686683587)
+passed. It provides the narrow Ubuntu mirror follow-up. Its [new Linux full matrix](https://github.com/uredan-app/uredan/actions/runs/37686605134)
+completed browser dependency installation in 89 seconds, then recorded **526
+passed, one failed, three flaky and 1,230 intentional skips**. The failed case
+is the Chromium 375 px date-picker visual reference; the first-attempt failures
+are scheduled pointer placement, sign-in theme transition and upper-card pointer
+insertion. Its traces remain diagnostic evidence; the Linux gate remains open.
+A subsequent protected release
+failed closed because #649's successful CI receipt records its former stacked
+base rather than the eventual `main` merge base. The tested file trees match,
+but the release contract requires both base and tree. A fresh CI-verified repair
+PR adds CI on base-ref edits and preserves the release guard. Actual retargeting
+also exposed a stale event merge SHA: CI now resolves the current PR merge ref,
+checks its two parents against the requested head and current base, and pins that
+commit across every validation lane and the provenance recorder. Metadata-only
+edits use a separate concurrency group and skip validation. A new recorder
+regression fails with the former event-SHA implementation and passes with the
+explicit checked-out SHA; all 39 release safeguard tests pass.
+
+[PR #650](https://github.com/uredan-app/uredan/pull/650) merged as
+`44f50c82235cce81ee69272da490cded1aa88809` after its actual main-retarget
+[CI run](https://github.com/uredan-app/uredan/actions/runs/37692536873) passed all
+lanes. Its receipt records base `05edb73d2f23ab855647329eac6eaab1bf994564` and
+tree `f8f6f348ef6f3c585652ee16f10062285b452d99`, matching the actual merge.
+The subsequent [protected release](https://github.com/uredan-app/uredan/actions/runs/37693792601)
+passed its provenance guard, migration, verification and promotion. Read-only
+Vercel alias metadata confirms both app and website Production READY at that
+exact merge. The redundant queued manual release was cancelled. This repairs
+the #649 release gap without a provenance override or weaker guard.
+
+The Linux visual/fixture follow-up passes root checks, all four macOS visual
+reference cases and 60 focused original pointer/theme repetitions, with 20
+intentional input/profile skips and zero retries. Its fresh complete matrices
+remain required before claiming the Linux gate passed.
+
+Draft [PR #640](https://github.com/uredan-app/uredan/pull/640) now contains the
+merged #648 application code. Vercel reports its refreshed acceptance Preview
+READY at `16cb5953aaf812755de0b90946eb8471a4ff5c16`. An authenticated Vercel CLI
+request reaches the application and receives `/mcp` 404 with the feature disabled.
+No deployment-protection or provider access setting changed. WorkOS/Neon
+passkey sign-in, the separately reviewed Staging permission/configuration action,
+and fresh OAuth/host acceptance remain open. Keep the draft branch through
+validation and teardown.
 
 ## Verification on October 4–5
 

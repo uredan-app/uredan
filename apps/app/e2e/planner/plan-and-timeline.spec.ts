@@ -15,7 +15,7 @@ import {
   plannerTaskInspector,
   runsInteractionChecks
 } from "../helpers";
-import { nonInteractiveTaskCardPoint } from "./helpers";
+import { nonInteractiveTaskCardPoint, waitForStableDragGeometry } from "./helpers";
 
 test.use({ serviceWorkers: "block" });
 
@@ -225,6 +225,11 @@ test("reorders full Plan task cards and drops one onto a snapped scheduled start
   await dayPlanButton(page).click();
 
   const planList = page.locator("[data-day-plan-task-list]");
+  await expect(
+    page.getByText("Calendar events could not be loaded. Your tasks are unaffected.", {
+      exact: true
+    })
+  ).toBeVisible();
   const taskRows = planList.locator('[data-task-id]:not([aria-hidden="true"])');
   await expect(taskRows).toHaveCount(2);
   await expect(taskRows.nth(0)).toHaveAttribute("data-task-id", "demo-focus");
@@ -259,11 +264,19 @@ test("reorders full Plan task cards and drops one onto a snapped scheduled start
   await page.mouse.down();
   await page.mouse.move(scheduleStart.x + 12, scheduleStart.y + 8, { steps: 3 });
   await expect(taskToSchedule).toHaveAttribute("data-task-dragging", "true");
-  const targetBox = await target.boundingBox();
-  expect(targetBox).not.toBeNull();
-  await page.mouse.move(targetBox!.x + targetBox!.width / 2, targetBox!.y + targetBox!.height / 2, {
-    steps: 16
-  });
+  await waitForStableDragGeometry(target);
+  await expect
+    .poll(async () => {
+      const targetBox = await target.boundingBox();
+      expect(targetBox).not.toBeNull();
+      await page.mouse.move(
+        targetBox!.x + targetBox!.width / 2,
+        targetBox!.y + targetBox!.height / 2,
+        { steps: 4 }
+      );
+      return target.getAttribute("data-drop-target");
+    })
+    .toBe("true");
   await expect(target).toHaveAttribute("data-drop-target", "true");
   await expect(plannerDragStatus(page)).toHaveText("Review launch notes, schedule at 11:30.");
   await page.mouse.up();

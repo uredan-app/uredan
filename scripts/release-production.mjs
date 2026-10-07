@@ -302,7 +302,7 @@ export async function recordPullRequestCiMergeProvenance(
 ) {
   const token = required(environment, "GITHUB_TOKEN");
   const repository = required(environment, "GITHUB_REPOSITORY");
-  const mergeSha = required(environment, "GITHUB_SHA");
+  const mergeSha = environment.CI_PULL_REQUEST_MERGE_SHA ?? required(environment, "GITHUB_SHA");
   const headSha = required(environment, "CI_PULL_REQUEST_HEAD_SHA");
   const workflowRunId = required(environment, "GITHUB_RUN_ID");
   if (environment.GITHUB_EVENT_NAME !== "pull_request") {

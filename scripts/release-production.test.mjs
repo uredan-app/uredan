@@ -717,42 +717,46 @@ describe("production release safeguards", () => {
     ).rejects.toThrow("does not match a successful CI-tested merge");
   });
 
-  it("records the synthetic merge base and tree on the successful PR head", async () => {
-    const headSha = "d".repeat(40);
-    const mergeSha = "e".repeat(40);
-    const treeSha = "f".repeat(40);
-    const request = vi.fn(async (url, options = {}) => {
-      if (url.includes(`/git/commits/${mergeSha}`)) {
-        return jsonResponse({
-          parents: [{ sha: bootstrapSha }, { sha: headSha }],
-          tree: { sha: treeSha }
-        });
-      }
-      if (url.includes(`/commits/${headSha}/statuses?`)) return jsonResponse([]);
-      if (url.endsWith(`/statuses/${headSha}`) && options.method === "POST") {
-        return jsonResponse(JSON.parse(options.body), 201);
-      }
-      throw new Error(`Unexpected URL ${url}`);
-    });
+  it.each([false, true])(
+    "records the checked-out merge with a stale event SHA: %s",
+    async (staleEventSha) => {
+      const headSha = "d".repeat(40);
+      const mergeSha = "e".repeat(40);
+      const treeSha = "f".repeat(40);
+      const request = vi.fn(async (url, options = {}) => {
+        if (url.includes(`/git/commits/${mergeSha}`)) {
+          return jsonResponse({
+            parents: [{ sha: bootstrapSha }, { sha: headSha }],
+            tree: { sha: treeSha }
+          });
+        }
+        if (url.includes(`/commits/${headSha}/statuses?`)) return jsonResponse([]);
+        if (url.endsWith(`/statuses/${headSha}`) && options.method === "POST") {
+          return jsonResponse(JSON.parse(options.body), 201);
+        }
+        throw new Error(`Unexpected URL ${url}`);
+      });
 
-    await expect(
-      recordPullRequestCiMergeProvenance(
-        releaseEnvironment({
-          CI_PULL_REQUEST_HEAD_SHA: headSha,
-          GITHUB_EVENT_NAME: "pull_request",
-          GITHUB_RUN_ID: "30490401734",
-          GITHUB_SHA: mergeSha
-        }),
-        request,
-        async () => {}
-      )
-    ).resolves.toMatchObject({
-      context: "Uredan CI tested merge",
-      description: `base=${bootstrapSha};tree=${treeSha}`,
-      state: "success",
-      target_url: `https://github.com/${repository}/actions/runs/30490401734`
-    });
-  });
+      await expect(
+        recordPullRequestCiMergeProvenance(
+          releaseEnvironment({
+            CI_PULL_REQUEST_HEAD_SHA: headSha,
+            GITHUB_EVENT_NAME: "pull_request",
+            GITHUB_RUN_ID: "30490401734",
+            GITHUB_SHA: staleEventSha ? "9".repeat(40) : mergeSha,
+            ...(staleEventSha ? { CI_PULL_REQUEST_MERGE_SHA: mergeSha } : {})
+          }),
+          request,
+          async () => {}
+        )
+      ).resolves.toMatchObject({
+        context: "Uredan CI tested merge",
+        description: `base=${bootstrapSha};tree=${treeSha}`,
+        state: "success",
+        target_url: `https://github.com/${repository}/actions/runs/30490401734`
+      });
+    }
+  );
 
   it("stages and smokes the app and website concurrently", async () => {
     let resolveApp;
