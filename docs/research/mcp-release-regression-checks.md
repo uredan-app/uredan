@@ -1,5 +1,48 @@
 # MCP release browser regression follow-up
 
+## Follow-up: completed Linux matrix diagnostics
+
+Reviewed 2026-10-07 after [Full CI run 37686605134](https://github.com/uredan-app/uredan/actions/runs/37686605134)
+recorded 526 passed, one failed, three flaky and 1,230 intentional profile/input
+skips. Browser installation completed in 89 seconds; the tests completed in
+39.3 minutes. The Linux release gate remains open.
+
+The Chromium 375 px date-picker actual images from both attempts are identical
+(SHA-256 `d314c50189265664953d0081d944d82286ff44b10f8297ad4243c67f73e7b401`).
+The stored reference predates accepted Planner header, date-label, calendar-error
+and compact task-control changes. A fresh macOS render shows the same current
+layout as Linux. Using the installed Playwright comparator and the existing
+overlay threshold of 0.3, Linux differs from the old reference at 4,942 pixels,
+macOS at 2,028 pixels, and Linux differs from the current macOS render at 2,974
+pixels, below the unchanged 1% budget of 3,045 pixels. Refresh only the stale
+Chromium 375 px date-picker reference to the inspected current macOS render
+(SHA-256 `0173df54ef295fdb87b4fc43de6ec65f3ed0456f6a1b59741a261c948d780e8c`).
+Retain every other reference and all thresholds. This comparison is diagnostic
+evidence; a fresh Linux run must still verify the complete gate.
+
+The upper-card pointer fixture measured its destination before pickup. Its
+failed trace places the pointer at y=250 while the settled card begins below
+the calendar notice. Await the fixture's calendar outcome, observed drag
+activation and stable geometry, then measure its upper-quarter point once and
+hold that point as the gap opens. A temporary collision probe showed that
+remeasuring during expansion moved the pointer into the frozen card's lower
+half and changed the insertion index; that fixture approach was discarded.
+Keep the dragged-height and final-order assertions. The scheduled-pointer trace
+requested 11:30 but activated the 11:20 slot after the layout shifted. Await
+stable target geometry and use its current center before requiring 11:30's
+target, announcement and persisted task start.
+
+The sign-in theme fixture sees streamed content before React removes its hidden
+staging tree; its CSS locator temporarily resolves two canvases. Await one
+canvas after the visible heading, then retain every color, elevation, metadata,
+overflow and accessibility assertion. No product behavior changes in this slice.
+
+With the temporary instrumentation removed, fresh product builds and root
+`pnpm check` pass. The original pointer/theme cases pass ten repetitions on each
+applicable desktop engine: 60 passed, 20 intentional profile skips, zero retries.
+All four macOS visual reference cases pass, including the refreshed date-picker
+image. Both complete matrices remain separate verification gates.
+
 ## Follow-up: notification subscription and shortcut focus
 
 Reviewed 2026-10-07 after the complete macOS matrix recorded 528 passed, two

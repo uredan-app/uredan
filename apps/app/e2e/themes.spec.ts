@@ -468,6 +468,8 @@ test("sign-in elevation stays neutral in light and dark modes", async ({ page },
   await page.emulateMedia({ colorScheme: "dark" });
   await page.goto(`${APP_URL}/sign-in?returnTo=%2Fplanner`);
   await expect(page.getByRole("heading", { level: 1, name: "Make space for now." })).toBeVisible();
+  // The streamed content can be visible before React removes its hidden staging tree.
+  await expect(canvas).toHaveCount(1);
   await expect(canvas).toHaveCSS("background-color", "rgb(28, 25, 23)");
   await expect(panel).toHaveCSS("background-color", "rgb(41, 37, 36)");
   expect(await panel.evaluate((element) => getComputedStyle(element).boxShadow)).toContain(

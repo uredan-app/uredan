@@ -11,7 +11,11 @@ import {
   plannerTaskInspector,
   runsInteractionChecks
 } from "../helpers";
-import { nonInteractiveTaskCardPoint, taskCardInteractiveSelector } from "./helpers";
+import {
+  nonInteractiveTaskCardPoint,
+  taskCardInteractiveSelector,
+  waitForStableDragGeometry
+} from "./helpers";
 
 test.use({ serviceWorkers: "block" });
 
@@ -373,8 +377,9 @@ test("opens the preceding insertion gap over the upper half of a task card", asy
   const source = plannerTask(page, "demo-review", "2026-07-27");
   const destinationTask = plannerTask(page, "demo-focus", "2026-07-27");
   const precedingInsertion = today.locator('[data-planning-insertion="2026-07-27:0"]');
-  const destinationBox = await destinationTask.boundingBox();
-  expect(destinationBox).not.toBeNull();
+  await expect(
+    today.getByText("Calendar events could not be loaded. Tasks are unaffected.", { exact: true })
+  ).toBeVisible();
 
   const sourceBox = await source.boundingBox();
   expect(sourceBox).not.toBeNull();
@@ -382,10 +387,15 @@ test("opens the preceding insertion gap over the upper half of a task card", asy
   await page.mouse.move(start.x, start.y);
   await page.mouse.down();
   await page.mouse.move(start.x + 12, start.y + 8, { steps: 3 });
+  await expect(source).toHaveAttribute("data-task-dragging", "true");
+  await waitForStableDragGeometry(destinationTask);
   await expect(destinationTask.locator("[data-task-card-insertion]").first()).toHaveAttribute(
     "data-task-card-insertion-enabled",
     "true"
   );
+  const destinationBox = await destinationTask.boundingBox();
+  expect(destinationBox).not.toBeNull();
+  // Keep the point fixed while the gap opens and shifts the card beneath it.
   await page.mouse.move(
     destinationBox!.x + destinationBox!.width / 2,
     destinationBox!.y + destinationBox!.height / 4,
@@ -417,6 +427,9 @@ test("opens the following insertion gap over the lower half of a task card", asy
   const source = plannerTask(page, "demo-focus", "2026-07-27");
   const destinationTask = plannerTask(page, "demo-review", "2026-07-27");
   const followingInsertion = today.locator('[data-planning-insertion="2026-07-27:2"]');
+  await expect(
+    today.getByText("Calendar events could not be loaded. Tasks are unaffected.", { exact: true })
+  ).toBeVisible();
   const sourceBox = await source.boundingBox();
   expect(sourceBox).not.toBeNull();
   const start = await nonInteractiveTaskCardPoint(page, source);
@@ -424,22 +437,7 @@ test("opens the following insertion gap over the lower half of a task card", asy
   await page.mouse.down();
   await page.mouse.move(start.x + 12, start.y + 8, { steps: 3 });
   await expect(source).toHaveAttribute("data-task-dragging", "true");
-  await expect
-    .poll(() =>
-      destinationTask.evaluate(async (element) => {
-        const geometry = () => {
-          const bounds = element.getBoundingClientRect();
-          return [bounds.left, bounds.top, bounds.width, bounds.height].join(":");
-        };
-        const before = geometry();
-        // Let the adapter observe the layout change caused by collapsing the source.
-        for (let frame = 0; frame < 3; frame += 1) {
-          await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
-        }
-        return before === geometry();
-      })
-    )
-    .toBe(true);
+  await waitForStableDragGeometry(destinationTask);
   await expect(destinationTask.locator("[data-task-card-insertion]").first()).toHaveAttribute(
     "data-task-card-insertion-enabled",
     "true"
