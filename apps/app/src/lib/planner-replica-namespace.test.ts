@@ -1,12 +1,16 @@
 import Dexie, { type Table } from "dexie";
 import { IDBFactory, IDBKeyRange } from "fake-indexeddb";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import {
   getPlannerReplicaStatus,
   loadLatestPlannerReplicaBootstrap,
   migratePlannerReplicaNamespace
 } from "./planner-replica";
+import {
+  sessionActivationMeta,
+  TRANSITIONAL_SESSION_ACTIVATION_META_KEY
+} from "./planner-replica/storage";
 
 const ownerId = "owner-one";
 const transitionalDatabaseName = "nunc-planner-replica-v1";
@@ -103,6 +107,63 @@ async function seedTransitionalDatabase(indexedDB: IDBFactory) {
 }
 
 describe("planner replica namespace migration", () => {
+  it("does not quarantine current data after an empty transitional database cannot be deleted", async () => {
+    const indexedDB = new IDBFactory();
+    const deletion = vi.spyOn(indexedDB, "deleteDatabase").mockImplementation(() => {
+      throw new DOMException("Temporary cleanup failure", "UnknownError");
+    });
+    const destination = new NamespaceFixtureDatabase(canonicalDatabaseName, indexedDB);
+    try {
+      await expect(migratePlannerReplicaNamespace({ indexedDB, IDBKeyRange })).resolves.toBe(false);
+      await destination.open();
+      await destination.meta.put(ownerMeta());
+      await destination.tasks.put({
+        ownerId,
+        id: "captured",
+        serverTask: null,
+        task: null
+      });
+      destination.close();
+
+      await expect(migratePlannerReplicaNamespace({ indexedDB, IDBKeyRange })).resolves.toBe(false);
+      await destination.open();
+      await expect(destination.tasks.count()).resolves.toBe(1);
+      await expect(destination.meta.get(ownerId)).resolves.toMatchObject({ seeded: true });
+    } finally {
+      destination.close();
+      deletion.mockRestore();
+    }
+  });
+
+  it("cleans up a retained cancellation marker without replacing current owner data", async () => {
+    const indexedDB = new IDBFactory();
+    const source = new NamespaceFixtureDatabase(transitionalDatabaseName, indexedDB);
+    const destination = new NamespaceFixtureDatabase(canonicalDatabaseName, indexedDB);
+    try {
+      await source.open();
+      await source.meta.put({
+        ...sessionActivationMeta("cleanup-one", "cancelled"),
+        ownerId: TRANSITIONAL_SESSION_ACTIVATION_META_KEY
+      });
+      source.close();
+      await destination.open();
+      await destination.meta.put(ownerMeta());
+      await destination.tasks.put({ ownerId, id: "captured", serverTask: null, task: null });
+      destination.close();
+
+      await expect(migratePlannerReplicaNamespace({ indexedDB, IDBKeyRange })).resolves.toBe(false);
+      await destination.open();
+      await expect(destination.tasks.count()).resolves.toBe(1);
+      await expect(destination.meta.get(ownerId)).resolves.toEqual(ownerMeta());
+      expect(
+        (await indexedDB.databases()).some(({ name }) => name === transitionalDatabaseName)
+      ).toBe(false);
+    } finally {
+      source.close();
+      destination.close();
+    }
+  });
+
   it("copies and verifies every owner partition before deleting the transitional database", async () => {
     const indexedDB = new IDBFactory();
     await seedTransitionalDatabase(indexedDB);

@@ -16,6 +16,7 @@ import {
   plannerTaskDayPicker,
   plannerTaskDetails,
   plannerTaskInspector,
+  revealPlannerTaskControls,
   runsInteractionChecks,
   soundFeedbackOscillatorCount
 } from "../helpers";
@@ -664,6 +665,10 @@ test("runs frequent actions and opens the full task menu from a focused card", a
   await expect(plannerActionStatus(page)).toContainText(
     "Moved Review launch notes to Tuesday, July 28, 2026."
   );
+  // Let the move's scheduled source-day focus restoration finish before the next shortcut.
+  await expect(
+    page.getByRole("button", { name: "Plan Monday, July 27, 2026", exact: true })
+  ).toBeFocused();
 
   await plannerTaskDetails(page, "demo-focus", title, "2026-07-27").focus();
   await page.keyboard.press("Shift+d");
@@ -1233,7 +1238,10 @@ test("manages checklist, labels, recurrence, and reminder from task details", as
 }, testInfo) => {
   test.slow();
   test.skip(!runsInteractionChecks(testInfo), "Runs on the browser/form-factor reference matrix.");
-  await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin: APP_URL });
+  const canReadClipboard = testInfo.project.name.startsWith("chromium");
+  if (canReadClipboard) {
+    await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin: APP_URL });
+  }
   await gotoPlanner(page);
 
   await plannerTaskDetails(page, "demo-focus", "Shape the day before it shapes you").click();
@@ -1276,9 +1284,14 @@ test("manages checklist, labels, recurrence, and reminder from task details", as
   await expect(inspector.getByText("1 of 2 complete")).toBeVisible();
 
   await inspector.getByRole("button", { name: "Copy", exact: true }).click();
-  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
-    "- [x] Draft outline\n- [ ] Share outline"
-  );
+  await expect(
+    inspector.getByRole("status").filter({ hasText: "Copied 2 checklist items." })
+  ).toBeVisible();
+  if (canReadClipboard) {
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
+      "- [x] Draft outline\n- [ ] Share outline"
+    );
+  }
 
   const shareReorder = inspector.getByRole("button", { name: "Reorder Share outline" });
   if (isCompactLayout(page)) {
@@ -1287,21 +1300,30 @@ test("manages checklist, labels, recurrence, and reminder from task details", as
     await page.keyboard.press("ArrowUp");
     await page.keyboard.press("Space");
   } else {
+    await shareReorder.hover();
     const source = await shareReorder.boundingBox();
-    const target = await inspector
-      .locator("[data-checklist-task-card]")
-      .filter({ hasText: "Draft outline" })
-      .boundingBox();
     expect(source).not.toBeNull();
-    expect(target).not.toBeNull();
     await page.mouse.move(source!.x + source!.width / 2, source!.y + source!.height / 2);
     await page.mouse.down();
     await page.mouse.move(source!.x + source!.width / 2 + 8, source!.y + source!.height / 2, {
       steps: 2
     });
+    await expect(
+      inspector
+        .locator('[data-checklist-item-id]:not([aria-hidden="true"])')
+        .filter({ hasText: "Share outline" })
+    ).toHaveAttribute("data-dragging", "true");
+    const target = await inspector
+      .locator('[data-checklist-task-card]:not([aria-hidden="true"])')
+      .filter({ hasText: "Draft outline" })
+      .boundingBox();
+    expect(target).not.toBeNull();
     await page.mouse.move(target!.x + target!.width / 2, target!.y + target!.height / 2, {
       steps: 5
     });
+    await expect(
+      inspector.getByRole("status").filter({ hasText: "Share outline, position 1 of 2." })
+    ).toHaveText("Share outline, position 1 of 2.");
     await page.mouse.up();
   }
   await expect(inspector.locator("[data-checklist-item-id]").nth(0)).toContainText("Share outline");
@@ -1414,6 +1436,11 @@ test("manages checklist, labels, recurrence, and reminder from task details", as
   await checklistTrigger.click();
   await expect(expandedChecklist).toBeHidden();
   await expect(checklistTrigger).toHaveAttribute("aria-expanded", "false");
+  await checklistTrigger.focus();
+  await checklistTrigger.press("Enter");
+  await expect(expandedChecklist).toBeVisible();
+  await checklistTrigger.press("Enter");
+  await expect(expandedChecklist).toBeHidden();
   await expect(checklistTrigger).toBeFocused();
 
   if (!isCompactLayout(page)) {
@@ -1426,12 +1453,17 @@ test("manages checklist, labels, recurrence, and reminder from task details", as
       .getByRole("menu", { name: "Actions for Shape the day before it shapes you" })
       .getByRole("menuitem", { name: "Copy as Markdown" })
       .click();
-    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
-      "- [ ] Shape the day before it shapes you\n" +
-        "    Choose the one outcome that would make today feel complete.\n" +
-        "    - [x] Draft outline\n" +
-        "    - [ ] Share outline"
+    await expect(plannerActionStatus(page)).toHaveText(
+      /^Copied (?:1 task|Shape the day before it shapes you) as Markdown\.$/
     );
+    if (canReadClipboard) {
+      expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
+        "- [ ] Shape the day before it shapes you\n" +
+          "    Choose the one outcome that would make today feel complete.\n" +
+          "    - [x] Draft outline\n" +
+          "    - [ ] Share outline"
+      );
+    }
     const emptyPoint = await emptyDesktopPlannerPoint(page);
     await page.mouse.click(emptyPoint.x, emptyPoint.y);
     await expect(parentCard.getByRole("article")).not.toHaveAttribute("data-selected");
@@ -1444,6 +1476,7 @@ test("manages checklist, labels, recurrence, and reminder from task details", as
   const shareOutlineTaskId = await shareOutlineItem.getAttribute("data-task-id");
   expect(shareOutlineTaskId).not.toBeNull();
 
+  if (!isCompactLayout(page)) await revealPlannerTaskControls(shareOutlineItem);
   await shareOutlineItem
     .getByRole("button", { name: "Planned time for Share outline: Not set" })
     .click();
@@ -1456,6 +1489,7 @@ test("manages checklist, labels, recurrence, and reminder from task details", as
     })
   ).toBeVisible();
 
+  if (!isCompactLayout(page)) await revealPlannerTaskControls(shareOutlineItem);
   await shareOutlineItem
     .getByRole("button", { name: "Priority for Share outline: No priority" })
     .click();
@@ -1469,10 +1503,13 @@ test("manages checklist, labels, recurrence, and reminder from task details", as
     })
   ).toBeVisible();
 
+  if (!isCompactLayout(page)) await revealPlannerTaskControls(shareOutlineItem);
   await shareOutlineItem
     .getByRole("button", { name: "Labels for Share outline: No labels" })
     .click();
-  await page.getByRole("checkbox", { name: "Apply Deep work" }).click();
+  const childLabel = page.getByRole("checkbox", { name: "Apply Deep work" });
+  await childLabel.check();
+  await expect(childLabel).toBeChecked();
   await page.keyboard.press("Escape");
   await expect(
     shareOutlineItem.getByRole("button", { name: "Labels for Share outline: Deep work" })

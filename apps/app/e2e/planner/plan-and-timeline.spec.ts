@@ -32,12 +32,12 @@ async function schedulePlanTaskAt(page: Page, taskId: string, minutes: number): 
   const task = planList.locator(`[data-task-id="${taskId}"]`);
   const start = await nonInteractiveTaskCardPoint(page, task);
   const target = page.locator(`[data-timeline-drop-slot="2026-07-27:${minutes}"]`);
-  const targetBox = await target.boundingBox();
-  expect(targetBox).not.toBeNull();
-
   await page.mouse.move(start.x, start.y);
   await page.mouse.down();
   await page.mouse.move(start.x + 12, start.y + 8, { steps: 3 });
+  await expect(task).toHaveAttribute("data-task-dragging", "true");
+  const targetBox = await target.boundingBox();
+  expect(targetBox).not.toBeNull();
   await page.mouse.move(targetBox!.x + targetBox!.width / 2, targetBox!.y + targetBox!.height / 2, {
     steps: 16
   });
@@ -255,12 +255,12 @@ test("reorders full Plan task cards and drops one onto a snapped scheduled start
   const taskToSchedule = planList.locator('[data-task-id="demo-review"]');
   const scheduleStart = await nonInteractiveTaskCardPoint(page, taskToSchedule);
   const target = page.locator('[data-timeline-drop-slot="2026-07-27:690"]');
-  const targetBox = await target.boundingBox();
-  expect(targetBox).not.toBeNull();
   await page.mouse.move(scheduleStart.x, scheduleStart.y);
   await page.mouse.down();
   await page.mouse.move(scheduleStart.x + 12, scheduleStart.y + 8, { steps: 3 });
   await expect(taskToSchedule).toHaveAttribute("data-task-dragging", "true");
+  const targetBox = await target.boundingBox();
+  expect(targetBox).not.toBeNull();
   await page.mouse.move(targetBox!.x + targetBox!.width / 2, targetBox!.y + targetBox!.height / 2, {
     steps: 16
   });

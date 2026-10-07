@@ -74,6 +74,11 @@ test("restores unfinished contextual and Quick Add values after refresh", async 
   await composer.getByRole("combobox", { name: "List for new task: No list" }).click();
   await page.getByRole("option", { name: "Planning" }).click();
 
+  await expect(page.getByRole("listbox")).toHaveCount(0);
+  const newTask = page.locator('[data-product-shell-new-task-trigger="true"]');
+  await expect(newTask).toHaveAttribute("data-quick-add-shortcut-ready", "true");
+  await newTask.focus();
+  await expect(newTask).toBeFocused();
   await page.keyboard.press("q");
   const quickAdd = page.getByRole("dialog", { name: "Quick Add" });
   await quickAdd.getByRole("textbox", { name: "Task title" }).fill("Send the final agenda");
@@ -123,6 +128,9 @@ test("restores unfinished contextual and Quick Add values after refresh", async 
     restoredComposer.getByRole("combobox", { name: "List for new task: Planning" })
   ).toBeVisible();
 
+  await expect(newTask).toHaveAttribute("data-quick-add-shortcut-ready", "true");
+  await newTask.focus();
+  await expect(newTask).toBeFocused();
   await page.keyboard.press("q");
   const restoredQuickAdd = page.getByRole("dialog", { name: "Quick Add" });
   await expect(restoredQuickAdd.getByRole("textbox", { name: "Task title" })).toHaveValue(
@@ -297,6 +305,8 @@ test("opens the same anchored Quick Add from New task and Q without stealing edi
       Math.abs(popupBounds!.x + popupBounds!.width - (triggerBounds!.x + triggerBounds!.width))
     ).toBeLessThanOrEqual(1);
     await quickAdd.getByRole("button", { name: "Close Quick Add" }).click();
+    await expect(quickAdd).toHaveCount(0);
+    await expect(taskButton).toBeFocused();
   }
 
   await page.keyboard.press("q");

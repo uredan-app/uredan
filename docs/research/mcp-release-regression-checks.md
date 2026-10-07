@@ -1,0 +1,249 @@
+# MCP release browser regression follow-up
+
+## Follow-up: notification subscription and shortcut focus
+
+Reviewed 2026-10-07 after the complete macOS matrix recorded 528 passed, two
+failed and 1,230 intentional profile/input skips without retries. All fixtures
+from PR #647 passed. A focused shortcut sequence must await the move's observed
+source-day Plan-button focus restoration before focusing another task and
+sending Duplicate. Keep clipboard, completion, destination, duplication and
+read-only assertions.
+
+The WebKit offline trace is a publication failure: `navigator.onLine` is false,
+the offline event fires, Planner publishes the exact notice and Sonner retains
+it, but the mounted toaster sometimes never renders it. Eight instrumented
+repetitions produced four failures. Sonner 2.0.7 broadcasts dismissal of unknown
+IDs and recreates even an empty toast array; its subscription depends on that
+array. Planner's idle-state dismissal can therefore reopen the subscription
+while a sibling publishes the offline state. Skip a dismissal when the logical
+ID has no active presentation and the raw ID is absent from Sonner's active
+store. Keep dismissal for active logical IDs and native unkeyed IDs, caller
+feedback, explicit durations and cold-start replay. This changes no journey
+step or message. Remove diagnostic instrumentation before verification, then
+run notification coverage, Storybook, repeated original browser cases and the
+complete browser gate.
+
+The unknown-ID regression fails with the previous adapter (one failed, seven
+passed). With the guard and instrumentation removed, the original offline and
+reconnect case passed ten repetitions on each desktop engine, and the focused
+shortcut case passed ten Chromium repetitions. WebKit's inapplicable focused
+shortcut profile remains explicitly skipped. These 30 passes used no retries;
+they are separate from the next full-matrix receipt.
+
+The complete Storybook run passed all fourteen notification stories but exposed
+an exit-state `aria-hidden-focus` failure in the existing Drawer story. Its play
+function ends when focus returns, before requiring the closing popup and focus
+guards to leave the DOM. Keep that focus assertion and await popup removal
+before the automatic scan. Add a separate settled-open Drawer story so the
+accessibility gate covers both open and closed states. No accessibility rule,
+Drawer behavior or animation is changed. A fresh pre-guard Storybook baseline
+passed; this is not a claimed baseline reproduction of the intermittent failure.
+
+With both Drawer states covered, all 519 Storybook interaction/accessibility tests
+passed. Root `pnpm check`, the updated Storybook build and all package builds
+passed on Node 22. The next complete macOS/Linux matrices remain separate gates.
+
+## Follow-up: pointer activation and rail alignment
+
+Reviewed 2026-10-07 against Full CI run 37248137771 and the installed drag
+adapter/navigation controller. Pointer fixtures must observe activation before
+measuring timeline destinations, because dragging changes surrounding card
+geometry. The lower-half insertion fixture remeasures the same card as its gap
+opens, retaining the exact gap, dragged-card height and final order assertions.
+Quick-link pointer sorting waits for the SDK's existing `aria-grabbed` state and
+the exact destination announcement before release, then checks persisted order.
+
+Rail alignment holds recycling through two or three animation frames after
+layout/navigation. Observe committed layout and stable geometry across that
+frame boundary before a fixture sets scrollLeft directly. Retain exact recycled
+dates, leading-day keyboard focus, one-Back URL and 10–14 px inset assertions.
+Missing geometry during a cached-route transition must retry the inset assertion.
+Quick Add starts from its unique, ready, non-editable header trigger after the
+property popup closes. Filtered keyboard movement waits for pickup before its
+first arrow. Draft values and every target/order assertion remain required.
+
+These fixture repairs reuse the accepted navigation, keyboard, pointer and
+planning journeys below and introduce no product step, control, token,
+permission or capability change. Repeat affected Chromium/WebKit desktop cases
+without retries, then run root gates and both complete release matrices.
+
+The insertion target's enabled marker is already present before pickup. Wait
+for the source's `data-task-dragging=true` and stable destination geometry across
+three animation frames before moving into the card. A temporary geometry probe
+showed that the adapter can measure the collapsed layout after the scripted
+pointer stops; its collision observer ignores updates at unchanged coordinates.
+The settled probe passed ten WebKit repetitions. With instrumentation removed,
+the real gap, height and final-order fixture passed ten repetitions on each
+desktop engine without retries. Root `pnpm check` and matching product builds
+also passed. The complete macOS/Linux matrices remain separate open gates.
+
+The Linux Chromium 375 px Planner screenshot and its retry are byte-identical
+(SHA-256 `2b18edb55ea035b094dbb0768575297512d41021b704287c25b4f1e7a1fb4e1f`).
+Visual inspection of the actual image and pixel diff confirms matching layout,
+cards, controls and content, with differences concentrated around glyphs.
+[Playwright documents platform-specific rendering references](https://playwright.dev/docs/test-snapshots).
+Keep one explicit Linux reference for that failing frame, taken unchanged from
+run 37248137771. Keep the macOS reference, all other images, the 1% pixel budget
+and 0.2 color threshold. Verify the new reference in the next complete Linux
+run; importing the reviewed image alone is not a passing release gate.
+
+Reviewed 2026-10-05 for #34/#43. This follow-up changes test infrastructure and
+fixtures; the production journeys, controls, capabilities, and visual system
+remain as accepted on `main`.
+
+## Evidence and decision
+
+The complete eight-project browser run reaches cases outside ordinary CI smoke.
+Its stale fixtures include the following independently traced problems:
+
+- The root `test:e2e` command did not build products even though the contributor
+  guide promises a fresh production build. Runtime loopback URLs could differ
+  from compiled public URLs; Calendar privacy links then pointed at the public
+  fallback. A root runner now builds with the same loopback origins used by
+  Playwright, selects mock adapters, serializes workers, and excludes the Vercel
+  Preview migration path. Development-server mode retains its separate path.
+- List ordering submitted two captures without observing completion, then
+  assumed an insertion order. Mock task-library captures share an organization
+  sort key, so their UUID tie-breaker can produce either visible order. Wait
+  for each captured task and empty composer, then move the first visible card
+  down and assert the exact swap. Canonical browser/MCP capture-order acceptance
+  remains separately covered by the database suite added in PR #637.
+- Cached route panels can retain more than one Tasks shell. Alpha persistence
+  should inspect the visible ready shell, not require uniqueness among hidden
+  cached panels. This retains the
+  [accepted navigation journey](instant-navigation-ux.md).
+- The four Planner reference images were last updated on August 16. They
+  predate accepted compact metadata/actions, the current mobile planning strip,
+  and quiet sync/navigation controls. Revalidate against
+  [compact task controls](compact-task-card-controls-ux.md),
+  [Planner polish](planner-task-library-polish-ux.md), and
+  [quiet sync](instant-task-settings-and-quiet-sync-ux.md).
+  Fix the browser clock at noon for the time-adaptive identity, then refresh
+  only those four images. Other visual references stay unchanged. No product
+  markup, token, font, radius, icon, or interaction changes are part of this
+  reference refresh.
+
+The least disruptive option is to repair the tests around existing journeys.
+Reverting accepted product behavior to stale assertions, loosening screenshot
+thresholds, removing cases, or changing shared defaults would obscure the
+regression gate and was rejected.
+
+## Journey and verification
+
+Standard flow step delta is zero. Existing responsive, keyboard/touch, focus,
+loading, empty, error, disabled/read-only, rollback, destructive, and reduced
+motion behavior is unaffected; its current coverage remains required. No new
+shared UI export or Storybook story is introduced.
+
+Verify root runner build/URL consistency, mock adapters, migration-path
+exclusion, invalid-port rejection, and build failure propagation with isolated
+child-process fixtures. Run the corrected List, alpha persistence, Calendar
+privacy-link cases, and all five visual surfaces on mobile/desktop Chromium and
+WebKit without retries or snapshot updates. Inspect the refreshed images at
+375 and 1280 px. Run root quality gates, required CI, and the full browser matrix
+separately. These focused checks do not turn an incomplete or failing full
+matrix into release approval, and they do not replace fresh host OAuth evidence.
+
+## Follow-up: settled interactions and full-CI isolation
+
+The renewed full run uses alternate loopback ports. Its comparison canonical
+URL assertion still defaults to port 3001 while the production build correctly
+uses the selected web port. The root runner must pass that same web origin as
+the metadata expectation, overriding a stale inherited expectation just as it
+already overrides build origins. Keep the exact canonical-link assertion;
+cover both child processes in the runner receipt and verify all four comparison
+reference profiles on alternate ports. This changes test setup only, with no
+product journey, schema or capability change.
+
+Reviewed 2026-10-05. The completed local matrix and a focused reproduction
+expose additional fixture boundaries. A temporary browser probe waited for
+Select popup transitions and then scanned the unchanged product: the website
+theme picker and mobile WebKit timezone picker both passed the full WCAG axe
+scan. The original assertions scanned during entrance or exit opacity
+transitions. Wait for those bounded popup transitions before accessibility
+analysis, including removal of the starting-style marker and computed opacity
+of 1 before awaiting active animations. Repeated website scans exposed the
+window before an entrance transition starts; waiting only for the currently
+active animation list missed that window. Retain scans of both opened website controls so closed-menu
+success cannot hide an open-menu regression. No axe rule or contrast threshold
+is removed.
+
+WebKit does not accept Playwright's Chromium clipboard permissions. Keep the
+complete task-detail workflow on both engines; grant/read the native clipboard
+only in Chromium, where the existing dedicated clipboard matrix verifies exact
+export content. Both engines retain Copy activation and its success feedback.
+
+The optional Full CI workflow previously overrode the one-worker contract with
+two workers and development Strict Mode. Run the same root production-build
+runner used locally with one worker and fresh matching loopback origins. This
+matches the documented test isolation; the ordinary smoke lane remains
+separate. Do not treat retries or focused reruns as a passing full matrix.
+
+These are extensions of the accepted theme, Profile, checklist, keyboard, and
+continuous-rail journeys cited above and in
+[theme preferences](theme-preferences-ux.md) and
+[keyboard accessibility](planner-keyboard-accessibility-ux.md). They introduce
+no production step, control, capability, token, or shared component. Preserve
+keyboard/pointer movement, focus, rollback and rail anchoring assertions while
+waiting for observed interaction state rather than elapsed time.
+
+The dense pointer performance fixture must keep its target inside the visible
+rail, away from horizontal auto-pan. Collapse the ordinary Braindump rail
+before measuring the 120-task day and aim at the adjacent day centre. The
+observed active target is its accepted terminal insertion gap, not the enclosing
+day. Assert that exact gap's drop-target marker and retain the 1,000 ms Long
+Tasks threshold. Pointer auto-pan
+remains covered separately. Checklist pointer movement waits for its observed
+dragging marker, measures the current target after activation and waits for the
+existing destination announcement before dropping. Reveal the child card before
+addressing each unset desktop property, rather than relying on an ancestor's
+hover or the prior popup's pointer position. Confirm label selection before
+closing that editor. The checklist focus assertion
+now exercises keyboard expansion/collapse explicitly; Safari pointer activation
+does not promise native button focus. Keyboard geometry and recycled-rail fixes
+are production changes with their separate
+[UX brief](planner-keyboard-accessibility-ux.md#2026-10-05-keyboard-drag-geometry-follow-up).
+
+The dense Calendar link/z-order fixture must also fix its browser clock at
+09:00 on its planned day. A late-night run placed the first automatic task at
+22:55 and left the second task past midnight without a resize control; that is
+valid product placement, not a missing control. Keep the 44 px link targets,
+exact pointer hit testing and task-control overlap checks under the intended
+morning fixture.
+
+A later WebKit checklist trace identified a product defect rather than another
+fixture race: sibling unset controls collapse when focus and the pointer enter
+a portalled property editor, moving its anchor during Save. The shared card
+repair and before/after Storybook regression are specified in
+[compact task controls](compact-task-card-controls-ux.md#2026-10-05-property-popup-anchor-stability).
+Keep the existing duration Save and resulting child/inspector value assertions.
+The full Storybook run also exposed an immediate visibility assertion while
+the existing Task progress popup was entering. Reuse the story's established
+bounded `waitFor` for that reopened popup, keeping its visibility and focus
+assertions intact.
+
+## Follow-up: settled navigation fixtures
+
+Reviewed 2026-10-05 against production-build traces. The renewed matrix reveals
+three fixture boundaries in already accepted journeys. The Tasks-to-Planner
+Braindump test enters the real current Monday and opens the existing weekly
+review modal, hiding the header it measures; mark the current server UTC week reviewed
+for that one fixture. Dedicated review coverage still
+exercises the modal. Quick Add closes and returns focus on the next frame;
+wait for removal and the existing New task focus before pressing Q again.
+
+The keyboard Backlog move publishes status before its existing focus restoration
+finishes. Scrolling the destination during that restoration is undone by focus
+return to Today's Plan button. Wait for the observed focus return, align
+Return to Today, then use the ordinary next-week control and retain exact Backlog expansion, task and duration
+assertions.
+
+These changes add no product step, component, visual token, data capability or
+permission. They revalidate the existing navigation, keyboard and weekly-review
+patterns above. Run each affected browser profile with retries disabled,
+repeated desktop references, then the complete release matrix. The separate
+List and offline-notification traces show a shared deferred-dismissal race;
+retain those existing journey assertions while repairing the shared primitive.
+Initial WebKit page-load failures with empty request traces remain a separate
+runner concern until reproduced independently; do not weaken product assertions
+or silently accept those failures.

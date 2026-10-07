@@ -60,6 +60,10 @@ test("reorders a day with the keyboard and announces the final position", async 
   await moveControl.focus();
   await moveControl.press("Space");
   await expect(plannerDragStatus(page)).toContainText("Shape the day before it shapes you");
+  await expect(plannerTask(page, "demo-focus", "2026-07-27")).toHaveAttribute(
+    "data-task-dragging",
+    "true"
+  );
   await page.keyboard.press("ArrowDown");
   await page.keyboard.press("Space");
 
@@ -219,6 +223,7 @@ test("keeps dense-list pointer dragging free of catastrophic main-thread stalls"
     `[data-task-group="${date}"] [data-task-id]:not([aria-hidden="true"])`
   );
   await expect(todayTasks).toHaveCount(120);
+  await page.getByRole("button", { name: "Collapse Braindump" }).click();
   await page.evaluate(async () => {
     await document.fonts.ready;
     await new Promise<void>((resolve) =>
@@ -262,11 +267,14 @@ test("keeps dense-list pointer dragging free of catastrophic main-thread stalls"
   await page.mouse.move(start.x + 12, start.y + 8);
   await expect(source).toHaveAttribute("data-task-dragging", "true");
   await page.mouse.move(
-    destinationBox!.x + destinationBox!.width * 0.8,
+    destinationBox!.x + destinationBox!.width * 0.5,
     destinationBox!.y + Math.min(destinationBox!.height - 120, 360),
     { steps: 24 }
   );
-  await expect(destination).toHaveAttribute("data-drop-target", "true");
+  await expect(destination.locator('[data-planning-insertion="2026-07-28:1"]')).toHaveAttribute(
+    "data-drop-target",
+    "true"
+  );
 
   // Capture deferred React and sensor work, not only the activation event.
   await page.waitForTimeout(1_500);
@@ -409,31 +417,45 @@ test("opens the following insertion gap over the lower half of a task card", asy
   const source = plannerTask(page, "demo-focus", "2026-07-27");
   const destinationTask = plannerTask(page, "demo-review", "2026-07-27");
   const followingInsertion = today.locator('[data-planning-insertion="2026-07-27:2"]');
-  const destinationBox = await destinationTask.boundingBox();
-  expect(destinationBox).not.toBeNull();
-
   const sourceBox = await source.boundingBox();
   expect(sourceBox).not.toBeNull();
   const start = await nonInteractiveTaskCardPoint(page, source);
   await page.mouse.move(start.x, start.y);
   await page.mouse.down();
   await page.mouse.move(start.x + 12, start.y + 8, { steps: 3 });
+  await expect(source).toHaveAttribute("data-task-dragging", "true");
+  await expect
+    .poll(() =>
+      destinationTask.evaluate(async (element) => {
+        const geometry = () => {
+          const bounds = element.getBoundingClientRect();
+          return [bounds.left, bounds.top, bounds.width, bounds.height].join(":");
+        };
+        const before = geometry();
+        // Let the adapter observe the layout change caused by collapsing the source.
+        for (let frame = 0; frame < 3; frame += 1) {
+          await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+        }
+        return before === geometry();
+      })
+    )
+    .toBe(true);
   await expect(destinationTask.locator("[data-task-card-insertion]").first()).toHaveAttribute(
     "data-task-card-insertion-enabled",
     "true"
   );
-  await page.mouse.move(
-    destinationBox!.x + destinationBox!.width / 2,
-    destinationBox!.y + (destinationBox!.height * 3) / 4,
-    { steps: 12 }
-  );
-  const movedDestinationBox = await destinationTask.boundingBox();
-  expect(movedDestinationBox).not.toBeNull();
-  await page.mouse.move(
-    movedDestinationBox!.x + movedDestinationBox!.width / 2,
-    movedDestinationBox!.y + (movedDestinationBox!.height * 3) / 4,
-    { steps: 4 }
-  );
+  await expect
+    .poll(async () => {
+      const destinationBox = await destinationTask.boundingBox();
+      expect(destinationBox).not.toBeNull();
+      await page.mouse.move(
+        destinationBox!.x + destinationBox!.width / 2,
+        destinationBox!.y + (destinationBox!.height * 3) / 4,
+        { steps: 4 }
+      );
+      return followingInsertion.getAttribute("data-drop-target");
+    })
+    .toBe("true");
 
   await expect(followingInsertion).toHaveAttribute("data-drop-target", "true");
   // The gap opens to the dragged card's own height, not a fixed placeholder.
@@ -550,6 +572,9 @@ test("moves a sidebar-filtered task across days with the keyboard", async ({ pag
   await moveControl.press("Space");
 
   const dragStatus = plannerDragStatus(page);
+  await expect(dragStatus).toHaveText(
+    /^(?:Picked up )?Shape the day before it shapes you(?:\.|, Monday, July 27, 2026, position 1 of 2\.)$/
+  );
   let reachedTuesday = false;
   for (let step = 0; step < 8; step += 1) {
     const previousStatus = await dragStatus.textContent();

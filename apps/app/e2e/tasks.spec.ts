@@ -729,16 +729,30 @@ test("keeps List ordering reachable from the 375 px task menu", async ({ page },
   const composer = page.getByRole("textbox", { name: "Add task to Mobile order" });
   await composer.fill("First mobile card");
   await composer.press("Enter");
+  await expect(
+    page.getByRole("button", { name: "View details for First mobile card" })
+  ).toBeVisible();
+  await expect(composer).toHaveValue("");
   await composer.fill("Second mobile card");
   await composer.press("Enter");
+  await expect(
+    page.getByRole("button", { name: "View details for Second mobile card" })
+  ).toBeVisible();
+  await expect(composer).toHaveValue("");
 
-  await page.getByRole("button", { name: "More actions for First mobile card" }).click();
-  const menu = page.getByRole("menu", { name: "Actions for First mobile card" });
-  await expect(menu.getByRole("menuitem", { name: "Move up in List" })).toBeVisible();
-  await menu.getByRole("menuitem", { name: "Move down in List" }).click();
   const mobileCards = page
     .locator('[data-task-library-group="active"]')
     .locator('[data-slot="task-card"] button[aria-label^="View details"]');
+  await expect(mobileCards).toHaveCount(2);
+  const before = await mobileCards.evaluateAll((elements) =>
+    elements.map((element) => element.getAttribute("aria-label")!.replace("View details for ", ""))
+  );
+  expect(before).toEqual(expect.arrayContaining(["First mobile card", "Second mobile card"]));
+  // Mock captures share a sort key; exercise the first visible card independently of UUID ties.
+  await page.getByRole("button", { name: `More actions for ${before[0]}` }).click();
+  const menu = page.getByRole("menu", { name: `Actions for ${before[0]}` });
+  await expect(menu.getByRole("menuitem", { name: "Move up in List" })).toBeDisabled();
+  await menu.getByRole("menuitem", { name: "Move down in List" }).click();
   await expect
     .poll(() =>
       mobileCards.evaluateAll((elements) =>
@@ -747,7 +761,7 @@ test("keeps List ordering reachable from the 375 px task menu", async ({ page },
         )
       )
     )
-    .toEqual(["Second mobile card", "First mobile card"]);
+    .toEqual([before[1], before[0]]);
   await expect
     .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth))
     .toBe(true);
@@ -795,6 +809,15 @@ test("shares the header Braindump toggle across Tasks and Planner without reserv
     testInfo.project.name !== "chromium-desktop-1280",
     "One desktop reference covers the shared Braindump rail state and geometry."
   );
+  const reviewedWeek = new Date();
+  reviewedWeek.setUTCDate(reviewedWeek.getUTCDate() - ((reviewedWeek.getUTCDay() + 6) % 7));
+  await page.context().addCookies([
+    {
+      name: "uredan_mock_weekly_reviewed",
+      value: reviewedWeek.toISOString().slice(0, 10),
+      url: APP_URL
+    }
+  ]);
   await gotoTasks(page);
 
   const braindump = page.getByRole("complementary", { name: "Braindump" });

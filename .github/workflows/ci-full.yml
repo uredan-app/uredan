@@ -34,7 +34,6 @@ jobs:
       RATE_LIMIT_SECRET: ci-only-rate-limit-secret-at-least-32-characters
       UREDAN_AUTH_MODE: mock
       UREDAN_BILLING_MODE: mock
-      UREDAN_E2E_SERVER_MODE: development
       UREDAN_E2E_VIDEO: "off"
       UREDAN_MCP_ENABLED: "false"
     steps:
@@ -57,9 +56,7 @@ jobs:
         run: pnpm --filter @uredan/app exec playwright install --with-deps chromium webkit
 
       - name: Run the complete browser matrix
-        run: >-
-          pnpm --filter @uredan/app exec playwright test
-          --workers=2 --retries=1
+        run: pnpm test:e2e --retries=1
 
       - name: Upload Playwright diagnostics
         if: failure()

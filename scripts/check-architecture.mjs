@@ -569,8 +569,7 @@ try {
   for (const fragment of [
     "workflow_dispatch:",
     'UREDAN_E2E_VIDEO: "off"',
-    "playwright test",
-    "--workers=2 --retries=1"
+    "pnpm test:e2e --retries=1"
   ]) {
     if (!workflow.includes(fragment)) {
       violations.push(

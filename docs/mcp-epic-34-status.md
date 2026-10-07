@@ -1,6 +1,6 @@
 # MCP epic 34 implementation and release evidence
 
-Reviewed: 2026-10-05. Tracks [epic #34](https://github.com/uredan-app/uredan/issues/34).
+Reviewed: 2026-10-07. Tracks [epic #34](https://github.com/uredan-app/uredan/issues/34).
 
 ## Implemented contract
 
@@ -68,14 +68,103 @@ Later accepted decisions supersede several original issue details:
   popover and scheduled-card browser assertions. A stabilized offline fixture
   fails with the original component and passes with the fix.
   Merge: `5c15b72ac68271f1459517993c2b95f3dd00ffc1`.
+- [PR #639](https://github.com/uredan-app/uredan/pull/639) repairs compact
+  Braindump and date-move fixtures around the existing selected-day journey.
+  Merge: `0e41785c164c179fbbd84f48820a825b520a3e78`.
+- [PR #641](https://github.com/uredan-app/uredan/pull/641) makes the root browser
+  command build with matching loopback URLs and mock adapters, serialize workers
+  and avoid Preview migrations. It also repairs List/cached-shell assertions
+  and revalidates the four stale Planner visual references.
+  Merge: `203cb958aecb3c10435dd1a24688c5d0400af361`.
+- [PR #642](https://github.com/uredan-app/uredan/pull/642) recovers retained empty
+  legacy namespaces without quarantining valid current replica data. Failed
+  cleanup and older cancellation markers are covered alongside genuine
+  populated-source conflict rejection.
+  Merge: `a534065d8050c9cd35f0f5d56ef461c4fc52be9e`.
+
+- [PR #643](https://github.com/uredan-app/uredan/pull/643) preserves keyboard
+  drag geometry, keyboard quick-link reachability, and property-popup anchors;
+  focused fixtures retain the accepted pointer, accessibility and focus checks.
+  Merge: `6e0478b9ba447e723ed161f950c7725ef0bf81c0`.
+- [PR #644](https://github.com/uredan-app/uredan/pull/644) passes the selected
+  loopback web origin to exact metadata assertions as well as product builds.
+  Merge: `22841c3f50dcfd32b16bc27957c85ee92791eb29`.
+- [PR #645](https://github.com/uredan-app/uredan/pull/645) waits for observed
+  Planner navigation, Braindump visibility, weekly controls and keyboard focus
+  before the existing assertions and actions.
+  Merge: `c89a7c66884c5234586637521ec9d16d8b22fa2b`.
+- [PR #646](https://github.com/uredan-app/uredan/pull/646) gives a repeated logical
+  notification a fresh presentation ID after dismissal and silently replays
+  active notifications created before Toaster mounts. Stale dismissal callbacks
+  cannot remove the replacement; dismiss-all explicitly marks retained messages.
+  Merge: `388f8c7006f82e3947c5feefb80573c105ff527d`.
+
+- [PR #647](https://github.com/uredan-app/uredan/pull/647) observes pointer
+  activation and settled card/rail geometry, awaits quick-link and Quick Add
+  interaction state, and adds one reviewed Linux Planner rendering reference
+  without changing image thresholds or behavioral assertions.
+  Merge: `4e376df5b2407cb4dd8753e3682582b7e665762c`.
+
+## Verification on October 7
+
+The thirteen merged PRs above are ancestors of fetched `origin/main`.
+[PR #646 required CI](https://github.com/uredan-app/uredan/actions/runs/37252394869)
+and its [protected release](https://github.com/uredan-app/uredan/actions/runs/37252993647)
+passed. Read-only Vercel deployment metadata reports Production READY for that
+exact merge SHA. Merge, deployment and authenticated host acceptance are separate
+receipts.
+
+Fresh Node 22 root `pnpm check`, matching app/web production builds, and the
+secret-free public MCP readiness audit passed. The latest completed
+[Full CI run](https://github.com/uredan-app/uredan/actions/runs/37248137771)
+recorded 517 passed, nine failed, four flaky and 1,230 intentional profile/input
+skips. It predates PRs #644–#646. The remaining fixture and platform-reference
+follow-up is recorded in [browser regressions](research/mcp-release-regression-checks.md).
+Focused repetitions do not satisfy the complete browser gate.
+
+[PR #647 required CI](https://github.com/uredan-app/uredan/actions/runs/37680307913)
+and its [protected release](https://github.com/uredan-app/uredan/actions/runs/37681303915)
+passed; Vercel reports Production READY for merge SHA
+`4e376df5b2407cb4dd8753e3682582b7e665762c`. The complete macOS matrix on its
+source head recorded 528 passed, two failed and 1,230 intentional skips with
+retries disabled. All fixtures changed by #647 passed. The two remaining cases
+are focused-card shortcut sequencing and intermittent WebKit offline-notice
+publication; their traced follow-up is in the regression review above.
+
+The traced notification/interaction follow-up passes eight notification unit
+tests, all 519 Storybook interaction/accessibility tests, root `pnpm check`,
+Storybook and all package builds. The original failing browser workflows pass
+30 repetitions without retries. These checks do not replace a complete matrix.
+The renewed Linux [Full CI run](https://github.com/uredan-app/uredan/actions/runs/37680352018)
+was cancelled after its browser dependency installation stalled on the runner's
+Azure Ubuntu APT mirror for over 35 minutes. No browser tests began in that run.
+
+Fresh loopback-only PostgreSQL conformance passed against an empty cluster:
+all 48 migrations applied and reran idempotently, 30 application tests
+(including 11 MCP cases), 183 database capability tests and 21 migration
+integration tests passed. The test server was stopped afterward. No production
+database or identity was copied.
+
+Installed host preparation was read without invoking an agent: Codex CLI
+0.160.1 exposes MCP OAuth login with automatic/CIMD/DCR registration; Claude Code
+2.1.292 exposes native MCP login. These version/help checks do not prove a fresh
+connection or the same tool smoke in those hosts. The acceptance Preview remains
+READY at its earlier `0945248471a28b54cdc156ea061cbf96faf37070` head and must be
+refreshed to the reviewed release before host validation.
+
+WorkOS and Neon dashboard access currently await the business account's passkey.
+The role and Staging configuration observations below are from October 4–5;
+they have not been refreshed through that sign-in barrier. The reviewed Staging
+permission/configuration change still awaits its separate security confirmation.
+No production or preview OAuth configuration was changed in this follow-up.
 
 ## Verification on October 4–5
 
-All five PRs passed required CI and their committed heads were verified as
+All eight preceding PRs passed required CI and their committed heads were verified as
 ancestors of fetched `origin/main`. [PR #635 CI](https://github.com/uredan-app/uredan/actions/runs/37237553757)
 passed quality/unit, PostgreSQL/migration, and browser/product lanes. The browser
 lane runs the repository smoke suite, not the full eight-project browser matrix.
-[The protected release containing PR #638](https://github.com/uredan-app/uredan/actions/runs/37240440715)
+[The protected release containing PR #642](https://github.com/uredan-app/uredan/actions/runs/37244173272)
 also passed; that workflow result does not replace host acceptance.
 
 - Node 22: `pnpm check` passed, including formatting, lint, typecheck, unit tests,
@@ -107,8 +196,24 @@ also passed; that workflow result does not replace host acceptance.
   that case on mobile/desktop Chromium and WebKit without changing product
   behavior. The date-move case also needed to select Tomorrow before asserting
   its card, then open Braindump after removing it from the plan. Both corrected
-  cases pass all four reference profiles with retries disabled. Full-matrix
-  completion remains unverified while that run continues.
+  cases pass all four reference profiles with retries disabled. The completed
+  local matrix recorded 505 passed, 16 failed, nine flaky and 1,230 intentional
+  input/profile skips. The earlier optional [Full CI run](https://github.com/uredan-app/uredan/actions/runs/37241358970)
+  ended cancelled. A passing full matrix remains a separate open gate.
+- The next focused regression pass fixes keyboard source geometry in WebKit
+  and explicit keyboard reachability of the existing quick-links footer.
+  Settled Select scans, engine-specific clipboard reads, observed pointer
+  activation, the exact dense-drag insertion gap and a morning Calendar fixture
+  preserve the existing contracts. Research and verification are recorded in
+  [browser regressions](research/mcp-release-regression-checks.md) and the
+  [keyboard UX brief](research/planner-keyboard-accessibility-ux.md#2026-10-05-keyboard-drag-geometry-follow-up).
+  A later WebKit Save trace also exposed sibling collapse moving a property
+  popup's anchor by 32 px. Keeping that card's direct action row revealed while
+  a popup is open repairs the cause, including ancestor rows for a nested
+  editor. Both shared regressions fail with the previous corresponding CSS;
+  all 45 TaskCard stories pass with the fix. The decision and
+  regression plan are in the
+  [compact-card UX brief](research/compact-task-card-controls-ux.md#2026-10-05-property-popup-anchor-stability).
 - Read-only Vercel metadata confirms all eight configured MCP/WorkOS variables
   target Production only, with none in Preview. Their secret values were not
   exported. No provider role, production flag, cohort, or permission changed.
@@ -131,7 +236,9 @@ Before enabling a test deployment, record and verify its exact HTTPS `/mcp`
 resource and same-origin `/auth/mcp` completion URI. The resource, issuer,
 credentials, owner, and grants must be distinct from Production.
 
-The pending provider setup is concrete: enable Staging CIMD and DCR, set those
+The pending provider setup is concrete: [draft PR #640](https://github.com/uredan-app/uredan/pull/640)
+retains the disposable acceptance Preview and its reviewed
+[setup and teardown plan](https://github.com/uredan-app/uredan/blob/0945248471a28b54cdc156ea061cbf96faf37070/docs/mcp-staging-acceptance-plan.md). Enable Staging CIMD and DCR, set those
 two exact URIs, provision a Staging-only introspection client and API credential,
 and configure the reviewed canonical owner permissions. Supply credentials
 directly to branch-scoped Preview variables; never copy Production secrets.

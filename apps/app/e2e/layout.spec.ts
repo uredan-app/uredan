@@ -256,7 +256,7 @@ test("dismisses alpha notices per origin without an app logo flag", async ({ pag
   }
 
   await page.goto(`${APP_URL}/tasks/today`);
-  await expect(page.locator('[data-tasks-ready="true"]')).toBeVisible();
+  await expect(page.locator('[data-tasks-ready="true"]:visible')).toBeVisible();
   await expect(page.getByRole("complementary", { name: "Alpha notice" })).toHaveCount(0);
   await expect(page.getByRole("banner").getByRole("img", { name: "Uredan" })).toBeVisible();
   await expect(page.locator('[data-tasks-shell] [data-slot="alpha-flag"]')).toHaveCount(0);

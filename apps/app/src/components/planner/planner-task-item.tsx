@@ -858,7 +858,7 @@ export function SortableTask({
         !dragDisabled &&
           "cursor-grab [&_button]:cursor-pointer [&_[data-task-card-details]]:cursor-grab",
         isDropping && "opacity-70",
-        isDragging && "h-0 overflow-visible"
+        isDragging && !keyboardDragActive && "h-0 overflow-visible"
       )}
     >
       <ContextMenu
