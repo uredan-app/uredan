@@ -221,7 +221,11 @@ test("matches the approved planner, date picker, task details, and website visua
 
   await gotoWebsite(page);
   await page.evaluate(async () => document.fonts.ready);
-  await expect(page).toHaveScreenshot("website.png", {
+  const websiteReference =
+    process.platform === "linux" && testInfo.project.name === "chromium-mobile-375"
+      ? "website-linux.png"
+      : "website.png";
+  await expect(page).toHaveScreenshot(websiteReference, {
     // Large display glyphs differ slightly between macOS and Linux rasterizers.
     maxDiffPixelRatio: 0.012
   });

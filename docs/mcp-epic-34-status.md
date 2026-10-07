@@ -234,6 +234,16 @@ checks. The new regression fails before the repair, then passes all four macOS
 mobile/desktop browser references; all 519 Storybook checks and the four visual
 cases pass. Linux diagnostics and full-matrix verification remain open.
 
+The [corrected-font Linux diagnostic](https://github.com/uredan-app/uredan/actions/runs/37703941643)
+passes all repeated font-loading and SVG-bounds checks. It confirms the former
+fallback reaches x=243.4 beyond the x=226 viewport; the bundled face reaches
+x=209. Three identical corrected website frames exceed the existing macOS
+pixel budget around typography. Add a reviewed Linux reference for that
+Chromium 375 px frame while preserving the threshold and complete matrix.
+The first required CI attempt also exposes one existing Markdown link story
+failure among 519 cases. Its final saved-link assertion remains intact while
+the original sequence is repeated; focused passes do not replace required CI.
+
 Two complete macOS repeats on that same source tree record 519 passed/11 failed
 and 520 passed/ten failed, respectively, with 1,230 intentional skips and zero
 retries. Every failed trace has zero network events and fails during browser

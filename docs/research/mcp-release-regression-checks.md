@@ -85,6 +85,33 @@ Temporary capture instrumentation is removed. Linux font measurement and the
 next complete matrix remain separate validation receipts; no clipped logo is
 accepted as a platform reference.
 
+The [corrected-font Linux diagnostic](https://github.com/uredan-app/uredan/actions/runs/37703941643)
+records 39 passed, three failed and 18 intentional input/profile skips, with
+zero retries. All twelve font/geometry repetitions pass, as do the affected
+interaction cases and app visual frames. Independent font measurement identifies
+the former Linux fallback as DejaVu Sans: its wordmark reaches x=243.40625 beyond
+the unchanged x=226 viewport edge. The bundled variable face reaches x=209;
+its corrected macOS counterpart reaches x=208.640625. The actual website now
+shows the complete wordmark. All three remaining Chromium 375 px website actuals
+are byte-identical (SHA-256
+`d3bfa06ef2c165bc5b947d56d8b480d0761fe63c1ffc55a90b6b9608e3c1566c`).
+The installed comparator reports 4,477 pixels against the corrected macOS frame,
+above the unchanged 1.2% budget of 3,654. Inspection shows matching page content
+and component placement; differences are around glyphs and the text-driven
+width of the header action. Preserve the corrected macOS frame and add one
+explicit Linux website reference for this same Chromium viewport, following
+the existing platform reference pattern. The cropped former logo is excluded.
+
+The first required CI attempt on the corrected-font source records 518 passing
+Storybook cases and one failed pre-existing Markdown editor Link Control case;
+the new Lockup check passes. Its final saved-Markdown assertion receives plain
+text rather than the submitted link. The unchanged story passes five isolated
+macOS runs; that does not establish the Linux failure's cause. Preserve this
+failed receipt and repeat the original Linux story before deciding whether
+additional fixture synchronization is needed. The editor's initial write
+suppression and the formatting story's existing frame synchronization are
+diagnostic leads, not a confirmed cause.
+
 ## Follow-up: macOS browser process failures
 
 Reviewed 2026-10-08 on committed source head
