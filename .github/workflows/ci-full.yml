@@ -52,6 +52,18 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile --prefer-offline
 
+      - name: Configure browser dependency downloads
+        run: |
+          # Keep the runner's Ubuntu HTTPS fallbacks; its Azure mirror can stall APT.
+          if [ -f /etc/apt/apt-mirrors.txt ]; then
+            sudo sed -i '\|^http://azure[.]archive[.]ubuntu[.]com/ubuntu/|d' /etc/apt/apt-mirrors.txt
+          fi
+          sudo tee /etc/apt/apt.conf.d/99-uredan-browser-downloads > /dev/null <<'EOF'
+          Acquire::http::Timeout "30";
+          Acquire::https::Timeout "30";
+          Acquire::Retries "3";
+          EOF
+
       - name: Install browser engines
         run: pnpm --filter @uredan/app exec playwright install --with-deps chromium webkit
 
