@@ -1,6 +1,6 @@
 # MCP epic 34 implementation and release evidence
 
-Reviewed: 2026-10-05. Tracks [epic #34](https://github.com/uredan-app/uredan/issues/34).
+Reviewed: 2026-10-07. Tracks [epic #34](https://github.com/uredan-app/uredan/issues/34).
 
 ## Implemented contract
 
@@ -81,6 +81,46 @@ Later accepted decisions supersede several original issue details:
   cleanup and older cancellation markers are covered alongside genuine
   populated-source conflict rejection.
   Merge: `a534065d8050c9cd35f0f5d56ef461c4fc52be9e`.
+
+- [PR #643](https://github.com/uredan-app/uredan/pull/643) preserves keyboard
+  drag geometry, keyboard quick-link reachability, and property-popup anchors;
+  focused fixtures retain the accepted pointer, accessibility and focus checks.
+  Merge: `6e0478b9ba447e723ed161f950c7725ef0bf81c0`.
+- [PR #644](https://github.com/uredan-app/uredan/pull/644) passes the selected
+  loopback web origin to exact metadata assertions as well as product builds.
+  Merge: `22841c3f50dcfd32b16bc27957c85ee92791eb29`.
+- [PR #645](https://github.com/uredan-app/uredan/pull/645) waits for observed
+  Planner navigation, Braindump visibility, weekly controls and keyboard focus
+  before the existing assertions and actions.
+  Merge: `c89a7c66884c5234586637521ec9d16d8b22fa2b`.
+- [PR #646](https://github.com/uredan-app/uredan/pull/646) gives a repeated logical
+  notification a fresh presentation ID after dismissal and silently replays
+  active notifications created before Toaster mounts. Stale dismissal callbacks
+  cannot remove the replacement; dismiss-all explicitly marks retained messages.
+  Merge: `388f8c7006f82e3947c5feefb80573c105ff527d`.
+
+## Verification on October 7
+
+The twelve merged PRs above are ancestors of fetched `origin/main`.
+[PR #646 required CI](https://github.com/uredan-app/uredan/actions/runs/37252394869)
+and its [protected release](https://github.com/uredan-app/uredan/actions/runs/37252993647)
+passed. Read-only Vercel deployment metadata reports Production READY for that
+exact merge SHA. Merge, deployment and authenticated host acceptance are separate
+receipts.
+
+Fresh Node 22 root `pnpm check`, matching app/web production builds, and the
+secret-free public MCP readiness audit passed. The latest completed
+[Full CI run](https://github.com/uredan-app/uredan/actions/runs/37248137771)
+recorded 517 passed, nine failed, four flaky and 1,230 intentional profile/input
+skips. It predates PRs #644–#646. The remaining fixture and platform-reference
+follow-up is recorded in [browser regressions](research/mcp-release-regression-checks.md).
+Focused repetitions do not satisfy the complete browser gate.
+
+WorkOS dashboard access currently awaits the business account's passkey.
+The role and Staging configuration observations below are from October 4–5;
+they have not been refreshed through that sign-in barrier. The reviewed Staging
+permission/configuration change still awaits its separate security confirmation.
+No production or preview OAuth configuration was changed in this follow-up.
 
 ## Verification on October 4–5
 
