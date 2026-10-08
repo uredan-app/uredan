@@ -220,7 +220,7 @@ export const brandTokens = {
   },
   type: {
     family:
-      'Figtree, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
+      '"Figtree Variable", Figtree, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
     weightRegular: 400,
     weightMedium: 500,
     weightSemibold: 600

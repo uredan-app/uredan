@@ -674,7 +674,12 @@ test("reports a failed checkout as a notification without shifting settings", as
     testInfo.project.name !== "chromium-desktop-1280",
     "One Chromium reference covers the deterministic billing failure path."
   );
+  let rejectCheckout: () => void = () => {};
+  const checkoutGate = new Promise<void>((resolve) => {
+    rejectCheckout = resolve;
+  });
   await page.route("**/api/billing/checkout", async (route) => {
+    await checkoutGate;
     await route.fulfill({
       status: 503,
       contentType: "application/json",
@@ -690,6 +695,8 @@ test("reports a failed checkout as a notification without shifting settings", as
   const choosePlan = weeklyPlan.getByRole("button", { name: "Choose plan" });
   await choosePlan.focus();
   await choosePlan.click();
+  await expect(weeklyPlan.getByRole("button", { name: "Opening checkout…" })).toBeDisabled();
+  rejectCheckout();
 
   const notification = appNotification(page, /Checkout could not be opened/);
   await expect(notification).toBeVisible();

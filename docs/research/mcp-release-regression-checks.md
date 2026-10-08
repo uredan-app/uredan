@@ -1,5 +1,174 @@
 # MCP release browser regression follow-up
 
+## Follow-up: Linux task-details and action recovery
+
+Reviewed 2026-10-08 after [Full CI run 37694473137](https://github.com/uredan-app/uredan/actions/runs/37694473137)
+on #651's head `d6930ff3be4e433121fce96f5cec1ded9b0c8884` completed with 526
+passed, two failed, two flaky and 1,230 intentional profile/input skips in
+38.8 minutes. Browser installation completed in 79 seconds. The earlier
+date-picker, pointer-insertion, scheduled-pointer and streamed-theme repairs
+passed; this complete run remains a failed release receipt.
+
+Both Linux task-details attempts are byte-identical (SHA-256
+`6b4fbd8cc8562e75edc535d88a5d1cb1d8cb77b01db5c524a489209d03936504`). The stored
+August 16 reference predates the current Assignment section and accepted
+assistant-copy action in [task handoff research](task-integration-work-sessions-ux.md)
+and [task details](task-details-and-braindump-ux.md). A fresh macOS capture shows
+the same controls and layout (SHA-256
+`8cf3bc88432708367853ca248df4dec3855e2e18a3f13811bfba477a5b72002e`). At the
+installed comparator's unchanged 0.3 threshold, Linux differs from the old
+reference by 3,435 pixels and macOS by 869. Linux versus the current macOS
+capture differs by 3,099 pixels, above the unchanged 1% budget of 3,045;
+inspection of that diff places the remaining differences around glyphs.
+Refresh the stale Chromium 375 px macOS task-details reference and add one
+explicit Linux reference for the same frame, following the existing Planner
+platform reference pattern. Keep all other references and thresholds.
+
+The label-lifecycle timeout occurs when archive/filter notifications cover the
+mobile Restore button. Preserve archive Undo and active-filter assertions;
+use the existing notification close controls in Archived items before Restore.
+Dismiss archive Undo first, then any remaining unavailable-filter notification,
+and require both to leave the DOM. Route/Undo changes can remove or replace a
+warning while a pointer action awaits stability. Retry Close only while the
+notice remains and also accept its own completed dismissal. Initial cleanup
+attempts incorrectly required the transient warning to remain and were
+discarded. A later repeat exposed two matching live warning instances; close
+one at a time and still require every matching notice to leave the DOM. This
+fixture cleanup does not claim to repair duplicate notification publication.
+Keep actual pointer Restore and the empty-archive result.
+
+The filtered keyboard trace accepts a late Monday announcement as completion
+of its first arrow, then sends another arrow as Tuesday arrives. Await observed
+pickup and stable source geometry, send one right arrow, and await the exact
+Tuesday destination before dropping. Keep the persisted task and success
+announcement assertions.
+
+The checkout focus trace exposes a production boundary: the existing one-frame
+focus callback can run while its pending button remains disabled. Extract the
+shared Settings/Planner helper, retry only while that connected control remains
+disabled, and bound the work to sixty frames. A regression fails with the former
+helper (one failed, four passed) and all five tests pass with the repair; removal,
+enabled controls and permanently disabled controls are covered. The existing
+[action feedback journey](action-notifications-ux.md) retains its notification,
+pending state and original focus destination. Hold the checkout response until
+the pending button is observed before testing its failure/focus recovery.
+This adds no user step, control, permission or application capability.
+
+With diagnostic screenshot attachment removed, all four macOS visual reference
+cases pass. The label lifecycle passes each mobile/desktop Chromium/WebKit
+reference. The final label cleanup passes twenty Chromium repetitions; keyboard
+placement and delayed checkout recovery each pass ten Chromium repetitions.
+All repetitions use zero retries. Root `pnpm check`, five focus unit tests and
+fresh product builds pass. These focused receipts remain separate from the
+next complete Linux matrix and fresh external-host acceptance.
+
+The subsequent [Linux diagnostic run](https://github.com/uredan-app/uredan/actions/runs/37701931090)
+passes the affected interactions and current app visual frames in three
+repetitions, but all three Chromium 375 px website frames fail at 4,709 pixels.
+Inspection exposes a cropped final wordmark glyph. Both product layouts import
+Fontsource's variable Figtree face, registered as `Figtree Variable`; the brand
+token requests only `Figtree` and therefore renders a system fallback. An
+isolated Chromium font readback confirms the macOS fallback is `.SF NS`; selecting
+the bundled family instead renders Figtree Semibold. The browser brand token's
+TypeScript, CSS and JSON forms now put `Figtree Variable` first, consistent with
+the existing interface font stack and [brand typography](../design/brand-guidelines.md#typography).
+Logo geometry, font size, weight and tracking stay unchanged. Static editable
+masters retain their installed-desktop Figtree family.
+
+A new browser regression fails against the former token and checks each website
+wordmark's loaded primary family and complete bounds inside its SVG viewport.
+It passes on mobile/desktop Chromium and WebKit after the repair. The Lockup
+Storybook story checks the same font and geometry contract; all 519 Storybook
+interaction/accessibility checks pass. All four macOS visual cases pass, and
+their website references are refreshed to the inspected corrected wordmark.
+Temporary capture instrumentation is removed. Linux font measurement and the
+next complete matrix remain separate validation receipts; no clipped logo is
+accepted as a platform reference.
+
+The [corrected-font Linux diagnostic](https://github.com/uredan-app/uredan/actions/runs/37703941643)
+records 39 passed, three failed and 18 intentional input/profile skips, with
+zero retries. All twelve font/geometry repetitions pass, as do the affected
+interaction cases and app visual frames. Independent font measurement identifies
+the former Linux fallback as DejaVu Sans: its wordmark reaches x=243.40625 beyond
+the unchanged x=226 viewport edge. The bundled variable face reaches x=209;
+its corrected macOS counterpart reaches x=208.640625. The actual website now
+shows the complete wordmark. All three remaining Chromium 375 px website actuals
+are byte-identical (SHA-256
+`d3bfa06ef2c165bc5b947d56d8b480d0761fe63c1ffc55a90b6b9608e3c1566c`).
+The installed comparator reports 4,477 pixels against the corrected macOS frame,
+above the unchanged 1.2% budget of 3,654. Inspection shows matching page content
+and component placement; differences are around glyphs and the text-driven
+width of the header action. Preserve the corrected macOS frame and add one
+explicit Linux website reference for this same Chromium viewport, following
+the existing platform reference pattern. The cropped former logo is excluded.
+
+The first required CI attempt on the corrected-font source records 518 passing
+Storybook cases and one failed pre-existing Markdown editor Link Control case;
+the new Lockup check passes. Its final saved-Markdown assertion receives plain
+text rather than the submitted link. The unchanged story passes five isolated
+macOS runs; that does not establish the Linux failure's cause. Preserve this
+failed receipt and repeat the original Linux story before deciding whether
+additional fixture synchronization is needed. The editor's initial write
+suppression and the formatting story's existing frame synchronization are
+diagnostic leads, not a confirmed cause.
+
+The [next Linux diagnostic](https://github.com/uredan-app/uredan/actions/runs/37705008986)
+passes every font and visual frame, including the corrected website reference,
+and records 41 passed, one failed and 18 intentional skips with zero retries.
+The new mobile label failure precedes Restore: its second archive action is
+followed immediately by opening the view picker, and the final snapshot remains
+on All tasks after clicking Archived items. The first archive already waits
+for its observed All tasks heading and archive Undo description. Apply that
+same confirmation to the second archive and also observe the mobile picker’s
+All value before selecting Archived items. Preserve first-archive Undo,
+unbroadened-filter evidence and the actual pointer Restore. This orders the
+fixture's actions; it does not claim to repair concurrent product navigation.
+The stronger confirmation exposes a closing first-archive notice alongside
+the second archive's live notice in Chromium desktop repeats. Observe removal
+of the completed Undo notice before publishing the second archive; keep a
+strict, unique confirmation rather than accepting the stale closing element.
+With completed Undo removal and second-archive confirmation observed, all
+twenty original label-lifecycle repetitions pass across mobile/desktop Chromium
+and WebKit on macOS, with zero retries and fresh product builds. The additional
+Linux repetitions and fresh required CI remain the next validation gate.
+
+All five unchanged Linux Link Control story runs pass. Fresh required CI run
+[37705011895](https://github.com/uredan-app/uredan/actions/runs/37705011895) on
+`980297d75ff4b6a07bbdcbf658b708c25f547b6e` passes all 519 Storybook cases,
+eight browser smoke cases, quality/unit and PostgreSQL/migration lanes. Its
+recorded base `dbe60b5dfa73a851e228e9d1a8cf3ded56939413` and tree
+`c9769ad45256bea1513e1cba6b1c792220147f9e` match the fetched PR merge.
+The prior Markdown failure remains recorded; no editor code or saved-link
+assertion was changed. The additional archive-fixture change needs its own
+fresh CI and diagnostic receipt before merge.
+
+## Follow-up: macOS browser process failures
+
+Reviewed 2026-10-08 on committed source head
+`d6930ff3be4e433121fce96f5cec1ded9b0c8884`, whose tree matches merged #651.
+The first complete repeat recorded 519 passed, 11 failed and 1,230 intentional
+profile/input skips with zero retries in 22.1 minutes. Every failed trace has
+zero network events: the cases failed during browser context creation or the
+first page load before application assertions. WebKit's logs report an internal
+preconnect failure; matching macOS crash reports record a WebKitNetworking
+`EXC_GUARD` in `NetworkConnectionToWebProcess::didReceiveInvalidMessage`.
+These observations identify browser process failures, not an application
+assertion regression or a proven underlying engine defect.
+
+The failed matrix was preserved and the same pinned browser builds reinstalled
+into a task-owned cache: Chromium revision 1234 and WebKit revision 2336. The original
+and fresh executable checksums match. All eleven original failed cases pass in
+a cold-cache rerun with zero retries in 29.7 seconds. This does not satisfy the
+complete matrix. The fresh-cache whole-root repeat records 520 passed, ten
+failed and 1,230 intentional skips, with zero retries in 22.3 minutes. All ten
+failed traces again have zero network events. Reinstallation did not resolve
+the host startup failures; preserve both complete failed receipts without
+changing browser versions, launch arguments, assertions or retry policy.
+The earlier complete 530-pass macOS receipt on #648 remains separate historical
+evidence. A source diff from that tested head to merged #651 confirms unchanged
+application/package source; subsequent changes affect release infrastructure,
+browser fixtures, one visual reference and these evidence documents.
+
 ## Follow-up: completed Linux matrix diagnostics
 
 Reviewed 2026-10-07 after [Full CI run 37686605134](https://github.com/uredan-app/uredan/actions/runs/37686605134)

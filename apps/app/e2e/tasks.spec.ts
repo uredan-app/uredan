@@ -61,6 +61,24 @@ function taskNotification(page: Page, title: string): Locator {
   return page.locator("[data-sonner-toast]").filter({ hasText: title });
 }
 
+async function dismissTaskNotification(notification: Locator) {
+  await expect
+    .poll(async () => {
+      if ((await notification.count()) === 0) return 0;
+      try {
+        await notification
+          .getByRole("button", { name: "Dismiss notification", exact: true })
+          .last()
+          .click({ timeout: 1_000 });
+      } catch {
+        // A timed notification can finish closing while the action awaits stability.
+        // Retry only while it remains; removal is also the desired settled outcome.
+      }
+      return notification.count();
+    })
+    .toBe(0);
+}
+
 test("stages dropped and pasted images in task capture and keeps the Files library central", async ({
   page
 }, testInfo) => {
@@ -2108,13 +2126,24 @@ test("creates a colored label, assigns it from a task card, and preserves its li
   ).toHaveCount(0);
   await archiveLabelUndo.getByRole("button", { name: "Undo", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Deep work", exact: true })).toBeVisible();
+  // Undo closes asynchronously; the next archive reuses this notice.
+  await expect(archiveLabelUndo).toHaveCount(0);
 
   await selectTaskView(page, "Deep work");
   await openTaskViewActions(page);
   await page.getByRole("menuitem", { name: "Archive label" }).click();
+  await expect(page.getByRole("heading", { name: "All tasks", exact: true })).toBeVisible();
+  await expect(archiveLabelUndo).toContainText(
+    "Its filter remains active, and results were not broadened."
+  );
+  if (isCompactLayout(page)) {
+    await expect(page.getByRole("combobox", { name: "Task view" })).toHaveText("All");
+  }
   await selectTaskView(page, "Archived items");
   await expect(page.locator("#archived-labels-heading")).toBeVisible();
   await expect(page.getByText("Deep work", { exact: true })).toBeVisible();
+  await dismissTaskNotification(taskNotification(page, "Archived label “Deep work”"));
+  await dismissTaskNotification(taskNotification(page, "A filter is unavailable"));
   await page.getByRole("button", { name: "Restore", exact: true }).click();
   await expect(page.getByRole("heading", { name: "No archived items" })).toBeVisible();
 });
