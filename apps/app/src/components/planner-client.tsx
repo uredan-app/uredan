@@ -295,7 +295,6 @@ import {
   clearTaskInspectorHistory,
   consumeTaskInspectorHistory,
   establishTaskInspectorHistory,
-  focusTaskInspectorClose,
   openTaskInspectorHistory,
   replaceTaskInspectorHistory
 } from "./task-client/task-client-inspector-history";
@@ -1985,7 +1984,6 @@ export function PlannerClient({
     setInspectedTaskViewGroup(viewGroup);
     openTaskInspectorHistory(task.id);
     setInspectedTask(task);
-    focusTaskInspectorClose();
   }
 
   function mergeInspectedTaskResult(task: PlannerTask) {
@@ -2511,7 +2509,6 @@ export function PlannerClient({
       if (!task) return false;
       inspectedTaskFocusTargetRef.current = "card";
       setInspectedTask(task);
-      focusTaskInspectorClose();
       return true;
     }
 
