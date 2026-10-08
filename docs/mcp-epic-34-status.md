@@ -279,10 +279,11 @@ for the exact `/mcp` resource and two standard scopes; fresh protected
 OAuth/host acceptance remains open.
 
 [Full CI run 37707993819](https://github.com/uredan-app/uredan/actions/runs/37707993819)
-is running on the verified #652 merge. It retains all eight browser profiles,
-one worker, the existing single-retry policy and the 45-minute job limit.
-Its complete result remains pending; the focused checks above are separate
-receipts.
+was cancelled at the 45-minute job limit on the verified #652 merge. Browser
+installation took 64 seconds and matching product builds took 2 minutes 13
+seconds. The incomplete log records two Timeline pointer cases passing only on
+retry; it has no final matrix summary, and timeout skipped artifact upload.
+The complete gate remains open; the focused checks above are separate receipts.
 
 Two complete macOS repeats on #651's source tree record 519 passed/11 failed
 and 520 passed/ten failed, respectively, with 1,230 intentional skips and zero

@@ -163,9 +163,41 @@ the corresponding SVG bounds. The complete browser matrix and fresh host
 authorization remain separate gates.
 
 [Full CI run 37707993819](https://github.com/uredan-app/uredan/actions/runs/37707993819)
-is running on `ee183957677fb015ea99f171fd9bf4e29ff4d970` with the unchanged
-eight-profile matrix, one worker, single-retry policy and 45-minute job limit.
-Its complete receipt remains pending.
+was cancelled at the unchanged 45-minute job limit on
+`ee183957677fb015ea99f171fd9bf4e29ff4d970`. Browser installation took 64 seconds
+and matching product builds took 2 minutes 13 seconds. The browser matrix began
+at 00:33:01 UTC and was interrupted at 01:14:21 UTC. The partial log reports two
+Chromium desktop Timeline pointer failures followed by passing retries; the
+pinned reporter's `×` and `±` markers mean retry pending and flaky, respectively.
+There is no final matrix summary and timeout skipped artifact upload. The
+complete browser gate remains open.
+
+## Follow-up: complete matrix isolation and Timeline diagnostics
+
+Reviewed 2026-10-08 against the cancelled run above. The two failed assertions
+require the exact 11:30 and 13:00 Timeline drop slots to become active before
+release. Both original cases pass ten repetitions each on local Chromium with
+zero retries; this does not reproduce the Linux failure. An isolated Linux
+diagnostic retains both original fixtures, zero retries and traces.
+
+The complete manual workflow assigns Chromium and WebKit to two isolated
+runners, each retaining all four viewport profiles and one worker. The existing
+single-retry policy, assertions, screenshots, 45-minute per-job budget and
+intentional profile skips stay unchanged. This preserves the complete test
+collection while allowing each engine to finish inside its own budget. The
+Playwright list comparison confirms 1,768 collected cases: 884 per engine, with
+no overlap or omissions across all eight profiles. It adds
+one dependency setup and matching product build rather than raising the timeout
+or weakening coverage; no spending reduction is claimed. `fail-fast: false`
+preserves both engine results, and unique report artifacts upload after either
+success or failure. A full receipt requires both engine jobs to finish.
+
+This is test and workflow work with no product behavior, capability, design,
+permission or journey change. The accepted Timeline and pointer journeys remain
+the regression authority. Verify that the two engine collections form a
+disjoint, exact union of the complete collection, then run required root gates,
+focused pointer diagnostics and a fresh complete Linux matrix on the merged
+candidate.
 
 ## Follow-up: macOS browser process failures
 
