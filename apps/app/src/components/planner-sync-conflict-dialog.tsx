@@ -254,7 +254,7 @@ export function PlannerSyncConflictDialog({
                   >
                     <span
                       className={
-                        change.failed ? "font-medium text-destructive" : "text-muted-foreground"
+                        change.failed ? "font-medium text-foreground" : "text-muted-foreground"
                       }
                     >
                       {change.failed ? "Could not sync this change" : "Waiting to sync"}
