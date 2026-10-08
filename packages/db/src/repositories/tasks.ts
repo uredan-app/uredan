@@ -3406,7 +3406,8 @@ export function createTaskRepository<TQueryResult extends PgQueryResultHKT = PgQ
     ): Promise<TaskView> {
       const parsedInput = z
         .object({
-          plannedStartMinutes: z.number().int().min(0).max(1439).multipleOf(5),
+          // Completed history may start at the exact minute of an earlier completion.
+          plannedStartMinutes: z.number().int().min(0).max(1439),
           plannedMinutes: z.number().int().min(1).max(1440),
           completedAt: z.date()
         })

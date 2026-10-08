@@ -461,42 +461,65 @@ describe("task repository reorder validation", () => {
     ]);
   });
 
-  it("atomically corrects completed Timeline start, duration, and completion end", async () => {
-    const existing = task(firstTaskId, "2026-07-29", 4096);
-    existing.plannedMinutes = 20;
-    existing.plannedStartMinutes = 540;
-    existing.completedAt = new Date("2026-07-29T08:00:00.000Z");
-    existing.revision = 4n;
-    existing.version = 3;
-    const completedAt = new Date("2026-07-29T09:30:00.000Z");
-    const fake = fakeDatabase({ selectedTasks: [existing], headRevision: 4n });
-    const repository = createTaskRepository(fake.database);
+  it.each([630, 66, 631])(
+    "atomically corrects completed Timeline history at start minute %i",
+    async (plannedStartMinutes) => {
+      const existing = task(firstTaskId, "2026-07-29", 4096);
+      existing.plannedMinutes = 20;
+      existing.plannedStartMinutes = 540;
+      existing.completedAt = new Date("2026-07-29T08:00:00.000Z");
+      existing.revision = 4n;
+      existing.version = 3;
+      const completedAt = new Date("2026-07-29T09:30:00.000Z");
+      const fake = fakeDatabase({ selectedTasks: [existing], headRevision: 4n });
+      const repository = createTaskRepository(fake.database);
 
-    const updated = await repository.correctCompletedTimeline(
-      ownerId,
-      firstTaskId,
-      { plannedStartMinutes: 630, plannedMinutes: 30, completedAt },
-      { expectedVersion: 3 }
-    );
+      const updated = await repository.correctCompletedTimeline(
+        ownerId,
+        firstTaskId,
+        { plannedStartMinutes, plannedMinutes: 30, completedAt },
+        { expectedVersion: 3 }
+      );
 
-    expect(fake.updateSets).toEqual([
-      expect.objectContaining({
-        plannedStartMinutes: 630,
+      expect(fake.updateSets).toEqual([
+        expect.objectContaining({
+          plannedStartMinutes,
+          plannedMinutes: 30,
+          completedAt,
+          revision: 5n
+        })
+      ]);
+      expect(updated).toMatchObject({
+        id: firstTaskId,
+        plannedStartMinutes,
         plannedMinutes: 30,
         completedAt,
-        revision: 5n
+        version: 4
+      });
+      expect(fake.insertedChanges).toEqual([
+        expect.objectContaining({ ownerId, taskId: firstTaskId, revision: 5n })
+      ]);
+    }
+  );
+
+  it.each([
+    { plannedStartMinutes: -1, plannedMinutes: 15 },
+    { plannedStartMinutes: 66.5, plannedMinutes: 15 },
+    { plannedStartMinutes: 1440, plannedMinutes: 1 },
+    { plannedStartMinutes: 1439, plannedMinutes: 2 },
+    { plannedStartMinutes: 66, plannedMinutes: 0 }
+  ])("rejects invalid completed Timeline intervals before writing: %j", async (interval) => {
+    const fake = fakeDatabase({ selectedTasks: [] });
+    const repository = createTaskRepository(fake.database);
+
+    await expect(
+      repository.correctCompletedTimeline(ownerId, firstTaskId, {
+        ...interval,
+        completedAt: new Date("2026-07-29T09:30:00.000Z")
       })
-    ]);
-    expect(updated).toMatchObject({
-      id: firstTaskId,
-      plannedStartMinutes: 630,
-      plannedMinutes: 30,
-      completedAt,
-      version: 4
-    });
-    expect(fake.insertedChanges).toEqual([
-      expect.objectContaining({ ownerId, taskId: firstTaskId, revision: 5n })
-    ]);
+    ).rejects.toThrow();
+    expect(fake.updateSets).toEqual([]);
+    expect(fake.insertedChanges).toEqual([]);
   });
 
   it("dual-writes sync metadata and an exact upsert for task creation", async () => {

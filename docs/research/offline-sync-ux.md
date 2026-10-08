@@ -4,6 +4,59 @@ Status: implementation gate
 
 Reviewed: 2026-07-28
 
+## 2026-10-09 completed-history minute sync recovery
+
+- **Outcome and frequency:** completed-history corrections and following task
+  moves synchronize automatically, including corrections derived from a
+  completion time between five-minute slots. This repairs background sync after
+  an occasional completed-task reorder; the standard flow gains zero steps.
+- **Existing journey and evidence:** inspected the authenticated Edge Planner,
+  its failed Network request, production diagnostics, completed-history research,
+  application schemas, replica commands, and repository tests. The failing
+  `/api/sync` batch has seven completed-timing corrections and three placements;
+  mutation index 1 supplies start minute 66 and duration 15. The canonical and
+  sync schemas accept it, but the repository's five-minute restriction throws a
+  `ZodError` and leaves all ten changes in the durable outbox. Desktop and the
+  responsive Planner were observed while opening developer tools; local
+  verification uses synthetic data in disposable PostgreSQL.
+- **Current pattern and design:** revalidated ADR 0010, ADR 0036's completed
+  correction amendment, and the completed Plan-order follow-up in
+  [Planner flow research](./planner-task-library-flow-refinements-ux.md).
+  Restacking preserves the earliest existing completed start, which can be any
+  local minute. The versioned canonical capability already accepts every whole
+  minute inside the same day. This repairs that exact pattern; additional
+  competitor research would not change the decision. Brand/UI guidance, logo,
+  tokens, shared controls, and Storybook coverage remain applicable.
+- **Options and integration:** align completed-history persistence with the
+  existing minute-resolution contract (selected). Rounding queued corrections
+  would change the owner's historical interval; tightening the request schema
+  would strand previously accepted offline work; dropping mutations or clearing
+  site data would lose changes. Active-task scheduling and gesture snapping
+  retain their existing validation and saved increment.
+- **States and input:** entry, completion, cancellation, focus return, desktop,
+  375 px mobile, keyboard, touch, and reduced motion retain existing controls.
+  Loading/empty states do not change. Errors retain pending work and Retry;
+  read-only rejection, conflicts and rollback remain server-authoritative.
+  No destructive action, storage reset, migration, new surface, or new capability
+  applies. Owner, expected-version, completion/planned-day, positive duration,
+  midnight bounds, atomic revision and immutable receipt checks stay enforced.
+  The saved IANA timezone determines the completion end, never the client instant.
+- **Verification plan:** reproduce the production minute-66 failure before the
+  fix. Exercise minute-resolution and five-minute corrections, midnight bounds,
+  a subsequent placement in the same batch, duplicate replay without another
+  revision, and persisted timezone conversion through the authenticated route
+  and PostgreSQL. Cover repository boundary validation and browser/MCP contract
+  parity; rerun replica sync and correction tests and required root gates.
+- **Verified evidence:** repository tests and the authenticated PostgreSQL route
+  reproduced `not_multiple_of` and HTTP 500 before the writer repair. Afterward,
+  all 12 PostgreSQL sync tests, 18 repository tests, and 65 focused replica,
+  protocol, and route tests passed. Exact minute 66, ordinary minute 600,
+  minute 1439 ending at midnight, following placement, saved Zagreb timezone,
+  and receipt replay were verified. `pnpm check`, `pnpm db:check`, and both
+  product builds passed. Production-build Playwright Plan journeys passed on
+  Chromium desktop and 375 px touch (three passed, one intentionally skipped
+  desktop-only reference). Production recovery awaits the normal release.
+
 ## 2026-10-05 empty legacy namespace cleanup recovery
 
 - **Outcome and insertion point:** current Planner tasks remain available across

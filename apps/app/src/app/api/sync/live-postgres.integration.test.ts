@@ -389,126 +389,173 @@ describePostgres("planner sync route with disposable PostgreSQL", () => {
     });
   });
 
-  it("keeps completed Timeline corrections at the saved local time after sync", async () => {
-    const timeZone = "Europe/Zagreb";
-    const correctionNow = new Date("2026-08-30T10:00:00.000Z");
-    const createResponse = await POST(
-      request(
-        {
-          cursor: null,
-          mutations: [
-            {
-              ...mutationBase("90000000-0000-4000-8000-000000000001", "1", null),
-              kind: "create",
-              task: {
-                id: taskId,
-                title: "Correct completed time",
-                notes: null,
-                plannedMinutes: 60,
-                priority: "none",
-                plannedDate: "2026-08-30",
-                backlogWeekStart: null,
-                positionKey
+  it.each([
+    { plannedStartMinutes: 600, plannedMinutes: 60, completedAt: "2026-08-30T09:00:00.000Z" },
+    { plannedStartMinutes: 66, plannedMinutes: 15, completedAt: "2026-08-29T23:21:00.000Z" },
+    { plannedStartMinutes: 1439, plannedMinutes: 1, completedAt: "2026-08-30T22:00:00.000Z" }
+  ])(
+    "syncs completed history at minute $plannedStartMinutes and drains later moves",
+    async (interval) => {
+      const timeZone = "Europe/Zagreb";
+      const correctionNow = new Date("2026-08-30T10:00:00.000Z");
+      const createResponse = await POST(
+        request(
+          {
+            cursor: null,
+            mutations: [
+              {
+                ...mutationBase("90000000-0000-4000-8000-000000000001", "1", null),
+                kind: "create",
+                task: {
+                  id: taskId,
+                  title: "Correct completed time",
+                  notes: null,
+                  plannedMinutes: 60,
+                  priority: "none",
+                  plannedDate: "2026-08-30",
+                  backlogWeekStart: null,
+                  positionKey
+                }
               }
-            }
-          ]
-        },
-        correctionNow,
-        timeZone
-      )
-    );
-    expect(createResponse.status).toBe(200);
-    const created = (await createResponse.json()) as {
-      cursor: string;
-      results: Array<{ revision?: string; status: string }>;
-    };
+            ]
+          },
+          correctionNow,
+          timeZone
+        )
+      );
+      expect(createResponse.status).toBe(200);
+      const created = (await createResponse.json()) as {
+        cursor: string;
+        results: Array<{ revision?: string; status: string }>;
+      };
 
-    const completionResponse = await POST(
-      request(
-        {
-          cursor: created.cursor,
-          mutations: [
-            {
-              ...mutationBase(
-                "90000000-0000-4000-8000-000000000002",
-                "2",
-                created.results[0]!.revision!
-              ),
-              kind: "set-completion",
-              completed: true
-            }
-          ]
-        },
-        correctionNow,
-        timeZone
-      )
-    );
-    expect(completionResponse.status).toBe(200);
-    const completed = (await completionResponse.json()) as {
-      cursor: string;
-      results: Array<{ revision?: string; status: string }>;
-      changes: Array<{ task?: { completedAt: string | null } }>;
-    };
-    const previousCompletedAt = completed.changes[0]?.task?.completedAt;
-    expect(previousCompletedAt).toEqual(expect.any(String));
-    if (!previousCompletedAt)
-      throw new Error("Completion did not return an authoritative instant.");
+      const completionResponse = await POST(
+        request(
+          {
+            cursor: created.cursor,
+            mutations: [
+              {
+                ...mutationBase(
+                  "90000000-0000-4000-8000-000000000002",
+                  "2",
+                  created.results[0]!.revision!
+                ),
+                kind: "set-completion",
+                completed: true
+              }
+            ]
+          },
+          correctionNow,
+          timeZone
+        )
+      );
+      expect(completionResponse.status).toBe(200);
+      const completed = (await completionResponse.json()) as {
+        cursor: string;
+        results: Array<{ revision?: string; status: string }>;
+        changes: Array<{ task?: { completedAt: string | null } }>;
+      };
+      const previousCompletedAt = completed.changes[0]?.task?.completedAt;
+      expect(previousCompletedAt).toEqual(expect.any(String));
+      if (!previousCompletedAt)
+        throw new Error("Completion did not return an authoritative instant.");
 
-    const correctionResponse = await POST(
-      request(
-        {
-          cursor: completed.cursor,
-          mutations: [
-            {
-              ...mutationBase(
-                "90000000-0000-4000-8000-000000000003",
-                "3",
-                completed.results[0]!.revision!
-              ),
-              kind: "correct-completed-timeline",
-              plannedStartMinutes: 10 * 60,
-              plannedMinutes: 60,
-              completedAt: "2026-08-30T09:00:00.000Z",
-              previousPlannedStartMinutes: null,
-              previousPlannedMinutes: 60,
-              previousCompletedAt
-            }
-          ]
-        },
-        correctionNow,
-        timeZone
-      )
-    );
-    expect(correctionResponse.status).toBe(200);
-    await expect(correctionResponse.json()).resolves.toMatchObject({
-      results: [{ status: "applied", revision: expect.any(String) }],
-      changes: [
-        {
-          kind: "upsert",
-          task: {
-            id: taskId,
-            plannedStartMinutes: 600,
-            plannedMinutes: 60,
-            completedAt: "2026-08-30T09:00:00.000Z"
+      const followingTask = await createTaskRepository(harness.database).create(ownerId, {
+        title: "Move after the completed correction",
+        plannedDate: null,
+        backlogWeekStart: null,
+        sortKey: 1024
+      });
+      const correctionBatch = {
+        cursor: completed.cursor,
+        mutations: [
+          {
+            ...mutationBase(
+              "90000000-0000-4000-8000-000000000003",
+              "3",
+              completed.results[0]!.revision!
+            ),
+            kind: "correct-completed-timeline",
+            plannedStartMinutes: interval.plannedStartMinutes,
+            plannedMinutes: interval.plannedMinutes,
+            // The saved timezone, rather than this client projection, is authoritative.
+            completedAt: "2026-08-30T00:00:00.000Z",
+            previousPlannedStartMinutes: null,
+            previousPlannedMinutes: 60,
+            previousCompletedAt
+          },
+          {
+            ...mutationBase(
+              "90000000-0000-4000-8000-000000000004",
+              "4",
+              followingTask.revision!.toString()
+            ),
+            taskId: followingTask.id,
+            kind: "place",
+            plannedDate: "2026-08-31",
+            backlogWeekStart: null,
+            positionKey,
+            previousPlannedDate: null,
+            previousBacklogWeekStart: null,
+            previousPositionKey: followingTask.positionKey,
+            beforeId: null,
+            afterId: null
           }
-        }
-      ]
-    });
-    await expect(
-      harness.queryRows<{ completedAt: Date; timezone: string }>(
-        `select tasks.completed_at as "completedAt", profiles.timezone as timezone
+        ]
+      };
+      const correctionResponse = await POST(request(correctionBatch, correctionNow, timeZone));
+      expect(correctionResponse.status).toBe(200);
+      const corrected = plannerSyncResponseSchema.parse(await correctionResponse.json());
+      expect(corrected).toMatchObject({
+        results: [
+          { status: "applied", revision: expect.any(String) },
+          { status: "applied", revision: expect.any(String) }
+        ],
+        changes: [
+          {
+            kind: "upsert",
+            task: {
+              id: taskId,
+              ...interval
+            }
+          },
+          {
+            kind: "upsert",
+            task: { id: followingTask.id, plannedDate: "2026-08-31" }
+          }
+        ]
+      });
+      await expect(
+        harness.queryRows<{ completedAt: Date; timezone: string }>(
+          `select tasks.completed_at as "completedAt", profiles.timezone as timezone
          from tasks
          join profiles on profiles.user_id = tasks.owner_id
          where tasks.owner_id = $1 and tasks.id = $2`,
-        [ownerId, taskId]
-      )
-    ).resolves.toEqual([
-      {
-        completedAt: new Date("2026-08-30T09:00:00.000Z"),
-        timezone: timeZone
-      }
-    ]);
-  });
+          [ownerId, taskId]
+        )
+      ).resolves.toEqual([
+        {
+          completedAt: new Date(interval.completedAt),
+          timezone: timeZone
+        }
+      ]);
+
+      const replayResponse = await POST(request(correctionBatch, correctionNow, timeZone));
+      expect(replayResponse.status).toBe(200);
+      const replayed = plannerSyncResponseSchema.parse(await replayResponse.json());
+      expect(replayed.results).toEqual(
+        corrected.results.map((result) => ({ ...result, status: "duplicate" }))
+      );
+      expect(replayed.cursor).toBe(corrected.cursor);
+      await expect(
+        harness.queryRows<{ receiptCount: number }>(
+          `select count(*)::int as "receiptCount" from sync_mutation_receipts
+         where owner_id = $1 and mutation_id in ($2, $3)`,
+          [ownerId, ...correctionBatch.mutations.map(({ mutationId }) => mutationId)]
+        )
+      ).resolves.toEqual([{ receiptCount: 2 }]);
+    }
+  );
 
   it("persists extended label and List mutation kinds through sync receipts", async () => {
     const createMutation = {
