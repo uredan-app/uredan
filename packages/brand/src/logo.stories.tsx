@@ -1,8 +1,10 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
+import { expect } from "storybook/test";
 
 import { Logo } from "./logo";
 import { logoPhases } from "./phase";
 import { themeLogoAppearances } from "./theme-identity";
+import { brandTokens } from "./tokens";
 
 const meta = {
   title: "Brand/Logo",
@@ -50,7 +52,7 @@ export const PhaseGallery: Story = {
         display: "grid",
         gridTemplateColumns: "repeat(4, minmax(112px, 1fr))",
         gap: 24,
-        fontFamily: "Figtree, sans-serif",
+        fontFamily: brandTokens.type.family,
         textAlign: "center"
       }}
     >
@@ -84,6 +86,24 @@ export const Lockup: Story = {
     appearance: "sunset",
     size: 64,
     variant: "lockup"
+  },
+  play: async ({ canvasElement }) => {
+    await canvasElement.ownerDocument.fonts.ready;
+    const wordmark = canvasElement.querySelector<SVGTextElement>("svg > text");
+    await expect(wordmark).not.toBeNull();
+    const primaryFont = getComputedStyle(wordmark!).fontFamily.split(",")[0]!.replaceAll('"', "");
+    await expect(primaryFont).toBe("Figtree Variable");
+    await expect(
+      [...canvasElement.ownerDocument.fonts].some(
+        (font) => font.family.replaceAll('"', "") === primaryFont && font.status === "loaded"
+      )
+    ).toBe(true);
+    const bounds = wordmark!.getBBox();
+    const viewBox = wordmark!.ownerSVGElement!.viewBox.baseVal;
+    await expect(bounds.x).toBeGreaterThanOrEqual(viewBox.x);
+    await expect(bounds.x + bounds.width).toBeLessThanOrEqual(viewBox.x + viewBox.width);
+    await expect(bounds.y).toBeGreaterThanOrEqual(viewBox.y);
+    await expect(bounds.y + bounds.height).toBeLessThanOrEqual(viewBox.y + viewBox.height);
   }
 };
 

@@ -365,6 +365,9 @@ importers:
       '@types/react':
         specifier: 'catalog:'
         version: 19.2.18
+      storybook:
+        specifier: ^10.5.7
+        version: 10.5.7(@types/react@19.2.18)(prettier@3.9.6)(react@19.2.8)
       typescript:
         specifier: 'catalog:'
         version: 7.0.2

@@ -1,6 +1,7 @@
 "use client";
 
 import { readAndMigrateStorageValue } from "@/lib/browser-storage-migration";
+import { restoreFocusAfterPendingAction } from "@/lib/pending-action-focus";
 import {
   calendarEventsForDate,
   parseCalendarEventsListResponse
@@ -667,12 +668,7 @@ export function plannedRepeatTimeBreakdownItem(
   };
 }
 
-export function restoreFocusAfterPendingAction(element: Element | null) {
-  if (!(element instanceof HTMLElement)) return;
-  window.requestAnimationFrame(() => {
-    if (element.isConnected) element.focus();
-  });
-}
+export { restoreFocusAfterPendingAction };
 
 export function restoreFocusAfterNotificationDismissal(element: Element | null) {
   const activeElement = document.activeElement;

@@ -11,6 +11,7 @@ import {
   type RouteQuickAddProps
 } from "@/components/route-quick-add";
 import { errorMessage } from "@/lib/error-message";
+import { restoreFocusAfterPendingAction } from "@/lib/pending-action-focus";
 import {
   activatePlannerReplicaSession,
   preparePlannerReplicaForSessionEnd,
@@ -149,13 +150,6 @@ const plans: PricingPlan[] = [
     features: ["Full planner access", "Braindump and rollover", "Best annual value"]
   }
 ];
-
-function restoreFocusAfterPendingAction(element: Element | null) {
-  if (!(element instanceof HTMLElement)) return;
-  window.requestAnimationFrame(() => {
-    if (element.isConnected) element.focus();
-  });
-}
 
 export type SettingsClientProps = {
   activeSection: SettingsSectionId;
