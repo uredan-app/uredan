@@ -278,8 +278,12 @@ passes all twenty attempts with zero retries; it does not reproduce the earlier
 full-run timing. The synchronized case also passes twenty local mobile
 Chromium/WebKit attempts with zero retries. The
 [after-change Linux run](https://github.com/uredan-app/uredan/actions/runs/37727327131)
-is running. Preserve these distinct receipts and the original failed trace;
-run root checks and retain the complete eight-profile matrix as a separate gate.
+also passes all twenty attempts with zero failures and zero retries. The combined
+root and migration checks pass. Preserve these distinct receipts and the original
+failed trace. The [complete eight-profile matrix](https://github.com/uredan-app/uredan/actions/runs/37728058474)
+then passes 534 cases with 1,234 intentional skips and zero failures or retries
+on the matching merged source tree. External OAuth/host acceptance remains a
+separate gate.
 
 ## Follow-up: macOS browser process failures
 
