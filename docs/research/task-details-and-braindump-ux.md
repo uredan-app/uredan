@@ -643,3 +643,16 @@ Chromium/WebKit without retries, together with contextual capture, direct task
 URLs, Back/Forward, checklist/child details, completion, failure recovery, and
 Task Library focus return. Preserve every original focus assertion and the
 complete matrix gate.
+
+The application follow-up shipped in
+[PR #657](https://github.com/uredan-app/uredan/pull/657), merged as
+`f081c7fe51b9cae6ff5b69b94d934a957f34cb87`. Local production-build adjacent
+journeys pass 33 cases with three intentional skips and zero retries. The
+[Linux diagnostic](https://github.com/uredan-app/uredan/actions/runs/37727630603)
+repeats the original contextual-capture and inline-editing cases ten times in
+all four mobile/desktop Chromium/WebKit references: 80 passed, zero failures,
+zero skips and zero retries. Required CI and the combined root/migration gates
+pass. The [complete matrix](https://github.com/uredan-app/uredan/actions/runs/37728058474)
+then passes 534 cases, with 1,234 intentional profile/input skips and zero failures
+or retries across all eight profiles. Its source tree equals the actual merge.
+These results do not establish external OAuth or native-host acceptance.
