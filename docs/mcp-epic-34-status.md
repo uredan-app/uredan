@@ -251,9 +251,40 @@ retain Undo, active-filter and pointer Restore assertions. The unchanged
 Markdown story passes five Linux repetitions and all 519 Storybook cases in
 fresh required CI [37705011895](https://github.com/uredan-app/uredan/actions/runs/37705011895),
 which also passes quality/unit, PostgreSQL/migrations and eight browser smoke
-cases. The new fixture change still needs fresh validation before merge.
+cases. The final archive fixture then passes
+[required CI 37706749343](https://github.com/uredan-app/uredan/actions/runs/37706749343)
+and [Linux diagnostics 37706744040](https://github.com/uredan-app/uredan/actions/runs/37706744040):
+42 original regression/visual cases and twenty additional Chromium label-lifecycle
+repetitions, with 18 intentional skips and zero retries.
 
-Two complete macOS repeats on that same source tree record 519 passed/11 failed
+[PR #652](https://github.com/uredan-app/uredan/pull/652) merged as
+`ee183957677fb015ea99f171fd9bf4e29ff4d970`. Its successful CI receipt records
+base `dbe60b5dfa73a851e228e9d1a8cf3ded56939413` and tree
+`47ae227900c5d0503789dbda93b308c7afd71be1`, matching the actual merge and
+committed source head. Settings and Planner now wait for the connected pending
+action to become enabled before restoring focus, with bounded work and a
+before/after unit regression. Brand tokens load the already bundled variable
+Figtree family, preserving wordmark geometry. Existing interaction assertions
+and reviewed platform references remain in the complete matrix.
+
+The [protected #652 release](https://github.com/uredan-app/uredan/actions/runs/37708137855)
+passes exact-merge provenance, hosted environment contracts, locked migrations,
+verification and promotion. Read-only Vercel alias metadata reports app
+`uredan-92uefiyrg-uredan.vercel.app` and website
+`uredan-cscri30ay-uredan.vercel.app` Production READY at that exact merge.
+Live public-website inspection confirms both wordmarks fit inside their SVG
+bounds, with all six glyphs using the bundled Figtree Semibold face. This is a
+deployment and font receipt. The secret-free public MCP readiness audit passes
+for the exact `/mcp` resource and two standard scopes; fresh protected
+OAuth/host acceptance remains open.
+
+[Full CI run 37707993819](https://github.com/uredan-app/uredan/actions/runs/37707993819)
+is running on the verified #652 merge. It retains all eight browser profiles,
+one worker, the existing single-retry policy and the 45-minute job limit.
+Its complete result remains pending; the focused checks above are separate
+receipts.
+
+Two complete macOS repeats on #651's source tree record 519 passed/11 failed
 and 520 passed/ten failed, respectively, with 1,230 intentional skips and zero
 retries. Every failed trace has zero network events and fails during browser
 context creation or the first page load. Reinstalling identical pinned browser
@@ -262,14 +293,13 @@ passed a separate cold-cache rerun. These results do not replace the complete
 530-pass macOS receipt on #648 or satisfy the fresh complete gate.
 
 The #651 automatic release completed preparation and skipped promotion because
-only tests and documentation changed. The actual app and website Production
-aliases still resolve to the successful #650 merge above; #651's application
-source is unchanged from that release. A prepare-only workflow does not prove
-a new production promotion.
+only tests and documentation changed. Its application source is unchanged from
+the successful #650 release above. A prepare-only workflow does not prove a
+new production promotion.
 
 Draft [PR #640](https://github.com/uredan-app/uredan/pull/640) now contains merged
-`main` through #651. Vercel reports its refreshed acceptance Preview READY at
-`191e259ad29f44781f479093a4bb3a69a59ade54`. An authenticated Vercel CLI
+`main` through #652. Vercel reports its refreshed acceptance branch deployment
+READY at `150057c851eb96c2b64c2fd45847530388db146e`. An authenticated Vercel CLI
 request reaches the application and receives `/mcp` 404 with the feature disabled.
 Read-only environment metadata lists no branch-specific Preview overrides;
 that does not establish inherited database or identity isolation. [Neon Auth
@@ -361,7 +391,7 @@ credentials, owner, and grants must be distinct from Production.
 
 The pending provider setup is concrete: [draft PR #640](https://github.com/uredan-app/uredan/pull/640)
 retains the disposable acceptance Preview and its reviewed
-[setup and teardown plan](https://github.com/uredan-app/uredan/blob/191e259ad29f44781f479093a4bb3a69a59ade54/docs/mcp-staging-acceptance-plan.md). Enable Staging CIMD and DCR, set those
+[setup and teardown plan](https://github.com/uredan-app/uredan/blob/150057c851eb96c2b64c2fd45847530388db146e/docs/mcp-staging-acceptance-plan.md). Enable Staging CIMD and DCR, set those
 two exact URIs, provision a Staging-only introspection client and API credential,
 and configure the reviewed canonical owner permissions. Supply credentials
 directly to branch-scoped Preview variables; never copy Production secrets.
