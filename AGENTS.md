@@ -168,6 +168,22 @@ signed-request verification, exact-source deduplication, default-off rollout,
 and provider-specific conformance remain gates before Slack can enter the
 runtime registry.
 
+[ADR 0052](./docs/adr/0052-linear-work-sources-and-reviewed-issue-creation.md)
+accepts a bounded Linear expansion: independently authorized accounts may
+observe selected issues, sub-issues, and projects in Available work and
+explicitly capture one linked canonical task through Add, Add to..., or a valid
+desktop drop. Project capture creates one planning task, never a List or child
+import. A separately enabled capability may publish one real Linear issue from
+an exact, editable task-details review using just-in-time `issues:create`
+consent. Individual read OAuth, selected team/project fences, immutable
+workspace/resource identity, generic source-link authority, browser/MCP parity,
+bounded metadata and retention, and durable duplicate-safe publication recovery
+are gates. Broad write/admin scopes, automatic import, lifecycle coupling,
+issue editing/deletion, project creation, and many-source consolidation remain
+excluded. Live targeted-permission and exact-result recovery conformance is
+required before outbound enablement; accepted design or mock evidence does not
+prove a deployed connector.
+
 ## Repository shape
 
 Use pnpm workspaces and Turborepo. The intended dependency direction is:

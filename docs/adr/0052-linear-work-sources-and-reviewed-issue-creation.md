@@ -1,0 +1,198 @@
+# ADR 0052: Linear work sources and reviewed issue creation
+
+- Status: Accepted
+- Date: 2026-10-09
+- Extends: [ADR 0012](./0012-mcp-first-application-access.md),
+  [ADR 0038](./0038-read-only-github-work-sources.md),
+  [ADR 0040](./0040-bounded-provider-integration-platform.md), and
+  [ADR 0050](./0050-alpha-gmail-apps-script-capture-and-source-links.md)
+- UX impact: [Linear integration UX](../research/linear-integration-ux.md)
+- Implementation: [Linear feature #660](https://github.com/uredan-app/uredan/issues/660)
+- Product direction: the owner explicitly requested implementation of #660,
+  including reviewed issue creation, and a merged PR for each implementation
+  subissue. Acceptance records that direction; it does not certify a connector
+  or authorize enabling an unverified deployment.
+
+## Context
+
+Owners currently copy Linear work into Uredan. GitHub already offers explicit
+selection and placement through Available work. Linear adds team-owned issues,
+independent sub-issues, and multi-team projects, plus an outbound request to
+create an issue from an existing Uredan task. A second work provider requires
+versioned resource contracts and the accepted generic source-link authority;
+GitHub-specific kinds, repository fields, and Gmail draft semantics cannot
+silently become a Linear contract.
+
+Linear's documented `issueCreate` publishes a real issue. Saved drafts in its
+UI do not establish an equivalent public API. Remote creation and local source
+linking cannot share a database transaction, so an ambiguous result must not
+cause a second publication.
+
+## Decision
+
+Accept independently gated Linear observation/capture and reviewed issue
+creation. Connections remain in **Settings → Integrations → Task and work
+sources**. Selected work appears in the existing contextual Available work
+surface. There is no additional destination or automatic import.
+
+### Work and interaction boundary
+
+- A Linear task is an issue. An issue or selected sub-issue captures as one
+  canonical Uredan task. Parent context does not import a tree or change local
+  checklist relationships.
+- A project is a distinct selectable work item. Capture creates one linked
+  planning task from its name, never a Uredan project, List, or child import.
+- The Linear source uses **All / Issues / Projects**, bounded search and
+  workspace, team, project, status, relationship, and sub-issue refinements.
+  Default results are active, unlinked work in explicitly selected scope;
+  assignment is an optional refinement. Project relationships use verified
+  lead/member context rather than an issue assignee.
+- Selected teams are required. Optional project restrictions are explicit and
+  include a separate choice for issues without a project. Initial selection
+  does not silently omit those issues. Multi-team projects appear once when
+  any selected, authorized team admits them.
+- **Add**, **Add to…**, and desktop drag reuse deterministic, writable host
+  destinations. A drag creates nothing until a valid drop. Ambiguous, derived,
+  read-only, Trash, Files, Archived, Completed, Upcoming, and Overdue views are
+  not drop destinations. Keyboard and touch use Add and Add to….
+- Provider status, priority, due metadata and project timeframes are source
+  context. Points never become planned minutes; approximate timeframes never
+  become exact due dates. No implicit local property synchronization occurs.
+- Task details offer a secondary **Create Linear issue** action with an inline,
+  editable review of the exact account, workspace, team, title, description,
+  and optional project. Notes enter the description only by explicit selection.
+  Attachments, checklists, recurrence, and other task properties are not exported.
+- Confirmation publishes one real issue, with copy explaining its visibility
+  and possible Linear notifications. Preparation and cancel have no remote
+  effect. Success exposes **Open in Linear**. Unlink is local and never deletes
+  the created issue. An uncertain result is **Checking creation**, with no blind
+  retry or misleading failed/created assertion.
+
+### Authorization and identity
+
+Use individual OAuth with `actor=user`, `read`, PKCE S256, and single-use,
+owner-bound state. Resolve workspace and user UUIDs from the authenticated
+provider response. Independent connections retain separate credentials,
+selected scope, grant revision, health, and recovery. The same exact
+owner/workspace/user authorization reconnects deterministically; another
+account cannot inherit its authority.
+
+Linear `read` is account-wide provider authority. Team/project selection is a
+Uredan-enforced restriction, not a narrower provider grant. Issue creation
+requests `issues:create` just in time, separately from observation; the scope
+also permits attachments, which Uredan's endpoint allowlist does not expose.
+Never request broad `write`, `admin`, comment, agent, or time-schedule scopes.
+An escalation must verify the same workspace and user and cannot replace an
+unrelated read connection. Creation denial does not erase local tasks or
+silently broaden consent.
+
+Canonical resource identity is the owner-scoped tuple
+`linear / workspace UUID / issue|project / resource UUID`, independent of
+connection, slug, team, identifier, or display title. Reconfirm human identifiers
+and canonical HTTPS `linear.app` resource links from exact provider reads. Team
+moves and URL changes update presentation; they do not create a new identity.
+No title, URL slug, or approximate match can attach or reconcile a source.
+
+### Application and persistence boundary
+
+Browser and MCP call the same owner-scoped, entitlement-enforced application
+capabilities for discovery, capture, provenance, preparation, confirmation, and
+result recovery. OAuth and connection administration use ADR 0012's accepted
+account-administration exemption. Version the changed Available work and source
+collection contracts. Keep existing GitHub v1/v2 and Gmail draft behavior intact.
+`external_drafts.create_v1` cannot publish a Linear issue.
+
+Linear uses an explicitly accepted generic source-link writer. GitHub remains
+on its existing transition path. A task has at most one active Linear source in
+this release; automatic many-source consolidation, merging tasks, and implicit
+attachment to an already linked task are excluded. Capture commits task, link,
+destination order, and receipt atomically. The exact identity's existing task
+wins across connections, retries, and concurrent Add/drop requests.
+
+Publication binds a short-lived review to the exact task version, owner,
+connection/grant/scope revisions, destination, and reviewed content digest.
+Commit a durable operation and single-flight dispatch fence before provider
+I/O. Record the returned exact issue UUID and acknowledgement before finishing
+local linking. Crash or lost acknowledgement recovery must use a conformance-
+proven exact creation identity, or retain a no-redispatch hold until an exact
+result is resolved. Never infer success or absence from title/search matches.
+`LIN-08` is a hard gate: live targeted-scope, creation identity, permission loss,
+duplicate dispatch, timeout, and local-link recovery evidence is required before
+any live publication is enabled.
+
+### Observation, privacy, and lifecycle
+
+Use bounded GraphQL operations, fixed selection sets and variables. Retain only
+IDs, validated links, names/titles, container context, state/type, source dates,
+priority/estimate context, and relationships needed for refinements. Do not
+request issue descriptions, comments, history, documents, attachments,
+customer data, source code, or raw payload retention for observation.
+
+Polling, exact retained-link refetch, and periodic complete reconciliation are
+authority. Incremental reads use overlap and cannot declare absence; GraphQL
+partial errors, truncated pages, rate limits, and inaccessible scopes cannot
+mark a resource deleted. Optional verified webhook hints may schedule the same
+reads without adding `admin` consent and are not required for launch.
+
+Linear owns its resources and workflows. Uredan owns local title, notes,
+placement, minutes, completion, Status, Trash, and deletion. Source closure,
+archive, deletion, or access loss changes availability/provenance only.
+
+The initial retention bounds are:
+
+- Unlinked observations expire seven days after their last complete
+  confirmation; expired rows are readable as stale and cannot capture. Bounded
+  maintenance purges expired unlinked projections.
+- Linked minimal identity, source name/link, kind, and acknowledgement survive
+  disconnect until explicit detach or permanent task/account deletion.
+  Provider observations and account/scope display projections are purged within
+  24 hours of disconnect. Retained links disclose their disconnected state.
+- OAuth state and editable review handles expire after ten minutes. Expired
+  handles and reviewed title/description content are removed within 24 hours.
+  Publication content is removed within 24 hours of a terminal outcome.
+- Minimal publication operation IDs, digests, state, timestamps, and exact
+  provider receipt survive while needed for recovery and until permanent
+  task/account deletion. An uncertain receipt does not expire into permission
+  to redispatch. Transient provider content is not required for recovery.
+- Disconnect stops future work immediately, attempts grant revocation, and
+  removes local credentials. Failed remote revocation is reported and never
+  blocks local secret cleanup. Account deletion retains the existing billing-
+  cancellation gate, then removes all owner-scoped Linear state locally.
+  Neither operation deletes external issues/projects.
+
+Use bounded machine-only telemetry. No titles, descriptions, tokens, raw URLs,
+GraphQL payloads, or provider error messages enter operational records.
+
+### Rollout and rollback
+
+Independent observation and creation gates default off, with an owner cohort
+and prospective kill switches. Registration requires the exact versioned
+manifest, endpoint/field policy, deterministic mock/conformance evidence,
+browser/MCP parity, safe migrations, and complete UX verification. Hosted
+enablement additionally requires isolated live OAuth/permission/resource
+conformance, exact deployed SHA, receipt/recovery and cleanup evidence.
+
+Rollback stops new provider reads or publication as appropriate. Local task
+reads and edits remain available under normal entitlements; Settings cleanup,
+retained source information, and durable unknown-result recovery remain
+reachable. Additive storage remains for a forward fix.
+
+## Consequences
+
+- Linear fits the accepted work-selection journey with zero extra required
+  steps in ordinary planning or task completion.
+- Linear-specific equivalents must complete the guarantees tracked in shared
+  issues #212, #214, #216, #217, #219, and #220; those open issues are not blanket
+  blockers or an excuse to omit policy, identity, source indicators, exact
+  deduplication, health, and conformance. The UX brief maps each guarantee to
+  the implementation subissues.
+- Project capture is intentionally a single planning task. Issue creation is
+  publication and requires a separate capability/version and stronger recovery
+  evidence than Uredan-held preparation.
+- Generic source storage must expand safely; existing GitHub and Gmail
+  authorities, public schemas, offline compatibility, and cleanup must be
+  verified across the rolling deployment.
+- Live permission and duplicate-safety evidence remains outstanding at ADR
+  acceptance. Implementation and deterministic tests may proceed behind inert
+  gates, while production enablement and certification remain blocked by those
+  concrete evidence requirements.
