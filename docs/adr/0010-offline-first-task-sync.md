@@ -18,6 +18,20 @@ collaborative document model.
 
 ## Decision
 
+### Explicit queue recovery amendment (2026-10-09)
+
+The existing optional sync Review may show this device's durable queue and
+highlight a failing mutation only when the authenticated server identifies it.
+An explicit **Remove from queue** sets aside a task's reviewed queued changes
+atomically, retaining the attempted state and original immutable mutation IDs
+for restoration. This never automatically skips work or deletes a canonical
+task. A coordinated mutation-free pull checks for previously committed changes
+before replacing the optimistic view. Failed checks leave the queue intact.
+Retained attempts remain protected at sign-out and owner/session transitions.
+Device-local queue review and suspension are presentation/transport recovery
+under ADR 0012, not a new canonical task capability or remote queue API.
+See [the UX impact brief](../research/sync-queue-recovery-ux.md).
+
 Use an automatic local-first task replica in browser IndexedDB and a narrow,
 versioned synchronization protocol implemented by the authenticated Next.js
 application and Neon Postgres.

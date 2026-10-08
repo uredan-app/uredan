@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState } from "react";
-import { expect, userEvent, waitFor, within } from "storybook/test";
+import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 
 import { Button } from "./button";
 import { SyncStatus, type SyncStatusActivity } from "./sync-status";
@@ -121,6 +121,20 @@ export const FailureAndOffline: Story = {
   }
 };
 export const Empty: Story = { args: { activities: [] } };
+export const QueueRecovery: Story = {
+  args: { activities: [], pendingCount: 2, needsAttention: true, onReview: fn() },
+  play: async ({ canvasElement, args }) => {
+    const trigger = within(canvasElement).getByRole("button", { name: "Sync details" });
+    await waitFor(() => expect(getComputedStyle(trigger).opacity).toBe("1"));
+    trigger.focus();
+    await userEvent.keyboard("{Enter}");
+    const panel = within(canvasElement.ownerDocument.body);
+    await waitFor(() => expect(panel.getByText(/2 changes waiting to sync/)).toBeVisible());
+    await userEvent.click(panel.getByRole("button", { name: "Review queued changes" }));
+    await expect(args.onReview).toHaveBeenCalledOnce();
+    await waitFor(() => expect(panel.queryByText("Sync activity")).not.toBeInTheDocument());
+  }
+};
 export const Narrow: Story = { globals: { viewport: { value: "mobile1", isRotated: false } } };
 export const Dark: Story = { globals: { colorMode: "dark" } };
 export const ReducedMotion: Story = { parameters: { reducedMotion: true } };

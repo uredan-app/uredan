@@ -30,6 +30,26 @@ describe("planner sync notification", () => {
     ).toBeNull();
   });
 
+  it("offers queue review for a failed upload while leaving storage recovery on Retry", () => {
+    expect(
+      getPlannerSyncNotification({ phase: "error", pendingCount: 2, conflictCount: 0 })
+    ).toMatchObject({ action: "review" });
+    expect(
+      getPlannerSyncNotification({ phase: "error", pendingCount: 0, conflictCount: 0 })
+    ).toMatchObject({ action: "retry" });
+  });
+
+  it("keeps the error notice from covering its open recovery dialog", () => {
+    expect(
+      getPlannerSyncNotification({
+        phase: "error",
+        pendingCount: 2,
+        conflictCount: 0,
+        reviewOpen: true
+      })
+    ).toBeNull();
+  });
+
   it("keeps healthy background synchronization silent", () => {
     expect(
       getPlannerSyncNotification({

@@ -12,6 +12,7 @@ type PlannerSyncNoticeProps = {
   storageError?: string | null;
   onRetry: () => void;
   onReview: () => void;
+  reviewOpen?: boolean;
 };
 
 const PLANNER_SYNC_NOTIFICATION_ID = "planner-sync-status";
@@ -47,11 +48,13 @@ export function getPlannerSyncNotification({
   phase,
   pendingCount,
   conflictCount,
-  storageError
+  storageError,
+  reviewOpen = false
 }: Pick<
   PlannerSyncNoticeProps,
-  "phase" | "pendingCount" | "conflictCount" | "storageError"
+  "phase" | "pendingCount" | "conflictCount" | "storageError" | "reviewOpen"
 >): PlannerSyncNotification | null {
+  if (reviewOpen) return null;
   if (conflictCount > 0) {
     return {
       tone: "error",
@@ -70,7 +73,7 @@ export function getPlannerSyncNotification({
           ? `${changeLabel(pendingCount)} could not sync yet`
           : "Planner changes could not be checked",
       description: safeStorageDescription(storageError),
-      action: "retry",
+      action: pendingCount > 0 && !storageError ? "review" : "retry",
       persistent: true
     };
   }
@@ -93,7 +96,8 @@ export function PlannerSyncNotice({
   conflictCount,
   storageError,
   onRetry,
-  onReview
+  onReview,
+  reviewOpen = false
 }: PlannerSyncNoticeProps) {
   const retryRef = useRef(onRetry);
   const reviewRef = useRef(onReview);
@@ -109,7 +113,8 @@ export function PlannerSyncNotice({
         phase,
         pendingCount,
         conflictCount,
-        storageError
+        storageError,
+        reviewOpen
       });
       if (!notification) {
         notifications.dismiss(PLANNER_SYNC_NOTIFICATION_ID);
@@ -130,7 +135,7 @@ export function PlannerSyncNotice({
     };
 
     publish();
-  }, [conflictCount, pendingCount, phase, storageError]);
+  }, [conflictCount, pendingCount, phase, storageError, reviewOpen]);
 
   useEffect(
     () => () => {

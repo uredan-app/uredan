@@ -695,6 +695,8 @@ describe("Task Library lifecycle helpers", () => {
       tasks: [moved],
       syncTasks: [],
       pendingCount: 0,
+      queuedChanges: [],
+      syncError: null,
       pendingTaskIds: [],
       pendingCreates: [],
       conflicts: [],

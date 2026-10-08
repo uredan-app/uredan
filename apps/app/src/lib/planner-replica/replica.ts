@@ -2,6 +2,7 @@ import {
   PLANNER_SYNC_BATCH_LIMIT,
   PLANNER_SYNC_MAX_REQUEST_BYTES,
   PLANNER_SYNC_SCHEMA_VERSION,
+  plannerSyncFailureSchema,
   plannerSyncResponseSchema,
   syncMutationSchema,
   type PlannerSyncRequest,
@@ -10,6 +11,7 @@ import {
 } from "../planner-sync-protocol";
 
 import { PlannerReplicaTaskOperations } from "./task-operations";
+import { PlannerQueueRecoveryError } from "../planner-queue-recovery-error";
 import {
   ACTIVE_REPLICA_META_KEY,
   syncLockName,
@@ -21,6 +23,15 @@ import {
   type ReplicaTaskRecord
 } from "./storage";
 import { applyMutation, hasPlacement, mutationFields, taskKey } from "./task-materialization";
+
+class PlannerSyncRequestError extends Error {
+  constructor(
+    message: string,
+    readonly mutationId: string | null = null
+  ) {
+    super(message);
+  }
+}
 
 export class PlannerReplica extends PlannerReplicaTaskOperations {
   private async rebase(response: PlannerSyncResponse) {
@@ -65,7 +76,13 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
           if (!result) continue;
           const record = recordById.get(pending.taskId);
           if (result.status === "applied" || result.status === "duplicate") {
-            if (record) {
+            // Recovery may already have pulled this receipt's canonical version.
+            // Replaying an older duplicate must not replace newer server fields.
+            const alreadyObserved =
+              record?.serverTask &&
+              result.revision &&
+              BigInt(record.serverTask.revision) >= BigInt(result.revision);
+            if (record && !alreadyObserved) {
               record.serverTask = applyMutation(
                 record.serverTask,
                 pending.mutation,
@@ -155,6 +172,7 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
           fullySynced: meta.fullySynced || (!response.hasMore && response.continuation === null),
           lastSyncedAt: response.serverNow,
           lastError: null,
+          lastFailedMutationId: null,
           entitlement: response.entitlement
         };
         await this.db.meta.put(nextMeta);
@@ -285,7 +303,14 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
       throw new Error("Planner sync exceeded its bounded page limit.");
     } catch (error) {
       const message = error instanceof Error ? error.message : "Planner sync failed.";
-      await this.db.meta.update(this.options.ownerId, { lastError: message });
+      await this.db.transaction("rw", this.db.meta, async () => {
+        const meta = await this.meta();
+        this.assertActiveSession(meta, await this.db.meta.get(ACTIVE_REPLICA_META_KEY));
+        await this.db.meta.update(this.options.ownerId, {
+          lastError: message,
+          lastFailedMutationId: error instanceof PlannerSyncRequestError ? error.mutationId : null
+        });
+      });
       throw error;
     } finally {
       this.syncing = false;
@@ -309,10 +334,26 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
           body: JSON.stringify(body)
         });
         if (response.ok) return plannerSyncResponseSchema.parse(await response.json());
+        let mutationId: string | null = null;
+        if (response.status >= 500) {
+          const detail: unknown = await response.json().catch(() => null);
+          const failure = plannerSyncFailureSchema.safeParse(
+            detail && typeof detail === "object" && "failure" in detail ? detail.failure : null
+          );
+          if (
+            failure.success &&
+            body.mutations.some((item) => item.mutationId === failure.data.mutationId)
+          ) {
+            mutationId = failure.data.mutationId;
+          }
+        }
         if (response.status < 500 && response.status !== 429) {
           throw new Error(`Planner sync was rejected (${response.status}).`);
         }
-        lastError = new Error(`Planner sync is unavailable (${response.status}).`);
+        lastError = new PlannerSyncRequestError(
+          `Planner sync is unavailable (${response.status}).`,
+          mutationId
+        );
       } catch (error) {
         lastError = error;
         if (error instanceof Error && error.message.includes("rejected")) throw error;
@@ -321,9 +362,188 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
     throw lastError instanceof Error ? lastError : new Error("Planner sync failed.");
   }
 
+  /** Queue decisions serialize with uploads across tabs; never race a receipt. */
+  private async coordinateQueueDecision(action: () => Promise<void>): Promise<void> {
+    if (!this.initialized)
+      throw new PlannerQueueRecoveryError("Reload before reviewing saved changes.");
+    if (this.options.mode !== "live" || !this.isOnline()) {
+      throw new PlannerQueueRecoveryError(
+        "Connect to check your synced planner before changing the queue."
+      );
+    }
+    const locks = typeof navigator !== "undefined" && "locks" in navigator ? navigator.locks : null;
+    if (!locks)
+      throw new PlannerQueueRecoveryError(
+        "This browser cannot safely coordinate queue recovery. Use Retry instead."
+      );
+    try {
+      await locks.request(syncLockName(this.coordinationKey), action);
+    } finally {
+      await this.refresh();
+    }
+    this.notifyPeers({ kind: "changed", requestSync: true });
+  }
+
+  private async pullForQueueRecovery(): Promise<void> {
+    for (let page = 0; page < 1_000; page += 1) {
+      const meta = await this.meta();
+      this.assertActiveSession(meta, await this.db.meta.get(ACTIVE_REPLICA_META_KEY));
+      if (!this.options.syncScopeToken)
+        throw new PlannerQueueRecoveryError("Reload before reviewing saved changes.");
+      const response = await this.post({
+        schemaVersion: PLANNER_SYNC_SCHEMA_VERSION,
+        scopeToken: this.options.syncScopeToken,
+        cursor: meta.cursor,
+        continuation: meta.continuation ?? null,
+        mutations: []
+      });
+      // A read-only check must never acknowledge or remove queued intent.
+      if (response.results.length > 0)
+        throw new PlannerQueueRecoveryError("The synced version could not be checked.");
+      await this.rebase(response);
+      if (!response.hasMore && response.continuation === null) return;
+    }
+    throw new PlannerQueueRecoveryError("The synced version could not be checked.");
+  }
+
+  async setAsideQueuedTask(taskId: string, reviewedMutationIds: readonly string[]): Promise<void> {
+    await this.coordinateQueueDecision(async () => {
+      await this.pullForQueueRecovery();
+      await this.db.transaction(
+        "rw",
+        this.db.tasks,
+        this.db.outbox,
+        this.db.conflicts,
+        this.db.meta,
+        async () => {
+          const ownerId = this.options.ownerId;
+          const meta = await this.meta();
+          this.assertActiveSession(meta, await this.db.meta.get(ACTIVE_REPLICA_META_KEY));
+          const queued = await this.db.outbox
+            .where("[ownerId+taskId]")
+            .equals([ownerId, taskId])
+            .toArray();
+          const expected = new Set(reviewedMutationIds);
+          if (
+            !queued.length ||
+            queued.length !== expected.size ||
+            queued.some((item) => !expected.has(item.mutationId))
+          ) {
+            throw new PlannerQueueRecoveryError(
+              "The queue changed. Review it again before removing changes."
+            );
+          }
+          const record = await this.db.tasks.get(taskKey(ownerId, taskId));
+          if (
+            !record?.serverTask ||
+            queued.some((item) => ["create", "place", "delete"].includes(item.mutation.kind))
+          ) {
+            const allQueued = await this.db.outbox.where("ownerId").equals(ownerId).toArray();
+            if (
+              allQueued.some(
+                (item) =>
+                  item.taskId !== taskId &&
+                  item.mutation.kind === "place" &&
+                  (item.mutation.beforeId === taskId || item.mutation.afterId === taskId)
+              )
+            ) {
+              throw new PlannerQueueRecoveryError(
+                "Another queued task uses this task's position. Retry sync before removing these changes."
+              );
+            }
+          }
+          for (const pending of queued) {
+            await this.db.conflicts.put({
+              ...this.toConflict(
+                pending,
+                { mutationId: pending.mutationId, status: "rejected", reason: "invalid" },
+                record?.task ?? null,
+                record?.serverTask ?? null
+              ),
+              status: "paused",
+              reason: "set-aside",
+              queuedRecord: pending
+            });
+            await this.db.outbox.delete(taskKey(ownerId, pending.mutationId));
+          }
+          if (record) await this.db.tasks.put({ ...record, task: record.serverTask });
+        }
+      );
+    });
+  }
+
+  async restoreQueuedTask(taskId: string): Promise<void> {
+    await this.coordinateQueueDecision(async () => {
+      await this.db.transaction(
+        "rw",
+        this.db.tasks,
+        this.db.outbox,
+        this.db.conflicts,
+        this.db.meta,
+        async () => {
+          const ownerId = this.options.ownerId;
+          const meta = await this.meta();
+          this.assertActiveSession(meta, await this.db.meta.get(ACTIVE_REPLICA_META_KEY));
+          try {
+            this.assertWritable(meta);
+          } catch {
+            throw new PlannerQueueRecoveryError("Writable access is needed to restore changes.");
+          }
+          const queued = await this.db.outbox
+            .where("[ownerId+taskId]")
+            .equals([ownerId, taskId])
+            .count();
+          if (queued > 0)
+            throw new PlannerQueueRecoveryError(
+              "Sync this task's newer changes before restoring the saved attempt."
+            );
+          const retained = (
+            await this.db.conflicts.where("[ownerId+taskId]").equals([ownerId, taskId]).toArray()
+          )
+            .filter((item) => item.status === "paused")
+            .sort((left, right) =>
+              (left.queuedRecord?.sequenceKey ?? "").localeCompare(
+                right.queuedRecord?.sequenceKey ?? ""
+              )
+            );
+          if (
+            !retained.length ||
+            retained.some(
+              (item) =>
+                !item.queuedRecord ||
+                item.queuedRecord.ownerId !== ownerId ||
+                item.queuedRecord.taskId !== taskId ||
+                item.queuedRecord.mutationId !== item.mutationId ||
+                item.queuedRecord.mutation.mutationId !== item.mutationId
+            )
+          ) {
+            throw new PlannerQueueRecoveryError("The saved attempt could not be restored.");
+          }
+          const record = await this.db.tasks.get(taskKey(ownerId, taskId));
+          const restored: ReplicaTaskRecord = record ?? {
+            ownerId,
+            id: taskId,
+            serverTask: null,
+            task: null
+          };
+          restored.task = restored.serverTask;
+          for (const item of retained) {
+            const pending = item.queuedRecord!;
+            syncMutationSchema.parse(pending.mutation);
+            await this.db.outbox.add(pending);
+            restored.task = applyMutation(restored.task, pending.mutation, pending.createdAt);
+            await this.db.conflicts.delete(taskKey(ownerId, item.mutationId));
+          }
+          await this.db.tasks.put(restored);
+        }
+      );
+    });
+  }
+
   async resolveConflict(mutationId: string, action: "discard" | "retry"): Promise<boolean> {
     const conflict = await this.db.conflicts.get(taskKey(this.options.ownerId, mutationId));
     if (!conflict) return false;
+    if (conflict.status === "paused") return false;
     if (action === "discard") {
       await this.db.conflicts.delete(taskKey(this.options.ownerId, mutationId));
       await this.refresh();
@@ -364,7 +584,15 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
         backlogWeekStart,
         index: tasks.length
       });
-    } else {
+    } else if (conflict.mutation.kind === "assign-list") {
+      await this.assignList(
+        conflict.taskId,
+        conflict.mutation.listId,
+        conflict.mutation.expectedListVersion
+      );
+    } else if (conflict.mutation.kind === "set-labels") {
+      await this.setLabels(conflict.taskId, conflict.mutation.labels);
+    } else if (conflict.mutation.kind === "delete") {
       await this.delete(conflict.taskId);
     }
     await this.db.conflicts.delete(taskKey(this.options.ownerId, mutationId));

@@ -2,18 +2,24 @@
 
 import type { SyncActivityTracker } from "@/lib/sync-activity";
 import { SyncStatus } from "@uredan/ui";
-import { useSyncExternalStore } from "react";
+import { useSyncExternalStore, type RefObject } from "react";
 
 export function PlannerSyncStatus({
   tracker,
   timeZone,
   pendingCount,
-  offline
+  offline,
+  needsAttention,
+  onReview,
+  triggerRef
 }: {
   tracker: SyncActivityTracker;
   timeZone: string;
   pendingCount: number;
   offline: boolean;
+  needsAttention: boolean;
+  onReview?: () => void;
+  triggerRef: RefObject<HTMLButtonElement | null>;
 }) {
   const activities = useSyncExternalStore(
     tracker.subscribe,
@@ -26,6 +32,9 @@ export function PlannerSyncStatus({
       timeZone={timeZone}
       pendingCount={pendingCount}
       offline={offline}
+      needsAttention={needsAttention}
+      onReview={onReview}
+      triggerRef={triggerRef}
     />
   );
 }

@@ -282,6 +282,7 @@ import { PlannerQuickLinksSidebar } from "./planner/planner-quick-links-sidebar"
 import { PRICING_DIALOG_NOTIFICATION_TOASTER_ID, PricingDialog } from "./pricing-dialog";
 import type { CreateTaskInput, PlannerClientProps, UpdateTaskInput } from "./planner-types";
 import { PlannerSignOutDialog } from "./planner-sign-out-dialog";
+import { PlannerQueueRecoveryError } from "@/lib/planner-queue-recovery-error";
 import { PlannerSyncConflictDialog } from "./planner-sync-conflict-dialog";
 import { PlannerSyncNotice } from "./planner-sync-notice";
 import { PlannerLoadingSkeleton } from "./planner-loading-skeleton";
@@ -781,6 +782,7 @@ export function PlannerClient({
   const mobileDayStripRef = useRef<HTMLDivElement>(null);
   const mobileQuickLinksTriggerRef = useRef<HTMLButtonElement>(null);
   const timelinePanelToggleRef = useRef<HTMLButtonElement>(null);
+  const syncTriggerRef = useRef<HTMLButtonElement>(null);
   const planDoneButtonRef = useRef<HTMLButtonElement>(null);
   const [completedBraindumpStatus, setCompletedBraindumpStatus] =
     useState<BraindumpCompletedStatus>(() =>
@@ -6529,9 +6531,20 @@ export function PlannerClient({
         </p>
 
         <PlannerShellControls
+          syncTriggerRef={syncTriggerRef}
           syncActivity={syncActivity}
           syncPendingCount={replicaSnapshot?.pendingCount ?? 0}
           syncOffline={replicaSnapshot?.phase === "offline" || offlineRestore}
+          syncNeedsAttention={
+            replicaSnapshot?.phase === "error" ||
+            Boolean(replicaSnapshot?.conflicts.some((item) => item.status !== "paused"))
+          }
+          onReviewSync={
+            replicaSnapshot &&
+            (replicaSnapshot.pendingCount > 0 || replicaSnapshot.conflicts.length > 0)
+              ? reviewReplicaConflicts
+              : undefined
+          }
           timeZone={user.timeZone}
           offlineCaptureEnabled={offlineCaptureEnabled}
           offlineItems={offlineQuickAdd.items.map(({ id, title, createdAt, status }) => ({
@@ -6657,10 +6670,13 @@ export function PlannerClient({
             <PlannerSyncNotice
               phase={replicaSnapshot.phase}
               pendingCount={replicaSnapshot.pendingCount}
-              conflictCount={replicaSnapshot.conflicts.length}
+              conflictCount={
+                replicaSnapshot.conflicts.filter((item) => item.status !== "paused").length
+              }
               storageError={replicaSnapshot.storageError}
               onRetry={retryReplicaSync}
               onReview={reviewReplicaConflicts}
+              reviewOpen={syncReviewOpen}
             />
           ) : null}
 
@@ -7434,12 +7450,43 @@ export function PlannerClient({
         />
 
         <PlannerSyncConflictDialog
+          returnFocusRef={syncTriggerRef}
           open={syncReviewOpen}
           conflicts={replicaSnapshot?.conflicts ?? []}
           canRetryReadOnly={!readOnly}
           onOpenChange={updateSyncReviewOpen}
           onDiscard={discardSyncConflict}
           onRetry={retrySyncConflict}
+          queuedChanges={replicaSnapshot?.queuedChanges ?? []}
+          syncError={replicaSnapshot?.syncError}
+          syncDisabled={
+            offlineRestore ||
+            replicaSnapshot?.phase === "offline" ||
+            replicaSnapshot?.phase === "syncing"
+          }
+          queueDisabledReason={
+            replicaSnapshot?.phase === "offline" || offlineRestore
+              ? "Connect to check your synced planner before changing the queue."
+              : replicaSnapshot?.phase === "syncing"
+                ? "Wait for the current sync to finish before changing the queue."
+                : typeof navigator !== "undefined" && !("locks" in navigator)
+                  ? "This browser cannot safely coordinate queue recovery. Use Retry instead."
+                  : null
+          }
+          onSyncRetry={async () => {
+            if (!(await syncReplica()))
+              throw new PlannerQueueRecoveryError(
+                "Sync could not complete. Your changes are still saved on this device."
+              );
+          }}
+          onSetAside={async (taskId, mutationIds) => {
+            await currentReplica().setAsideQueuedTask(taskId, mutationIds);
+            void syncReplica();
+          }}
+          onRestore={async (taskId) => {
+            await currentReplica().restoreQueuedTask(taskId);
+            void syncReplica();
+          }}
         />
 
         <PlannerSignOutDialog

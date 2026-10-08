@@ -79,7 +79,7 @@ describe("PlannerSyncConflictDialog", () => {
       "The same task field changed elsewhere before this device synchronized."
     );
     expect(document.body.textContent).toContain("Attempted on this device");
-    expect(document.body.textContent).toContain("title: My retained title");
+    expect(document.body.textContent).toContain("Title: My retained title");
 
     const retry = [...document.querySelectorAll("button")].find(
       (button) => button.textContent === "Try my change again"
@@ -90,5 +90,88 @@ describe("PlannerSyncConflictDialog", () => {
 
     expect(onRetry).toHaveBeenCalledWith(conflict);
     expect(onOpenChange).toHaveBeenCalledWith(false);
+  });
+
+  it("highlights the exact failure, removes the reviewed task group, and focuses the result", async () => {
+    const onSetAside = vi.fn(async () => undefined);
+    const onOpenChange = vi.fn();
+    const changes = [
+      {
+        mutationId: conflict.mutationId,
+        taskId: conflict.taskId,
+        taskTitle: conflict.taskTitle,
+        mutation: conflict.mutation,
+        failed: true
+      },
+      {
+        mutationId: "second",
+        taskId: conflict.taskId,
+        taskTitle: conflict.taskTitle,
+        mutation: conflict.mutation,
+        failed: false
+      }
+    ];
+    await act(async () =>
+      root.render(
+        <PlannerSyncConflictDialog
+          open
+          conflicts={[]}
+          queuedChanges={changes}
+          onOpenChange={onOpenChange}
+          onSetAside={onSetAside}
+          onDiscard={vi.fn()}
+          onRetry={vi.fn()}
+          canRetryReadOnly
+        />
+      )
+    );
+    expect(document.querySelectorAll("[data-sync-failed]")).toHaveLength(1);
+    expect(document.body.textContent).toContain("does not undo changes already saved");
+    const remove = [...document.querySelectorAll("button")].find(
+      (button) => button.textContent === "Remove from queue"
+    )!;
+    await act(async () => remove.click());
+    expect(onSetAside).toHaveBeenCalledWith(conflict.taskId, [conflict.mutationId, "second"]);
+    expect(onOpenChange).not.toHaveBeenCalled();
+    expect(document.activeElement?.textContent).toContain("Changes set aside");
+  });
+
+  it("explains unknown failures and keeps offline and read-only decisions disabled", async () => {
+    await act(async () =>
+      root.render(
+        <PlannerSyncConflictDialog
+          open
+          conflicts={[{ ...conflict, status: "paused" }]}
+          queuedChanges={[
+            {
+              mutationId: conflict.mutationId,
+              taskId: conflict.taskId,
+              taskTitle: conflict.taskTitle,
+              mutation: conflict.mutation,
+              failed: false
+            }
+          ]}
+          syncError="unavailable"
+          queueDisabledReason="Connect to check your synced planner before changing the queue."
+          syncDisabled
+          onOpenChange={vi.fn()}
+          onSetAside={vi.fn()}
+          onRestore={vi.fn()}
+          onSyncRetry={vi.fn()}
+          onDiscard={vi.fn()}
+          onRetry={vi.fn()}
+          canRetryReadOnly={false}
+        />
+      )
+    );
+    expect(document.body.textContent).toContain("No individual failing change was identified");
+    expect(document.body.textContent).toContain("Writable access is needed");
+    for (const label of ["Remove from queue", "Restore to queue", "Retry sync"]) {
+      expect(
+        [...document.querySelectorAll("button")].find((button) => button.textContent === label)
+          ?.disabled
+      ).toBe(true);
+    }
+    expect(document.body.textContent).not.toContain("Discard local change");
   });
 });

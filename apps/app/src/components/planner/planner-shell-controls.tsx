@@ -25,6 +25,9 @@ type PlannerShellControlsProps = {
   syncActivity: SyncActivityTracker;
   syncPendingCount: number;
   syncOffline: boolean;
+  syncNeedsAttention: boolean;
+  onReviewSync?: () => void;
+  syncTriggerRef: RefObject<HTMLButtonElement | null>;
   timeZone: string;
   navigationRange: PlannerNavigationRange;
   offlineCaptureEnabled: boolean;
@@ -50,6 +53,9 @@ export function PlannerShellControls({
   syncActivity,
   syncPendingCount,
   syncOffline,
+  syncNeedsAttention,
+  onReviewSync,
+  syncTriggerRef,
   timeZone,
   navigationRange,
   offlineCaptureEnabled,
@@ -141,6 +147,9 @@ export function PlannerShellControls({
             timeZone={timeZone}
             pendingCount={syncPendingCount}
             offline={syncOffline}
+            needsAttention={syncNeedsAttention}
+            onReview={onReviewSync}
+            triggerRef={syncTriggerRef}
           />
 
           {plannerMode === "tasks" ? (

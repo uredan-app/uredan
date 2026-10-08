@@ -433,6 +433,11 @@ describe("planner sync route", () => {
     );
 
     expect(response.status).toBe(500);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(await response.json()).toEqual({
+      error: "Planner sync could not complete.",
+      failure: { phase: "mutation", mutationId: setLabelsMutation().mutationId }
+    });
     expect(error).toHaveBeenCalledWith("planner_sync_failed", {
       event: "planner_sync_failed",
       requestId: null,
@@ -455,5 +460,25 @@ describe("planner sync route", () => {
     expect(serializedLog).not.toContain("Private label name");
     expect(serializedLog).not.toContain(ownerId);
     expect(serializedLog).not.toContain(scopeToken);
+  });
+
+  it.each([
+    { phase: "pull" as const, mutationIndex: null },
+    { phase: "response" as const, mutationIndex: null },
+    { phase: "mutation" as const, mutationIndex: 100 }
+  ])("does not identify an unrelated mutation for %j", async ({ phase, mutationIndex }) => {
+    routeMocks.syncPlanner.mockRejectedValue(
+      new PlannerSyncExecutionError({
+        cause: new Error("Private internals"),
+        phase,
+        mutationIndex: mutationIndex ?? undefined,
+        mutationKind: undefined
+      })
+    );
+    const response = await POST(syncRequest({ cursor: "7", mutations: [setLabelsMutation()] }));
+    expect(response.status).toBe(500);
+    const body = await response.json();
+    expect(body).not.toHaveProperty("failure");
+    expect(JSON.stringify(body)).not.toContain("Private internals");
   });
 });
