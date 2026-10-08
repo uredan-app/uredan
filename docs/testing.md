@@ -48,10 +48,13 @@ Preview failure fails CI. If an expected status does not appear, GitHub builds o
 product as a safe fallback; a missing integration therefore cannot bypass build validation.
 
 The full Chromium and WebKit viewport matrix remains available through the manual `Full CI`
-workflow. It is a browser diagnostic rather than a duplicate of the required pull-request lanes:
-it uses two workers, one retry, and retains screenshots and traces without recording video. It has
-no schedule while the complete matrix is being stabilized. Relevant risk lanes still block the
-pull request that introduces a change.
+workflow. It is a browser diagnostic rather than a duplicate of the required pull-request lanes.
+Chromium and WebKit each run all four viewport profiles on an isolated runner, with one worker
+per runner, one retry, and the existing 45-minute job limit. Separate mock-owner replicas prevent
+cross-runner storage collisions. Neither engine cancels the other on failure. Each job uploads its
+own report, screenshots and traces on success or failure, without recording video. The workflow
+has no schedule while the complete matrix is being stabilized. Relevant risk lanes still block
+the pull request that introduces a change.
 
 ## Live PostgreSQL route tests
 

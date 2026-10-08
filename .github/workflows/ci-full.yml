@@ -12,9 +12,13 @@ permissions:
 
 jobs:
   full:
-    name: Full browser regression suite
+    name: Full browser regression suite (${{ matrix.engine }})
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [chromium, webkit]
     env:
       CI: "true"
       NEXT_TELEMETRY_DISABLED: "1"
@@ -65,16 +69,21 @@ jobs:
           EOF
 
       - name: Install browser engines
-        run: pnpm --filter @uredan/app exec playwright install --with-deps chromium webkit
+        run: pnpm --filter @uredan/app exec playwright install --with-deps ${{ matrix.engine }}
 
       - name: Run the complete browser matrix
-        run: pnpm test:e2e --retries=1
+        run: >-
+          pnpm test:e2e --retries=1
+          --project=${{ matrix.engine }}-mobile-375
+          --project=${{ matrix.engine }}-tablet-768
+          --project=${{ matrix.engine }}-desktop-1280
+          --project=${{ matrix.engine }}-wide-1440
 
       - name: Upload Playwright diagnostics
-        if: failure()
+        if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: playwright-full-${{ github.run_id }}
+          name: playwright-full-${{ matrix.engine }}-${{ github.run_id }}
           path: |
             apps/app/playwright-report
             apps/app/test-results
