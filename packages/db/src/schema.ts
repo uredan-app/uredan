@@ -2427,6 +2427,190 @@ export const taskIntegrationSourceLinks = pgTable(
   ]
 );
 
+// Inert Linear storage. Generic resources remain the canonical identity authority;
+// the writer must verify raw identity and provider subject before using these rows.
+export const linearConnectionScopes = pgTable(
+  "linear_connection_scopes",
+  {
+    ownerId: uuid("owner_id")
+      .notNull()
+      .references(() => profiles.userId, { onDelete: "cascade" }),
+    connectionId: uuid("connection_id").notNull(),
+    providerSubjectId: uuid("provider_subject_id").notNull(),
+    workspaceId: uuid("workspace_id").notNull(),
+    viewerId: uuid("viewer_id").notNull(),
+    workspaceName: text("workspace_name").notNull(),
+    workspaceUrlKey: text("workspace_url_key").notNull(),
+    selectedScope: jsonb("selected_scope")
+      .$type<{
+        teams: { teamId: string; projectIds: string[] | null; includeUnprojected: boolean }[];
+      }>()
+      .notNull(),
+    version: integer("version").notNull().default(1),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" }).notNull().defaultNow()
+  },
+  (table) => [
+    primaryKey({
+      columns: [table.ownerId, table.connectionId],
+      name: "linear_connection_scopes_pk"
+    }),
+    unique("linear_connection_scopes_workspace_uq").on(
+      table.ownerId,
+      table.connectionId,
+      table.workspaceId
+    ),
+    foreignKey({
+      columns: [table.ownerId, table.connectionId, table.providerSubjectId],
+      foreignColumns: [
+        integrationConnections.ownerId,
+        integrationConnections.id,
+        integrationConnections.providerSubjectId
+      ],
+      name: "linear_connection_scopes_connection_subject_fk"
+    }).onDelete("cascade"),
+    check(
+      "linear_connection_scopes_label_valid",
+      sql`char_length(btrim(${table.workspaceName})) between 1 and 100 and ${table.workspaceUrlKey} ~ '^[A-Za-z0-9][A-Za-z0-9-]{0,99}$'`
+    ),
+    check(
+      "linear_connection_scopes_selection_valid",
+      sql`coalesce(jsonb_typeof(${table.selectedScope}) = 'object' and ${table.selectedScope} - 'teams' = '{}'::jsonb and jsonb_typeof(${table.selectedScope}->'teams') = 'array' and jsonb_array_length(${table.selectedScope}->'teams') <= 100 and octet_length(${table.selectedScope}::text) <= 65536, false)`
+    ),
+    check(
+      "linear_connection_scopes_version_valid",
+      sql`${table.version} >= 1 and ${table.updatedAt} >= ${table.createdAt}`
+    )
+  ]
+);
+
+export const linearSourceMetadata = pgTable(
+  "linear_source_metadata",
+  {
+    resourceId: uuid("resource_id").primaryKey(),
+    ownerId: uuid("owner_id")
+      .notNull()
+      .references(() => profiles.userId, { onDelete: "cascade" }),
+    provider: text("provider").$type<"linear">().notNull().default("linear"),
+    workspaceId: uuid("workspace_id").notNull(),
+    resourceKind: text("resource_kind").$type<"issue" | "project">().notNull(),
+    title: text("title").notNull(),
+    identifier: text("identifier"),
+    externalUrl: text("external_url").notNull(),
+    lastConfirmedAt: timestamp("last_confirmed_at", { withTimezone: true, mode: "date" }).notNull(),
+    version: integer("version").notNull().default(1),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" }).notNull().defaultNow()
+  },
+  (table) => [
+    unique("linear_source_metadata_owner_resource_uq").on(table.ownerId, table.resourceId),
+    unique("linear_source_metadata_observation_uq").on(
+      table.ownerId,
+      table.resourceId,
+      table.workspaceId,
+      table.resourceKind
+    ),
+    foreignKey({
+      columns: [table.ownerId, table.resourceId, table.provider],
+      foreignColumns: [
+        integrationSourceResources.ownerId,
+        integrationSourceResources.id,
+        integrationSourceResources.provider
+      ],
+      name: "linear_source_metadata_resource_provider_fk"
+    }).onDelete("cascade"),
+    check("linear_source_metadata_provider_valid", sql`${table.provider} = 'linear'`),
+    check("linear_source_metadata_kind_valid", sql`${table.resourceKind} in ('issue', 'project')`),
+    check(
+      "linear_source_metadata_display_valid",
+      sql`char_length(btrim(${table.title})) between 1 and 500 and (${table.identifier} is null or char_length(btrim(${table.identifier})) between 1 and 100)`
+    ),
+    check(
+      "linear_source_metadata_url_valid",
+      sql`char_length(${table.externalUrl}) <= 2048 and ((${table.resourceKind} = 'issue' and ${table.externalUrl} ~ '^https://linear\\.app/[A-Za-z0-9][A-Za-z0-9-]{0,99}/issue/[A-Za-z][A-Za-z0-9]*-[1-9][0-9]*(/[A-Za-z0-9][A-Za-z0-9-]{0,249})?$') or (${table.resourceKind} = 'project' and ${table.externalUrl} ~ '^https://linear\\.app/[A-Za-z0-9][A-Za-z0-9-]{0,99}/project/[A-Za-z0-9][A-Za-z0-9-]{0,249}(/overview)?$'))`
+    ),
+    check(
+      "linear_source_metadata_version_valid",
+      sql`${table.version} >= 1 and ${table.updatedAt} >= ${table.createdAt}`
+    )
+  ]
+);
+
+export const linearWorkObservations = pgTable(
+  "linear_work_observations",
+  {
+    ownerId: uuid("owner_id")
+      .notNull()
+      .references(() => profiles.userId, { onDelete: "cascade" }),
+    connectionId: uuid("connection_id").notNull(),
+    resourceId: uuid("resource_id").notNull(),
+    workspaceId: uuid("workspace_id").notNull(),
+    resourceKind: text("resource_kind").$type<"issue" | "project">().notNull(),
+    confirmedGrantRevision: integer("confirmed_grant_revision").notNull(),
+    scopeVersion: integer("scope_version").notNull(),
+    projection: jsonb("projection").$type<unknown>().notNull(),
+    providerUpdatedAt: timestamp("provider_updated_at", {
+      withTimezone: true,
+      mode: "date"
+    }).notNull(),
+    lastConfirmedAt: timestamp("last_confirmed_at", { withTimezone: true, mode: "date" }).notNull(),
+    retentionExpiresAt: timestamp("retention_expires_at", {
+      withTimezone: true,
+      mode: "date"
+    }).notNull(),
+    stale: boolean("stale").notNull().default(false),
+    version: integer("version").notNull().default(1),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" }).notNull().defaultNow()
+  },
+  (table) => [
+    primaryKey({
+      columns: [table.ownerId, table.connectionId, table.resourceId],
+      name: "linear_work_observations_pk"
+    }),
+    foreignKey({
+      columns: [table.ownerId, table.connectionId, table.workspaceId],
+      foreignColumns: [
+        linearConnectionScopes.ownerId,
+        linearConnectionScopes.connectionId,
+        linearConnectionScopes.workspaceId
+      ],
+      name: "linear_work_observations_connection_workspace_fk"
+    }).onDelete("cascade"),
+    foreignKey({
+      columns: [table.ownerId, table.resourceId, table.workspaceId, table.resourceKind],
+      foreignColumns: [
+        linearSourceMetadata.ownerId,
+        linearSourceMetadata.resourceId,
+        linearSourceMetadata.workspaceId,
+        linearSourceMetadata.resourceKind
+      ],
+      name: "linear_work_observations_resource_workspace_fk"
+    }).onDelete("cascade"),
+    index("linear_work_observations_retention_idx").on(
+      table.retentionExpiresAt,
+      table.ownerId,
+      table.resourceId
+    ),
+    check(
+      "linear_work_observations_fences_valid",
+      sql`${table.confirmedGrantRevision} >= 1 and ${table.scopeVersion} >= 1 and ${table.version} >= 1`
+    ),
+    check(
+      "linear_work_observations_projection_valid",
+      sql`coalesce(jsonb_typeof(${table.projection}) = 'object' and octet_length(${table.projection}::text) <= 65536 and ${table.projection} - array['identity', 'title', 'identifier', 'workspace', 'teams', 'project', 'parentId', 'parentIdentifier', 'providerState', 'relationships', 'priority', 'estimate', 'dueDate', 'startDate', 'targetDate', 'externalUrl', 'archivedAt', 'providerUpdatedAt', 'lastConfirmedAt']::text[] = '{}'::jsonb and ${table.projection}->'identity'->>'provider' = 'linear' and ${table.projection}->'identity'->>'providerInstanceId' = ${table.workspaceId}::text and ${table.projection}->'identity'->>'resourceType' = ${table.resourceKind}, false)`
+    ),
+    check(
+      "linear_work_observations_retention_valid",
+      sql`${table.retentionExpiresAt} = ${table.lastConfirmedAt} + interval '7 days'`
+    ),
+    check(
+      "linear_work_observations_timestamps_valid",
+      sql`${table.updatedAt} >= ${table.createdAt}`
+    )
+  ]
+);
+
 export const gmailMessageSourceProjections = pgTable(
   "gmail_message_source_projections",
   {
