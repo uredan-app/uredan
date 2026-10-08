@@ -614,3 +614,32 @@ Close/Back target without changing shared Dialog defaults.
   return. Cover existing Tasks details, completion, read-only, and dismissal
   journeys, shared accessibility stories, root gates, and the full browser
   matrix before recording final acceptance.
+
+### Follow-up: retain editing focus after opening
+
+The [complete #656 matrix](https://github.com/uredan-app/uredan/actions/runs/37717127302)
+passes all 330 Chromium cases without retries, but WebKit records 202 passed,
+one failed, one flaky and 680 intentional skips. The original inline-editing
+journey loses title focus after Tab or Escape; the saved desktop screenshot
+shows Close focused. Both desktop attempts fail. This remains a failed complete
+receipt despite the earlier focused successes.
+
+The popup now establishes Close/Back focus, while four application entry paths
+still schedule the former unconditional two-frame focus call. An early Close
+assertion can succeed before that second call finishes; it can then pull focus
+back after the user starts editing. Remove that competing application helper
+and its Planner/Tasks opening and history-restoration calls. Base UI already
+guards its opening focus against closure and focus moving to another control
+inside the popup. Keep that single popup-owned lifecycle, the existing initial
+target, and the existing dismissal/focus-return paths.
+
+For the single planner owner, optional details is a frequent capture and review
+surface. Success means **open -> Close/Back focus -> Tab -> edit or cancel the
+field -> dismiss -> task focus**, with no added step. This is the same accepted
+ADR 0018 keyboard pattern, with unchanged brand, responsive, touch, loading,
+read-only, error, rollback, destructive, and reduced-motion contracts above.
+Verify the original inline-editing case repeatedly on mobile and desktop
+Chromium/WebKit without retries, together with contextual capture, direct task
+URLs, Back/Forward, checklist/child details, completion, failure recovery, and
+Task Library focus return. Preserve every original focus assertion and the
+complete matrix gate.

@@ -6,14 +6,6 @@ import {
   withTaskInspectorUrl
 } from "@/lib/task-inspector-history";
 
-export function focusTaskInspectorClose(): void {
-  requestAnimationFrame(() => {
-    requestAnimationFrame(() => {
-      document.querySelector<HTMLButtonElement>("[data-task-inspector-close]")?.focus();
-    });
-  });
-}
-
 export function blurTaskInspectorFocus(): void {
   const activeElement = document.activeElement;
   if (activeElement instanceof HTMLElement && activeElement.closest("[data-task-inspector]")) {

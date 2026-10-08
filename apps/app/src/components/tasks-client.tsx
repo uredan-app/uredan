@@ -265,7 +265,6 @@ import {
   clearTaskInspectorHistory,
   consumeTaskInspectorHistory,
   establishTaskInspectorHistory,
-  focusTaskInspectorClose,
   openTaskInspectorHistory,
   replaceTaskInspectorHistory
 } from "./task-client/task-client-inspector-history";
@@ -1359,7 +1358,6 @@ export function TasksClient({
       : (captureTaskLibraryBackgroundFocus() ?? captureTaskLibraryTaskFocus(task.id));
     openTaskInspectorHistory(task.id);
     setInspectedTask(task);
-    focusTaskInspectorClose();
   }
 
   function closeTaskInspector() {
@@ -2354,7 +2352,6 @@ export function TasksClient({
       if (!task) return false;
       inspectorFocusSnapshotRef.current ??= captureTaskLibraryTaskFocus(task.id);
       setInspectedTask(task);
-      focusTaskInspectorClose();
       return true;
     }
 

@@ -316,9 +316,44 @@ The original two Timeline cases then pass forty
 with zero retries. The remaining Braindump 12:30 fixture uses the same earlier
 measurement pattern and requires its own verification. A fresh
 [complete matrix](https://github.com/uredan-app/uredan/actions/runs/37714980579)
-is running on the actual #655 merge. The
+finished on the actual #655 merge: 532 passed, one failed, one flaky and 1,234
+intentional skips. Its failure is the remaining Braindump drop fixture; one
+mobile Views case passes on retry. The
 [task-details focus follow-up](research/task-details-and-braindump-ux.md#2026-10-08-task-details-opening-focus-follow-up)
 records the existing Close/Back contract and the scoped popup repair.
+
+[PR #656](https://github.com/uredan-app/uredan/pull/656) merged as
+`8c7aea04cb8126e56dd65e9fca60ebebfc2478b4`, after successful exact-base/tree
+[required CI](https://github.com/uredan-app/uredan/actions/runs/37716963682):
+quality/unit, 519 Storybook cases and nine browser smoke cases. Fifty
+[Linux repetitions](https://github.com/uredan-app/uredan/actions/runs/37716713613)
+pass with thirty intentional skips and zero retries for contextual capture and
+the Braindump drop. Its
+[protected release](https://github.com/uredan-app/uredan/actions/runs/37717685743)
+passes locked migration verification and promotion. App
+`uredan-qahv3t5rq-uredan.vercel.app` and website
+`uredan-lb885r5ab-uredan.vercel.app` Production aliases are READY at that exact
+merge. The secret-free public MCP audit passes separately.
+
+The [complete #656 matrix](https://github.com/uredan-app/uredan/actions/runs/37717127302)
+finishes on the matching source tree with 532 passed, one failed, one flaky
+and 1,234 intentional skips. Chromium passes all 330 cases without retries.
+WebKit loses title focus after Tab or Escape in the existing inline-editing
+journey. The [single-focus follow-up](research/task-details-and-braindump-ux.md#follow-up-retain-editing-focus-after-opening)
+removes the retained application focus callback so the shared popup owns opening
+focus. Its local adjacent journeys pass 33 cases with three intentional skips
+and zero retries. Eighty
+[Linux repetitions](https://github.com/uredan-app/uredan/actions/runs/37727630603)
+are running separately. Fresh complete acceptance and external OAuth remain open.
+
+The [mobile Views fixture follow-up](research/mcp-release-regression-checks.md#follow-up-mobile-views-entrance)
+awaits the existing drawer entrance before native pointer selection. All original
+filter, selected-day, accessibility, capture, and focus-return assertions remain.
+Twenty original Linux attempts and twenty synchronized local attempts pass with
+zero retries; the original Linux repetition does not reproduce its preceding
+full-run failure. The synchronized
+[Linux repetition](https://github.com/uredan-app/uredan/actions/runs/37727327131)
+is running separately. This fixture changes no product behavior or permission.
 
 Two complete macOS repeats on #651's source tree record 519 passed/11 failed
 and 520 passed/ten failed, respectively, with 1,230 intentional skips and zero

@@ -245,6 +245,42 @@ and removal from Braindump. This adds no product change or retry allowance.
 The repeated mobile WebKit initial-focus failure is a separate product repair
 with its [task-details UX brief](task-details-and-braindump-ux.md#2026-10-08-task-details-opening-focus-follow-up).
 
+## Follow-up: mobile Views entrance
+
+The [complete #655 matrix](https://github.com/uredan-app/uredan/actions/runs/37714980579)
+records 532 passed, one failed, one flaky and 1,234 intentional skips. Its
+remaining failure is the Braindump drop repaired in #656. The Chromium mobile
+retry is the existing one-day navigation journey: after selecting Tuesday,
+reopening Views and clicking Today leaves Tuesday visible and Important active.
+The original case passes twenty local Chromium/WebKit mobile repetitions with
+zero retries; these local passes do not reproduce the Linux timing.
+
+The saved Linux trace clicks Today at `(275.25, 752.17)` shortly after reopening
+Views, while the settled screenshot places that control near the top of the
+drawer. Playwright reports the element stable before the entrance transition
+has finished. The popup's starting-style marker is already absent at input;
+that marker alone does not establish settled geometry. This supports an
+entrance-timing fixture diagnosis, rather than a claim that the Today filter's
+application logic is defective.
+
+For this original fixture, observe the opening drawer, wait for its
+starting-style marker to clear, then await its active native animations before
+clicking a view. Keep native pointer activation, the complete axe scan, exact
+selected-day visibility, applied filters, contextual capture, focus return,
+drawer management, and mobile navigation assertions. Observe Today dismissal
+and trigger focus before continuing. This changes test ordering only: no
+product behavior, standard-flow step, capability, shared primitive, token,
+permission, or assertion budget changes. The accepted mobile quick-links and
+one-day navigation journeys remain the regression authority.
+
+The [original Linux repetition](https://github.com/uredan-app/uredan/actions/runs/37717897525)
+passes all twenty attempts with zero retries; it does not reproduce the earlier
+full-run timing. The synchronized case also passes twenty local mobile
+Chromium/WebKit attempts with zero retries. The
+[after-change Linux run](https://github.com/uredan-app/uredan/actions/runs/37727327131)
+is running. Preserve these distinct receipts and the original failed trace;
+run root checks and retain the complete eight-profile matrix as a separate gate.
+
 ## Follow-up: macOS browser process failures
 
 Reviewed 2026-10-08 on committed source head
