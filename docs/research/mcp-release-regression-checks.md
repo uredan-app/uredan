@@ -130,7 +130,7 @@ strict, unique confirmation rather than accepting the stale closing element.
 With completed Undo removal and second-archive confirmation observed, all
 twenty original label-lifecycle repetitions pass across mobile/desktop Chromium
 and WebKit on macOS, with zero retries and fresh product builds. The additional
-Linux repetitions and fresh required CI remain the next validation gate.
+Linux repetitions and fresh required CI were the next validation gate.
 
 All five unchanged Linux Link Control story runs pass. Fresh required CI run
 [37705011895](https://github.com/uredan-app/uredan/actions/runs/37705011895) on
@@ -139,8 +139,33 @@ eight browser smoke cases, quality/unit and PostgreSQL/migration lanes. Its
 recorded base `dbe60b5dfa73a851e228e9d1a8cf3ded56939413` and tree
 `c9769ad45256bea1513e1cba6b1c792220147f9e` match the fetched PR merge.
 The prior Markdown failure remains recorded; no editor code or saved-link
-assertion was changed. The additional archive-fixture change needs its own
-fresh CI and diagnostic receipt before merge.
+assertion was changed.
+
+The final archive fixture at `333b2d55b50ab44aa19f633886c28d3703514813`
+passes [required CI 37706749343](https://github.com/uredan-app/uredan/actions/runs/37706749343):
+quality/unit, PostgreSQL/migrations, all 519 Storybook cases and eight browser
+smoke cases. Its recorded base `dbe60b5dfa73a851e228e9d1a8cf3ded56939413`
+and tree `47ae227900c5d0503789dbda93b308c7afd71be1` match the fetched
+synthetic merge and the actual [PR #652 merge](https://github.com/uredan-app/uredan/pull/652),
+`ee183957677fb015ea99f171fd9bf4e29ff4d970`. The
+[final Linux diagnostic](https://github.com/uredan-app/uredan/actions/runs/37706744040)
+passes 42 original regression/visual cases with 18 intentional skips, then twenty
+additional mobile/desktop Chromium label-lifecycle repetitions. All use zero
+retries. These focused receipts do not replace the unchanged complete
+eight-profile matrix or fresh OAuth/native-host acceptance.
+
+The subsequent [protected release](https://github.com/uredan-app/uredan/actions/runs/37708137855)
+passes provenance, hosted contracts, migration, verification and promotion.
+Actual app and website Production aliases are READY at the verified merge.
+Public `uredan.com` browser inspection reports all six glyphs of both wordmarks
+using the custom `Figtree-SemiBold` face; their rendered text bounds fit inside
+the corresponding SVG bounds. The complete browser matrix and fresh host
+authorization remain separate gates.
+
+[Full CI run 37707993819](https://github.com/uredan-app/uredan/actions/runs/37707993819)
+is running on `ee183957677fb015ea99f171fd9bf4e29ff4d970` with the unchanged
+eight-profile matrix, one worker, single-retry policy and 45-minute job limit.
+Its complete receipt remains pending.
 
 ## Follow-up: macOS browser process failures
 
