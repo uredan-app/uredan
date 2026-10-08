@@ -178,7 +178,10 @@ Reviewed 2026-10-08 against the cancelled run above. The two failed assertions
 require the exact 11:30 and 13:00 Timeline drop slots to become active before
 release. Both original cases pass ten repetitions each on local Chromium with
 zero retries; this does not reproduce the Linux failure. An isolated Linux
-diagnostic retains both original fixtures, zero retries and traces.
+[diagnostic 37712585908](https://github.com/uredan-app/uredan/actions/runs/37712585908)
+retains both original fixtures, zero retries and traces. It records 22 passed
+and 18 failed attempts: ten failures in the reordered 11:30 placement and eight
+in the 13:00 chronological-order setup.
 
 The complete manual workflow assigns Chromium and WebKit to two isolated
 runners, each retaining all four viewport profiles and one worker. The existing
@@ -198,6 +201,32 @@ the regression authority. Verify that the two engine collections form a
 disjoint, exact union of the complete collection, then run required root gates,
 focused pointer diagnostics and a fresh complete Linux matrix on the merged
 candidate.
+
+## Follow-up: observed exact Timeline drop target
+
+The Linux traces above show the reordered fixture repeatedly sending the same
+`(1000, 442)` pointer coordinates for the 11:30 slot while 10:15 remains active.
+The chronological-order fixture sends one final `(1000, 586)` move for 13:00
+while 12:45 remains active. Both retain a real dragging source. The installed
+`@dnd-kit/dom` 0.5.0 pointer sensor schedules movement; the collision observer in
+`@dnd-kit/abstract` 0.5.0 suppresses publication when the current coordinates
+match its previous coordinates. A destination can therefore retain an earlier
+highlight after a scripted movement burst stops. The local passing repeats do
+not reproduce this timing.
+
+Reuse one fixture helper: observe drag activation, await the destination's
+stable geometry, and alternate one pixel left/right of its current center while
+awaiting the exact slot's `data-drop-target=true`. Both points remain inside the
+same slot; only native pointer input changes. Keep the existing assertion
+budget and every exact time, announcement, chronological order, saved property,
+keyboard, accessibility and final-placement assertion. No SDK state, DOM marker,
+product code or screenshot threshold is changed.
+
+This is a fixture synchronization change with zero product-flow step delta.
+It revalidates the accepted [Timeline journey](day-timeline-ux.md), including
+explicit scheduling, flexible task placement and chronological list order.
+Repeat both original Chromium desktop cases on Linux and macOS with zero
+retries, run root checks, and retain the complete matrix as a separate gate.
 
 ## Follow-up: macOS browser process failures
 
