@@ -293,7 +293,12 @@ passes quality/unit, PostgreSQL/migrations, all 519 Storybook cases and nine
 browser smoke cases. The recorded base/tree match its verified merge
 `64e579c1e67a30a1b9a5eb73c2f6ee954a65e70a`. The two engine jobs in
 [Full CI 37712906522](https://github.com/uredan-app/uredan/actions/runs/37712906522)
-are still running on its matching source tree; no complete result is claimed.
+finished within both isolated job budgets and preserved both reports. Chromium
+records 328 passed, two flaky and 554 intentional skips. WebKit records 203
+passed, one failed and 680 intentional skips. The failure is initial Back focus
+after mobile contextual capture, repeated on both attempts. The two Chromium
+retries concern exact Timeline slot activation. This is a complete failed
+receipt, not a passing browser gate.
 
 [Linux Timeline diagnostic 37712585908](https://github.com/uredan-app/uredan/actions/runs/37712585908)
 reproduces 18 failed and 22 passed attempts without retries. Saved traces show
@@ -302,6 +307,18 @@ repeated identical coordinates in the reordered fixture. The
 [fixture follow-up](research/mcp-release-regression-checks.md#follow-up-observed-exact-timeline-drop-target)
 retains the exact drop target, time, announcement and persistence assertions;
 its focused and complete acceptance remain separate from external OAuth gates.
+
+[PR #655](https://github.com/uredan-app/uredan/pull/655) merged as
+`f2b3ab6c0131a2daa52ad2e0b0d54221bcf33bfa`, after successful exact-base/tree
+[required CI](https://github.com/uredan-app/uredan/actions/runs/37714118807).
+The original two Timeline cases then pass forty
+[Linux repetitions](https://github.com/uredan-app/uredan/actions/runs/37713933893)
+with zero retries. The remaining Braindump 12:30 fixture uses the same earlier
+measurement pattern and requires its own verification. A fresh
+[complete matrix](https://github.com/uredan-app/uredan/actions/runs/37714980579)
+is running on the actual #655 merge. The
+[task-details focus follow-up](research/task-details-and-braindump-ux.md#2026-10-08-task-details-opening-focus-follow-up)
+records the existing Close/Back contract and the scoped popup repair.
 
 Two complete macOS repeats on #651's source tree record 519 passed/11 failed
 and 520 passed/ten failed, respectively, with 1,230 intentional skips and zero
@@ -317,8 +334,8 @@ the successful #650 release above. A prepare-only workflow does not prove a
 new production promotion.
 
 Draft [PR #640](https://github.com/uredan-app/uredan/pull/640) now contains merged
-`main` through #652. Vercel reports its refreshed acceptance branch deployment
-READY at `150057c851eb96c2b64c2fd45847530388db146e`. An authenticated Vercel CLI
+`main` through #655. Vercel reports its refreshed acceptance branch deployment
+READY at `93f3fa32f9f179fc42dbf910b2814df006e6d578`. An authenticated Vercel CLI
 request reaches the application and receives `/mcp` 404 with the feature disabled.
 Read-only environment metadata lists no branch-specific Preview overrides;
 that does not establish inherited database or identity isolation. [Neon Auth

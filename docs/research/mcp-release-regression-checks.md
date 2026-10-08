@@ -228,6 +228,23 @@ explicit scheduling, flexible task placement and chronological list order.
 Repeat both original Chromium desktop cases on Linux and macOS with zero
 retries, run root checks, and retain the complete matrix as a separate gate.
 
+The [after-fix Linux diagnostic](https://github.com/uredan-app/uredan/actions/runs/37713933893)
+records forty passed attempts with zero retries. The same helper shipped in
+[PR #655](https://github.com/uredan-app/uredan/pull/655), whose required CI and
+actual merge tree were verified separately. The preceding
+[complete split matrix](https://github.com/uredan-app/uredan/actions/runs/37712906522)
+finishes with 531 passed, one failed, two flaky and 1,234 intentional skips;
+both engine reports are retained. This is a failed complete receipt.
+
+One Chromium retry concerns a third original fixture: dropping the Braindump
+thought at 12:30. Its saved trace and status retain 12:20 after the final
+scripted move to the intended 12:30 slot. It measures the target before pickup
+and sends one movement burst. Reuse the same observed-activation/current-geometry helper for that
+fixture, preserving its exact 12:30 announcement, saved start, scheduled block,
+and removal from Braindump. This adds no product change or retry allowance.
+The repeated mobile WebKit initial-focus failure is a separate product repair
+with its [task-details UX brief](task-details-and-braindump-ux.md#2026-10-08-task-details-opening-focus-follow-up).
+
 ## Follow-up: macOS browser process failures
 
 Reviewed 2026-10-08 on committed source head

@@ -555,3 +555,62 @@ button's bounds; reopening never celebrates.
   and the unchanged Close/Back path.
 - Re-run task-card completion, accessibility, Storybook, formatting,
   architecture, MCP, lint, typecheck, app tests, and production builds.
+
+## 2026-10-08 task-details opening focus follow-up
+
+### UX impact brief and existing-pattern evidence
+
+The accepted ADR 0018 journey remains **capture with Control+Enter -> edit task
+details -> Close/Back -> created task card**. The standard flow step delta is
+zero. This follow-up restores the existing initial Close/Back focus contract;
+it adds no destination, command, or confirmation. The brand, tokens, typography,
+dialog dimensions, and header order remain consistent with the current brand
+and product UI guides.
+
+The complete Linux WebKit matrix on PR #654 reproduced a failed initial Back
+focus assertion in the 375 px contextual-capture journey on both attempts.
+The dialog was visible and correctly sized. Current code gives the shared
+task-details popup no explicit initial focus while the application separately
+requests Close focus after two animation frames. The current header also has
+actions before Close/Back. The existing ADR, research, stories, and browser
+assertion revalidate this exact Uredan pattern. Local mock browser journeys and
+Storybook provide product access; authenticated production host acceptance
+remains separately gated.
+
+[Base UI's dialog focus contract](https://base-ui.com/react/components/dialog#custom-focus-management)
+provides a popup-owned `initialFocus` callback. Its default chooses the first
+tabbable element, or the popup after touch input. This supports an explicit
+Close/Back target without changing shared Dialog defaults.
+
+### Options and decision
+
+- Increase the application's animation-frame delay: rejected because a longer
+  delay still competes with the popup lifecycle and may steal later user focus.
+- Change initial focus for every Dialog: rejected because unrelated dialogs
+  have different intended entry controls.
+- Let TaskDetailsDialog choose its own Close/Back element through Base UI:
+  selected because both Planner and Tasks share the accepted details journey.
+  Scope the lookup to the opening popup; retain Base UI's fallback if no close
+  control exists.
+
+### State and whole-journey verification contract
+
+- Desktop, narrow viewport, keyboard, and touch openings focus the existing
+  Close/Back button. It is a safe non-editing target and does not open the
+  mobile keyboard. Tab and Shift+Tab stay inside details; Escape and Back/Close
+  keep their existing dismissal and task-card focus-return behavior.
+- Initial focus does not depend on entrance motion or reduced-motion settings.
+  Resolved read-only details remain dismissible. Loading or empty task details
+  have no popup until a task resolves; no new loading or empty surface applies.
+- Focus does not mutate data, so mutation pending, errors, optimistic rollback,
+  completion, and Move to Trash retain their current semantics. No new
+  destructive action, entitlement, ownership, or browser/MCP capability is
+  introduced; this is the accepted presentation exemption.
+- Add Storybook interaction coverage with an earlier header action so default
+  first-control focus cannot accidentally satisfy the Close assertion. Verify
+  initial focus, keyboard trapping, and narrow-viewport Escape dismissal.
+- Re-run the original contextual capture browser journey in Chromium and
+  WebKit on desktop and mobile, including its exact dialog geometry and focus
+  return. Cover existing Tasks details, completion, read-only, and dismissal
+  journeys, shared accessibility stories, root gates, and the full browser
+  matrix before recording final acceptance.

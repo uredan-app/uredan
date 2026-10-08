@@ -724,16 +724,12 @@ test("schedules a Braindump thought dropped straight onto the Plan timeline", as
   await expect(source).toBeVisible();
   const start = await nonInteractiveTaskCardPoint(page, source);
   const target = page.locator('[data-timeline-drop-slot="2026-07-27:750"]');
-  const targetBox = await target.boundingBox();
-  expect(targetBox).not.toBeNull();
 
   await page.mouse.move(start.x, start.y);
   await page.mouse.down();
   await page.mouse.move(start.x + 12, start.y + 8, { steps: 3 });
-  await page.mouse.move(targetBox!.x + targetBox!.width / 2, targetBox!.y + targetBox!.height / 2, {
-    steps: 16
-  });
-  await expect(target).toHaveAttribute("data-drop-target", "true");
+  await expect(source).toHaveAttribute("data-task-dragging", "true");
+  await activateTimelineDropSlot(page, target);
   await expect(plannerDragStatus(page)).toHaveText(
     "Book the dentist appointment, schedule at 12:30."
   );
