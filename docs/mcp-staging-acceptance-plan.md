@@ -1,7 +1,7 @@
 # MCP epic 34 isolated host acceptance plan
 
-Prepared 2026-10-05; source refreshed 2026-10-08 through merged PR #651
-(`dbe60b5dfa73a851e228e9d1a8cf3ded56939413`). This is pending provider setup
+Prepared 2026-10-05; source refreshed 2026-10-08 through merged PR #652
+(`ee183957677fb015ea99f171fd9bf4e29ff4d970`). This is pending provider setup
 and actual host evidence, not a release approval. Tracks #34, #40, #42, #43, and #475.
 
 ## Test deployment
@@ -19,7 +19,8 @@ before configuration. Production configuration remains a separate authority.
 
 The October 8 Vercel branch-specific environment inventory contains no overrides
 for this Preview branch. The preceding reviewed deployment remains feature-disabled
-and returns `/mcp` 404 through authenticated Vercel access. Neither observation
+and returns `/mcp` 404 through authenticated Vercel access. Verify the refreshed
+source deployment again before provider configuration. Neither observation
 proves the branch's identity/data provenance or a working Staging OAuth mapping;
 those require provider readback before the configuration below.
 
@@ -50,8 +51,8 @@ clean validation identity/application store using aggregate readback. If it
 contains production-derived identities or tasks, select a clean nonproduction
 store for acceptance; do not treat a cloned business-account record as a fresh
 owner or purge copied records as part of this plan. Enable the branch's MCP flag
-only after complete configuration passes readback. Keep calendar, external work-source, and outbound-provider
-capabilities disabled during this original task-tool smoke.
+only after complete configuration passes readback. Keep calendar, external
+work-source, and outbound-provider capabilities disabled during this original task-tool smoke.
 
 Creating credentials and granting new access require the applicable provider
 approval or handoff. No such action is recorded as completed here. Credential
