@@ -1,7 +1,7 @@
 # MCP epic 34 isolated host acceptance plan
 
-Prepared 2026-10-05; source refreshed 2026-10-08 through merged PR #655
-(`f2b3ab6c0131a2daa52ad2e0b0d54221bcf33bfa`). This is pending provider setup
+Prepared 2026-10-05; source refreshed 2026-10-08 through merged PR #657
+(`f081c7fe51b9cae6ff5b69b94d934a957f34cb87`). This is pending provider setup
 and actual host evidence, not a release approval. Tracks #34, #40, #42, #43, and #475.
 
 ## Test deployment
@@ -14,7 +14,8 @@ alias and reviewed SHA before configuring the provider. The planned origin is
 Use the Uredan WorkOS project's existing **Staging** environment. The October
 4–5 readback found no MCP permissions in its default Member role, disabled CIMD
 and DCR, and unset MCP resource and external sign-in URI. Dashboard readback
-currently awaits the business account's passkey; refresh those observations
+currently awaits the business account's passkey, and the browser tool reports a
+locked Mac on October 8; refresh those observations
 before configuration. Production configuration remains a separate authority.
 
 The October 8 Vercel branch-specific environment inventory contains no overrides
@@ -32,13 +33,20 @@ the configured nonproduction project/branch and retention decision; it does not
 prove the deployed database/Auth binding, an empty identity store, or a fresh
 validation owner. Those checks remain required below.
 
-[PR #655](https://github.com/uredan-app/uredan/pull/655) retains every exact
-Timeline time, announcement and persistence assertion while awaiting the real
-drop highlight. Its matching Linux diagnostic passes all 40 attempts with zero
-retries, against 18 failed/22 passed baseline attempts. The
-[complete eight-profile matrix](https://github.com/uredan-app/uredan/actions/runs/37714980579)
-is running on this source commit; its result is still pending. Neither these
-browser checks nor the public metadata audit establishes external host OAuth.
+The refreshed source includes [PR #657](https://github.com/uredan-app/uredan/pull/657),
+which removes the competing task-details focus callback and synchronizes the
+original mobile Views fixture with drawer entrance. Required CI passes on the
+verified base and tree; its protected production release also passes. The
+[Linux focus diagnostic](https://github.com/uredan-app/uredan/actions/runs/37727630603)
+passes all 80 attempts and the
+[mobile diagnostic](https://github.com/uredan-app/uredan/actions/runs/37727327131)
+passes all 20 attempts, both without retries. The earlier complete #655 and #656
+runs remain failed historical receipts. The
+[complete eight-profile matrix](https://github.com/uredan-app/uredan/actions/runs/37728058474)
+passes 534 active cases with 1,234 intentional profile/input skips, zero failures
+and zero retries across all eight profiles. The tested source tree equals the
+actual #657 merge. Neither these browser checks nor the public metadata audit
+establishes external host OAuth.
 
 ## Reviewed configuration
 
