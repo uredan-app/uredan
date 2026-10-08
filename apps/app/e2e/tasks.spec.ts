@@ -2126,10 +2126,19 @@ test("creates a colored label, assigns it from a task card, and preserves its li
   ).toHaveCount(0);
   await archiveLabelUndo.getByRole("button", { name: "Undo", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Deep work", exact: true })).toBeVisible();
+  // Undo closes asynchronously; the next archive reuses this notice.
+  await expect(archiveLabelUndo).toHaveCount(0);
 
   await selectTaskView(page, "Deep work");
   await openTaskViewActions(page);
   await page.getByRole("menuitem", { name: "Archive label" }).click();
+  await expect(page.getByRole("heading", { name: "All tasks", exact: true })).toBeVisible();
+  await expect(archiveLabelUndo).toContainText(
+    "Its filter remains active, and results were not broadened."
+  );
+  if (isCompactLayout(page)) {
+    await expect(page.getByRole("combobox", { name: "Task view" })).toHaveText("All");
+  }
   await selectTaskView(page, "Archived items");
   await expect(page.locator("#archived-labels-heading")).toBeVisible();
   await expect(page.getByText("Deep work", { exact: true })).toBeVisible();

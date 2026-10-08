@@ -244,6 +244,15 @@ The first required CI attempt also exposes one existing Markdown link story
 failure among 519 cases. Its final saved-link assertion remains intact while
 the original sequence is repeated; focused passes do not replace required CI.
 
+The next focused Linux run passes all corrected visual/font cases and reveals
+one archive/view-picker sequencing failure in the mobile label fixture.
+Observe the second archive's completion before selecting Archived items;
+retain Undo, active-filter and pointer Restore assertions. The unchanged
+Markdown story passes five Linux repetitions and all 519 Storybook cases in
+fresh required CI [37705011895](https://github.com/uredan-app/uredan/actions/runs/37705011895),
+which also passes quality/unit, PostgreSQL/migrations and eight browser smoke
+cases. The new fixture change still needs fresh validation before merge.
+
 Two complete macOS repeats on that same source tree record 519 passed/11 failed
 and 520 passed/ten failed, respectively, with 1,230 intentional skips and zero
 retries. Every failed trace has zero network events and fails during browser

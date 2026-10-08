@@ -112,6 +112,36 @@ additional fixture synchronization is needed. The editor's initial write
 suppression and the formatting story's existing frame synchronization are
 diagnostic leads, not a confirmed cause.
 
+The [next Linux diagnostic](https://github.com/uredan-app/uredan/actions/runs/37705008986)
+passes every font and visual frame, including the corrected website reference,
+and records 41 passed, one failed and 18 intentional skips with zero retries.
+The new mobile label failure precedes Restore: its second archive action is
+followed immediately by opening the view picker, and the final snapshot remains
+on All tasks after clicking Archived items. The first archive already waits
+for its observed All tasks heading and archive Undo description. Apply that
+same confirmation to the second archive and also observe the mobile picker’s
+All value before selecting Archived items. Preserve first-archive Undo,
+unbroadened-filter evidence and the actual pointer Restore. This orders the
+fixture's actions; it does not claim to repair concurrent product navigation.
+The stronger confirmation exposes a closing first-archive notice alongside
+the second archive's live notice in Chromium desktop repeats. Observe removal
+of the completed Undo notice before publishing the second archive; keep a
+strict, unique confirmation rather than accepting the stale closing element.
+With completed Undo removal and second-archive confirmation observed, all
+twenty original label-lifecycle repetitions pass across mobile/desktop Chromium
+and WebKit on macOS, with zero retries and fresh product builds. The additional
+Linux repetitions and fresh required CI remain the next validation gate.
+
+All five unchanged Linux Link Control story runs pass. Fresh required CI run
+[37705011895](https://github.com/uredan-app/uredan/actions/runs/37705011895) on
+`980297d75ff4b6a07bbdcbf658b708c25f547b6e` passes all 519 Storybook cases,
+eight browser smoke cases, quality/unit and PostgreSQL/migration lanes. Its
+recorded base `dbe60b5dfa73a851e228e9d1a8cf3ded56939413` and tree
+`c9769ad45256bea1513e1cba6b1c792220147f9e` match the fetched PR merge.
+The prior Markdown failure remains recorded; no editor code or saved-link
+assertion was changed. The additional archive-fixture change needs its own
+fresh CI and diagnostic receipt before merge.
+
 ## Follow-up: macOS browser process failures
 
 Reviewed 2026-10-08 on committed source head
