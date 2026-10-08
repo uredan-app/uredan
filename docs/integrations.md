@@ -11,6 +11,38 @@ code and in a pull request.
 
 ## Runtime manifests
 
+### Accepted Linear implementation boundary
+
+[ADR 0052](./adr/0052-linear-work-sources-and-reviewed-issue-creation.md) and
+[Linear UX impact](./research/linear-integration-ux.md) accept selected Linear
+issues/sub-issues and projects in contextual Available work, atomic one-task
+capture, and separately permissioned reviewed issue publication. Implementation
+is tracked in [#660](https://github.com/uredan-app/uredan/issues/660).
+
+At acceptance, Linear is not registered or enabled. An inert versioned manifest
+and additive generic source-link contracts may precede runtime registration;
+registration requires deterministic provider conformance and browser/MCP parity.
+Hosted read/create enablement requires the separate live evidence gates. Keep
+GitHub transition authority and Gmail-owned draft contracts unchanged.
+
+Linear resources use workspace and resource UUID identity independent of
+connections, team identifiers, and URL slugs. Read OAuth is user-actor account
+authority; selected teams/projects are Uredan restrictions. `issues:create` is a
+separate just-in-time grant and also permits provider attachments, which the
+Uredan adapter excludes. Do not claim narrow provider authority from a Uredan
+endpoint allowlist or substitute broad `write`/`admin` permission.
+
+Projects capture as one linked planning task, without child import or implicit
+List creation. Provider dates, status, priority, and estimates are informational;
+points never become minutes and broad timeframes never become exact local dates.
+Publication creates a real issue after an exact version-bound editable review.
+Unknown outcomes retain a durable no-redispatch state until exact recovery;
+`LIN-08` must prove targeted permission and duplicate safety before live use.
+The ADR fixes retention and cleanup bounds, independent kill switches, and
+local-only disconnect/deletion consequences.
+
+### Implemented registry
+
 Provider manifests are server-only application contracts under
 `packages/application/src/integrations`. They are deliberately separate from
 `capability-manifest.json`: a provider manifest describes what an external

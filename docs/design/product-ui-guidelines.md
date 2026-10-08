@@ -2,7 +2,7 @@
 
 Status: product design gate
 
-Last updated: 2026-09-01
+Last updated: 2026-10-09
 
 ## Product principle
 
@@ -3789,3 +3789,42 @@ This presentation adds zero standard-flow steps. Existing offline/conflict/error
 notices remain the recovery authority; healthy sync produces no toast or live
 announcement. Never infer server provider-job progress, bytes, or success from
 browser connectivity or local durability.
+
+## Linear work sources and reviewed issue creation
+
+Accepted in [ADR 0052](../adr/0052-linear-work-sources-and-reviewed-issue-creation.md)
+with [Linear UX impact and baseline](../research/linear-integration-ux.md).
+These are implementation requirements; acceptance does not enable the provider.
+
+- Put Linear once under Settings → Integrations → Task and work sources. Reuse
+  the low-step setup, independent-account details, selected scope and recovery
+  patterns. Read-only discovery and separately permissioned issue creation need
+  honest, separate capability copy.
+- Reuse the contextual work-source rail and mobile in-place source surface.
+  Linear uses All / Issues / Projects, bounded refinements/search and Load more.
+  Show provider-owned status and workspace/team/project context; do not copy
+  GitHub repository-number structure into Linear rows.
+- An issue or selected sub-issue becomes one linked Uredan task. A project row
+  explicitly describes one planning task, with no child import or List creation.
+  Source estimates, dates and priorities remain context; never convert points
+  to minutes or a project timeframe into an exact due date.
+- Add uses the selected Planner day or deterministic Tasks composer destination.
+  Add to... keeps the existing destination picker. Desktop drag accepts only a
+  rendered writable deterministic destination and creates nothing before drop.
+  Keyboard and touch use Add/Add to...; invalid drop never falls back.
+- Create Linear issue is a secondary action inside existing task details. Use
+  an inline editable review of exact account/workspace/team/title/description
+  and optional project. Include notes only when explicitly selected. Explain
+  that confirm creates a visible real issue and may cause Linear notifications;
+  do not describe Backlog/Triage as an unsent draft.
+- Cancel has no external effect. A stale task/grant/destination requires renewed
+  review. Unknown outcome says Checking creation and prevents repeated confirm;
+  acknowledged publication exposes Open in Linear. Unlink never implies remote
+  deletion or a publication Undo.
+- Preserve Stone paired surfaces, Figtree, current tokens, icon/radius policy
+  and Base UI. Extend reusable panel/review controls in `@uredan/ui`, with
+  colocated interaction/a11y stories before composing feature UI. Text conveys
+  status and permission; provider colors do not carry authority.
+- Follow the brief's focus/escape, 375 px, 200% zoom, keyboard/touch, read-only,
+  offline/stale, partial-account-error, rollback, retention and disconnect
+  contract. Ordinary planning and completion retain zero additional steps.

@@ -1,0 +1,271 @@
+# Linear integration UX impact
+
+Status: accepted design for implementation under
+[ADR 0052](../adr/0052-linear-work-sources-and-reviewed-issue-creation.md).
+Reviewed 2026-10-09 for [feature #660](https://github.com/uredan-app/uredan/issues/660)
+and [LIN-01 #661](https://github.com/uredan-app/uredan/issues/661).
+This brief separates accepted Uredan behavior, public provider facts, observed
+local behavior, and outstanding live conformance. It is not release evidence.
+
+## User outcome and frequency
+
+A single Uredan owner connects their own Linear accounts, browses selected work,
+and deliberately places one issue, sub-issue, or project in their personal plan.
+They may separately create one Linear issue from an existing task after editing
+and reviewing its destination and content. Setup is occasional; selection may
+be daily; publication is an optional secondary action. Success is an exact
+retained link and a canonical task at the chosen destination, or one acknowledged
+published issue linked to the existing task.
+
+Ordinary capture, planning, and completion add **zero required steps**. Linear
+does not add an integration inbox, navigation destination, recurring planning
+step, automatic import, provider completion prompt, or general synchronization.
+
+## Existing journey and regression surface
+
+The baseline was traced through `planner-client.tsx`, `tasks-client.tsx`,
+`use-available-work.ts`, task detail and Settings composition, application
+work-source schemas/provider adapters, capability manifests, generic source-link
+and Gmail preparation contracts. Shared `available-work-panel.tsx` and
+`work-source-tabs.tsx`, their colocated stories, hook tests, application tests,
+and existing browser fixture coverage cover deterministic Add, Add to…, provenance,
+focus, pagination, drag validation, and rollback.
+
+The accepted patterns in
+[GitHub work-source research](./github-work-sources-ux.md),
+[integration setup research](./integrations-setup-flow-ux.md), and
+[platform research](./integrations-ux.md) still apply to contextual selection,
+placement, setup, and cleanup. Linear adds a distinct project row and real
+publication; those differences require this separate brief.
+
+### Running-product evidence and limitations
+
+On 2026-10-09, `pnpm dev:app` ran Next 16.3.0 with Node 22.18.0 and explicit
+mock auth/billing at `http://localhost:3000`. Inspection covered desktop and a
+375 × 812 viewport:
+
+| Journey                 | Observed behavior                                                                                                                                                  | Limitation / required later proof                                                                                                                          |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Planner                 | Day columns on desktop; mobile selects one planning list. A mobile Braindump button replaces the day content with the existing source tablist.                     | Mock mode exposes only Braindump, not provider work.                                                                                                       |
+| Tasks → Today           | Existing composer, filters, task cards, desktop rail, and compact mobile task-view selector/bottom navigation remain at their current insertion points.            | Synthetic demo dates use a fixed mock day; this inspection is not timezone acceptance evidence.                                                            |
+| Task details            | One activation opens details. Desktop Close receives initial focus; Escape closes and restores the originating “View details” control. At 375 px details use Back. | No Linear source or outbound action exists yet. Creation/review focus must be verified after implementation.                                               |
+| Settings → Integrations | The direct URL redirected to Profile because all provider gates are unavailable in mock mode.                                                                      | Connected account, consent, scope selection, and recovery were traced in code/stories, not a live signed-in provider UI.                                   |
+| Offline replica         | Next dev navigation sometimes produced the documented “Offline capture needs attention” / closed BroadcastChannel quarantine state.                                | No capture persistence claim is made from this session. Use clean storage and the single-worker production e2e harness for authoritative regression tests. |
+
+The temporary mobile viewport was reset. No provider credentials, live Linear
+resources, or production user data were used. Keyboard closure/focus was
+observed; mobile touch-equivalent controls were activated. 200% zoom, actual
+touch-device behavior, screen reader, reduced motion, high contrast, provider
+consent, and publication are explicit implementation verification work.
+
+### Current cost and proposed cost
+
+| Action                              | Before                                          | After                                                                                                                 |
+| ----------------------------------- | ----------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| Ordinary task capture/plan/complete | Existing action at the current control          | Same actions; +0 required steps                                                                                       |
+| First Linear setup                  | Unsupported                                     | Settings Connect → provider consent → at most one inline bounded scope choice if ambiguous → done                     |
+| Additional account                  | Unsupported                                     | Same path; independently identified account/workspace                                                                 |
+| Select work                         | Manual title/link copying                       | Source tab/refinement → one Add action or valid desktop drag                                                          |
+| Choose a different destination      | Manual copying/placement                        | Existing Add to… picker → destination                                                                                 |
+| Create Linear issue from task       | Copy content into Linear and return with a link | Task-details action → inline editable review → explicit confirm; permission consent only when first enabling creation |
+| Recover uncertain publication       | Manual duplicate checking                       | Durable “Checking creation” state and exact-result recovery; no second publish action                                 |
+
+Adjacent regressions include Braindump input and ordering, selected Planner
+day/backlog, deterministic Tasks destinations, Calendar overlays, source tabs,
+task details autosave and closing, quick capture, offline replica and planner
+v1 compatibility, Gmail draft preparation, GitHub v1/v2 discovery/capture,
+Trash/restore, account deletion, entitlements, and every provider kill switch.
+
+## Current pattern evidence
+
+The following primary documentation was opened/revalidated on 2026-10-09.
+Authenticated competitor and Linear workspace UIs were unavailable for this
+research; documentation is pattern evidence, not an executed API test.
+
+| Evidence                                                                                                                                                                                                                   | Provider/product fact                                                                                                                                                                   | Accepted Uredan consequence                                                                                                                                                                   |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [Linear concepts](https://linear.app/docs/conceptual-model)                                                                                                                                                                | Issues are individual work; teams own workflows; projects group issues; workspaces contain these resources.                                                                             | “Task” maps to issue. Preserve workspace/team context without importing Linear's navigation.                                                                                                  |
+| [Issues](https://linear.app/docs/creating-issues), [parent/sub-issues](https://linear.app/docs/parent-and-sub-issues)                                                                                                      | Issues require team/title/status; sub-issues have parent relationships. The UI supports saved drafts.                                                                                   | Capture only the selected issue. Public draft mutation support remains unproved; call the editable preparation a Uredan-held review.                                                          |
+| [Projects](https://linear.app/docs/projects)                                                                                                                                                                               | Projects can span teams and have their own status, lead/members, and dates expressed as exact days or broader timeframes.                                                               | Distinct Projects rows; one-task capture; no implicit List or child import. A timeframe is context, never a fabricated exact due date.                                                        |
+| [Sunsama Linear guide](https://help.sunsama.com/docs/integrations/linear/)                                                                                                                                                 | Independent accounts/workspaces, a contextual panel, filtering, explicit drag or Add to day, and linked task details. It also offers status automation prompts.                         | Reuse deliberate selection and source recognition; reject additional completion/import prompts and lifecycle coupling.                                                                        |
+| [Akiflow Linear guide](https://product.akiflow.com/en/help/articles/1028587-linear)                                                                                                                                        | Team/project/status/assignee refinements and independently imported sub-issues; automatic import and optional completion synchronization.                                               | Reuse scope/refinement concepts and independent sub-issue selection. Reject automatic import and completion synchronization.                                                                  |
+| [GraphQL](https://linear.app/developers/graphql), [pagination](https://linear.app/developers/pagination), [filtering](https://linear.app/developers/filtering), [rate limits](https://linear.app/developers/rate-limiting) | Cursor pagination, typed queries/mutations, budget limits; HTTP 200 can include partial errors. `issueCreate` is a real issue mutation.                                                 | Fixed bounded metadata queries, explicit Load more, independent partial-error handling, no delete inference from incomplete pages, and publication receipts.                                  |
+| [OAuth](https://linear.app/developers/oauth-2-0-authentication)                                                                                                                                                            | User actor, read, targeted `issues:create`, PKCE, expiring access tokens/rotating refresh tokens, and revocation are documented. Read is account-wide; create also permits attachments. | Start with read + PKCE S256; separate JIT create consent. Selected scopes and endpoint allowlists restrict Uredan, not the underlying grant. Serial refresh must preserve replacement tokens. |
+| [Prefilled issue form](https://linear.app/developers/create-issues-using-linear-new)                                                                                                                                       | A URL opens a prefilled native issue form.                                                                                                                                              | Credible lower-permission option, but not an acknowledged in-app creation/link flow. Any future handoff must say “Open issue form in Linear”.                                                 |
+
+The former due-date and issue-estimate documentation URLs returned unavailable
+responses. Exact due/estimate schema and semantics therefore remain conformance
+checks rather than inferred fields. The accepted safety rule is unchanged:
+source points never become minutes and dates remain context unless the owner
+explicitly applies a supported value.
+
+## Options and rejected alternatives
+
+| Option                                                                   | Cost / recoverability                                                               | Decision                             |
+| ------------------------------------------------------------------------ | ----------------------------------------------------------------------------------- | ------------------------------------ |
+| Existing contextual panel, explicit Add/drop, inline task-details review | Keeps location/context; local capture is atomic; publication needs durable recovery | Chosen                               |
+| New Linear destination or integration inbox                              | Additional navigation and duplicate task management                                 | Rejected                             |
+| Automatic import/full tree or project mirroring                          | Unrequested local tasks, ambiguous mapping, difficult rollback                      | Rejected                             |
+| Two-way title/due/priority/completion sync                               | Competing authorities and a recurring conflict surface                              | Excluded from v1                     |
+| Provider completion/import prompts                                       | Interrupts an established common action                                             | Rejected                             |
+| Prefilled Linear form handoff                                            | Less provider authority; no exact acknowledgement/link receipt                      | Does not satisfy the requested flow  |
+| Native provider draft creation                                           | Potentially useful if a supported targeted API exists                               | Unproved; not used for this contract |
+
+## Accepted integration and mapping
+
+Linear appears once in the Task and work sources catalog when the registered
+rollout admits the owner. Copy describes read-only discovery and separately
+enabled reviewed issue creation honestly. Settings shows independent accounts,
+workspace identity, granted capabilities, selected scope, health, reconnect,
+disconnect, and creation permission. Use the existing low-step setup pattern;
+no mandatory nickname, account-switcher wizard, or repeated Planner prompt.
+
+The existing source rail gets a neutral Linear tab. Its panel uses All / Issues
+/ Projects and bounded search, Load more, workspace/team/project/status and
+relationship refinements. Sub-issues are included by default, with a refinement
+to exclude them. Active excludes completed, canceled, or archived source work;
+status labels remain provider-owned, with normalized type used for eligibility.
+Unknown status/category is readable but capture-disabled until reconfirmed.
+
+Selected teams fence all observation and capture. Optional per-team project
+restrictions expose an explicit “issues without a project” option, initially
+included. Changing selected scope invalidates stale observations and reviews.
+An authorized multi-team project is shown once by resource UUID. Optional
+relationships mean issue assignee/creator or verified project lead/member;
+never fabricate project assignment. When a provider field cannot be verified,
+omit that refinement rather than claim a value.
+
+Rows identify kind, title, source identifier if confirmed, workspace and team
+or project context, text status, optional source date/priority/estimate context,
+and a validated Open in Linear link. A project row says that Add creates one
+planning task. Provider context is not copied into Uredan List, minutes, due,
+priority, or completion. Local title begins with the source title/name and may
+then be edited independently.
+
+Planner Add uses the selected day. Tasks Add uses its deterministic composer
+destination; Braindump applies only when explicitly chosen or supplied by the
+host. Add to… uses the existing destination picker. Desktop drops are admitted
+only on rendered writable Braindump, day, weekly backlog, or deterministic
+Tasks targets. Drop never falls back silently and drag start never creates.
+The application rechecks owner, entitlement, selected scope, fresh observation,
+resource identity, destination validity/order, and exact deduplication.
+
+Task details contain a secondary Create Linear issue action, available only
+when no active Linear source or unresolved publication exists. Review remains
+inside the existing details surface. It exposes exact account/workspace/team,
+optional selected project, title and editable description. Task notes are
+included only by explicit opt-in. The creation status follows the verified
+team intake/default policy; do not call Backlog/Triage an unsent draft. All
+exported content and destination are visible before confirm. Changing task
+version, account, grant, scope, or destination invalidates the confirmation
+handle and requires a fresh review.
+
+## State, responsive, accessibility, and data contract
+
+Brand guidance was confirmed against
+[brand guidelines](../design/brand-guidelines.md) and
+[UI guidelines](../design/product-ui-guidelines.md): Stone paired light/dark
+surfaces, Figtree, current icon family/radius, Base UI and existing tokens/logo
+remain unchanged. Provider recognition uses restrained monochrome treatment.
+Shared panel/refinement/source-review primitives belong in `@uredan/ui`, with
+colocated stories, interaction and accessibility coverage before composition.
+
+| State / input                                | Required behavior                                                                                                                                                                                                                                                                                                             |
+| -------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Desktop                                      | Existing contextual rail and details; no new lane/navigation. Keyboard alternatives accompany every drag action.                                                                                                                                                                                                              |
+| 375 px / touch                               | In-place mobile work-source surface, current Back behavior, full-width readable rows/review, 44 px effective action targets. Add/Add to… carry placement; no mobile drag claim.                                                                                                                                               |
+| 200% zoom                                    | Reflow without horizontal document overflow, clipped review content, or unreachable actions; avoid fixed-height review/picker traps.                                                                                                                                                                                          |
+| Keyboard / focus                             | Tablist arrow behavior, visible focus and clear names; Escape closes current picker/review or cancels drag before closing details. Cancellation returns to its trigger; details closure returns to the originating task. Capture success focuses the next stable row/source control and announces destination with View task. |
+| Screen reader / high contrast                | Text kind/status/capability labels, labeled controls, useful live announcements, no color-only health or drag validity.                                                                                                                                                                                                       |
+| Reduced motion                               | No mandatory animated transitions; existing reduced-motion tokens apply. No new motion primitive is needed.                                                                                                                                                                                                                   |
+| Loading / pagination                         | Preserve geometry and previous results during bounded refresh; disable only the mutating row. Explicit Load more, no endless scroll or whole-page blocking.                                                                                                                                                                   |
+| Empty                                        | Distinguish no selected scope, no available work, and no matches. Link setup problems to existing Settings rather than repeat consent in the panel.                                                                                                                                                                           |
+| Partial error / rate limit                   | One account/scope failure preserves healthy results. Show bounded status/retry timing; do not expose raw errors or treat incomplete reads as deletion.                                                                                                                                                                        |
+| Disabled / read-only                         | Readable rows and provenance; explain why Add/publication is unavailable. Server rejects mutations independently of controls. Expired entitlement never grants external write.                                                                                                                                                |
+| Offline / stale / revoked                    | Preserve approved last-confirmed provenance and local task access. Disable fresh capture/publication; reconnect applies only to the affected account. No offline queue that later publishes without a current review.                                                                                                         |
+| Capture failure / rollback                   | Roll back optimism; row remains available, destination/order unchanged. Retry returns the exact existing task if the previous atomic commit succeeded.                                                                                                                                                                        |
+| Review cancel / validation failure           | Cancel has no remote effect. Preserve editable content on recoverable failure; identify field errors and focus the first invalid control. No autosave to Linear.                                                                                                                                                              |
+| Task/destination/grant changed               | Reject old review; preserve editor content and require renewed exact review. Do not silently publish a substituted destination.                                                                                                                                                                                               |
+| Publication pending / unknown                | Disable repeated confirm; “Checking creation” is durable across reload. Reconcile only exact operation/resource identity; no blind retry or title matching.                                                                                                                                                                   |
+| Publication acknowledged / local link failed | Preserve exact receipt and recover the local link without repeating issueCreate. Success includes Open in Linear, not a destructive Undo.                                                                                                                                                                                     |
+| Detach / disconnect / task deletion          | Explain local-only detach and external issue persistence. Disconnect removes authority and projections; credentials stop immediately. Existing destructive confirmation applies where irreversible deletion is requested.                                                                                                     |
+
+### Retention and authority
+
+ADR 0052 fixes seven-day unlinked observation expiry, ten-minute OAuth/review
+expiry, bounded cleanup within 24 hours for expired review content and
+disconnected projections, immediate local credential removal, and retained
+minimal source/operation identity until detach or permanent task/account
+deletion. Unknown receipts never expire into permission to publish again.
+These are accepted Uredan bounds, not provider promises.
+
+Canonical identity uses owner + Linear + workspace UUID + resource kind + UUID.
+Connections remain independent. Exact source deduplication works across accounts
+with access to the same resource. Generic source-link authority is extended
+explicitly for Linear; GitHub stays on its accepted transition path and Gmail
+draft contracts remain unchanged. This release does not consolidate multiple
+tasks or implicitly add multiple Linear sources to one task.
+
+Observation excludes descriptions, comments, history, documents, attachments,
+customers, source code and raw retained payloads. Outbound title/description is
+explicitly reviewed and bounded, then removed under the content TTL. Machine
+telemetry contains only allowlisted status/counter/version values. Completion,
+Trash/restore and local task edits never mutate the source; disconnect/account
+deletion never deletes Linear resources.
+
+### Precise shared dependencies and Linear equivalents
+
+The shared roadmap issues were revalidated open on 2026-10-09. Linear must
+implement these specific guarantees locally through the existing generic
+application boundary; the whole universal platform is not a prerequisite.
+
+| Shared issue                                                                  | Required guarantee / implementation owner                                                                                                       |
+| ----------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| [#212](https://github.com/uredan-app/uredan/issues/212) direction policy      | LIN-02 exact manifest separates observe/capture/prepare/publish; LIN-03 and LIN-08 enforce read/JIT scopes and independent gates.               |
+| [#214](https://github.com/uredan-app/uredan/issues/214) source identity       | LIN-02 additive generic source-link writer/reader, workspace/resource UUID identity and rolling compatibility; LIN-07 atomic capture.           |
+| [#216](https://github.com/uredan-app/uredan/issues/216) task indicators       | LIN-06/LIN-07 retained Linear source indicator/detail, text state, source-return link and accessible focus.                                     |
+| [#217](https://github.com/uredan-app/uredan/issues/217) duplicates/merge      | LIN-07 exact deduplication; LIN-08/LIN-10 single-flight receipt recovery. Automatic task merge is excluded, so no consolidation UI is required. |
+| [#219](https://github.com/uredan-app/uredan/issues/219) health/recovery       | LIN-03 credential refresh; LIN-04 independent recovery; LIN-11 reconciliation/retention/disconnect/account deletion.                            |
+| [#220](https://github.com/uredan-app/uredan/issues/220) manifests/conformance | LIN-02 inert exact manifest; LIN-05 deterministic bounded read adapter; LIN-08 publication proof; LIN-12 staging/rollback certification.        |
+
+## Verification plan
+
+Each child PR reports its focused evidence and relevant root gates. Register
+new/versioned browser and MCP contracts together; run `pnpm mcp:check` on every
+capability or package-boundary change. Persistence changes need reviewed
+expand-only migrations, rolling-deployment fixtures and disposable database
+integration tests. No manual production migration or deployment enablement is
+part of acceptance.
+
+1. **Contract and identity:** reject forged principals, cross-owner/account,
+   workspace/resource kinds, unsafe URLs, unknown fields, stale scopes/reviews,
+   missing entitlements, and silent v1 contract widening. Prove same UUID across
+   rename/team move and multiple authorized accounts with exact deduplication.
+2. **Connection and reads:** prove owner-bound PKCE state consumption, exact
+   subject/workspace reconnect, refresh rotation/races/lost response, revoked
+   permission, bounded fields/pages/budgets, partial errors, disabled/private
+   team/project access and authoritative reconciliation.
+3. **Inbound whole journey:** setup → selected issue/sub-issue/project → Add,
+   Add to…, valid drag → task at exact destination/order → reload → source link.
+   Test concurrent/repeated capture, invalid/canceled drop, status/date/points
+   mapping, search/refinements/Load more, and project one-task meaning.
+4. **Outbound whole journey:** existing task → permission when needed → review
+   exact destination/content → cancel or confirm → acknowledged exact issue →
+   retained source. Test task-version change, account mismatch, denied targeted
+   scope, duplicate confirmations, timeout before/after dispatch, process crash,
+   receipt-write failure, local-link failure, and reload recovery. An isolated
+   live OAuth `issues:create` grant must prove the chosen publication identity
+   and recovery protocol before creation is enabled.
+5. **Presentation:** colocated Storybook interaction/a11y checks and rendered
+   desktop/light/dark, 375 px, 200% zoom, keyboard, touch alternatives, screen
+   reader labels, high contrast and reduced-motion evidence. Verify closing,
+   focus return, source-switch and row-removal announcements at each state.
+6. **Lifecycle/regressions:** complete/edit/move/Trash/restore/unlink/disconnect,
+   permission loss, owner deletion, retention, read/create kill switches and
+   unknown receipt recovery. Repeat existing Planner/Tasks/Braindump capture,
+   Calendar constraints, GitHub v1/v2, Gmail capture/draft, source reads and
+   offline protocol fixtures with one e2e worker and clean mock storage.
+7. **Certification:** LIN-12 records exact deployed SHA, isolated account,
+   provider acknowledgement, permission/identity/schema evidence, content-free
+   telemetry, cleanup, and independent rollback. Deterministic mocks or green CI
+   do not replace provider conformance or production enablement evidence.
