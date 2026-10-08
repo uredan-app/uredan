@@ -346,6 +346,15 @@ and zero retries. Eighty
 [Linux repetitions](https://github.com/uredan-app/uredan/actions/runs/37727630603)
 are running separately. Fresh complete acceptance and external OAuth remain open.
 
+The [mobile Views fixture follow-up](research/mcp-release-regression-checks.md#follow-up-mobile-views-entrance)
+awaits the existing drawer entrance before native pointer selection. All original
+filter, selected-day, accessibility, capture, and focus-return assertions remain.
+Twenty original Linux attempts and twenty synchronized local attempts pass with
+zero retries; the original Linux repetition does not reproduce its preceding
+full-run failure. The synchronized
+[Linux repetition](https://github.com/uredan-app/uredan/actions/runs/37727327131)
+is running separately. This fixture changes no product behavior or permission.
+
 Two complete macOS repeats on #651's source tree record 519 passed/11 failed
 and 520 passed/ten failed, respectively, with 1,230 intentional skips and zero
 retries. Every failed trace has zero network events and fails during browser

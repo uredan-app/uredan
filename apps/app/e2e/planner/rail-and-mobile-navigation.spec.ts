@@ -24,6 +24,21 @@ import { emptyDesktopPlannerPoint, swipe } from "./helpers";
 
 test.use({ serviceWorkers: "block" });
 
+async function openSettledMobileViews(page: Page) {
+  await page.getByRole("button", { name: "Open Planner views" }).click();
+  const drawer = page.getByRole("dialog", { name: "Views" });
+  await expect(drawer).toBeVisible();
+  await expect.poll(() => drawer.getAttribute("data-starting-style")).toBeNull();
+  await drawer.evaluate(async (element) => {
+    await Promise.all(
+      element
+        .getAnimations({ subtree: true })
+        .map((animation) => animation.finished.catch(() => undefined))
+    );
+  });
+  return drawer;
+}
+
 test("configures, filters, dismisses, and restores desktop Planner quick links", async ({
   page
 }, testInfo) => {
@@ -1573,7 +1588,7 @@ test("provides one-day mobile navigation below the desktop breakpoint", async ({
   await expect(plannerItem).toHaveAttribute("aria-current", "page");
   await expect(plannerItem).toHaveClass(/bg-accent/);
 
-  await viewsTrigger.click();
+  await openSettledMobileViews(page);
   const viewsDrawer = page.getByRole("dialog", { name: "Views" });
   await expect(viewsDrawer).toBeVisible();
   await expect(page.locator('[data-slot="drawer-swipe-handle"]')).toBeVisible();
@@ -1599,12 +1614,14 @@ test("provides one-day mobile navigation below the desktop breakpoint", async ({
     .getByRole("button", { name: "Tuesday, July 28, 2026" })
     .click();
   await expect(plannerTask(page, "demo-book", "2026-07-28")).toHaveCount(0);
-  await viewsTrigger.click();
+  await openSettledMobileViews(page);
   await page.getByRole("dialog", { name: "Views" }).getByRole("button", { name: "Today" }).click();
+  await expect(viewsDrawer).toHaveCount(0);
+  await expect(viewsTrigger).toBeFocused();
   await expect(page.locator('[data-task-group="2026-07-27"]')).toBeVisible();
   await expect(page.locator('[data-task-group="2026-07-28"]')).toBeHidden();
 
-  await viewsTrigger.click();
+  await openSettledMobileViews(page);
   await page.getByRole("dialog", { name: "Views" }).getByRole("button", { name: "Manage" }).click();
   const manageDrawer = page.getByRole("dialog", { name: "Manage quick links" });
   await expect(manageDrawer.getByRole("button", { name: "Move Today" })).toBeVisible();
@@ -1626,7 +1643,7 @@ test("provides one-day mobile navigation below the desktop breakpoint", async ({
   await expect(viewsTrigger).toBeVisible();
   await expect(page.locator("[data-planner-mobile-active-view]")).toContainText("Today");
 
-  await viewsTrigger.click();
+  await openSettledMobileViews(page);
   await page
     .getByRole("dialog", { name: "Views" })
     .getByRole("button", { name: "Planning" })
@@ -1649,7 +1666,7 @@ test("provides one-day mobile navigation below the desktop breakpoint", async ({
     })
   ).toBeVisible();
 
-  await viewsTrigger.click();
+  await openSettledMobileViews(page);
   const swipeDrawer = page.getByRole("dialog", { name: "Views" });
   const swipeHandle = page.locator('[data-slot="drawer-swipe-handle"]');
   await expect(swipeHandle).toBeVisible();
