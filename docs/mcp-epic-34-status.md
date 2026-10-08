@@ -285,6 +285,24 @@ seconds. The incomplete log records two Timeline pointer cases passing only on
 retry; it has no final matrix summary, and timeout skipped artifact upload.
 The complete gate remains open; the focused checks above are separate receipts.
 
+[PR #654](https://github.com/uredan-app/uredan/pull/654) isolates the complete
+manual browser matrix by engine, with all four profiles and one worker per
+runner. The collection comparison confirms an exact union of all 1,768 cases.
+Its [required CI](https://github.com/uredan-app/uredan/actions/runs/37712897138)
+passes quality/unit, PostgreSQL/migrations, all 519 Storybook cases and nine
+browser smoke cases. The recorded base/tree match its verified merge
+`64e579c1e67a30a1b9a5eb73c2f6ee954a65e70a`. The two engine jobs in
+[Full CI 37712906522](https://github.com/uredan-app/uredan/actions/runs/37712906522)
+are still running on its matching source tree; no complete result is claimed.
+
+[Linux Timeline diagnostic 37712585908](https://github.com/uredan-app/uredan/actions/runs/37712585908)
+reproduces 18 failed and 22 passed attempts without retries. Saved traces show
+an earlier active slot retained after the scripted pointer stops, including
+repeated identical coordinates in the reordered fixture. The
+[fixture follow-up](research/mcp-release-regression-checks.md#follow-up-observed-exact-timeline-drop-target)
+retains the exact drop target, time, announcement and persistence assertions;
+its focused and complete acceptance remain separate from external OAuth gates.
+
 Two complete macOS repeats on #651's source tree record 519 passed/11 failed
 and 520 passed/ten failed, respectively, with 1,230 intentional skips and zero
 retries. Every failed trace has zero network events and fails during browser

@@ -27,6 +27,26 @@ function daySortButton(page: Page, date = "Monday, July 27, 2026"): Locator {
   return page.getByRole("button", { name: `Sort tasks for ${date}`, exact: true });
 }
 
+async function activateTimelineDropSlot(page: Page, target: Locator): Promise<void> {
+  await waitForStableDragGeometry(target);
+  let movement = 0;
+  await expect
+    .poll(async () => {
+      const targetBox = await target.boundingBox();
+      expect(targetBox).not.toBeNull();
+      // Keep moving inside the exact slot: the drag adapter ignores collision
+      // updates at unchanged coordinates after its scheduled layout read.
+      const horizontalOffset = movement++ % 2 === 0 ? -1 : 1;
+      await page.mouse.move(
+        targetBox!.x + targetBox!.width / 2 + horizontalOffset,
+        targetBox!.y + targetBox!.height / 2,
+        { steps: 4 }
+      );
+      return target.getAttribute("data-drop-target");
+    })
+    .toBe("true");
+}
+
 async function schedulePlanTaskAt(page: Page, taskId: string, minutes: number): Promise<void> {
   const planList = page.locator("[data-day-plan-task-list]");
   const task = planList.locator(`[data-task-id="${taskId}"]`);
@@ -36,12 +56,7 @@ async function schedulePlanTaskAt(page: Page, taskId: string, minutes: number): 
   await page.mouse.down();
   await page.mouse.move(start.x + 12, start.y + 8, { steps: 3 });
   await expect(task).toHaveAttribute("data-task-dragging", "true");
-  const targetBox = await target.boundingBox();
-  expect(targetBox).not.toBeNull();
-  await page.mouse.move(targetBox!.x + targetBox!.width / 2, targetBox!.y + targetBox!.height / 2, {
-    steps: 16
-  });
-  await expect(target).toHaveAttribute("data-drop-target", "true");
+  await activateTimelineDropSlot(page, target);
   await page.mouse.up();
 }
 
@@ -264,19 +279,7 @@ test("reorders full Plan task cards and drops one onto a snapped scheduled start
   await page.mouse.down();
   await page.mouse.move(scheduleStart.x + 12, scheduleStart.y + 8, { steps: 3 });
   await expect(taskToSchedule).toHaveAttribute("data-task-dragging", "true");
-  await waitForStableDragGeometry(target);
-  await expect
-    .poll(async () => {
-      const targetBox = await target.boundingBox();
-      expect(targetBox).not.toBeNull();
-      await page.mouse.move(
-        targetBox!.x + targetBox!.width / 2,
-        targetBox!.y + targetBox!.height / 2,
-        { steps: 4 }
-      );
-      return target.getAttribute("data-drop-target");
-    })
-    .toBe("true");
+  await activateTimelineDropSlot(page, target);
   await expect(target).toHaveAttribute("data-drop-target", "true");
   await expect(plannerDragStatus(page)).toHaveText("Review launch notes, schedule at 11:30.");
   await page.mouse.up();
