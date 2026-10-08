@@ -1,7 +1,7 @@
 # MCP epic 34 isolated host acceptance plan
 
-Prepared 2026-10-05; source refreshed 2026-10-08 through merged PR #652
-(`ee183957677fb015ea99f171fd9bf4e29ff4d970`). This is pending provider setup
+Prepared 2026-10-05; source refreshed 2026-10-08 through merged PR #655
+(`f2b3ab6c0131a2daa52ad2e0b0d54221bcf33bfa`). This is pending provider setup
 and actual host evidence, not a release approval. Tracks #34, #40, #42, #43, and #475.
 
 ## Test deployment
@@ -23,6 +23,22 @@ and returns `/mcp` 404 through authenticated Vercel access. Verify the refreshed
 source deployment again before provider configuration. Neither observation
 proves the branch's identity/data provenance or a working Staging OAuth mapping;
 those require provider readback before the configuration below.
+
+The October 8 [preview-cleanup dry run](https://github.com/uredan-app/uredan/actions/runs/37709097805)
+performed no deletion and recorded `preview/feat/mcp-host-acceptance`
+(`br-withered-night-au8kzsy5`) under the configured development project
+`frosty-sunset-76415945`, retained because its PR was open. That metadata proves
+the configured nonproduction project/branch and retention decision; it does not
+prove the deployed database/Auth binding, an empty identity store, or a fresh
+validation owner. Those checks remain required below.
+
+[PR #655](https://github.com/uredan-app/uredan/pull/655) retains every exact
+Timeline time, announcement and persistence assertion while awaiting the real
+drop highlight. Its matching Linux diagnostic passes all 40 attempts with zero
+retries, against 18 failed/22 passed baseline attempts. The
+[complete eight-profile matrix](https://github.com/uredan-app/uredan/actions/runs/37714980579)
+is running on this source commit; its result is still pending. Neither these
+browser checks nor the public metadata audit establishes external host OAuth.
 
 ## Reviewed configuration
 
