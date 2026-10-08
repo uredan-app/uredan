@@ -2,6 +2,17 @@
 
 Reviewed: 2026-10-08. Tracks [epic #34](https://github.com/uredan-app/uredan/issues/34).
 
+Latest application source: [PR #657](https://github.com/uredan-app/uredan/pull/657),
+merge `f081c7fe51b9cae6ff5b69b94d934a957f34cb87`. Exact-base/tree required CI,
+root gates, 48-migration checks and the protected production release pass.
+Both canonical production aliases are READY at that merge. The complete
+[browser matrix](https://github.com/uredan-app/uredan/actions/runs/37728058474)
+passes all 534 active cases with 1,234 intentional profile/input skips and zero
+failures or retries across all eight profiles. Fresh isolated OAuth,
+Inspector/Codex/Claude/generic-host
+smokes and protected-cohort acceptance remain open; WorkOS/Neon dashboard
+access and the reviewed Staging access change require human action.
+
 ## Implemented contract
 
 The source implementation covers the original epic across application, database,
@@ -344,7 +355,9 @@ removes the retained application focus callback so the shared popup owns opening
 focus. Its local adjacent journeys pass 33 cases with three intentional skips
 and zero retries. Eighty
 [Linux repetitions](https://github.com/uredan-app/uredan/actions/runs/37727630603)
-are running separately. Fresh complete acceptance and external OAuth remain open.
+pass with zero failures, skips or retries. They repeat both original focus cases
+ten times in each mobile/desktop Chromium/WebKit reference. Complete browser
+acceptance is recorded below; external OAuth remains a separate gate.
 
 The [mobile Views fixture follow-up](research/mcp-release-regression-checks.md#follow-up-mobile-views-entrance)
 awaits the existing drawer entrance before native pointer selection. All original
@@ -353,7 +366,38 @@ Twenty original Linux attempts and twenty synchronized local attempts pass with
 zero retries; the original Linux repetition does not reproduce its preceding
 full-run failure. The synchronized
 [Linux repetition](https://github.com/uredan-app/uredan/actions/runs/37727327131)
-is running separately. This fixture changes no product behavior or permission.
+also passes all twenty attempts without failures or retries. This fixture changes
+no product behavior or permission.
+
+[PR #657](https://github.com/uredan-app/uredan/pull/657) merged as
+`f081c7fe51b9cae6ff5b69b94d934a957f34cb87`. Its
+[required CI](https://github.com/uredan-app/uredan/actions/runs/37727964798)
+passes quality/unit and nine browser smoke cases. The receipt records base
+`8c7aea04cb8126e56dd65e9fca60ebebfc2478b4` and tree
+`adcd9fc5c227a824737058503b63e75fae4a0a0e`, matching both the fetched candidate
+and actual merge. PostgreSQL integration is intentionally skipped for this
+app-controller/test/docs-only change; local checks validate all 48 expand-only
+migrations. Shared UI stories are unchanged from #656's 519-case passing receipt.
+
+Its [protected release](https://github.com/uredan-app/uredan/actions/runs/37729250240)
+passes provenance, environment contracts, locked migration verification and
+promotion. Production aliases `uredan-9bp8v3enp-uredan.vercel.app` (app) and
+`uredan-80830pjc0-uredan.vercel.app` (website) are READY at that exact merge.
+The public MCP audit passes with two standard scopes; this remains separate
+from fresh OAuth, signed-owner permission and host acceptance.
+
+The [complete eight-profile matrix](https://github.com/uredan-app/uredan/actions/runs/37728058474)
+finishes successfully on source `b0d92566094491f7f6139279a1bb20ec5c139e8f`,
+whose full tree matches that actual merge. Chromium records 330 passed and 554
+intentional skips in 19.4 minutes; WebKit records 204 passed and 680 intentional
+skips in 24.9 minutes. Both reports contain zero failures, flaky outcomes,
+retries or infrastructure errors. Their exact union is all 1,768 collected cases
+in all eight original profiles: 534 passed and 1,234 intentional skips. This
+completes the fresh Linux browser gate without reducing assertion, visual,
+profile or retry policy. Earlier failed/cancelled runs remain diagnostic history.
+The evidence-only follow-up changes no runtime or test source, so it does not
+require a duplicate matrix. OAuth, provider isolation and native-host acceptance
+remain open.
 
 Two complete macOS repeats on #651's source tree record 519 passed/11 failed
 and 520 passed/ten failed, respectively, with 1,230 intentional skips and zero
@@ -368,17 +412,21 @@ only tests and documentation changed. Its application source is unchanged from
 the successful #650 release above. A prepare-only workflow does not prove a
 new production promotion.
 
-Draft [PR #640](https://github.com/uredan-app/uredan/pull/640) now contains merged
-`main` through #655. Vercel reports its refreshed acceptance branch deployment
-READY at `93f3fa32f9f179fc42dbf910b2814df006e6d578`. An authenticated Vercel CLI
-request reaches the application and receives `/mcp` 404 with the feature disabled.
+The earlier acceptance source in draft
+[PR #640](https://github.com/uredan-app/uredan/pull/640) contains merged `main`
+through #655. Vercel reports that deployment READY at
+`93f3fa32f9f179fc42dbf910b2814df006e6d578`; an authenticated Vercel CLI request
+reaches the application and receives `/mcp` 404 with the feature disabled.
+Refresh the draft through #657 and verify its exact deployed source before any
+provider configuration.
 Read-only environment metadata lists no branch-specific Preview overrides;
 that does not establish inherited database or identity isolation. [Neon Auth
 branching](https://neon.com/docs/auth/branching-authentication) can copy users and
 sessions, so verify provenance and use a fresh
 isolated validation owner before any host tool read. No deployment-protection
 or provider access setting changed. WorkOS/Neon
-passkey sign-in, the separately reviewed Staging permission/configuration action,
+passkey sign-in (the browser tool additionally reports a locked Mac on October 8),
+the separately reviewed Staging permission/configuration action,
 and fresh OAuth/host acceptance remain open. Keep the draft branch through
 validation and teardown.
 
