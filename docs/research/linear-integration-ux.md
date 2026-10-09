@@ -457,6 +457,25 @@ browser stores no handles or source content in its seen ledger. This verifies
 the client state foundation; visible retry controls, host composition and
 rendered drag remain the next implementation steps.
 
+Host composition preserves a configured source's recognition tab while its
+query loads or fails; switching tabs does not reset either provider's query,
+cursor or seen ledger. An ambiguous Tasks view has no direct Add destination:
+disable only that action with an explanation, while the existing Add to picker
+still permits an explicit valid destination. Do not substitute Braindump.
+
+An in-flight or uncertain capture displays the original destination even when
+the selected Planner day or Tasks view changes. An uncertain row replaces its
+Add action with Retry capture, disables a new Add to/drag, and replays only the
+retained request. If filtering or connection changes remove that row, a compact
+status within the same panel retains its approved title, original destination
+and retry control. This is failure recovery, not a second capture command or a
+new destination; ordinary capture remains one action with zero extra required
+steps. Pending/checking controls remain disabled; read-only disables retry;
+provider-off hides unavailable source controls. Success removes the row/status
+and returns keyboard focus to the next result or search. Safe errors retain
+context without exposing handles or raw bodies. These states require shared
+light/dark/narrow, keyboard/focus and accessibility stories before host code.
+
 ### Observation persistence evidence (2026-10-09)
 
 The inert persistence port confirms a whole bounded observation refresh under
