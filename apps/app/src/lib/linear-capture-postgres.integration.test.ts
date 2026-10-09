@@ -16,6 +16,7 @@ const state = vi.hoisted(() => ({
   enabled: true,
   partial: false,
   missing: false,
+  unknown: false,
   clockOffset: 0,
   beforeResponse: undefined as (() => Promise<void>) | undefined
 }));
@@ -78,6 +79,7 @@ vi.mock("./linear-capture-service", async (original) => {
           state.calls++;
           const request = JSON.parse(String(init?.body));
           const wire = linearObservationWire();
+          if (state.unknown) wire.issue.state.type = "future_status";
           const project = request.query === linearWorkQueries.project;
           expect(request.query).toBe(project ? linearWorkQueries.project : linearWorkQueries.issue);
           expect(request.variables).toEqual(
@@ -227,6 +229,7 @@ describePostgres("Linear capture browser/MCP PostgreSQL parity", () => {
       enabled: true,
       partial: false,
       missing: false,
+      unknown: false,
       clockOffset: 0,
       beforeResponse: undefined
     });
@@ -401,7 +404,7 @@ describePostgres("Linear capture browser/MCP PostgreSQL parity", () => {
       )
     ).toEqual([]);
   });
-  it.each(["partial", "missing"] as const)(
+  it.each(["partial", "missing", "unknown"] as const)(
     "rejects a %s provider response without an unlinked fallback",
     async (kind) => {
       const input = await request();

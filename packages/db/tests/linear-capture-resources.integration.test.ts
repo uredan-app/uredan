@@ -93,6 +93,10 @@ describePostgres("owner-scoped Linear capture authority resolution", () => {
     }
   );
   it.each([
+    [
+      "unknown status",
+      "update linear_work_observations set projection=jsonb_set(projection,'{providerState,type}',to_jsonb('unknown'::text)) where owner_id=$1"
+    ],
     ["grant", "update integration_connections set grant_revision=2 where owner_id=$1"],
     ["scope", "update linear_connection_scopes set version=2 where owner_id=$1"],
     ["paused", "update linear_connection_scopes set paused=true where owner_id=$1"],

@@ -459,4 +459,12 @@ describe("Linear canonical capture adapter", () => {
       new Date(initialNow.getTime() + 60_000)
     );
   });
+  it("rejects an unsupported status from exact refetch without task or account-health mutation", async () => {
+    const x = fixture();
+    x.wire.issue.state.type = "future_status";
+    await expect(x.service.capture(f.ownerId, x.input)).rejects.toMatchObject({ code: "CONFLICT" });
+    expect(x.create).not.toHaveBeenCalled();
+    expect(x.complete).not.toHaveBeenCalled();
+    expect(x.release).toHaveBeenCalledOnce();
+  });
 });

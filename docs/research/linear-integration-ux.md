@@ -457,8 +457,8 @@ unregistered and both rollout gates remain off. These fixtures establish
 adapter/database behavior, not live Linear conformance or rendered drag/drop.
 
 Adapter validation (2026-10-09): `pnpm check`, `pnpm db:check` and `pnpm build`
-pass. Sequential disposable PostgreSQL runs pass 135 database cases across
-capture/resolution/browse/source/GitHub/Gmail suites and 24 real adapter cases
+pass. Sequential disposable PostgreSQL runs pass 138 database cases across
+capture/resolution/browse/source/GitHub/Gmail suites and 25 real adapter cases
 across capture/browse/observation. CI runs the new database resolution and
 browser/MCP capture suites explicitly. No live provider credentials or customer
 workspace data are used.

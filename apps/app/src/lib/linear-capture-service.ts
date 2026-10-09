@@ -330,6 +330,7 @@ export function createLinearCaptureService(dependencies: Dependencies) {
           throw new LinearWorkProviderError("identity_mismatch");
         const selectedTeams = new Set(snapshot.selectedScope.teams.map(({ teamId }) => teamId));
         if (
+          resource.providerState.type === "unknown" ||
           !linearResourceInSelectedScopeV1(resource, snapshot.selectedScope) ||
           resource.teams.some(({ id }) => !selectedTeams.has(id)) ||
           new URL(resource.externalUrl).pathname.split("/")[1] !== verified.workspaceUrlKey

@@ -107,6 +107,7 @@ export function createLinearCaptureResourceRepository(database: Database = getDb
         .digest("hex");
       const teams = new Set(selection.data.teams.map(({ teamId }) => teamId));
       if (
+        value.providerState.type === "unknown" ||
         value.identity.providerInstanceId !== row.workspaceId ||
         value.identity.resourceType !== row.resourceKind ||
         value.identity.immutableResourceId !== row.resourceUuid ||

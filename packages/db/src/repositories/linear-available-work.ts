@@ -259,6 +259,7 @@ export function createLinearAvailableWorkRepository(database: Database = getDb()
             const fresh = values.find(
               ({ row, resource, account }) =>
                 !row.stale &&
+                resource.providerState.type !== "unknown" &&
                 new Date(row.expiresAt) > now &&
                 account.health === "healthy" &&
                 account.state === null &&

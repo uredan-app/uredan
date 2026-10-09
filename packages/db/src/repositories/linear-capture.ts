@@ -147,6 +147,7 @@ export async function confirmLinearCaptureResource(
   const resource = authority.resource;
   const teams = new Set(selection.data.teams.map(({ teamId }) => teamId));
   if (
+    resource.providerState.type === "unknown" ||
     resource.identity.providerInstanceId !== scope.workspaceId ||
     resource.teams.some(({ id }) => !teams.has(id)) ||
     !linearObservationInSelectedScope(resource, selection.data) ||
