@@ -15,7 +15,7 @@ export default defineConfig({
   projects: [
     {
       name: "chromium-desktop",
-      testMatch: ["**/native-drag.spec.ts", "**/issue-review.spec.ts"],
+      testMatch: ["**/native-drag.spec.ts", "**/issue-review.spec.ts", "**/panel-desktop.spec.ts"],
       use: { ...devices["Desktop Chrome"], viewport: { width: 1280, height: 800 } }
     },
     {
@@ -24,8 +24,13 @@ export default defineConfig({
       use: { ...devices["Desktop Safari"], viewport: { width: 1280, height: 800 } }
     },
     {
+      name: "webkit-panel",
+      testMatch: ["**/panel-desktop.spec.ts"],
+      use: { ...devices["Desktop Safari"], viewport: { width: 1280, height: 800 } }
+    },
+    {
       name: "chromium-touch",
-      testMatch: ["**/touch-capture.spec.ts", "**/issue-review.spec.ts"],
+      testMatch: ["**/touch-capture.spec.ts", "**/issue-review.spec.ts", "**/panel-touch.spec.ts"],
       use: { ...devices["Pixel 5"], viewport: { width: 375, height: 812 } }
     }
   ],
