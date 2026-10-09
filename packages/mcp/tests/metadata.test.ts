@@ -13,6 +13,7 @@ describe("MCP protected-resource metadata", () => {
     expect(uredanMcpScopes).toContain("calendar:write");
     expect(uredanMcpScopes).toContain("external-drafts:write");
     expect(uredanMcpScopes).toContain("external-issue-reviews:read");
+    expect(uredanMcpScopes).toContain("external-issues:write");
     expect(uredanMcpScopes).not.toContain("offline_access");
     expect(uredanMcpAuthorizationScopes).toEqual(["openid", "offline_access"]);
     expect(uredanMcpToolOAuthScopes).toEqual(["openid"]);

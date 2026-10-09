@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import { externalIssueCapabilitySchemasById } from "./external-issues/schemas";
+
 import { issueReviewCapabilitySchemasById } from "./issue-reviews/schemas";
 
 import rawCapabilityManifest from "./capability-manifest.json";
@@ -281,6 +283,7 @@ const taskCapabilitySchemasById = {
 };
 
 const manifestCapabilitySchemasById = {
+  ...externalIssueCapabilitySchemasById,
   ...issueReviewCapabilitySchemasById,
   ...linearRetentionCapabilitySchemasById,
   ...linearReconciliationCapabilitySchemasById,
@@ -507,3 +510,21 @@ export const issueReviewCapabilityRegistry = {
     schemas: issueReviewCapabilitySchemasById["external_issue_reviews.prepare_v1"]
   }
 } as const;
+
+export const externalIssueCapabilityIds = Object.keys(
+  externalIssueCapabilitySchemasById
+) as (keyof typeof externalIssueCapabilitySchemasById)[];
+export const externalIssueCapabilityRegistry = Object.fromEntries(
+  externalIssueCapabilityIds.map((id) => [
+    id,
+    {
+      ...taskManifest.capabilities.find((capability) => capability.id === id)!,
+      schemas: externalIssueCapabilitySchemasById[id]
+    }
+  ])
+) as Record<
+  keyof typeof externalIssueCapabilitySchemasById,
+  CapabilityDefinition & {
+    schemas: (typeof externalIssueCapabilitySchemasById)[keyof typeof externalIssueCapabilitySchemasById];
+  }
+>;

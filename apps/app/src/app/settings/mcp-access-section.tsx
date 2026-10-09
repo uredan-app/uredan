@@ -32,6 +32,7 @@ export const mcpScopes = [
   "work-sources:read",
   "external-drafts:write",
   "external-issue-reviews:read",
+  "external-issues:write",
   "preferences:read",
   "preferences:write"
 ] as const;
@@ -77,6 +78,7 @@ const scopeLabels: Record<McpScope, string> = {
   "work-sources:read": "Read available external work",
   "external-drafts:write": "Create reviewed external drafts",
   "external-issue-reviews:read": "Prepare external issue reviews",
+  "external-issues:write": "Publish reviewed external issues",
   "preferences:read": "Read planner preferences",
   "preferences:write": "Change planner preferences"
 };

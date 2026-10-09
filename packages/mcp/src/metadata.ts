@@ -16,6 +16,7 @@ export const uredanMcpScopes = [
   "work-sources:read",
   "external-drafts:write",
   "external-issue-reviews:read",
+  "external-issues:write",
   "preferences:read",
   "preferences:write"
 ] as const;

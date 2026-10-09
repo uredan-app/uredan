@@ -180,10 +180,86 @@ async function finishLocalLink(
   return updated ?? fail("conflict");
 }
 
-/** Inert persistence port, not publication authority. Its future application
- * caller must validate the principal/entitlement, unchanged authenticated
- * review, exact policy/catalog and accepted live conformance verdict, then
- * recheck authority immediately before I/O. Stored digests do not prove those
+async function assertCurrentDispatchAuthority(
+  database: Database,
+  ownerId: string,
+  input: z.output<typeof beginSchema>
+) {
+  const [task] = await database
+    .select({ version: tasks.version })
+    .from(tasks)
+    .leftJoin(taskTrash, and(eq(taskTrash.ownerId, ownerId), eq(taskTrash.taskId, tasks.id)))
+    .where(and(eq(tasks.ownerId, ownerId), eq(tasks.id, input.taskId), isNull(taskTrash.taskId)))
+    .limit(1);
+  if (!task || (task.version ?? 0) !== input.taskVersion) fail("authority_changed");
+  const [source] = await database
+    .select({ id: taskIntegrationSourceLinks.id })
+    .from(taskIntegrationSourceLinks)
+    .where(
+      and(
+        eq(taskIntegrationSourceLinks.ownerId, ownerId),
+        eq(taskIntegrationSourceLinks.taskId, input.taskId),
+        eq(taskIntegrationSourceLinks.provider, "linear"),
+        eq(taskIntegrationSourceLinks.state, "active")
+      )
+    )
+    .limit(1);
+  if (source) fail("authority_changed");
+  const [account] = await database
+    .select({ scope: linearConnectionScopes, grant: integrationConnections.grantedScopes })
+    .from(linearConnectionScopes)
+    .innerJoin(
+      integrationConnections,
+      and(
+        eq(integrationConnections.ownerId, ownerId),
+        eq(integrationConnections.id, linearConnectionScopes.connectionId),
+        eq(integrationConnections.providerSubjectId, linearConnectionScopes.providerSubjectId)
+      )
+    )
+    .innerJoin(
+      integrationProviderSubjects,
+      and(
+        eq(integrationProviderSubjects.ownerId, ownerId),
+        eq(integrationProviderSubjects.id, integrationConnections.providerSubjectId),
+        eq(integrationProviderSubjects.provider, "linear"),
+        eq(integrationProviderSubjects.providerInstance, input.workspaceId)
+      )
+    )
+    .where(
+      and(
+        eq(linearConnectionScopes.ownerId, ownerId),
+        eq(linearConnectionScopes.connectionId, input.connectionId),
+        eq(linearConnectionScopes.providerSubjectId, input.providerSubjectId),
+        eq(linearConnectionScopes.workspaceId, input.workspaceId),
+        eq(linearConnectionScopes.viewerId, input.viewerId),
+        eq(linearConnectionScopes.workspaceUrlKey, input.workspaceUrlKey),
+        eq(linearConnectionScopes.version, input.scopeVersion),
+        sql`not coalesce(${linearConnectionScopes.paused}, false)`,
+        eq(integrationConnections.grantRevision, input.grantRevision),
+        eq(integrationConnections.health, "healthy"),
+        isNull(integrationConnections.state),
+        sql`(${integrationConnections.retryNotBefore} is null or ${integrationConnections.retryNotBefore} <= clock_timestamp())`,
+        sql`(${integrationConnections.accessTokenExpiresAt} is null or ${integrationConnections.accessTokenExpiresAt} > clock_timestamp())`
+      )
+    )
+    .limit(1);
+  const selection = linearObservationSelectedScopeSchema.safeParse(account?.scope.selectedScope);
+  const grant = linearObservationGrantedScopesSchema.safeParse(account?.grant);
+  if (!selection.success || !grant.success || !grant.data.includes("issues:create"))
+    fail("authority_changed");
+  const team = selection.data.teams.find(({ teamId }) => teamId === input.teamId);
+  if (
+    !team ||
+    (input.projectId
+      ? team.projectIds !== null && !team.projectIds.includes(input.projectId)
+      : !team.includeUnprojected)
+  )
+    fail("authority_changed");
+}
+
+/** Persistence is not publication authority. The application caller validates the principal/entitlement, unchanged authenticated
+ * review, exact policy/catalog and accepted live conformance verdict, and
+ * rechecks authority immediately before I/O. Stored digests do not prove those
  * gates. This repository performs no network request or credential read. */
 export function createLinearIssuePublicationRepository(database: Database = getDb()) {
   return {
@@ -219,80 +295,7 @@ export function createLinearIssuePublicationRepository(database: Database = getD
           input.reviewExpiresAt.getTime() > now.getTime() + 600_000
         )
           fail("authority_changed");
-        const [task] = await scoped
-          .select({ version: tasks.version })
-          .from(tasks)
-          .leftJoin(taskTrash, and(eq(taskTrash.ownerId, ownerId), eq(taskTrash.taskId, tasks.id)))
-          .where(
-            and(eq(tasks.ownerId, ownerId), eq(tasks.id, input.taskId), isNull(taskTrash.taskId))
-          )
-          .limit(1);
-        if (!task || (task.version ?? 0) !== input.taskVersion) fail("authority_changed");
-        const [source] = await scoped
-          .select({ id: taskIntegrationSourceLinks.id })
-          .from(taskIntegrationSourceLinks)
-          .where(
-            and(
-              eq(taskIntegrationSourceLinks.ownerId, ownerId),
-              eq(taskIntegrationSourceLinks.taskId, input.taskId),
-              eq(taskIntegrationSourceLinks.provider, "linear"),
-              eq(taskIntegrationSourceLinks.state, "active")
-            )
-          )
-          .limit(1);
-        if (source) fail("authority_changed");
-        const [account] = await scoped
-          .select({ scope: linearConnectionScopes, grant: integrationConnections.grantedScopes })
-          .from(linearConnectionScopes)
-          .innerJoin(
-            integrationConnections,
-            and(
-              eq(integrationConnections.ownerId, ownerId),
-              eq(integrationConnections.id, linearConnectionScopes.connectionId),
-              eq(integrationConnections.providerSubjectId, linearConnectionScopes.providerSubjectId)
-            )
-          )
-          .innerJoin(
-            integrationProviderSubjects,
-            and(
-              eq(integrationProviderSubjects.ownerId, ownerId),
-              eq(integrationProviderSubjects.id, integrationConnections.providerSubjectId),
-              eq(integrationProviderSubjects.provider, "linear"),
-              eq(integrationProviderSubjects.providerInstance, input.workspaceId)
-            )
-          )
-          .where(
-            and(
-              eq(linearConnectionScopes.ownerId, ownerId),
-              eq(linearConnectionScopes.connectionId, input.connectionId),
-              eq(linearConnectionScopes.providerSubjectId, input.providerSubjectId),
-              eq(linearConnectionScopes.workspaceId, input.workspaceId),
-              eq(linearConnectionScopes.viewerId, input.viewerId),
-              eq(linearConnectionScopes.workspaceUrlKey, input.workspaceUrlKey),
-              eq(linearConnectionScopes.version, input.scopeVersion),
-              sql`not coalesce(${linearConnectionScopes.paused}, false)`,
-              eq(integrationConnections.grantRevision, input.grantRevision),
-              eq(integrationConnections.health, "healthy"),
-              isNull(integrationConnections.state),
-              sql`(${integrationConnections.retryNotBefore} is null or ${integrationConnections.retryNotBefore} <= clock_timestamp())`,
-              sql`(${integrationConnections.accessTokenExpiresAt} is null or ${integrationConnections.accessTokenExpiresAt} > clock_timestamp())`
-            )
-          )
-          .limit(1);
-        const selection = linearObservationSelectedScopeSchema.safeParse(
-          account?.scope.selectedScope
-        );
-        const grant = linearObservationGrantedScopesSchema.safeParse(account?.grant);
-        if (!selection.success || !grant.success || !grant.data.includes("issues:create"))
-          fail("authority_changed");
-        const team = selection.data.teams.find(({ teamId }) => teamId === input.teamId);
-        if (
-          !team ||
-          (input.projectId
-            ? team.projectIds !== null && !team.projectIds.includes(input.projectId)
-            : !team.includeUnprojected)
-        )
-          fail("authority_changed");
+        await assertCurrentDispatchAuthority(scoped, ownerId, input);
         if (input.recoveryIssueId) {
           const [reserved] = await scoped
             .select({ id: linearIssuePublications.operationId })
@@ -330,6 +333,33 @@ export function createLinearIssuePublicationRepository(database: Database = getD
       const operation = await read(database, ownerId, key.operationId);
       if (operation && operation.requestDigest !== key.requestDigest) fail("conflict");
       return operation;
+    },
+
+    /** Retained state remains readable without a current provider grant/review. */
+    async getForTask(ownerValue: string, inputValue: { operationId: string; taskId: string }) {
+      const ownerId = uuid.parse(ownerValue);
+      const input = z.object({ operationId: uuid, taskId: uuid }).strict().parse(inputValue);
+      const row = await read(database, ownerId, input.operationId);
+      return row?.taskId === input.taskId ? row : null;
+    },
+
+    /** Recheck the sole claim immediately before I/O; expiry never reclaims it. */
+    async assertDispatchReady(ownerValue: string, keyValue: LinearIssuePublicationDispatch) {
+      const ownerId = uuid.parse(ownerValue);
+      const key = dispatchSchema.parse(keyValue);
+      return database.transaction(async (transaction) => {
+        const scoped = transaction as unknown as Database;
+        await lockOwner(scoped, ownerId);
+        const row = await dispatchRecord(scoped, ownerId, key);
+        const now = await clock(scoped);
+        if (
+          row.state !== "dispatching" ||
+          row.dispatchExpiresAt <= now ||
+          row.reviewExpiresAt <= now
+        )
+          fail("authority_changed");
+        await assertCurrentDispatchAuthority(scoped, ownerId, row);
+      });
     },
 
     async findPendingForTask(ownerValue: string, taskValue: string) {

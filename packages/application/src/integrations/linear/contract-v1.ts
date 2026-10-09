@@ -14,7 +14,7 @@ export const linearReviewTtlMilliseconds = 10 * 60_000;
 export const linearObservationRetentionMilliseconds = 7 * 24 * 60 * 60_000;
 export const linearContentCleanupMilliseconds = 24 * 60 * 60_000;
 
-export const linearUuidSchema = z.uuid().transform((value) => value.toLowerCase());
+export const linearUuidSchema = z.uuid().overwrite((value) => value.toLowerCase());
 const label = boundedWorkSourceDisplayText;
 const uniqueIds = (values: readonly string[]) => new Set(values).size === values.length;
 
@@ -34,7 +34,7 @@ export const linearGrantedScopesSchema = z
   .max(2)
   .refine(uniqueIds)
   .refine((scopes) => scopes.includes("read"))
-  .transform((scopes) => linearCreateScopes.filter((scope) => scopes.includes(scope)));
+  .overwrite((scopes) => linearCreateScopes.filter((scope) => scopes.includes(scope)));
 
 export const linearSourceUrlSchema = z
   .url()

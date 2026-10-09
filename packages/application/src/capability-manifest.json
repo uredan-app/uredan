@@ -3020,6 +3020,69 @@
         "additionalScopes": ["tasks:read"]
       },
       "exemption": null
+    },
+    {
+      "id": "external_issues.publish_v1",
+      "description": "Publish an explicitly confirmed Linear issue through a certified single-dispatch protocol; uncertain results never redispatch.",
+      "application": "external_issues.publish_v1",
+      "authentication": "required",
+      "data": "user",
+      "mode": "write",
+      "inputSchema": "external_issues.publish_v1.input.v1",
+      "outputSchema": "external_issues.publish_v1.output.v1",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/task-system/tasks/[taskId]/external-issues/route.ts",
+        "operation": "POST"
+      },
+      "mcp": {
+        "tool": "external_issue_publish_v1",
+        "scope": "external-issues:write",
+        "additionalScopes": ["tasks:read", "tasks:write", "external-issue-reviews:read"]
+      },
+      "exemption": null
+    },
+    {
+      "id": "external_issues.operation_read_v1",
+      "description": "Read an owned task publication operation and exact retained acknowledgement without requiring provider access or writable entitlement.",
+      "application": "external_issues.operation_read_v1",
+      "authentication": "required",
+      "data": "user",
+      "mode": "read",
+      "inputSchema": "external_issues.operation_read_v1.input.v1",
+      "outputSchema": "external_issues.operation_read_v1.output.v1",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/task-system/tasks/[taskId]/external-issues/operations/[operationId]/route.ts",
+        "operation": "GET"
+      },
+      "mcp": {
+        "tool": "external_issue_operation_read_v1",
+        "scope": "tasks:read",
+        "additionalScopes": []
+      },
+      "exemption": null
+    },
+    {
+      "id": "external_issues.recover_v1",
+      "description": "Recover the exact publication result or finish acknowledged local linking without creating another issue.",
+      "application": "external_issues.recover_v1",
+      "authentication": "required",
+      "data": "user",
+      "mode": "write",
+      "inputSchema": "external_issues.recover_v1.input.v1",
+      "outputSchema": "external_issues.recover_v1.output.v1",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/task-system/tasks/[taskId]/external-issues/operations/[operationId]/recover/route.ts",
+        "operation": "POST"
+      },
+      "mcp": {
+        "tool": "external_issue_recover_v1",
+        "scope": "external-issues:write",
+        "additionalScopes": ["tasks:read", "tasks:write"]
+      },
+      "exemption": null
     }
   ]
 }

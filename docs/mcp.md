@@ -127,6 +127,23 @@ requires the unchanged preview digest, explicit confirmation, and a fresh
 idempotency key. Current-message capture is not an MCP tool because its
 temporary provider authority exists only inside a validated Gmail add-on.
 
+The separate `external_issue_publish_v1`, `external_issue_operation_read_v1`
+and `external_issue_recover_v1` tools use the same versioned coordinator as the
+browser. Publication requires `external-issues:write`, `tasks:read`,
+`tasks:write` and `external-issue-reviews:read`; recovery requires the first
+three, and retained operation reads require only `tasks:read`. Existing client
+role grants do not gain the publish permission automatically. Its exact edited
+fields, effect and review digests must be explicitly confirmed. Durable replay
+returns the current operation and never repeats creation. Unknown/partial
+results say `checking_creation`; exact acknowledged results can finish local
+linking without provider access or a fresh review. A linked receipt does not
+restore a subsequently unlinked association. Operation reads remain available
+under read-only entitlement, and local acknowledged recovery survives dispatch
+rollback/disconnect when the owner is writable. The production runtime installs
+no certified creation or result-resolver adapter until LIN-08 passes; flags,
+review handles and stored conformance digests cannot enable live publication.
+These contracts do not claim a deployed Linear connector or enabled Create UI.
+
 ### Versioned personal task tools
 
 The original tools above remain stable for existing clients. The richer
