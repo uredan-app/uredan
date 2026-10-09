@@ -327,8 +327,11 @@ returns focus to the trigger on Escape. Add to opens the existing destination
 picker; Escape returns focus to that row's trigger. Mobile keeps the same
 controls in place with the existing larger touch targets. Storybook uses
 synthetic rows and proves presentation only; no authenticated live Linear
-workspace is available. Existing GitHub e2e and hook suites supply the host
-journey baseline.
+workspace is available. Existing Planner/Tasks and Braindump e2e suites supply
+the host journey baseline; GitHub panel interactions and hook tests cover its
+source refinements. A dedicated GitHub Available work host e2e suite was not
+found, so provider-switch and host capture/drag regression coverage must be
+added during composition.
 
 The [Linear issue](https://linear.app/docs/creating-issues) and
 [project](https://linear.app/docs/projects) contracts were revalidated today:
