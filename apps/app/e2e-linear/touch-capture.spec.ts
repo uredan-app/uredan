@@ -22,6 +22,13 @@ test("keeps Planner capture and optional task inspection usable by touch without
   const details = page.locator("[data-task-details-dialog]");
   await expect(details).toBeVisible();
   await expect(details).toContainText("Canonical captured task");
+  const source = details.getByRole("region", { name: "Linear sources" });
+  const sourceLink = source.getByRole("link");
+  await expect(sourceLink).toHaveAttribute("href", "https://linear.app/synthetic/issue/SYN-42");
+  await sourceLink.scrollIntoViewIfNeeded();
+  await expect(source).toContainText("owner@example.test · work@example.test");
+  expect((await sourceLink.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  expect(await source.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
   await expect(view).toHaveCount(0);
   await page.screenshot({ path: testInfo.outputPath("planner-confirmed-task-touch.png") });
   await details.getByRole("button", { name: "Back", exact: true }).tap();
@@ -29,6 +36,7 @@ test("keeps Planner capture and optional task inspection usable by touch without
   await expect(page.locator('[data-work-source-tab="linear"]')).toBeFocused();
   expect(fixture.captures).toHaveLength(1);
   expect(fixture.reads).toHaveLength(2);
+  expect(fixture.sourceReads).toHaveLength(1);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(
     true
   );

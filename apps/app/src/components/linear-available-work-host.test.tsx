@@ -11,6 +11,8 @@ import {
   linearAvailableIds as f
 } from "../../test-fixtures/linear-available";
 import type { LinearCaptureRequest } from "@/lib/linear-available-work-client";
+import type { LinearTaskIntegrationSource } from "@/lib/task-integration-sources-client";
+import { linearTaskSourceFixture } from "../../test-fixtures/linear-task-sources";
 import { LINEAR_WORK_DRAG_TYPE } from "@/hooks/use-linear-work-drag";
 import type { PlannerTask } from "@/lib/planner";
 import type { TasksClientProps } from "./tasks/task-library-core";
@@ -105,6 +107,7 @@ let linearEnabled: boolean;
 let writable: boolean;
 let view: TasksClientProps["initialView"];
 let finePointer: boolean;
+let retainedSources: LinearTaskIntegrationSource[];
 
 const json = (value: unknown, status = 200) =>
   new Response(JSON.stringify(value), {
@@ -169,7 +172,13 @@ async function render(host: Host) {
           offlineAccessEndsAt="2099-01-01T00:00:00Z"
         />
       ) : (
-        <TasksClient {...common} initialView={view} today={today} timeZone="Europe/Zagreb" />
+        <TasksClient
+          {...common}
+          initialView={view}
+          today={today}
+          timeZone="Europe/Zagreb"
+          offlineReplicaOwnerId={owner}
+        />
       )
     )
   );
@@ -282,6 +291,7 @@ beforeEach(() => {
   canonical = [];
   canonicalReads = 0;
   canonicalReadFailure = false;
+  retainedSources = [];
   notices = vi.spyOn(notifications, "action").mockReturnValue(1);
   available = linearAvailableFixture();
   outcome = "created";
@@ -334,6 +344,8 @@ beforeEach(() => {
         if (canonicalReadFailure) return json({}, 503);
         return json({ task: wireTask(createdTask()) });
       }
+      if (url.pathname === `/api/task-system/tasks/${f.task}/external-source/v2`)
+        return json({ taskId: f.task, sources: retainedSources });
       if (url.pathname === "/api/task-attachments") return json({ attachments: [] });
       if (url.pathname === `/api/task-system/tasks/${f.task}/checklist-tasks`)
         return json({ items: [], taskVersion: 1 });
@@ -472,6 +484,7 @@ describe.each<Host>(["planner", "tasks"])("Linear Available work in %s", (host) 
     );
   }
   it("opens the confirmed task on request after switching source, without another capture", async () => {
+    retainedSources = [linearTaskSourceFixture()];
     await mount(host);
     await act(async () => add(host).click());
     await settle(() => expect(canonicalReads).toBe(1));
@@ -485,6 +498,17 @@ describe.each<Host>(["planner", "tasks"])("Linear Available work in %s", (host) 
     expect(captures).toHaveLength(1);
     expect(canonicalReads).toBeGreaterThanOrEqual(2);
     expect(tab("github")?.getAttribute("aria-selected")).toBe("true");
+    await settle(() =>
+      expect(document.querySelector('[aria-label="Linear sources"]')?.textContent).toContain(
+        "owner@example.test · work@example.test"
+      )
+    );
+    expect(document.querySelector('[aria-label="Linear sources"] a')?.getAttribute("href")).toBe(
+      "https://linear.app/synthetic/issue/SYN-42"
+    );
+    expect(requests.filter(({ url }) => url.pathname.endsWith("/external-source/v2"))).toHaveLength(
+      1
+    );
     await act(async () =>
       document.querySelector<HTMLButtonElement>("[data-task-inspector-close]")!.click()
     );
@@ -581,6 +605,10 @@ describe.each<Host>(["planner", "tasks"])("Linear Available work in %s", (host) 
     });
     expect(requests.filter(({ url }) => url.pathname.endsWith("/checklist-tasks"))).toHaveLength(1);
     expect(captures).toEqual([]);
+    expect(document.querySelector("[data-task-integration-sources]")).toBeNull();
+    expect(requests.filter(({ url }) => url.pathname.endsWith("/external-source/v2"))).toHaveLength(
+      1
+    );
   });
   it("uses the actual host destination and loads only a confirmed canonical task", async () => {
     await mount(host);

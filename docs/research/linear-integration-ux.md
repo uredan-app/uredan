@@ -758,8 +758,12 @@ A project stays one planning task, with a project source kind and no imported
 children. A changed local task title does not replace the retained source title.
 
 Source loading never blocks task editing and takes no focus. Empty results
-leave no empty provider section. Loading/error/retry occupy the existing
-secondary source area; errors are bounded and retry performs only GET. Exact
+continue to add no provider section. The composed read-failure journey also
+revalidates pointer activation of View task in WebKit: finish the existing
+notification focus handoff before mounting details, including browsers that do
+not focus a clicked button. This keeps Close/Back initial focus authoritative.
+Loading/error/retry occupy the existing secondary source area; errors are
+bounded and retry performs only GET. Exact
 task/owner changes abort and invalidate old reads before they can display data.
 Read-only and trashed tasks may read provenance and open an available source;
 this read slice has no mutation or destructive action. Offline retains any
@@ -787,6 +791,28 @@ responses, both actual hosts, retained sources after completion/movement,
 Chromium/WebKit desktop and 375 px touch, legacy GitHub/Gmail source behavior,
 ordinary editing, browser/MCP read parity and relevant root gates. Synthetic
 projection evidence does not certify provider consent or runtime registration.
+
+Implementation verification (2026-10-09): the shared source display passed its
+initial ten interaction/accessibility stories before composition, with an
+eleventh covering disconnected-and-offline recovery copy afterward. All 583
+Storybook cases pass. The focused reader, browser/MCP output parity, actual
+Planner/Tasks, task-inspector and feedback suite passes 126 cases. Sixty-five
+isolated real-host Chromium/WebKit desktop and Chromium 375 px touch journeys
+pass with zero retries/skips, including issue/project provenance, exact source
+read retry, capture-disabled/read-only context and actual Trash details without
+restore. Desktop, real dark-token and mobile screenshots were inspected.
+
+The composed journey exposed a WebKit pointer notification focus handoff, now
+completed before details mount. Fixtures now supply the real server-page owner
+prop and honor unscheduled/Trash reads and the dark token attribute. An existing
+wrong-account reconnect prototype story now waits for its scheduled focus
+restoration rather than asserting before the animation frame. Eight production
+mock capture/details/accessibility regressions pass; both Linear gates remain
+off. Root checks pass (1,945 app tests, 59 conditional integration skips), all
+three builds pass, and the 52-migration/schema check passes. Database adapters
+and versioned source-read/MCP semantics are unchanged. Unlink with Undo,
+outbound-created exclusion, configured-host certification and live provider
+conformance remain required; this slice does not register or enable Linear.
 
 ### Remaining implementation verification
 

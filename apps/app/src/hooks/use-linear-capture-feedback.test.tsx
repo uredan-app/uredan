@@ -98,6 +98,16 @@ afterEach(async () => {
 });
 
 describe("confirmed Linear capture feedback", () => {
+  it("finishes notification focus handoff for a pointer activation before opening details", async () => {
+    await act(async () => feedback(result, "Today"));
+    const trigger = container.querySelector<HTMLButtonElement>("[data-action]")!;
+    const focus = vi.spyOn(trigger, "focus");
+    expect(document.activeElement).not.toBe(trigger);
+    input.onOpenTask = vi.fn(() => expect(document.activeElement).not.toBe(trigger));
+    await click();
+    expect(focus).toHaveBeenCalledWith({ preventScroll: true });
+    expect(input.onOpenTask).toHaveBeenCalledOnce();
+  });
   it("loads only the exact canonical task, announces destination and keeps opening optional", async () => {
     await act(async () => feedback(result, "Braindump"));
     expect(loadTaskSystemTask).toHaveBeenCalledExactlyOnceWith(task.id);

@@ -3,6 +3,32 @@ import { beginDrag, mount, moveTo, setup, type Host } from "./fixture";
 import { linearAvailableIds as f } from "../test-fixtures/linear-available";
 import { syntheticSeedId, syntheticListId } from "../test-fixtures/linear-drag/seeds";
 
+test("keeps retained source reads available inside actual Trash task details without restore", async ({
+  page
+}, testInfo) => {
+  const fixture = await setup(page);
+  await page.goto("/?host=tasks&seed=row&view=trash&linearEnabled=false");
+  await page
+    .locator(`[data-task-library-task="${syntheticSeedId}"]`)
+    .getByRole("button", { name: "View details for Existing synthetic task", exact: true })
+    .click();
+  const details = page.locator("[data-task-details-dialog]");
+  const source = details.getByRole("region", { name: "Linear sources" });
+  await expect(source.getByRole("link")).toHaveAttribute(
+    "href",
+    "https://linear.app/synthetic/issue/SYN-42"
+  );
+  await expect(details.getByRole("textbox", { name: "Task", exact: true })).toBeDisabled();
+  await expect(source.getByRole("button")).toHaveCount(0);
+  await source.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: testInfo.outputPath("tasks-retained-trash-source.png") });
+  expect(fixture.sourceReads).toEqual([
+    `/api/task-system/tasks/${syntheticSeedId}/external-source/v2`
+  ]);
+  expect(fixture.captures).toEqual([]);
+  expect(fixture.unexpected).toEqual([]);
+});
+
 for (const host of ["planner", "tasks"] as const satisfies readonly Host[]) {
   test.describe(`${host} native Linear drag`, () => {
     test("opens the confirmed task by keyboard after switching source and returns focus on Escape", async ({
@@ -26,6 +52,16 @@ for (const host of ["planner", "tasks"] as const satisfies readonly Host[]) {
       await expect(details).toBeVisible();
       await expect(details).toContainText("Canonical captured task");
       await expect(details.locator("[data-task-inspector-close]")).toBeFocused();
+      const source = details.getByRole("region", { name: "Linear sources" });
+      await expect(source).toContainText("Linear · Issue · Captured from Linear");
+      await expect(source).toContainText("owner@example.test · work@example.test");
+      await expect(source).toContainText("Last confirmed");
+      const sourceLink = source.getByRole("link");
+      await expect(sourceLink).toHaveAttribute("href", "https://linear.app/synthetic/issue/SYN-42");
+      await expect(sourceLink).toHaveAttribute("target", "_blank");
+      await expect(sourceLink).toHaveAttribute("rel", "noreferrer");
+      await expect.poll(() => fixture.sourceReads.length).toBe(1);
+      await expect(details.locator("[data-task-inspector-close]")).toBeFocused();
       await expect(view).toHaveCount(0);
       await page.screenshot({ path: testInfo.outputPath(`${host}-confirmed-task-details.png`) });
       await page.keyboard.press("Escape");
@@ -38,6 +74,67 @@ for (const host of ["planner", "tasks"] as const satisfies readonly Host[]) {
       expect(fixture.captures).toHaveLength(1);
       expect(fixture.reads).toHaveLength(2);
       expect(fixture.unexpected).toEqual([]);
+    });
+    test("retries a failed retained-source read while ordinary task details stay editable", async ({
+      page
+    }) => {
+      const fixture = await setup(page);
+      fixture.state.sourceReadFailure = true;
+      await mount(page, host);
+      await page
+        .locator(`#${host}-linear-available-work [data-available-work-item="${f.issue}"]`)
+        .locator("button")
+        .filter({ hasText: /^Add$/ })
+        .click();
+      await page.getByRole("button", { name: "View task", exact: true }).click();
+      const details = page.locator("[data-task-details-dialog]");
+      await expect(details).toContainText("Task sources could not be loaded. Try again.");
+      await expect(details.getByRole("textbox", { name: "Task", exact: true })).toBeEnabled();
+      await expect(details.locator("[data-task-inspector-close]")).toBeFocused();
+      fixture.state.sourceReadFailure = false;
+      const retry = details.getByRole("button", { name: "Try loading sources again" });
+      await retry.focus();
+      await page.keyboard.press("Enter");
+      await expect(
+        details.getByRole("region", { name: "Linear sources" }).getByRole("link")
+      ).toHaveAttribute("href", "https://linear.app/synthetic/issue/SYN-42");
+      expect(fixture.sourceReads).toHaveLength(2);
+      expect(fixture.captures).toHaveLength(1);
+      expect(fixture.unexpected).toEqual([]);
+    });
+    test("reads retained disconnected sources with capture disabled and read-only task details", async ({
+      page
+    }, testInfo) => {
+      const fixture = await setup(page);
+      fixture.state.sourceDisconnected = true;
+      await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
+      await page.goto(`/?host=${host}&seed=row&linearEnabled=false&readOnly=true&appearance=dark`);
+      await expect(page.locator("html")).toHaveAttribute("data-color-mode", "dark");
+      await expect(page.locator('[data-work-source-tab="linear"]')).toHaveCount(0);
+      const open = page.getByRole("button", {
+        name: "View details for Existing synthetic task",
+        exact: true
+      });
+      await open.click();
+      const details = page.locator("[data-task-details-dialog]");
+      const source = details.getByRole("region", { name: "Linear sources" });
+      await expect(source).toContainText("SYN-42 · Review planner interactions");
+      await expect(source).toContainText("Disconnected");
+      await expect(source).toContainText("Source link unavailable");
+      await expect(source.getByRole("link")).toHaveCount(0);
+      await expect(details.getByRole("textbox", { name: "Task", exact: true })).toBeDisabled();
+      await source.scrollIntoViewIfNeeded();
+      await page.screenshot({
+        path: testInfo.outputPath(`${host}-retained-disconnected-source.png`)
+      });
+      expect(fixture.sourceReads).toEqual([
+        `/api/task-system/tasks/${syntheticSeedId}/external-source/v2`
+      ]);
+      expect(fixture.captures).toEqual([]);
+      expect(fixture.unexpected).toEqual([]);
+      await page.keyboard.press("Escape");
+      await expect(details).toHaveCount(0);
+      await expect(open).toBeFocused();
     });
     test("recovers a failed confirmed-task read without sending another capture", async ({
       page
@@ -156,6 +253,7 @@ for (const host of ["planner", "tasks"] as const satisfies readonly Host[]) {
       await page.emulateMedia({ reducedMotion: "reduce", colorScheme: "dark" });
       const fixture = await setup(page);
       await mount(page, host, "&appearance=dark");
+      await expect(page.locator("html")).toHaveAttribute("data-color-mode", "dark");
       await beginDrag(page, host, f.project);
       await moveTo(page, '[data-work-source-drop-destination="braindump"]');
       await expect(page.locator('[data-work-source-tab="braindump"]')).toHaveAttribute(
@@ -174,6 +272,15 @@ for (const host of ["planner", "tasks"] as const satisfies readonly Host[]) {
         captureHandle: "synthetic.project.handle",
         destination: { kind: "braindump" }
       });
+      await page.getByRole("button", { name: "View task", exact: true }).click();
+      const source = page.getByRole("region", { name: "Linear sources" });
+      await expect(source).toContainText("Linear · Project · Captured from Linear");
+      await expect(source.getByRole("link")).toHaveAttribute(
+        "href",
+        "https://linear.app/synthetic/project/planner-improvements/overview"
+      );
+      expect(fixture.sourceReads).toHaveLength(1);
+      await page.keyboard.press("Escape");
       await expect(page.locator('[data-work-source-tab="linear"]')).toHaveAttribute(
         "aria-selected",
         "true"

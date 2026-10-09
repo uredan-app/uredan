@@ -10,7 +10,7 @@ import {
   UnplugIcon
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { expect, userEvent, within } from "storybook/test";
+import { expect, userEvent, waitFor, within } from "storybook/test";
 
 import { Button } from "./button";
 import { Checkbox } from "./checkbox";
@@ -652,10 +652,12 @@ export const WrongAccountReconnect: Story = {
     await userEvent.click(reconnect);
     await userEvent.click(canvas.getByRole("button", { name: "Use a different account" }));
     await expect(canvas.getByText(/Reconnect work@example.com instead/)).toBeVisible();
-    await expect(reconnect).toHaveFocus();
+    await waitFor(() => expect(reconnect).toHaveFocus());
     await userEvent.click(reconnect);
     await userEvent.click(canvas.getByRole("button", { name: "Continue as work@example.com" }));
-    await expect(canvas.getByRole("heading", { name: "work@example.com" })).toHaveFocus();
+    await waitFor(() =>
+      expect(canvas.getByRole("heading", { name: "work@example.com" })).toHaveFocus()
+    );
     await expect(canvas.queryByText("Needs attention")).not.toBeInTheDocument();
   }
 };
