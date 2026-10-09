@@ -26,6 +26,7 @@ const accountMocks = vi.hoisted(() => ({
   revokeCalendarConnectionsForAccountDeletion: vi.fn(),
   revokeGmailConnectionsForAccountDeletion: vi.fn(),
   revokeGithubConnectionsForAccountDeletion: vi.fn(),
+  revokeLinearConnectionsForAccountDeletion: vi.fn(),
   revokeMcpAccessForAccountDeletion: vi.fn(),
   validPlannerSyncScopeToken: vi.fn()
 }));
@@ -73,6 +74,15 @@ vi.mock("@/lib/gmail-integration-service", async (importOriginal) => {
   return {
     ...original,
     revokeGmailConnectionsForAccountDeletion: accountMocks.revokeGmailConnectionsForAccountDeletion
+  };
+});
+
+vi.mock("@/lib/linear-integration-service", async (importOriginal) => {
+  const original = await importOriginal<typeof import("@/lib/linear-integration-service")>();
+  return {
+    ...original,
+    revokeLinearConnectionsForAccountDeletion:
+      accountMocks.revokeLinearConnectionsForAccountDeletion
   };
 });
 
@@ -184,6 +194,9 @@ describe("account deletion MCP cleanup", () => {
     accountMocks.revokeGithubConnectionsForAccountDeletion.mockResolvedValue({
       remoteUnconfirmed: 0
     });
+    accountMocks.revokeLinearConnectionsForAccountDeletion.mockResolvedValue({
+      remoteUnconfirmed: 0
+    });
     accountMocks.deleteCurrentAuthUser.mockResolvedValue(undefined);
   });
 
@@ -215,6 +228,10 @@ describe("account deletion MCP cleanup", () => {
       order.push("github");
       return { remoteUnconfirmed: 0 };
     });
+    accountMocks.revokeLinearConnectionsForAccountDeletion.mockImplementation(async () => {
+      order.push("linear");
+      return { remoteUnconfirmed: 0 };
+    });
     accountMocks.prepareTaskAttachmentAccountDeletion.mockImplementation(async () => {
       order.push("attachments-prepare");
     });
@@ -234,6 +251,7 @@ describe("account deletion MCP cleanup", () => {
       "calendar",
       "gmail",
       "github",
+      "linear",
       "mcp",
       "attachments-prepare",
       "neon",
@@ -323,6 +341,22 @@ describe("account deletion MCP cleanup", () => {
     expect(response.status).toBe(204);
     expect(accountMocks.revokeGithubConnectionsForAccountDeletion).toHaveBeenCalledOnce();
     expect(accountMocks.revokeMcpAccessForAccountDeletion).toHaveBeenCalledOnce();
+    expect(accountMocks.deleteCurrentAuthUser).toHaveBeenCalledOnce();
+  });
+
+  it("stops identity deletion after local Linear purge fails and permits unconfirmed remote revocation", async () => {
+    const { LinearIntegrationServiceError } = await import("@/lib/linear-integration-service");
+    accountMocks.revokeLinearConnectionsForAccountDeletion.mockRejectedValueOnce(
+      new LinearIntegrationServiceError("unavailable")
+    );
+    const failed = await DELETE(deletionRequest());
+    expect(failed.status).toBe(503);
+    expect(accountMocks.deleteCurrentAuthUser).not.toHaveBeenCalled();
+    expect(accountMocks.clearCalendarConnectionsForAccountDeletion).toHaveBeenCalled();
+    accountMocks.revokeLinearConnectionsForAccountDeletion.mockResolvedValueOnce({
+      remoteUnconfirmed: 1
+    });
+    expect((await DELETE(deletionRequest())).status).toBe(204);
     expect(accountMocks.deleteCurrentAuthUser).toHaveBeenCalledOnce();
   });
 

@@ -26,6 +26,7 @@ const billingMocks = vi.hoisted(() => ({
   revokeCalendarConnectionsForAccountDeletion: vi.fn(),
   revokeGmailConnectionsForAccountDeletion: vi.fn(),
   revokeGithubConnectionsForAccountDeletion: vi.fn(),
+  revokeLinearConnectionsForAccountDeletion: vi.fn(),
   retrieveSubscription: vi.fn()
 }));
 
@@ -80,6 +81,15 @@ vi.mock("@/lib/gmail-integration-service", async (importOriginal) => {
   return {
     ...original,
     revokeGmailConnectionsForAccountDeletion: billingMocks.revokeGmailConnectionsForAccountDeletion
+  };
+});
+
+vi.mock("@/lib/linear-integration-service", async (importOriginal) => {
+  const original = await importOriginal<typeof import("@/lib/linear-integration-service")>();
+  return {
+    ...original,
+    revokeLinearConnectionsForAccountDeletion:
+      billingMocks.revokeLinearConnectionsForAccountDeletion
   };
 });
 
@@ -166,6 +176,9 @@ describe("disabled billing routes", () => {
       remoteUnconfirmed: 0
     });
     billingMocks.revokeGithubConnectionsForAccountDeletion.mockResolvedValue({
+      remoteUnconfirmed: 0
+    });
+    billingMocks.revokeLinearConnectionsForAccountDeletion.mockResolvedValue({
       remoteUnconfirmed: 0
     });
     billingMocks.getAuthSession.mockResolvedValue({

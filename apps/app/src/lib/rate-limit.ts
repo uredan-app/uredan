@@ -108,6 +108,21 @@ export const rateLimitPolicies = {
     limit: 10,
     windowMs: 10 * 60_000
   },
+  linearAuthorization: {
+    scope: "linear-authorization",
+    limit: 10,
+    windowMs: 10 * 60_000
+  },
+  linearRead: {
+    scope: "linear-read",
+    limit: 120,
+    windowMs: 60_000
+  },
+  linearMutation: {
+    scope: "linear-mutation",
+    limit: 30,
+    windowMs: 10 * 60_000
+  },
   gmailRead: {
     scope: "gmail-read",
     limit: 120,

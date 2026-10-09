@@ -18,6 +18,10 @@ import {
   revokeGmailConnectionsForAccountDeletion
 } from "@/lib/gmail-integration-service";
 import { revokeGithubConnectionsForAccountDeletion } from "@/lib/github-work-source-service";
+import {
+  LinearIntegrationServiceError,
+  revokeLinearConnectionsForAccountDeletion
+} from "@/lib/linear-integration-service";
 import { getReadablePlannerContext, PlannerAuthenticationError } from "@/lib/planner-server";
 import { validPlannerSyncScopeToken } from "@/lib/planner-sync-scope";
 import { enforceRateLimit, rateLimitPolicies } from "@/lib/rate-limit";
@@ -119,6 +123,7 @@ export async function DELETE(request: Request): Promise<Response> {
     );
     await revokeGmailConnectionsForAccountDeletion(session.user.id);
     await revokeGithubConnectionsForAccountDeletion(session.user.id);
+    await revokeLinearConnectionsForAccountDeletion(session.user.id);
     await revokeMcpAccessForAccountDeletion(session.user.id);
     await prepareTaskAttachmentAccountDeletion(session.user.id);
     await deleteCurrentAuthUser({ requestHeaders: request.headers });
@@ -142,6 +147,15 @@ export async function DELETE(request: Request): Promise<Response> {
     }
     if (error instanceof GmailIntegrationServiceError && error.code === "unavailable") {
       return gmailCleanupUnavailableResponse();
+    }
+    if (error instanceof LinearIntegrationServiceError && error.code === "unavailable") {
+      return Response.json(
+        {
+          error:
+            "Account deletion is temporarily unavailable because Linear data could not be removed."
+        },
+        { status: 503, headers: { "Cache-Control": "no-store" } }
+      );
     }
     return routeError(error);
   }

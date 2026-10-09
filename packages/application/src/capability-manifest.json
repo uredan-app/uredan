@@ -2666,6 +2666,132 @@
         "additionalScopes": ["tasks:read"]
       },
       "exemption": null
+    },
+    {
+      "id": "linear.accounts.read_v1",
+      "description": "Read the owner-scoped Linear account setup and grant state.",
+      "application": "linear.accounts.read_v1",
+      "authentication": "required",
+      "data": "user",
+      "mode": "read",
+      "inputSchema": "linear.accounts.read_v1.input.v1",
+      "outputSchema": "linear.accounts.read_v1.output.v1",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/integrations/linear/accounts/route.ts",
+        "operation": "GET"
+      },
+      "mcp": null,
+      "exemption": {
+        "category": "account-administration",
+        "adr": "docs/adr/0052-linear-work-sources-and-reviewed-issue-creation.md",
+        "reason": "Individual OAuth consent, credential repair and connection cleanup belong to authenticated Settings. This exemption does not cover observing, capturing, preparing or publishing Linear work, which require browser/MCP parity."
+      }
+    },
+    {
+      "id": "linear.accounts.authorize_v1",
+      "description": "Begin an owner/session-bound individual Linear OAuth handoff.",
+      "application": "linear.accounts.authorize_v1",
+      "authentication": "required",
+      "data": "user",
+      "mode": "write",
+      "inputSchema": "linear.accounts.authorize_v1.input.v1",
+      "outputSchema": "linear.accounts.authorize_v1.output.v1",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/integrations/linear/connect/route.ts",
+        "operation": "POST"
+      },
+      "mcp": null,
+      "exemption": {
+        "category": "account-administration",
+        "adr": "docs/adr/0052-linear-work-sources-and-reviewed-issue-creation.md",
+        "reason": "Individual OAuth consent, credential repair and connection cleanup belong to authenticated Settings. This exemption does not cover observing, capturing, preparing or publishing Linear work, which require browser/MCP parity."
+      }
+    },
+    {
+      "id": "linear.accounts.reconnect_v1",
+      "description": "Reauthorize one exact Linear account without changing its immutable identity.",
+      "application": "linear.accounts.reconnect_v1",
+      "authentication": "required",
+      "data": "user",
+      "mode": "write",
+      "inputSchema": "linear.accounts.reconnect_v1.input.v1",
+      "outputSchema": "linear.accounts.reconnect_v1.output.v1",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/integrations/linear/accounts/[accountId]/reconnect/route.ts",
+        "operation": "POST"
+      },
+      "mcp": null,
+      "exemption": {
+        "category": "account-administration",
+        "adr": "docs/adr/0052-linear-work-sources-and-reviewed-issue-creation.md",
+        "reason": "Individual OAuth consent, credential repair and connection cleanup belong to authenticated Settings. This exemption does not cover observing, capturing, preparing or publishing Linear work, which require browser/MCP parity."
+      }
+    },
+    {
+      "id": "linear.accounts.issue_permission_v1",
+      "description": "Explicitly authorize targeted Linear issue creation for one existing account.",
+      "application": "linear.accounts.issue_permission_v1",
+      "authentication": "required",
+      "data": "user",
+      "mode": "write",
+      "inputSchema": "linear.accounts.issue_permission_v1.input.v1",
+      "outputSchema": "linear.accounts.issue_permission_v1.output.v1",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/integrations/linear/accounts/[accountId]/issue-permission/route.ts",
+        "operation": "POST"
+      },
+      "mcp": null,
+      "exemption": {
+        "category": "account-administration",
+        "adr": "docs/adr/0052-linear-work-sources-and-reviewed-issue-creation.md",
+        "reason": "Individual OAuth consent, credential repair and connection cleanup belong to authenticated Settings. This exemption does not cover observing, capturing, preparing or publishing Linear work, which require browser/MCP parity."
+      }
+    },
+    {
+      "id": "linear.accounts.callback_v1",
+      "description": "Consume one owner/session-bound Linear OAuth callback and confirm its exact account.",
+      "application": "linear.accounts.callback_v1",
+      "authentication": "required",
+      "data": "user",
+      "mode": "write",
+      "inputSchema": "linear.accounts.callback_v1.input.v1",
+      "outputSchema": "linear.accounts.callback_v1.output.v1",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/integrations/linear/callback/route.ts",
+        "operation": "GET"
+      },
+      "mcp": null,
+      "exemption": {
+        "category": "account-administration",
+        "adr": "docs/adr/0052-linear-work-sources-and-reviewed-issue-creation.md",
+        "reason": "Individual OAuth consent, credential repair and connection cleanup belong to authenticated Settings. This exemption does not cover observing, capturing, preparing or publishing Linear work, which require browser/MCP parity."
+      }
+    },
+    {
+      "id": "linear.accounts.disconnect_v1",
+      "description": "Purge an owned Linear account locally and attempt token revocation without changing external resources.",
+      "application": "linear.accounts.disconnect_v1",
+      "authentication": "required",
+      "data": "user",
+      "mode": "delete",
+      "inputSchema": "linear.accounts.disconnect_v1.input.v1",
+      "outputSchema": "linear.accounts.disconnect_v1.output.v1",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/integrations/linear/accounts/[accountId]/route.ts",
+        "operation": "DELETE"
+      },
+      "mcp": null,
+      "exemption": {
+        "category": "account-administration",
+        "adr": "docs/adr/0052-linear-work-sources-and-reviewed-issue-creation.md",
+        "reason": "Individual OAuth consent, credential repair and connection cleanup belong to authenticated Settings. This exemption does not cover observing, capturing, preparing or publishing Linear work, which require browser/MCP parity."
+      }
     }
   ]
 }
