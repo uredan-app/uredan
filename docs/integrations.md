@@ -90,6 +90,48 @@ endpoint allowlist or substitute broad `write`/`admin` permission.
 Projects capture as one linked planning task, without child import or implicit
 List creation. Provider dates, status, priority, and estimates are informational;
 points never become minutes and broad timeframes never become exact local dates.
+Migration `0054_linear_issue_publications` adds unused publication-operation
+storage and an owner-scoped persistence port. Before provider I/O, the future
+publisher must validate the principal, writable entitlement, unchanged review,
+exact policy/catalog and the accepted live conformance verdict. Stored digests,
+a supplied recovery UUID and a repository dispatch claim confer no such
+authority; no transport, runtime adapter or enabled Create callback uses this
+port yet.
+
+The port freezes exact task/version, account/subject/workspace/viewer,
+grant/scope, selected team/project and review/content/request/policy/catalog/
+conformance digests. It repeats owned non-Trash task, exact healthy account,
+targeted grant, selected-scope, review expiry and active-source checks under the
+existing owner lock order. An identical operation replay returns its existing
+state; a different key/account cannot bypass one task's pending hold. Its
+two-minute dispatch lease never becomes permission for another provider call.
+An optional protocol-supplied exact recovery identity is reserved without
+assuming Linear accepts caller IDs. Only the sole claimant, before attempting or
+spawning provider I/O and while its lease is live, may record an irrevocable
+request-not-sent outcome. Unknown/expired attempts cannot use that transition,
+and the original operation key never becomes a new dispatch. Provider rejection
+classification is reserved storage for the later certified adapter, with no
+current repository/transport path to assert it.
+
+Exact acknowledgement cannot change issue identity, destination, identifier or
+validated URL. An uncertain operation may accept its exact late result after
+connection removal; no credential or connection cascade erases it. Local-link
+completion requires the existing owned active issue link and raw canonical
+resource identity/digest, without another active Linear source on the task.
+Replaying completion never restores a detached link. This port records link
+proof only; the future canonical source writer must create that link and
+prevent inbound capture races under the shared application boundary.
+
+Receipts contain no reviewed title/description, credential or raw provider
+response. Minimal IDs, digests, state, timestamps and acknowledged source URLs
+remain until permanent task/account deletion; account cleanup erases them in
+the existing owner transaction, and failures roll back. New-table indexes and
+constraints are expand-only, compatible with previous binaries and left in
+place for a forward fix after rollback. Automatic migration/release policy
+still applies. Browser/MCP publication/recovery contracts, actual dispatch,
+certified exact-result recovery and outbound-created discovery exclusion
+remain LIN-08/LIN-10 work.
+
 Publication creates a real issue after an exact version-bound editable review.
 Unknown outcomes retain a durable no-redispatch state until exact recovery;
 `LIN-08` must prove targeted permission and duplicate safety before live use.

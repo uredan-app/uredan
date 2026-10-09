@@ -1805,3 +1805,89 @@ only; they do not establish Linear conformance or enable a deployed connector.
 LIN-08 certification, LIN-10 durable publication/link/recovery and the remaining
 LIN-09 certified confirmation path stay open. No schema, dependency, environment
 contract, runtime-registry or deployment-enable change is introduced.
+
+### Durable Linear publication storage UX impact (2026-10-09)
+
+**Outcome, insertion and frequency.** Supply LIN-10's durable operation fence
+for the accepted occasional task-details confirmation. A future publisher must
+commit this fence before provider I/O, retain an uncertain result without
+redispatch, and recover local linking from an exact acknowledgement. This
+storage foundation remains unused by transports; it adds zero ordinary-flow
+steps and no enabled confirmation or provider mutation.
+
+**Existing journey and current evidence.** Revalidated ADR 0052, the accepted
+Checking creation / acknowledged-link recovery research above, the merged
+inline review and its 63 desktop/touch journeys, and Gmail's separate draft
+receipt implementation. Linear's official [GraphQL guide](https://linear.app/developers/graphql)
+and [OAuth guide](https://linear.app/developers/oauth-2-0-authentication) were
+rechecked on 2026-10-09. A documented mutation, HTTP success, schema caller-ID
+field or stored digest is not live targeted-permission or duplicate-safety
+proof. LIN-08 remains the gate for the eventual dispatcher and exact-result
+resolver. The accepted research already covers this exact recovery pattern;
+no new competitor workflow would change the storage decision. A new rendered
+product run cannot exercise an inert repository; the unchanged inspector's
+recent CI and stories provide baseline evidence, not publication certification.
+
+**Options and decision.** Reject reusing Gmail draft v1, ephemeral client-only
+receipts, expiring uncertain operations into retry permission, and title-based
+recovery. Add separate expand-only Linear publication storage and an owner-
+scoped repository. Freeze exact task/version, account/subject/workspace/viewer,
+grant/scope revisions, team/project, policy/catalog/review/content/request and
+conformance digests. The conformance digest is only a binding field: the future
+application must validate the actual accepted live verdict before dispatch.
+An optional exact recovery issue UUID is recorded only when the certified
+protocol supplies it; this layer never invents or transmits one to Linear.
+
+**State and authority contract.** Database-clock review expiry, selected scope,
+healthy exact account, targeted grant, current owned active/completed task and
+absence of an active Linear source are repeated under existing owner locks.
+One pending operation per task prevents different keys/accounts from bypassing
+the hold. Duplicate identical intent returns the existing operation without a
+second dispatch claim. A dispatch lease never becomes permission to redispatch,
+including after expiry/crash. Only the sole claimant that has proved no
+provider attempt or spawned I/O, while its lease is live, may record irrevocable
+request-not-sent. An unknown/expired attempt cannot assert noncreation; even a
+known noncreation replay never recycles its operation key. The future dispatcher
+must serialize its before-request cancellation with I/O. Exact acknowledgement
+is immutable and can replace
+an uncertain hold; acknowledgement replay cannot substitute issue identity or
+destination. Local-link completion requires the existing exact owned issue
+source/link. Disconnect or permission/policy loss must not erase uncertain or
+acknowledged evidence; permanent task/account deletion removes it. Store no
+reviewed title/description, credentials, raw responses or telemetry content.
+
+**Responsive, accessibility and rollback.** No UI, input, focus, layout, motion,
+loading/error copy, offline queue or destructive affordance changes in this
+storage slice. Existing desktop/375 px/zoom, keyboard/touch, light/dark,
+read-only/offline and reduced-motion contracts remain applicable to the later
+browser/MCP publisher. Brand guidance, logo assets, tokens and shared
+primitives remain confirmed. The future application repeats principal,
+entitlement, review, policy and certified-operation checks immediately before
+provider I/O; a repository claim alone never grants application/provider
+authority. Prospective rollback disables new publication and preserves unknown
+and acknowledged evidence for local recovery. The additive table remains for
+a forward fix; no shared/production manual migration or destructive down
+migration applies.
+
+**Verification plan.** Use disposable PostgreSQL to prove exact replay and
+changed-intent conflict; concurrent same/different operation keys and accounts;
+foreign/missing/Trash/stale task, account/grant/scope/team/project/review rejection;
+active-source exclusion; expired-lease no-redispatch; immutable exact result;
+late acknowledgement after uncertainty/disconnect; exact local-link proof;
+owner/provider isolation; task/account deletion and whole-transaction rollback.
+Verify the complete expand-only migration chain/schema, repository boundaries,
+MCP registry, architecture and root gates. Later transport and runtime changes
+must deliver one shared versioned browser/MCP publication/recovery capability
+and complete the certified confirm/recovery journey before LIN-10 can close.
+
+**Local implementation evidence.** All 47 publication-receipt PostgreSQL cases
+pass against an owned disposable PostgreSQL 17 database. The full enabled DB
+suite passes 663 cases; its 13 conditional migration-runner skips are covered
+by a separate enabled run with all 21 runner cases passing. All 103 app
+PostgreSQL integration cases pass. Root format, architecture, environment,
+MCP, recovery, lint, typecheck and test gates pass, including 2,233 app,
+454 application and 114 MCP cases. All 55 expand-only migrations match the
+schema, and app, website and Storybook builds pass. CI includes the new receipt
+file in its explicit PostgreSQL job. This verifies inert persistence and
+cleanup; it does not certify dispatch, source creation, transport recovery or
+live Linear behavior.
