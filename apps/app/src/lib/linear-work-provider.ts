@@ -9,6 +9,7 @@ import {
   linearTeamV1Schema,
   linearUuidSchema,
   linearWorkResourceV1Schema,
+  resolveLinearIssueDestinationContextV1,
   type LinearSelectedScopeV1,
   type LinearWorkResourceV1
 } from "@uredan/application";
@@ -27,11 +28,13 @@ const PAGE_BUDGET = {
   issues: 50,
   projects: 10,
   issue: 1,
-  project: 1
+  project: 1,
+  issueDestination: 102
 } as const;
 const PAGE_INFO = "pageInfo { hasNextPage endCursor }";
 const VIEWER = "viewer { id organization { id name urlKey } }";
 const TEAM = "id key name organization { id }";
+const WORKFLOW = "id name type position updatedAt archivedAt team { id }";
 const ISSUE = `id identifier title updatedAt archivedAt dueDate priority estimate url
   team { ${TEAM} } project { id name } parent { id identifier }
   state { id name type } assignee { id } creator { id }`;
@@ -67,6 +70,13 @@ export const linearWorkQueries = Object.freeze({
   issue: `query UredanLinearIssue($id: String!) { ${VIEWER} issue(id: $id) { ${ISSUE} } }`,
   project: `query UredanLinearProject($id: String!, $teamIds: [ID!]!, $viewerId: ID!) {
     ${VIEWER} project(id: $id) { ${PROJECT} }
+  }`,
+  issueDestination: `query UredanLinearIssueDestination($id: String!) {
+    ${VIEWER} team(id: $id) {
+      ${TEAM} updatedAt archivedAt triageEnabled
+      triageIssueState { ${WORKFLOW} }
+      states(first: 100, includeArchived: false) { nodes { ${WORKFLOW} } ${PAGE_INFO} }
+    }
   }`
 });
 
@@ -143,6 +153,24 @@ const projectSchema = z
   .strict();
 const catalogProjectSchema = z
   .object({ id: linearUuidSchema, name: label(220), teams: connection(teamSchema, 100) })
+  .strict();
+const workflowSchema = stateSchema
+  .extend({
+    type: z.enum(["triage", "backlog", "unstarted", "started", "completed", "canceled"]),
+    position: z.number().finite(),
+    updatedAt: timestamp,
+    archivedAt: timestamp.nullable(),
+    team: z.object({ id: linearUuidSchema }).strict()
+  })
+  .strict();
+const destinationTeamSchema = teamSchema
+  .extend({
+    updatedAt: timestamp,
+    archivedAt: timestamp.nullable(),
+    triageEnabled: z.boolean(),
+    triageIssueState: workflowSchema.nullable(),
+    states: connection(workflowSchema, 100)
+  })
   .strict();
 const contextSchema = z
   .object({ workspaceId: linearUuidSchema, viewerId: linearUuidSchema })
@@ -602,6 +630,64 @@ export function createLinearWorkProvider(input: {
             viewerId: context.viewerId
           }
         : null;
+    },
+    /** Private read for the future reviewed-issue capability. It supplies only
+     * an unverified API-default candidate; it cannot enable or publish an issue. */
+    async getIssueDestination(value: { teamId: string; scope: LinearSelectedScopeV1 }) {
+      const id = parse(linearUuidSchema, value.teamId, "invalid_context");
+      const scope = selected(value.scope);
+      const selectedTeam = scope.teams.find(({ teamId }) => teamId === id);
+      if (
+        !selectedTeam ||
+        (!selectedTeam.includeUnprojected && selectedTeam.projectIds?.length === 0)
+      )
+        throw new LinearWorkResourceOutOfScopeError();
+      const { data, confirmedAt } = await request(
+        "issueDestination",
+        { id },
+        z.object({ viewer: viewerSchema, team: destinationTeamSchema.nullable() }).strict()
+      );
+      const org = organization(data.viewer);
+      const team = data.team;
+      if (!team || team.archivedAt) throw new LinearWorkProviderError("resource_unavailable");
+      if (
+        team.id !== id ||
+        team.organization.id !== context.workspaceId ||
+        team.states.nodes.some((state) => state.team.id !== id) ||
+        (team.triageIssueState && team.triageIssueState.team.id !== id)
+      )
+        throw new LinearWorkProviderError("identity_mismatch");
+      if (
+        team.states.pageInfo.hasNextPage ||
+        team.states.nodes.some(({ archivedAt }) => archivedAt) ||
+        team.triageIssueState?.archivedAt
+      )
+        throw new LinearWorkProviderError("invalid_response");
+      const state = (metadata: z.output<typeof workflowSchema>) => ({
+        id: metadata.id,
+        name: metadata.name,
+        type: metadata.type,
+        position: metadata.position,
+        updatedAt: metadata.updatedAt,
+        teamId: metadata.team.id
+      });
+      try {
+        const result = resolveLinearIssueDestinationContextV1({
+          workspace: { id: org.id, name: org.name },
+          viewerId: context.viewerId,
+          team: { id, name: team.name, key: team.key },
+          teamUpdatedAt: team.updatedAt,
+          selectedTeam,
+          triageEnabled: team.triageEnabled,
+          triageState: team.triageIssueState ? state(team.triageIssueState) : null,
+          states: team.states.nodes.map(state),
+          lastConfirmedAt: confirmedAt.toISOString()
+        });
+        resources += team.states.nodes.length + 1 + (team.triageIssueState ? 1 : 0);
+        return result;
+      } catch {
+        throw new LinearWorkProviderError("invalid_response");
+      }
     },
     async listTeams(
       value: {

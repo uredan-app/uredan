@@ -1553,3 +1553,66 @@ with those integrations run separately), all three builds pass, and all 54
 expand-only migrations apply with schema parity. The existing ledger entries
 and schema objects remain unchanged. Actual hosted scheduling, alert delivery,
 representative capacity and live provider/outbound conformance remain unverified.
+
+### Linear issue destination context UX impact (2026-10-09)
+
+**Outcome and insertion.** LIN-09 needs exact team and intake context before
+an owner can review a real issue. Add a bounded, private provider read for that
+context as the first preparation prerequisite. It introduces no public route,
+MCP tool, enabled create control or publishing call. Existing planning, source
+browsing, capture and task details retain their current steps and focus.
+
+**Evidence and options.** Revalidate the accepted inline review pattern in
+ADR 0052 and the Gmail/Linear sections of the UI guide. The official
+[GraphQL guide](https://linear.app/developers/graphql) describes the first
+Backlog workflow state, or Triage when enabled, when `stateId` is omitted.
+Linear's [published SDK schema](https://github.com/linear/linear/blob/7d2bc4279f1887cf763c59f9a173d9c590620023/packages/sdk/src/schema.graphql),
+reviewed on 2026-10-09 at blob
+`d8934579de8d31152bd189c4612b14b9e103bf94`, exposes team workflow states,
+positions, update times and Triage metadata, and separately exposes a UI
+default state. These establish a candidate read shape, not targeted-grant or
+live default conformance. Reject a hard-coded Todo state, inference from an
+observed issue, or reuse of the UI default. Read the exact selected team and
+resolve a documented API-default candidate from complete validated metadata.
+The future review must consume the LIN-08 live verdict before presenting an
+enabled create action; this helper cannot certify or enable publication.
+
+**Authority and states.** Reuse the existing fixed-operation adapter, exact
+workspace/viewer checks, before-request fence, quotas, deadlines and sanitized
+errors. Reject an unselected or empty effective team selection before I/O.
+Reject a missing/archived team, incomplete/duplicate workflow states, foreign
+team identities, missing Triage/Backlog, ambiguous first Backlog position and
+partial GraphQL results. Return bounded names/IDs and a canonical digest bound
+to the workspace/viewer/team, current selected team restrictions and complete
+workflow metadata; do not retain raw responses, descriptions or provider
+continuations. A repeated unchanged read has the same digest, while a changed
+destination invalidates the eventual review. No task, grant or policy mutation
+occurs. Caller UUID availability in the public schema is still not proof of
+safe duplicate dispatch or exact recovery under `issues:create`.
+
+**Responsive, input and rollback contract.** No UI composition occurs in this
+slice. Existing 375 px, 200% zoom, keyboard/touch, loading, empty, error,
+disabled, offline, read-only and reduced-motion behavior remains applicable;
+the helper adds no focus transition or destructive action. Brand guidance,
+logos, tokens and shared primitives remain unchanged. Rollback removes only
+an unused internal read; Linear stays unregistered and default-off.
+
+**Verification plan.** Exercise fixed synthetic HTTP reads for ordinary and
+Triage destinations, changed UI defaults, complete metadata and ambiguity,
+selected-scope and identity rejection, quotas, partial errors, deadline/fence
+failures and stable/changed digests. Re-run existing observation/capture
+contracts and the relevant root gates. Actual grant/default/notification and
+publication recovery scenarios remain LIN-08 evidence, with browser/MCP review
+and rendered whole-journey coverage delivered in the later composition.
+
+**Implementation evidence.** All seven fixed operations validate against that
+exact published schema. Fourteen application digest cases and 106 focused
+provider/observation/capture cases pass; full root checks pass with 2,135 app
+tests and 86 conditional PostgreSQL skips. All three builds and the 54-migration
+schema check pass. The new destination read is private and unused by public
+transports; review-handle, browser/MCP and UI implementation remains outstanding.
+No live provider request or publication certification is claimed.
+
+A reproduced conflicting Triage relation now rejects the destination. Matching
+references to the same Triage state remain valid, including equivalent timestamp
+spellings. The final root checks and all three builds pass after this refinement.

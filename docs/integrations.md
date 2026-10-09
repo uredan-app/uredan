@@ -69,9 +69,10 @@ Unknown outcomes retain a durable no-redispatch state until exact recovery;
 The ADR fixes retention and cleanup bounds, independent kill switches, and
 local-only disconnect/deletion consequences.
 
-`linear-work-provider.ts` supplies six fixed metadata-only GraphQL reads:
+`linear-work-provider.ts` supplies seven fixed metadata-only GraphQL reads:
 accessible team catalog, selected-team project catalog, issue/project pages,
-and exact UUID issue/project refetch. Every response reconfirms the same
+exact UUID issue/project refetch, and private issue-destination context.
+Every response reconfirms the same
 viewer/workspace UUID; its current provider-confirmed workspace URL key
 validates links after a rename. Each issue and project must satisfy the
 server-selected teams and optional project restrictions. A multi-team project
@@ -98,6 +99,21 @@ below. Page completion
 does not imply resource absence or deletion, and an incremental read never
 replaces a complete snapshot. The adapter alone does not write observations,
 create a Uredan task, expose credentials or authorize Linear publication.
+
+The internal issue-destination read is a LIN-09 preparation prerequisite, not
+an authenticated capability or enabled create journey. It reads only the exact
+selected team's IDs/names, revision time, Triage setting/state and at most 100
+complete workflow states. The shared `linearIssueDestinationContextV1Schema`
+returns an unverified documented API-default candidate and a canonical catalog
+digest, with `liveVerified: false` and `publicationAuthorized: false`.
+The digest includes exact workspace/viewer/team context, selected project and
+standalone restrictions and complete workflow metadata, but excludes fetch time
+and provider order. Incomplete/archived/foreign/duplicate metadata, absent
+Backlog/Triage and ambiguous first Backlog positions fail closed. The helper
+does not use a UI default/template, retain raw states, alter observations or
+tasks, expose an endpoint/tool, or dispatch a mutation. The eventual review
+still requires browser/MCP parity and LIN-08's live permission/default/recovery
+verdict; public schema availability alone cannot satisfy those gates.
 
 The initial storage migration `0048_keen_aqueduct` creates only
 `linear_connection_scopes`, `linear_source_metadata`, and
