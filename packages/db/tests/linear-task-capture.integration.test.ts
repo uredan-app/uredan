@@ -3,6 +3,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
+  createLinearAdministrationRepository,
   createLinearConnectionRepository,
   createLinearTaskSourceRepository,
   createProfileRepository,
@@ -81,6 +82,62 @@ async function observationState() {
     m.version as metadata_version,m.title from linear_work_observations o join linear_source_metadata m
     on m.owner_id=o.owner_id and m.resource_id=o.resource_id where o.owner_id=$1 order by o.connection_id,o.resource_id`,
     [f.owner]
+  );
+}
+
+async function unrelatedSource(owner: string, provider: "linear" | "gmail") {
+  const task = await createTaskRepository(harness.database).create(owner, {
+    title: "Unrelated canonical task",
+    plannedDate: null,
+    plannedMinutes: null
+  });
+  const resourceId = randomUUID();
+  const immutableId = randomUUID();
+  const resourceType = provider === "linear" ? "issue" : "message";
+  const digest = hash(
+    JSON.stringify([
+      "uredan-source-identity-v1",
+      owner,
+      provider,
+      f.workspace,
+      resourceType,
+      immutableId
+    ])
+  );
+  await harness.queryRows(
+    `insert into integration_source_resources
+    (id,owner_id,provider,provider_instance,resource_type,immutable_resource_id,source_identity_digest)
+    values ($1,$2,$3,$4,$5,$6,$7)`,
+    [resourceId, owner, provider, f.workspace, resourceType, immutableId, digest]
+  );
+  const [link] = await harness.queryRows<{ id: string }>(
+    `insert into task_integration_source_links
+    (owner_id,task_id,resource_id,provider,direction_policy_version)
+    values ($1,$2,$3,$4,$5) returning id`,
+    [owner, task.id, resourceId, provider, `${provider}.read-only.v1`]
+  );
+  return { taskId: task.id, resourceId, linkId: link!.id };
+}
+
+async function cleanupState() {
+  const tables = [
+    "integration_connections",
+    "integration_provider_subjects",
+    "linear_connection_scopes",
+    "linear_work_observations",
+    "integration_source_resources",
+    "linear_source_metadata",
+    "task_integration_source_links",
+    "linear_task_capture_receipts"
+  ] as const;
+  return Promise.all(
+    tables.map(async (table) => ({
+      table,
+      rows: await harness.queryRows(
+        `select to_jsonb(t) as row from ${table} t where owner_id=$1 order by to_jsonb(t)::text`,
+        [f.owner]
+      )
+    }))
   );
 }
 
@@ -585,6 +642,127 @@ describePostgres("atomic canonical Linear task capture", () => {
     await repository().createFromLinearWorkResource(f.owner, input);
     await harness.queryRows("delete from profiles where user_id=$1", [f.owner]);
     expect((await counts())?.receipts).toBe(0);
+  });
+
+  it.each(
+    (["issue", "project"] as const).flatMap((kind) =>
+      (["active", "detached", "trashed", "disconnected"] as const).map((state) => ({ kind, state }))
+    )
+  )("purges an owner's $state captured $kind before identity deletion", async ({ kind, state }) => {
+    const seeded = await seed(kind);
+    const input = await inputFor(seeded);
+    const result = await repository().createFromLinearWorkResource(f.owner, input);
+    if (state === "detached")
+      await repository().detachIntegrationSourceV2(f.owner, {
+        taskId: result.taskId,
+        linkId: result.linkId,
+        expectedLinkVersion: 1,
+        idempotencyKey: randomUUID()
+      });
+    if (state === "trashed") {
+      const task = await repository().getById(f.owner, result.taskId);
+      await repository().trash(f.owner, result.taskId, { expectedVersion: task!.version });
+    }
+    if (state === "disconnected") {
+      expect(
+        await createLinearConnectionRepository(harness.database).purgeConnection(
+          f.owner,
+          seeded.connection.id
+        )
+      ).toBe(true);
+      expect(
+        await repository().getLinearTaskCaptureReceipt(
+          f.owner,
+          input.idempotencyKey,
+          input.requestDigest
+        )
+      ).not.toBeNull();
+    }
+    const otherOwner = await unrelatedSource(f.otherOwner, "linear");
+    const otherProvider = await unrelatedSource(f.owner, "gmail");
+    const beforeTasks = await harness.queryRows("select * from tasks order by id");
+    const beforeChanges = await harness.queryRows(
+      "select * from task_changes order by owner_id,revision,task_id"
+    );
+    const beforeOrganization = await harness.queryRows(
+      "select * from task_organization order by task_id"
+    );
+    const beforeTrash = await harness.queryRows("select * from task_trash order by task_id");
+    const untouched = await harness.queryRows(
+      "select * from task_integration_source_links where id = any($1::uuid[]) order by id",
+      [`{${otherOwner.linkId},${otherProvider.linkId}}`]
+    );
+    const administration = createLinearAdministrationRepository(harness.database);
+    await administration.purgeOwnerData(f.owner);
+    await administration.purgeOwnerData(f.owner);
+
+    expect(await harness.queryRows("select * from tasks order by id")).toEqual(beforeTasks);
+    expect(
+      await harness.queryRows("select * from task_changes order by owner_id,revision,task_id")
+    ).toEqual(beforeChanges);
+    expect(await harness.queryRows("select * from task_organization order by task_id")).toEqual(
+      beforeOrganization
+    );
+    expect(await harness.queryRows("select * from task_trash order by task_id")).toEqual(
+      beforeTrash
+    );
+    expect(
+      await harness.queryRows(
+        "select * from task_integration_source_links where id = any($1::uuid[]) order by id",
+        [`{${otherOwner.linkId},${otherProvider.linkId}}`]
+      )
+    ).toEqual(untouched);
+    expect(
+      await harness.queryRows(
+        "select id from integration_source_resources where id = any($1::uuid[]) order by id",
+        [`{${otherOwner.resourceId},${otherProvider.resourceId}}`]
+      )
+    ).toHaveLength(2);
+    const remaining = await cleanupState();
+    for (const { table, rows } of remaining)
+      if (table === "task_integration_source_links" || table === "integration_source_resources")
+        expect(rows).toHaveLength(1);
+      else expect(rows).toEqual([]);
+    expect(
+      await repository().getLinearTaskCaptureReceipt(
+        f.owner,
+        input.idempotencyKey,
+        input.requestDigest
+      )
+    ).toBeNull();
+    expect(await createProfileRepository(harness.database).get(f.owner)).not.toBeNull();
+  });
+
+  it("rolls back all Linear cleanup if resource deletion fails", async () => {
+    const input = await inputFor(await seed());
+    await repository().createFromLinearWorkResource(f.owner, input);
+    const before = await cleanupState();
+    await harness.queryRows(
+      "create function linear_cleanup_test_failure() returns trigger language plpgsql as $$ begin raise exception 'synthetic cleanup failure'; end $$"
+    );
+    await harness.queryRows(
+      "create trigger linear_cleanup_test_failure before delete on integration_source_resources for each row execute function linear_cleanup_test_failure()"
+    );
+    try {
+      await expect(
+        createLinearAdministrationRepository(harness.database).purgeOwnerData(f.owner)
+      ).rejects.toMatchObject({
+        cause: { code: "P0001", message: "synthetic cleanup failure" }
+      });
+      expect(await cleanupState()).toEqual(before);
+      expect(
+        await repository().getLinearTaskCaptureReceipt(
+          f.owner,
+          input.idempotencyKey,
+          input.requestDigest
+        )
+      ).not.toBeNull();
+    } finally {
+      await harness.queryRows(
+        "drop trigger linear_cleanup_test_failure on integration_source_resources"
+      );
+      await harness.queryRows("drop function linear_cleanup_test_failure()");
+    }
   });
 
   it.each(["lease", "handle"] as const)(
