@@ -10,6 +10,7 @@ import {
   linearAvailableIds as f
 } from "../../test-fixtures/linear-available";
 import type { LinearCaptureRequest } from "@/lib/linear-available-work-client";
+import { LINEAR_WORK_DRAG_TYPE } from "@/hooks/use-linear-work-drag";
 import type { PlannerTask } from "@/lib/planner";
 import type { TasksClientProps } from "./tasks/task-library-core";
 import { PlannerClient } from "./planner-client";
@@ -100,6 +101,7 @@ let browseFailure: boolean;
 let linearEnabled: boolean;
 let writable: boolean;
 let view: TasksClientProps["initialView"];
+let finePointer: boolean;
 
 const json = (value: unknown, status = 200) =>
   new Response(JSON.stringify(value), {
@@ -139,7 +141,7 @@ function wireTask(task: PlannerTask) {
 }
 async function render(host: Host) {
   const common = {
-    initialTasks: [],
+    initialTasks: canonical,
     mode: "live" as const,
     workSourcesEnabled: true,
     linearWorkSourcesEnabled: linearEnabled,
@@ -216,6 +218,32 @@ async function mount(host: Host) {
   );
 }
 
+async function startDrag(host: Host, id = f.issue, pointerType = "mouse") {
+  const row = panel(host).querySelector<HTMLElement>(`[data-available-work-item="${id}"]`)!;
+  expect(row).not.toBeNull();
+  const transfer = new DataTransfer();
+  const event = new DragEvent("dragstart", { bubbles: true, cancelable: true });
+  Object.defineProperty(event, "dataTransfer", { value: transfer });
+  await act(async () => {
+    row.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0, pointerType }));
+    row.dispatchEvent(event);
+  });
+  return { transfer, event };
+}
+async function dragEvent(target: HTMLElement, transfer: DataTransfer, type = "drop") {
+  const event = new DragEvent(type, { bubbles: true, cancelable: true });
+  Object.defineProperty(event, "dataTransfer", { value: transfer });
+  await act(async () => target.dispatchEvent(event));
+  return event;
+}
+function dragTarget(host: Host) {
+  const target = container.querySelector<HTMLElement>(
+    host === "planner" ? `[data-work-source-drop-group="${today}"]` : "[data-work-source-drop-view]"
+  );
+  expect(target).not.toBeNull();
+  return target!;
+}
+
 beforeEach(() => {
   vi.useFakeTimers();
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
@@ -225,6 +253,25 @@ beforeEach(() => {
   vi.stubGlobal("indexedDB", new IDBFactory());
   vi.stubGlobal("IDBKeyRange", IDBKeyRange);
   vi.spyOn(navigator, "onLine", "get").mockReturnValue(true);
+  finePointer = false;
+  vi.spyOn(window, "matchMedia").mockImplementation((media) => ({
+    matches: finePointer && media.includes("pointer: fine"),
+    media,
+    onchange: null,
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+    addListener: vi.fn(),
+    removeListener: vi.fn(),
+    dispatchEvent: () => true
+  }));
+  // Positive rectangles expose real host destination markers to this DOM test.
+  // Browser verification separately exercises actual layout and native gestures.
+  vi.spyOn(Element.prototype, "getClientRects").mockImplementation(function (this: Element) {
+    const rectangle = this.closest('[hidden], [aria-hidden="true"]')
+      ? new DOMRect(0, 0, 0, 0)
+      : new DOMRect(0, 0, 100, 100);
+    return Object.assign([rectangle], { item: () => rectangle });
+  });
   window.localStorage.clear();
   window.history.replaceState({}, "", "/tasks/all");
   requests = [];
@@ -305,6 +352,93 @@ afterEach(async () => {
 });
 
 describe.each<Host>(["planner", "tasks"])("Linear Available work in %s", (host) => {
+  it("captures a native drop into the actual writable host once, without pickup or hover writes", async () => {
+    finePointer = true;
+    await mount(host);
+    await settle(() => expect(dragTarget(host)).not.toBeNull());
+    const { transfer } = await startDrag(host);
+    expect(transfer.getData(LINEAR_WORK_DRAG_TYPE)).not.toBe("");
+    expect(transfer.getData(LINEAR_WORK_DRAG_TYPE)).not.toContain("synthetic.issue.handle");
+    expect(tab("braindump")?.dataset.workSourceDropDestination).toBe("braindump");
+    expect(captures).toEqual([]);
+    const target = dragTarget(host);
+    expect((await dragEvent(target, transfer, "dragover")).defaultPrevented).toBe(true);
+    expect(captures).toEqual([]);
+    expect(target.dataset.dropTarget ?? target.dataset.workSourceDropTarget).toBe("true");
+    expect((await dragEvent(target, transfer)).defaultPrevented).toBe(true);
+    await settle(() => expect(canonicalReads).toBe(1));
+    expect(captures).toHaveLength(1);
+    expect(captures[0]!.destination).toEqual(
+      host === "planner" ? { kind: "planner_date", plannedDate: today } : { kind: "all_tasks" }
+    );
+    await dragEvent(target, transfer);
+    expect(captures).toHaveLength(1);
+    expect(tab("braindump")?.dataset.workSourceDropDestination).toBeUndefined();
+  });
+  it("uses the explicit Braindump tab without switching or unmounting Linear during hover", async () => {
+    finePointer = true;
+    await mount(host);
+    const { transfer } = await startDrag(host, f.project);
+    expect(transfer.getData(LINEAR_WORK_DRAG_TYPE)).not.toBe("");
+    const target = tab("braindump")!;
+    expect((await dragEvent(target, transfer, "dragover")).defaultPrevented).toBe(true);
+    expect(target.dataset.workSourceDropTarget).toBe("true");
+    expect(tab("linear")?.getAttribute("aria-selected")).toBe("true");
+    expect(panel(host).querySelector(`[data-available-work-item="${f.project}"]`)).not.toBeNull();
+    expect(captures).toEqual([]);
+    await dragEvent(target, transfer);
+    await settle(() => expect(canonicalReads).toBe(1));
+    expect(captures).toHaveLength(1);
+    expect(captures[0]!.destination).toEqual({ kind: "braindump" });
+    expect(captures[0]!.captureHandle).toBe("synthetic.project.handle");
+    expect(tab("linear")?.getAttribute("aria-selected")).toBe("true");
+  });
+  it("preserves the exact dropped destination and receipt after an uncertain result", async () => {
+    finePointer = true;
+    outcome = "unknown";
+    await mount(host);
+    const { transfer } = await startDrag(host);
+    expect(transfer.getData(LINEAR_WORK_DRAG_TYPE)).not.toBe("");
+    await dragEvent(tab("braindump")!, transfer);
+    await settle(() => expect(panel(host).textContent).toContain("Retry capture"));
+    expect(captures).toHaveLength(1);
+    const original = captures[0];
+    expect(original?.destination).toEqual({ kind: "braindump" });
+    await act(async () => buttonWithin(panel(host), "Projects").click());
+    await settle(() =>
+      expect(buttonWithin(panel(host), "Projects").getAttribute("aria-selected")).toBe("true")
+    );
+    outcome = "already_linked";
+    await act(async () => buttonWithin(panel(host), "Retry capture").click());
+    await settle(() => expect(captures).toHaveLength(2));
+    expect(captures[1]).toEqual(original);
+    expect(canonicalReads).toBe(0);
+  });
+  it("clears a real host gesture on source switch and rejects its delayed drop", async () => {
+    finePointer = true;
+    await mount(host);
+    const target = dragTarget(host);
+    const { transfer } = await startDrag(host);
+    expect(transfer.getData(LINEAR_WORK_DRAG_TYPE)).not.toBe("");
+    await select("github");
+    await dragEvent(target, transfer);
+    expect(captures).toEqual([]);
+    expect(tab("braindump")?.dataset.workSourceDropDestination).toBeUndefined();
+    expect(tab("github")?.getAttribute("aria-selected")).toBe("true");
+  });
+  it.each(["narrow", "touch", "read-only"])(
+    "retains manual capture without enabling a %s drag",
+    async (kind) => {
+      finePointer = kind !== "narrow";
+      writable = kind !== "read-only";
+      await mount(host);
+      const { transfer } = await startDrag(host, f.issue, kind === "touch" ? "touch" : "mouse");
+      expect(transfer.getData(LINEAR_WORK_DRAG_TYPE)).toBe("");
+      expect(captures).toEqual([]);
+      expect(tab("braindump")?.dataset.workSourceDropDestination).toBeUndefined();
+      expect(add(host).disabled).toBe(kind === "read-only");
+    }
+  );
   it("keeps provider tabs, filters, paging and seen ledgers independent", async () => {
     await mount(host);
     expect(panel(host).textContent).toContain("Add creates one linked planning task.");
@@ -467,6 +601,53 @@ describe.each<Host>(["planner", "tasks"])("Linear Available work in %s", (host) 
     expect(tab("linear")).toBeNull();
     expect(requests.some(({ url }) => url.pathname.endsWith("/v3"))).toBe(false);
   });
+});
+
+it("shows and submits the actual Planner row anchor without inferring a display index", async () => {
+  finePointer = true;
+  const seed = {
+    ...createdTask(),
+    id: githubId,
+    title: "Existing canonical row",
+    plannedDate: today
+  };
+  canonical = [seed];
+  await mount("planner");
+  await settle(() =>
+    expect(container.querySelector(`[data-task-id="${githubId}"]`)).not.toBeNull()
+  );
+  const row = container
+    .querySelector<HTMLElement>(`[data-task-id="${githubId}"]`)!
+    .closest<HTMLElement>('[data-slot="planner-task-row"]')!;
+  const { transfer } = await startDrag("planner");
+  expect(transfer.getData(LINEAR_WORK_DRAG_TYPE)).not.toBe("");
+  await dragEvent(row, transfer, "dragover");
+  expect(row.dataset.workSourceInsertion).toBe("true");
+  expect(captures).toEqual([]);
+  await dragEvent(row, transfer);
+  await settle(() => expect(captures).toHaveLength(1));
+  expect(captures[0]!.destination).toEqual({
+    kind: "planner_date",
+    plannedDate: today,
+    beforeTaskId: githubId
+  });
+});
+
+it("uses Tasks default ordering when dropped on an existing row", async () => {
+  finePointer = true;
+  canonical = [{ ...createdTask(), id: githubId, title: "Existing canonical row" }];
+  await mount("tasks");
+  await settle(() =>
+    expect(container.querySelector(`[data-task-library-task="${githubId}"]`)).not.toBeNull()
+  );
+  const row = container.querySelector<HTMLElement>(`[data-task-library-task="${githubId}"]`)!;
+  const { transfer } = await startDrag("tasks");
+  expect(transfer.getData(LINEAR_WORK_DRAG_TYPE)).not.toBe("");
+  await dragEvent(row, transfer, "dragover");
+  expect(row.dataset.workSourceInsertion).toBeUndefined();
+  await dragEvent(row, transfer);
+  await settle(() => expect(captures).toHaveLength(1));
+  expect(captures[0]!.destination).toEqual({ kind: "all_tasks" });
 });
 
 it("requires an explicit destination in an ambiguous Tasks view without a Braindump fallback", async () => {

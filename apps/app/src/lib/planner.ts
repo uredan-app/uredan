@@ -269,7 +269,7 @@ export function getPlannerDayLabel(date: string, today: string): string {
   return format(parseISO(date), "EEEE");
 }
 
-export function taskGroup(task: PlannerTask): string {
+export function taskGroup(task: Pick<PlannerTask, "plannedDate" | "backlogWeekStart">): string {
   if (task.plannedDate) return task.plannedDate;
   if (task.backlogWeekStart) return weeklyBacklogGroup(task.backlogWeekStart);
   return BRAINDUMP_GROUP;

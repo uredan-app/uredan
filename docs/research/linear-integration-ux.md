@@ -567,8 +567,12 @@ Only rendered writable Planner day/backlog groups and deterministic writable
 Tasks groups accept placement. Unrendered placeholders, hidden/collapsed
 content, source-panel rows, completed groups, ambiguous/derived views and
 foreign/stale row anchors reject. Row insertion uses the actual rendered task
-identity and canonical group membership, rather than a displayed row index.
-The server still validates final placement, ownership and anchors.
+identity and canonical group membership, rather than a displayed row index,
+where the existing planning destination accepts an anchor. The frozen v2
+Today/Tasks/Important/List destinations do not accept row anchors: those drops
+name the current view and use its canonical default order, never fabricate a
+before-row result or silently widen the wire contract. The server still
+validates final placement, ownership and anchors.
 
 Braindump remains reachable while the source panel is open: during an active
 eligible drag, its existing source tab shows its name and an explicit drop
