@@ -11,7 +11,6 @@ export const panelIds = {
 
 /** Intercept only provider projections; both hosts and their client hooks are real. */
 export async function setupPanel(page: Page) {
-  const fixture = await setup(page);
   const browses: URLSearchParams[] = [];
   const available = linearAvailableFixture();
   const workspace = { id: panelIds.workspace, name: "Other workspace" };
@@ -41,21 +40,11 @@ export async function setupPanel(page: Page) {
       state: "degraded" as const
     }
   ];
-  await page.route("**/api/work-sources/available/v2?**", (route) =>
-    route.fulfill({
-      json: {
-        items: [],
-        nextCursor: null,
-        sourcesConfigured: true,
-        facets: { organizations: [], repositories: [] }
-      }
-    })
-  );
-  await page.route("**/api/work-sources/available/v3?**", (route) => {
-    const query = new URL(route.request().url()).searchParams;
-    browses.push(query);
-    return route.fulfill({
-      json: {
+  const fixture = await setup(page, {
+    githubSourcesConfigured: true,
+    available(query, capturedItemId) {
+      browses.push(query);
+      return {
         ...available,
         nextCursor: null,
         facets: { ...available.facets, accounts },
@@ -69,11 +58,11 @@ export async function setupPanel(page: Page) {
               `${item.title} ${item.identifier ?? ""}`
                 .toLowerCase()
                 .includes(query.get("query")!.toLowerCase())) &&
-            !(item.id === f.issue && fixture.captures.length > 0)
+            item.id !== capturedItemId
           );
         })
-      }
-    });
+      };
+    }
   });
   return { ...fixture, browses };
 }

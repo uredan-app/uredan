@@ -2147,3 +2147,18 @@ visible-source and font-readiness assertions, rather than the whole-document
 load event. This retains explicit product readiness and changes no production
 navigation. The final suite must pass with these fixture corrections; neither
 diagnostic run is counted as a successful complete verification.
+
+That WebKit timeout repeated before any HTTP request reached the fixture,
+despite the DOM-readiness change. The multi-account projections now enter the
+existing single API interceptor through an explicit fixture option instead of
+adding two overlapping page interceptors. Default fixture responses and exact
+confirmed-capture exclusion retain their behavior. This is a fixture isolation
+change, not proof of a production navigation defect; the corrected WebKit
+sequence and complete suite still need successful evidence.
+
+The navigation stall also repeated with the single interceptor after the long
+native suite; all four panel cases pass when run independently. The panel cases
+therefore use a separate WebKit project with the same desktop device and a
+fresh browser process. Every panel/native/review/touch assertion still runs,
+with one worker and zero retries. This records a local runner-isolation
+limitation rather than certifying a production navigation or provider defect.

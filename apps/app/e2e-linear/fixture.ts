@@ -16,7 +16,13 @@ import { linearTaskSourceFixture } from "../test-fixtures/linear-task-sources";
 import { linearReviewAccounts } from "../test-fixtures/linear-issue-review";
 
 export type Host = "planner" | "tasks";
-export async function setup(page: Page) {
+export async function setup(
+  page: Page,
+  options: {
+    githubSourcesConfigured?: boolean;
+    available?: (query: URLSearchParams, capturedItemId: string | null) => unknown;
+  } = {}
+) {
   const captures: LinearCaptureRequest[] = [];
   const detaches: TaskIntegrationSourceDetachV2Intent[] = [];
   const updates: { taskId: string; expectedVersion: number }[] = [];
@@ -100,26 +106,24 @@ export async function setup(page: Page) {
       return reply({
         items: [],
         nextCursor: null,
-        sourcesConfigured: false,
+        sourcesConfigured: options.githubSourcesConfigured ?? false,
         facets: { organizations: [], repositories: [] }
       });
     if (url.pathname === "/api/work-sources/available/v3") {
+      const capturedItemId =
+        task && !detachedTaskIds.has(f.task)
+          ? captures.at(-1)?.captureHandle === "synthetic.project.handle"
+            ? f.project
+            : f.issue
+          : null;
+      if (options.available) return reply(options.available(url.searchParams, capturedItemId));
       const available = linearAvailableFixture();
       const kind = url.searchParams.get("itemKind");
       return reply({
         ...available,
         nextCursor: null,
         items: available.items.filter(
-          (item) =>
-            (!kind || item.itemKind === kind) &&
-            !(
-              task &&
-              !detachedTaskIds.has(f.task) &&
-              item.id ===
-                (captures.at(-1)?.captureHandle === "synthetic.project.handle"
-                  ? f.project
-                  : f.issue)
-            )
+          (item) => (!kind || item.itemKind === kind) && item.id !== capturedItemId
         )
       });
     }
