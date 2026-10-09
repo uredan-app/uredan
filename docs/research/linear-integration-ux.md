@@ -657,6 +657,58 @@ fields, unsafe URLs, invalid dates and incompatible resource semantics. These
 are deterministic boundary checks; UUID continuity on a real Linear team move,
 provider consent and production registration remain live conformance gates.
 
+### Confirmed capture and View task refinement (2026-10-09)
+
+This narrow LIN-07 extension lets an owner inspect the exact task returned by
+Add, Add to, drop or an original-intent receipt check. It is optional after
+capture and adds zero standard planning steps. Existing host code removes a
+confirmed row and announces creation or an existing association, but offers
+no direct way to open a task outside the visible day/view. A failed canonical
+read cannot turn a confirmed capture into another capture attempt.
+
+Revalidated evidence is the accepted local action-notification pattern in
+`NotificationToaster` (including its keyboard, narrow, dismissal and Undo
+stories), existing task-details close/Back focus behavior, and the original
+Linear research's exact-task/deduplication decision. Brand/UI guidance already
+supplies neutral Stone surfaces, Figtree and 44 px narrow controls. No new
+public primitive or provider workflow is needed; another product comparison
+would not change this insertion point. Prior production mock inspection and
+the isolated host fixture establish the local journey; configured live Linear
+access remains unavailable and synthetic responses do not certify it.
+
+Choose the existing action notification with **View task** for the most recent
+confirmed capture. Reject automatically opening details (interrupts repeated
+capture), retaining successful source rows (duplicates task navigation), and
+moving or restoring an already linked task (changes the server's result).
+New capture loads and merges only the canonical task. Existing-link feedback
+states that placement is unchanged; activating View task reads that exact task
+without applying a destination. A known trashed task offers **View Trash** in
+the existing Trash route and is never inserted or restored automatically.
+
+The action is available by keyboard, pointer and touch. Opening details gives
+its existing Close/Back control focus; closing returns to the action while it
+exists, otherwise the current source tab. Feedback never steals focus after
+capture. Source/filter switching does not invalidate a confirmed task ID;
+owner changes, disablement and unmount invalidate callbacks and dismiss owned
+notifications. Concurrent results retain every canonical merge but the most
+recent result owns feedback. Repeated activation while its read is pending
+starts only one read; stale owner/read responses cannot open or merge a task.
+
+Loading retains the action with explanatory text. A failed or mismatched read
+shows bounded recovery text and allows another read of the exact confirmed
+task, never another POST/capture. Read-only permits viewing; offline failure
+uses the same read recovery. Empty/unconfigured source lists do not imply the
+task disappeared. No new optimistic mutation, destructive action, rollback,
+provider write, wire contract or permission is introduced. Existing shared
+notification styles and reduced-motion behavior remain authoritative.
+
+Verification covers new/existing/trashed outcomes, exact-task identity,
+concurrent and late responses, owner/disable/unmount guards, read failure and
+retry without capture, duplicate activation, source switching, callback focus
+return, both actual hosts, keyboard details closure and 375 px touch. Browser
+fixtures retain explicit API allowlists; provider/MCP capture, GitHub/Gmail,
+ordinary details and local lifecycle regression gates remain required.
+
 ### Remaining implementation verification
 
 The additive Available work v3 read contract keeps one provider per request.
