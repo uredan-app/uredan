@@ -1,10 +1,12 @@
 import "@fontsource-variable/figtree";
 import "../../src/app/globals.css";
 import { createRoot } from "react-dom/client";
+import { NotificationToaster } from "@uredan/ui";
 import { PlannerClient } from "../../src/components/planner-client";
 import { TasksClient } from "../../src/components/tasks-client";
 import type { TasksClientProps } from "../../src/components/tasks/task-library-core";
 import { linearHostSeed } from "./seeds";
+import { configuredQuickLinks } from "./quick-links";
 
 const parameters = new URLSearchParams(window.location.search);
 const seed = linearHostSeed(parameters.get("seed"));
@@ -28,22 +30,26 @@ const common = {
 const today = "2026-10-09";
 if (parameters.get("appearance") === "dark") document.documentElement.classList.add("dark");
 createRoot(document.getElementById("root")!).render(
-  parameters.get("host") === "tasks" ? (
-    <TasksClient
-      {...common}
-      initialView={(parameters.get("view") ?? "all") as TasksClientProps["initialView"]}
-      today={today}
-      timeZone="Europe/Zagreb"
-    />
-  ) : (
-    <PlannerClient
-      {...common}
-      initialStartDate="2026-10-05"
-      initialToday={today}
-      initialSelectedDate={seed?.backlogWeekStart ?? today}
-      initialMobileView="braindump"
-      offlineEnabled={false}
-      offlineAccessEndsAt="2099-01-01T00:00:00Z"
-    />
-  )
+  <>
+    {parameters.get("host") === "tasks" ? (
+      <TasksClient
+        {...common}
+        initialView={(parameters.get("view") ?? "all") as TasksClientProps["initialView"]}
+        today={today}
+        timeZone="Europe/Zagreb"
+      />
+    ) : (
+      <PlannerClient
+        {...common}
+        initialStartDate="2026-10-05"
+        initialToday={today}
+        initialSelectedDate={seed?.backlogWeekStart ?? today}
+        initialMobileView="braindump"
+        offlineEnabled={false}
+        offlineAccessEndsAt="2099-01-01T00:00:00Z"
+        initialPlannerQuickLinks={configuredQuickLinks}
+      />
+    )}
+    <NotificationToaster theme={parameters.get("appearance") === "dark" ? "dark" : "light"} />
+  </>
 );

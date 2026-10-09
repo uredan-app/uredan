@@ -686,9 +686,11 @@ without applying a destination. A known trashed task offers **View Trash** in
 the existing Trash route and is never inserted or restored automatically.
 
 The action is available by keyboard, pointer and touch. Opening details gives
-its existing Close/Back control focus; closing returns to the action while it
-exists, otherwise the current source tab or the collapsed rail's existing
-Braindump control. Feedback never steals focus after
+its existing Close/Back control focus. Opening successfully dismisses its
+notification so it cannot cover the details footer; closing returns to the
+current source tab or the collapsed rail's existing Braindump control. A successful read releases notification focus before opening
+details, allowing Sonner's prior-focus restoration to finish before the dialog
+applies initial focus. Failed reads keep action focus for recovery. Feedback never steals focus after
 capture. Source/filter switching does not invalidate a confirmed task ID;
 owner changes, disablement and unmount invalidate callbacks and dismiss owned
 notifications. Concurrent results retain every canonical merge but the most
@@ -713,6 +715,18 @@ retry without capture, duplicate activation, source switching, callback focus
 return, both actual hosts, keyboard details closure and 375 px touch. Browser
 fixtures retain explicit API allowlists; provider/MCP capture, GitHub/Gmail,
 ordinary details and local lifecycle regression gates remain required.
+
+Local verification passes 14 feedback-hook, 31 capture-hook and 43 actual-host
+DOM cases, plus 55 isolated real-host browser cases across Chromium/WebKit
+desktop and Chromium 375 px touch. Keyboard opening/Close focus/Escape return,
+source switching, read recovery, existing and trashed associations, and the
+existing native drag journey are covered. Desktop/mobile screenshots were
+inspected after successful-opening notification dismissal. Sixteen reused
+notification/details Storybook interaction/accessibility cases and eight
+production mock capture/details/accessibility regressions pass. Root checks
+pass with 1,896 app tests and 59 service-dependent skips; all three builds, the
+final app rebuild, and the 52-migration/schema check pass. This verifies local
+composition, not provider consent, a configured live workspace or enablement.
 
 ### Remaining implementation verification
 

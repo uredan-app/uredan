@@ -246,13 +246,14 @@ describe("confirmed Linear capture feedback", () => {
     expect(last()).toBe(recent);
     expect(last()[0]).toContain("Important");
   });
-  it("restores focus to its action or the selected source tab after the action disappears", async () => {
+  it("returns focus to the selected source tab or collapsed rail after opening dismisses feedback", async () => {
     await act(async () => feedback({ ...result, result: "already_linked" }, "Today"));
     await click();
     const restore = vi.mocked(input.onOpenTask).mock.calls[0]![1];
+    expect(notifications.dismiss).toHaveBeenCalledWith("planner-linear-capture");
     expect(restore()).toBe(true);
     await new Promise((resolve) => requestAnimationFrame(resolve));
-    expect(document.activeElement).toBe(container.querySelector("[data-action]"));
+    expect(document.activeElement).toBe(container.querySelector('[role="tab"]'));
     container.querySelector("[data-action]")!.remove();
     expect(restore()).toBe(true);
     await new Promise((resolve) => requestAnimationFrame(resolve));

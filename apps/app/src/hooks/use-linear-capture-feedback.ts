@@ -128,6 +128,7 @@ export function useLinearCaptureFeedback(input: Input) {
                   }
                   mergeCreated(task);
                   show();
+                  const dismissOpeningNotification = latest();
                   const restoreFocus = () => {
                     if (!active()) return false;
                     const host = current.current.host;
@@ -136,7 +137,9 @@ export function useLinearCaptureFeedback(input: Input) {
                       document.getElementById(`${host}-available-work`) ??
                       document.getElementById(`${host}-desktop-braindump`);
                     const target =
-                      trigger.isConnected && trigger.getClientRects().length
+                      !dismissOpeningNotification &&
+                      trigger.isConnected &&
+                      trigger.getClientRects().length
                         ? trigger
                         : (rail?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]') ??
                           document.querySelector<HTMLElement>(
@@ -149,6 +152,10 @@ export function useLinearCaptureFeedback(input: Input) {
                     });
                     return true;
                   };
+                  // Sonner restores its previous focus on blur. Complete that
+                  // handoff before the dialog applies its initial Close focus.
+                  if (document.activeElement === trigger) trigger.blur();
+                  if (dismissOpeningNotification) notifications.dismiss(scope.id);
                   current.current.onOpenTask(task, restoreFocus);
                 })
                 .catch(() => {

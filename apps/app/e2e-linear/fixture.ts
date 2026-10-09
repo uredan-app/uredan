@@ -2,12 +2,27 @@ import { expect, type Page } from "@playwright/test";
 import { linearAvailableFixture, linearAvailableIds as f } from "../test-fixtures/linear-available";
 import type { LinearCaptureRequest } from "../src/lib/linear-available-work-client";
 import { linearHostSeed, syntheticListId } from "../test-fixtures/linear-drag/seeds";
+import { configuredQuickLinks } from "../test-fixtures/linear-drag/quick-links";
 
 export type Host = "planner" | "tasks";
 export async function setup(page: Page) {
   const captures: LinearCaptureRequest[] = [];
   const unexpected: string[] = [];
-  const state = { outcome: "created" as "created" | "already_linked" | "unknown" };
+  const reads: string[] = [];
+  const navigations: string[] = [];
+  await page.exposeFunction("recordSyntheticNavigation", (href: string) => navigations.push(href));
+  await page.addInitScript(() => {
+    window.addEventListener("synthetic-navigation", (event) => {
+      void (
+        window as unknown as { recordSyntheticNavigation: (href: string) => Promise<void> }
+      ).recordSyntheticNavigation((event as CustomEvent<string>).detail);
+    });
+  });
+  const state = {
+    outcome: "created" as "created" | "already_linked" | "unknown",
+    readFailure: false,
+    trashed: false
+  };
   let task: Record<string, unknown> | null = null;
   await page.route("**/api/**", async (route) => {
     const request = route.request();
@@ -34,6 +49,15 @@ export async function setup(page: Page) {
       ...(task ? [task] : [])
     ];
     const reply = (value: unknown, status = 200) => route.fulfill({ status, json: value });
+    const captureRoute = url.pathname === "/api/work-sources/items/v2/task";
+    const bulkRead = url.pathname === "/api/task-system/statuses/tasks";
+    if (
+      (captureRoute && request.method() !== "POST") ||
+      (!captureRoute && request.method() !== "GET" && !(bulkRead && request.method() === "POST"))
+    ) {
+      unexpected.push(`${request.method()} ${url.pathname}`);
+      return reply({}, 500);
+    }
     if (url.pathname === "/api/work-sources/available/v2")
       return reply({
         items: [],
@@ -50,7 +74,7 @@ export async function setup(page: Page) {
         items: available.items.filter((item) => !kind || item.itemKind === kind)
       });
     }
-    if (url.pathname === "/api/work-sources/items/v2/task") {
+    if (captureRoute) {
       const capture = request.postDataJSON() as LinearCaptureRequest;
       captures.push(capture);
       if (state.outcome === "unknown") return reply({}, 503);
@@ -96,7 +120,54 @@ export async function setup(page: Page) {
         state.outcome === "created" ? 201 : 200
       );
     }
-    if (url.pathname === `/api/task-system/tasks/${f.task}`) return reply({ task });
+    if (url.pathname === `/api/task-system/tasks/${f.task}`) {
+      reads.push(url.pathname);
+      if (state.readFailure) return reply({}, 503);
+      return reply({
+        task: {
+          ...(task ?? {
+            id: f.task,
+            title: "Existing linked task",
+            priority: "none",
+            completedAt: null,
+            plannedDate: "2026-10-15",
+            backlogWeekStart: null,
+            sortKey: 1024,
+            rolloverCount: 0,
+            version: 1,
+            notes: null,
+            plannedMinutes: null,
+            plannedStartMinutes: null,
+            listId: null,
+            organizationSortKey: null,
+            dueDate: null,
+            dueTime: null,
+            createdAt: "2026-10-09T03:00:00Z",
+            labels: []
+          }),
+          ...(state.trashed ? { deletedAt: "2026-10-09T04:00:00Z" } : {})
+        }
+      });
+    }
+    if (url.pathname === "/api/task-attachments" && url.searchParams.get("taskId") === f.task)
+      return reply({ attachments: [] });
+    if (url.pathname === "/api/push-subscriptions")
+      return reply({ available: false, subscribed: false, subscriptionCount: 0 });
+    if (url.pathname === `/api/task-system/tasks/${f.task}/checklist-tasks`)
+      return reply({ items: [], taskVersion: 1 });
+    if (url.pathname === `/api/task-system/tasks/${f.task}/reminder`)
+      return reply({ reminder: null });
+    if (url.pathname === "/api/task-system/recurrence" && url.searchParams.get("taskId") === f.task)
+      return reply({ series: null, futureDates: [] });
+    if (url.pathname === "/api/integrations/gmail/accounts")
+      return reply({
+        enabled: false,
+        available: false,
+        readOnly: new URL(page.url()).searchParams.get("readOnly") === "true",
+        captureEnabled: false,
+        draftRolloutEnabled: false,
+        accounts: []
+      });
     if (url.pathname === "/api/task-system/tasks")
       return reply({ tasks: rows, total: rows.length, nextCursor: null });
     if (url.pathname === "/api/tasks") return reply({ tasks: rows, nextCursor: null });
@@ -123,11 +194,11 @@ export async function setup(page: Page) {
     if (url.pathname === "/api/preferences/daily-capacity")
       return reply({ dailyCapacityMinutes: 360 });
     if (url.pathname === "/api/daily-planning") return reply({ session: null });
-    if (url.pathname === "/api/preferences/planner-quick-links") return reply({}, 404);
+    if (url.pathname === "/api/preferences/planner-quick-links") return reply(configuredQuickLinks);
     unexpected.push(`${request.method()} ${url.pathname}`);
     return reply({}, 500);
   });
-  return { captures, unexpected, state };
+  return { captures, unexpected, state, reads, navigations };
 }
 
 export async function mount(page: Page, host: Host, query = "") {
