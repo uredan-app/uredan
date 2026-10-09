@@ -1288,3 +1288,68 @@ checks pass with 2,086 app tests and 59 conditional integration skips, all three
 builds pass (two reused unchanged build inputs), and the 52-migration/schema
 check passes. No schema, public capability, shared UI or environment change is
 required for this cleanup ordering repair.
+
+### Expired unlinked Linear data UX impact (2026-10-09)
+
+**Outcome and frequency.** Maintenance removes expired unlinked provider
+observations after the accepted seven-day retention period. Owners continue to
+plan with their canonical tasks and retained sources. This is an internal,
+eventual cleanup of ADR 0052's existing expiry contract, not a new entry step,
+provider permission or rollout. The first slice is an inert database port;
+scheduled invocation and reconciliation require separate implementation.
+
+**Existing journey and current pattern evidence.** Available work already
+renders expired observations as stale and cannot issue a capture handle for
+them. Its existing loading, retry, empty and refinements states apply when
+cleanup removes those unlinked rows. The owner/task source reader validates
+minimal metadata and infers connection state from retained observation
+authority. Removing linked observations would incorrectly label a still
+connected source disconnected; leave those observations and minimal metadata
+intact, including completed tasks and Trash. Ordinary disconnect already
+cascades connection-scoped observations while keeping local links and minimal
+capture receipts. Revalidate these exact accepted Uredan states, ADR 0052 and
+the Linear browse/source PostgreSQL tests; another product's expiry interface
+would not change this internal cleanup decision. The local mock product does
+not execute stored provider retention, so rendered mocks cannot prove expiry.
+
+**Options and decision.** Purge only this owner's expired, unlinked per-account
+observations in bounded batches. Separately remove expired minimal source
+metadata only when there are no observations at all and no active source link
+for the resource. Checking every remaining observation prevents metadata's
+cascading FK from bypassing the batch bound or erasing a fresh account's data.
+Reject resource deletion: it can remove capture recovery evidence through
+cascades or violate a detached source's restrictive FK. Keep immutable resource
+identity, all active/detached links and minimal capture receipts; no task,
+publication state or provider resource is changed. Reject global/unbounded
+deletes and freshness assumptions based on one account alone.
+
+**Steps, states, authority and rollback.** The step-count delta is zero: browse,
+refine, Add/Add to/drag and task details retain their existing controls and
+focus. A removed unlinked row can reappear only after a fresh complete provider
+confirmation; it does not automatically capture or relink a task. Metadata
+expiry after local unlink does not erase the canonical task or an earlier
+capture receipt. A fresh observation through another account preserves shared
+metadata. Use explicit validated owner predicates, the database clock and the
+existing owner lock order (31, then 19); skip a busy or deleting owner. Recheck
+expiry and associations in deletion predicates and commit both batches
+transactionally. A database failure rolls the cleanup back. Cleanup needs no
+provider credential and can run with capture/create gates off; it never expires
+an uncertain operation into new publication authority.
+
+**Design and input modes.** Brand/UI guidance, tokens, logos and existing shared
+primitives/stories remain applicable. No responsive layout, keyboard/touch
+action, focus transition or motion changes. Existing empty, loading, error,
+read-only, offline and 375 px presentation applies; the inert port has no new
+client-facing state or destructive control. Retained source information remains
+readable and disabled according to the existing availability contract.
+
+**Whole-journey verification plan.** Real PostgreSQL tests cover issue/project
+expiry, fresh observations, cross-owner/provider isolation, independent account
+freshness, active/completed/Trash protection, unlink/disconnect receipt
+preservation, bounded multi-call cleanup, busy/deletion skips, refresh versus
+cleanup and transactional rollback. Re-read browser/MCP backing repositories
+to prove expired unlinked rows disappear without a canonical task mutation and
+linked provenance remains readable. Verify capture replay after rich metadata
+removal. Run package-boundary/MCP, schema, root checks and actual PR CI before
+merge. This does not certify scheduled freshness, provider lifecycle changes,
+live OAuth or outbound recovery.
