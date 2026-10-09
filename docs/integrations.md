@@ -19,8 +19,12 @@ issues/sub-issues and projects in contextual Available work, atomic one-task
 capture, and separately permissioned reviewed issue publication. Implementation
 is tracked in [#660](https://github.com/uredan-app/uredan/issues/660).
 
-At acceptance, Linear is not registered or enabled. An inert versioned manifest
-and additive generic source-link contracts may precede runtime registration;
+Linear is not registered or enabled. The inert `linearProviderManifestV1` and
+strict v1 issue/project projection and selected-scope schemas are exported for
+conformance work. They do not widen GitHub v1/v2, generic source-reader v1, or
+Gmail draft capabilities. The candidate is deliberately absent from the runtime
+registry and its immutable history; registration pins its exact verified hash.
+Additive generic source-link contracts may precede runtime registration;
 registration requires deterministic provider conformance and browser/MCP parity.
 Hosted read/create enablement requires the separate live evidence gates. Keep
 GitHub transition authority and Gmail-owned draft contracts unchanged.
@@ -40,6 +44,32 @@ Unknown outcomes retain a durable no-redispatch state until exact recovery;
 `LIN-08` must prove targeted permission and duplicate safety before live use.
 The ADR fixes retention and cleanup bounds, independent kill switches, and
 local-only disconnect/deletion consequences.
+
+The initial storage migration `0048_keen_aqueduct` creates only
+`linear_connection_scopes`, `linear_source_metadata`, and
+`linear_work_observations`, plus their constraints and retention index. It does
+not alter deployed tables or provider checks. Generic source resources remain
+canonical identity authority; Linear metadata references the exact owner and
+provider, while observations require matching connection and resource workspace
+fences. The eventual writer must verify the provider subject, full raw canonical
+identity and digest, fresh grant/scope versions, and the strict projection before
+writing. JSON database bounds and key allowlists supplement that application
+validation; they do not replace it.
+
+Scope selection includes issues without projects explicitly, deduplicates team
+IDs, and bounds the combined selected-resource count. Issue/project status,
+relationships, exact dates/timeframes and safe canonical links have separate
+kind-aware validation. Connection teardown cascades transient observations while
+allowing linked minimal source metadata to remain. Retention maintenance and the
+generic source writer/read/detach capabilities follow in later implementation
+slices; the inert tables alone do not grant capture or publication authority.
+
+Rolling deployment is safe because preceding binaries neither read nor write
+these new tables. Rollback stops new provider work and leaves additive storage
+for a forward fix. Do not drop the tables as an application rollback, run a
+production preparer, backfill unrelated sources, or modify the migration ledger
+after this migration is released. Database release still uses the serialized
+automatic migration policy and advisory lock.
 
 ### Implemented registry
 
