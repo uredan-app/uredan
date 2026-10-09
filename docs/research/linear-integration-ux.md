@@ -944,6 +944,14 @@ host/panel revalidation using the existing owner-scoped task path. Failure of
 that follow-up read never re-dispatches a confirmed DELETE. Source rollback and
 Undo never restore an old title, notes, placement or whole-task snapshot.
 
+The current capture hook suppresses captured row IDs for the lifetime of its
+owner scope, including after a query retry. Retain each suppressed row's exact
+task/link result instead. Confirmed detach releases only matching task/link
+suppression and requests an authoritative browse refresh; it never exposes a
+different newer association or clears another pending capture. Queued Undo and
+unknown/failed detach do not release the source row. Cover this regression with
+hook and composed-host tests before claiming that unlink makes work available.
+
 **Responsive and focus contract.** Use paired Stone tokens, Figtree, existing
 icons/radii and Base UI; no brand or public primitive change is needed. Unlink,
 Keep linked, confirm, Undo and retry have 44 px narrow targets and wrapped copy.
