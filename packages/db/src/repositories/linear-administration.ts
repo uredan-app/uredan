@@ -10,7 +10,8 @@ import {
   integrationProviderSubjects,
   integrationSourceResources,
   linearConnectionScopes,
-  linearWorkObservations
+  linearWorkObservations,
+  taskIntegrationSourceLinks
 } from "../schema";
 import {
   IntegrationConnectionError,
@@ -401,6 +402,17 @@ export function createLinearAdministrationRepository(database: Database = getDb(
             and(
               eq(integrationProviderSubjects.ownerId, ownerId),
               eq(integrationProviderSubjects.provider, "linear")
+            )
+          );
+        // Account deletion removes active and detached associations before their
+        // restrictive resource FK. Capture receipts cascade; canonical tasks stay
+        // intact until identity deletion. Ordinary disconnect never uses this purge.
+        await scoped
+          .delete(taskIntegrationSourceLinks)
+          .where(
+            and(
+              eq(taskIntegrationSourceLinks.ownerId, ownerId),
+              eq(taskIntegrationSourceLinks.provider, "linear")
             )
           );
         await scoped

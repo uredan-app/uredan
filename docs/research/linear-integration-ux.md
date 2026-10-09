@@ -1206,3 +1206,85 @@ part of acceptance.
    provider acknowledgement, permission/identity/schema evidence, content-free
    telemetry, cleanup, and independent rollback. Deterministic mocks or green CI
    do not replace provider conformance or production enablement evidence.
+
+### Linear account-deletion cleanup UX impact (2026-10-09)
+
+**Outcome and frequency.** An owner who explicitly deletes their Uredan account
+can complete that infrequent destructive action after capturing a Linear issue
+or project, including a source they subsequently unlinked. Linear objects are
+never deleted. This is a narrow repair of the account-cleanup contract accepted
+in ADR 0052, not a new workflow or provider release.
+
+**Existing journey and evidence.** Settings already presents Delete account,
+the existing confirmation and pending/error state. The authenticated account
+DELETE validates the owner/session, cancels renewable billing, obtains the
+owner deletion fence, and invokes Linear cleanup before removing the Neon
+identity. The cleanup transaction removes connections and resources, but an
+active or detached task source has a restrictive resource foreign key and can
+prevent that cleanup. Existing credential tests purge only an uncaptured
+account; capture tests remove the profile directly and do not exercise this
+pre-identity cleanup. Revalidate the exact accepted account-deletion pattern
+in ADR 0052 and the existing Settings/route implementation; another product's
+deletion UI would not change this database ordering. Local mock account DELETE
+returns immediately without this database path, so a rendered mock journey
+cannot prove the repair. Use an isolated, synthetic PostgreSQL database instead.
+
+**Options and decision.** Delete this owner's Linear source links before its
+Linear resources, under the existing transaction and owner advisory lock.
+Minimal capture receipts cascade with the links. Reject deleting canonical
+tasks early: it bypasses the existing identity-deletion sequence and could
+erase unrelated planning data if later cleanup fails. Reject weakening the
+restrictive resource foreign key: ordinary retention or disconnect must not
+silently remove links and their recovery evidence. Do not apply this account
+purge to ordinary connection disconnect or observation expiry.
+
+**Steps, states and data authority.** Keep Settings → Delete my account → Delete permanently and the same
+cancellation, completion and focus behavior; the step-count delta is zero.
+Existing pending/disabled/error and destructive confirmation states apply.
+The client clears its replica before DELETE and retains its existing failure
+recovery message and online restoration path; this fix adds no client rollback.
+Read-only entitlement does not prevent explicit account administration. Local
+purge failure still stops identity deletion, clears the deletion claim through
+the existing route, and exposes the existing bounded error. The transaction
+must roll back removed credentials, observations, links and receipts together.
+Successful local cleanup can proceed after unconfirmed remote revocation,
+including disabled rollout or unavailable credential keys. A retry is
+idempotent. Keep canonical task fields, another owner's Linear state, and this
+owner's other provider state intact until their own cleanup stage. Server
+ownership, billing cancellation and identity deletion remain authoritative.
+
+**Design and input modes.** The brand guide, UI guide, logo, tokens, Base UI
+primitives and shared stories remain applicable. No surface, layout, animation,
+keyboard/touch control, focus transition or viewport behavior changes; desktop,
+375 px, reduced motion and offline presentation retain the existing Settings
+contract. There is no source-level Undo for explicit account deletion.
+
+**Whole-journey verification plan.** Reproduce the restrictive-FK failure with
+real issue/project capture and minimal receipts. Prove cleanup for active and
+detached links, owner/provider isolation, canonical task preservation and repeat
+purge. Inject a resource-delete failure and prove the whole transaction rolls
+back. Re-run account route and Linear service tests for billing/fence ordering,
+lost keys, default-off cleanup, local failure before identity deletion and
+best-effort remote revocation. Run relevant repository gates and actual PR CI.
+Scheduled retention/reconciliation and live-provider certification remain
+separate LIN-11/LIN-12 requirements.
+
+**Focused verification evidence.** Six real PostgreSQL capture cases reproduced
+the restrictive resource-FK failure before the ordering change. After the fix,
+89 capture/credential/source cases pass, including issue/project cleanup in
+active, detached, Trash and disconnected states. Canonical tasks, change
+records, organization and Trash entries remain identical; another owner's
+Linear resource/link and this owner's Gmail resource/link survive. Repeated
+purge succeeds. A provider-resource delete trigger injects a known database
+failure after link deletion; credentials, observations, metadata, source links
+and minimal capture receipts roll back to the original records. Thirty-one
+account-route, Linear-service and disabled-billing checks pass, including local
+purge before best-effort revoke with both Linear gates off and no remote work
+after a failed local purge. These synthetic checks do not certify live OAuth,
+provider deletion/revocation or scheduled retention.
+
+The complete seven-file Linear PostgreSQL suite passes all 162 cases. Full root
+checks pass with 2,086 app tests and 59 conditional integration skips, all three
+builds pass (two reused unchanged build inputs), and the 52-migration/schema
+check passes. No schema, public capability, shared UI or environment change is
+required for this cleanup ordering repair.

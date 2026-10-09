@@ -529,4 +529,25 @@ describe("Linear authenticated connection coordinator", () => {
     f.administration.purgeOwnerData.mockRejectedValueOnce(new Error("database unavailable"));
     await expect(f.service.accountDeletion(ownerId)).rejects.toMatchObject({ code: "unavailable" });
   });
+
+  it("purges account data with both gates off before revoke and stops remote work on local failure", async () => {
+    const f = fixture({
+      UREDAN_LINEAR_ENABLED: "false",
+      UREDAN_WORK_SOURCES_ENABLED: "false",
+      UREDAN_LINEAR_ISSUE_CREATE_ENABLED: "false"
+    });
+    f.revokeToken.mockImplementationOnce(async () => {
+      expect(f.administration.purgeOwnerData).toHaveBeenCalledWith(ownerId);
+      throw new Error("synthetic remote revoke unavailable");
+    });
+    expect(await f.service.accountDeletion(ownerId)).toEqual({ remoteUnconfirmed: 1 });
+    expect(f.revokeToken).toHaveBeenCalledWith({ token: stored.refreshToken, fetch: undefined });
+
+    f.revokeToken.mockClear();
+    f.administration.purgeOwnerData.mockRejectedValueOnce(
+      new Error("synthetic local purge failure")
+    );
+    await expect(f.service.accountDeletion(ownerId)).rejects.toMatchObject({ code: "unavailable" });
+    expect(f.revokeToken).not.toHaveBeenCalled();
+  });
 });
