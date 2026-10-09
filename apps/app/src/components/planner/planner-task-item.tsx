@@ -432,6 +432,8 @@ export function DropZone({
       aria-busy={busy || undefined}
       className={cn(
         "rounded-xl outline-none transition-[background-color,box-shadow] data-[drop-target]:bg-muted/35 data-[drop-target]:shadow-[inset_0_0_0_1px_var(--border)] motion-reduce:transition-none",
+        externalDropTarget &&
+          "relative after:pointer-events-none after:absolute after:inset-0 after:z-10 after:rounded-[inherit] after:border after:border-border-strong",
         className
       )}
     >

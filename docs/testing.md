@@ -42,6 +42,27 @@ ordinary shared-runner smoke. It remains in the complete manual browser matrix a
 with `pnpm --filter @uredan/app test:e2e:performance`. Deterministic drag collision unit coverage
 and the stable functional browser smoke remain pull-request gates.
 
+Linear native drag has an isolated configured-host browser suite:
+
+```sh
+pnpm --filter @uredan/app test:e2e:linear-drag
+```
+
+Its localhost-only Vite fixture composes the real Planner/Tasks clients, source
+controls, drag session, destination selection and transport parsers. Test-only
+navigation, shell surroundings and synthetic intercepted API responses avoid
+enabling Linear in mock mode or adding a production test route. It verifies
+native gestures and actual rendered geometry in desktop Chromium/WebKit, plus
+touch capture at 375 px. Chromium desktop/touch run in the affected browser CI
+lane; the complete local command includes WebKit. Browser fixture/spec edits
+also trigger that lane. This is presentation evidence; it does not certify a
+live provider grant, authentication, persistence or publication. Those retain
+their separate application/PostgreSQL and live-conformance gates.
+
+The fixture binds only to `127.0.0.1:3002` and fails if that port is occupied.
+Traces, failure screenshots and successful drop-cue screenshots are written
+under `apps/app/test-results/linear-drag`.
+
 Affected app and website builds normally run as exact-head Vercel Previews. The required GitHub job
 waits for the corresponding `Vercel – uredan-app` or `Vercel – uredan-web` status. A discovered
 Preview failure fails CI. If an expected status does not appear, GitHub builds only the affected

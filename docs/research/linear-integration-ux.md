@@ -592,6 +592,12 @@ neutral surfaces and no new motion; loading/empty/error/unknown/read-only
 behavior remains the capture contract, and no destructive/provider action is
 introduced.
 
+Rendered screenshot inspection also confirms that opaque column/card children
+can cover a parent's inset shadow. The active destination therefore uses a
+pointer-transparent neutral border above that surface; Planner's exact row
+anchor additionally shows its before-row line. This is transient presentation,
+does not cover controls with a hit target and adds no motion or flow step.
+
 Verification will cover native drag session admission/cancel/replay, source
 and owner changes, valid day/backlog/Braindump/Tasks placement and exact
 anchors, placeholders/source-panel/hidden/completed/ambiguous/read-only
@@ -600,6 +606,33 @@ recovery. Shared browser interactions and rendered inspection verify tab
 semantics and noninteractive row activation; composed-host tests verify the
 same placement inputs as Add/Add to. Rendered configured-host geometry and
 live conformance must be reported separately from DOM fixtures.
+
+Completed evidence for this refinement: 72 session/destination/Planner helper
+cases and 35 composed-host cases pass; the broader focused host/GitHub/drag
+regression run passes 164 cases. The isolated real-host browser fixture passes
+39 cases across Chromium/WebKit desktop and Chromium touch: valid empty
+day, materialized weekly backlog, explicit Braindump, Today/Tasks/Important/List,
+actual Planner row anchor, Tasks default order, project-one-task capture,
+Escape/outside cancellation, read-only and original-intent retry after source
+filtering. After visual inspection exposed a covered inset shadow, the final
+neutral border refinement passes eight additional two-engine light/dark,
+reduced-motion capture/cue cases; screenshots confirm its rendered visibility.
+Production mock capture/details smoke passes eight cases at 375/1280 px in
+Chromium/WebKit. The fixture preserves the 48 px shell geometry while using
+test-only shell/navigation surroundings and synthetic intercepted responses;
+it establishes native presentation behavior, not live OAuth, account, provider
+or server-persistence conformance.
+
+Root gates pass with 1,874 app tests (59 opt-in integration skips), all 572
+Storybook cases in 78 files pass, all three builds and the subsequent final app
+build pass, and the 52-migration check passes. CI now runs the isolated Chromium
+desktop/touch suite when browser work is affected; test-fixture/spec edits also
+trigger it. Vite/Tailwind test-only dependencies reuse versions already present
+in the lockfile. The provider is still unregistered/default-off, and existing
+source authority, canonical capture transactions, frozen browser/MCP contracts,
+rollout and outbound-conformance gates are unchanged. View task/provenance,
+detach Undo, outbound-created exclusion and remaining whole-journey/live
+certification are separate unfinished work.
 
 ### Observation persistence evidence (2026-10-09)
 

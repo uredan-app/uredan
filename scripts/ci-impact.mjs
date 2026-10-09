@@ -59,7 +59,12 @@ function isUnitOrStoryPath(path) {
 }
 
 function isBrowserRelevant(path) {
-  if (path.startsWith("apps/app/e2e/")) return true;
+  if (
+    path.startsWith("apps/app/e2e/") ||
+    path.startsWith("apps/app/e2e-linear/") ||
+    path.startsWith("apps/app/test-fixtures/linear-drag/")
+  )
+    return true;
   if (isUnitOrStoryPath(path)) return false;
   if (matchesAny(path, APP_SERVER_ONLY_PATHS)) return false;
   return matchesAny(path, BROWSER_RUNTIME_PATHS);
@@ -71,6 +76,8 @@ function isReleaseNeutral(path) {
     path.startsWith(".agents/") ||
     path.startsWith("apps/storybook/") ||
     path.startsWith("apps/app/e2e/") ||
+    path.startsWith("apps/app/e2e-linear/") ||
+    path.startsWith("apps/app/test-fixtures/linear-drag/") ||
     /(?:^|\/)(?:__tests__|__screenshots__)\//.test(path) ||
     /\.(?:spec|stories|test)\.[cm]?[jt]sx?$/.test(path)
   );

@@ -9930,7 +9930,11 @@ export function TasksClient({
               data-work-source-drop-target={
                 linearWorkDrag.destination?.key === "tasks-view" || undefined
               }
-              className="grid gap-2 rounded-lg data-[work-source-drop-target]:bg-muted/35 data-[work-source-drop-target]:shadow-[inset_0_0_0_1px_var(--border)]"
+              className={cn(
+                "grid gap-2 rounded-lg",
+                linearWorkDrag.destination?.key === "tasks-view" &&
+                  "relative bg-muted/35 after:pointer-events-none after:absolute after:inset-0 after:z-10 after:rounded-[inherit] after:border after:border-border-strong"
+              )}
             >
               {taskViewComposer ? (
                 <TaskComposer

@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Isolated Linear host browser fixture</title>
+  </head>
+  <body>
+    <header
+      style="
+        height: 3rem;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 1rem;
+        padding: 0 1rem;
+      "
+      aria-label="Synthetic product shell"
+    >
+      <div id="synthetic-shell-center" style="display: flex; gap: 0.5rem"></div>
+      <div id="synthetic-shell-actions" style="display: flex; gap: 0.5rem"></div>
+    </header>
+    <div id="root"></div>
+    <script type="module" src="/main.tsx"></script>
+  </body>
+</html>

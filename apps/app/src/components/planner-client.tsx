@@ -6406,7 +6406,9 @@ export function PlannerClient({
     return (
       <DropZone
         id={BRAINDUMP_GROUP}
-        externalDropTarget={linearWorkDrag.destination?.key === BRAINDUMP_GROUP}
+        externalDropTarget={
+          activeWorkRailMode === "braindump" && linearWorkDrag.destination?.key === BRAINDUMP_GROUP
+        }
         label="Braindump"
         dimension="planning"
         terminalIndex={braindumpTerminalIndex}
