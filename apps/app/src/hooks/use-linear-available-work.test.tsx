@@ -518,3 +518,58 @@ describe("Linear capture result and receipt state", () => {
     expect(linearAvailableWorkClient.capture).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("confirmed exact-link release of captured Linear work", () => {
+  it("keeps suppression through ordinary retry and releases only the detached association on fresh browse", async () => {
+    await mount();
+    const issue = state.items.find(({ id }) => id === f.issue)!;
+    const project = state.items.find(({ id }) => id === f.project)!;
+    vi.mocked(linearAvailableWorkClient.capture).mockImplementation(async (request, itemId) => ({
+      ...result(request, itemId),
+      ...(itemId === f.project ? { taskId: f.project, linkId: f.workspace } : {})
+    }));
+    await action(() => state.add(issue));
+    await action(() => state.add(project));
+    await act(async () => state.retry());
+    await debounce();
+    expect(state.items).toEqual([]);
+    await act(async () => state.releaseCapturedLink(f.task, f.link));
+    expect(state.items).toEqual([]);
+    await debounce();
+    expect(state.items.map(({ id }) => id)).toEqual([f.issue]);
+    expect(linearAvailableWorkClient.capture).toHaveBeenCalledTimes(2);
+    expect(props.onCaptureResult).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not release a newer association or another task from an old detach acknowledgement", async () => {
+    await mount();
+    vi.mocked(linearAvailableWorkClient.capture).mockImplementationOnce(async (request) => ({
+      ...result(request),
+      linkId: f.workspace
+    }));
+    await action(() => state.add(state.items[0]!));
+    await act(async () => state.releaseCapturedLink(f.task, f.link));
+    await debounce();
+    expect(state.items.map(({ id }) => id)).toEqual([f.project]);
+    await act(async () => state.releaseCapturedLink(f.project, f.workspace));
+    await debounce();
+    expect(state.items.map(({ id }) => id)).toEqual([f.project]);
+    await act(async () => state.releaseCapturedLink(f.task, f.workspace));
+    await debounce();
+    expect(state.items.map(({ id }) => id)).toEqual([f.issue, f.project]);
+    expect(linearAvailableWorkClient.capture).toHaveBeenCalledOnce();
+  });
+
+  it("ignores an old-owner release callback after the next owner captures its own association", async () => {
+    await mount();
+    const oldRelease = state.releaseCapturedLink;
+    await render({ ownerId: anotherOwner });
+    await debounce();
+    await action(() => state.add(state.items[0]!));
+    const before = vi.mocked(linearAvailableWorkClient.list).mock.calls.length;
+    await act(async () => oldRelease(f.task, f.link));
+    await debounce();
+    expect(linearAvailableWorkClient.list).toHaveBeenCalledTimes(before);
+    expect(state.items.map(({ id }) => id)).toEqual([f.project]);
+  });
+});

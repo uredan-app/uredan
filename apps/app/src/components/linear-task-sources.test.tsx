@@ -16,7 +16,8 @@ const props: ComponentProps<typeof LinearTaskSources> = {
   taskTitle: "My renamed local task",
   ownerId: f.account,
   mode: "live" as const,
-  online: true
+  online: true,
+  readOnly: false
 };
 async function render(changes: Partial<typeof props> = {}) {
   await act(async () => root.render(<LinearTaskSources {...props} {...changes} />));
@@ -62,7 +63,7 @@ describe("lazy retained Linear task sources", () => {
       );
       expect(container.textContent).not.toContain("Local edit without source mutation");
       expect(fetcher.mock.calls[0]![1]?.method).toBe("GET");
-      expect(container.querySelector("button")).toBeNull();
+      expect(container.querySelector("button")?.textContent).toBe("Unlink");
     } finally {
       input.remove();
     }

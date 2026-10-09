@@ -885,6 +885,129 @@ checks pass with 2,022 app tests and 59 conditional integration skips; all three
 builds and the 52-migration/schema check pass. No feature UI uses the adapter yet,
 so these checks do not claim confirmation/Undo or live-provider certification.
 
+### Local Linear Unlink and Undo composition (2026-10-09)
+
+**Outcome, frequency and baseline.** An owner occasionally removes a retained
+Linear association while keeping the canonical task and provider resource.
+The existing task-details source area is the insertion point. GitHub/Gmail
+already use **Unlink → Unlink task**, followed by five-second Undo, with a
+5.5-second delayed local DELETE. Keep linked/Escape returns to Unlink; removal
+focuses the task completion control when the source trigger disappears.
+Accepted source/notification research and ADR 0052 cover this exact pattern.
+The preceding desktop/WebKit/375 px source-detail verification remains the
+baseline; the existing source confirmation, notification interaction/a11y
+stories and current host handlers were revalidated on 2026-10-09. No additional
+external workflow research changes this narrow extension. Ordinary planning,
+capture, editing and completion gain zero steps. The occasional new Linear
+unlink uses the same two actions after opening details, with optional Undo.
+
+**Options and decision.** Reuse the existing source-area Button, alertdialog and
+notification rather than adding a menu destination or integration-management
+step. Immediate detach followed by a new server relink is rejected: Undo must
+cancel undispatched work, not create unsupported relinking authority. A timer
+inside the reader would lose recovery when details close. Use a bounded,
+transient browser coordinator keyed by owner/task/link for the original immutable
+intent and operation phase. It contains no task snapshot, title/notes, tokens,
+provider body or persistent replica state. In-app route changes preserve the
+queued intent and Undo; another matching reader can apply its source-only
+overlay. Notification copy need not retain a private task title. Observed owner
+changes cancel undispatched work and prevent older feedback from appearing to
+the new owner. A full document reload loses undispatched JavaScript work, as
+with existing Undo; a new exact source read is authoritative and never dispatches
+an automatic replacement unlink. No new account flow or navigation block is
+introduced.
+
+**States, authority and rollback.** Enable Unlink only for a freshly checked
+source in an online writable active-task detail. Capture rollout and account
+availability do not gate this local operation: a disconnected source can still
+be removed. Read-only, offline, loading/error and Trash states keep text and
+provide no mutation. Confirm removes only source presentation and offers Undo
+before the timer dispatches. Closing details or changing ordinary routes does
+not undo the confirmed intent. A known offline transition before dispatch
+cancels queued work and restores the source with bounded explanatory feedback;
+once dispatched, network loss is unknown and never claims successful Undo.
+Current server owner, entitlement, exact link version and idempotency receipt
+remain authoritative. New-owner callbacks, disposed readers and late requests
+cannot paint old source data or move focus.
+
+The coordinator single-flights one original intent per link. A known initial
+rejection restores only source presentation and reloads current source authority;
+a changed link/version needs fresh review. Unknown result keeps a bounded
+**Unlink result not confirmed** state and an explicit original-intent retry,
+with Open/Unlink disabled while unsettled. Later rejection cannot clear earlier
+uncertainty. Retry replays the identical task/link/version/key and never issues
+provider requests or auto-retries. An authoritative read showing that exact
+association absent settles local source removal; a still-present link alone
+cannot prove an in-flight mutation failed. A different newer link is not hidden
+or mutated by the old intent. Known commit requests canonical task-version and
+host/panel revalidation using the existing owner-scoped task path. Failure of
+that follow-up read never re-dispatches a confirmed DELETE. Source rollback and
+Undo never restore an old title, notes, placement or whole-task snapshot.
+
+The current capture hook suppresses captured row IDs for the lifetime of its
+owner scope, including after a query retry. Retain each suppressed row's exact
+task/link result instead. Confirmed detach releases only matching task/link
+suppression and requests an authoritative browse refresh; it never exposes a
+different newer association or clears another pending capture. Queued Undo and
+unknown/failed detach do not release the source row. Cover this regression with
+hook and composed-host tests before claiming that unlink makes work available.
+
+**Responsive and focus contract.** Use paired Stone tokens, Figtree, existing
+icons/radii and Base UI; no brand or public primitive change is needed. Unlink,
+Keep linked, confirm, Undo and retry have 44 px narrow targets and wrapped copy.
+Keyboard/touch use the same actions. Keep linked and nested Escape return to
+the source trigger without closing task details. Confirm returns to the existing
+completion control after the removed trigger; Undo can focus the restored Unlink
+only while the same owner/task details remain open. Background completion,
+retry/reconciliation and late callbacks never take focus. Source error states
+remain secondary to editable task fields. Existing reduced-motion dialog/toast
+behavior applies without introducing animation.
+
+**Whole-journey verification.** Cover delayed dispatch, pre-dispatch Undo,
+single-flight/independent links, close/reopen and same-owner route lifetime,
+owner changes, offline/read-only/Trash and disconnected/capture-disabled states.
+Test known rejection, lost/malformed acknowledgements, exact-intent retry,
+authoritative absence, late reads, task-version reconciliation and notes edited
+during pending source work. Exercise actual Planner/Tasks with Chromium and
+WebKit, keyboard/pointer, 375 px touch, nested Escape and focus return; inspect
+narrow light/dark/reduced-motion layouts and accessibility. Re-run ordinary
+capture/details and legacy source unlink regression coverage plus relevant root
+checks/builds. The existing versioned browser/MCP detach remains unchanged;
+no schema, capability, dependency, environment or deployment enablement is part
+of this composition. LIN-07 cannot close until this journey and its remaining
+outbound/lifecycle criteria are verified.
+
+### Local Unlink verification (2026-10-09)
+
+The composed source action uses the existing confirmation and notification.
+Undo restores only the exact source and returns focus after the toaster's
+synchronous prior-focus handler; another queued source does not receive that
+focus. Source text and actions stay secondary to editable task fields. Both
+hosts retain the original request across ordinary details/route lifetimes,
+revalidate canonical data and release only the matching captured-row ledger
+entry after confirmed detach. A failed follow-up read never repeats DELETE.
+
+Verification includes 31 coordinator, 17 local-reader interaction and 47 actual
+Planner/Tasks DOM cases, plus the existing strict detach and source-read
+contracts. All 100 Chromium/WebKit desktop journeys and all three 375 px touch
+journeys pass, including nested Escape/Keep linked focus, Undo and edited notes,
+same-owner host replacement, unknown original-intent replay, rejection,
+disconnect/capture disabled, offline cancellation, read-only and Trash. Axe
+checks cover the confirmation; dark/reduced-motion/narrow screenshots were
+inspected. A Planner notes update after removal uses the reconciled task
+version. The mobile Tasks source rail remains hidden: its retained-source action
+is reached through the existing mobile task-details control, with no added
+navigation step.
+
+The isolated native harness uses synthetic HTTP responses and canonical route
+props, and its offline replica has no production authentication binding.
+Reconnect storage warnings from that synthetic setup are not live replica
+certification. Root checks pass with 2,085 app cases and 59 conditional
+integration skips; all three builds pass. The reused shared primitive
+Storybook gate passes 583 cases from its unchanged cached inputs. These checks
+do not certify Linear OAuth, targeted outbound permission or a live workspace,
+and do not satisfy the separate outbound-created/lifecycle and rollout gates.
+
 ### Remaining implementation verification
 
 The additive Available work v3 read contract keeps one provider per request.

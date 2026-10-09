@@ -74,11 +74,13 @@ import {
 } from "@/lib/task-inspector-history";
 import { useActivePageRevalidation } from "@/hooks/use-active-page-revalidation";
 import { plannerDateAvailableWorkDestination, useAvailableWork } from "@/hooks/use-available-work";
+import { useTaskSourceUnlinkRevalidation } from "@/hooks/use-task-source-unlink-revalidation";
 import { useLinearAvailableWork } from "@/hooks/use-linear-available-work";
 import { useLinearWorkDrag } from "@/hooks/use-linear-work-drag";
 import { linearPlannerDropDestination } from "@/lib/linear-work-drop-destination";
 import { useLinearCaptureFeedback } from "@/hooks/use-linear-capture-feedback";
 import { useWorkSourceRailFocus } from "@/hooks/use-work-source-rail-focus";
+import { detachTaskIntegrationSourceV2 } from "@/lib/task-integration-source-detach-client";
 import { linearAvailableWorkPanelProps } from "@/lib/linear-available-work-panel-props";
 import { useDesktopFinePointer } from "@/hooks/use-desktop-fine-pointer";
 import { useOfflineQuickAdd } from "@/hooks/use-offline-quick-add";
@@ -1067,6 +1069,16 @@ export function PlannerClient({
     defaultDestination: availableWorkDefaultDestination,
     destinations: availableWorkDestinations,
     onCaptureResult: linearCaptureFeedback
+  });
+  useTaskSourceUnlinkRevalidation({
+    mode,
+    ownerId: user.id ?? null,
+    onConfirmed: async (taskId, linkId) => {
+      linearAvailableWork.releaseCapturedLink(taskId, linkId);
+      mutationRevisionRef.current += 1;
+      if (usesReplica) await syncReplica();
+      else requestPlannerRevalidation();
+    }
   });
   const [workRailMode, setWorkRailMode] = useState<"braindump" | "github" | "linear">("braindump");
   const githubAvailable = workSourcesEnabled && availableWork.sourcesConfigured;
@@ -7461,6 +7473,11 @@ export function PlannerClient({
                 plannerRangePlacementBlocked
                   ? "Load all planner tasks before changing its date."
                   : undefined
+              }
+              dispatchSourceUnlink={(intent) =>
+                enqueueMutationRef.current([taskQueueKey(intent.taskId)], () =>
+                  detachTaskIntegrationSourceV2(intent)
+                )
               }
               prepareTask={prepareTaskForCanonicalMutation}
               onSuggestDuration={

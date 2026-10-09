@@ -1,3 +1,4 @@
+import AxeBuilder from "@axe-core/playwright";
 import { test, expect } from "@playwright/test";
 import { mount, setup } from "./fixture";
 import { linearAvailableIds as f } from "../test-fixtures/linear-available";
@@ -42,3 +43,61 @@ test("keeps Planner capture and optional task inspection usable by touch without
   );
   expect(fixture.unexpected).toEqual([]);
 });
+
+for (const host of ["planner", "tasks"] as const) {
+  test(`${host} local source confirmation and Undo remain usable at 375px with dark reduced motion`, async ({
+    page
+  }, testInfo) => {
+    const fixture = await setup(page);
+    await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
+    if (host === "tasks") {
+      // Tasks keeps its desktop source rail hidden at this width. Retained
+      // source actions belong to the existing mobile task-details journey.
+      await page.goto("/?host=tasks&seed=row&linearEnabled=false&appearance=dark");
+      await page
+        .getByRole("button", { name: "View details for Existing synthetic task", exact: true })
+        .tap();
+    } else {
+      await mount(page, host, "&appearance=dark");
+      await page
+        .locator(`#${host}-linear-available-work [data-available-work-item="${f.issue}"]`)
+        .locator("button")
+        .filter({ hasText: /^Add$/ })
+        .tap();
+      await page.getByRole("button", { name: "View task", exact: true }).tap();
+    }
+    const details = page.locator("[data-task-details-dialog]");
+    const unlink = details.getByRole("button", { name: "Unlink", exact: true });
+    await unlink.scrollIntoViewIfNeeded();
+    expect((await unlink.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    await unlink.tap();
+    const review = page.getByRole("alertdialog");
+    for (const label of ["Keep linked", "Unlink task"])
+      expect(
+        (await review.getByRole("button", { name: label, exact: true }).boundingBox())!.height
+      ).toBeGreaterThanOrEqual(44);
+    expect(await review.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(
+      true
+    );
+    const accessibility = await new AxeBuilder({ page })
+      .include('[role="alertdialog"]')
+      .exclude("[data-base-ui-focus-guard]")
+      .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
+      .analyze();
+    expect(accessibility.violations).toEqual([]);
+    await page.screenshot({ path: testInfo.outputPath(`${host}-unlink-review-touch-dark.png`) });
+    await review.getByRole("button", { name: "Unlink task", exact: true }).tap();
+    const undo = page.getByRole("button", { name: "Undo", exact: true });
+    expect((await undo.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    await undo.tap();
+    await expect(unlink).toBeFocused();
+    await expect(
+      details.getByRole("region", { name: "Linear sources" }).getByRole("link")
+    ).toBeVisible();
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)
+    ).toBe(true);
+    expect(fixture.detaches).toEqual([]);
+    expect(fixture.unexpected).toEqual([]);
+  });
+}
