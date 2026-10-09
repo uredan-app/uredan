@@ -45,6 +45,35 @@ Unknown outcomes retain a durable no-redispatch state until exact recovery;
 The ADR fixes retention and cleanup bounds, independent kill switches, and
 local-only disconnect/deletion consequences.
 
+`linear-work-provider.ts` supplies six fixed metadata-only GraphQL reads:
+accessible team catalog, selected-team project catalog, issue/project pages,
+and exact UUID issue/project refetch. Every response reconfirms the same
+viewer/workspace UUID; its current provider-confirmed workspace URL key
+validates links after a rename. Each issue and project must satisfy the
+server-selected teams and optional project restrictions. A multi-team project
+returns once, with only selected accessible team context. Issue relationships
+use exact assignee/creator IDs; project membership queries only the current
+viewer, rather than collecting a workspace's people. Unknown state categories
+remain informational and cannot become active work.
+
+Read sessions bound each response to 512 KiB, each request to ten seconds,
+each reported query complexity to 7,500, and each session to two minutes,
+250 requests and 7,500 projected resources. Explicit page sizes are 50 issues,
+10 projects, 50 teams and 20 catalog projects; nested project teams are bounded
+to 100 selected teams and membership to one exact viewer. HTTP 200 with any
+GraphQL error, malformed/null fields, oversize pages or incomplete nested
+pagination fails the read. Request, endpoint and complexity quota headers use
+provider reset times in epoch milliseconds, with a one-to-900-second backoff;
+`RATELIMITED` errors also stop future requests in that session.
+
+Private continuation handles bind the operation, exact scope and refinements
+to one server session and one use. They cannot be serialized, cloned or reused
+as browser/MCP cursor authority. Durable client pagination and the fenced
+observation coordinator remain separate implementation work. Page completion
+does not imply resource absence or deletion, and an incremental read never
+replaces a complete snapshot. The adapter alone does not write observations,
+create a Uredan task, expose credentials or authorize Linear publication.
+
 The initial storage migration `0048_keen_aqueduct` creates only
 `linear_connection_scopes`, `linear_source_metadata`, and
 `linear_work_observations`, plus their constraints and retention index. It does

@@ -7,6 +7,17 @@ and [LIN-01 #661](https://github.com/uredan-app/uredan/issues/661).
 This brief separates accepted Uredan behavior, public provider facts, observed
 local behavior, and outstanding live conformance. It is not release evidence.
 
+The bounded read adapter was checked on 2026-10-09 against Linear's
+[GraphQL error handling](https://linear.app/developers/graphql),
+[cursor pagination](https://linear.app/developers/pagination),
+[filtering](https://linear.app/developers/filtering), and
+[quota/reset contract](https://linear.app/developers/rate-limiting). All six
+fixed operations validate against the official `linear/linear` SDK schema at
+commit `7d2bc4279f1887cf763c59f9a173d9c590620023` (2026-10-07). This verifies
+public query shape, not private-team visibility or live provider conformance.
+It retains the accepted metadata-only projection, explicit selected scope,
+optional assignment refinement and zero additional ordinary planning steps.
+
 ## User outcome and frequency
 
 A single Uredan owner connects their own Linear accounts, browses selected work,
