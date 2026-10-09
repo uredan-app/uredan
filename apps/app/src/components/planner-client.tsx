@@ -75,6 +75,8 @@ import {
 import { useActivePageRevalidation } from "@/hooks/use-active-page-revalidation";
 import { plannerDateAvailableWorkDestination, useAvailableWork } from "@/hooks/use-available-work";
 import { useLinearAvailableWork } from "@/hooks/use-linear-available-work";
+import { useLinearWorkDrag } from "@/hooks/use-linear-work-drag";
+import { linearPlannerDropDestination } from "@/lib/linear-work-drop-destination";
 import { useWorkSourceRailFocus } from "@/hooks/use-work-source-rail-focus";
 import { linearAvailableWorkPanelProps } from "@/lib/linear-available-work-panel-props";
 import { useDesktopFinePointer } from "@/hooks/use-desktop-fine-pointer";
@@ -1074,53 +1076,6 @@ export function PlannerClient({
       ? workRailMode
       : "braindump";
   const workSourceFocus = useWorkSourceRailFocus("planner", activeWorkRailMode);
-  const workSourceNavigation = (
-    <WorkSourceTabs
-      value={activeWorkRailMode}
-      tabs={[
-        {
-          id: "braindump",
-          label: "Braindump",
-          icon: <InboxIcon />,
-          panelId: "planner-desktop-braindump-content"
-        },
-        ...(githubAvailable
-          ? [
-              {
-                id: "github",
-                label: "GitHub",
-                icon: <GitHubIcon />,
-                panelId: "planner-available-work-content",
-                hasNewItems: availableWork.hasUnseenItems
-              }
-            ]
-          : []),
-        ...(linearAvailable
-          ? [
-              {
-                id: "linear",
-                label: "Linear",
-                icon: <LayersIcon />,
-                panelId: "planner-linear-available-work-content",
-                hasNewItems: linearAvailableWork.hasUnseenItems
-              }
-            ]
-          : [])
-      ]}
-      onValueChange={(value) => {
-        if (
-          value === "braindump" ||
-          (value === "github" && githubAvailable) ||
-          (value === "linear" && linearAvailable)
-        ) {
-          setWorkRailMode(value);
-          requestAnimationFrame(() => {
-            document.querySelector<HTMLElement>(`[data-work-source-tab="${value}"]`)?.focus();
-          });
-        }
-      }}
-    />
-  );
 
   useEffect(() => {
     if (activeWorkRailMode !== "github") {
@@ -1205,6 +1160,91 @@ export function PlannerClient({
     onSyncedTask: mergeSyncedOfflineTask
   });
   const quickAddOffline = (mode === "live" || offlineCaptureEnabled) && !offlineQuickAdd.online;
+  const linearWorkDragEnabled =
+    linearWorkSourcesEnabled &&
+    mode === "live" &&
+    !offlineRestore &&
+    !readOnly &&
+    !quickAddOffline &&
+    !placementControlsDisabled &&
+    desktopFinePointer &&
+    activeWorkRailMode === "linear" &&
+    linearAvailableWork.loaded &&
+    !linearAvailableWork.loading &&
+    !linearAvailableWork.error;
+  const linearWorkDrag = useLinearWorkDrag({
+    host: "planner",
+    ownerId: user.id ?? null,
+    // The leading date follows native rail scrolling; the rendered drop target
+    // supplies placement independently of the current Add default.
+    scopeKey: JSON.stringify([linearAvailableWork.filters, plannerMode]),
+    enabled: linearWorkDragEnabled,
+    root: plannerSelectionScopeRef,
+    items: linearAvailableWork.items,
+    blockedItemIds: Object.keys(linearAvailableWork.captureStates),
+    resolveDestination: (target) => {
+      const root = plannerSelectionScopeRef.current;
+      return root
+        ? linearPlannerDropDestination({ target, root, groups: groupsRef.current })
+        : null;
+    },
+    capture: linearAvailableWork.createTask,
+    announce: setActionAnnouncement
+  });
+  const linearWorkDropBeforeTaskId =
+    linearWorkDrag.destination && "beforeTaskId" in linearWorkDrag.destination.destination
+      ? linearWorkDrag.destination.destination.beforeTaskId
+      : undefined;
+  const workSourceNavigation = (
+    <WorkSourceTabs
+      value={activeWorkRailMode}
+      tabs={[
+        {
+          id: "braindump",
+          label: "Braindump",
+          icon: <InboxIcon />,
+          panelId: "planner-desktop-braindump-content",
+          dropDestination: linearWorkDrag.active,
+          dropTarget: linearWorkDrag.destination?.key === "braindump"
+        },
+        ...(githubAvailable
+          ? [
+              {
+                id: "github",
+                label: "GitHub",
+                icon: <GitHubIcon />,
+                panelId: "planner-available-work-content",
+                hasNewItems: availableWork.hasUnseenItems
+              }
+            ]
+          : []),
+        ...(linearAvailable
+          ? [
+              {
+                id: "linear",
+                label: "Linear",
+                icon: <LayersIcon />,
+                panelId: "planner-linear-available-work-content",
+                hasNewItems: linearAvailableWork.hasUnseenItems
+              }
+            ]
+          : [])
+      ]}
+      onValueChange={(value) => {
+        if (
+          value === "braindump" ||
+          (value === "github" && githubAvailable) ||
+          (value === "linear" && linearAvailable)
+        ) {
+          setWorkRailMode(value);
+          requestAnimationFrame(() => {
+            document.querySelector<HTMLElement>(`[data-work-source-tab="${value}"]`)?.focus();
+          });
+        }
+      }}
+    />
+  );
+
   const [dailyPlanningSession, setDailyPlanningSession] =
     useState<DailyPlanningSessionState | null>(null);
   const [dailyPlanningLoaded, setDailyPlanningLoaded] = useState(false);
@@ -5647,6 +5687,7 @@ export function PlannerClient({
   const selectedPlanTaskList = (
     <DropZone
       id={selectedDate}
+      externalDropTarget={linearWorkDrag.destination?.key === selectedDate}
       label={dateLabels[selectedDate] ?? selectedDate}
       dimension="planning"
       terminalIndex={selectedPlanDayTasks.length}
@@ -5662,6 +5703,7 @@ export function PlannerClient({
           {selectedPlanTaskEntries.map(({ task, index }, entryIndex) => (
             <PlanningTaskRow
               key={task.id}
+              externalInsertion={linearWorkDropBeforeTaskId === task.id}
               group={selectedDate}
               index={index}
               disabled={placementControlsDisabled || !selectedPlannerGroupLoaded}
@@ -6096,6 +6138,7 @@ export function PlannerClient({
     return (
       <PlanningTaskRow
         key={task.id}
+        externalInsertion={linearWorkDropBeforeTaskId === task.id}
         group={BRAINDUMP_GROUP}
         index={taskIndex}
         disabled={placementControlsDisabled}
@@ -6194,6 +6237,7 @@ export function PlannerClient({
     return (
       <DropZone
         id={group}
+        externalDropTarget={linearWorkDrag.destination?.key === group}
         controlsId={panelId}
         label={`Weekly backlog for ${accessibleWeekStart}`}
         dimension="planning"
@@ -6280,6 +6324,7 @@ export function PlannerClient({
             return (
               <PlanningTaskRow
                 key={task.id}
+                externalInsertion={linearWorkDropBeforeTaskId === task.id}
                 group={group}
                 index={resolvedIndex}
                 disabled={placementControlsDisabled || !loaded}
@@ -6363,6 +6408,9 @@ export function PlannerClient({
     return (
       <DropZone
         id={BRAINDUMP_GROUP}
+        externalDropTarget={
+          activeWorkRailMode === "braindump" && linearWorkDrag.destination?.key === BRAINDUMP_GROUP
+        }
         label="Braindump"
         dimension="planning"
         terminalIndex={braindumpTerminalIndex}
@@ -6423,6 +6471,7 @@ export function PlannerClient({
         ) : activeWorkRailMode === "linear" ? (
           <AvailableWorkPanel
             {...linearAvailableWorkPanelProps(linearAvailableWork)}
+            onItemDragStart={linearWorkDragEnabled ? linearWorkDrag.start : undefined}
             id="planner-linear-available-work"
             className="h-full min-h-0 min-w-72"
             sourceNavigation={workSourceNavigation}
@@ -7089,6 +7138,7 @@ export function PlannerClient({
                           >
                             <DropZone
                               id={date}
+                              externalDropTarget={linearWorkDrag.destination?.key === date}
                               label={dateLabels[date] ?? date}
                               dimension="planning"
                               terminalIndex={canonicalDayTasks.length}
@@ -7217,6 +7267,7 @@ export function PlannerClient({
                                   return (
                                     <PlanningTaskRow
                                       key={task.id}
+                                      externalInsertion={linearWorkDropBeforeTaskId === task.id}
                                       group={date}
                                       index={resolvedIndex}
                                       disabled={placementControlsDisabled || !dateLoaded}

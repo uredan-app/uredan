@@ -1,0 +1,49 @@
+import "@fontsource-variable/figtree";
+import "../../src/app/globals.css";
+import { createRoot } from "react-dom/client";
+import { PlannerClient } from "../../src/components/planner-client";
+import { TasksClient } from "../../src/components/tasks-client";
+import type { TasksClientProps } from "../../src/components/tasks/task-library-core";
+import { linearHostSeed } from "./seeds";
+
+const parameters = new URLSearchParams(window.location.search);
+const seed = linearHostSeed(parameters.get("seed"));
+const common = {
+  initialTasks: seed ? [seed] : [],
+  mode: "live" as const,
+  workSourcesEnabled: true,
+  linearWorkSourcesEnabled: true,
+  entitlement: {
+    state: "active" as const,
+    canWrite: parameters.get("readOnly") !== "true",
+    writeEndsAt: null
+  },
+  user: {
+    id: "b0000000-0000-4000-8000-000000000001",
+    name: "Synthetic owner",
+    email: "owner@example.test",
+    timeZone: "Europe/Zagreb"
+  }
+};
+const today = "2026-10-09";
+if (parameters.get("appearance") === "dark") document.documentElement.classList.add("dark");
+createRoot(document.getElementById("root")!).render(
+  parameters.get("host") === "tasks" ? (
+    <TasksClient
+      {...common}
+      initialView={(parameters.get("view") ?? "all") as TasksClientProps["initialView"]}
+      today={today}
+      timeZone="Europe/Zagreb"
+    />
+  ) : (
+    <PlannerClient
+      {...common}
+      initialStartDate="2026-10-05"
+      initialToday={today}
+      initialSelectedDate={seed?.backlogWeekStart ?? today}
+      initialMobileView="braindump"
+      offlineEnabled={false}
+      offlineAccessEndsAt="2099-01-01T00:00:00Z"
+    />
+  )
+);

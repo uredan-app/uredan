@@ -18,7 +18,11 @@
     "src/**/*.ts",
     "src/**/*.tsx",
     "e2e/**/*.ts",
+    "e2e-linear/**/*.ts",
+    "test-fixtures/linear-drag/**/*.ts",
+    "test-fixtures/linear-drag/**/*.tsx",
     "playwright.config.ts",
+    "playwright.linear-drag.config.ts",
     "vitest.config.mts"
   ],
   "exclude": ["node_modules"]

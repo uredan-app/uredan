@@ -22,6 +22,8 @@ import { tomorrowTaskInsertionIndex } from "@/lib/tomorrow-task-order";
 import { useActivePageRevalidation } from "@/hooks/use-active-page-revalidation";
 import { useAvailableWork, type AvailableWorkDestinationInput } from "@/hooks/use-available-work";
 import { useLinearAvailableWork } from "@/hooks/use-linear-available-work";
+import { useLinearWorkDrag } from "@/hooks/use-linear-work-drag";
+import { linearTasksDropDestination } from "@/lib/linear-work-drop-destination";
 import { useWorkSourceRailFocus } from "@/hooks/use-work-source-rail-focus";
 import { linearAvailableWorkPanelProps } from "@/lib/linear-available-work-panel-props";
 import { useDesktopFinePointer } from "@/hooks/use-desktop-fine-pointer";
@@ -2781,6 +2783,45 @@ export function TasksClient({
       ? workRailMode
       : "braindump";
   const workSourceFocus = useWorkSourceRailFocus("tasks", activeWorkRailMode);
+  const linearWorkDragEnabled =
+    linearWorkSourcesEnabled &&
+    mode === "live" &&
+    !offlineRestore &&
+    !taskViewReadOnly &&
+    !quickAddOffline &&
+    desktopFinePointer &&
+    activeWorkRailMode === "linear" &&
+    linearAvailableWork.loaded &&
+    !linearAvailableWork.loading &&
+    !linearAvailableWork.error;
+  const linearWorkDrag = useLinearWorkDrag({
+    host: "tasks",
+    ownerId: user.id ?? null,
+    scopeKey: JSON.stringify([
+      linearAvailableWork.filters,
+      selectedView,
+      taskQueryIdentity,
+      currentAvailableWorkDestination
+    ]),
+    enabled: linearWorkDragEnabled,
+    root: taskSelectionScopeRef,
+    items: linearAvailableWork.items,
+    blockedItemIds: Object.keys(linearAvailableWork.captureStates),
+    resolveDestination: (target) => {
+      const root = taskSelectionScopeRef.current;
+      return root
+        ? linearTasksDropDestination({
+            target,
+            root,
+            destination: currentAvailableWorkDestination,
+            destinationLabel: availableWorkDefaultDestinationLabel,
+            tasks: tasksRef.current
+          })
+        : null;
+    },
+    capture: linearAvailableWork.createTask,
+    announce: setStatusMessage
+  });
   const workSourceNavigation = (
     <WorkSourceTabs
       value={activeWorkRailMode}
@@ -2789,7 +2830,9 @@ export function TasksClient({
           id: "braindump",
           label: "Braindump",
           icon: <InboxIcon />,
-          panelId: "tasks-desktop-braindump-content"
+          panelId: "tasks-desktop-braindump-content",
+          dropDestination: linearWorkDrag.active,
+          dropTarget: linearWorkDrag.destination?.key === "braindump"
         },
         ...(githubAvailable
           ? [
@@ -9003,6 +9046,7 @@ export function TasksClient({
             ) : activeWorkRailMode === "linear" ? (
               <AvailableWorkPanel
                 {...linearAvailableWorkPanelProps(linearAvailableWork)}
+                onItemDragStart={linearWorkDragEnabled ? linearWorkDrag.start : undefined}
                 id="tasks-linear-available-work"
                 className="h-full min-h-0"
                 sourceNavigation={workSourceNavigation}
@@ -9874,7 +9918,24 @@ export function TasksClient({
               ) : null}
             </div>
           ) : (
-            <div className="grid gap-2">
+            <div
+              data-work-source-drop-view={
+                currentAvailableWorkDestination &&
+                !taskViewReadOnly &&
+                !quickAddOffline &&
+                taskViewLoadResolved
+                  ? true
+                  : undefined
+              }
+              data-work-source-drop-target={
+                linearWorkDrag.destination?.key === "tasks-view" || undefined
+              }
+              className={cn(
+                "grid gap-2 rounded-lg",
+                linearWorkDrag.destination?.key === "tasks-view" &&
+                  "relative bg-muted/35 after:pointer-events-none after:absolute after:inset-0 after:z-10 after:rounded-[inherit] after:border after:border-border-strong"
+              )}
+            >
               {taskViewComposer ? (
                 <TaskComposer
                   key={taskViewComposer.destinationId}

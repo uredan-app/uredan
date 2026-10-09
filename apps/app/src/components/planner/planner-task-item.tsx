@@ -351,6 +351,7 @@ export type DropZoneProps = {
   className?: string;
   disabled?: boolean;
   busy?: boolean;
+  externalDropTarget?: boolean;
   leftRail?: boolean;
   children: ReactNode;
 };
@@ -367,6 +368,7 @@ type PlanningTaskRowProps = {
   index: number;
   disabled?: boolean;
   terminalIndex?: number;
+  externalInsertion?: boolean;
   children: ReactNode;
 };
 
@@ -395,6 +397,7 @@ export function DropZone({
   className,
   disabled = false,
   busy = false,
+  externalDropTarget = false,
   leftRail = false,
   children
 }: DropZoneProps) {
@@ -421,12 +424,16 @@ export function DropZone({
       ref={ref}
       id={controlsId}
       data-task-group={id}
+      data-work-source-drop-group={!disabled && !busy && dimension === "planning" ? id : undefined}
+      data-work-source-drop-label={label}
       data-planner-left-rail={leftRail || undefined}
       data-planner-ambient-mask={leftRail || undefined}
-      data-drop-target={isDropTarget || undefined}
+      data-drop-target={isDropTarget || externalDropTarget || undefined}
       aria-busy={busy || undefined}
       className={cn(
         "rounded-xl outline-none transition-[background-color,box-shadow] data-[drop-target]:bg-muted/35 data-[drop-target]:shadow-[inset_0_0_0_1px_var(--border)] motion-reduce:transition-none",
+        externalDropTarget &&
+          "relative after:pointer-events-none after:absolute after:inset-0 after:z-10 after:rounded-[inherit] after:border after:border-border-strong",
         className
       )}
     >
@@ -482,10 +489,19 @@ export function PlanningTaskRow({
   index,
   disabled = false,
   terminalIndex,
+  externalInsertion = false,
   children
 }: PlanningTaskRowProps) {
   return (
-    <div data-slot="planner-task-row" className="grid min-w-0">
+    <div
+      data-slot="planner-task-row"
+      data-work-source-insertion={externalInsertion || undefined}
+      className={cn(
+        "relative grid min-w-0",
+        externalInsertion &&
+          "before:pointer-events-none before:absolute before:inset-x-1 before:top-0 before:z-10 before:h-0.5 before:rounded-full before:bg-foreground/40"
+      )}
+    >
       <PlanningInsertionSlot group={group} index={index} disabled={disabled} />
       {children}
       {terminalIndex === undefined ? null : (

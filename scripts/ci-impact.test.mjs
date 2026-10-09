@@ -75,6 +75,15 @@ describe("CI impact classification", () => {
     expect(classifyCiImpact(["apps/app/e2e/planner/plan-and-timeline.spec.ts"]).browser).toBe(true);
   });
 
+  it("runs isolated Linear browser fixtures without treating test-only surroundings as a release", () => {
+    for (const path of [
+      "apps/app/e2e-linear/native-drag.spec.ts",
+      "apps/app/test-fixtures/linear-drag/shell.tsx"
+    ]) {
+      expect(classifyCiImpact([path])).toMatchObject({ browser: true, release: false, app: false });
+    }
+  });
+
   it("runs database coverage for provider-neutral capability changes", () => {
     expect(classifyCiImpact(["packages/application/src/service.ts"])).toEqual({
       all: false,

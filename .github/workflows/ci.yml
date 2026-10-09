@@ -353,6 +353,10 @@ jobs:
         if: needs.classify.outputs.browser == 'true'
         run: pnpm test:e2e:smoke
 
+      - name: Verify isolated Linear host native drag journeys
+        if: needs.classify.outputs.browser == 'true'
+        run: pnpm --filter @uredan/app test:e2e:linear-drag --project=chromium-desktop --project=chromium-touch
+
       - name: Check Vercel preview builds
         id: vercel
         if: >-
