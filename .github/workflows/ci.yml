@@ -203,7 +203,9 @@ jobs:
     timeout-minutes: 15
     services:
       postgres:
-        image: postgres:17-alpine
+        # Docker's official mirror avoids shared-runner Docker Hub pull limits.
+        # Pin the same PostgreSQL 17 image validated by the migration suite.
+        image: public.ecr.aws/docker/library/postgres:17-alpine@sha256:b0f9560a2de083e2cc7382e75f808c7381a32852a7ec49117deedb300e552b24
         env:
           POSTGRES_DB: uredan_test
           POSTGRES_PASSWORD: postgres

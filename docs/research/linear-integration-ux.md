@@ -1902,3 +1902,20 @@ All 19 focused issue-review stories and the complete 602-story interaction/
 accessibility suite pass locally after this synchronization fix; root checks
 pass again. The failed first CI attempt is retained as diagnostic evidence and
 cannot serve as merge validation for the final head.
+
+Final-commit PostgreSQL CI twice failed before checkout/tests because hosted
+runners hit Docker Hub's anonymous pull limit. The service now uses Docker's
+[official ECR mirror](https://www.docker.com/blog/news-from-aws-reinvent-docker-official-images-on-amazon-ecr-public/),
+pinned to the same `sha256:b0f9560a2de083e2cc7382e75f808c7381a32852a7ec49117deedb300e552b24`
+index validated locally and in the first receipt CI run. Both registry
+manifests are byte-for-byte identical, including the Linux amd64 manifest.
+This changes only the test-image download location and pins its tested content;
+database semantics, production infrastructure and release gates stay the same.
+Those infrastructure failures are retained as diagnostics, not test evidence.
+The mirrored image pulls and starts a healthy disposable PostgreSQL 17.11
+container locally, which is removed after verification. The recovery contract
+recognizes only the existing image and its official mirror, validates optional
+SHA-256 pins, and still rejects a mismatched PostgreSQL major; seven focused
+cases cover accepted pins, malformed pins, lookalike registries and mismatch.
+The architecture check still requires exactly one uncached PostgreSQL lane.
+Root gates pass after both guard updates, including all 245 script cases.

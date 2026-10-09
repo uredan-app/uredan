@@ -82,6 +82,7 @@ function recoveryDocument({ facts = FACTS, ledgerRows = [], sections } = {}) {
 
 function fixture({
   ciMajor = "17",
+  ciImage,
   document = recoveryDocument(),
   envExample = "DATABASE_URL=postgresql://postgres:postgres@localhost:5432/uredan\n",
   evidenceVersion = "1",
@@ -107,7 +108,7 @@ function fixture({
   );
   writeFileSync(
     path.join(root, ".github", "workflows", "ci.yml"),
-    `jobs:\n  database:\n    services:\n      postgres:\n        image: postgres:${ciMajor}-alpine\n`
+    `jobs:\n  database:\n    services:\n      postgres:\n        image: ${ciImage ?? `postgres:${ciMajor}-alpine`}\n`
   );
   return root;
 }
@@ -125,6 +126,31 @@ function isolationReport(entries) {
 }
 
 describe("recovery contract sources", () => {
+  it.each([
+    `postgres:17-alpine@sha256:${"a".repeat(64)}`,
+    `public.ecr.aws/docker/library/postgres:17-alpine@sha256:${"a".repeat(64)}`
+  ])("retains major-version validation for the pinned official image %s", (ciImage) => {
+    expect(validateRecoveryContractSources(fixture({ ciImage })).violations).toEqual([]);
+  });
+
+  it.each([
+    `public.ecr.aws/other/library/postgres:17-alpine@sha256:${"a".repeat(64)}`,
+    `evil.public.ecr.aws/docker/library/postgres:17-alpine@sha256:${"a".repeat(64)}`,
+    "public.ecr.aws/docker/library/postgres:17-alpine@sha256:invalid",
+    `public.ecr.aws/docker/library/postgres:17-alpine@sha256:${"a".repeat(64)}-suffix`
+  ])("rejects an unrecognized image or malformed pin %s", (ciImage) => {
+    expect(validateRecoveryContractSources(fixture({ ciImage })).violations).toContain(
+      "The CI workflow no longer pins a PostgreSQL service image major version."
+    );
+  });
+
+  it("rejects a major-version mismatch on the official mirror", () => {
+    const ciImage = `public.ecr.aws/docker/library/postgres:16-alpine@sha256:${"a".repeat(64)}`;
+    expect(validateRecoveryContractSources(fixture({ ciImage })).violations).toContain(
+      "The recovery contract requires PostgreSQL 17 but CI validates migrations against PostgreSQL 16."
+    );
+  });
+
   it("keeps the checked-in document, drill script, CI image, and ledger aligned", () => {
     const result = validateRecoveryContractSources();
 
