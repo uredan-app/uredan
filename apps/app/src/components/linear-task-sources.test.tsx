@@ -69,6 +69,19 @@ describe("lazy retained Linear task sources", () => {
     }
   });
 
+  it("reports unknown eligibility until the canonical source read confirms a Linear link", async () => {
+    const changed = vi.fn();
+    const pending = deferred();
+    fetcher.mockReturnValueOnce(pending.promise);
+    await render({ onEligibilityChange: changed });
+    expect(changed.mock.calls.at(-1)).toEqual([null]);
+    await act(async () => pending.resolve(reply()));
+    expect(changed.mock.calls.at(-1)).toEqual([true]);
+    await render({ online: false, onEligibilityChange: changed });
+    expect(changed.mock.calls.at(-1)).toEqual([null]);
+    expect(fetcher).toHaveBeenCalledOnce();
+  });
+
   it("does not read or render mock, unauthenticated or never-loaded offline sources", async () => {
     await render({ mode: "mock" });
     expect(container.innerHTML).toBe("");
@@ -98,10 +111,12 @@ describe("lazy retained Linear task sources", () => {
       ]
     }
   ])("does not add an empty Linear section or duplicate legacy Gmail (%#)", async ({ sources }) => {
+    const changed = vi.fn();
     fetcher.mockResolvedValue(Response.json({ taskId: f.task, sources }));
-    await render();
+    await render({ onEligibilityChange: changed });
     expect(container.innerHTML).toBe("");
     expect(fetcher).toHaveBeenCalledOnce();
+    expect(changed.mock.calls.at(-1)).toEqual([false]);
   });
 
   it("bounds a read failure and retries only the exact source GET without taking focus", async () => {

@@ -1694,3 +1694,114 @@ website and Storybook builds pass, and all 54 checked-in expand-only migrations
 match the schema. No database schema, dependency or environment contract changes
 are introduced. This verifies deterministic preparation, not live permissions,
 the uncomposed inline editor or issue publication/recovery.
+
+### Inline issue-review composition UX impact (2026-10-09)
+
+**Outcome and frequency.** Complete the task-details preparation journey for
+occasional explicit issue creation. Ordinary capture/planning/completion retains
+zero additional steps. The existing secondary source-action area opens one
+inline editable account/workspace/team/project/title/description review. It
+does not add navigation or an ordinary-flow modal.
+
+**Observed baseline and applicable evidence.** Re-ran Next 16.3.0/Node 22 mock
+Planner on 2026-10-09: one task activation opens details, desktop initially
+focuses Close, Escape returns to the originating task, and 375 × 812 details
+initially focus Back. Mock mode has no connected Linear controls. Revalidated
+the exact accepted Linear/Gmail contextual-review pattern against current
+Gmail action/review code, task inspector, account/scope/catalog adapters, task
+source reader, shared Select/Dialog stories and the published Linear
+[issue](https://linear.app/docs/creating-issues) and
+[project](https://linear.app/docs/projects) guides. Another competitor study
+would not change this accepted insertion point. Live Linear/OAuth UI remains
+unavailable; deterministic browser fixtures and the actual shared preparation
+boundary provide implementation evidence, not live certification.
+
+**Options and decision.** Reject a separate screen, another modal, provider form
+URLs carrying content, automatic notes export and enabled creation backed only
+by a read connection. Build a provider-neutral shared review primitive and its
+interaction/a11y stories before task-inspector composition. Existing authenticated
+account administration supplies choices; only selected accessible teams and
+compatible permitted projects enter the review. Explicit project search handles
+bounded catalogs without silently implying completeness. The existing versioned
+browser/MCP preparation capability remains the review authority.
+
+**Flow and authority.** Action → edit destination/content → Review issue → exact
+server export. Start from the saved task title and an empty description. An
+explicit Include task notes action copies current notes into the editable
+description once; future note changes do not update it. Show account, workspace,
+team, optional project, server backlink, status candidate and possible visibility/
+notification consequence. Editing, changed task version, expiry, changed account
+or destination access clears the prepared review while retaining text. Cancel
+aborts pending reads/preparation, clears in-memory review state and returns focus
+to the initiating action. Closing task details uses its existing close/focus path.
+
+**Permission and recovery.** Read access may prepare under the independent
+creation rollout, but cannot enable Create. Targeted permission opens the exact
+account's existing authorization POST in a separate tab, sending no task content;
+returning/reloading access preserves edits and requires renewed review. Paused,
+unavailable or empty destinations offer existing Settings recovery. Offline,
+read-only, Trash and retained Linear links prevent preparation. Loading, partial
+errors and retry never rewrite title/description or implicitly choose a different
+account/team/project. Unknown source eligibility fails closed. Late responses
+after edits/cancel/task change cannot restore an old review. Server validation
+and the later durable publisher remain authoritative; a browser handle or button
+cannot grant publication. Current unverified preparation shows creation disabled
+with honest copy until LIN-08/LIN-10 supply the certified publishing boundary.
+
+**Responsive/accessibility/rollback.** Preserve Stone paired surfaces, Figtree,
+brand assets, existing tokens, radii/icons and Base UI. Controls wrap at 375 px
+and 200% zoom, use touch-sized targets, visible labels/focus and keyboard Select
+behavior. Escape first dismisses a Select, then cancels the inline review; textarea
+Enter remains text input. Loading/status/error changes are bounded announcements;
+background reads do not steal focus. Reduced motion uses existing static controls.
+No task optimism, destructive operation, provider Undo or persisted client draft
+is introduced. Disabling/removing the action leaves local tasks and retained source
+controls available. Text lives only in the mounted review and explicit response.
+
+**Verification plan.** Shared Storybook interaction/a11y states precede composition:
+editing, prepared/unverified, loading, empty, error, disabled/read-only/offline,
+stale, permission-required, keyboard cancel/focus and 375 px/reduced motion. Exercise
+the real inspector/controller in isolated desktop/touch browser fixtures through
+open → account/team/project → edit → explicit notes → prepare → inspect → cancel,
+plus stale task, expiry, malformed/mismatched response, delayed response, scope/
+account switch, search and denied permission recovery. Inspect rendered desktop
+and mobile screenshots. Keep Gmail/source unlink, local autosave/complete and
+ordinary close/focus regression checks. Application/browser/MCP/PostgreSQL parity
+coverage from PR #701 remains required; no live issue creation is inferred.
+
+**Implementation evidence.** The inline action reuses the existing canonical
+source read for eligibility, so empty/Gmail-only sources allow discovery and
+retained Linear or unknown sources fail closed. Accounts, selected scope and
+bounded project choices use existing account administration; only the exact
+edited export enters `external_issue_reviews.prepare_v1`. Client mirrors match
+the public application schemas and correlate every task/version/destination/
+field before rendering. Review text stays in the mounted editor. Edits, expiry,
+authority changes and cancellation abort or ignore late results; errors,
+incremental-consent return and deliberate access reload preserve edited text.
+Cancel restores focus during the closing commit so the surrounding Base UI
+dialog cannot take it; if the initiating action disappears or becomes disabled,
+the task-details Close/Back action receives focus.
+
+Local verification passes: 114 focused controller/transport/source/Gmail/inspector
+checks; all 602 Storybook interaction/accessibility checks, including 19 new
+review states; and all 63 isolated Linear browser journeys with retries disabled.
+The ten new desktop/touch journeys use the real Planner/Tasks inspector and
+controller, verify the exact export without task/provider mutation, source-error
+recovery, permitted project selection/search, consent in a separate tab, nested
+Select/inline/detail Escape and focus return. Desktop and 375 px dark screenshots
+were inspected; shared review and browser recovery journeys also exercise light
+appearance. Reduced motion is emulated in the actual browser. This verifies
+narrow reflow and keyboard/touch behavior, not physical
+device or browser-zoom certification. Final root checks pass with 2,233 app cases
+and 103 conditional PostgreSQL skips, plus 454 application and 114 MCP cases;
+app, website and Storybook builds pass, and all 54 migrations match the schema.
+The unchanged shared preparation/PostgreSQL boundary retains the tests from
+PR #701; CI must execute the separate database run for this head.
+
+The prepared v1 response still reports an unverified API-default candidate and
+no publication authority. The app never supplies an enabled Create callback.
+Synthetic verified-ready/stale/permission stories exercise the generic primitive
+only; they do not establish Linear conformance or enable a deployed connector.
+LIN-08 certification, LIN-10 durable publication/link/recovery and the remaining
+LIN-09 certified confirmation path stay open. No schema, dependency, environment
+contract, runtime-registry or deployment-enable change is introduced.
