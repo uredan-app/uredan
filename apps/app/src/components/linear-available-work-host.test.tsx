@@ -3,8 +3,9 @@
 import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { IDBFactory, IDBKeyRange } from "fake-indexeddb";
+import { notifications } from "@uredan/ui";
 import { setImmediate as yieldEventLoop } from "node:timers/promises";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest";
 import {
   linearAvailableFixture,
   linearAvailableIds as f
@@ -96,6 +97,8 @@ let available: ReturnType<typeof linearAvailableFixture>;
 let outcome: "created" | "already_linked" | "unknown";
 let canonical: PlannerTask[];
 let canonicalReads: number;
+let canonicalReadFailure: boolean;
+let notices: MockInstance<typeof notifications.action>;
 let trashed: boolean;
 let browseFailure: boolean;
 let linearEnabled: boolean;
@@ -278,6 +281,8 @@ beforeEach(() => {
   captures = [];
   canonical = [];
   canonicalReads = 0;
+  canonicalReadFailure = false;
+  notices = vi.spyOn(notifications, "action").mockReturnValue(1);
   available = linearAvailableFixture();
   outcome = "created";
   trashed = false;
@@ -326,8 +331,25 @@ beforeEach(() => {
       }
       if (url.pathname === `/api/task-system/tasks/${f.task}`) {
         canonicalReads += 1;
+        if (canonicalReadFailure) return json({}, 503);
         return json({ task: wireTask(createdTask()) });
       }
+      if (url.pathname === "/api/task-attachments") return json({ attachments: [] });
+      if (url.pathname === `/api/task-system/tasks/${f.task}/checklist-tasks`)
+        return json({ items: [], taskVersion: 1 });
+      if (url.pathname === `/api/task-system/tasks/${f.task}/reminder`)
+        return json({ reminder: null });
+      if (url.pathname === "/api/task-system/recurrence")
+        return json({ series: null, futureDates: [] });
+      if (url.pathname === "/api/integrations/gmail/accounts")
+        return json({
+          enabled: false,
+          available: false,
+          readOnly: !writable,
+          captureEnabled: false,
+          draftRolloutEnabled: false,
+          accounts: []
+        });
       if (url.pathname === "/api/task-system/tasks")
         return json({ tasks: canonical.map(wireTask), total: canonical.length, nextCursor: null });
       if (url.pathname === "/api/tasks") return json({ tasks: canonical, nextCursor: null });
@@ -439,6 +461,71 @@ describe.each<Host>(["planner", "tasks"])("Linear Available work in %s", (host) 
       expect(add(host).disabled).toBe(kind === "read-only");
     }
   );
+  async function viewConfirmedTask() {
+    const action = notices.mock.calls.at(-1)![1].action;
+    expect(action.label).toBe("View task");
+    await act(async () =>
+      action.onClick({
+        preventDefault: vi.fn(),
+        currentTarget: tab("linear")!
+      } as unknown as Parameters<typeof action.onClick>[0])
+    );
+  }
+  it("opens the confirmed task on request after switching source, without another capture", async () => {
+    await mount(host);
+    await act(async () => add(host).click());
+    await settle(() => expect(canonicalReads).toBe(1));
+    await select("github");
+    await viewConfirmedTask();
+    await settle(() =>
+      expect(document.querySelector("[data-task-details-dialog]")?.textContent).toContain(
+        "Canonical captured task"
+      )
+    );
+    expect(captures).toHaveLength(1);
+    expect(canonicalReads).toBeGreaterThanOrEqual(2);
+    expect(tab("github")?.getAttribute("aria-selected")).toBe("true");
+    await act(async () =>
+      document.querySelector<HTMLButtonElement>("[data-task-inspector-close]")!.click()
+    );
+    await settle(() => expect(document.querySelector("[data-task-details-dialog]")).toBeNull());
+  });
+  it("retries a failed canonical refresh by reading the confirmed task without recreating it", async () => {
+    canonicalReadFailure = true;
+    await mount(host);
+    await act(async () => add(host).click());
+    await settle(() =>
+      expect(notices.mock.calls.at(-1)![1].description).toContain("Capture confirmed")
+    );
+    expect(panel(host).querySelector(`[data-available-work-item="${f.issue}"]`)).toBeNull();
+    canonicalReadFailure = false;
+    await viewConfirmedTask();
+    await settle(() => expect(document.querySelector("[data-task-details-dialog]")).not.toBeNull());
+    expect(captures).toHaveLength(1);
+  });
+  it("views an existing association without reapplying the requested destination", async () => {
+    outcome = "already_linked";
+    await mount(host);
+    await act(async () => add(host).click());
+    await settle(() => expect(notices).toHaveBeenCalled());
+    expect(canonicalReads).toBe(0);
+    await viewConfirmedTask();
+    await settle(() => expect(document.querySelector("[data-task-details-dialog]")).not.toBeNull());
+    expect(captures).toHaveLength(1);
+    expect(canonical).toEqual([]);
+    expect(
+      requests
+        .filter(
+          ({ url, init }) =>
+            init?.method &&
+            init.method !== "GET" &&
+            (url.pathname.startsWith("/api/task-system/") ||
+              url.pathname.startsWith("/api/work-sources/")) &&
+            url.pathname !== "/api/task-system/statuses/tasks"
+        )
+        .map(({ url, init }) => `${init!.method} ${url.pathname}`)
+    ).toEqual(["POST /api/work-sources/items/v2/task"]);
+  });
   it("keeps provider tabs, filters, paging and seen ledgers independent", async () => {
     await mount(host);
     expect(panel(host).textContent).toContain("Add creates one linked planning task.");
@@ -473,6 +560,28 @@ describe.each<Host>(["planner", "tasks"])("Linear Available work in %s", (host) 
     expect(linearSeen).not.toContain(githubId);
     expect(linearSeen).not.toContain("synthetic.issue.handle");
   });
+  it("keeps ordinary live task details readable with bounded section reads", async () => {
+    canonical = [{ ...createdTask(), plannedDate: today }];
+    await mount(host);
+    await select("braindump");
+    const detail = container.querySelector<HTMLButtonElement>(
+      'button[aria-label="View details for Canonical captured task"]'
+    );
+    expect(detail, container.textContent ?? "Host content").not.toBeNull();
+    await act(async () => detail!.click());
+    await settle(() => expect(document.querySelector("[data-task-details-dialog]")).not.toBeNull());
+    await settle(() =>
+      expect(requests.filter(({ url }) => url.pathname.endsWith("/checklist-tasks"))).toHaveLength(
+        1
+      )
+    );
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(250);
+      await yieldEventLoop();
+    });
+    expect(requests.filter(({ url }) => url.pathname.endsWith("/checklist-tasks"))).toHaveLength(1);
+    expect(captures).toEqual([]);
+  });
   it("uses the actual host destination and loads only a confirmed canonical task", async () => {
     await mount(host);
     await act(async () => add(host).click());
@@ -481,7 +590,7 @@ describe.each<Host>(["planner", "tasks"])("Linear Available work in %s", (host) 
       host === "planner" ? { kind: "planner_date", plannedDate: today } : { kind: "all_tasks" }
     );
     await settle(() =>
-      expect(container.textContent).toContain("Added Canonical captured task from Linear.")
+      expect(container.textContent).toContain("Added Canonical captured task from Linear to ")
     );
     expect(panel(host).querySelector(`[data-available-work-item="${f.issue}"]`)).toBeNull();
     await settle(() =>

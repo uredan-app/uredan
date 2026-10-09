@@ -77,6 +77,7 @@ import { plannerDateAvailableWorkDestination, useAvailableWork } from "@/hooks/u
 import { useLinearAvailableWork } from "@/hooks/use-linear-available-work";
 import { useLinearWorkDrag } from "@/hooks/use-linear-work-drag";
 import { linearPlannerDropDestination } from "@/lib/linear-work-drop-destination";
+import { useLinearCaptureFeedback } from "@/hooks/use-linear-capture-feedback";
 import { useWorkSourceRailFocus } from "@/hooks/use-work-source-rail-focus";
 import { linearAvailableWorkPanelProps } from "@/lib/linear-available-work-panel-props";
 import { useDesktopFinePointer } from "@/hooks/use-desktop-fine-pointer";
@@ -602,6 +603,7 @@ export function PlannerClient({
     null
   );
   const inspectedTaskRef = useRef<PlannerTask | null>(null);
+  const linearCaptureInspectorReturnFocusRef = useRef<(() => boolean) | null>(null);
   const inspectedTaskFocusTargetRef = useRef<"card" | "timeline">("card");
   const [inspectedTask, setInspectedTaskValue] = useState<PlannerTask | null>(null);
   const [inspectedTaskViewGroup, setInspectedTaskViewGroup] = useState<string | null>(null);
@@ -1041,30 +1043,30 @@ export function PlannerClient({
     }
   });
   const pendingGithubUnlinksRef = useRef(new Map<string, ScheduledGithubExternalSourceUnlink>());
-  const linearAvailableWork = useLinearAvailableWork({
+  const linearCaptureFeedback = useLinearCaptureFeedback({
+    host: "planner",
     enabled: linearWorkSourcesEnabled && mode === "live" && !offlineRestore,
     ownerId: user.id ?? null,
-    defaultDestination: availableWorkDefaultDestination,
-    destinations: availableWorkDestinations,
-    onCaptureResult: async (result) => {
-      if (result.result === "already_linked") {
-        setActionAnnouncement(
-          "This Linear item is already linked to a Uredan task. Its placement is unchanged."
-        );
-        return;
-      }
-      const task = await loadTaskSystemTask(result.taskId);
-      if (task.trashed) {
-        setActionAnnouncement("The linked task is in Trash.");
-        return;
-      }
+    onTaskLoaded: (task) => {
       mutationRevisionRef.current += 1;
       setMutationState((current) => ({
         ...current,
         authoritative: applyPlannerChange(current.authoritative, { kind: "create", task })
       }));
-      setActionAnnouncement(`Added ${task.title} from Linear.`);
-    }
+    },
+    onOpenTask: (task, restoreFocus) => {
+      openInspectTask(task);
+      linearCaptureInspectorReturnFocusRef.current = restoreFocus;
+    },
+    onViewTrash: () => router.push("/tasks/trash"),
+    announce: setActionAnnouncement
+  });
+  const linearAvailableWork = useLinearAvailableWork({
+    enabled: linearWorkSourcesEnabled && mode === "live" && !offlineRestore,
+    ownerId: user.id ?? null,
+    defaultDestination: availableWorkDefaultDestination,
+    destinations: availableWorkDestinations,
+    onCaptureResult: linearCaptureFeedback
   });
   const [workRailMode, setWorkRailMode] = useState<"braindump" | "github" | "linear">("braindump");
   const githubAvailable = workSourcesEnabled && availableWork.sourcesConfigured;
@@ -2090,6 +2092,7 @@ export function PlannerClient({
     viewGroup = taskGroup(task),
     focusTarget: "card" | "timeline" = "card"
   ) {
+    linearCaptureInspectorReturnFocusRef.current = null;
     inspectedTaskFocusTargetRef.current = focusTarget;
     setInspectedTaskViewGroup(viewGroup);
     openTaskInspectorHistory(task.id);
@@ -2103,6 +2106,8 @@ export function PlannerClient({
   }
 
   function dismissInspector(restoreFocus = true) {
+    const returnCaptureFocus = linearCaptureInspectorReturnFocusRef.current;
+    linearCaptureInspectorReturnFocusRef.current = null;
     const currentInspector = inspectedTaskRef.current;
     const taskId = currentInspector?.id;
     const focusTarget = inspectedTaskFocusTargetRef.current;
@@ -2111,7 +2116,7 @@ export function PlannerClient({
     blurTaskInspectorFocus();
     setInspectedTask(null);
     consumeTaskInspectorHistory();
-    if (restoreFocus) {
+    if (restoreFocus && !returnCaptureFocus?.()) {
       if (focusTarget === "timeline" && taskId) focusTimelineTask(taskId, fallbackGroup);
       else focusTask(taskId, fallbackGroup);
     }

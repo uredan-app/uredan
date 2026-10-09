@@ -5,6 +5,120 @@ import { syntheticSeedId, syntheticListId } from "../test-fixtures/linear-drag/s
 
 for (const host of ["planner", "tasks"] as const satisfies readonly Host[]) {
   test.describe(`${host} native Linear drag`, () => {
+    test("opens the confirmed task by keyboard after switching source and returns focus on Escape", async ({
+      page
+    }, testInfo) => {
+      const fixture = await setup(page);
+      await mount(page, host);
+      const add = page
+        .locator(`#${host}-linear-available-work [data-available-work-item="${f.issue}"]`)
+        .locator("button")
+        .filter({ hasText: /^Add$/ });
+      await add.focus();
+      await page.keyboard.press("Enter");
+      await expect.poll(() => fixture.reads.length).toBe(1);
+      await expect(page.locator("[data-task-details-dialog]")).toHaveCount(0);
+      await page.locator('[data-work-source-tab="braindump"]').click();
+      const view = page.getByRole("button", { name: "View task", exact: true });
+      await view.focus();
+      await page.keyboard.press("Enter");
+      const details = page.locator("[data-task-details-dialog]");
+      await expect(details).toBeVisible();
+      await expect(details).toContainText("Canonical captured task");
+      await expect(details.locator("[data-task-inspector-close]")).toBeFocused();
+      await expect(view).toHaveCount(0);
+      await page.screenshot({ path: testInfo.outputPath(`${host}-confirmed-task-details.png`) });
+      await page.keyboard.press("Escape");
+      await expect(details).toHaveCount(0);
+      await expect(page.locator('[data-work-source-tab="braindump"]')).toBeFocused();
+      await expect(page.locator('[data-work-source-tab="braindump"]')).toHaveAttribute(
+        "aria-selected",
+        "true"
+      );
+      expect(fixture.captures).toHaveLength(1);
+      expect(fixture.reads).toHaveLength(2);
+      expect(fixture.unexpected).toEqual([]);
+    });
+    test("recovers a failed confirmed-task read without sending another capture", async ({
+      page
+    }) => {
+      const fixture = await setup(page);
+      fixture.state.readFailure = true;
+      await mount(page, host);
+      await page
+        .locator(`#${host}-linear-available-work [data-available-work-item="${f.issue}"]`)
+        .locator("button")
+        .filter({ hasText: /^Add$/ })
+        .click();
+      await expect(
+        page.getByText(
+          "Capture confirmed. Task details could not be loaded. Use View task to retry."
+        )
+      ).toBeVisible();
+      await expect(page.locator(`[data-available-work-item="${f.issue}"]`)).toHaveCount(0);
+      fixture.state.readFailure = false;
+      await page.getByRole("button", { name: "View task", exact: true }).click();
+      await expect(page.locator("[data-task-details-dialog]")).toContainText(
+        "Canonical captured task"
+      );
+      expect(fixture.reads).toHaveLength(2);
+      expect(fixture.captures).toHaveLength(1);
+      expect(fixture.unexpected).toEqual([]);
+    });
+    test("reads an existing association on request without inserting or moving its task", async ({
+      page
+    }) => {
+      const fixture = await setup(page);
+      fixture.state.outcome = "already_linked";
+      await mount(page, host);
+      await page
+        .locator(`#${host}-linear-available-work [data-available-work-item="${f.issue}"]`)
+        .locator("button")
+        .filter({ hasText: /^Add$/ })
+        .click();
+      await expect(
+        page
+          .getByText(
+            "This Linear item is already linked to a Uredan task. Its placement is unchanged."
+          )
+          .first()
+      ).toBeVisible();
+      expect(fixture.reads).toEqual([]);
+      await page.getByRole("button", { name: "View task", exact: true }).click();
+      await expect(page.locator("[data-task-details-dialog]")).toContainText(
+        "Existing linked task"
+      );
+      await expect(
+        page.locator(`[data-task-id="${f.task}"], [data-task-library-task="${f.task}"]`)
+      ).toHaveCount(0);
+      expect(fixture.reads).toHaveLength(1);
+      expect(fixture.captures).toHaveLength(1);
+      expect(fixture.unexpected).toEqual([]);
+    });
+    test("offers the existing Trash route for a trashed association without restoring it", async ({
+      page
+    }) => {
+      const fixture = await setup(page);
+      fixture.state.outcome = "already_linked";
+      fixture.state.trashed = true;
+      await mount(page, host);
+      await page
+        .locator(`#${host}-linear-available-work [data-available-work-item="${f.issue}"]`)
+        .locator("button")
+        .filter({ hasText: /^Add$/ })
+        .click();
+      await page.getByRole("button", { name: "View task", exact: true }).click();
+      await expect(page.getByText("The linked task is in Trash.").first()).toBeVisible();
+      await expect(page.locator("[data-task-details-dialog]")).toHaveCount(0);
+      await expect(
+        page.locator(`[data-task-id="${f.task}"], [data-task-library-task="${f.task}"]`)
+      ).toHaveCount(0);
+      await page.getByRole("button", { name: "View Trash", exact: true }).click();
+      await expect.poll(() => fixture.navigations).toEqual(["/tasks/trash"]);
+      expect(fixture.captures).toHaveLength(1);
+      expect(fixture.reads).toHaveLength(1);
+      expect(fixture.unexpected).toEqual([]);
+    });
     test("captures once into the rendered host after pickup and hover without writes", async ({
       page
     }, testInfo) => {
@@ -31,7 +145,7 @@ for (const host of ["planner", "tasks"] as const satisfies readonly Host[]) {
           : { kind: "all_tasks" }
       );
       await expect(
-        page.getByText("Added Canonical captured task from Linear.", { exact: true })
+        page.getByText(/^Added Canonical captured task from Linear to .+\.$/)
       ).toBeVisible();
       await expect(page.locator("[data-work-source-drop-destination]")).toHaveCount(0);
       expect(fixture.unexpected).toEqual([]);

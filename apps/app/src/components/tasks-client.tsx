@@ -24,6 +24,7 @@ import { useAvailableWork, type AvailableWorkDestinationInput } from "@/hooks/us
 import { useLinearAvailableWork } from "@/hooks/use-linear-available-work";
 import { useLinearWorkDrag } from "@/hooks/use-linear-work-drag";
 import { linearTasksDropDestination } from "@/lib/linear-work-drop-destination";
+import { useLinearCaptureFeedback } from "@/hooks/use-linear-capture-feedback";
 import { useWorkSourceRailFocus } from "@/hooks/use-work-source-rail-focus";
 import { linearAvailableWorkPanelProps } from "@/lib/linear-available-work-panel-props";
 import { useDesktopFinePointer } from "@/hooks/use-desktop-fine-pointer";
@@ -566,6 +567,7 @@ export function TasksClient({
   const taskLibraryOverflowTriggerRef = useRef<HTMLButtonElement | null>(null);
   const restoredTaskFocusRef = useRef<string | null>(null);
   const inspectedTaskRef = useRef<PlannerTask | null>(null);
+  const linearCaptureInspectorReturnFocusRef = useRef<(() => boolean) | null>(null);
   const inspectorFocusSnapshotRef = useRef<BackgroundRefreshFocusSnapshot | null>(null);
   const inspectorTriggerRef = useRef<HTMLElement | null>(null);
   const tasksRef = useRef<PlannerTask[]>([]);
@@ -1354,6 +1356,7 @@ export function TasksClient({
   }, [offlineCaptureError, showTasksNotification]);
 
   function openTaskInspector(task: PlannerTask) {
+    linearCaptureInspectorReturnFocusRef.current = null;
     const activeElement = document.activeElement;
     const braindumpTrigger =
       activeElement instanceof HTMLElement && activeElement.closest("[data-desktop-braindump-task]")
@@ -1368,6 +1371,8 @@ export function TasksClient({
   }
 
   function closeTaskInspector() {
+    const returnCaptureFocus = linearCaptureInspectorReturnFocusRef.current;
+    linearCaptureInspectorReturnFocusRef.current = null;
     const currentInspector = inspectedTaskRef.current;
     const focusSnapshot =
       inspectorFocusSnapshotRef.current ??
@@ -1375,6 +1380,7 @@ export function TasksClient({
     blurTaskInspectorFocus();
     setInspectedTask(null);
     consumeTaskInspectorHistory();
+    if (returnCaptureFocus?.()) return;
     const trigger = inspectorTriggerRef.current;
     inspectorTriggerRef.current = null;
     if (trigger) {
@@ -1507,43 +1513,46 @@ export function TasksClient({
     }
   }
 
-  function updateTaskMetadata(
-    taskId: string,
-    values: Partial<
-      Pick<
-        PlannerTask,
-        | "version"
-        | "checklistProgress"
-        | "checklistItems"
-        | "labels"
-        | "labelIds"
-        | "recurrenceStatus"
-        | "recurrenceFutureDates"
-        | "recurrencePreviewTemplate"
-        | "reminder"
-        | "attachmentPreview"
-        | "workSessions"
+  const updateTaskMetadata = useCallback(
+    (
+      taskId: string,
+      values: Partial<
+        Pick<
+          PlannerTask,
+          | "version"
+          | "checklistProgress"
+          | "checklistItems"
+          | "labels"
+          | "labelIds"
+          | "recurrenceStatus"
+          | "recurrenceFutureDates"
+          | "recurrencePreviewTemplate"
+          | "reminder"
+          | "attachmentPreview"
+          | "workSessions"
+        >
       >
-    >
-  ) {
-    if (mode === "mock") {
-      mockTasksRef.current = mockTasksRef.current.map((task) =>
-        task.id === taskId ? { ...task, ...values } : task
+    ) => {
+      if (mode === "mock") {
+        mockTasksRef.current = mockTasksRef.current.map((task) =>
+          task.id === taskId ? { ...task, ...values } : task
+        );
+      }
+      setTasks((current) => {
+        const next = current.map((task) => (task.id === taskId ? { ...task, ...values } : task));
+        tasksRef.current = next;
+        return next;
+      });
+      setInspectedTask((current) => (current?.id === taskId ? { ...current, ...values } : current));
+      setBraindumpTasks((current) =>
+        current.map((task) => (task.id === taskId ? { ...task, ...values } : task))
       );
-    }
-    setTasks((current) => {
-      const next = current.map((task) => (task.id === taskId ? { ...task, ...values } : task));
-      tasksRef.current = next;
-      return next;
-    });
-    setInspectedTask((current) => (current?.id === taskId ? { ...current, ...values } : current));
-    setBraindumpTasks((current) =>
-      current.map((task) => (task.id === taskId ? { ...task, ...values } : task))
-    );
-    setCompletedBraindumpTasks((current) =>
-      current.map((task) => (task.id === taskId ? { ...task, ...values } : task))
-    );
-  }
+      setCompletedBraindumpTasks((current) =>
+        current.map((task) => (task.id === taskId ? { ...task, ...values } : task))
+      );
+    },
+    [mode, setInspectedTask]
+  );
 
   async function mergeChecklistCreatedTask(task: PlannerTask) {
     if (mode === "mock") {
@@ -2752,27 +2761,27 @@ export function TasksClient({
       setStatusMessage("Added a task from GitHub.");
     }
   });
+  const linearCaptureFeedback = useLinearCaptureFeedback({
+    host: "tasks",
+    enabled: linearWorkSourcesEnabled && mode === "live" && !offlineRestore,
+    ownerId: user.id ?? null,
+    onTaskLoaded: (task) => {
+      mergeTaskLocally(task);
+      setRefreshRevision((current) => current + 1);
+    },
+    onOpenTask: (task, restoreFocus) => {
+      openTaskInspector(task);
+      linearCaptureInspectorReturnFocusRef.current = restoreFocus;
+    },
+    onViewTrash: () => router.push("/tasks/trash"),
+    announce: setStatusMessage
+  });
   const linearAvailableWork = useLinearAvailableWork({
     enabled: linearWorkSourcesEnabled && mode === "live" && !offlineRestore,
     ownerId: user.id ?? null,
     defaultDestination: currentAvailableWorkDestination,
     destinations: availableWorkDestinations,
-    onCaptureResult: async (result) => {
-      if (result.result === "already_linked") {
-        setStatusMessage(
-          "This Linear item is already linked to a Uredan task. Its placement is unchanged."
-        );
-        return;
-      }
-      const task = await loadTaskSystemTask(result.taskId);
-      if (task.trashed) {
-        setStatusMessage("The linked task is in Trash.");
-        return;
-      }
-      mergeTaskLocally(task);
-      setRefreshRevision((current) => current + 1);
-      setStatusMessage(`Added ${task.title} from Linear.`);
-    }
+    onCaptureResult: linearCaptureFeedback
   });
   const githubAvailable = workSourcesEnabled && availableWork.sourcesConfigured;
   const linearAvailable =
