@@ -8,10 +8,16 @@ import type {
   WorkItemCreateTaskInput,
   WorkItemCreateTaskOutput,
   WorkSourceAvailableListV2Input,
-  WorkSourceAvailableListV2Output
+  WorkSourceAvailableListV2Output,
+  WorkSourceAvailableListV3Input,
+  WorkSourceAvailableListV3Output
 } from "./schemas";
 
 export interface WorkSourceProjectionPort {
+  listAvailableV3?(
+    ownerId: string,
+    input: WorkSourceAvailableListV3Input
+  ): Promise<WorkSourceAvailableListV3Output>;
   listAvailable(
     ownerId: string,
     input: WorkSourceAvailableListV2Input & {

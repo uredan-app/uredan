@@ -293,6 +293,7 @@ describe("MCP tool enforcement", () => {
     for (const excluded of [
       "work_items_available",
       "work_items_available_v2",
+      "work_items_available_v3",
       "work_item_create_task",
       "task_integration_sources_list_v1"
     ])
@@ -367,6 +368,61 @@ describe("MCP tool enforcement", () => {
     expect(detachTaskSourceV2).toHaveBeenCalledWith(factory.mock.calls[1]![0], input);
     expect(callbacks.has("task_integration_sources_list_v1")).toBe(true);
     expect(callbacks.has("task_integration_source_detach_v1")).toBe(true);
+  });
+
+  it("dispatches Available work v3 with source-read scope and provider-specific validation", async () => {
+    const input = {
+      provider: "linear" as const,
+      pageSize: 25,
+      state: "active" as const,
+      subIssues: "all" as const,
+      includeArchived: false,
+      unprojectedOnly: false
+    };
+    const output = {
+      provider: "linear" as const,
+      items: [],
+      nextCursor: null,
+      sourcesConfigured: true,
+      facets: {
+        workspaces: [],
+        accounts: [],
+        teams: [],
+        projects: [],
+        limited: { teams: false, projects: false }
+      }
+    };
+    const listAvailableV3 = vi.fn(async () => output);
+    const factory = vi.fn(
+      async (_principal: ApplicationPrincipal) =>
+        ({ listAvailableV3 }) as unknown as WorkSourceApplication
+    );
+    const { callbacks, configs, server } = captureTools();
+    registerUredanMcpTools(server, {
+      application: applicationReturningPreferences(),
+      audit: auditSink(),
+      rateLimiter: rateLimiter(),
+      workSourceApplicationFor: factory
+    });
+    expect(configs.get("work_items_available_v3")).toMatchObject({
+      annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+      _meta: { "uredan/requiredScopes": ["work-sources:read"] }
+    });
+    const callback = callbacks.get("work_items_available_v3")!;
+    const denied = await callback(input, { authInfo: { ...authInfo, scopes: ["tasks:read"] } });
+    expect(denied.isError).toBe(true);
+    expect(factory).not.toHaveBeenCalled();
+    const result = await callback(input, {
+      authInfo: { ...authInfo, scopes: ["work-sources:read"] }
+    });
+    expect(result.structuredContent).toEqual(output);
+    expect(listAvailableV3).toHaveBeenCalledWith(factory.mock.calls[0]![0], input);
+    const invalid = await callback(
+      { ...input, sourceContainer: "private" },
+      { authInfo: { ...authInfo, scopes: ["work-sources:read"] } }
+    );
+    expect(invalid.isError).toBe(true);
+    expect(factory).toHaveBeenCalledTimes(1);
   });
 
   it("requires source-read and task-write grants before creating a linked work item task", async () => {

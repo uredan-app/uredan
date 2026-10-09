@@ -2524,6 +2524,26 @@
       "exemption": null
     },
     {
+      "id": "work_sources.available.list_v3",
+      "description": "Browse owner-scoped GitHub or Linear work with provider-specific context, bounded facets and fenced Linear pagination.",
+      "application": "work_sources.available.list_v3",
+      "authentication": "required",
+      "data": "user",
+      "mode": "read",
+      "inputSchema": "work_sources.available.list_v3.input.v1",
+      "outputSchema": "work_sources.available.list_v3.output.v1",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/work-sources/available/v3/route.ts",
+        "operation": "GET"
+      },
+      "mcp": {
+        "tool": "work_items_available_v3",
+        "scope": "work-sources:read"
+      },
+      "exemption": null
+    },
+    {
       "id": "work_sources.items.create_task",
       "description": "Explicitly create and deterministically place one Uredan task linked to an owned external work item.",
       "application": "work_sources.items.create_task",

@@ -308,3 +308,83 @@ describe("work-source application contract", () => {
     ).toBe(false);
   });
 });
+
+describe("additive provider-specific Available work v3", () => {
+  it("uses the same normalized owner-scoped projection for browser and MCP", async () => {
+    const p = ports();
+    const listAvailableV3 = vi.fn(async () => ({
+      provider: "github" as const,
+      ...(await p.projections.listAvailable(ownerId, { pageSize: 50 }))
+    }));
+    p.projections.listAvailableV3 = listAvailableV3;
+    const application = createWorkSourceApplication(p);
+    const input = { provider: "github" as const, pageSize: 50 };
+    const browser = createTrustedApplicationPrincipal({
+      subject: ownerId,
+      transport: "browser",
+      scopes: ["work-sources:read"]
+    });
+    expect(await application.listAvailableV3(browser, input)).toEqual(
+      await application.listAvailableV3(principal(["work-sources:read"]), input)
+    );
+    expect(listAvailableV3).toHaveBeenCalledWith(ownerId, input);
+    await expect(
+      application.listAvailableV3(principal(["tasks:read"]), input)
+    ).rejects.toMatchObject({ code: "PERMISSION_DENIED" });
+  });
+  it("does not widen GitHub v1/v2 and rejects cross-provider or kind-incompatible refinements", async () => {
+    const { workSourceAvailableListV3InputSchema, linearAvailableListV3InputSchema } =
+      await import("../src");
+    expect(workSourceAvailableListV2InputSchema.safeParse({ provider: "linear" }).success).toBe(
+      false
+    );
+    expect(workSourceAvailableListV3InputSchema.safeParse({ provider: "linear" }).success).toBe(
+      true
+    );
+    for (const input of [
+      { provider: "linear", sourceContainer: "private" },
+      { provider: "github" as const, workspaceId: ownerId },
+      { provider: "linear", itemKind: "project", subIssues: "parents" },
+      { provider: "linear", itemKind: "project", relationship: "assigned" },
+      { provider: "linear", itemKind: "issue", state: "planned" },
+      { provider: "linear", projectId: itemId, unprojectedOnly: true },
+      { provider: "linear", ownerId },
+      { provider: "linear", pageSize: 101 }
+    ])
+      expect(workSourceAvailableListV3InputSchema.safeParse(input).success).toBe(false);
+    expect(linearAvailableListV3InputSchema.parse({ provider: "linear" })).toMatchObject({
+      state: "active",
+      subIssues: "all",
+      includeArchived: false,
+      unprojectedOnly: false,
+      pageSize: 50
+    });
+  });
+  it("fails closed when the new projection is unavailable or returns another provider", async () => {
+    const p = ports();
+    const application = createWorkSourceApplication(p);
+    await expect(
+      application.listAvailableV3(principal(["work-sources:read"]), {
+        provider: "github" as const,
+        pageSize: 50
+      })
+    ).rejects.toMatchObject({ code: "UNAVAILABLE" });
+    p.projections.listAvailableV3 = vi.fn(async () => ({
+      provider: "github" as const,
+      items: [],
+      nextCursor: null,
+      sourcesConfigured: false,
+      facets: { organizations: [], repositories: [] }
+    }));
+    await expect(
+      application.listAvailableV3(principal(["work-sources:read"]), {
+        provider: "linear",
+        pageSize: 50,
+        state: "active",
+        subIssues: "all",
+        includeArchived: false,
+        unprojectedOnly: false
+      })
+    ).rejects.toMatchObject({ code: "UNAVAILABLE" });
+  });
+});

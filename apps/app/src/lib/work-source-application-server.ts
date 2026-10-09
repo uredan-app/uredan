@@ -24,6 +24,8 @@ import {
   type WorkSourceRepository
 } from "@uredan/db";
 
+import { createLinearAvailableWorkService } from "./linear-available-work-service";
+
 import { PlannerAuthenticationError } from "./planner-server";
 import { getBillingMode, getViewerSession } from "./runtime";
 import { resolveWorkSourceRolloutState } from "./work-source-config";
@@ -142,9 +144,10 @@ function gmailSourceDto(source: TaskIntegrationSourceProjection) {
 export function createWorkSourceProjectionPort(
   repository: WorkSourceRepository,
   tasks?: Pick<ReturnType<typeof createTaskRepository>, "listTaskIntegrationSources">,
-  linearSources?: Pick<ReturnType<typeof createLinearTaskSourceRepository>, "listForTask">
+  linearSources?: Pick<ReturnType<typeof createLinearTaskSourceRepository>, "listForTask">,
+  linearAvailable?: Pick<ReturnType<typeof createLinearAvailableWorkService>, "list">
 ): WorkSourceProjectionPort {
-  return {
+  const port: WorkSourceProjectionPort = {
     async listAvailable(ownerId, input) {
       if (!resolveWorkSourceRolloutState(process.env, ownerId).available) {
         throw new ApplicationError("UNAVAILABLE", "Work sources are temporarily unavailable.");
@@ -174,6 +177,13 @@ export function createWorkSourceProjectionPort(
           stale: item.stale
         }))
       };
+    },
+    async listAvailableV3(ownerId, input) {
+      if (input.provider === "linear") {
+        linearAvailable ??= createLinearAvailableWorkService();
+        return linearAvailable.list(ownerId, input);
+      }
+      return { provider: "github", ...(await port.listAvailable(ownerId, input)) };
     },
     async listTaskSourcesV2(ownerId, taskId) {
       try {
@@ -217,6 +227,7 @@ export function createWorkSourceProjectionPort(
       };
     }
   };
+  return port;
 }
 
 function createWorkSourceMutationPort(
