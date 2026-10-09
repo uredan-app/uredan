@@ -368,6 +368,70 @@ deduplication, linked items including Trash, stable keyset paging, points and
 project timeframe preservation, and bounded facet output. Provider polling and
 live conformance remain separate work; synthetic reads cannot enable Linear.
 
+The capture implementation extends the same Add/Add to/valid-drop journey with
+no additional confirmation or navigation. A new versioned browser/MCP capture
+contract accepts an owner-bound signed observation handle and a canonical
+destination, rather than source title, URL or provider payload. GitHub retains
+its existing writer and public contracts. Linear issues and projects use the
+generic source authority and one task each. Source points, status, priority and
+dates remain context; ordinary capture starts with canonical local defaults.
+Explicit Quick Add fields may use the already accepted task draft controls.
+Unsupported property combinations reject rather than silently changing intent.
+
+Capture first checks the exact resource through the bounded read adapter under
+the reviewed account/workspace/viewer, scope/grant and fetch lease. It rechecks
+authority before provider I/O and again inside the commit. A complete single
+resource confirmation updates only that exact observation; it cannot mark the
+rest of a snapshot absent. The transaction takes the existing connection locks
+before the task-owner lock and commits fresh minimal source metadata, task,
+organization/placement/anchors, link, task revision/change record and capture
+receipt together. An additive dedicated receipt keeps only the request digest
+and local resource/task/link result; it does not widen Gmail detach receipts or
+retain draft/provider content. Owner-scoped foreign keys and exact resource
+uniqueness remain database-enforced. No migration runs against shared data
+outside the serialized release policy.
+
+The existing task for an exact resource wins across accounts and concurrent
+requests, including completion and Trash. It is neither moved nor restored by
+another Add. A successful replay of the same committed request returns that
+original local result without another provider request or task mutation, even
+after source access changes; a changed request cannot reuse its receipt key.
+An expired or invalid handle without a matching committed receipt rejects.
+New capture still needs current writable entitlement, rollout, registration,
+owner/account/scope/grant/observation versions and accessible selected metadata.
+Missing/private/changed/partial provider responses cannot create a fallback
+task. Canceled or invalid desktop drops never call this capability. Keyboard
+and touch invoke the identical use case through Add/Add to.
+
+The panel preserves the row and its focus after rejection and rolls back
+optimistic presentation. Successful new capture removes the row and announces
+the requested destination; deduplication announces the existing task without
+claiming a move. Task details and the retained-source v2 collection carry the
+source-return and unavailable state. Local detach, Undo and permanent deletion
+never mutate Linear; unavailable or already claimed associations must not be
+implicitly reassigned. LIN-06/LIN-07 rendered verification covers desktop and
+375 px, touch/keyboard alternatives, drag cancel/invalid targets, loading,
+read-only, independent row pending/error, focus after removal and reload.
+Transaction and browser/MCP fixtures additionally cover owner/foreign-anchor,
+entitlement/scope/grant/lease/deletion changes, rollback, concurrent exact
+deduplication, receipt replay, notes/minutes/date defaults, points/timeframes,
+task lifecycle and unchanged GitHub/Gmail paths. Rollback disables new capture
+callers while preserving canonical tasks and retained source information.
+
+The inert LIN-07 database writer now implements that atomic capture boundary.
+It requires a fresh exact provider projection, a current discovery lease and a
+server assertion for owner entitlement and rollout; no browser, MCP or job calls
+it yet. Minimal receipts use existing owned-link/resource foreign keys and a
+task foreign key, with explicit owner and exact-association checks in the writer
+and receipt reader. It creates only a new task or returns the existing owned
+association, including Trash. The expand-only receipt migration adds no
+constraints or indexes to existing tables. Deterministic PostgreSQL fixtures
+exercise both resource kinds, canonical drafts and anchored placement,
+cross-account concurrency, exact retry, account purge, owner/task deletion,
+changed authority and expiry during insertion. Public browser/MCP capture and
+the rendered panel/drag journey remain pending and are not certified by these
+internal tests.
+
 The internal refresh adapter now joins the bounded issue/project read session
 to that transaction. Synthetic provider-to-PostgreSQL cases cover complete
 commit, partial GraphQL errors preserving the prior snapshot, independent

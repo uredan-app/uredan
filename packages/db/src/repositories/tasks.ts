@@ -21,7 +21,14 @@ import type { PgQueryResultHKT, PgSelect } from "drizzle-orm/pg-core";
 import { alias } from "drizzle-orm/pg-core";
 import { z } from "zod";
 
-import { getDb } from "../client";
+import { getDb, type Database } from "../client";
+import {
+  assertLinearCaptureOwnerAvailable,
+  confirmLinearCaptureResource,
+  linearCaptureAuthoritySchema,
+  releaseLinearCaptureClaim,
+  type LinearCaptureAuthority
+} from "./linear-capture";
 import { addCalendarDays } from "../date";
 import { positionKeyFromLegacySortKey } from "../position";
 import {
@@ -30,6 +37,7 @@ import {
   externalWorkItemObservations,
   externalWorkItems,
   gmailCaptureReceipts,
+  linearTaskCaptureReceipts,
   gmailMessageSourceProjections,
   integrationConnections,
   integrationProviderSubjects,
@@ -149,11 +157,26 @@ export type ExternalWorkSourceIdentityDigester = (
 
 export type TaskRepositoryDependencies = Readonly<{
   createSourceIdentityDigest?: ExternalWorkSourceIdentityDigester;
+  /** Required for Linear capture. Recheck trusted owner entitlement for replay;
+   * new writes also recheck the exact provider policy and rollout. */
+  assertLinearCaptureAllowed?: (ownerId: string, kind: "new" | "replay") => Promise<void>;
 }>;
 
 export type CreateExternalWorkItemTaskResult = Readonly<{
   taskId: string;
   itemId: string;
+  linkId: string;
+  result: "created" | "already_linked";
+}>;
+
+export interface CreateLinearWorkResourceTaskInput extends CreateExternalWorkItemTaskInput {
+  requestDigest: string;
+  authority: LinearCaptureAuthority;
+}
+
+export type CreateLinearWorkResourceTaskResult = Readonly<{
+  taskId: string;
+  resourceId: string;
   linkId: string;
   result: "created" | "already_linked";
 }>;
@@ -949,6 +972,38 @@ const createExternalWorkItemTaskInputSchema = z
     if (new Set(labelIds).size !== labelIds.length) {
       context.addIssue({ code: "custom", message: "Label IDs must be unique." });
     }
+  });
+
+const createLinearWorkResourceTaskInputSchema = createExternalWorkItemTaskInputSchema
+  .safeExtend({
+    requestDigest: z.string().regex(/^[a-f0-9]{64}$/),
+    authority: linearCaptureAuthoritySchema,
+    plannedDate: createTaskInputSchema.shape.plannedDate,
+    backlogWeekStart: createTaskInputSchema.shape.backlogWeekStart,
+    dueDate: setTaskDueInputSchema.shape.dueDate.nullable().optional().default(null),
+    dueTime: setTaskDueInputSchema.shape.dueTime.nullable().optional().default(null)
+  })
+  .superRefine((input, context) => {
+    const task = createTaskInputSchema.safeParse({
+      id: input.id,
+      title: input.title,
+      notes: input.notes,
+      plannedMinutes: input.plannedMinutes,
+      plannedStartMinutes: input.plannedStartMinutes,
+      priority: input.priority,
+      plannedDate: input.plannedDate,
+      backlogWeekStart: input.backlogWeekStart,
+      sortKey: input.sortKey
+    });
+    if (!task.success)
+      for (const issue of task.error.issues)
+        context.addIssue({ code: "custom", message: issue.message, path: issue.path });
+    if (input.dueTime !== null && input.dueDate === null)
+      context.addIssue({
+        code: "custom",
+        message: "A due time requires a due date.",
+        path: ["dueTime"]
+      });
   });
 
 const gmailProviderIdSchema = z
@@ -2237,6 +2292,248 @@ export function createTaskRepository<TQueryResult extends PgQueryResultHKT = PgQ
           linkId: link.id,
           result: "created"
         };
+      });
+    },
+
+    async getLinearTaskCaptureReceipt(
+      ownerIdValue: string,
+      idempotencyKeyValue: string,
+      requestDigestValue: string
+    ): Promise<CreateLinearWorkResourceTaskResult | null> {
+      const ownerId = z.uuid().parse(ownerIdValue).toLowerCase();
+      const idempotencyKey = z.uuid().parse(idempotencyKeyValue);
+      const requestDigest = z
+        .string()
+        .regex(/^[a-f0-9]{64}$/)
+        .parse(requestDigestValue);
+      if (!dependencies.assertLinearCaptureAllowed)
+        throw new TaskConflictError("Linear capture is unavailable.");
+      await dependencies.assertLinearCaptureAllowed(ownerId, "replay");
+      await assertLinearCaptureOwnerAvailable(database as unknown as Database, ownerId);
+      const [receipt] = await database
+        .select({
+          taskId: linearTaskCaptureReceipts.taskId,
+          resourceId: linearTaskCaptureReceipts.resourceId,
+          linkId: linearTaskCaptureReceipts.linkId,
+          requestDigest: linearTaskCaptureReceipts.requestDigest,
+          created: linearTaskCaptureReceipts.created
+        })
+        .from(linearTaskCaptureReceipts)
+        .innerJoin(
+          tasks,
+          and(eq(tasks.ownerId, ownerId), eq(tasks.id, linearTaskCaptureReceipts.taskId))
+        )
+        .innerJoin(
+          taskIntegrationSourceLinks,
+          and(
+            eq(taskIntegrationSourceLinks.ownerId, ownerId),
+            eq(taskIntegrationSourceLinks.id, linearTaskCaptureReceipts.linkId),
+            eq(taskIntegrationSourceLinks.taskId, linearTaskCaptureReceipts.taskId),
+            eq(taskIntegrationSourceLinks.resourceId, linearTaskCaptureReceipts.resourceId),
+            eq(taskIntegrationSourceLinks.provider, "linear")
+          )
+        )
+        .where(
+          and(
+            eq(linearTaskCaptureReceipts.ownerId, ownerId),
+            eq(linearTaskCaptureReceipts.idempotencyKey, idempotencyKey)
+          )
+        )
+        .limit(1);
+      if (!receipt) return null;
+      if (receipt.requestDigest !== requestDigest)
+        throw new TaskConflictError("The idempotency key was already used for another change.");
+      return {
+        taskId: receipt.taskId,
+        resourceId: receipt.resourceId,
+        linkId: receipt.linkId,
+        result: receipt.created ? "created" : "already_linked"
+      };
+    },
+
+    async createFromLinearWorkResource(
+      ownerIdValue: string,
+      inputValue: CreateLinearWorkResourceTaskInput
+    ): Promise<CreateLinearWorkResourceTaskResult> {
+      const ownerId = z.uuid().parse(ownerIdValue).toLowerCase();
+      if (Buffer.byteLength(JSON.stringify(inputValue), "utf8") > 512 * 1_024)
+        throw new TaskConflictError("Linear capture is unavailable.");
+      const input = createLinearWorkResourceTaskInputSchema.parse(inputValue);
+      const allowed = dependencies.assertLinearCaptureAllowed;
+      if (!allowed) throw new TaskConflictError("Linear capture is unavailable.");
+      return runTaskTransaction(database, async (taskDatabase) => {
+        // Credential, scope and deletion writers take 31 → 19. Every task
+        // writer takes 0; acquire it before source row locks as well.
+        await taskDatabase.execute(
+          sql`select pg_advisory_xact_lock(hashtextextended(${ownerId}::text, 31))`
+        );
+        await taskDatabase.execute(
+          sql`select pg_advisory_xact_lock(hashtextextended(${ownerId}::text, 19))`
+        );
+        await taskDatabase.execute(
+          sql`select pg_advisory_xact_lock(hashtextextended(${ownerId}::text, 0))`
+        );
+        await assertLinearCaptureOwnerAvailable(taskDatabase as unknown as Database, ownerId);
+        const [receipt] = await taskDatabase
+          .select({
+            taskId: linearTaskCaptureReceipts.taskId,
+            resourceId: linearTaskCaptureReceipts.resourceId,
+            linkId: linearTaskCaptureReceipts.linkId,
+            requestDigest: linearTaskCaptureReceipts.requestDigest,
+            created: linearTaskCaptureReceipts.created
+          })
+          .from(linearTaskCaptureReceipts)
+          .innerJoin(
+            tasks,
+            and(eq(tasks.ownerId, ownerId), eq(tasks.id, linearTaskCaptureReceipts.taskId))
+          )
+          .innerJoin(
+            taskIntegrationSourceLinks,
+            and(
+              eq(taskIntegrationSourceLinks.ownerId, ownerId),
+              eq(taskIntegrationSourceLinks.id, linearTaskCaptureReceipts.linkId),
+              eq(taskIntegrationSourceLinks.taskId, linearTaskCaptureReceipts.taskId),
+              eq(taskIntegrationSourceLinks.resourceId, linearTaskCaptureReceipts.resourceId),
+              eq(taskIntegrationSourceLinks.provider, "linear")
+            )
+          )
+          .where(
+            and(
+              eq(linearTaskCaptureReceipts.ownerId, ownerId),
+              eq(linearTaskCaptureReceipts.idempotencyKey, input.idempotencyKey)
+            )
+          )
+          .limit(1);
+        if (receipt) {
+          await allowed(ownerId, "replay");
+          if (receipt.requestDigest !== input.requestDigest)
+            throw new TaskConflictError("The idempotency key was already used for another change.");
+          return {
+            taskId: receipt.taskId,
+            resourceId: receipt.resourceId,
+            linkId: receipt.linkId,
+            result: receipt.created ? "created" : "already_linked"
+          };
+        }
+        await allowed(ownerId, "new");
+        const scoped = taskDatabase as unknown as Database;
+        const { existingLink, confirmedAt } = await confirmLinearCaptureResource(
+          scoped,
+          ownerId,
+          input.itemId,
+          input.authority
+        );
+        if (existingLink) {
+          await taskDatabase.insert(linearTaskCaptureReceipts).values({
+            ownerId,
+            idempotencyKey: input.idempotencyKey,
+            requestDigest: input.requestDigest,
+            resourceId: input.itemId,
+            taskId: existingLink.taskId,
+            linkId: existingLink.id,
+            created: false,
+            createdAt: confirmedAt
+          });
+          await allowed(ownerId, "new");
+          await releaseLinearCaptureClaim(scoped, ownerId, input.authority);
+          return {
+            taskId: existingLink.taskId,
+            resourceId: input.itemId,
+            linkId: existingLink.id,
+            result: "already_linked"
+          };
+        }
+        await reconcileOwnerTaskChanges(taskDatabase, ownerId);
+        if (input.labelIds.length > 0) {
+          const labels = await taskDatabase
+            .select({ id: taskLabels.id })
+            .from(taskLabels)
+            .where(
+              and(
+                eq(taskLabels.ownerId, ownerId),
+                inArray(taskLabels.id, input.labelIds),
+                isNull(taskLabels.archivedAt),
+                input.listId === null
+                  ? isNull(taskLabels.listId)
+                  : eq(taskLabels.listId, input.listId)
+              )
+            );
+          if (labels.length !== input.labelIds.length) {
+            throw new TaskConflictError("A selected label is unavailable for this destination.");
+          }
+        }
+
+        const placement = {
+          plannedDate: input.plannedDate,
+          backlogWeekStart: input.backlogWeekStart
+        };
+        const anchoredPlanKey = await anchoredSortKey(taskDatabase, ownerId, {
+          beforeTaskId: input.beforeTaskId,
+          afterTaskId: input.afterTaskId,
+          placement,
+          listId: input.listId,
+          organization: false
+        });
+        const anchoredOrganizationKey = await anchoredSortKey(taskDatabase, ownerId, {
+          beforeTaskId: input.beforeTaskId,
+          afterTaskId: input.afterTaskId,
+          placement,
+          listId: input.listId,
+          organization: true
+        });
+        const task = await createTaskRecord(
+          taskDatabase,
+          ownerId,
+          {
+            id: input.id,
+            title: input.title,
+            notes: input.notes,
+            plannedMinutes: input.plannedMinutes,
+            plannedStartMinutes: input.plannedStartMinutes,
+            priority: input.priority,
+            plannedDate: input.plannedDate,
+            backlogWeekStart: input.backlogWeekStart,
+            sortKey: anchoredPlanKey ?? input.sortKey
+          },
+          {
+            listId: input.listId,
+            organizationSortKey: anchoredOrganizationKey ?? input.organizationSortKey,
+            dueDate: input.dueDate,
+            dueTime: input.dueTime
+          }
+        );
+        if (input.labelIds.length > 0) {
+          await taskDatabase
+            .insert(taskLabelAssignments)
+            .values(input.labelIds.map((labelId) => ({ ownerId, taskId: task.id, labelId })));
+        }
+        const [link] = await taskDatabase
+          .insert(taskIntegrationSourceLinks)
+          .values({
+            ownerId,
+            taskId: task.id,
+            resourceId: input.itemId,
+            provider: "linear",
+            relationshipMode: "created_from",
+            directionPolicyVersion: "linear.read-only.v1",
+            createdAt: confirmedAt,
+            updatedAt: confirmedAt
+          })
+          .returning({ id: taskIntegrationSourceLinks.id });
+        if (!link) throw new TaskConflictError("The source link could not be created.");
+        await taskDatabase.insert(linearTaskCaptureReceipts).values({
+          ownerId,
+          idempotencyKey: input.idempotencyKey,
+          requestDigest: input.requestDigest,
+          resourceId: input.itemId,
+          taskId: task.id,
+          linkId: link.id,
+          created: true,
+          createdAt: confirmedAt
+        });
+        await allowed(ownerId, "new");
+        await releaseLinearCaptureClaim(scoped, ownerId, input.authority);
+        return { taskId: task.id, resourceId: input.itemId, linkId: link.id, result: "created" };
       });
     },
 
