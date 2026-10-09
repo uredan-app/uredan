@@ -1919,3 +1919,71 @@ SHA-256 pins, and still rejects a mismatched PostgreSQL major; seven focused
 cases cover accepted pins, malformed pins, lookalike registries and mismatch.
 The architecture check still requires exactly one uncached PostgreSQL lane.
 Root gates pass after both guard updates, including all 245 script cases.
+
+### Acknowledged issue linking and capture exclusion UX impact (2026-10-09)
+
+**Outcome and existing journey.** Finish the local part of the accepted occasional
+task-details publication: attach an exactly acknowledged issue to the original
+task, including after account disconnect or a local edit. The durable receipt
+already freezes the task and provider identity. Its current completion method
+only verifies a separately created link; the new writer commits generic identity,
+minimal source metadata, one link, task sync change and receipt completion in one
+transaction. No provider request or public publication entrypoint is introduced.
+The later publisher still requires LIN-08's live conformance verdict.
+
+**Pattern evidence and options.** Revalidated ADR 0052's exact acknowledgement,
+generic source authority and no-redispatch recovery, the publication brief above,
+and the existing Add/Add to/drop writer and retained-source reader. These are
+the same accepted interaction, so another competitor workflow would not alter
+the decision. Reject linking through inbound capture (it creates another task),
+best-effort separate writes, title-based recovery and restoring a detached link.
+Use the existing generic source tables and owner locks. If the issue was already
+observed, retain its latest source metadata; otherwise the acknowledged issue
+identifier and validated URL supply minimal provenance without retaining the
+reviewed title or notes. Do not invent a workflow state or observation.
+
+**Steps and states.** Standard flow step delta is zero. Existing source-return,
+unlink/Undo, completion, move, Trash and deletion behavior remains applicable.
+An acknowledged result links to its original task after local edits and in Trash
+without changing its fields, placement, completion or Trash status. Permanent
+deletion and an active account-deletion fence reject local recovery. Another
+active Linear source or a source claimed by another task leaves the operation
+pending for conflict recovery; it never merges, moves or reassigns a task.
+Linked receipt replay does not recreate a detached association. Pending exact
+publication identities are excluded from Available work and rejected both before
+provider refetch and under the capture transaction lock. Committed capture
+receipt replay remains authoritative. Terminal noncreation releases that hold;
+after completed publication, ordinary active-link exclusion applies, so explicit
+unlink can make the issue available again. Pagination snapshots include this
+eligibility change and require reload rather than silently skipping rows.
+
+**Responsive, access and rollback.** Brand guide, UI guide, logos and tokens are
+confirmed; no primitive, layout, input, focus or motion changes apply to this
+server slice. Existing desktop/375 px, keyboard/touch, reduced-motion, loading,
+empty, independent row error, offline and read-only behavior carries the accepted
+capture result. A running mock UI cannot dispatch or produce a provider
+acknowledgement, so repository and browser/MCP PostgreSQL fixtures exercise these
+new states; prior rendered inspector/panel evidence is baseline only. The future
+application enforces principal, entitlement and review authority. Rollback stops
+new publication callers and preserves acknowledged receipts and generic links
+for a forward fix. No migration or manual shared-database operation is needed.
+
+**Verification plan.** Disposable PostgreSQL covers exact new/existing identity,
+metadata preservation, concurrent recovery, task edits/completion/Trash,
+disconnect, deletion fences, source conflicts, owner isolation, transaction
+rollback, task sync revisions and detached replay. Discovery, signed-resource
+resolution and actual browser/MCP capture tests cover pending identity exclusion,
+cross-account holds, snapshot invalidation, terminal release and unchanged
+GitHub/Gmail behavior. Required root boundary/quality gates and the fresh PR CI
+must pass; synthetic acknowledgements never certify live publication.
+
+**Local verification.** All 63 publication PostgreSQL cases pass, including 16
+new local-link/hold cases; the five affected repository suites pass all 185
+cases. The complete enabled database suite passes 679 cases, with 13 conditional
+migration-runner cases skipped (no migration changed). All 108 app PostgreSQL
+cases pass, including five new actual browser/MCP publication-hold and refetch
+race cases. Root format, architecture, environment, MCP parity, recovery, lint,
+typecheck, database/schema checks and unit tests pass; app, web and Storybook
+builds pass. The disposable database applies all 55 checked-in migrations and
+is removed after verification. No live provider, physical-device or deployed
+publication claim follows from these fixtures.

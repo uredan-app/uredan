@@ -89,6 +89,12 @@ and make no provider request; stale metadata has no active link or capture handl
 Exact runtime registration and the owner rollout fence Linear separately, so
 valid flags alone cannot enable this unregistered provider. Browser and MCP can
 exchange its cursor, while changed filters/authority require reload.
+Pending Linear publication identities are excluded across accounts, and a change
+to publication holds or active source links invalidates the pagination snapshot.
+Capture also rejects a pending exact publication before refetch and again at
+commit; completed capture receipt replay remains authoritative. A completed
+publication's active source link governs exclusion, so explicit local unlink
+can make its issue available again without restoring that link on receipt replay.
 The additive `work_item_create_task_v2` shares the browser's
 `POST /api/work-sources/items/v2/task` use case. Its `provider` selects GitHub's
 existing local item ID or Linear's opaque `captureHandle` from v3 browsing;

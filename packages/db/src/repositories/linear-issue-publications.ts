@@ -4,6 +4,13 @@ import { and, desc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 
 import { getDb, type Database } from "../client";
+import { positionKeyFromLegacySortKey } from "../position";
+import {
+  allocateOwnerTaskRevision,
+  reconcileOwnerTaskChanges,
+  recordOwnerTaskChanges
+} from "../task-sync";
+import { nextTaskVersion } from "./task-helpers";
 import {
   linearObservationGrantedScopesSchema,
   linearObservationResourceInputSchema,
@@ -16,6 +23,7 @@ import {
   integrationSourceResources,
   linearConnectionScopes,
   linearIssuePublications,
+  linearSourceMetadata,
   taskIntegrationSourceLinks,
   taskTrash,
   tasks,
@@ -148,6 +156,28 @@ async function dispatchRecord(
   if (row.requestDigest !== key.requestDigest || row.dispatchToken !== key.dispatchToken)
     fail("conflict");
   return row;
+}
+
+async function finishLocalLink(
+  database: Database,
+  ownerId: string,
+  row: LinearIssuePublication,
+  linkedSourceId: string,
+  now: Date
+) {
+  const [updated] = await database
+    .update(linearIssuePublications)
+    .set({ state: "linked", linkedSourceId, linkedAt: now, updatedAt: now })
+    .where(
+      and(
+        eq(linearIssuePublications.ownerId, ownerId),
+        eq(linearIssuePublications.operationId, row.operationId),
+        eq(linearIssuePublications.dispatchToken, row.dispatchToken),
+        eq(linearIssuePublications.state, "provider_acknowledged")
+      )
+    )
+    .returning();
+  return updated ?? fail("conflict");
 }
 
 /** Inert persistence port, not publication authority. Its future application
@@ -447,6 +477,188 @@ export function createLinearIssuePublicationRepository(database: Database = getD
       });
     },
 
+    /** Finish only the local side of an exact durable acknowledgement. No
+     * provider access is required, and local edits/Trash do not change its
+     * original task. Receipt replay never restores an explicitly unlinked source. */
+    async linkAcknowledgedIssue(ownerValue: string, inputValue: LinearIssuePublicationDispatch) {
+      const ownerId = uuid.parse(ownerValue);
+      const input = dispatchSchema.parse(inputValue);
+      return database.transaction(async (transaction) => {
+        const scoped = transaction as unknown as Database;
+        await lockOwner(scoped, ownerId);
+        const row = await dispatchRecord(scoped, ownerId, input);
+        if (row.state === "linked") return row;
+        if (
+          row.state !== "provider_acknowledged" ||
+          !row.issueId ||
+          !row.issueIdentifier ||
+          !row.issueUrl ||
+          !row.acknowledgedAt
+        )
+          fail("conflict");
+        const now = await clock(scoped);
+        const identityDigest = createHash("sha256")
+          .update(
+            JSON.stringify([
+              "uredan-source-identity-v1",
+              ownerId,
+              "linear",
+              row.workspaceId,
+              "issue",
+              row.issueId
+            ])
+          )
+          .digest("hex");
+        let [resource] = await scoped
+          .select()
+          .from(integrationSourceResources)
+          .where(
+            and(
+              eq(integrationSourceResources.ownerId, ownerId),
+              eq(integrationSourceResources.sourceIdentityDigest, identityDigest)
+            )
+          )
+          .limit(1)
+          .for("update");
+        if (!resource) {
+          [resource] = await scoped
+            .insert(integrationSourceResources)
+            .values({
+              ownerId,
+              provider: "linear",
+              providerInstance: row.workspaceId,
+              resourceType: "issue",
+              immutableResourceId: row.issueId,
+              sourceIdentityDigest: identityDigest,
+              createdAt: now,
+              updatedAt: now
+            })
+            .returning();
+        }
+        if (
+          !resource ||
+          resource.provider !== "linear" ||
+          resource.providerInstance !== row.workspaceId ||
+          resource.resourceType !== "issue" ||
+          resource.immutableResourceId !== row.issueId
+        )
+          fail("conflict");
+        const links = await scoped
+          .select()
+          .from(taskIntegrationSourceLinks)
+          .where(
+            and(
+              eq(taskIntegrationSourceLinks.ownerId, ownerId),
+              eq(taskIntegrationSourceLinks.provider, "linear"),
+              sql`(
+                (${taskIntegrationSourceLinks.state} = 'active' and
+                  (${taskIntegrationSourceLinks.resourceId} = ${resource.id}::uuid or ${taskIntegrationSourceLinks.taskId} = ${row.taskId}::uuid))
+                or (${taskIntegrationSourceLinks.state} = 'detached' and
+                  ${taskIntegrationSourceLinks.resourceId} = ${resource.id}::uuid and ${taskIntegrationSourceLinks.taskId} = ${row.taskId}::uuid)
+              )`
+            )
+          )
+          .limit(101)
+          .for("update");
+        if (links.length > 100) fail("conflict");
+        const active = links.filter(({ state }) => state === "active");
+        if (
+          active.some(
+            ({ taskId, resourceId }) => taskId !== row.taskId || resourceId !== resource.id
+          ) ||
+          (!active.length &&
+            links.some(
+              ({ taskId, resourceId, state }) =>
+                taskId === row.taskId && resourceId === resource.id && state === "detached"
+            ))
+        )
+          fail("conflict");
+        const [metadata] = await scoped
+          .select()
+          .from(linearSourceMetadata)
+          .where(
+            and(
+              eq(linearSourceMetadata.ownerId, ownerId),
+              eq(linearSourceMetadata.resourceId, resource.id)
+            )
+          )
+          .limit(1)
+          .for("update");
+        if (metadata) {
+          if (
+            metadata.provider !== "linear" ||
+            metadata.workspaceId !== row.workspaceId ||
+            metadata.resourceKind !== "issue" ||
+            !linearObservationResourceInputSchema.shape.title.safeParse(metadata.title).success ||
+            !linearObservationResourceInputSchema.shape.externalUrl.safeParse(metadata.externalUrl)
+              .success
+          )
+            fail("conflict");
+          // Later observation may reflect a rename, move or loss of access.
+          // The original acknowledgement cannot overwrite that newer evidence.
+        } else {
+          await scoped.insert(linearSourceMetadata).values({
+            ownerId,
+            resourceId: resource.id,
+            workspaceId: row.workspaceId,
+            resourceKind: "issue",
+            title: row.issueIdentifier,
+            identifier: row.issueIdentifier,
+            externalUrl: row.issueUrl,
+            lastConfirmedAt: row.acknowledgedAt,
+            createdAt: now,
+            updatedAt: now
+          });
+        }
+        let linkedSourceId = active[0]?.id;
+        if (!linkedSourceId) {
+          const [link] = await scoped
+            .insert(taskIntegrationSourceLinks)
+            .values({
+              ownerId,
+              taskId: row.taskId,
+              resourceId: resource.id,
+              provider: "linear",
+              relationshipMode: "attached",
+              directionPolicyVersion: "linear.issue-create.v1",
+              createdAt: now,
+              updatedAt: now
+            })
+            .returning({ id: taskIntegrationSourceLinks.id });
+          linkedSourceId = link?.id;
+        }
+        if (!linkedSourceId) fail("conflict");
+        if (!active.length || !metadata) {
+          await reconcileOwnerTaskChanges(scoped, ownerId, now);
+          const revision = await allocateOwnerTaskRevision(scoped, ownerId);
+          const [current] = await scoped
+            .select({ task: tasks, trash: taskTrash.taskId })
+            .from(tasks)
+            .leftJoin(
+              taskTrash,
+              and(eq(taskTrash.ownerId, ownerId), eq(taskTrash.taskId, tasks.id))
+            )
+            .where(and(eq(tasks.ownerId, ownerId), eq(tasks.id, row.taskId)))
+            .limit(1);
+          if (!current) fail("not_found");
+          await scoped
+            .update(tasks)
+            .set({
+              version: nextTaskVersion(),
+              revision,
+              positionKey:
+                current.task.positionKey ?? positionKeyFromLegacySortKey(current.task.sortKey),
+              updatedAt: now
+            })
+            .where(and(eq(tasks.ownerId, ownerId), eq(tasks.id, row.taskId)));
+          await recordOwnerTaskChanges(scoped, ownerId, revision, [
+            { taskId: row.taskId, changeKind: current.trash ? "delete" : "upsert", changedAt: now }
+          ]);
+        }
+        return finishLocalLink(scoped, ownerId, row, linkedSourceId, now);
+      });
+    },
+
     async completeLocalLink(
       ownerValue: string,
       inputValue: CompleteLinearIssuePublicationLinkInput
@@ -515,23 +727,7 @@ export function createLinearIssuePublicationRepository(database: Database = getD
           .limit(1);
         if (otherSource) fail("conflict");
         const now = await clock(scoped);
-        const [updated] = await scoped
-          .update(linearIssuePublications)
-          .set({
-            state: "linked",
-            linkedSourceId: input.linkedSourceId,
-            linkedAt: now,
-            updatedAt: now
-          })
-          .where(
-            and(
-              eq(linearIssuePublications.ownerId, ownerId),
-              eq(linearIssuePublications.operationId, row.operationId),
-              eq(linearIssuePublications.dispatchToken, input.dispatchToken)
-            )
-          )
-          .returning();
-        return updated ?? fail("conflict");
+        return finishLocalLink(scoped, ownerId, row, input.linkedSourceId, now);
       });
     }
   };

@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 
 import { and, eq, sql } from "drizzle-orm";
 import { z } from "zod";
+import { linearPublicationBlocksCapture } from "./linear-publication-identity";
 
 import type { Database } from "../client";
 import {
@@ -192,6 +193,22 @@ export async function confirmLinearCaptureResource(
     retained.lifecycleState !== "available"
   )
     throw conflict();
+  const [publication] = await database
+    .select({ id: integrationSourceResources.id })
+    .from(integrationSourceResources)
+    .where(
+      and(
+        eq(integrationSourceResources.ownerId, ownerId),
+        eq(integrationSourceResources.id, resourceId),
+        linearPublicationBlocksCapture(ownerId, {
+          workspaceId: retained.providerInstance,
+          kind: retained.resourceType,
+          issueId: retained.immutableResourceId
+        })
+      )
+    )
+    .limit(1);
+  if (publication) throw conflict();
   const [observation] = await database
     .select()
     .from(linearWorkObservations)

@@ -11,6 +11,7 @@ import {
   linearObservationSelectedScopeSchema
 } from "../linear-work-inputs";
 import { TaskConflictError } from "./task-helpers";
+import { linearPublicationBlocksCapture } from "./linear-publication-identity";
 
 const revision = z.number().int().min(1).max(2_147_483_647);
 const bindingSchema = z
@@ -68,6 +69,11 @@ export function createLinearCaptureResourceRepository(database: Database = getDb
           and p.provider='linear' and p.provider_instance=s.workspace_id::text
         where r.owner_id=${ownerId}::uuid and r.id=${input.resourceId}::uuid and r.provider='linear'
           and r.provider_instance=s.workspace_id::text and r.resource_type=o.resource_kind and r.lifecycle_state='available'
+          and not ${linearPublicationBlocksCapture(ownerId, {
+            workspaceId: sql`r.provider_instance`,
+            kind: sql`r.resource_type`,
+            issueId: sql`r.immutable_resource_id`
+          })}
           and c.id=${input.connectionId}::uuid and c.grant_revision=${input.grantRevision} and s.version=${input.scopeVersion}
           and (o.version=${input.observationVersion} or exists (
             select 1 from task_integration_source_links l join tasks t on t.owner_id=${ownerId}::uuid and t.id=l.task_id

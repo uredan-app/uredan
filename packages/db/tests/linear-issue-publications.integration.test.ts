@@ -5,6 +5,10 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import {
   createLinearAdministrationRepository,
   createLinearIssuePublicationRepository,
+  createLinearAvailableWorkRepository,
+  createLinearCaptureResourceRepository,
+  createLinearConnectionRepository,
+  createLinearTaskSourceRepository,
   createProfileRepository,
   createTaskRepository,
   type AcknowledgeLinearIssuePublicationInput,
@@ -13,7 +17,7 @@ import {
 } from "../src";
 import { createPostgresTestHarness, type PostgresTestHarness } from "../src/testing";
 import { seedLinearAccount } from "./fixtures/linear-account";
-import { linearFixture as f } from "./fixtures/linear-work";
+import { linearFixture as f, syntheticLinearResource } from "./fixtures/linear-work";
 
 const describePostgres =
   process.env.UREDAN_RUN_DB_INTEGRATION === "1" ? describe.sequential : describe.skip;
@@ -640,6 +644,367 @@ describePostgres("Linear publication durable single-dispatch storage", () => {
     ).toBe("detached");
     expect((await begin({ operationId: randomUUID() })).state).toBe("dispatching");
   });
+
+  it("atomically links a minimal acknowledgement to the original task and emits one sync change", async () => {
+    const row = await begin();
+    const saved = await repository().acknowledge(f.owner, acknowledgement(row));
+    const task = await createTaskRepository(harness.database).getById(f.owner, row.taskId);
+    const linked = await repository().linkAcknowledgedIssue(f.owner, key(row));
+    expect(linked.state).toBe("linked");
+    expect(linked.linkedSourceId).not.toBeNull();
+    const sources = await createLinearTaskSourceRepository(harness.database).listForTask(
+      f.owner,
+      row.taskId
+    );
+    expect(sources).toMatchObject([
+      {
+        linkId: linked.linkedSourceId,
+        title: saved.issueIdentifier,
+        identifier: saved.issueIdentifier,
+        relationshipMode: "attached"
+      }
+    ]);
+    const updated = await createTaskRepository(harness.database).getById(f.owner, row.taskId);
+    expect(updated).toMatchObject({
+      title: task!.title,
+      notes: task!.notes,
+      version: task!.version! + 1
+    });
+    expect(
+      await harness.queryRows(
+        "select change_kind,revision from task_changes where owner_id=$1 and task_id=$2 order by revision desc limit 1",
+        [f.owner, row.taskId]
+      )
+    ).toEqual([{ change_kind: "upsert", revision: updated!.revision!.toString() }]);
+    expect(await repository().linkAcknowledgedIssue(f.owner, key(row))).toEqual(linked);
+    expect(
+      (await createTaskRepository(harness.database).getById(f.owner, row.taskId))!.version
+    ).toBe(updated!.version);
+    expect(
+      await harness.queryRows(
+        "select count(*)::int as count from linear_work_observations where owner_id=$1",
+        [f.owner]
+      )
+    ).toEqual([{ count: 0 }]);
+    expect(
+      JSON.stringify(
+        await harness.queryRows("select * from linear_source_metadata where owner_id=$1", [f.owner])
+      )
+    ).not.toContain("Private synthetic");
+  });
+
+  it("serializes concurrent local recovery into one source, link and task revision", async () => {
+    const row = await begin();
+    await repository().acknowledge(f.owner, acknowledgement(row));
+    const results = await Promise.all(
+      Array.from({ length: 4 }, () => repository().linkAcknowledgedIssue(f.owner, key(row)))
+    );
+    expect(results.every((result) => result.linkedSourceId === results[0]!.linkedSourceId)).toBe(
+      true
+    );
+    expect(
+      await harness.queryRows(
+        "select (select count(*)::int from integration_source_resources where owner_id=$1) as resources,(select count(*)::int from task_integration_source_links where owner_id=$1) as links,(select count(*)::int from task_changes where owner_id=$1) as changes",
+        [f.owner]
+      )
+    ).toEqual([{ resources: 1, links: 1, changes: 2 }]);
+  });
+
+  it.each(["edited", "completed", "trash", "disconnected"] as const)(
+    "recovers after %s without replacing local state or restoring a task",
+    async (condition) => {
+      const row = await begin();
+      await repository().acknowledge(f.owner, acknowledgement(row));
+      if (condition === "edited")
+        await createTaskRepository(harness.database).update(f.owner, row.taskId, {
+          title: "Changed local title",
+          notes: "Changed local notes"
+        });
+      if (condition === "completed")
+        await harness.queryRows(
+          "update tasks set completed_at=clock_timestamp(),version=coalesce(version,0)+1 where owner_id=$1 and id=$2",
+          [f.owner, row.taskId]
+        );
+      if (condition === "trash")
+        await createTaskRepository(harness.database).trash(f.owner, row.taskId);
+      if (condition === "disconnected")
+        await createLinearConnectionRepository(harness.database).purgeConnection(
+          f.owner,
+          row.connectionId
+        );
+      const before = await harness.queryRows(
+        "select title,notes,planned_date,completed_at,(select deleted_at from task_trash where owner_id=$1 and task_id=$2) as deleted_at from tasks where owner_id=$1 and id=$2",
+        [f.owner, row.taskId]
+      );
+      expect((await repository().linkAcknowledgedIssue(f.owner, key(row))).state).toBe("linked");
+      expect(
+        await harness.queryRows(
+          "select title,notes,planned_date,completed_at,(select deleted_at from task_trash where owner_id=$1 and task_id=$2) as deleted_at from tasks where owner_id=$1 and id=$2",
+          [f.owner, row.taskId]
+        )
+      ).toEqual(before);
+      const [latest] = await harness.queryRows(
+        "select change_kind from task_changes where owner_id=$1 and task_id=$2 order by revision desc limit 1",
+        [f.owner, row.taskId]
+      );
+      expect(latest!.change_kind).toBe(condition === "trash" ? "delete" : "upsert");
+    }
+  );
+
+  it("preserves a later observed title/link and tombstone rather than reviving an old acknowledgement", async () => {
+    const resource = syntheticLinearResource("issue", { title: "Later provider name" });
+    const seeded = await seedLinearAccount(harness, [resource], f.otherViewer);
+    const row = await begin();
+    await repository().acknowledge(f.owner, {
+      ...acknowledgement(row),
+      issueId: resource.identity.immutableResourceId
+    });
+    await harness.queryRows(
+      "update integration_source_resources set lifecycle_state='tombstoned',tombstoned_at=clock_timestamp(),tombstone_reason='provider_deleted',lifecycle_version=2 where owner_id=$1 and id=$2",
+      [f.owner, seeded.resourceIds[0]!]
+    );
+    const before = await harness.queryRows(
+      "select * from linear_source_metadata where owner_id=$1 and resource_id=$2",
+      [f.owner, seeded.resourceIds[0]!]
+    );
+    await repository().linkAcknowledgedIssue(f.owner, key(row));
+    expect(
+      await harness.queryRows(
+        "select * from linear_source_metadata where owner_id=$1 and resource_id=$2",
+        [f.owner, seeded.resourceIds[0]!]
+      )
+    ).toEqual(before);
+    expect(
+      (await createLinearTaskSourceRepository(harness.database).listForTask(f.owner, row.taskId))[0]
+    ).toMatchObject({ title: resource.title, sourceState: "unavailable", externalHref: null });
+    expect(
+      await harness.queryRows(
+        "select count(*)::int as count from integration_source_resources where owner_id=$1",
+        [f.owner]
+      )
+    ).toEqual([{ count: 1 }]);
+  });
+
+  it.each(["other_task", "other_source", "detached"] as const)(
+    "does not reassign or restore %s and retains acknowledgement",
+    async (condition) => {
+      const row = await begin();
+      const saved = await repository().acknowledge(f.owner, acknowledgement(row));
+      const other = await createTaskRepository(harness.database).create(f.owner, {
+        title: "Other task",
+        plannedDate: null,
+        plannedMinutes: null
+      });
+      await source(
+        saved,
+        condition === "other_task"
+          ? { taskId: other.id }
+          : condition === "other_source"
+            ? { issueId: randomUUID() }
+            : { state: "detached" }
+      );
+      const before = await harness.queryRows(
+        "select * from task_integration_source_links where owner_id=$1",
+        [f.owner]
+      );
+      await expect(repository().linkAcknowledgedIssue(f.owner, key(row))).rejects.toMatchObject({
+        code: "conflict"
+      });
+      expect(await repository().get(f.owner, lookupKey(row))).toEqual(saved);
+      expect(
+        await harness.queryRows("select * from task_integration_source_links where owner_id=$1", [
+          f.owner
+        ])
+      ).toEqual(before);
+    }
+  );
+
+  it("does not restore a link after completed publication is explicitly unlinked", async () => {
+    const row = await begin();
+    await repository().acknowledge(f.owner, acknowledgement(row));
+    const linked = await repository().linkAcknowledgedIssue(f.owner, key(row));
+    await createTaskRepository(harness.database).detachIntegrationSourceV2(f.owner, {
+      taskId: row.taskId,
+      linkId: linked.linkedSourceId!,
+      expectedLinkVersion: 1,
+      idempotencyKey: randomUUID()
+    });
+    expect(await repository().linkAcknowledgedIssue(f.owner, key(row))).toEqual(linked);
+    expect(
+      await createLinearTaskSourceRepository(harness.database).listForTask(f.owner, row.taskId)
+    ).toEqual([]);
+  });
+
+  it("rolls back identity, metadata, link and task change when receipt completion fails", async () => {
+    const row = await begin();
+    const saved = await repository().acknowledge(f.owner, acknowledgement(row));
+    const task = await createTaskRepository(harness.database).getById(f.owner, row.taskId);
+    await harness.queryRows(
+      "create function reject_publication_link() returns trigger language plpgsql as $$ begin if new.state='linked' then raise exception 'synthetic rollback'; end if; return new; end $$"
+    );
+    await harness.queryRows(
+      "create trigger reject_publication_link before update on linear_issue_publications for each row execute function reject_publication_link()"
+    );
+    try {
+      await expect(repository().linkAcknowledgedIssue(f.owner, key(row))).rejects.toThrow();
+      expect(await repository().get(f.owner, lookupKey(row))).toEqual(saved);
+      expect(await createTaskRepository(harness.database).getById(f.owner, row.taskId)).toEqual(
+        task
+      );
+      expect(
+        await harness.queryRows(
+          "select (select count(*)::int from integration_source_resources where owner_id=$1) as resources,(select count(*)::int from task_integration_source_links where owner_id=$1) as links,(select count(*)::int from linear_source_metadata where owner_id=$1) as metadata,(select count(*)::int from task_changes where owner_id=$1) as changes",
+          [f.owner]
+        )
+      ).toEqual([{ resources: 0, links: 0, metadata: 0, changes: 1 }]);
+    } finally {
+      await harness.queryRows("drop trigger reject_publication_link on linear_issue_publications");
+      await harness.queryRows("drop function reject_publication_link()");
+    }
+    expect((await repository().linkAcknowledgedIssue(f.owner, key(row))).state).toBe("linked");
+  });
+
+  it("requires acknowledgement, exact owner/digest/token and an unfenced surviving task", async () => {
+    const row = await begin();
+    await expect(repository().linkAcknowledgedIssue(f.owner, key(row))).rejects.toMatchObject({
+      code: "conflict"
+    });
+    await repository().acknowledge(f.owner, acknowledgement(row));
+    await expect(repository().linkAcknowledgedIssue(f.otherOwner, key(row))).rejects.toMatchObject({
+      code: "not_found"
+    });
+    await expect(
+      repository().linkAcknowledgedIssue(f.owner, { ...key(row), requestDigest: hash("wrong") })
+    ).rejects.toMatchObject({ code: "conflict" });
+    await expect(
+      repository().linkAcknowledgedIssue(f.owner, { ...key(row), dispatchToken: randomUUID() })
+    ).rejects.toMatchObject({ code: "conflict" });
+    await harness.queryRows(
+      "insert into calendar_account_deletion_fences (owner_id,claim_token,started_at,claim_expires_at) values ($1,$2,now(),now()+interval '10 minutes')",
+      [f.owner, randomUUID()]
+    );
+    await expect(repository().linkAcknowledgedIssue(f.owner, key(row))).rejects.toMatchObject({
+      code: "authority_changed"
+    });
+    await harness.queryRows("delete from tasks where owner_id=$1 and id=$2", [f.owner, row.taskId]);
+    await harness.queryRows("delete from calendar_account_deletion_fences where owner_id=$1", [
+      f.owner
+    ]);
+    await expect(repository().linkAcknowledgedIssue(f.owner, key(row))).rejects.toMatchObject({
+      code: "not_found"
+    });
+  });
+
+  it.each(["dispatching", "creation_uncertain", "provider_acknowledged"] as const)(
+    "excludes an exact %s publication across accounts before refetch and at capture commit",
+    async (state) => {
+      const resource = syntheticLinearResource("issue");
+      const seeded = await seedLinearAccount(
+        harness,
+        [resource, syntheticLinearResource("project")],
+        f.otherViewer
+      );
+      const available = createLinearAvailableWorkRepository(harness.database);
+      const query = {
+        provider: "linear" as const,
+        pageSize: 50,
+        state: "active" as const,
+        includeArchived: false,
+        subIssues: "all" as const,
+        unprojectedOnly: false
+      };
+      const page = await available.list(f.owner, query);
+      const item = page.items.find(
+        ({ resource: entry }) => entry.identity.resourceType === "issue"
+      )!;
+      const row = await begin({ recoveryIssueId: resource.identity.immutableResourceId });
+      if (state === "creation_uncertain") await repository().markUncertain(f.owner, key(row));
+      if (state === "provider_acknowledged")
+        await repository().acknowledge(f.owner, acknowledgement(row));
+      expect(
+        (await available.list(f.owner, query)).items.map(
+          ({ resource: entry }) => entry.identity.resourceType
+        )
+      ).toEqual(["project"]);
+      await expect(
+        available.list(f.owner, {
+          ...query,
+          position: { at: resource.providerUpdatedAt, id: item.id },
+          expectedSnapshot: page.snapshot
+        })
+      ).rejects.toMatchObject({ code: "conflict" });
+      await expect(
+        createLinearCaptureResourceRepository(harness.database).resolve(f.owner, {
+          ...item.binding!,
+          expiresAt: page.captureExpiresAt
+        })
+      ).rejects.toThrow();
+      const claim = await createLinearConnectionRepository(
+        harness.database
+      ).claimConnectionDiscovery(f.owner, seeded.connection.id, {
+        expectedGrantRevision: 1,
+        leaseMilliseconds: 120_000
+      });
+      if (claim.kind !== "claimed") throw new Error("Synthetic claim missing.");
+      await expect(
+        createTaskRepository(harness.database, {
+          assertLinearCaptureAllowed: async () => {}
+        }).createFromLinearWorkResource(f.owner, {
+          itemId: item.id,
+          idempotencyKey: randomUUID(),
+          requestDigest: hash(randomUUID()),
+          title: "Incoming duplicate",
+          listId: null,
+          labelIds: [],
+          plannedDate: null,
+          plannedMinutes: null,
+          authority: {
+            connectionId: seeded.connection.id,
+            expectedProviderSubjectId: seeded.connection.providerSubjectId,
+            expectedWorkspaceId: f.workspace,
+            expectedViewerId: f.otherViewer,
+            expectedGrantRevision: 1,
+            expectedScopeVersion: 1,
+            expectedObservationVersion: 1,
+            claimToken: claim.claim.claimToken,
+            handleExpiresAt: page.captureExpiresAt,
+            verifiedWorkspace: {
+              workspaceId: f.workspace,
+              workspaceName: "Synthetic workspace",
+              workspaceUrlKey: "synthetic"
+            },
+            resource
+          }
+        })
+      ).rejects.toThrow();
+      expect(
+        await harness.queryRows("select count(*)::int as count from tasks where owner_id=$1", [
+          f.owner
+        ])
+      ).toEqual([{ count: 1 }]);
+      if (state === "dispatching") {
+        await repository().recordRequestNotSent(f.owner, key(row));
+        expect((await available.list(f.owner, query)).items).toHaveLength(2);
+        expect(
+          await createLinearCaptureResourceRepository(harness.database).resolve(f.owner, {
+            ...item.binding!,
+            expiresAt: page.captureExpiresAt
+          })
+        ).toMatchObject({ identity: resource.identity });
+      }
+      if (state === "provider_acknowledged") {
+        const linked = await repository().linkAcknowledgedIssue(f.owner, key(row));
+        expect((await available.list(f.owner, query)).items).toHaveLength(1);
+        await createTaskRepository(harness.database).detachIntegrationSourceV2(f.owner, {
+          taskId: row.taskId,
+          linkId: linked.linkedSourceId!,
+          expectedLinkVersion: 1,
+          idempotencyKey: randomUUID()
+        });
+        expect((await available.list(f.owner, query)).items).toHaveLength(2);
+      }
+    }
+  );
 
   it("deletion fences block new and late writes; permanent task deletion removes only its receipt", async () => {
     const row = await begin();
