@@ -36,6 +36,8 @@ environment-specific OAuth configuration passes validation. The Settings
 | `work_items_available`                  | `work-sources:read`                    | Active unlinked GitHub issues and pull requests         |
 | `work_items_available_v2`               | `work-sources:read`                    | Refined Available work; may include Discussions         |
 | `work_item_create_task`                 | `work-sources:read` + `tasks:write`    | Explicit atomic task creation and source link           |
+| `task_integration_sources_list_v2`      | `tasks:read`                           | Retained Gmail and Linear issue/project provenance      |
+| `task_integration_source_detach_v2`     | `tasks:write`                          | Exact local Gmail or Linear source detach               |
 | `task_external_source_unlink`           | `tasks:write`                          | Remove only the Uredan task/source association          |
 | `external_draft_preview_v1`             | `tasks:read` + `external-drafts:write` | Bind reviewed fields to an exact task and account       |
 | `external_draft_create_v1`              | `external-drafts:write` + `tasks:read` | Create one confirmed provider-owned draft               |
@@ -58,11 +60,16 @@ They return the same privacy-minimal, owner-scoped projections as the browser
 and never expose provider identifiers, attendees, descriptions, or credentials.
 Dismiss changes only Uredan Planner visibility. Task creation is explicit and
 creates a distinct Uredan task; it never changes the provider event.
-Work-source tools are registered only while the work-source platform gate is
+Discovery and capture work-source tools are registered only while the work-source platform gate is
 enabled. GitHub items are read-only projections; task creation is explicit,
 idempotent, owner-scoped, and requires both source-read and task-write grants.
 Unlinking removes only Uredan's association and never changes either record's
 content. The provider kill switch also fails task creation closed.
+The additive retained-source v2 tools register whenever the MCP transport is
+enabled, independently of discovery. They read minimal Gmail/Linear provenance
+or detach one exact local link with version and idempotency checks. An
+unavailable Linear source has no active backlink; task completion, Trash and
+disconnect retain local provenance. They neither fetch nor mutate a provider.
 External-draft tools are registered only while the separately gated provider
 draft capability is available. Preview and creation call the same owner-scoped
 application service as Task details, require an exact task version and Gmail

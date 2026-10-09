@@ -1481,6 +1481,89 @@ export function createTaskRepository<TQueryResult extends PgQueryResultHKT = PgQ
     };
   }
 
+  async function detachSource(
+    ownerIdValue: string,
+    inputValue: DetachIntegrationSourceInput,
+    version: 1 | 2
+  ): Promise<{ taskId: string; linkId: string; detached: true }> {
+    const ownerId = z.uuid().parse(ownerIdValue);
+    const input = (
+      version === 1
+        ? detachIntegrationSourceInputSchema
+        : detachIntegrationSourceInputSchema.extend({
+            expectedLinkVersion: z.number().int().positive().max(2_147_483_647)
+          })
+    ).parse(inputValue);
+    const requestHash = stableMutationHash(version === 1 ? input : { version: 2, ...input });
+    return runTaskTransaction(database, async (taskDatabase) => {
+      await reconcileOwnerTaskChanges(taskDatabase, ownerId);
+      const [receipt] = await taskDatabase
+        .select()
+        .from(integrationSourceMutationReceipts)
+        .where(
+          and(
+            eq(integrationSourceMutationReceipts.ownerId, ownerId),
+            eq(integrationSourceMutationReceipts.idempotencyKey, input.idempotencyKey)
+          )
+        )
+        .limit(1);
+      if (receipt) {
+        if (
+          receipt.operation !== "detach" ||
+          receipt.requestHash !== requestHash ||
+          receipt.taskId !== input.taskId ||
+          receipt.linkId !== input.linkId
+        ) {
+          throw new TaskConflictError("The idempotency key was already used for another change.");
+        }
+        return { taskId: receipt.taskId, linkId: receipt.linkId, detached: true as const };
+      }
+      const detachedAt = new Date();
+      const [detached] = await taskDatabase
+        .update(taskIntegrationSourceLinks)
+        .set({
+          state: "detached",
+          detachedAt,
+          detachedReason: "user_unlinked",
+          version: sql`${taskIntegrationSourceLinks.version} + 1`,
+          updatedAt: detachedAt
+        })
+        .where(
+          and(
+            eq(taskIntegrationSourceLinks.ownerId, ownerId),
+            eq(taskIntegrationSourceLinks.id, input.linkId),
+            eq(taskIntegrationSourceLinks.taskId, input.taskId),
+            inArray(
+              taskIntegrationSourceLinks.provider,
+              version === 1 ? ["gmail"] : ["gmail", "linear"]
+            ),
+            eq(taskIntegrationSourceLinks.state, "active"),
+            eq(taskIntegrationSourceLinks.version, input.expectedLinkVersion),
+            version === 2 ? lt(taskIntegrationSourceLinks.version, 2_147_483_647) : undefined
+          )
+        )
+        .returning({ id: taskIntegrationSourceLinks.id });
+      if (!detached) {
+        throw new TaskConflictError(
+          version === 1
+            ? "The Gmail source link changed. Refresh and try again."
+            : "The source link changed. Refresh and try again."
+        );
+      }
+      await updateTaskVersion(taskDatabase, ownerId, input.taskId);
+      await taskDatabase.insert(integrationSourceMutationReceipts).values({
+        ownerId,
+        idempotencyKey: input.idempotencyKey,
+        operation: "detach",
+        requestHash,
+        taskId: input.taskId,
+        linkId: detached.id,
+        createdAt: detachedAt
+      });
+      return { taskId: input.taskId, linkId: detached.id, detached: true };
+    });
+  }
+
   return {
     async listRecentDurationExamples(
       ownerId: string,
@@ -2707,72 +2790,12 @@ export function createTaskRepository<TQueryResult extends PgQueryResultHKT = PgQ
       };
     },
 
-    async detachIntegrationSource(
-      ownerIdValue: string,
-      inputValue: DetachIntegrationSourceInput
-    ): Promise<{ taskId: string; linkId: string; detached: true }> {
-      const ownerId = z.uuid().parse(ownerIdValue);
-      const input = detachIntegrationSourceInputSchema.parse(inputValue);
-      const requestHash = stableMutationHash(input);
-      return runTaskTransaction(database, async (taskDatabase) => {
-        await reconcileOwnerTaskChanges(taskDatabase, ownerId);
-        const [receipt] = await taskDatabase
-          .select()
-          .from(integrationSourceMutationReceipts)
-          .where(
-            and(
-              eq(integrationSourceMutationReceipts.ownerId, ownerId),
-              eq(integrationSourceMutationReceipts.idempotencyKey, input.idempotencyKey)
-            )
-          )
-          .limit(1);
-        if (receipt) {
-          if (
-            receipt.operation !== "detach" ||
-            receipt.requestHash !== requestHash ||
-            receipt.taskId !== input.taskId ||
-            receipt.linkId !== input.linkId
-          ) {
-            throw new TaskConflictError("The idempotency key was already used for another change.");
-          }
-          return { taskId: receipt.taskId, linkId: receipt.linkId, detached: true as const };
-        }
-        const detachedAt = new Date();
-        const [detached] = await taskDatabase
-          .update(taskIntegrationSourceLinks)
-          .set({
-            state: "detached",
-            detachedAt,
-            detachedReason: "user_unlinked",
-            version: sql`${taskIntegrationSourceLinks.version} + 1`,
-            updatedAt: detachedAt
-          })
-          .where(
-            and(
-              eq(taskIntegrationSourceLinks.ownerId, ownerId),
-              eq(taskIntegrationSourceLinks.id, input.linkId),
-              eq(taskIntegrationSourceLinks.taskId, input.taskId),
-              eq(taskIntegrationSourceLinks.provider, "gmail"),
-              eq(taskIntegrationSourceLinks.state, "active"),
-              eq(taskIntegrationSourceLinks.version, input.expectedLinkVersion)
-            )
-          )
-          .returning({ id: taskIntegrationSourceLinks.id });
-        if (!detached) {
-          throw new TaskConflictError("The Gmail source link changed. Refresh and try again.");
-        }
-        await updateTaskVersion(taskDatabase, ownerId, input.taskId);
-        await taskDatabase.insert(integrationSourceMutationReceipts).values({
-          ownerId,
-          idempotencyKey: input.idempotencyKey,
-          operation: "detach",
-          requestHash,
-          taskId: input.taskId,
-          linkId: detached.id,
-          createdAt: detachedAt
-        });
-        return { taskId: input.taskId, linkId: detached.id, detached: true };
-      });
+    detachIntegrationSource(ownerId: string, input: DetachIntegrationSourceInput) {
+      return detachSource(ownerId, input, 1);
+    },
+
+    detachIntegrationSourceV2(ownerId: string, input: DetachIntegrationSourceInput) {
+      return detachSource(ownerId, input, 2);
     },
 
     async unlinkExternalWorkItem(

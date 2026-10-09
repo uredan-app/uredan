@@ -623,11 +623,10 @@ export async function handleMcpPost(request: Request): Promise<Response> {
               enforceExternalDraftMutationLimit(request, principal)
           }
         : {}),
-      ...(workSourceRollout.enabled
-        ? {
-            workSourceApplicationFor: async () => createWorkSourceApplicationRuntime().application
-          }
-        : {}),
+      workSourceApplicationFor: async () => createWorkSourceApplicationRuntime().application,
+      workSourceCapabilities: workSourceRollout.enabled
+        ? undefined
+        : ["tasks.integration_sources.list_v2", "tasks.integration_sources.detach_v2"],
       config,
       rateLimiter: createToolRateLimiter(request),
       taskApplicationFor: (principal) => createMcpTaskApplication(principal, request.headers),

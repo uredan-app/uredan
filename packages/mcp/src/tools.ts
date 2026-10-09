@@ -81,6 +81,7 @@ export interface UredanMcpToolDependencies {
   readonly workSourceApplicationFor?: (
     principal: ApplicationPrincipal
   ) => Promise<WorkSourceApplication>;
+  readonly workSourceCapabilities?: readonly WorkSourceCapabilityId[];
   readonly taskMutationLimiter?: (
     principal: ApplicationPrincipal,
     capabilityId: TaskCapabilityId
@@ -172,7 +173,9 @@ const workSourceTitles: Record<WorkSourceCapabilityId, string> = {
   "work_sources.items.create_task": "Create task from work item",
   "tasks.external_source.unlink": "Unlink external task source",
   "tasks.integration_sources.list_v1": "List task integration sources",
-  "tasks.integration_sources.detach_v1": "Detach task integration source"
+  "tasks.integration_sources.list_v2": "List Gmail and Linear task sources",
+  "tasks.integration_sources.detach_v1": "Detach task integration source",
+  "tasks.integration_sources.detach_v2": "Detach Gmail or Linear task source"
 };
 
 const externalDraftTitles: Record<ExternalDraftManifestCapabilityId, string> = {
@@ -206,8 +209,12 @@ async function executeWorkSourceCapability(
     return application.createTask(principal, input as never);
   if (id === "tasks.integration_sources.list_v1")
     return application.listTaskSources(principal, input as never);
+  if (id === "tasks.integration_sources.list_v2")
+    return application.listTaskSourcesV2(principal, input as never);
   if (id === "tasks.integration_sources.detach_v1")
     return application.detachTaskSource(principal, input as never);
+  if (id === "tasks.integration_sources.detach_v2")
+    return application.detachTaskSourceV2(principal, input as never);
   return application.unlink(principal, input as never);
 }
 
@@ -1000,6 +1007,8 @@ export function registerUredanMcpTools(
   const workSourceApplicationFor = dependencies.workSourceApplicationFor;
   if (workSourceApplicationFor) {
     for (const id of workSourceCapabilityIds) {
+      if (dependencies.workSourceCapabilities && !dependencies.workSourceCapabilities.includes(id))
+        continue;
       const capability = workSourceCapabilityRegistry[id];
       const mapping = capability.mcp;
       if (!mapping) continue;
@@ -1093,7 +1102,9 @@ export function registerUredanMcpTools(
             readOnlyHint: capability.mode === "read",
             destructiveHint: false,
             idempotentHint: true,
-            openWorldHint: true
+            openWorldHint:
+              id !== "tasks.integration_sources.list_v2" &&
+              id !== "tasks.integration_sources.detach_v2"
           },
           _meta: {
             ...authMeta(),

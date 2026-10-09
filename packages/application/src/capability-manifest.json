@@ -2585,6 +2585,26 @@
       "exemption": null
     },
     {
+      "id": "tasks.integration_sources.list_v2",
+      "description": "List retained Gmail and Linear issue/project sources for one owned task with safe source availability and no provider credentials.",
+      "application": "tasks.integration_sources.list_v2",
+      "authentication": "required",
+      "data": "user",
+      "mode": "read",
+      "inputSchema": "tasks.integration_sources.list_v2.input.v1",
+      "outputSchema": "tasks.integration_sources.list_v2.output.v1",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/task-system/tasks/[taskId]/external-source/v2/route.ts",
+        "operation": "GET"
+      },
+      "mcp": {
+        "tool": "task_integration_sources_list_v2",
+        "scope": "tasks:read"
+      },
+      "exemption": null
+    },
+    {
       "id": "tasks.integration_sources.detach_v1",
       "description": "Detach one exact retained provider-neutral source from an owned task without mutating the provider resource or task content.",
       "application": "tasks.integration_sources.detach_v1",
@@ -2600,6 +2620,26 @@
       },
       "mcp": {
         "tool": "task_integration_source_detach_v1",
+        "scope": "tasks:write"
+      },
+      "exemption": null
+    },
+    {
+      "id": "tasks.integration_sources.detach_v2",
+      "description": "Detach one exact Gmail or Linear source locally with version and receipt checks, without changing the provider resource.",
+      "application": "tasks.integration_sources.detach_v2",
+      "authentication": "required",
+      "data": "user",
+      "mode": "write",
+      "inputSchema": "tasks.integration_sources.detach_v2.input.v1",
+      "outputSchema": "tasks.integration_sources.detach_v2.output.v1",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/task-system/tasks/[taskId]/external-source/v2/route.ts",
+        "operation": "DELETE"
+      },
+      "mcp": {
+        "tool": "task_integration_source_detach_v2",
         "scope": "tasks:write"
       },
       "exemption": null

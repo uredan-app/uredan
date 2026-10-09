@@ -1,6 +1,11 @@
 import { createHmac } from "node:crypto";
 
-import { mcpCapabilityRegistrations, type ApplicationScope } from "@uredan/application";
+import {
+  createIntegrationSourceIdentityDigestV1,
+  mcpCapabilityRegistrations,
+  workSourceCapabilityRegistry,
+  type ApplicationScope
+} from "@uredan/application";
 import { createTaskRepository } from "@uredan/db";
 import { createPostgresTestHarness, type PostgresTestHarness } from "@uredan/db/testing";
 import { createMockMcpToken, resolveMcpConfig } from "@uredan/mcp/server";
@@ -16,6 +21,10 @@ import {
   PATCH as updateBrowserTask
 } from "../app/api/tasks/[taskId]/route";
 import { PUT as reorderBrowserTasks } from "../app/api/tasks/reorder/route";
+import {
+  GET as listBrowserSourcesV2,
+  DELETE as detachBrowserSourceV2
+} from "../app/api/task-system/tasks/[taskId]/external-source/v2/route";
 import { DELETE, GET, OPTIONS, POST } from "../app/mcp/route";
 
 const describePostgres =
@@ -178,6 +187,112 @@ describePostgres("MCP and browser conformance with disposable PostgreSQL", () =>
       vi.unstubAllEnvs();
     }
   });
+
+  it.each(["issue", "project"] as const)(
+    "gives authenticated browser and MCP identical retained Linear %s provenance and detach receipts",
+    async (kind) => {
+      const workspaceId = "b4000000-0000-4000-8000-000000000001";
+      const resourceId = "b6000000-0000-4000-8000-000000000001";
+      const immutableResourceId = "b7000000-0000-4000-8000-000000000001";
+      const linkId = "b8000000-0000-4000-8000-000000000001";
+      const task = await createTaskRepository().create(ownerA, {
+        title: "Local planning task",
+        plannedDate: null
+      });
+      const digest = createIntegrationSourceIdentityDigestV1({
+        ownerId: ownerA,
+        identity: {
+          provider: "linear",
+          providerInstanceId: workspaceId,
+          resourceType: kind,
+          immutableResourceId
+        }
+      });
+      await harness.queryRows(
+        `insert into integration_source_resources (id,owner_id,provider,provider_instance,resource_type,immutable_resource_id,source_identity_digest) values ($1,$2,'linear',$3,$4,$5,$6)`,
+        [resourceId, ownerA, workspaceId, kind, immutableResourceId, digest]
+      );
+      await harness.queryRows(
+        `insert into linear_source_metadata (owner_id,resource_id,workspace_id,resource_kind,title,identifier,external_url,last_confirmed_at) values ($1,$2,$3,$4,'Synthetic source',$5,$6,now())`,
+        [
+          ownerA,
+          resourceId,
+          workspaceId,
+          kind,
+          kind === "issue" ? "SYN-1" : null,
+          kind === "issue"
+            ? "https://linear.app/synthetic/issue/SYN-1"
+            : "https://linear.app/synthetic/project/synthetic-project/overview"
+        ]
+      );
+      await harness.queryRows(
+        `insert into task_integration_source_links (id,owner_id,task_id,resource_id,provider,direction_policy_version) values ($1,$2,$3,$4,'linear','linear.read-only.v1')`,
+        [linkId, ownerA, task.id, resourceId]
+      );
+      const path = `/api/task-system/tasks/${task.id}/external-source/v2`;
+      const response = await listBrowserSourcesV2(browserRequest(path), context(task.id));
+      expect(response.status).toBe(200);
+      expect(response.headers.get("cache-control")).toBe("no-store");
+      const browser = await response.json();
+      const mcp: ToolResult = await rpc(
+        "tools/call",
+        { name: "task_integration_sources_list_v2", arguments: { taskId: task.id } },
+        token(ownerA, ["tasks:read"])
+      );
+      expect(mcp.isError).not.toBe(true);
+      expect(mcp.structuredContent).toEqual(browser);
+      expect(
+        workSourceCapabilityRegistry["tasks.integration_sources.list_v2"].schemas.output.safeParse(
+          browser
+        ).success
+      ).toBe(true);
+      expect(browser.sources[0]).toMatchObject({
+        kind: "linear",
+        resourceKind: kind,
+        sourceState: "unavailable",
+        externalHref: null
+      });
+      expect(
+        (
+          await listBrowserSourcesV2(
+            browserRequest(path, "GET", undefined, ownerB),
+            context(task.id)
+          )
+        ).status
+      ).toBe(404);
+      expect(
+        errorCode(
+          await rpc(
+            "tools/call",
+            { name: "task_integration_sources_list_v2", arguments: { taskId: task.id } },
+            token(ownerB, ["tasks:read"])
+          )
+        )
+      ).toBe("NOT_FOUND");
+      const input = {
+        linkId,
+        expectedLinkVersion: 1,
+        idempotencyKey: "b9000000-0000-4000-8000-000000000001"
+      };
+      const detached = await detachBrowserSourceV2(
+        browserRequest(path, "DELETE", input),
+        context(task.id)
+      );
+      expect(detached.status).toBe(200);
+      const replay: ToolResult = await rpc(
+        "tools/call",
+        { name: "task_integration_source_detach_v2", arguments: { taskId: task.id, ...input } },
+        token(ownerA, ["tasks:write"])
+      );
+      expect(replay.isError).not.toBe(true);
+      expect(replay.structuredContent).toEqual(await detached.json());
+      const after = await listBrowserSourcesV2(browserRequest(path), context(task.id));
+      expect(await after.json()).toEqual({ taskId: task.id, sources: [] });
+      expect((await createTaskRepository().getById(ownerA, task.id))?.title).toBe(
+        "Local planning task"
+      );
+    }
+  );
 
   it("negotiates stateless JSON and discovers the registry's exact original tools", async () => {
     const initialized = await rpc("initialize", {

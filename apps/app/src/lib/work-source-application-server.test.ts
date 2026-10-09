@@ -119,6 +119,59 @@ describe("work-source application rollout", () => {
     });
   });
 
+  it("combines retained Gmail and Linear v2 sources with an explicit DTO allowlist and ISO times", async () => {
+    const taskId = "f6b373e5-7e79-4f5c-bd09-6b5cb903548e";
+    const gmail = {
+      kind: "gmail" as const,
+      linkId: "19c6ab32-0904-4a6d-8e96-7b21cc7112ab",
+      taskId,
+      resourceId: "d9f95e2e-c261-48f1-819c-ea4f221bc4fd",
+      relationshipMode: "created_from" as const,
+      externalHref: null,
+      accountLabel: null,
+      connectionState: "disconnected" as const,
+      sourceState: "unavailable" as const,
+      draftThreadAvailable: false,
+      capturedAt: "2026-09-02 08:15:00+00",
+      lastConfirmedAt: "2026-09-02 08:15:00+00",
+      linkVersion: 1,
+      privateBody: "private retained provider data"
+    };
+    const linear = {
+      kind: "linear" as const,
+      linkId: "b3000000-0000-4000-8000-000000000001",
+      resourceKind: "project" as const,
+      title: "Synthetic project",
+      identifier: null,
+      workspaceName: null,
+      externalHref: null,
+      accountLabels: [],
+      connectionState: "disconnected" as const,
+      sourceState: "unavailable" as const,
+      relationshipMode: "created_from" as const,
+      capturedAt: "2026-10-09T02:00:00Z",
+      lastConfirmedAt: "2026-10-09T02:00:00Z",
+      linkVersion: 1
+    };
+    const tasks = { listTaskIntegrationSources: vi.fn(async () => [gmail]) };
+    const linearSources = { listForTask: vi.fn(async () => [linear]) };
+    const output = await createWorkSourceProjectionPort(
+      {} as WorkSourceRepository,
+      tasks,
+      linearSources
+    ).listTaskSourcesV2!(allowedOwnerId, taskId);
+    expect(output.sources).toHaveLength(2);
+    expect(output.sources[1]).toEqual(linear);
+    expect(output.sources[0]).toMatchObject({
+      capturedAt: "2026-09-02T08:15:00.000Z",
+      lastConfirmedAt: "2026-09-02T08:15:00.000Z"
+    });
+    for (const field of ["privateBody", "resourceId", "taskId", "relationshipMode"])
+      expect(output.sources[0]).not.toHaveProperty(field);
+    expect(linearSources.listForTask).toHaveBeenCalledWith(allowedOwnerId, taskId);
+    expect(tasks.listTaskIntegrationSources).toHaveBeenCalledWith(allowedOwnerId, taskId);
+  });
+
   it("projects exact Gmail source links without provider message identifiers", async () => {
     const repository = {} as WorkSourceRepository;
     const tasks = {

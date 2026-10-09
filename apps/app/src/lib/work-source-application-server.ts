@@ -13,12 +13,14 @@ import {
 import { evaluateEntitlement } from "@uredan/billing";
 import {
   createProfileRepository,
+  createLinearTaskSourceRepository,
   createSubscriptionRepository,
   createTaskRepository,
   createWorkSourceRepository,
   TaskConflictError,
   TaskNotFoundError,
   WorkSourceConflictError,
+  type TaskIntegrationSourceProjection,
   type WorkSourceRepository
 } from "@uredan/db";
 
@@ -122,9 +124,25 @@ function destinationMetadata(input: WorkItemCreateTaskInput, today: string): Des
   }
 }
 
+function gmailSourceDto(source: TaskIntegrationSourceProjection) {
+  return {
+    kind: source.kind,
+    linkId: source.linkId,
+    externalHref: source.externalHref,
+    accountLabel: source.accountLabel,
+    connectionState: source.connectionState,
+    sourceState: source.sourceState,
+    draftThreadAvailable: source.draftThreadAvailable,
+    capturedAt: source.capturedAt,
+    lastConfirmedAt: source.lastConfirmedAt,
+    linkVersion: source.linkVersion
+  };
+}
+
 export function createWorkSourceProjectionPort(
   repository: WorkSourceRepository,
-  tasks?: Pick<ReturnType<typeof createTaskRepository>, "listTaskIntegrationSources">
+  tasks?: Pick<ReturnType<typeof createTaskRepository>, "listTaskIntegrationSources">,
+  linearSources?: Pick<ReturnType<typeof createLinearTaskSourceRepository>, "listForTask">
 ): WorkSourceProjectionPort {
   return {
     async listAvailable(ownerId, input) {
@@ -157,6 +175,35 @@ export function createWorkSourceProjectionPort(
         }))
       };
     },
+    async listTaskSourcesV2(ownerId, taskId) {
+      try {
+        const linear = await (linearSources ?? createLinearTaskSourceRepository()).listForTask(
+          ownerId,
+          taskId
+        );
+        const gmail = await (tasks ?? createTaskRepository()).listTaskIntegrationSources(
+          ownerId,
+          taskId
+        );
+        return {
+          taskId,
+          sources: [
+            ...gmail.map((source) => ({
+              ...gmailSourceDto(source),
+              capturedAt: new Date(source.capturedAt).toISOString(),
+              lastConfirmedAt: new Date(source.lastConfirmedAt).toISOString()
+            })),
+            ...linear
+          ]
+        };
+      } catch (error) {
+        if (error instanceof TaskNotFoundError)
+          throw new ApplicationError("NOT_FOUND", "The task was not found.");
+        if (error instanceof TaskConflictError)
+          throw new ApplicationError("CONFLICT", "The retained task source needs repair.");
+        throw error;
+      }
+    },
     async listTaskSources(ownerId, taskId) {
       const taskRepository =
         tasks ??
@@ -166,18 +213,7 @@ export function createWorkSourceProjectionPort(
       const sources = await taskRepository.listTaskIntegrationSources(ownerId, taskId);
       return {
         taskId,
-        sources: sources.map((source) => ({
-          kind: source.kind,
-          linkId: source.linkId,
-          externalHref: source.externalHref,
-          accountLabel: source.accountLabel,
-          connectionState: source.connectionState,
-          sourceState: source.sourceState,
-          draftThreadAvailable: source.draftThreadAvailable,
-          capturedAt: source.capturedAt,
-          lastConfirmedAt: source.lastConfirmedAt,
-          linkVersion: source.linkVersion
-        }))
+        sources: sources.map(gmailSourceDto)
       };
     }
   };
@@ -237,6 +273,17 @@ function createWorkSourceMutationPort(
         if (error instanceof TaskConflictError) {
           throw new ApplicationError("CONFLICT", error.message);
         }
+        throw error;
+      }
+    },
+    async detachTaskSourceV2(ownerId, input) {
+      try {
+        return await tasks.detachIntegrationSourceV2(ownerId, input);
+      } catch (error) {
+        if (error instanceof TaskNotFoundError)
+          throw new ApplicationError("NOT_FOUND", "The linked task was not found.");
+        if (error instanceof TaskConflictError)
+          throw new ApplicationError("CONFLICT", "The source link changed. Refresh and try again.");
         throw error;
       }
     },

@@ -5,9 +5,11 @@ import {
   taskExternalSourceUnlinkInputSchema,
   taskExternalSourceUnlinkOutputSchema,
   taskIntegrationSourceDetachInputSchema,
+  taskIntegrationSourceDetachV2InputSchema,
   taskIntegrationSourceDetachOutputSchema,
   taskIntegrationSourcesListInputSchema,
   taskIntegrationSourcesListOutputSchema,
+  taskIntegrationSourcesListV2OutputSchema,
   workItemCreateTaskInputSchema,
   workItemCreateTaskOutputSchema,
   workSourceAvailableListInputSchema,
@@ -20,6 +22,7 @@ import {
   type TaskIntegrationSourceDetachOutput,
   type TaskIntegrationSourcesListInput,
   type TaskIntegrationSourcesListOutput,
+  type TaskIntegrationSourcesListV2Output,
   type WorkItemCreateTaskInput,
   type WorkItemCreateTaskOutput,
   type WorkSourceAvailableListInput,
@@ -102,6 +105,35 @@ export function createWorkSourceApplication(ports: WorkSourceApplicationPorts) {
       }
       return taskIntegrationSourcesListOutputSchema.parse(
         await ports.projections.listTaskSources(principal.subject, parsed.taskId)
+      );
+    },
+
+    async listTaskSourcesV2(
+      principal: ApplicationPrincipal,
+      input: TaskIntegrationSourcesListInput
+    ): Promise<TaskIntegrationSourcesListV2Output> {
+      assertApplicationPrincipal(principal);
+      principal.requireScope("tasks:read");
+      const parsed = taskIntegrationSourcesListInputSchema.parse(input);
+      if (!ports.projections.listTaskSourcesV2)
+        throw unavailableError("Task integration sources are temporarily unavailable.");
+      return taskIntegrationSourcesListV2OutputSchema.parse(
+        await ports.projections.listTaskSourcesV2(principal.subject, parsed.taskId)
+      );
+    },
+
+    async detachTaskSourceV2(
+      principal: ApplicationPrincipal,
+      input: TaskIntegrationSourceDetachInput
+    ): Promise<TaskIntegrationSourceDetachOutput> {
+      assertApplicationPrincipal(principal);
+      principal.requireScope("tasks:write");
+      const parsed = taskIntegrationSourceDetachV2InputSchema.parse(input);
+      await assertWritable(principal, ports);
+      if (!ports.mutations!.detachTaskSourceV2)
+        throw unavailableError("Task integration sources are temporarily unavailable.");
+      return taskIntegrationSourceDetachOutputSchema.parse(
+        await ports.mutations!.detachTaskSourceV2(principal.subject, parsed)
       );
     },
 
