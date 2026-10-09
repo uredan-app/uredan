@@ -1323,6 +1323,15 @@ identity, all active/detached links and minimal capture receipts; no task,
 publication state or provider resource is changed. Reject global/unbounded
 deletes and freshness assumptions based on one account alone.
 
+Ten-minute capture handles and read cursors can straddle the seven-day expiry.
+Keep an eleven-minute purge grace after observation expiry (and after the same
+seven-day metadata age) so deleting and recreating an observation cannot reuse
+its version while a pre-expiry authority handle is still live. The existing
+seven-day stale/capture fence is immediate; this grace delays only eventual
+physical removal. A fresh confirmation before cleanup renews the existing
+version. A fresh confirmation after cleanup retains the same immutable resource
+identity but cannot revive an expired handle.
+
 **Steps, states, authority and rollback.** The step-count delta is zero: browse,
 refine, Add/Add to/drag and task details retain their existing controls and
 focus. A removed unlinked row can reappear only after a fresh complete provider
@@ -1344,7 +1353,7 @@ client-facing state or destructive control. Retained source information remains
 readable and disabled according to the existing availability contract.
 
 **Whole-journey verification plan.** Real PostgreSQL tests cover issue/project
-expiry, fresh observations, cross-owner/provider isolation, independent account
+expiry and authority grace, fresh observations, cross-owner/provider isolation, independent account
 freshness, active/completed/Trash protection, unlink/disconnect receipt
 preservation, bounded multi-call cleanup, busy/deletion skips, refresh versus
 cleanup and transactional rollback. Re-read browser/MCP backing repositories
