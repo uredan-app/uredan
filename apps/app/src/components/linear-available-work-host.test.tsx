@@ -380,7 +380,20 @@ describe.each<Host>(["planner", "tasks"])("Linear Available work in %s", (host) 
       "idempotencyKey",
       "provider"
     ]);
-    expect(requests.filter(({ init }) => init?.method === "POST")).toHaveLength(1);
+    // Bulk status reads and preference synchronization are normal host traffic.
+    // Capture may issue only its one canonical write, with no task/List import.
+    const captureWrites = requests.filter(
+      ({ url, init }) =>
+        init?.method === "POST" && url.pathname === "/api/work-sources/items/v2/task"
+    );
+    expect(captureWrites).toHaveLength(1);
+    expect(
+      requests.filter(
+        ({ url, init }) =>
+          init?.method === "POST" &&
+          /^\/api\/task-system\/(?:tasks|lists)(?:\/|$)/.test(url.pathname)
+      )
+    ).toEqual([]);
     expect(panel(host).querySelector(`[data-available-work-item="${f.project}"]`)).toBeNull();
   });
   it("does not reinsert a captured task that was moved to Trash before recovery", async () => {
@@ -391,9 +404,13 @@ describe.each<Host>(["planner", "tasks"])("Linear Available work in %s", (host) 
     expect(canonicalReads).toBe(1);
     expect(container.querySelector(`[data-task-library-task="${f.task}"]`)).toBeNull();
     expect(container.querySelector('[data-slot="planner-task-row"]')).toBeNull();
-    expect(requests.some(({ init }) => init?.method === "PATCH" || init?.method === "DELETE")).toBe(
-      false
-    );
+    expect(
+      requests.filter(
+        ({ url, init }) =>
+          /^\/api\/task-system\/tasks(?:\/|$)/.test(url.pathname) &&
+          ["POST", "PATCH", "PUT", "DELETE"].includes(init?.method ?? "GET")
+      )
+    ).toEqual([]);
   });
   it("keeps an uncertain capture recoverable after filtering and source loss", async () => {
     outcome = "unknown";
