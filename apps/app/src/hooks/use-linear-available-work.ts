@@ -107,7 +107,7 @@ export function useLinearAvailableWork(input: {
   ownerId: string | null;
   defaultDestination: AvailableWorkDestinationInput | null;
   destinations: readonly AvailableWorkDestinationOption[];
-  onCaptureResult: (result: LinearCaptureResult) => void | Promise<void>;
+  onCaptureResult: (result: LinearCaptureResult, destinationLabel: string) => void | Promise<void>;
 }) {
   const enabled = input.enabled && Boolean(input.ownerId);
   const owner = input.ownerId;
@@ -393,7 +393,7 @@ export function useLinearAvailableWork(input: {
       );
       publishMutation(scope);
       try {
-        await input.onCaptureResult(result);
+        await input.onCaptureResult(result, operation.destinationLabel);
       } catch {
         if (active(scope))
           setMutation((current) => ({

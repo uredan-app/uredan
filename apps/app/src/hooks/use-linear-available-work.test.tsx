@@ -463,7 +463,8 @@ describe("Linear capture result and receipt state", () => {
     }));
     await action(() => state.add(state.items[0]!));
     expect(props.onCaptureResult).toHaveBeenCalledWith(
-      expect.objectContaining({ result: "already_linked" })
+      expect.objectContaining({ result: "already_linked" }),
+      "2026-10-09"
     );
     expect(state.items.map(({ id }) => id)).toEqual([f.project]);
   });

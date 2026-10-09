@@ -687,7 +687,8 @@ the existing Trash route and is never inserted or restored automatically.
 
 The action is available by keyboard, pointer and touch. Opening details gives
 its existing Close/Back control focus; closing returns to the action while it
-exists, otherwise the current source tab. Feedback never steals focus after
+exists, otherwise the current source tab or the collapsed rail's existing
+Braindump control. Feedback never steals focus after
 capture. Source/filter switching does not invalidate a confirmed task ID;
 owner changes, disablement and unmount invalidate callbacks and dismiss owned
 notifications. Concurrent results retain every canonical merge but the most
@@ -700,7 +701,11 @@ task, never another POST/capture. Read-only permits viewing; offline failure
 uses the same read recovery. Empty/unconfigured source lists do not imply the
 task disappeared. No new optimistic mutation, destructive action, rollback,
 provider write, wire contract or permission is introduced. Existing shared
-notification styles and reduced-motion behavior remain authoritative.
+notification styles and reduced-motion behavior remain authoritative. Composed
+host verification exposed a Tasks metadata callback that changed on every
+render and restarted live detail-section reads. Stabilize that callback so
+each section settles; retain its canonical state updates and verify ordinary
+task details as well as the new action.
 
 Verification covers new/existing/trashed outcomes, exact-task identity,
 concurrent and late responses, owner/disable/unmount guards, read failure and
