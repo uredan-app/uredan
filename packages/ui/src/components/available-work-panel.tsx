@@ -7,15 +7,17 @@ import {
   CalendarDaysIcon,
   ChevronRightIcon,
   CircleDotIcon,
+  FolderIcon,
   GitPullRequestIcon,
   ListFilterIcon,
   MessagesSquareIcon,
   UserRoundCheckIcon
 } from "lucide-react";
-import type { DragEvent, ReactNode } from "react";
+import { useEffect, useRef, type DragEvent, type ReactNode } from "react";
 
 import { cn } from "../lib/utils";
 import { Button, buttonVariants } from "./button";
+import { LinearWorkFilters } from "./available-work-linear-filters";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -32,7 +34,7 @@ import { Input } from "./input";
 import { SidePanel } from "./side-panel";
 import { TaskDayPicker, type TaskDayOption, type TaskDayValue } from "./task-day-picker";
 
-export type AvailableWorkItem = Readonly<{
+export type GithubAvailableWorkItem = Readonly<{
   id: string;
   provider: "github";
   title: string;
@@ -43,6 +45,77 @@ export type AvailableWorkItem = Readonly<{
   accountLabels: string[];
   externalUrl: string;
   stale: boolean;
+}>;
+
+/** Retained compatibility name for the original GitHub presentation. */
+export type AvailableWorkItem = GithubAvailableWorkItem;
+export type LinearAvailableWorkItem = Readonly<{
+  id: string;
+  provider: "linear";
+  title: string;
+  itemKind: "issue" | "project";
+  identifier: string | null;
+  workspace: { id: string; name: string };
+  teams: readonly { id: string; key: string; name: string }[];
+  project: { id: string; name: string } | null;
+  parentIdentifier: string | null;
+  providerState: {
+    name: string;
+    type: Exclude<LinearAvailableWorkFilters["state"], "active" | "all">;
+  };
+  relationships: readonly ("assigned" | "author" | "lead" | "member")[];
+  priority: number | null;
+  estimatePoints: number | null;
+  dueDate: string | null;
+  startDate:
+    | { kind: "exact"; value: string }
+    | { kind: "timeframe"; label: string; precision: "month" | "quarter" | "half_year" | "year" }
+    | null;
+  targetDate:
+    | { kind: "exact"; value: string }
+    | { kind: "timeframe"; label: string; precision: "month" | "quarter" | "half_year" | "year" }
+    | null;
+  archivedAt: string | null;
+  accountLabels: readonly string[];
+  externalUrl: string | null;
+  stale: boolean;
+  captureHandle: string | null;
+}>;
+export type AvailableWorkSourceItem = GithubAvailableWorkItem | LinearAvailableWorkItem;
+export type LinearAvailableWorkFilters = Readonly<{
+  itemKind: "all" | "issue" | "project";
+  workspaceId: string;
+  connectionId: string;
+  teamId: string;
+  projectId: string;
+  unprojectedOnly: boolean;
+  state:
+    | "active"
+    | "all"
+    | "triage"
+    | "backlog"
+    | "unstarted"
+    | "started"
+    | "planned"
+    | "paused"
+    | "completed"
+    | "canceled"
+    | "unknown";
+  relationship: "all" | "none" | "assigned" | "author" | "lead" | "member";
+  subIssues: "all" | "parents" | "sub_issues";
+  includeArchived: boolean;
+  updated: "any" | "day" | "week" | "month";
+  facetQuery: string;
+}>;
+export type LinearAvailableWorkRefinements = Readonly<{
+  filters: LinearAvailableWorkFilters;
+  workspaces: readonly { id: string; name: string }[];
+  accounts: readonly { connectionId: string; workspaceId: string; label: string; state: string }[];
+  teams: readonly { id: string; workspaceId: string; key: string; name: string }[];
+  projects: readonly { id: string; workspaceId: string; name: string }[];
+  limited: { teams: boolean; projects: boolean };
+  loading?: boolean;
+  onChange: (patch: Partial<LinearAvailableWorkFilters>) => void;
 }>;
 
 export type AvailableWorkDestination = Readonly<{
@@ -56,13 +129,17 @@ export type AvailableWorkRepositoryFilter = Readonly<{
   sourceContainer: string;
 }>;
 
-export type AvailableWorkPanelProps = {
+export type AvailableWorkPanelProps<T extends AvailableWorkSourceItem = GithubAvailableWorkItem> = {
   id?: string;
-  items: readonly AvailableWorkItem[];
+  provider?: T["provider"];
+  items: readonly T[];
+  linear?: LinearAvailableWorkRefinements;
   newItemIds?: readonly string[];
   destinations: readonly AvailableWorkDestination[];
   planningOptions: readonly TaskDayOption[];
   busyItemId?: string | null;
+  busyItemIds?: readonly string[];
+  rowErrors?: Readonly<Record<string, string | undefined>>;
   readOnly?: boolean;
   loading?: boolean;
   loadingMore?: boolean;
@@ -80,9 +157,9 @@ export type AvailableWorkPanelProps = {
   hasMore?: boolean;
   className?: string;
   sourceNavigation?: ReactNode;
-  onAdd: (item: AvailableWorkItem) => void | Promise<void>;
-  onAddTo: (item: AvailableWorkItem, destinationId: string) => void | Promise<void>;
-  onAddToPlanning: (item: AvailableWorkItem, value: TaskDayValue) => void | Promise<void>;
+  onAdd: (item: T) => void | Promise<void>;
+  onAddTo: (item: T, destinationId: string) => void | Promise<void>;
+  onAddToPlanning: (item: T, value: TaskDayValue) => void | Promise<void>;
   onRetry?: () => void;
   onQueryChange?: (query: string) => void;
   onItemKindChange?: (itemKind: "all" | AvailableWorkItem["itemKind"]) => void;
@@ -92,7 +169,7 @@ export type AvailableWorkPanelProps = {
   onLifecycleChange?: (lifecycle: "active" | AvailableWorkItem["lifecycleState"]) => void;
   onUpdatedChange?: (updated: "any" | "day" | "week" | "month") => void;
   onLoadMore?: () => void;
-  onItemDragStart?: (item: AvailableWorkItem, event: DragEvent<HTMLElement>) => void;
+  onItemDragStart?: (item: T, event: DragEvent<HTMLElement>) => void;
   onClose?: () => void;
   footer?: ReactNode;
 };
@@ -129,6 +206,84 @@ function relationshipLabel(value: AvailableWorkItem["relationship"]): string {
   }[value];
 }
 
+function WorkItemContext({ item }: { item: AvailableWorkSourceItem }) {
+  if (item.provider === "github")
+    return (
+      <p className="mt-1 text-[0.6875rem] leading-4 text-muted-foreground">
+        {item.repository.owner}/{item.repository.name}#{item.repository.number} ·{" "}
+        {githubWorkKindLabel(item.itemKind)} ·{" "}
+        {item.lifecycleState[0]!.toUpperCase() + item.lifecycleState.slice(1)} ·{" "}
+        {relationshipLabel(item.relationship)}
+        {item.stale ? " · Last confirmed data" : ""}
+      </p>
+    );
+  const roles = {
+    assigned: "Assigned",
+    author: "Authored",
+    lead: "Project lead",
+    member: "Project member"
+  };
+  const teamContext = item.teams
+    .slice(0, 2)
+    .map(({ key }) => key)
+    .join(", ");
+  const priority =
+    item.priority === null || item.priority === 0
+      ? null
+      : [
+          "No source priority",
+          "Source priority: Urgent",
+          "Source priority: High",
+          "Source priority: Normal",
+          "Source priority: Low"
+        ][item.priority];
+  const date = (value: LinearAvailableWorkItem["targetDate"]) =>
+    value ? (value.kind === "exact" ? value.value : value.label) : null;
+  const details = [
+    item.estimatePoints === null
+      ? null
+      : `${item.estimatePoints} ${item.estimatePoints === 1 ? "point" : "points"}`,
+    priority,
+    item.dueDate ? `Source due: ${item.dueDate}` : null,
+    item.startDate ? `Source start: ${date(item.startDate)}` : null,
+    item.targetDate ? `Source target: ${date(item.targetDate)}` : null
+  ].filter(Boolean);
+  return (
+    <div className="mt-1 space-y-1 text-[0.6875rem] leading-4 text-muted-foreground">
+      <p
+        className="truncate"
+        title={[
+          item.workspace.name,
+          item.teams.map(({ name }) => name).join(", "),
+          item.project?.name
+        ]
+          .filter(Boolean)
+          .join(" · ")}
+      >
+        {item.workspace.name} · {teamContext}
+        {item.teams.length > 2 ? ` +${item.teams.length - 2} teams` : ""}
+        {item.project ? ` · ${item.project.name}` : ""}
+      </p>
+      <p>
+        {item.identifier ? `${item.identifier} · ` : ""}
+        {item.itemKind === "project" ? "Project" : "Issue"} · {item.providerState.name}
+        {item.relationships.length
+          ? ` · ${item.relationships.map((value) => roles[value]).join(", ")}`
+          : ""}
+        {item.archivedAt ? " · Archived" : ""}
+        {item.providerState.type === "unknown"
+          ? " · Unsupported source status"
+          : item.stale || !item.captureHandle
+            ? " · Source needs confirmation"
+            : ""}
+      </p>
+      {item.parentIdentifier ? <p>Sub-issue of {item.parentIdentifier}</p> : null}
+      {details.length ? <p>{details.join(" · ")}</p> : null}
+      {item.itemKind === "project" ? <p>Add creates one linked planning task.</p> : null}
+    </div>
+  );
+}
+
 const relationshipFilterLabels = {
   all: "All",
   review_requested: "Review requested",
@@ -152,13 +307,17 @@ const updatedFilterLabels = {
   month: "Past 30 days"
 } as const;
 
-export function AvailableWorkPanel({
+export function AvailableWorkPanel<T extends AvailableWorkSourceItem = GithubAvailableWorkItem>({
   id,
+  provider = "github",
   items,
+  linear,
   newItemIds = [],
   destinations,
   planningOptions,
   busyItemId = null,
+  busyItemIds = [],
+  rowErrors = {},
   readOnly = false,
   loading = false,
   loadingMore = false,
@@ -191,7 +350,30 @@ export function AvailableWorkPanel({
   onItemDragStart,
   onClose,
   footer
-}: AvailableWorkPanelProps) {
+}: AvailableWorkPanelProps<T>) {
+  const providerLabel = provider === "linear" ? "Linear" : "GitHub";
+  const searchRef = useRef<HTMLInputElement>(null);
+  const focusedRow = useRef<string | null>(null);
+  const previousIds = useRef(items.map(({ id }) => id));
+  const panelRef = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    const previous = previousIds.current;
+    const focused = focusedRow.current;
+    previousIds.current = items.map(({ id }) => id);
+    if (!focused || items.some(({ id }) => id === focused)) return;
+    focusedRow.current = null;
+    if (document.activeElement && document.activeElement !== document.body) return;
+    const index = previous.indexOf(focused);
+    const next = items[Math.min(Math.max(0, index), items.length - 1)];
+    const row = next
+      ? [
+          ...(panelRef.current?.querySelectorAll<HTMLElement>("[data-available-work-item]") ?? [])
+        ].find((element) => element.dataset.availableWorkItem === next.id)
+      : null;
+    const target = row?.querySelector<HTMLElement>("a,button:not(:disabled)") ?? searchRef.current;
+    if (target && !(target instanceof HTMLInputElement && target.disabled)) target.focus();
+    else panelRef.current?.focus();
+  }, [items]);
   const destinationValuePrefix = "available-work-destination:";
   const addToOptions: TaskDayOption[] = [
     ...destinations.map((destination) => ({
@@ -204,161 +386,193 @@ export function AvailableWorkPanel({
     organization === "all"
       ? repositories
       : repositories.filter((candidate) => candidate.owner === organization);
-  const activeFilterCount = [
+  const githubFilterCount = [
     relationship !== "all",
     organization !== "all",
     repository !== "all",
     lifecycle !== "active",
     updated !== "any"
   ].filter(Boolean).length;
+  const activeFilterCount =
+    provider === "linear" && linear
+      ? [
+          linear.filters.workspaceId !== "all",
+          linear.filters.connectionId !== "all",
+          linear.filters.teamId !== "all",
+          linear.filters.projectId !== "all",
+          linear.filters.unprojectedOnly,
+          linear.filters.state !== "active",
+          linear.filters.relationship !== "all",
+          linear.filters.subIssues !== "all",
+          linear.filters.includeArchived,
+          linear.filters.updated !== "any"
+        ].filter(Boolean).length
+      : githubFilterCount;
+  const displayedKind = provider === "linear" ? (linear?.filters.itemKind ?? "all") : itemKind;
   const newItemIdSet = new Set(newItemIds);
+  const filterTrigger = (
+    <Button
+      type="button"
+      size="icon-sm"
+      variant="ghost"
+      className={cn(activeFilterCount > 0 && "bg-accent text-accent-foreground")}
+      disabled={
+        provider === "linear"
+          ? !linear
+          : !onRelationshipChange &&
+            !onOrganizationChange &&
+            !onRepositoryChange &&
+            !onLifecycleChange &&
+            !onUpdatedChange
+      }
+      aria-label={`Filter ${providerLabel} work, ${activeFilterCount === 0 ? "no additional filters" : `${activeFilterCount} active ${activeFilterCount === 1 ? "filter" : "filters"}`}`}
+      aria-pressed={activeFilterCount > 0}
+      data-filter-active={activeFilterCount > 0 || undefined}
+    >
+      <ListFilterIcon aria-hidden="true" />
+    </Button>
+  );
   return (
     <SidePanel
       id={id}
+      tabIndex={-1}
+      onFocusCapture={(event) => {
+        panelRef.current = event.currentTarget;
+        // A portaled picker still belongs to the focused row.
+        if (!event.currentTarget.contains(event.target)) return;
+        focusedRow.current =
+          event.target instanceof Element
+            ? (event.target.closest<HTMLElement>("[data-available-work-item]")?.dataset
+                .availableWorkItem ?? null)
+            : null;
+      }}
       data-panel-kind="available-work"
-      ariaLabel="GitHub available work"
+      ariaLabel={`${providerLabel} available work`}
       side="left"
       topNavigation={sourceNavigation}
       headerAction={
-        <DropdownMenu>
-          <DropdownMenuTrigger
-            render={
-              <Button
-                type="button"
-                size="icon-sm"
-                variant="ghost"
-                className={cn(activeFilterCount > 0 && "bg-accent text-accent-foreground")}
-                disabled={
-                  !onRelationshipChange &&
-                  !onOrganizationChange &&
-                  !onRepositoryChange &&
-                  !onLifecycleChange &&
-                  !onUpdatedChange
-                }
-                aria-label={`Filter GitHub work, ${activeFilterCount === 0 ? "no additional filters" : `${activeFilterCount} active ${activeFilterCount === 1 ? "filter" : "filters"}`}`}
-                aria-pressed={activeFilterCount > 0}
-                data-filter-active={activeFilterCount > 0 || undefined}
-              />
-            }
-          >
-            <ListFilterIcon aria-hidden="true" />
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="w-64" aria-label="Filter GitHub work">
-            <DropdownMenuLabel>Additional filters</DropdownMenuLabel>
-            <DropdownMenuSub>
-              <DropdownMenuSubTrigger icon={<UserRoundCheckIcon />}>
-                <span className="min-w-0 flex-1">Relationship</span>
-                <span className="max-w-28 truncate text-xs text-muted-foreground">
-                  {relationshipFilterLabels[relationship]}
-                </span>
-              </DropdownMenuSubTrigger>
-              <DropdownMenuSubContent aria-label="Relationship filter">
-                <DropdownMenuRadioGroup
-                  value={relationship}
-                  onValueChange={(value) => onRelationshipChange?.(value as typeof relationship)}
-                >
-                  {Object.entries(relationshipFilterLabels).map(([value, label]) => (
-                    <DropdownMenuRadioItem key={value} value={value} closeOnClick>
-                      {value === "all" ? "All relationships" : label}
+        provider === "linear" ? (
+          <LinearWorkFilters refinements={linear} trigger={filterTrigger} />
+        ) : (
+          <DropdownMenu>
+            <DropdownMenuTrigger render={filterTrigger} />
+            <DropdownMenuContent align="end" className="w-64" aria-label="Filter GitHub work">
+              <DropdownMenuLabel>Additional filters</DropdownMenuLabel>
+              <DropdownMenuSub>
+                <DropdownMenuSubTrigger icon={<UserRoundCheckIcon />}>
+                  <span className="min-w-0 flex-1">Relationship</span>
+                  <span className="max-w-28 truncate text-xs text-muted-foreground">
+                    {relationshipFilterLabels[relationship]}
+                  </span>
+                </DropdownMenuSubTrigger>
+                <DropdownMenuSubContent aria-label="Relationship filter">
+                  <DropdownMenuRadioGroup
+                    value={relationship}
+                    onValueChange={(value) => onRelationshipChange?.(value as typeof relationship)}
+                  >
+                    {Object.entries(relationshipFilterLabels).map(([value, label]) => (
+                      <DropdownMenuRadioItem key={value} value={value} closeOnClick>
+                        {value === "all" ? "All relationships" : label}
+                      </DropdownMenuRadioItem>
+                    ))}
+                  </DropdownMenuRadioGroup>
+                </DropdownMenuSubContent>
+              </DropdownMenuSub>
+              <DropdownMenuSub>
+                <DropdownMenuSubTrigger icon={<Building2Icon />}>
+                  <span className="min-w-0 flex-1">Organization</span>
+                  <span className="max-w-28 truncate text-xs text-muted-foreground">
+                    {organization === "all" ? "All" : organization}
+                  </span>
+                </DropdownMenuSubTrigger>
+                <DropdownMenuSubContent aria-label="Organization filter">
+                  <DropdownMenuRadioGroup
+                    value={organization}
+                    onValueChange={(value) => onOrganizationChange?.(value)}
+                  >
+                    <DropdownMenuRadioItem value="all" closeOnClick>
+                      All organizations
                     </DropdownMenuRadioItem>
-                  ))}
-                </DropdownMenuRadioGroup>
-              </DropdownMenuSubContent>
-            </DropdownMenuSub>
-            <DropdownMenuSub>
-              <DropdownMenuSubTrigger icon={<Building2Icon />}>
-                <span className="min-w-0 flex-1">Organization</span>
-                <span className="max-w-28 truncate text-xs text-muted-foreground">
-                  {organization === "all" ? "All" : organization}
-                </span>
-              </DropdownMenuSubTrigger>
-              <DropdownMenuSubContent aria-label="Organization filter">
-                <DropdownMenuRadioGroup
-                  value={organization}
-                  onValueChange={(value) => onOrganizationChange?.(value)}
-                >
-                  <DropdownMenuRadioItem value="all" closeOnClick>
-                    All organizations
-                  </DropdownMenuRadioItem>
-                  {organizations.map((value) => (
-                    <DropdownMenuRadioItem key={value} value={value} closeOnClick>
-                      {value}
+                    {organizations.map((value) => (
+                      <DropdownMenuRadioItem key={value} value={value} closeOnClick>
+                        {value}
+                      </DropdownMenuRadioItem>
+                    ))}
+                  </DropdownMenuRadioGroup>
+                </DropdownMenuSubContent>
+              </DropdownMenuSub>
+              <DropdownMenuSub>
+                <DropdownMenuSubTrigger icon={<BookOpenIcon />}>
+                  <span className="min-w-0 flex-1">Repository</span>
+                  <span className="max-w-28 truncate text-xs text-muted-foreground">
+                    {repository === "all" ? "All" : repository}
+                  </span>
+                </DropdownMenuSubTrigger>
+                <DropdownMenuSubContent aria-label="Repository filter">
+                  <DropdownMenuRadioGroup
+                    value={repository}
+                    onValueChange={(value) => onRepositoryChange?.(value)}
+                  >
+                    <DropdownMenuRadioItem value="all" closeOnClick>
+                      All repositories
                     </DropdownMenuRadioItem>
-                  ))}
-                </DropdownMenuRadioGroup>
-              </DropdownMenuSubContent>
-            </DropdownMenuSub>
-            <DropdownMenuSub>
-              <DropdownMenuSubTrigger icon={<BookOpenIcon />}>
-                <span className="min-w-0 flex-1">Repository</span>
-                <span className="max-w-28 truncate text-xs text-muted-foreground">
-                  {repository === "all" ? "All" : repository}
-                </span>
-              </DropdownMenuSubTrigger>
-              <DropdownMenuSubContent aria-label="Repository filter">
-                <DropdownMenuRadioGroup
-                  value={repository}
-                  onValueChange={(value) => onRepositoryChange?.(value)}
-                >
-                  <DropdownMenuRadioItem value="all" closeOnClick>
-                    All repositories
-                  </DropdownMenuRadioItem>
-                  {filteredRepositories.map((candidate) => (
-                    <DropdownMenuRadioItem
-                      key={candidate.sourceContainer}
-                      value={candidate.sourceContainer}
-                      closeOnClick
-                    >
-                      {candidate.owner}/{candidate.name}
-                    </DropdownMenuRadioItem>
-                  ))}
-                </DropdownMenuRadioGroup>
-              </DropdownMenuSubContent>
-            </DropdownMenuSub>
-            <DropdownMenuSub>
-              <DropdownMenuSubTrigger icon={<CircleDotIcon />}>
-                <span className="min-w-0 flex-1">Status</span>
-                <span className="max-w-28 truncate text-xs text-muted-foreground">
-                  {lifecycleFilterLabels[lifecycle]}
-                </span>
-              </DropdownMenuSubTrigger>
-              <DropdownMenuSubContent aria-label="Status filter">
-                <DropdownMenuRadioGroup
-                  value={lifecycle}
-                  onValueChange={(value) => onLifecycleChange?.(value as typeof lifecycle)}
-                >
-                  {Object.entries(lifecycleFilterLabels).map(([value, label]) => (
-                    <DropdownMenuRadioItem key={value} value={value} closeOnClick>
-                      {label}
-                    </DropdownMenuRadioItem>
-                  ))}
-                </DropdownMenuRadioGroup>
-              </DropdownMenuSubContent>
-            </DropdownMenuSub>
-            <DropdownMenuSub>
-              <DropdownMenuSubTrigger icon={<CalendarDaysIcon />}>
-                <span className="min-w-0 flex-1">Updated</span>
-                <span className="max-w-28 truncate text-xs text-muted-foreground">
-                  {updatedFilterLabels[updated]}
-                </span>
-              </DropdownMenuSubTrigger>
-              <DropdownMenuSubContent aria-label="Updated filter">
-                <DropdownMenuRadioGroup
-                  value={updated}
-                  onValueChange={(value) => onUpdatedChange?.(value as typeof updated)}
-                >
-                  {Object.entries(updatedFilterLabels).map(([value, label]) => (
-                    <DropdownMenuRadioItem key={value} value={value} closeOnClick>
-                      {label}
-                    </DropdownMenuRadioItem>
-                  ))}
-                </DropdownMenuRadioGroup>
-              </DropdownMenuSubContent>
-            </DropdownMenuSub>
-          </DropdownMenuContent>
-        </DropdownMenu>
+                    {filteredRepositories.map((candidate) => (
+                      <DropdownMenuRadioItem
+                        key={candidate.sourceContainer}
+                        value={candidate.sourceContainer}
+                        closeOnClick
+                      >
+                        {candidate.owner}/{candidate.name}
+                      </DropdownMenuRadioItem>
+                    ))}
+                  </DropdownMenuRadioGroup>
+                </DropdownMenuSubContent>
+              </DropdownMenuSub>
+              <DropdownMenuSub>
+                <DropdownMenuSubTrigger icon={<CircleDotIcon />}>
+                  <span className="min-w-0 flex-1">Status</span>
+                  <span className="max-w-28 truncate text-xs text-muted-foreground">
+                    {lifecycleFilterLabels[lifecycle]}
+                  </span>
+                </DropdownMenuSubTrigger>
+                <DropdownMenuSubContent aria-label="Status filter">
+                  <DropdownMenuRadioGroup
+                    value={lifecycle}
+                    onValueChange={(value) => onLifecycleChange?.(value as typeof lifecycle)}
+                  >
+                    {Object.entries(lifecycleFilterLabels).map(([value, label]) => (
+                      <DropdownMenuRadioItem key={value} value={value} closeOnClick>
+                        {label}
+                      </DropdownMenuRadioItem>
+                    ))}
+                  </DropdownMenuRadioGroup>
+                </DropdownMenuSubContent>
+              </DropdownMenuSub>
+              <DropdownMenuSub>
+                <DropdownMenuSubTrigger icon={<CalendarDaysIcon />}>
+                  <span className="min-w-0 flex-1">Updated</span>
+                  <span className="max-w-28 truncate text-xs text-muted-foreground">
+                    {updatedFilterLabels[updated]}
+                  </span>
+                </DropdownMenuSubTrigger>
+                <DropdownMenuSubContent aria-label="Updated filter">
+                  <DropdownMenuRadioGroup
+                    value={updated}
+                    onValueChange={(value) => onUpdatedChange?.(value as typeof updated)}
+                  >
+                    {Object.entries(updatedFilterLabels).map(([value, label]) => (
+                      <DropdownMenuRadioItem key={value} value={value} closeOnClick>
+                        {label}
+                      </DropdownMenuRadioItem>
+                    ))}
+                  </DropdownMenuRadioGroup>
+                </DropdownMenuSubContent>
+              </DropdownMenuSub>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        )
       }
-      closeLabel="Collapse GitHub source"
+      closeLabel={`Collapse ${providerLabel} source`}
       onClose={onClose}
       showHeader={false}
       surface="responsive"
@@ -370,16 +584,50 @@ export function AvailableWorkPanel({
         <label>
           <span className="sr-only">Search available work</span>
           <Input
+            ref={searchRef}
             type="search"
             value={query}
-            placeholder="Search title, repository, or number"
+            placeholder={
+              provider === "linear"
+                ? "Search title or identifier"
+                : "Search title, repository, or number"
+            }
             disabled={!onQueryChange}
             onChange={(event) => onQueryChange?.(event.currentTarget.value)}
           />
         </label>
         <Tabs.Root
-          value={itemKind}
+          value={displayedKind}
           onValueChange={(value) => {
+            if (provider === "linear") {
+              if (value === "all" || value === "issue" || value === "project")
+                linear?.onChange({
+                  itemKind: value,
+                  ...(value === "project"
+                    ? {
+                        projectId: "all",
+                        unprojectedOnly: false,
+                        subIssues: "all",
+                        ...(linear.filters.relationship === "assigned"
+                          ? { relationship: "all" as const }
+                          : {}),
+                        ...(["triage", "unstarted"].includes(linear.filters.state)
+                          ? { state: "active" as const }
+                          : {})
+                      }
+                    : value === "issue"
+                      ? {
+                          ...(["lead", "member"].includes(linear.filters.relationship)
+                            ? { relationship: "all" as const }
+                            : {}),
+                          ...(["planned", "paused"].includes(linear.filters.state)
+                            ? { state: "active" as const }
+                            : {})
+                        }
+                      : {})
+                });
+              return;
+            }
             if (
               value === "all" ||
               value === "issue" ||
@@ -391,40 +639,58 @@ export function AvailableWorkPanel({
           }}
         >
           <Tabs.List
-            aria-label="GitHub work type"
+            aria-label={`${providerLabel} work type`}
             activateOnFocus
             className="flex min-w-0 rounded-lg bg-muted/70 p-1"
           >
-            <Tabs.Tab value="all" disabled={!onItemKindChange} className={githubKindTabClassName}>
+            <Tabs.Tab
+              value="all"
+              disabled={provider === "linear" ? !linear : !onItemKindChange}
+              className={githubKindTabClassName}
+            >
               <span className="truncate">All</span>
             </Tabs.Tab>
             <Tabs.Tab
               value="issue"
               aria-label="Issues"
-              disabled={!onItemKindChange}
+              disabled={provider === "linear" ? !linear : !onItemKindChange}
               className={githubKindTabClassName}
             >
               <CircleDotIcon data-work-kind-icon="issue" aria-hidden="true" />
               <span className="truncate">Issues</span>
             </Tabs.Tab>
-            <Tabs.Tab
-              value="pull_request"
-              aria-label="Pull requests"
-              disabled={!onItemKindChange}
-              className={githubKindTabClassName}
-            >
-              <GitPullRequestIcon data-work-kind-icon="pull-request" aria-hidden="true" />
-              <span className="truncate">PRs</span>
-            </Tabs.Tab>
-            <Tabs.Tab
-              value="discussion"
-              aria-label="Discussions"
-              disabled={!onItemKindChange}
-              className={githubKindTabClassName}
-            >
-              <MessagesSquareIcon data-work-kind-icon="discussion" aria-hidden="true" />
-              <span className="truncate">Discuss</span>
-            </Tabs.Tab>
+            {provider === "linear" ? (
+              <Tabs.Tab
+                value="project"
+                aria-label="Projects"
+                disabled={!linear}
+                className={githubKindTabClassName}
+              >
+                <FolderIcon data-work-kind-icon="project" aria-hidden="true" />
+                <span className="truncate">Projects</span>
+              </Tabs.Tab>
+            ) : (
+              <>
+                <Tabs.Tab
+                  value="pull_request"
+                  aria-label="Pull requests"
+                  disabled={!onItemKindChange}
+                  className={githubKindTabClassName}
+                >
+                  <GitPullRequestIcon data-work-kind-icon="pull-request" aria-hidden="true" />
+                  <span className="truncate">PRs</span>
+                </Tabs.Tab>
+                <Tabs.Tab
+                  value="discussion"
+                  aria-label="Discussions"
+                  disabled={!onItemKindChange}
+                  className={githubKindTabClassName}
+                >
+                  <MessagesSquareIcon data-work-kind-icon="discussion" aria-hidden="true" />
+                  <span className="truncate">Discuss</span>
+                </Tabs.Tab>
+              </>
+            )}
           </Tabs.List>
         </Tabs.Root>
       </div>
@@ -443,11 +709,11 @@ export function AvailableWorkPanel({
           role="status"
           className="rounded-lg border border-dashed p-3 text-xs text-muted-foreground"
         >
-          Loading GitHub work…
+          Loading {providerLabel} work…
         </p>
       ) : items.length === 0 ? (
         <p className="rounded-lg border border-dashed p-3 text-xs leading-5 text-muted-foreground">
-          {query || itemKind !== "all" || activeFilterCount > 0
+          {query || displayedKind !== "all" || activeFilterCount > 0
             ? "No available work matches these filters."
             : "Nothing available. Linked items stay with their tasks, including in Trash."}
         </p>
@@ -455,13 +721,21 @@ export function AvailableWorkPanel({
         <>
           <ul className="space-y-2">
             {items.map((item) => {
-              const busy = item.id === busyItemId;
+              const busy = item.id === busyItemId || busyItemIds.includes(item.id);
               const isNew = newItemIdSet.has(item.id);
+              const capturable =
+                !item.stale &&
+                (item.provider === "github" ||
+                  (Boolean(item.captureHandle) && item.providerState.type !== "unknown"));
               return (
                 <li key={item.id}>
                   <article
-                    draggable={Boolean(onItemDragStart) && !readOnly && !busy}
+                    draggable={Boolean(onItemDragStart) && !readOnly && !busy && capturable}
                     onDragStart={(event) => {
+                      if (readOnly || busy || !capturable) {
+                        event.preventDefault();
+                        return;
+                      }
                       const target = event.target instanceof Element ? event.target : null;
                       if (target?.closest("a, button, input, [role='menuitem']")) {
                         event.preventDefault();
@@ -473,24 +747,42 @@ export function AvailableWorkPanel({
                     className="rounded-lg border bg-background p-3 outline-none focus-within:ring-2 focus-within:ring-ring"
                   >
                     <div className="flex min-w-0 items-start gap-2">
-                      <GithubWorkKindIcon itemKind={item.itemKind} />
+                      {item.provider === "github" ? (
+                        <GithubWorkKindIcon itemKind={item.itemKind} />
+                      ) : item.itemKind === "project" ? (
+                        <FolderIcon
+                          className="mt-0.5 size-4 shrink-0 text-muted-foreground"
+                          aria-hidden="true"
+                        />
+                      ) : (
+                        <CircleDotIcon
+                          className="mt-0.5 size-4 shrink-0 text-muted-foreground"
+                          aria-hidden="true"
+                        />
+                      )}
                       <div className="min-w-0 flex-1">
-                        <a
-                          href={item.externalUrl}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="line-clamp-2 text-sm font-medium outline-none hover:underline focus-visible:underline"
-                        >
-                          {isNew ? <span className="sr-only">New item: </span> : null}
-                          {item.title}
-                        </a>
-                        <p className="mt-1 text-[0.6875rem] leading-4 text-muted-foreground">
-                          {item.repository.owner}/{item.repository.name}#{item.repository.number} ·{" "}
-                          {githubWorkKindLabel(item.itemKind)} ·{" "}
-                          {item.lifecycleState[0]!.toUpperCase() + item.lifecycleState.slice(1)} ·{" "}
-                          {relationshipLabel(item.relationship)}
-                          {item.stale ? " · Last confirmed data" : ""}
-                        </p>
+                        {item.externalUrl ? (
+                          <a
+                            href={item.externalUrl}
+                            aria-label={
+                              item.provider === "linear"
+                                ? `${isNew ? "New item: " : ""}Open ${item.title} in Linear`
+                                : undefined
+                            }
+                            target="_blank"
+                            rel="noreferrer"
+                            className="line-clamp-2 text-sm font-medium outline-none hover:underline focus-visible:underline"
+                          >
+                            {isNew ? <span className="sr-only">New item: </span> : null}
+                            {item.title}
+                          </a>
+                        ) : (
+                          <p className="line-clamp-2 text-sm font-medium">
+                            {isNew ? <span className="sr-only">New item: </span> : null}
+                            {item.title}
+                          </p>
+                        )}
+                        <WorkItemContext item={item} />
                       </div>
                       {isNew ? (
                         <span
@@ -518,14 +810,14 @@ export function AvailableWorkPanel({
                         title="Add to"
                         description={item.title}
                         customDateLabel="Choose a planned date"
-                        selectionErrorMessage="The GitHub item could not be added. Try again."
-                        disabled={readOnly || busy || item.stale || addToOptions.length === 0}
+                        selectionErrorMessage={`The ${item.provider === "linear" ? "Linear" : "GitHub"} item could not be added. Try again.`}
+                        disabled={readOnly || busy || !capturable || addToOptions.length === 0}
                         className="h-8 gap-1 px-2 text-xs font-normal text-foreground"
                       />
                       <Button
                         type="button"
                         size="sm"
-                        disabled={readOnly || busy || item.stale}
+                        disabled={readOnly || busy || !capturable}
                         aria-label={`${busy ? "Adding" : "Add"} ${item.title} to ${defaultDestinationLabel}`}
                         onClick={() => onAdd(item)}
                       >
@@ -533,6 +825,11 @@ export function AvailableWorkPanel({
                         {busy ? null : <ChevronRightIcon aria-hidden="true" />}
                       </Button>
                     </div>
+                    {rowErrors[item.id] ? (
+                      <div className="mt-2">
+                        <InlineError>{rowErrors[item.id]}</InlineError>
+                      </div>
+                    ) : null}
                   </article>
                 </li>
               );

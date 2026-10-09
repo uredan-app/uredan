@@ -310,6 +310,124 @@ workspace grants and rollout certification remain LIN-03/LIN-08/LIN-12 work.
 
 ## Verification plan
 
+### Available work composition refinement (2026-10-09)
+
+This frequent, optional journey extends the existing Planner/Tasks source rail:
+select a configured source, find a row, then Add or Add to. Braindump, ordinary
+task capture and planning retain their steps; the standard-flow step delta is
+zero. Linear projects add one planning task, while issue rows retain their own
+project/parent context. No project tree, List, setup control, destination or
+recurring prompt is introduced.
+
+The current `AvailableWorkPanel`, `WorkSourceTabs`, GitHub hook, Planner/Tasks
+composition and stories were traced before UI implementation. The built
+Default story was inspected at 1280 px and 375 px through the in-app browser.
+Its filter menu opens from the rail header, focuses its first refinement and
+returns focus to the trigger on Escape. Add to opens the existing destination
+picker; Escape returns focus to that row's trigger. Mobile keeps the same
+controls in place with the existing larger touch targets. Storybook uses
+synthetic rows and proves presentation only; no authenticated live Linear
+workspace is available. Existing GitHub e2e and hook suites supply the host
+journey baseline.
+
+The [Linear issue](https://linear.app/docs/creating-issues) and
+[project](https://linear.app/docs/projects) contracts were revalidated today:
+issues belong to one team, while projects may span teams and use broader date
+timeframes. [Sunsama's contextual Add/drag pattern](https://help.sunsama.com/docs/integrations/linear/)
+and [Akiflow's project/status/sub-issue refinements](https://product.akiflow.com/en/help/articles/1028587-linear)
+still support the accepted insertion point. Their automatic import and status
+synchronization remain outside this Uredan contract. Authenticated competitor
+UIs were not inspected; these are official help sources. The original research
+and ADR 0052 already accept the same pattern, so no additional workflow or ADR
+decision is needed.
+
+Choose explicit provider-discriminated row and refinement presentation inside
+the shared panel. Keep the SidePanel, source tabs, search, kind tabs,
+TaskDayPicker, row actions and load-more controls. Separate provider panels
+would duplicate focus/recovery behavior; pretending Linear has a GitHub
+repository or PR lifecycle would misstate its data. Brand tokens, Figtree,
+Stone surfaces, radii and Lucide remain unchanged. Public reusable UI and its
+stories precede Planner/Tasks composition.
+
+Linear gets All / Issues / Projects and optional workspace, account, team,
+project, normalized status, relationship, sub-issue, archived and updated
+refinements in the existing anchored filter popup. Project selection describes
+source work in that project; a project resource remains a distinct row. An
+explicit Issues without a project refinement preserves standalone work.
+Bounded team/project choices expose facet-name search when the first page is
+limited, without losing the selected value. Filters, pagination, seen/new-ID
+ledgers and pending requests stay owner/provider-scoped across source switches.
+Changing filters starts a fresh cursor; switching a source preserves its own
+query and does not acknowledge the other source's rows.
+
+Kind changes preserve compatible refinements and clear only incompatible ones:
+Projects clears issue project-membership/sub-issue filters, assignment and
+issue-only status categories; Issues clears project-only relationships and
+status categories. The chosen kind limits the corresponding choice controls,
+and Projects disables issue project-membership/sub-issue controls. This avoids
+an invalid server query without requiring a separate reset step or silently
+displaying a filter the selected resource kind cannot satisfy. Search, account,
+workspace, team, archive and update refinements remain intact.
+
+The first rendered keyboard/a11y probe rejected an input inside a Menu: menu
+typeahead intercepted facet-search typing, and its required-child semantics
+exclude a searchbox. Linear therefore uses the existing nonmodal Popover with
+a labelled filter form and existing Select controls, at the same header
+trigger. Search receives initial keyboard focus; Tab visits each refinement,
+Escape closes the current Select before the popup, and closing the popup
+returns focus to its trigger. A menu with suppressed keyboard events or
+overridden roles would conceal the mismatch. GitHub retains its established
+menu because it contains only menu commands. This changes no standard-flow
+step or destination. Keyboard typing, selected values, limited choices and
+open-popup accessibility must pass before host composition.
+
+Loading and empty/no-match states stay inside the panel. Read-only/offline,
+stale/unknown status and missing capture authority disable Add/Add to/drag but
+retain approved readable context. A missing validated backlink renders text,
+never a fabricated link. Permission/provider errors remain scoped to that
+source; failed Add preserves the row and reports its own error without hiding
+other results. Loading more preserves loaded rows. Exact already-linked
+results announce the existing task, without claiming creation, movement or
+Trash restoration. New captures alone insert a canonical task into host state.
+After a removed focused row, focus moves to its next available row or panel
+search; rejected capture keeps focus. Source switching stays on the chosen tab.
+Escape first closes a filter/picker, then follows the host rail behavior.
+
+Desktop drag remains an explicit alternative to identical keyboard/touch
+Add/Add to. Buttons/links do not initiate drag, and no task exists at drag start.
+Only a rendered writable deterministic target submits capture; outside,
+canceled, ambiguous and read-only targets create nothing. New source UI adds
+no animation; existing transitions respect reduced motion. Local unlink/Undo
+and task deletion retain their separate source-detail contract and never
+publish a provider mutation.
+
+Verification before host composition covers shared light/dark/narrow,
+loading/empty/error/read-only/stale/unknown/disabled/mixed-kind stories,
+keyboard focus, picker cancellation, filters, accessible source text and a11y.
+Hook tests cover strict DTOs/backlinks, independent filter/cursor/seen state,
+abort/stale-response races, row failures and committed-result retry. Planner
+and Tasks e2e then cover both providers at desktop and 375 px, keyboard/touch,
+200% zoom, source switches, project one-task capture, valid/canceled/invalid
+drag, announcements and focus. Repeat GitHub Issues/PRs/Discussions and
+Braindump capture to establish unchanged steps and placement. Live provider
+conformance and runtime registration remain LIN-08/LIN-12 gates.
+
+Shared presentation validation (2026-10-09): `pnpm check`, `pnpm build`, and
+`pnpm storybook:test` pass, including 555 stories in 78 files. Focused panel and
+Select interaction/a11y coverage passes 41 cases; the filter helper also has
+colocated loading, disabled and narrow stories. Checks cover mixed kinds,
+unknown/stale authority, pending-row isolation, retained selections outside
+facet results, keyboard search/Select dismissal, Add to cancellation, and focus
+after both direct Add and portaled-picker removal. The built synthetic story
+was inspected through the in-app browser at 1280 px and 375 px: the filter
+popup has no horizontal overflow and all ten refinement controls measure
+44 px at 375 px. Actual `prefers-reduced-motion: reduce` inspection confirms
+a zero-duration popup transition. Escape closes a Select first, then the
+filter popup and returns focus to its trigger. Preview viewport/media overrides
+were reset afterward. This certifies shared presentation only; configured
+Planner/Tasks composition, rendered drag targets and live provider conformance
+remain pending.
+
 ### Observation persistence evidence (2026-10-09)
 
 The inert persistence port confirms a whole bounded observation refresh under
