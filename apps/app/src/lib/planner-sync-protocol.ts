@@ -6,6 +6,11 @@ export const PLANNER_SYNC_SCHEMA_VERSION = 1 as const;
 export const PLANNER_SYNC_BATCH_LIMIT = 25;
 export const PLANNER_SYNC_CHANGE_LIMIT = 100;
 export const PLANNER_SYNC_MAX_REQUEST_BYTES = 384 * 1024;
+
+/** Optional error detail; never a receipt or proof that earlier changes rolled back. */
+export const plannerSyncFailureSchema = z
+  .object({ phase: z.literal("mutation"), mutationId: z.uuid() })
+  .strict();
 const POSTGRES_BIGINT_MAX = 9_223_372_036_854_775_807n;
 
 const revisionSchema = z

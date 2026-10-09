@@ -257,6 +257,23 @@ export async function POST(request: Request): Promise<Response> {
         status: response.status,
         ...failureMetadata(error)
       });
+      if (
+        error instanceof PlannerSyncExecutionError &&
+        error.phase === "mutation" &&
+        error.mutationIndex !== null &&
+        input?.mutations[error.mutationIndex]
+      ) {
+        return Response.json(
+          {
+            error: "Planner sync could not complete.",
+            failure: {
+              phase: "mutation",
+              mutationId: input.mutations[error.mutationIndex]!.mutationId
+            }
+          },
+          { status: response.status, headers: { "Cache-Control": "no-store" } }
+        );
+      }
     } else if (response.status === 429) {
       console.warn("planner_sync_deferred", {
         event: "planner_sync_deferred",

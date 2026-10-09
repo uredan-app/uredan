@@ -118,6 +118,7 @@ export type ReplicaMetaRecord = {
   fullySynced?: boolean;
   lastSyncedAt: string | null;
   lastError: string | null;
+  lastFailedMutationId?: string | null;
   entitlement: ReplicaEntitlement | null;
   bootstrap?: PlannerReplicaBootstrap;
   lastOpenedAt?: string;
@@ -178,7 +179,9 @@ export type PlannerReplicaConflict = {
   mutationId: string;
   taskId: string;
   mutation: SyncMutation;
-  status: "conflict" | "rejected";
+  status: "conflict" | "rejected" | "paused";
+  /** Original immutable intent, retained for reversible queue recovery. */
+  queuedRecord?: ReplicaOutboxRecord;
   reason: string;
   fields: string[];
   taskTitle: string;
@@ -241,6 +244,8 @@ export type PlannerReplicaSnapshot = {
   tasks: PlannerTask[];
   syncTasks: SyncTask[];
   pendingCount: number;
+  queuedChanges: PlannerReplicaQueuedChange[];
+  syncError: string | null;
   /**
    * Tasks whose local projection is ahead of the last server response because
    * the outbox still holds one of their mutations. A server page fetched while
@@ -253,6 +258,14 @@ export type PlannerReplicaSnapshot = {
   lastSyncedAt: string | null;
   storageError: string | null;
   entitlement: ReplicaEntitlement | null;
+};
+
+export type PlannerReplicaQueuedChange = {
+  mutationId: string;
+  taskId: string;
+  taskTitle: string;
+  mutation: SyncMutation;
+  failed: boolean;
 };
 
 export type PlannerReplicaPendingCreate = {

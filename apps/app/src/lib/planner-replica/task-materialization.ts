@@ -13,6 +13,8 @@ export const emptySnapshot = (): PlannerReplicaSnapshot => ({
   tasks: [],
   syncTasks: [],
   pendingCount: 0,
+  queuedChanges: [],
+  syncError: null,
   pendingTaskIds: [],
   pendingCreates: [],
   conflicts: [],

@@ -1,7 +1,7 @@
 "use client";
 
 import { AlertTriangleIcon, CheckIcon, CircleDashedIcon, LoaderCircleIcon } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type Ref } from "react";
 
 import { cn } from "../lib/utils";
 import { Button } from "./button";
@@ -28,6 +28,9 @@ export type SyncStatusProps = {
   timeZone: string;
   pendingCount?: number;
   offline?: boolean;
+  needsAttention?: boolean;
+  onReview?: () => void;
+  triggerRef?: Ref<HTMLButtonElement>;
 };
 
 function duration(milliseconds: number) {
@@ -85,7 +88,10 @@ export function SyncStatus({
   activities,
   timeZone,
   pendingCount = 0,
-  offline = false
+  offline = false,
+  needsAttention = false,
+  onReview,
+  triggerRef
 }: SyncStatusProps) {
   const active = activities.some((activity) => activity.status === "syncing");
   const [open, setOpen] = useState(false);
@@ -108,22 +114,24 @@ export function SyncStatus({
     return () => window.clearInterval(timer);
   }, [open]);
 
-  const visible = active || grace || open;
+  const visible =
+    active || grace || open || pendingCount > 0 || needsAttention || Boolean(onReview);
   const hasHistory = activities.length > 0;
   return (
     <div
       data-sync-status-slot
       className="group/sync-status flex size-8 shrink-0 items-center justify-center max-md:size-11"
     >
-      {hasHistory ? (
+      {hasHistory || onReview ? (
         <Popover open={open} onOpenChange={setOpen}>
           <PopoverTrigger
+            ref={triggerRef}
             render={<Button type="button" variant="ghost" size="icon-sm" />}
             aria-label={active ? "Sync details, syncing" : "Sync details"}
             data-sync-status-trigger
             className={cn(
               "group-hover/sync-status:[transform:scale(1)] group-hover/sync-status:opacity-100 group-hover/sync-status:duration-[120ms] group-focus-within/sync-status:[transform:scale(1)] group-focus-within/sync-status:opacity-100 group-focus-within/sync-status:duration-[120ms] starting:[transform:scale(.9)] starting:opacity-0 max-md:size-11 text-muted-foreground transition-[opacity,transform] duration-[180ms] motion-reduce:transition-none",
-              visible && hasHistory
+              visible
                 ? "[transform:scale(1)] opacity-100 duration-[120ms]"
                 : "[transform:scale(.9)] opacity-0"
             )}
@@ -133,7 +141,7 @@ export function SyncStatus({
                 aria-hidden="true"
                 className="animate-spin motion-reduce:animate-none"
               />
-            ) : activities[0]?.status === "failed" ? (
+            ) : needsAttention || activities[0]?.status === "failed" ? (
               <AlertTriangleIcon aria-hidden="true" />
             ) : activities[0]?.status === "cancelled" ? (
               <CircleDashedIcon aria-hidden="true" />
@@ -217,9 +225,21 @@ export function SyncStatus({
               <p className="text-xs text-muted-foreground">No sync activity yet.</p>
             )}
             <p className="mt-3 text-xs leading-5 text-muted-foreground">
-              Counts show confirmed changes and records. Sync problems and retry options appear in
-              the existing notices.
+              Counts show confirmed changes and records.
             </p>
+            {onReview ? (
+              <Button
+                type="button"
+                variant="outline"
+                className="mt-3 w-full"
+                onClick={() => {
+                  setOpen(false);
+                  onReview();
+                }}
+              >
+                Review queued changes
+              </Button>
+            ) : null}
           </PopoverContent>
         </Popover>
       ) : null}

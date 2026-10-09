@@ -625,7 +625,7 @@ export abstract class PlannerReplicaBase {
           : []
       ),
       ...conflicts.flatMap((conflict) =>
-        conflict.mutation.kind === "create"
+        conflict.mutation.kind === "create" && conflict.status !== "paused"
           ? [
               {
                 taskId: conflict.taskId,
@@ -644,11 +644,28 @@ export abstract class PlannerReplicaBase {
         Date.parse(left.createdAt) - Date.parse(right.createdAt) ||
         left.mutationId.localeCompare(right.mutationId)
     );
+    const recordById = new Map(records.map((record) => [record.id, record]));
     this.snapshot = {
       initialized: true,
       syncTasks: [...syncTasks].sort(compareTasks),
       tasks: syncTasksToPlannerTasks(syncTasks),
       pendingCount: outbox.length,
+      queuedChanges: [...outbox]
+        .sort((left, right) => left.sequenceKey.localeCompare(right.sequenceKey))
+        .map((pending) => {
+          const record = recordById.get(pending.taskId);
+          return {
+            mutationId: pending.mutationId,
+            taskId: pending.taskId,
+            taskTitle:
+              record?.task?.title ??
+              record?.serverTask?.title ??
+              (pending.mutation.kind === "create" ? pending.mutation.task.title : "Task"),
+            mutation: pending.mutation,
+            failed: pending.mutationId === meta.lastFailedMutationId
+          };
+        }),
+      syncError: meta.lastError,
       pendingTaskIds: [...new Set(outbox.map(({ taskId }) => taskId))].sort(),
       pendingCreates,
       conflicts,

@@ -36,6 +36,7 @@ export type {
   PlannerReplicaOptions,
   PlannerReplicaPatch,
   PlannerReplicaPendingCreate,
+  PlannerReplicaQueuedChange,
   PlannerReplicaSessionActivationOptions,
   PlannerReplicaSessionEndOptions,
   PlannerReplicaSessionEndResult,
