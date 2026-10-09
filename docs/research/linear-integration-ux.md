@@ -879,6 +879,12 @@ deployment enablement or public capability change is required. Existing
 responsive/keyboard/touch/reduced-motion behavior has zero delta in this slice;
 visible confirmation/Undo whole-journey evidence remains required for LIN-07.
 
+Completed transport evidence: 117 focused cases cover the new detach adapter
+(77 cases), retained-source reader contract and legacy unlink timer. Full root
+checks pass with 2,022 app tests and 59 conditional integration skips; all three
+builds and the 52-migration/schema check pass. No feature UI uses the adapter yet,
+so these checks do not claim confirmation/Undo or live-provider certification.
+
 ### Remaining implementation verification
 
 The additive Available work v3 read contract keeps one provider per request.
