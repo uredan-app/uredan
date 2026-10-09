@@ -13,6 +13,9 @@ export type WorkSourceTab = Readonly<{
   panelId: string;
   disabled?: boolean;
   hasNewItems?: boolean;
+  /** A transient destination cue during an eligible drag; it does not select the source. */
+  dropDestination?: boolean;
+  dropTarget?: boolean;
 }>;
 
 export type WorkSourceTabsProps = Readonly<{
@@ -46,6 +49,9 @@ export function WorkSourceTabs({
       >
         {tabs.map((tab) => {
           const active = tab.id === value;
+          const dropDestination = Boolean(tab.dropDestination && !tab.disabled);
+          const dropTarget = dropDestination && Boolean(tab.dropTarget);
+          const expanded = active || dropDestination;
           const accessibleLabel = tab.hasNewItems ? `${tab.label}, new items` : tab.label;
           return (
             <Tabs.Tab
@@ -54,10 +60,13 @@ export function WorkSourceTabs({
               disabled={tab.disabled}
               aria-label={accessibleLabel}
               aria-controls={tab.panelId}
+              aria-description={dropDestination ? `Drop work into ${tab.label}.` : undefined}
               title={accessibleLabel}
               data-work-source-tab={tab.id}
+              data-work-source-drop-destination={dropDestination ? tab.id : undefined}
+              data-work-source-drop-target={dropTarget || undefined}
               className={cn(
-                buttonVariants({ variant: "ghost", size: active ? "xs" : "icon-xs" }),
+                buttonVariants({ variant: "ghost", size: expanded ? "xs" : "icon-xs" }),
                 "group bg-transparent p-0 text-muted-foreground hover:bg-transparent"
               )}
             >
@@ -65,14 +74,17 @@ export function WorkSourceTabs({
                 data-work-source-visual={tab.id}
                 aria-hidden="true"
                 className={cn(
-                  "relative inline-flex h-7 items-center justify-center gap-1 rounded-md transition-colors group-hover:bg-secondary/70 group-hover:text-secondary-foreground",
-                  active ? "bg-secondary px-2 text-secondary-foreground" : "w-7"
+                  "relative inline-flex h-7 items-center justify-center gap-1 rounded-md transition-colors group-hover:bg-secondary/70 group-hover:text-secondary-foreground motion-reduce:transition-none",
+                  expanded ? "px-2" : "w-7",
+                  active && "bg-secondary text-secondary-foreground",
+                  dropDestination && "ring-1 ring-border",
+                  dropTarget && "bg-secondary text-secondary-foreground"
                 )}
               >
                 <span className="grid size-3.5 place-items-center [&_svg]:size-3.5">
                   {tab.icon}
                 </span>
-                {active ? <span className="text-xs">{tab.label}</span> : null}
+                {expanded ? <span className="text-xs">{tab.label}</span> : null}
                 {tab.hasNewItems ? (
                   <span
                     data-work-source-new-items={tab.id}

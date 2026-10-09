@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { InboxIcon } from "lucide-react";
+import { InboxIcon, LayersIcon } from "lucide-react";
 import { useState } from "react";
-import { expect, userEvent, waitFor, within } from "storybook/test";
+import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 
 import { AvailableWorkPanel } from "./available-work-panel";
 import { BraindumpPanel } from "./braindump-panel";
@@ -283,4 +283,107 @@ export const Dark: Story = {
 
 export const ReducedMotion: Story = {
   parameters: { reducedMotion: "reduce" }
+};
+
+const dragTabs = [
+  { ...tabs[0]!, dropDestination: true },
+  tabs[1]!,
+  {
+    id: "linear",
+    label: "Linear",
+    icon: <LayersIcon />,
+    panelId: "work-source-linear-content"
+  }
+];
+
+export const DragDestination: Story = {
+  args: { value: "linear", tabs: dragTabs, onValueChange: fn() },
+  render: (args) => (
+    <>
+      <WorkSourceTabs {...args} />
+      {args.tabs.map((tab) => (
+        <span key={tab.id} id={tab.panelId} className="sr-only">
+          {tab.label} source
+        </span>
+      ))}
+    </>
+  ),
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    const braindump = canvas.getByRole("tab", { name: "Braindump" });
+    const linear = canvas.getByRole("tab", { name: "Linear" });
+    await expect(braindump).toHaveAttribute("data-work-source-drop-destination", "braindump");
+    await expect(braindump).toHaveAccessibleDescription("Drop work into Braindump.");
+    await expect(within(braindump).getByText("Braindump")).toBeVisible();
+    await userEvent.hover(braindump);
+    await expect(linear).toHaveAttribute("aria-selected", "true");
+    await expect(braindump).toHaveAttribute("aria-selected", "false");
+    await expect(args.onValueChange).not.toHaveBeenCalled();
+    await braindump.focus();
+    await userEvent.keyboard("{ArrowRight}");
+    await expect(canvas.getByRole("tab", { name: "GitHub" })).toHaveFocus();
+    await expect(args.onValueChange).toHaveBeenCalledWith("github");
+  }
+};
+
+export const DragTarget: Story = {
+  ...DragDestination,
+  args: {
+    ...DragDestination.args,
+    tabs: [{ ...dragTabs[0]!, dropTarget: true }, ...dragTabs.slice(1)]
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const braindump = canvas.getByRole("tab", { name: "Braindump" });
+    await expect(braindump).toHaveAttribute("data-work-source-drop-target", "true");
+    await expect(braindump).toHaveAttribute("aria-selected", "false");
+    await expect(canvas.getByRole("tab", { name: "Linear" })).toHaveAttribute(
+      "aria-selected",
+      "true"
+    );
+  }
+};
+
+export const DisabledDragDestination: Story = {
+  ...DragDestination,
+  args: {
+    ...DragDestination.args,
+    tabs: [{ ...dragTabs[0]!, disabled: true, dropTarget: true }, ...dragTabs.slice(1)]
+  },
+  play: async ({ canvasElement }) => {
+    const braindump = within(canvasElement).getByRole("tab", { name: "Braindump" });
+    await expect(braindump).toHaveAttribute("aria-disabled", "true");
+    await expect(braindump).not.toHaveAttribute("data-work-source-drop-destination");
+    await expect(braindump).not.toHaveAttribute("data-work-source-drop-target");
+    await expect(braindump).not.toHaveAttribute("aria-description");
+  }
+};
+
+export const NarrowDragDestination: Story = {
+  ...DragTarget,
+  globals: { viewport: { value: "mobile1", isRotated: false } },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    for (const tab of canvas.getAllByRole("tab")) {
+      const bounds = tab.getBoundingClientRect();
+      await expect(bounds.width).toBeGreaterThanOrEqual(44);
+      await expect(bounds.height).toBeGreaterThanOrEqual(44);
+    }
+    await expect(canvasElement.scrollWidth).toBeLessThanOrEqual(canvasElement.clientWidth);
+    await expect(canvas.getByRole("tab", { name: "Linear" })).toHaveAttribute(
+      "aria-selected",
+      "true"
+    );
+  }
+};
+
+export const DarkDragTarget: Story = { ...DragTarget, globals: { colorMode: "dark" } };
+export const ReducedMotionDragTarget: Story = {
+  ...DragTarget,
+  parameters: { reducedMotion: "reduce" },
+  play: async ({ canvasElement }) => {
+    await expect(canvasElement.querySelector('[data-work-source-visual="braindump"]')).toHaveClass(
+      "motion-reduce:transition-none"
+    );
+  }
 };
