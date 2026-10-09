@@ -20,6 +20,7 @@ import {
 export const REQUIRED_ALERT_IDS = [
   "authentication-failures",
   "dependency-unavailable",
+  "linear-retention-backlog",
   "missed-cron-run",
   "sustained-rate-limiting",
   "sustained-server-errors",

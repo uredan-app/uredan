@@ -56,6 +56,15 @@
       "runbookAnchor": "#runbook-webhook-processing-failing"
     },
     {
+      "id": "linear-retention-backlog",
+      "title": "Linear retention falling behind",
+      "severity": "page",
+      "signal": { "event": "route_request", "job": "purge-linear-retention" },
+      "condition": "Any failed run, backlogLimited=true, oldestPendingSeconds >= 43200, or no production record for two consecutive five-minute ticks. Treat oldestPendingSeconds >= 86400 as a retention objective breach.",
+      "owner": "uredan-operations",
+      "runbookAnchor": "#runbook-linear-retention-falling-behind"
+    },
+    {
       "id": "missed-cron-run",
       "title": "Missed scheduled run",
       "severity": "page",

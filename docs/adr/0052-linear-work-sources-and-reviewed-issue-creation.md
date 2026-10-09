@@ -160,6 +160,11 @@ The initial retention bounds are:
   cancellation gate, then removes all owner-scoped Linear state locally.
   Neither operation deletes external issues/projects.
 
+Authenticated scheduled retention is a narrowly exempt internal operation under
+ADR 0012. It discovers bounded stored owner work and performs explicit
+owner-scoped cleanup through the application boundary; it cannot grant user,
+provider, discovery or publication authority.
+
 Use bounded machine-only telemetry. No titles, descriptions, tokens, raw URLs,
 GraphQL payloads, or provider error messages enter operational records.
 

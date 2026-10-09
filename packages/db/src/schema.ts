@@ -2572,6 +2572,29 @@ export const linearCredentialRefreshClaims = pgTable(
   ]
 );
 
+export const linearMaintenanceOwners = pgTable(
+  "linear_maintenance_owners",
+  {
+    ownerId: uuid("owner_id")
+      .primaryKey()
+      .references(() => profiles.userId, { onDelete: "cascade" }),
+    pendingSince: timestamp("pending_since", { withTimezone: true, mode: "date" }).notNull(),
+    lastAttemptAt: timestamp("last_attempt_at", { withTimezone: true, mode: "date" })
+      .notNull()
+      .defaultNow(),
+    claimToken: uuid("claim_token"),
+    claimExpiresAt: timestamp("claim_expires_at", { withTimezone: true, mode: "date" })
+  },
+  (table) => [
+    index("linear_maintenance_owners_attempt_idx").on(table.lastAttemptAt, table.ownerId),
+    index("linear_maintenance_owners_pending_idx").on(table.pendingSince, table.ownerId),
+    check(
+      "linear_maintenance_owners_claim_valid",
+      sql`(${table.claimToken} is null and ${table.claimExpiresAt} is null) or (${table.claimToken} is not null and ${table.claimExpiresAt} is not null and ${table.claimExpiresAt} > ${table.lastAttemptAt} and ${table.claimExpiresAt} <= ${table.lastAttemptAt} + interval '2 minutes')`
+    )
+  ]
+);
+
 export const linearSourceMetadata = pgTable(
   "linear_source_metadata",
   {

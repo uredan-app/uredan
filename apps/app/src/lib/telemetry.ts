@@ -50,6 +50,12 @@ export const TELEMETRY_DETAIL_KEYS = [
   "auth",
   "database",
   "errorType",
+  "expiredOAuthTransactions",
+  "expiredObservations",
+  "expiredUnlinkedMetadata",
+  "pendingOwners",
+  "backlogLimited",
+  "oldestPendingSeconds",
   "failed",
   "healthy",
   "job",
@@ -125,6 +131,14 @@ const FORBIDDEN_VALUE_PATTERNS: readonly RegExp[] = [
   /^[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{8,}\./, // signed token
   /^[0-9]{12,19}$/ // payment account number
 ];
+
+const RETENTION_COUNTER_MAXIMUM: Readonly<Record<string, number>> = {
+  expiredOAuthTransactions: 400,
+  expiredObservations: 400,
+  expiredUnlinkedMetadata: 400,
+  pendingOwners: 1000,
+  oldestPendingSeconds: 2147483647
+};
 
 const DETAIL_KEYS = new Set<string>(TELEMETRY_DETAIL_KEYS);
 const ERROR_CODES = new Set<string>(TELEMETRY_ERROR_CODES);
@@ -248,6 +262,18 @@ export function sanitizeTelemetryDetail(
   for (const [key, value] of Object.entries(detail ?? {})) {
     if (value === undefined) continue;
     if (!DETAIL_KEYS.has(key)) {
+      redactedFieldCount += 1;
+      continue;
+    }
+    const maximum = RETENTION_COUNTER_MAXIMUM[key];
+    if (
+      (maximum !== undefined &&
+        (typeof value !== "number" ||
+          !Number.isSafeInteger(value) ||
+          value < 0 ||
+          value > maximum)) ||
+      (key === "backlogLimited" && typeof value !== "boolean")
+    ) {
       redactedFieldCount += 1;
       continue;
     }

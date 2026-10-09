@@ -316,3 +316,50 @@ describe("route records", () => {
     info.mockRestore();
   });
 });
+
+describe("Linear retention telemetry privacy", () => {
+  it("accepts aggregate counters and drops raw identities/content under the new keys", () => {
+    expect(
+      sanitizeTelemetryDetail({
+        expiredOAuthTransactions: 4,
+        expiredObservations: 2,
+        expiredUnlinkedMetadata: 1,
+        pendingOwners: 3,
+        backlogLimited: false,
+        oldestPendingSeconds: 600
+      })
+    ).toEqual({
+      detail: {
+        expiredOAuthTransactions: 4,
+        expiredObservations: 2,
+        expiredUnlinkedMetadata: 1,
+        pendingOwners: 3,
+        backlogLimited: false,
+        oldestPendingSeconds: 600
+      },
+      redactedFieldCount: 0
+    });
+    const value = sanitizeTelemetryDetail({
+      expiredOAuthTransactions: "91000000-0000-4000-8000-000000000001",
+      expiredObservations: "https://linear.app/private/issue/LIN-1",
+      expiredUnlinkedMetadata: "private task notes",
+      pendingOwners: "owner@example.test",
+      oldestPendingSeconds: 1.5
+    });
+    expect(value.detail).toEqual({});
+    expect(value.redactedFieldCount).toBe(5);
+  });
+});
+
+it("retention fields cannot carry safe-looking tokens or out-of-bound values", () => {
+  expect(
+    sanitizeTelemetryDetail({
+      expiredOAuthTransactions: "SecretTokenABC",
+      expiredObservations: 401,
+      expiredUnlinkedMetadata: -1,
+      pendingOwners: 1001,
+      oldestPendingSeconds: 2147483648,
+      backlogLimited: "false"
+    })
+  ).toEqual({ detail: {}, redactedFieldCount: 6 });
+});

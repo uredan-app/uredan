@@ -312,6 +312,27 @@ separate and off pending the live safety gate. Shared picker stories and
 synthetic HTTP browser tests verify responsive, keyboard, touch, read-only and
 failure behavior without granting real provider authority.
 
+Scheduled retention runs through the trusted internal `linear.retention.run_v1`
+application capability. The authenticated `/api/cron/purge-linear-retention`
+route invokes it every five minutes, with no caller-supplied owner or batch
+parameters. Each run claims at most four owners and removes at most 100 expired
+OAuth transactions, 100 expired unlinked observations and 100 expired unlinked
+metadata records per owner. A durable queue rotates unfinished or busy owners;
+two-minute leases allow recovery after interrupted runs. Each owner's deletions
+commit together, independently of other owners.
+
+The ten-minute OAuth deadline and seven-day unlinked-content deadline remain
+unchanged. Observation and metadata purge waits another eleven minutes to
+protect outstanding capture authority. Active source links protect retained
+provenance even when their task is completed or in Trash. Canonical tasks,
+resource identities, source links, capture receipts and credentials are not
+retention targets. Cleanup remains available with provider gates off and keys
+absent, and performs no provider requests. Its ADR 0052 internal-operations
+exemption grants no browser, MCP or external-provider authority. The
+[deployment runbook](./deployment.md#linear-scheduled-retention) defines bounded
+telemetry, backlog alerts, capacity validation and recovery; local tests do not
+certify hosted execution or enable the connector.
+
 ### Implemented registry
 
 Provider manifests are server-only application contracts under

@@ -1373,4 +1373,92 @@ owner/provider isolation; both busy owner locks; deletion-fence expiry;
 transactional rollback after metadata-delete failure; malformed owner/batch
 rejection; and original receipt replay after unlink, with or without account
 disconnect, after rich metadata removal. Canonical task rows and detached source
-state remain unchanged. No route or scheduled job calls the port yet.
+state remain unchanged. These checks covered the original inert port before
+the scheduled invocation described below.
+
+### Scheduled Linear retention UX impact (2026-10-09)
+
+**User outcome and frequency.** Expired OAuth secrets and unused provider
+projections are removed without an owner action, including while Linear is
+unregistered, disabled or its credential keys are unavailable. This implements
+ADR 0052 retention; it does not authorize provider polling or publication.
+Ordinary setup, browsing, capture, planning and completion retain a zero-step
+delta. Public OAuth expiry and the accepted source-retention research above
+remain applicable; a second product comparison would not change this internal
+maintenance pattern.
+
+**Existing journey and regression surface.** Trace the accepted ten-minute,
+single-use OAuth handoff and callback/result replay, the owner-locked
+observation/capture writer, seven-day freshness fence plus eleven-minute
+physical-purge grace, retained links/receipts, account-deletion fence and
+existing authenticated Vercel Cron pattern. Valid handoffs, credential refresh,
+shared-account observations, active/completed/Trash sources, unlink receipt
+replay, canonical task edits and account cleanup must remain intact. No layout
+or input interaction is added; mock UI cannot prove database retention.
+
+**Options and decision.** A global oldest-owner list can repeatedly select busy
+owners and starve others. A hash/time rotation has no durable progress or
+recoverable claim. Use an additive owner-scoped maintenance queue: bounded due
+owner discovery, oldest-attempt-first claims, expiring per-owner leases,
+compare-and-set completion and independent owner transactions. Busy/deleting
+owners rotate behind other queued work; a crashed worker becomes claimable
+after its lease. Queue ownership cascades on identity deletion and explicit
+Linear account-data purge clears it. No provider authority or task lifecycle
+state is stored in the queue.
+
+**Contract and states.** The internal route validates CRON_SECRET before
+constructing a dedicated trusted operation principal. Browser/MCP user
+principals and client owner/limit input cannot invoke retention. Four owner
+claims per run, 100 rows per content category per owner, finite SQL timeouts,
+SKIP LOCKED and the existing owner lock order bound work. OAuth, observation
+and metadata deletion share one owner transaction, repeat owner/expiry/link
+predicates and use the database clock. Queue claims are committed before work;
+completion is fenced by exact token/lease. A failure preserves rows and rotates
+or expires the lease; another owner still proceeds. Empty work reports zero;
+partial failure and an overdue queue produce an unhealthy aggregate response.
+Only counts, bounded backlog age and health enter responses/telemetry; no
+identity, URL, secret, title, error payload or provider content is emitted.
+
+The five-minute schedule drains at most 400 rows per category per run (115,200
+per category per day across four owners), subject to actual demand and retry.
+This is capacity, not an unconditional SLA: backlog age and clipped queue
+counts must be visible, and the runbook requires intervention before the
+24-hour expiry-content bound is missed. Cleanup remains available with read or
+create kill switches off and never constructs an OAuth or GraphQL adapter.
+
+**Responsive/accessibility/data behavior.** Desktop, narrow viewport, keyboard,
+touch, focus, loading, read-only and reduced-motion controls are unchanged
+because no UI or user-triggered step is introduced. Stale rows continue to use
+the accepted existing empty/unavailable states after canonical refresh. The
+server owns deletion; no client optimism, provider mutation or destructive
+confirmation applies. Valid callback replay remains available until expiry;
+expired callback material cannot regain authority. Minimal resource/link/task
+and capture-receipt identity survives projection cleanup. Expand-only storage
+supports rollback by disabling the schedule while retaining compatible data.
+
+**Whole-journey verification.** Use synthetic disposable PostgreSQL for valid,
+pending/consumed/terminal OAuth rows, owner/provider isolation, active callback
+and refresh/capture fences, bounded pagination, leases/concurrent ticks,
+oldest-attempt fairness, backlog reporting, deletion cascade and rollback.
+Exercise route → trusted application capability → repository with invalid and
+valid job authentication, no owner override, lost keys/default-off flags,
+per-owner failure isolation and redacted telemetry. Run all Linear PostgreSQL
+regressions, complete migration/schema gates, application/route tests and
+relevant root checks/builds. Deployed scheduled execution and provider
+reconciliation remain separate LIN-11/LIN-12 evidence.
+
+**Scheduled-retention verification (2026-10-09).** All 208 Linear PostgreSQL
+cases in eight files pass, including 28 new OAuth/queue cases and added
+scheduled-discovery assertions for grace and active/completed/Trash provenance.
+Four route → application → PostgreSQL cases pass with keys absent and flags
+off: successful multi-category cleanup without provider I/O, rejected job
+authentication, metadata-failure rollback across all owner categories while a
+second owner succeeds, and busy-owner rotation/retry. Fourteen application
+cases verify separate trusted authority, fixed bounds, per-owner failure
+isolation, lease-completion failure and unhealthy/malformed backlog behavior.
+Thirty-seven route/telemetry/alert-policy cases pass, including numeric-only
+redaction and overdue/partial-failure responses. The complete 53-migration
+expand-only chain applies to the isolated synthetic PostgreSQL database, and
+the schema/migration gate passes. Root checks and all three product/Storybook
+builds pass; actual hosted scheduling, alert delivery, capacity and provider
+conformance remain unverified.

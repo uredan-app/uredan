@@ -111,6 +111,7 @@ export async function createPostgresTestHarness(): Promise<PostgresTestHarness> 
         integrationItemCollections: string | null;
         integrationItemObservations: string | null;
         integrationOAuthTransactions: string | null;
+        linearMaintenanceOwners: string | null;
         integrationProviderSubjects: string | null;
         integrationResourceObservations: string | null;
         integrationResourceDiscoveryOmissions: string | null;
@@ -158,6 +159,7 @@ export async function createPostgresTestHarness(): Promise<PostgresTestHarness> 
            to_regclass('public.integration_item_collections')::text as "integrationItemCollections",
            to_regclass('public.integration_item_observations')::text as "integrationItemObservations",
            to_regclass('public.integration_oauth_transactions')::text as "integrationOAuthTransactions",
+           to_regclass('public.linear_maintenance_owners')::text as "linearMaintenanceOwners",
            to_regclass('public.integration_provider_subjects')::text as "integrationProviderSubjects",
            to_regclass('public.integration_resource_observations')::text as "integrationResourceObservations",
            to_regclass('public.integration_resource_discovery_omissions')::text as "integrationResourceDiscoveryOmissions",
@@ -206,6 +208,7 @@ export async function createPostgresTestHarness(): Promise<PostgresTestHarness> 
         !tables.integrationItemCollections ||
         !tables.integrationItemObservations ||
         !tables.integrationOAuthTransactions ||
+        !tables.linearMaintenanceOwners ||
         !tables.integrationProviderSubjects ||
         !tables.integrationResourceObservations ||
         !tables.integrationResourceDiscoveryOmissions ||
@@ -276,6 +279,7 @@ export async function createPostgresTestHarness(): Promise<PostgresTestHarness> 
            gmail_capture_receipts,
            task_integration_source_links,
            gmail_message_source_projections,
+           linear_maintenance_owners,
            integration_oauth_transactions,
            integration_item_observations,
            integration_item_collections,
