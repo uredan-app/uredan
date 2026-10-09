@@ -1175,7 +1175,9 @@ export function PlannerClient({
   const linearWorkDrag = useLinearWorkDrag({
     host: "planner",
     ownerId: user.id ?? null,
-    scopeKey: JSON.stringify([linearAvailableWork.filters, selectedDate, plannerMode]),
+    // The leading date follows native rail scrolling; the rendered drop target
+    // supplies placement independently of the current Add default.
+    scopeKey: JSON.stringify([linearAvailableWork.filters, plannerMode]),
     enabled: linearWorkDragEnabled,
     root: plannerSelectionScopeRef,
     items: linearAvailableWork.items,

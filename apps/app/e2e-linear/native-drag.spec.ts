@@ -179,7 +179,26 @@ test("drops before the actual rendered Planner row and shows its insertion cue",
     .locator('[data-slot="planner-task-row"]')
     .filter({ has: page.locator(`[data-task-id="${syntheticSeedId}"]`) });
   await expect(row).toBeVisible();
+  const add = page
+    .locator(`#planner-linear-available-work [data-available-work-item="${f.issue}"]`)
+    .locator("button")
+    .filter({ hasText: /^Add$/ });
+  const originalDefault = await add.getAttribute("aria-label");
+  expect(originalDefault).not.toBeNull();
   await beginDrag(page, "planner");
+  // The leading date follows rail scrolling. It changes the Add default but
+  // cannot invalidate a native drop that resolves its own rendered task anchor.
+  const originalLeft = await page.locator("[data-planner-scroll-container]").evaluate((rail) => {
+    const left = rail.scrollLeft;
+    rail.scrollBy({ left: 320, behavior: "instant" });
+    return left;
+  });
+  await expect(add).not.toHaveAttribute("aria-label", originalDefault!);
+  await expect(page.locator('[data-work-source-drop-destination="braindump"]')).toBeVisible();
+  await page.locator("[data-planner-scroll-container]").evaluate((rail, left) => {
+    rail.scrollTo({ left, behavior: "instant" });
+  }, originalLeft);
+  await expect(row).toBeVisible();
   await moveTo(page, `[data-task-id="${syntheticSeedId}"]`, { x: 3, y: 8 });
   await expect(row).toHaveAttribute("data-work-source-insertion", "true");
   expect(fixture.captures).toEqual([]);

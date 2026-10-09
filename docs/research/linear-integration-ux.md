@@ -561,7 +561,12 @@ link, editable or no-drag region cannot activate it. Touch/narrow, offline,
 read-only, stale, pending and uncertain captures remain nondraggable. Source,
 owner, eligibility or query changes cancel the session; Escape, outside drop,
 drag end and window loss clear it. No task, link or optimistic task exists at
-pickup or hover.
+pickup or hover. The leading Planner date follows rail scrolling and does not
+invalidate a drag: every hover/drop resolves the actual rendered target afresh,
+independently of the current Add default. Planner mode and source-query changes
+still invalidate the session. Native CI exposed this distinction when scrolling
+to an existing task changed the leading day and canceled an otherwise valid
+before-row drop; the regression exercises an explicit rail scroll during drag.
 
 Only rendered writable Planner day/backlog groups and deterministic writable
 Tasks groups accept placement. Unrendered placeholders, hidden/collapsed
