@@ -977,6 +977,37 @@ no schema, capability, dependency, environment or deployment enablement is part
 of this composition. LIN-07 cannot close until this journey and its remaining
 outbound/lifecycle criteria are verified.
 
+### Local Unlink verification (2026-10-09)
+
+The composed source action uses the existing confirmation and notification.
+Undo restores only the exact source and returns focus after the toaster's
+synchronous prior-focus handler; another queued source does not receive that
+focus. Source text and actions stay secondary to editable task fields. Both
+hosts retain the original request across ordinary details/route lifetimes,
+revalidate canonical data and release only the matching captured-row ledger
+entry after confirmed detach. A failed follow-up read never repeats DELETE.
+
+Verification includes 31 coordinator, 17 local-reader interaction and 47 actual
+Planner/Tasks DOM cases, plus the existing strict detach and source-read
+contracts. All 100 Chromium/WebKit desktop journeys and all three 375 px touch
+journeys pass, including nested Escape/Keep linked focus, Undo and edited notes,
+same-owner host replacement, unknown original-intent replay, rejection,
+disconnect/capture disabled, offline cancellation, read-only and Trash. Axe
+checks cover the confirmation; dark/reduced-motion/narrow screenshots were
+inspected. A Planner notes update after removal uses the reconciled task
+version. The mobile Tasks source rail remains hidden: its retained-source action
+is reached through the existing mobile task-details control, with no added
+navigation step.
+
+The isolated native harness uses synthetic HTTP responses and canonical route
+props, and its offline replica has no production authentication binding.
+Reconnect storage warnings from that synthetic setup are not live replica
+certification. Root checks pass with 2,085 app cases and 59 conditional
+integration skips; all three builds pass. The reused shared primitive
+Storybook gate passes 583 cases from its unchanged cached inputs. These checks
+do not certify Linear OAuth, targeted outbound permission or a live workspace,
+and do not satisfy the separate outbound-created/lifecycle and rollout gates.
+
 ### Remaining implementation verification
 
 The additive Available work v3 read contract keeps one provider per request.

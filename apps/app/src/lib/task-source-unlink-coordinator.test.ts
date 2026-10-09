@@ -67,7 +67,7 @@ describe("local source unlink lifetime and Undo", () => {
     await vi.advanceTimersByTimeAsync(1);
     expect(s.dispatch).toHaveBeenCalledExactlyOnceWith(intent);
     expect(s.operation()?.phase).toBe("confirmed");
-    expect(s.listener).toHaveBeenCalledWith("confirmed");
+    expect(s.listener).toHaveBeenCalledWith("confirmed", linkId);
     expect(s.undo()()).toBe(false);
   });
 
@@ -78,7 +78,7 @@ describe("local source unlink lifetime and Undo", () => {
     expect(s.undo()()).toBe(true);
     expect(s.undo()()).toBe(false);
     expect(s.coordinator.getSnapshot(owner, taskId)).toEqual([]);
-    expect(s.listener).toHaveBeenCalledWith("undone");
+    expect(s.listener).toHaveBeenCalledWith("undone", linkId);
     await vi.advanceTimersByTimeAsync(60_000);
     expect(s.dispatch).not.toHaveBeenCalled();
     expect(vi.getTimerCount()).toBe(0);
@@ -94,7 +94,7 @@ describe("local source unlink lifetime and Undo", () => {
     s.coordinator.subscribe(owner, taskId, newHost);
     s.coordinator.activateOwner(owner);
     expect(undo()).toBe(true);
-    expect(newHost).toHaveBeenCalledWith("undone");
+    expect(newHost).toHaveBeenCalledWith("undone", linkId);
     await vi.advanceTimersByTimeAsync(6_000);
     expect(s.dispatch).not.toHaveBeenCalled();
   });
@@ -177,7 +177,7 @@ describe("local source unlink lifetime and Undo", () => {
     expect(s.dispatch).not.toHaveBeenCalled();
     expect(s.operation()).toBeUndefined();
     expect(s.notices.at(-1)?.kind).toBe("offline_cancel");
-    expect(s.listener).toHaveBeenCalledWith("canceled");
+    expect(s.listener).toHaveBeenCalledWith("canceled", linkId);
   });
 
   it("keeps stable snapshot references between actual changes and isolates task/owner scopes", () => {
@@ -322,7 +322,7 @@ describe("local source unlink unknown-result recovery", () => {
     await vi.advanceTimersByTimeAsync(5_500);
     s.coordinator.acknowledgeRead(owner, taskId, [uuid(99)]);
     expect(s.operation()).toBeUndefined();
-    expect(s.listener).toHaveBeenCalledWith("confirmed");
+    expect(s.listener).toHaveBeenCalledWith("confirmed", linkId);
     await s.coordinator.retry(owner, taskId, linkId);
     expect(s.dispatch).toHaveBeenCalledOnce();
   });

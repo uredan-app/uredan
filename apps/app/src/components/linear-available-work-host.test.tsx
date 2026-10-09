@@ -10,6 +10,11 @@ import {
   linearAvailableFixture,
   linearAvailableIds as f
 } from "../../test-fixtures/linear-available";
+import { taskSourceUnlinks } from "@/lib/task-source-unlink-runtime";
+import {
+  taskIntegrationSourceDetachV2ClientInputSchema,
+  type TaskIntegrationSourceDetachV2Intent
+} from "@/lib/task-integration-source-detach-client";
 import type { LinearCaptureRequest } from "@/lib/linear-available-work-client";
 import type { LinearTaskIntegrationSource } from "@/lib/task-integration-sources-client";
 import { linearTaskSourceFixture } from "../../test-fixtures/linear-task-sources";
@@ -95,6 +100,7 @@ let root: Root;
 let container: HTMLDivElement;
 let requests: { url: URL; init?: RequestInit }[];
 let captures: LinearCaptureRequest[];
+let detaches: TaskIntegrationSourceDetachV2Intent[];
 let available: ReturnType<typeof linearAvailableFixture>;
 let outcome: "created" | "already_linked" | "unknown";
 let canonical: PlannerTask[];
@@ -288,6 +294,8 @@ beforeEach(() => {
   window.history.replaceState({}, "", "/tasks/all");
   requests = [];
   captures = [];
+  detaches = [];
+  taskSourceUnlinks.activateOwner(null);
   canonical = [];
   canonicalReads = 0;
   canonicalReadFailure = false;
@@ -342,10 +350,21 @@ beforeEach(() => {
       if (url.pathname === `/api/task-system/tasks/${f.task}`) {
         canonicalReads += 1;
         if (canonicalReadFailure) return json({}, 503);
-        return json({ task: wireTask(createdTask()) });
+        return json({ task: wireTask(canonical.find(({ id }) => id === f.task) ?? createdTask()) });
       }
-      if (url.pathname === `/api/task-system/tasks/${f.task}/external-source/v2`)
+      if (url.pathname === `/api/task-system/tasks/${f.task}/external-source/v2`) {
+        if (init?.method === "DELETE") {
+          const intent = taskIntegrationSourceDetachV2ClientInputSchema.parse({
+            taskId: f.task,
+            ...JSON.parse(String(init.body))
+          });
+          detaches.push(intent);
+          retainedSources = retainedSources.filter(({ linkId }) => linkId !== intent.linkId);
+          canonical = canonical.map((task) => ({ ...task, version: (task.version ?? 1) + 1 }));
+          return json({ taskId: f.task, linkId: intent.linkId, detached: true });
+        }
         return json({ taskId: f.task, sources: retainedSources });
+      }
       if (url.pathname === "/api/task-attachments") return json({ attachments: [] });
       if (url.pathname === `/api/task-system/tasks/${f.task}/checklist-tasks`)
         return json({ items: [], taskVersion: 1 });
@@ -379,6 +398,7 @@ beforeEach(() => {
 });
 afterEach(async () => {
   await act(async () => root.unmount());
+  taskSourceUnlinks.activateOwner(null);
   container.remove();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
@@ -483,6 +503,62 @@ describe.each<Host>(["planner", "tasks"])("Linear Available work in %s", (host) 
       } as unknown as Parameters<typeof action.onClick>[0])
     );
   }
+  it("releases only a confirmed captured association and requests canonical host refresh", async () => {
+    retainedSources = [linearTaskSourceFixture()];
+    await mount(host);
+    await act(async () => add(host).click());
+    await settle(() => expect(canonicalReads).toBe(1));
+    await viewConfirmedTask();
+    await settle(() =>
+      expect(document.querySelector("[data-linear-source-unlink]")).not.toBeNull()
+    );
+    const readPath = host === "planner" ? "/api/tasks" : "/api/task-system/tasks";
+    const readsBefore = requests.filter(
+      ({ url, init }) => url.pathname === readPath && init?.method !== "POST"
+    ).length;
+    await act(async () => buttonWithin(document.body, "Unlink").click());
+    await act(async () => buttonWithin(document.body, "Unlink task").click());
+    expect(panel(host).querySelector(`[data-available-work-item="${f.issue}"]`)).toBeNull();
+    expect(detaches).toEqual([]);
+    await act(async () => vi.advanceTimersByTimeAsync(5_500));
+    await settle(() => {
+      expect(detaches).toHaveLength(1);
+      expect(panel(host).querySelector(`[data-available-work-item="${f.issue}"]`)).not.toBeNull();
+      expect(
+        requests.filter(({ url, init }) => url.pathname === readPath && init?.method !== "POST")
+          .length
+      ).toBeGreaterThan(readsBefore);
+      expect(document.querySelector("[data-task-integration-sources]")).toBeNull();
+    });
+    expect(canonical[0]?.version).toBe(2);
+    expect(document.querySelector("[data-task-details-dialog]")?.textContent).toContain(
+      "Canonical captured task"
+    );
+    expect(captures).toHaveLength(1);
+  });
+  it("Undo after closing details retains captured suppression and never changes canonical task version", async () => {
+    retainedSources = [linearTaskSourceFixture()];
+    await mount(host);
+    await act(async () => add(host).click());
+    await settle(() => expect(canonicalReads).toBe(1));
+    await viewConfirmedTask();
+    await settle(() =>
+      expect(document.querySelector("[data-linear-source-unlink]")).not.toBeNull()
+    );
+    await act(async () => buttonWithin(document.body, "Unlink").click());
+    await act(async () => buttonWithin(document.body, "Unlink task").click());
+    const undo = notices.mock.calls.at(-1)![1].action;
+    expect(undo.label).toBe("Undo");
+    await act(async () =>
+      document.querySelector<HTMLButtonElement>("[data-task-inspector-close]")!.click()
+    );
+    await act(async () => undo.onClick({ preventDefault: vi.fn() } as never));
+    await act(async () => vi.advanceTimersByTimeAsync(6_000));
+    expect(detaches).toEqual([]);
+    expect(canonical[0]?.version).toBe(1);
+    expect(panel(host).querySelector(`[data-available-work-item="${f.issue}"]`)).toBeNull();
+    expect(document.querySelector("[data-task-details-dialog]")).toBeNull();
+  });
   it("opens the confirmed task on request after switching source, without another capture", async () => {
     retainedSources = [linearTaskSourceFixture()];
     await mount(host);

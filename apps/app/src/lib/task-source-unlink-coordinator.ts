@@ -40,7 +40,7 @@ type Record = {
   timer: ReturnType<typeof setTimeout> | null;
   request: Promise<void> | null;
 };
-type Listener = (event: TaskSourceUnlinkEvent) => void;
+type Listener = (event: TaskSourceUnlinkEvent, linkId: string) => void;
 type OwnerListener = (event: {
   event: TaskSourceUnlinkEvent;
   taskId: string;
@@ -84,7 +84,7 @@ export function createTaskSourceUnlinkCoordinator(
     snapshots.set(scope, operations.length ? Object.freeze(operations) : empty);
     for (const listener of listeners.get(scope) ?? []) {
       try {
-        listener(event);
+        listener(event, record.operation.intent.linkId);
       } catch {
         // One disposed/failed presentation cannot prevent other scoped subscribers.
       }

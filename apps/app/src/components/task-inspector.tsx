@@ -90,6 +90,10 @@ import {
 import type { UpdateTaskInput } from "./planner-types";
 import { GmailTaskDraftAction } from "./gmail-task-draft-action";
 import { TaskAdvancedProperties } from "./task-advanced-properties";
+import type {
+  TaskIntegrationSourceDetachV2Intent,
+  TaskIntegrationSourceDetachV2Result
+} from "@/lib/task-integration-source-detach-client";
 import { LinearTaskSources } from "./linear-task-sources";
 
 type TaskInspectorProps = {
@@ -99,6 +103,9 @@ type TaskInspectorProps = {
   mode: "mock" | "live";
   online: boolean;
   ownerId?: string | null;
+  dispatchSourceUnlink?: (
+    intent: TaskIntegrationSourceDetachV2Intent
+  ) => Promise<TaskIntegrationSourceDetachV2Result>;
   dayOptions: TaskDayOption[];
   dueDayOptions: TaskDayOption[];
   listOptions: Array<{
@@ -225,6 +232,7 @@ function TaskInspector({
   mode,
   online,
   ownerId = null,
+  dispatchSourceUnlink,
   dayOptions,
   dueDayOptions,
   listOptions,
@@ -1737,6 +1745,9 @@ function TaskInspector({
           ownerId={ownerId}
           mode={mode}
           online={online}
+          readOnly={readOnly || Boolean(task.trashed)}
+          completionFocusTarget={completionButtonRef}
+          dispatchUnlink={dispatchSourceUnlink}
         />
 
         {task.origin ? (

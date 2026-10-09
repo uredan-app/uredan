@@ -21,6 +21,7 @@ import {
 import { tomorrowTaskInsertionIndex } from "@/lib/tomorrow-task-order";
 import { useActivePageRevalidation } from "@/hooks/use-active-page-revalidation";
 import { useAvailableWork, type AvailableWorkDestinationInput } from "@/hooks/use-available-work";
+import { useTaskSourceUnlinkRevalidation } from "@/hooks/use-task-source-unlink-revalidation";
 import { useLinearAvailableWork } from "@/hooks/use-linear-available-work";
 import { useLinearWorkDrag } from "@/hooks/use-linear-work-drag";
 import { linearTasksDropDestination } from "@/lib/linear-work-drop-destination";
@@ -2782,6 +2783,18 @@ export function TasksClient({
     defaultDestination: currentAvailableWorkDestination,
     destinations: availableWorkDestinations,
     onCaptureResult: linearCaptureFeedback
+  });
+  useTaskSourceUnlinkRevalidation({
+    mode,
+    ownerId: offlineReplicaOwnerId ?? null,
+    onConfirmed: async (taskId, linkId) => {
+      linearAvailableWork.releaseCapturedLink(taskId, linkId);
+      try {
+        if (offlineCaptureEnabled) await quickAddReplica.sync();
+      } finally {
+        setRefreshRevision((current) => current + 1);
+      }
+    }
   });
   const githubAvailable = workSourcesEnabled && availableWork.sourcesConfigured;
   const linearAvailable =

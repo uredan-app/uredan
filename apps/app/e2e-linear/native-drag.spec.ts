@@ -1,3 +1,4 @@
+import AxeBuilder from "@axe-core/playwright";
 import { test, expect } from "@playwright/test";
 import { beginDrag, mount, moveTo, setup, type Host } from "./fixture";
 import { linearAvailableIds as f } from "../test-fixtures/linear-available";
@@ -19,7 +20,7 @@ test("keeps retained source reads available inside actual Trash task details wit
     "https://linear.app/synthetic/issue/SYN-42"
   );
   await expect(details.getByRole("textbox", { name: "Task", exact: true })).toBeDisabled();
-  await expect(source.getByRole("button")).toHaveCount(0);
+  await expect(source.getByRole("button", { name: "Unlink", exact: true })).toBeDisabled();
   await source.scrollIntoViewIfNeeded();
   await page.screenshot({ path: testInfo.outputPath("tasks-retained-trash-source.png") });
   expect(fixture.sourceReads).toEqual([
@@ -472,3 +473,245 @@ test("drops into a materialized writable weekly backlog", async ({ page }) => {
   });
   expect(fixture.unexpected).toEqual([]);
 });
+
+for (const host of ["planner", "tasks"] as const satisfies readonly Host[]) {
+  test.describe(`${host} local Linear Unlink`, () => {
+    async function openCaptured(page: import("@playwright/test").Page) {
+      const fixture = await setup(page);
+      await page.clock.install();
+      await mount(page, host);
+      await page
+        .locator(`#${host}-linear-available-work [data-available-work-item="${f.issue}"]`)
+        .locator("button")
+        .filter({ hasText: /^Add$/ })
+        .click();
+      await page.getByRole("button", { name: "View task", exact: true }).click();
+      const details = page.locator("[data-task-details-dialog]");
+      await expect(
+        details.getByRole("region", { name: "Linear sources" }).getByRole("link")
+      ).toBeVisible();
+      return {
+        fixture,
+        details,
+        unlink: details.getByRole("button", { name: "Unlink", exact: true })
+      };
+    }
+    async function confirm(page: import("@playwright/test").Page) {
+      await page.getByRole("button", { name: "Unlink", exact: true }).click();
+      await page
+        .getByRole("alertdialog")
+        .getByRole("button", { name: "Unlink task", exact: true })
+        .click();
+      await expect(page.getByRole("alertdialog")).toHaveCount(0);
+    }
+    test("keeps linked and nested Escape return focus without closing task details", async ({
+      page
+    }) => {
+      const { fixture, details, unlink } = await openCaptured(page);
+      await unlink.focus();
+      await page.keyboard.press("Enter");
+      const review = page.getByRole("alertdialog");
+      await expect(review.getByRole("button", { name: "Keep linked", exact: true })).toBeFocused();
+      const accessibility = await new AxeBuilder({ page })
+        .include('[role="alertdialog"]')
+        .exclude("[data-base-ui-focus-guard]")
+        .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
+        .analyze();
+      expect(accessibility.violations).toEqual([]);
+      await page.keyboard.press("Escape");
+      await expect(review).toHaveCount(0);
+      await expect(details).toBeVisible();
+      await expect(unlink).toBeFocused();
+      await unlink.click();
+      await review.getByRole("button", { name: "Keep linked", exact: true }).click();
+      await expect(unlink).toBeFocused();
+      await page.clock.fastForward(6_000);
+      expect(fixture.detaches).toEqual([]);
+      expect(fixture.unexpected).toEqual([]);
+    });
+    test("Undo restores the exact source, focuses Unlink and preserves edited notes", async ({
+      page
+    }, testInfo) => {
+      const { fixture, details, unlink } = await openCaptured(page);
+      await confirm(page);
+      await expect(details.locator("[data-task-inspector-completion]")).toBeFocused();
+      await expect(details.getByRole("link")).toHaveCount(0);
+      const notes = details.getByRole("textbox", { name: "Notes", exact: true });
+      await notes.fill("Notes typed while the source unlink is pending");
+      await page.getByRole("button", { name: "Undo", exact: true }).click();
+      await expect(unlink).toBeFocused();
+      await expect(notes).toHaveText("Notes typed while the source unlink is pending");
+      await expect(
+        details.getByRole("region", { name: "Linear sources" }).getByRole("link")
+      ).toBeVisible();
+      await page.clock.fastForward(6_000);
+      await page.screenshot({ path: testInfo.outputPath(`${host}-source-unlink-undo.png`) });
+      expect(fixture.detaches).toEqual([]);
+      expect(fixture.captures).toHaveLength(1);
+      expect(fixture.unexpected).toEqual([]);
+    });
+    test("confirmed detach releases captured work, keeps task and reconciles the source read", async ({
+      page
+    }) => {
+      const { fixture, details } = await openCaptured(page);
+      await confirm(page);
+      await page.clock.fastForward(6_000);
+      await expect.poll(() => fixture.detaches.length).toBe(1);
+      await expect(details.getByRole("region", { name: "Linear sources" })).toHaveCount(0);
+      await expect(details.getByRole("textbox", { name: "Task", exact: true })).toHaveValue(
+        "Canonical captured task"
+      );
+      await page.keyboard.press("Escape");
+      await expect(
+        page.locator(`#${host}-linear-available-work [data-available-work-item="${f.issue}"]`)
+      ).toBeVisible();
+      expect(fixture.detaches[0]).toMatchObject({
+        taskId: f.task,
+        linkId: f.link,
+        expectedLinkVersion: 1
+      });
+      if (host === "planner") {
+        await page
+          .getByRole("button", { name: "View details for Canonical captured task", exact: true })
+          .click();
+        const notes = details.getByRole("textbox", { name: "Notes", exact: true });
+        await notes.fill("Saved after canonical source removal");
+        await details.getByRole("textbox", { name: "Task", exact: true }).focus();
+        await expect.poll(() => fixture.updates.length).toBe(1);
+        expect(fixture.updates[0]?.expectedVersion).toBe(2);
+      }
+      expect(fixture.captures).toHaveLength(1);
+      expect(fixture.unexpected).toEqual([]);
+    });
+    test("preserves Undo when details close, reopen and the same owner changes host", async ({
+      page
+    }) => {
+      const { fixture, details } = await openCaptured(page);
+      await confirm(page);
+      await page.keyboard.press("Escape");
+      await expect(details).toHaveCount(0);
+      const next = host === "planner" ? "tasks" : "planner";
+      await page.evaluate(async (target) => {
+        const payload = await fetch("/api/task-system/tasks?view=all").then((response) =>
+          response.json()
+        );
+        window.dispatchEvent(
+          new CustomEvent("synthetic-host-route", {
+            detail: { host: target, tasks: payload.tasks }
+          })
+        );
+      }, next);
+      await page.getByRole("button", { name: "Undo", exact: true }).click();
+      await expect(details).toHaveCount(0);
+      await page.locator('[data-work-source-tab="braindump"]').click();
+      await page
+        .getByRole("button", { name: "View details for Canonical captured task", exact: true })
+        .click();
+      await expect(
+        details.getByRole("region", { name: "Linear sources" }).getByRole("link")
+      ).toBeVisible();
+      await page.clock.fastForward(6_000);
+      expect(fixture.detaches).toEqual([]);
+      expect(fixture.unexpected).toEqual([]);
+    });
+    test("keeps the original uncertain intent after rejection and settles its receipt replay", async ({
+      page
+    }, testInfo) => {
+      const { fixture, details } = await openCaptured(page);
+      fixture.state.unlinkOutcome = "unknown";
+      await confirm(page);
+      await page.clock.fastForward(6_000);
+      await expect(details).toContainText("Unlink result not confirmed");
+      await expect(details.getByRole("button", { name: "Unlink", exact: true })).toBeDisabled();
+      await expect(
+        details.getByRole("region", { name: "Linear sources" }).getByRole("link")
+      ).toHaveCount(0);
+      fixture.state.unlinkOutcome = "rejected";
+      await details.getByRole("button", { name: "Check original unlink", exact: true }).click();
+      await expect.poll(() => fixture.detaches.length).toBe(2);
+      await expect(details).toContainText("Unlink result not confirmed");
+      fixture.state.unlinkOutcome = "lost_ack";
+      await details.getByRole("button", { name: "Check original unlink", exact: true }).click();
+      await expect.poll(() => fixture.detaches.length).toBe(3);
+      await expect(
+        details.getByRole("button", { name: "Check original unlink", exact: true })
+      ).toBeEnabled();
+      await page.screenshot({ path: testInfo.outputPath(`${host}-source-unlink-unknown.png`) });
+      await details.getByRole("button", { name: "Check original unlink", exact: true }).click();
+      await expect(details.getByRole("region", { name: "Linear sources" })).toHaveCount(0);
+      expect(fixture.detaches).toHaveLength(4);
+      expect(
+        fixture.detaches.every(
+          (intent) => JSON.stringify(intent) === JSON.stringify(fixture.detaches[0])
+        )
+      ).toBe(true);
+      expect(fixture.captures).toHaveLength(1);
+      expect(fixture.unexpected).toEqual([]);
+    });
+    test("known rejection restores fresh source authority without taking draft focus", async ({
+      page
+    }) => {
+      const { fixture, details } = await openCaptured(page);
+      fixture.state.unlinkOutcome = "rejected";
+      await confirm(page);
+      const notes = details.getByRole("textbox", { name: "Notes", exact: true });
+      await notes.fill("Draft kept after rejection");
+      fixture.state.sourceVersion = 2;
+      await page.clock.fastForward(6_000);
+      await expect(details.getByRole("button", { name: "Unlink", exact: true })).toBeEnabled();
+      await expect(notes).toBeFocused();
+      await expect(notes).toHaveText("Draft kept after rejection");
+      fixture.state.unlinkOutcome = "confirmed";
+      await confirm(page);
+      await page.clock.fastForward(6_000);
+      await expect.poll(() => fixture.detaches.length).toBe(2);
+      expect(fixture.detaches[1]?.expectedLinkVersion).toBe(2);
+      expect(fixture.detaches[1]?.idempotencyKey).not.toBe(fixture.detaches[0]?.idempotencyKey);
+      expect(fixture.unexpected).toEqual([]);
+    });
+    test("a failed follow-up read never repeats a confirmed detach", async ({ page }) => {
+      const { fixture, details } = await openCaptured(page);
+      await confirm(page);
+      fixture.state.sourceReadFailure = true;
+      await page.clock.fastForward(6_000);
+      await expect(details).toContainText("Task sources could not be loaded");
+      fixture.state.sourceReadFailure = false;
+      await details.getByRole("button", { name: "Try loading sources again", exact: true }).click();
+      await expect(details.getByRole("region", { name: "Linear sources" })).toHaveCount(0);
+      expect(fixture.detaches).toHaveLength(1);
+      expect(fixture.unexpected).toEqual([]);
+    });
+    test("disconnect and disabled capture still allow local removal", async ({ page }) => {
+      const fixture = await setup(page);
+      await page.clock.install();
+      fixture.state.sourceDisconnected = true;
+      await page.goto(`/?host=${host}&seed=row&linearEnabled=false`);
+      await page
+        .getByRole("button", { name: "View details for Existing synthetic task", exact: true })
+        .click();
+      const details = page.locator("[data-task-details-dialog]");
+      await expect(details).toContainText("Disconnected");
+      await confirm(page);
+      await page.clock.fastForward(6_000);
+      await expect(details.getByRole("region", { name: "Linear sources" })).toHaveCount(0);
+      expect(fixture.detaches).toHaveLength(1);
+      expect(fixture.captures).toEqual([]);
+      expect(fixture.unexpected).toEqual([]);
+    });
+    test("known offline before dispatch cancels queued work and leaves the source", async ({
+      page,
+      context
+    }) => {
+      const { fixture, details } = await openCaptured(page);
+      await confirm(page);
+      await context.setOffline(true);
+      await page.clock.fastForward(6_000);
+      await expect(details).toContainText("Review planner interactions");
+      await expect(details.getByRole("button", { name: "Unlink", exact: true })).toBeDisabled();
+      expect(fixture.detaches).toEqual([]);
+      await context.setOffline(false);
+      await expect(details.getByRole("button", { name: "Unlink", exact: true })).toBeEnabled();
+      expect(fixture.unexpected).toEqual([]);
+    });
+  });
+}

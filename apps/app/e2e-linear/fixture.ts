@@ -1,5 +1,10 @@
+import { z } from "zod";
 import { expect, type Page } from "@playwright/test";
 import { linearAvailableFixture, linearAvailableIds as f } from "../test-fixtures/linear-available";
+import {
+  taskIntegrationSourceDetachV2ClientInputSchema,
+  type TaskIntegrationSourceDetachV2Intent
+} from "../src/lib/task-integration-source-detach-client";
 import type { LinearCaptureRequest } from "../src/lib/linear-available-work-client";
 import {
   linearHostSeed,
@@ -12,6 +17,11 @@ import { linearTaskSourceFixture } from "../test-fixtures/linear-task-sources";
 export type Host = "planner" | "tasks";
 export async function setup(page: Page) {
   const captures: LinearCaptureRequest[] = [];
+  const detaches: TaskIntegrationSourceDetachV2Intent[] = [];
+  const updates: { taskId: string; expectedVersion: number }[] = [];
+  const detachedTaskIds = new Set<string>();
+  const receipts = new Map<string, TaskIntegrationSourceDetachV2Intent>();
+  const versions = new Map<string, number>();
   const unexpected: string[] = [];
   const reads: string[] = [];
   const sourceReads: string[] = [];
@@ -30,7 +40,9 @@ export async function setup(page: Page) {
     trashed: false,
     sourceReadFailure: false,
     sourceUnavailable: false,
-    sourceDisconnected: false
+    sourceDisconnected: false,
+    unlinkOutcome: "confirmed" as "confirmed" | "rejected" | "unknown" | "lost_ack",
+    sourceVersion: 1
   };
   let task: Record<string, unknown> | null = null;
   await page.route("**/api/**", async (route) => {
@@ -54,7 +66,8 @@ export async function setup(page: Page) {
               ...(new URL(page.url()).searchParams.get("view") === "trash"
                 ? { deletedAt: "2026-10-09T04:00:00.000Z", trashed: true }
                 : {}),
-              ...seed
+              ...seed,
+              ...(versions.has(seed.id) ? { version: versions.get(seed.id) } : {})
             }
           ]
         : []),
@@ -62,10 +75,22 @@ export async function setup(page: Page) {
     ];
     const reply = (value: unknown, status = 200) => route.fulfill({ status, json: value });
     const captureRoute = url.pathname === "/api/work-sources/items/v2/task";
+    const sourceTaskId = url.pathname.match(
+      /^\/api\/task-system\/tasks\/([^/]+)\/external-source\/v2$/
+    )?.[1];
+    const detachRoute =
+      request.method() === "DELETE" &&
+      (sourceTaskId === f.task || (seed && sourceTaskId === syntheticSeedId));
+    const updateRoute =
+      request.method() === "PATCH" && url.pathname === `/api/task-system/tasks/${f.task}`;
     const bulkRead = url.pathname === "/api/task-system/statuses/tasks";
     if (
       (captureRoute && request.method() !== "POST") ||
-      (!captureRoute && request.method() !== "GET" && !(bulkRead && request.method() === "POST"))
+      (!captureRoute &&
+        !detachRoute &&
+        !updateRoute &&
+        request.method() !== "GET" &&
+        !(bulkRead && request.method() === "POST"))
     ) {
       unexpected.push(`${request.method()} ${url.pathname}`);
       return reply({}, 500);
@@ -83,7 +108,18 @@ export async function setup(page: Page) {
       return reply({
         ...available,
         nextCursor: null,
-        items: available.items.filter((item) => !kind || item.itemKind === kind)
+        items: available.items.filter(
+          (item) =>
+            (!kind || item.itemKind === kind) &&
+            !(
+              task &&
+              !detachedTaskIds.has(f.task) &&
+              item.id ===
+                (captures.at(-1)?.captureHandle === "synthetic.project.handle"
+                  ? f.project
+                  : f.issue)
+            )
+        )
       });
     }
     if (captureRoute) {
@@ -120,6 +156,7 @@ export async function setup(page: Page) {
           labels: []
         };
       }
+      detachedTaskIds.delete(f.task);
       return reply(
         {
           provider: "linear",
@@ -133,6 +170,25 @@ export async function setup(page: Page) {
       );
     }
     if (url.pathname === `/api/task-system/tasks/${f.task}`) {
+      if (updateRoute) {
+        const parsed = z
+          .object({
+            action: z.literal("update"),
+            mutationId: z.uuid(),
+            expectedVersion: z.number().int().positive(),
+            values: z.object({ notes: z.string().max(40000).nullable() }).strict()
+          })
+          .strict()
+          .safeParse(request.postDataJSON());
+        if (!parsed.success || !task) {
+          unexpected.push("Invalid synthetic notes update");
+          return reply({}, 400);
+        }
+        updates.push({ taskId: f.task, expectedVersion: parsed.data.expectedVersion });
+        if (parsed.data.expectedVersion !== task.version) return reply({}, 409);
+        task = { ...task, notes: parsed.data.values.notes, version: Number(task.version) + 1 };
+        return reply({ task });
+      }
       reads.push(url.pathname);
       if (state.readFailure) return reply({}, 503);
       return reply({
@@ -161,25 +217,62 @@ export async function setup(page: Page) {
         }
       });
     }
-    const sourceTaskId = url.pathname.match(
-      /^\/api\/task-system\/tasks\/([^/]+)\/external-source\/v2$/
-    )?.[1];
     if (sourceTaskId === f.task || (seed && sourceTaskId === syntheticSeedId)) {
+      if (detachRoute) {
+        const parsed = taskIntegrationSourceDetachV2ClientInputSchema.safeParse({
+          taskId: sourceTaskId,
+          ...request.postDataJSON()
+        });
+        if (!parsed.success || parsed.data.linkId !== f.link) {
+          unexpected.push("Invalid exact source DELETE");
+          return reply({}, 400);
+        }
+        const intent = parsed.data;
+        detaches.push(intent);
+        const receiptKey = `${sourceTaskId}:${intent.idempotencyKey}`;
+        const previous = receipts.get(receiptKey);
+        if (previous && JSON.stringify(previous) !== JSON.stringify(intent)) {
+          unexpected.push("Changed source receipt replay");
+          return reply({}, 409);
+        }
+        if (previous) return reply({ taskId: sourceTaskId, linkId: f.link, detached: true });
+        if (state.unlinkOutcome === "unknown") return reply({}, 503);
+        if (
+          state.unlinkOutcome === "rejected" ||
+          intent.expectedLinkVersion !== state.sourceVersion
+        )
+          return reply({}, 409);
+        if (detachedTaskIds.has(sourceTaskId)) return reply({}, 404);
+        receipts.set(receiptKey, intent);
+        detachedTaskIds.add(sourceTaskId);
+        versions.set(
+          sourceTaskId,
+          (versions.get(sourceTaskId) ?? Number(task?.version ?? seed?.version ?? 1)) + 1
+        );
+        if (task && sourceTaskId === f.task)
+          task = { ...task, version: versions.get(sourceTaskId) };
+        return state.unlinkOutcome === "lost_ack"
+          ? reply({}, 503)
+          : reply({ taskId: sourceTaskId, linkId: f.link, detached: true });
+      }
       sourceReads.push(url.pathname);
       if (state.sourceReadFailure) return reply({}, 503);
       const resourceKind =
         captures.at(-1)?.captureHandle === "synthetic.project.handle" ? "project" : "issue";
       return reply({
         taskId: sourceTaskId,
-        sources: [
-          {
-            ...linearTaskSourceFixture(resourceKind),
-            ...(state.sourceUnavailable || state.sourceDisconnected
-              ? { sourceState: "unavailable", externalHref: null }
-              : {}),
-            ...(state.sourceDisconnected ? { connectionState: "disconnected" } : {})
-          }
-        ]
+        sources: detachedTaskIds.has(sourceTaskId)
+          ? []
+          : [
+              {
+                ...linearTaskSourceFixture(resourceKind),
+                linkVersion: state.sourceVersion,
+                ...(state.sourceUnavailable || state.sourceDisconnected
+                  ? { sourceState: "unavailable", externalHref: null }
+                  : {}),
+                ...(state.sourceDisconnected ? { connectionState: "disconnected" } : {})
+              }
+            ]
       });
     }
     const knownTaskId = (id: string | null) =>
@@ -193,7 +286,10 @@ export async function setup(page: Page) {
         (id) => url.pathname === `/api/task-system/tasks/${id}/checklist-tasks`
       )
     )
-      return reply({ items: [], taskVersion: 1 });
+      return reply({
+        items: [],
+        taskVersion: Number(task?.version ?? versions.get(syntheticSeedId) ?? seed?.version ?? 1)
+      });
     if (
       [f.task, ...(seed ? [syntheticSeedId] : [])].some(
         (id) => url.pathname === `/api/task-system/tasks/${id}/reminder`
@@ -257,7 +353,7 @@ export async function setup(page: Page) {
     unexpected.push(`${request.method()} ${url.pathname}`);
     return reply({}, 500);
   });
-  return { captures, unexpected, state, reads, sourceReads, navigations };
+  return { captures, detaches, updates, unexpected, state, reads, sourceReads, navigations };
 }
 
 export async function mount(page: Page, host: Host, query = "") {
