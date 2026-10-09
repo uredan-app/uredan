@@ -15,6 +15,7 @@ import {
   gmailAppsScriptCaptureResultSchemaV1
 } from "./integrations/gmail/apps-script-capture-v1";
 import { linearAdministrationCapabilitySchemasById } from "./integrations/linear/administration-v1";
+import { linearRetentionCapabilitySchemasById } from "./integrations/linear/retention-v1";
 import { linearResourceAdministrationCapabilitySchemasById } from "./integrations/linear/resource-administration-v1";
 import {
   workSourceCapabilitySchemasById,
@@ -277,6 +278,7 @@ const taskCapabilitySchemasById = {
 };
 
 const manifestCapabilitySchemasById = {
+  ...linearRetentionCapabilitySchemasById,
   ...linearAdministrationCapabilitySchemasById,
   ...linearResourceAdministrationCapabilitySchemasById,
   ...taskCapabilitySchemasById,

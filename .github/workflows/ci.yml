@@ -281,6 +281,7 @@ jobs:
           tests/integration-items.integration.test.ts
           tests/linear-storage.integration.test.ts
           tests/linear-credentials.integration.test.ts
+          tests/linear-maintenance.integration.test.ts
           tests/linear-observations.integration.test.ts
           tests/linear-task-sources.integration.test.ts
           tests/linear-available-work.integration.test.ts

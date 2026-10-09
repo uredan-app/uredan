@@ -677,6 +677,9 @@ describePostgres("Linear complete observation snapshots", () => {
       const binding = before.items[0]!.binding!;
       await expire(connectionId, fixture.owner, minutes);
       expect((await available()).items[0]?.binding).toBeNull();
+      expect(await createLinearMaintenanceRepository(harness.database).claimDueOwners()).toEqual(
+        []
+      );
       expect(await maintenance()).toEqual({
         skipped: false,
         expiredObservations: 0,
@@ -780,6 +783,9 @@ describePostgres("Linear complete observation snapshots", () => {
       const before = await harness.queryRows("select * from tasks where owner_id=$1", [
         fixture.owner
       ]);
+      expect(await createLinearMaintenanceRepository(harness.database).claimDueOwners()).toEqual(
+        []
+      );
       expect(await maintenance()).toEqual({
         skipped: false,
         expiredObservations: 0,

@@ -2957,6 +2957,27 @@
         "adr": "docs/adr/0052-linear-work-sources-and-reviewed-issue-creation.md",
         "reason": "Settings resource-choice catalogs, selected scope and pause administer the individual connection. They expose only choice metadata, not Available work observations, task capture, preparation or publication; those capabilities retain browser/MCP parity."
       }
+    },
+    {
+      "id": "linear.retention.run_v1",
+      "description": "Run bounded owner-fenced Linear retention without provider I/O.",
+      "application": "linear.retention.run_v1",
+      "authentication": "required",
+      "data": "user",
+      "mode": "delete",
+      "inputSchema": "linear.retention.run_v1.input.v1",
+      "outputSchema": "linear.retention.run_v1.output.v1",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/cron/purge-linear-retention/route.ts",
+        "operation": "GET"
+      },
+      "mcp": null,
+      "exemption": {
+        "category": "internal-operations",
+        "adr": "docs/adr/0052-linear-work-sources-and-reviewed-issue-creation.md",
+        "reason": "Authenticated scheduled retention uses a dedicated internal principal, bounded stored-owner claims and explicit owner-scoped deletion. It exposes only aggregate counts and cannot invoke discovery, task capture or publication. User browser/MCP principals cannot initiate the job."
+      }
     }
   ]
 }

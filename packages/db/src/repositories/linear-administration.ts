@@ -10,6 +10,7 @@ import {
   integrationProviderSubjects,
   integrationSourceResources,
   linearConnectionScopes,
+  linearMaintenanceOwners,
   linearWorkObservations,
   taskIntegrationSourceLinks
 } from "../schema";
@@ -379,6 +380,9 @@ export function createLinearAdministrationRepository(database: Database = getDb(
         await scoped.execute(
           sql`select pg_advisory_xact_lock(hashtextextended(${ownerId}::text, 31))`
         );
+        await scoped
+          .delete(linearMaintenanceOwners)
+          .where(eq(linearMaintenanceOwners.ownerId, ownerId));
         await scoped
           .delete(integrationOAuthTransactions)
           .where(

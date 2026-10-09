@@ -968,9 +968,9 @@ task or Azure DevOps resource is mutated.
 
 Linear remains absent from the runtime provider registry. The OAuth adapter,
 credential envelope, refresh repository and authenticated account coordinator
-do not prove live provider conformance. Settings and stored browser/MCP browsing
-and versioned capture adapters are present; the rendered panel/drag journey and
-reviewed issue creation remain incomplete. Keep
+do not prove live provider conformance. Settings, the Available work panel,
+desktop drag placement and versioned browser/MCP capture adapters are present;
+configured-host certification and reviewed issue creation remain incomplete. Keep
 `UREDAN_LINEAR_ENABLED=false` and `UREDAN_LINEAR_ISSUE_CREATE_ENABLED=false`
 until browser/MCP observation and capture adapters and isolated provider
 verification ship. Do not enable these gates
@@ -1025,7 +1025,7 @@ account grant/scope/observation under the connection and task-owner locks,
 confirms only that resource, and commits its canonical task, local source link,
 ordering and receipt together. A missing server entitlement/rollout assertion
 keeps the writer unavailable. The versioned browser/MCP capture capability now
-calls it after a bounded exact metadata refetch; the rendered panel/drag journey
+calls it after a bounded exact metadata refetch; hosted panel/drag certification
 remains LIN-06/LIN-07 work. New capture still requires the exact registered
 manifest, selected read grant and owner cohort, so the absent runtime registry
 entry keeps it unavailable regardless of flag values.
@@ -1075,6 +1075,81 @@ No such token is stored. LIN-08 must establish the shared grant/revocation blast
 radius and recovery guidance before hosted account setup is enabled. Account
 administration has explicit ADR 0052 exemptions in the capability manifest;
 observation, capture and publication retain browser/MCP parity requirements.
+
+### Linear scheduled retention
+
+Vercel invokes `GET /api/cron/purge-linear-retention` every five minutes. It
+requires the existing environment-specific `CRON_SECRET` as an exact Bearer
+credential with at least 32 characters. Authorization precedes database access;
+query parameters are rejected. Never put the credential in a URL or log it.
+The route constructs the separate trusted internal principal and calls
+`linear.retention.run_v1`; ordinary browser/MCP principals cannot run it. This
+ADR 0052 internal-operations exemption authorizes only local retention.
+
+Each run discovers up to 64 candidate rows in each of three categories and
+claims at most four queued owners. It removes up to 100 expired OAuth
+transactions, 100 expired unlinked observations and 100 expired unlinked
+metadata records per owner in one transaction. OAuth expiry remains ten
+minutes, including consumed/result-replay rows. Unlinked content expires after
+seven days; physical projection deletion has an eleven-minute grace to avoid
+reusing observation authority while a ten-minute capture handle remains live.
+Metadata is deleted only after all observations are gone. An active source link
+protects provenance for active, completed and trashed tasks. No task, resource
+identity, source link, capture receipt or credential is a retention target.
+
+The new `linear_maintenance_owners` queue orders available owners by their last
+attempt and owner UUID. Busy, failing and partially drained owners rotate
+instead of holding a global batch open. Claims last two minutes; completion
+requires the exact owner/token and an unexpired lease. A crash needs no manual
+queue edit: a later run can reclaim it. Owner deletion clears the queue. Purge
+transactions use a three-second statement timeout and 500 ms lock timeout;
+discovery/completion use five-second statement timeouts and the same lock
+timeout. Purge takes the existing owner locks without waiting and respects the
+account-deletion fence. A failure rolls back that owner's three content
+categories, while other owners may succeed. The route's maximum duration is
+60 seconds.
+
+Content-free `job: purge-linear-retention` records and responses contain
+`attempted`/`claimed`, `processed`, `skipped`, `failed`, the three deleted-row
+counts, `pendingOwners`, `backlogLimited`, `oldestPendingSeconds` and `healthy`.
+The backlog count covers discovered queued owners, is capped at 1,000 and
+signals clipping separately. The age measures the oldest queued demand's
+initial eligible time and stays conservative while an owner remains queued;
+it is not an inventory of every expired row or undiscovered owner. No owner
+UUID, lease token, provider content or credential enters a response or log.
+Any owner failure, clipped backlog or age of at least 24 hours returns 503 with
+`healthy: false`; database/discovery failures return a generic 500. A busy owner
+below that age remains queued and may return 200.
+
+Alert on any failed run, missing records for two consecutive scheduled ticks,
+clipped backlog or queue age reaching twelve hours. Treat 24 hours as the
+retention objective breach and investigate before enabling new capture. Four
+owner passes per five-minute tick give a theoretical ceiling of 1,152 owner
+passes per day, with at most 100 rows per category per pass. This is a capacity
+bound, not evidence of a deployed 24-hour purge guarantee: retries, large
+owners, discovery scans and missed runs lower throughput. Before hosted rollout,
+measure representative due-row/owner volume, query plans, duration, sustained
+drain rate and the discovery backlog on an isolated synthetic database. Existing
+table indexes are unchanged; a needed online index or capacity change requires
+its own reviewed migration/design rather than disabling timeouts.
+
+Recovery first restores the database/scheduler and checks content-free records.
+An operator may repeat the same authenticated route without parameters; its
+leases, owner locks and row predicates make overlapping calls safe. Do not
+extend deadlines, reset OAuth state, bypass deletion fences or bulk-delete
+source records. Cleanup constructs no provider adapter, makes no network
+requests and needs no Linear keys, registration or enabled rollout gates.
+Run it when the connector is disabled as well as enabled. Verify actual hosted
+Cron execution and alert delivery separately; deterministic route/PostgreSQL
+tests prove implementation behavior, not deployment certification.
+
+Migration `0052_linear_retention_queue.sql` creates only the new queue, its
+foreign key/check and new-table indexes. Apply the checked-in chain through the
+serialized release. Rollback may remove the schedule/route in a compatible
+application release while preserving the additive table for a forward fix;
+no table/index drop, credential backfill or destructive rollback is required.
+Polling, access-loss reconciliation, publication-state retention and live
+provider certification remain separate LIN-11/LIN-12 work.
 
 ### AI task-suggestion availability
 

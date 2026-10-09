@@ -30,6 +30,13 @@ owner ID has no path into telemetry.
 Adding a field is a deliberate, reviewed act: extend `TELEMETRY_DETAIL_KEYS`
 and its redaction tests in the same change.
 
+Linear retention fields are more restrictive than the general value rule:
+`expiredOAuthTransactions`, `expiredObservations` and `expiredUnlinkedMetadata`
+accept only integers from 0 to 400; `pendingOwners` accepts 0 to 1,000;
+`oldestPendingSeconds` accepts 0 to 2,147,483,647; `backlogLimited` accepts only a
+boolean. Strings, nulls, fractions and out-of-bound values are redacted even
+when their key is allowed. These fields never carry identities or content.
+
 ## Record shape
 
 Every instrumented route emits exactly one `route_request` record:
@@ -64,11 +71,23 @@ Stable error codes are the alert vocabulary: `auth_required`,
 Scheduled routes add `job`, so an absent record is itself the signal for a
 missed run. Health routes add `database`, `auth`, and `healthy`.
 
-Instrumented today: both health routes and liveness, all six Vercel Cron Jobs,
+Instrumented today: both health routes and liveness, the configured Vercel Cron Jobs,
 the Stripe webhook, the GitHub webhook, the Google Calendar notification
 receiver, and the Neon Auth proxy. Every other route still returns a stable
 mapped status, and `routeError` records a content-free failure for it. New
 route handlers should adopt `withRouteTelemetry`.
+
+The Linear retention job runs every five minutes and reports aggregate deletion
+counts and a bounded queue backlog. An owner failure, clipped backlog or
+`oldestPendingSeconds >= 86400` yields `healthy: false` and HTTP 503; a global
+database failure yields a generic 500. Alert on a failed run, two missed ticks,
+clipping or age reaching twelve hours, then verify the drain rate against the
+24-hour retention objective. Queue age is conservative for unfinished owners
+and excludes undiscovered demand; success alone does not prove the entire
+retention objective. See the
+[Linear retention runbook](./deployment.md#linear-scheduled-retention) for limits,
+capacity evidence and recovery. Hosted monitoring verification remains a rollout
+gate.
 
 ## Health endpoints
 
@@ -122,14 +141,15 @@ repository, so an operator configures a Vercel log drain or an equivalent
 monitor from that file. Its tests prove that every alert watches a signal the
 application actually emits and names both an owner and a runbook section here.
 
-| Alert                        | Severity | Owner               | Runbook                                          |
-| ---------------------------- | -------- | ------------------- | ------------------------------------------------ |
-| Sustained 5xx responses      | Page     | `uredan-operations` | [Runbook](#runbook-sustained-5xx-responses)      |
-| Dependency readiness failing | Page     | `uredan-operations` | [Runbook](#runbook-dependency-readiness-failing) |
-| Sustained 429 responses      | Ticket   | `uredan-operations` | [Runbook](#runbook-sustained-429-responses)      |
-| Authentication failing       | Page     | `uredan-operations` | [Runbook](#runbook-authentication-failing)       |
-| Webhook processing failing   | Page     | `uredan-operations` | [Runbook](#runbook-webhook-processing-failing)   |
-| Missed scheduled run         | Page     | `uredan-operations` | [Runbook](#runbook-missed-scheduled-run)         |
+| Alert                           | Severity | Owner               | Runbook                                             |
+| ------------------------------- | -------- | ------------------- | --------------------------------------------------- |
+| Sustained 5xx responses         | Page     | `uredan-operations` | [Runbook](#runbook-sustained-5xx-responses)         |
+| Dependency readiness failing    | Page     | `uredan-operations` | [Runbook](#runbook-dependency-readiness-failing)    |
+| Sustained 429 responses         | Ticket   | `uredan-operations` | [Runbook](#runbook-sustained-429-responses)         |
+| Authentication failing          | Page     | `uredan-operations` | [Runbook](#runbook-authentication-failing)          |
+| Webhook processing failing      | Page     | `uredan-operations` | [Runbook](#runbook-webhook-processing-failing)      |
+| Linear retention falling behind | Page     | `uredan-operations` | [Runbook](#runbook-linear-retention-falling-behind) |
+| Missed scheduled run            | Page     | `uredan-operations` | [Runbook](#runbook-missed-scheduled-run)            |
 
 `uredan-operations` is a role, not a person. It is currently held by the
 `uredan` Vercel team owner. Keep the holder's contact details in the alerting
@@ -205,6 +225,24 @@ browser received.
 4. Never copy a webhook body into an incident note. The `requestId`, the
    `errorCode`, and the provider's own dashboard are sufficient.
 
+### Runbook: Linear retention falling behind
+
+1. Filter production records for `job: purge-linear-retention`. The five-minute
+   schedule requires a record even when there is no due work; two missed ticks
+   indicate a scheduler, authentication or database problem. Preview does not
+   run Vercel Cron Jobs.
+2. Inspect aggregate `failed`, `skipped`, `pendingOwners`, `backlogLimited` and
+   `oldestPendingSeconds`. Twelve hours or clipping requires intervention;
+   24 hours breaches the retention objective. Queue age is conservative for
+   unfinished owners and does not count undiscovered demand.
+3. Restore database/scheduler health and compare the sustained drain rate with
+   due-owner/row volume on an isolated synthetic database. Keep Linear capture
+   gates off when capacity is unverified or backlog continues to grow.
+4. Follow the [deployment runbook](./deployment.md#linear-scheduled-retention)
+   for authenticated retries, expiring claims and the forward-fix rollback.
+   Never bypass owner/deletion locks, change expiry deadlines or include source
+   content, owner UUIDs or credentials in incident notes.
+
 ### Runbook: missed scheduled run
 
 1. Compare the last `route_request` record for each `job` against its schedule
@@ -217,8 +255,8 @@ browser received.
    gap delays reminders but never loses them, because delivery is due-scan
    based.
 5. If a job returns `503` while its records keep arriving, the job is running
-   and reporting a degraded provider. Follow the provider's own runbook rather
-   than this one.
+   and reporting degraded work. Use that job's runbook; Linear retention may
+   report local failures or an overdue backlog without contacting a provider.
 
 ## Post-deployment smoke checks
 
