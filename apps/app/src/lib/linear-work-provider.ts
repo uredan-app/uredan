@@ -43,13 +43,13 @@ const PROJECT = `id name updatedAt archivedAt priority url
 
 /** Fixed, read-only operations. Callers cannot supply GraphQL or selection sets. */
 export const linearWorkQueries = Object.freeze({
-  teams: `query UredanLinearTeams($after: String) {
-    ${VIEWER} teams(first: 50, after: $after, includeArchived: false) {
+  teams: `query UredanLinearTeams($after: String, $filter: TeamFilter) {
+    ${VIEWER} teams(first: 50, after: $after, filter: $filter, includeArchived: false) {
       nodes { ${TEAM} } ${PAGE_INFO}
     }
   }`,
   projectCatalog: `query UredanLinearProjectCatalog($after: String, $filter: ProjectFilter!, $teamIds: [ID!]!) {
-    ${VIEWER} projects(first: 20, after: $after, filter: $filter, includeArchived: false, orderBy: updatedAt) {
+    ${VIEWER} projects(first: 20, after: $after, filter: $filter, includeArchived: false, orderBy: createdAt) {
       nodes { id name teams(first: 100, filter: { id: { in: $teamIds } }) { nodes { ${TEAM} } ${PAGE_INFO} } }
       ${PAGE_INFO}
     }
@@ -289,6 +289,7 @@ export function createLinearWorkProvider(input: {
   context: { workspaceId: string; viewerId: string };
   fetch?: ProviderFetch;
   now?: () => Date;
+  beforeRequest?: () => Promise<void>;
 }) {
   const context = parse(contextSchema, input.context, "invalid_context");
   const accessToken = parse(
@@ -316,6 +317,8 @@ export function createLinearWorkProvider(input: {
     variables: object,
     schema: S
   ) {
+    if (busy) throw new LinearWorkProviderError("busy");
+    if (input.beforeRequest) await input.beforeRequest();
     if (busy) throw new LinearWorkProviderError("busy");
     if (blockedUntil && blockedUntil.getTime() > clock().getTime())
       throw new LinearWorkProviderError("rate_limited", blockedUntil);
@@ -575,19 +578,53 @@ export function createLinearWorkProvider(input: {
   }
 
   return {
-    async listTeams(value: { continuation?: LinearProviderContinuation } = {}) {
-      const key = fingerprint("teams", {});
+    async listTeams(
+      value: {
+        teamIds?: readonly string[];
+        search?: string;
+        continuation?: LinearProviderContinuation;
+      } = {}
+    ) {
+      const teamIds =
+        value.teamIds === undefined
+          ? undefined
+          : parse(
+              z
+                .array(linearUuidSchema)
+                .min(1)
+                .max(100)
+                .refine((ids) => new Set(ids).size === ids.length),
+              value.teamIds,
+              "invalid_context"
+            ).sort();
+      const search = parse(searchSchema, value.search, "invalid_context");
+      const filter =
+        teamIds || search
+          ? {
+              ...(teamIds ? { id: { in: teamIds } } : {}),
+              ...(search ? { name: { containsIgnoreCase: search } } : {})
+            }
+          : undefined;
+      const key = fingerprint("teams", { teamIds, search });
       const next = after(value.continuation, key);
       const { data, confirmedAt } = await request(
         "teams",
-        { after: next.value },
+        { after: next.value, filter },
         z.object({ viewer: viewerSchema, teams: connection(teamSchema, 50) }).strict()
       );
       organization(data.viewer);
-      return page(teams(data.teams.nodes), data.teams.pageInfo, key, next.seen, confirmedAt);
+      return page(
+        teams(data.teams.nodes, teamIds),
+        data.teams.pageInfo,
+        key,
+        next.seen,
+        confirmedAt
+      );
     },
     async listProjectCatalog(value: {
       teamIds: readonly string[];
+      projectIds?: readonly string[];
+      search?: string;
       continuation?: LinearProviderContinuation;
     }) {
       const teamIds = parse(
@@ -599,14 +636,38 @@ export function createLinearWorkProvider(input: {
         value.teamIds,
         "invalid_context"
       ).sort();
-      const key = fingerprint("projectCatalog", { teamIds });
+      const projectIds =
+        value.projectIds === undefined
+          ? undefined
+          : parse(
+              z
+                .array(linearUuidSchema)
+                .min(1)
+                .max(500)
+                .refine((ids) => new Set(ids).size === ids.length),
+              value.projectIds,
+              "invalid_context"
+            ).sort();
+      const search = parse(searchSchema, value.search, "invalid_context");
+      const base = { accessibleTeams: { some: { id: { in: teamIds } } } };
+      const filter =
+        projectIds || search
+          ? {
+              and: [
+                base,
+                ...(projectIds ? [{ id: { in: projectIds } }] : []),
+                ...(search ? [{ name: { containsIgnoreCase: search } }] : [])
+              ]
+            }
+          : base;
+      const key = fingerprint("projectCatalog", { teamIds, projectIds, search });
       const next = after(value.continuation, key);
       const { data, confirmedAt } = await request(
         "projectCatalog",
         {
           after: next.value,
           teamIds,
-          filter: { accessibleTeams: { some: { id: { in: teamIds } } } }
+          filter
         },
         z.object({ viewer: viewerSchema, projects: connection(catalogProjectSchema, 20) }).strict()
       );
@@ -614,6 +675,8 @@ export function createLinearWorkProvider(input: {
       const items = data.projects.nodes.map((project): LinearProviderProject => {
         if (project.teams.pageInfo.hasNextPage || project.teams.nodes.length === 0)
           throw new LinearWorkProviderError("invalid_response");
+        if (projectIds && !projectIds.includes(project.id))
+          throw new LinearWorkProviderError("scope_mismatch");
         return { id: project.id, name: project.name, teams: teams(project.teams.nodes, teamIds) };
       });
       if (new Set(items.map(({ id }) => id)).size !== items.length)

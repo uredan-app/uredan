@@ -2792,6 +2792,90 @@
         "adr": "docs/adr/0052-linear-work-sources-and-reviewed-issue-creation.md",
         "reason": "Individual OAuth consent, credential repair and connection cleanup belong to authenticated Settings. This exemption does not cover observing, capturing, preparing or publishing Linear work, which require browser/MCP parity."
       }
+    },
+    {
+      "id": "linear.accounts.scope.read_v1",
+      "description": "Read the owned Linear connection resource selection and pause state.",
+      "application": "linear.accounts.scope.read_v1",
+      "authentication": "required",
+      "data": "user",
+      "mode": "read",
+      "inputSchema": "linear.accounts.scope.read_v1.input.v1",
+      "outputSchema": "linear.accounts.scope.read_v1.output.v1",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/integrations/linear/accounts/[accountId]/scope/route.ts",
+        "operation": "GET"
+      },
+      "mcp": null,
+      "exemption": {
+        "category": "account-administration",
+        "adr": "docs/adr/0052-linear-work-sources-and-reviewed-issue-creation.md",
+        "reason": "Settings resource-choice catalogs, selected scope and pause administer the individual connection. They expose only choice metadata, not Available work observations, task capture, preparation or publication; those capabilities retain browser/MCP parity."
+      }
+    },
+    {
+      "id": "linear.accounts.scope.update_v1",
+      "description": "Save explicitly selected, provider-verified Linear teams and project restrictions with version fences.",
+      "application": "linear.accounts.scope.update_v1",
+      "authentication": "required",
+      "data": "user",
+      "mode": "write",
+      "inputSchema": "linear.accounts.scope.update_v1.input.v1",
+      "outputSchema": "linear.accounts.scope.update_v1.output.v1",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/integrations/linear/accounts/[accountId]/scope/route.ts",
+        "operation": "PUT"
+      },
+      "mcp": null,
+      "exemption": {
+        "category": "account-administration",
+        "adr": "docs/adr/0052-linear-work-sources-and-reviewed-issue-creation.md",
+        "reason": "Settings resource-choice catalogs, selected scope and pause administer the individual connection. They expose only choice metadata, not Available work observations, task capture, preparation or publication; those capabilities retain browser/MCP parity."
+      }
+    },
+    {
+      "id": "linear.accounts.pause.update_v1",
+      "description": "Pause or resume one owned Linear connection without changing tasks or provider grants.",
+      "application": "linear.accounts.pause.update_v1",
+      "authentication": "required",
+      "data": "user",
+      "mode": "write",
+      "inputSchema": "linear.accounts.pause.update_v1.input.v1",
+      "outputSchema": "linear.accounts.pause.update_v1.output.v1",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/integrations/linear/accounts/[accountId]/pause/route.ts",
+        "operation": "PUT"
+      },
+      "mcp": null,
+      "exemption": {
+        "category": "account-administration",
+        "adr": "docs/adr/0052-linear-work-sources-and-reviewed-issue-creation.md",
+        "reason": "Settings resource-choice catalogs, selected scope and pause administer the individual connection. They expose only choice metadata, not Available work observations, task capture, preparation or publication; those capabilities retain browser/MCP parity."
+      }
+    },
+    {
+      "id": "linear.accounts.catalog.read_v1",
+      "description": "Read bounded team/project choice metadata for configuring one owned Linear connection.",
+      "application": "linear.accounts.catalog.read_v1",
+      "authentication": "required",
+      "data": "user",
+      "mode": "read",
+      "inputSchema": "linear.accounts.catalog.read_v1.input.v1",
+      "outputSchema": "linear.accounts.catalog.read_v1.output.v1",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/integrations/linear/accounts/[accountId]/catalog/route.ts",
+        "operation": "GET"
+      },
+      "mcp": null,
+      "exemption": {
+        "category": "account-administration",
+        "adr": "docs/adr/0052-linear-work-sources-and-reviewed-issue-creation.md",
+        "reason": "Settings resource-choice catalogs, selected scope and pause administer the individual connection. They expose only choice metadata, not Available work observations, task capture, preparation or publication; those capabilities retain browser/MCP parity."
+      }
     }
   ]
 }

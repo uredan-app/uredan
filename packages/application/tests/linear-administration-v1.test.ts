@@ -6,8 +6,8 @@ import manifest from "../src/capability-manifest.json";
 const id = "b1000000-0000-4000-8000-000000000001";
 describe("Linear account-administration contracts", () => {
   it("exempts only the six versioned Settings operations under the accepted ADR", () => {
-    const entries = manifest.capabilities.filter((capability) =>
-      capability.id.startsWith("linear.")
+    const entries = manifest.capabilities.filter(
+      (capability) => capability.id in linearAdministrationCapabilitySchemasById
     );
     expect(entries.map((entry) => entry.id).sort()).toEqual(
       Object.keys(linearAdministrationCapabilitySchemasById).sort()

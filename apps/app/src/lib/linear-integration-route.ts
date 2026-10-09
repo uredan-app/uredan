@@ -48,7 +48,7 @@ export function linearRouteError(error: unknown): Response {
       not_found: "The Linear account was not found.",
       permission_required: "This Linear account needs the requested permission.",
       rate_limited: "This Linear account needs a short wait before retrying.",
-      read_only: "Connecting Linear is unavailable while the planner is read-only.",
+      read_only: "Linear account changes are unavailable while the planner is read-only.",
       unavailable: "Linear integration is temporarily unavailable."
     }[error.code];
     annotateRouteTelemetry({ provider: "linear", phase: "route_failure", reason: error.code });
