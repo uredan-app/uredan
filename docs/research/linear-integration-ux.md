@@ -327,8 +327,11 @@ returns focus to the trigger on Escape. Add to opens the existing destination
 picker; Escape returns focus to that row's trigger. Mobile keeps the same
 controls in place with the existing larger touch targets. Storybook uses
 synthetic rows and proves presentation only; no authenticated live Linear
-workspace is available. Existing GitHub e2e and hook suites supply the host
-journey baseline.
+workspace is available. Existing Planner/Tasks and Braindump e2e suites supply
+the host journey baseline; GitHub panel interactions and hook tests cover its
+source refinements. A dedicated GitHub Available work host e2e suite was not
+found, so provider-switch and host capture/drag regression coverage must be
+added during composition.
 
 The [Linear issue](https://linear.app/docs/creating-issues) and
 [project](https://linear.app/docs/projects) contracts were revalidated today:
@@ -412,6 +415,20 @@ drag, announcements and focus. Repeat GitHub Issues/PRs/Discussions and
 Braindump capture to establish unchanged steps and placement. Live provider
 conformance and runtime registration remain LIN-08/LIN-12 gates.
 
+Client composition keeps the Linear v3 reader and v2 capture transport separate
+from the frozen GitHub reader. The browser validates only bounded display and
+wire fields, exact approved source links and response agreement; owner, scope,
+entitlement, identity and placement authority stay in the shared server use
+case. Queries retain one update-time reference across pages. Aborted or late
+responses cannot populate a different owner/provider/filter state. Capture
+stores the exact submitted handle, destination and receipt key until its result
+is known: an uncertain response retries that immutable request, without
+minting a new key or changing its destination. An inline retry explains that
+original destination. Only a confirmed created result inserts a task into host
+state; already-linked results announce the existing task without moving or
+restoring it. Client validation errors retain safe copy and never expose raw
+provider bodies, signed handles or connection credentials.
+
 Shared presentation validation (2026-10-09): `pnpm check`, `pnpm build`, and
 `pnpm storybook:test` pass, including 555 stories in 78 files. Focused panel and
 Select interaction/a11y coverage passes 41 cases; the filter helper also has
@@ -427,6 +444,18 @@ filter popup and returns focus to its trigger. Preview viewport/media overrides
 were reset afterward. This certifies shared presentation only; configured
 Planner/Tasks composition, rendered drag targets and live provider conformance
 remain pending.
+
+Client state validation (2026-10-09): 66 focused adapter, hook and existing
+GitHub tests pass. Coverage includes Strict Mode cleanup, owner/filter changes
+during initial reads and pagination, retained source recognition while queries
+load or fail, independent bounded seen-ID storage, concurrent row captures,
+original-intent retry after network/5xx/invalid acknowledgement failures, and
+known linked results after host refresh failure. Confirmed 4xx rejection leaves
+the row recoverable with safe access/reload/backoff copy; an uncertain result
+locks a new capture until the original request is explicitly retried. The
+browser stores no handles or source content in its seen ledger. This verifies
+the client state foundation; visible retry controls, host composition and
+rendered drag remain the next implementation steps.
 
 ### Observation persistence evidence (2026-10-09)
 
