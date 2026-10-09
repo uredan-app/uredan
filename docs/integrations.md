@@ -177,6 +177,26 @@ invalidate another retained workspace grant. No unretained token is stored.
 Read-source and publication conformance and the Settings UI remain separate
 gates; these routes alone do not register Linear or enable work capture.
 
+Settings composes Linear once in Task and work sources beside GitHub. The
+provider group distinguishes owned accounts, read availability and independently
+granted/available issue creation. New empty read accounts open an inline
+Resources editor. Existing selected resources survive reconnect and consent;
+there is no automatic resubmission or Planner setup step. Scope edits preserve
+selected IDs through searches and stale saves, and their explicit Reload action
+discards unsaved edits. Read-only owners can inspect available catalogs; resume,
+consent and Save require writable access. Stop/disconnect remain available for
+owned accounts when gates are off, including navigation to cleanup when other
+integration groups are disabled. Settings reports account-load failure rather
+than silently presenting an empty account list.
+
+The browser resource-choice adapter accepts only bounded choice/account DTOs;
+credentials and provider cursors cannot enter the client. Native POST forms
+perform OAuth handoff. Pause and scope mutations carry the reviewed grant/scope
+versions; cancellation does not send a mutation. Publication permission remains
+separate and off pending the live safety gate. Shared picker stories and
+synthetic HTTP browser tests verify responsive, keyboard, touch, read-only and
+failure behavior without granting real provider authority.
+
 ### Implemented registry
 
 Provider manifests are server-only application contracts under

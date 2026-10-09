@@ -1,5 +1,6 @@
-import type { ReactNode } from "react";
+import { Suspense, type ReactNode } from "react";
 import { headers } from "next/headers";
+import { connection } from "next/server";
 
 import { resolveCalendarIntegrationRolloutState } from "@/lib/calendar-integration-config";
 import {
@@ -8,14 +9,51 @@ import {
 } from "@/lib/mcp-settings-server";
 import { resolveWorkSourceRolloutState } from "@/lib/work-source-config";
 import { resolveGmailRolloutState } from "@/lib/gmail-integration-config";
-import { getViewerSession } from "@/lib/runtime";
+import { getViewerSession, isMockAuthMode } from "@/lib/runtime";
+import { resolveLinearRolloutState } from "@/lib/linear-integration-config";
+import { createLinearIntegrationService } from "@/lib/linear-integration-service";
 
 import { SettingsLayout } from "./settings-layout";
+import SettingsLoading from "./loading";
 
-export default async function SettingsRouteLayout({ children }: { children: ReactNode }) {
+export default function SettingsRouteLayout({ children }: { children: ReactNode }) {
+  const hasIntegrationAccess =
+    resolveCalendarIntegrationRolloutState().enabled ||
+    resolveGmailRolloutState().enabled ||
+    resolveWorkSourceRolloutState().enabled ||
+    resolveLinearRolloutState().enabled;
+  return (
+    <Suspense
+      fallback={
+        <SettingsLayout hasIntegrationAccess={hasIntegrationAccess} hasMcpAccess={false}>
+          <SettingsLoading />
+        </SettingsLayout>
+      }
+    >
+      <SettingsRouteLayoutContent>{children}</SettingsRouteLayoutContent>
+    </Suspense>
+  );
+}
+
+async function SettingsRouteLayoutContent({ children }: { children: ReactNode }) {
+  await connection();
   const calendarAccess = resolveCalendarIntegrationRolloutState();
   const gmailAccess = resolveGmailRolloutState();
   const githubAccess = resolveWorkSourceRolloutState();
+  const linearAccess = resolveLinearRolloutState();
+  let hasIntegrationAccess =
+    calendarAccess.enabled || gmailAccess.enabled || githubAccess.enabled || linearAccess.enabled;
+  if (!hasIntegrationAccess && !isMockAuthMode()) {
+    try {
+      const session = await getViewerSession(await headers());
+      hasIntegrationAccess = Boolean(
+        session &&
+        (await createLinearIntegrationService().accounts(session.user.id, true)).accounts.length
+      );
+    } catch {
+      hasIntegrationAccess = false;
+    }
+  }
   const mcpAccess = resolveSettingsMcpConfiguration();
   let hasMcpAccess = mcpAccess.enabled;
   if (mcpAccess.available && mcpAccess.config.rolloutOwnerIds !== null) {
@@ -30,10 +68,7 @@ export default async function SettingsRouteLayout({ children }: { children: Reac
   }
 
   return (
-    <SettingsLayout
-      hasIntegrationAccess={calendarAccess.enabled || gmailAccess.enabled || githubAccess.enabled}
-      hasMcpAccess={hasMcpAccess}
-    >
+    <SettingsLayout hasIntegrationAccess={hasIntegrationAccess} hasMcpAccess={hasMcpAccess}>
       {children}
     </SettingsLayout>
   );

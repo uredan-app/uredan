@@ -94,6 +94,9 @@ export default defineConfig({
         UREDAN_BILLING_MODE: "mock",
         UREDAN_CALENDAR_PLATFORM_ENABLED: "true",
         UREDAN_GOOGLE_CALENDAR_ENABLED: "false",
+        UREDAN_WORK_SOURCES_ENABLED: "true",
+        UREDAN_LINEAR_ENABLED: "false",
+        UREDAN_LINEAR_ISSUE_CREATE_ENABLED: "false",
         PORT: APP_PORT,
         TZ: "UTC"
       }

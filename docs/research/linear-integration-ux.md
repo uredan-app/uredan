@@ -262,8 +262,51 @@ for read-only or rollout-disabled accounts; resume requires writable access.
 
 Boundary tests cover owner/path overrides, query and JSON bounds, stale review,
 per-team accessibility, missing saved choices, quota leases and scope/pause/
-reconnect/kill/deletion changes during pagination. The Settings UI and its
-rendered responsive/focus verification remain outstanding in LIN-04.
+reconnect/kill/deletion changes during pagination. The Settings composition and
+rendered responsive/focus evidence are recorded below.
+
+### Settings composition evidence (2026-10-09)
+
+Linear now appears once beside GitHub in the existing Task and work sources
+group. Each workspace/user has its own inline Resources editor, pause/resume,
+reconnect and disconnect controls. Connect is a native same-origin POST and
+asks only for read permission. Creation availability and granted permission are
+separate text states; its consent control appears only under the independent
+creation gate. Returning to an account with selected resources preserves them
+without opening another scope choice. New empty read accounts open the inline
+choice; Cancel/Done closes it with no scope mutation and returns focus.
+
+Search and checked rows preserve exact saved selections. Optional project
+restrictions and issues without a project stay beside each selected team.
+Changing a checkbox retains its DOM focus; removing an unavailable row falls
+back to the search control. Escape closes the inline editor. Save uses the
+reviewed grant/scope versions; failures and changed account metadata keep local
+edits, and discarding them requires the explicitly named Reload action.
+Readable catalogs can still be viewed with read-only entitlement when provider
+access remains available; Save and consent stay disabled. Paused or unavailable
+accounts show stored selection metadata without fetching provider choices.
+Stop/disconnect remain possible while read-only or rollout-disabled. Unknown
+remote revocation is stated without implying Linear work was deleted.
+
+The brand guide, logo, Stone paired surfaces, Figtree, Base UI and token/radius
+policies were revalidated and require no change. The shared
+`IntegrationResourceSelection` primitive has eight colocated interactive/a11y
+stories before composition. The complete Storybook suite passed 528 checks.
+Focused Settings tests cover account states, response validation, preserved
+edits, scope/grant changes, readonly choices and cancellation. Real Chromium
+and WebKit UI tests cover 375/768/1280/1440 px views, keyboard focus, touch
+alternatives, accessible names, independent account failure, pause, disconnect
+cancellation and local cleanup. One 640 CSS-pixel desktop reference checks
+reflow corresponding to 200 percent zoom. Desktop and 375 px screenshots were
+inspected; no document overflow was found. Browser tests use synthetic HTTP
+fixtures and keep provider read/create gates off. They prove presentation,
+not live consent, provider conformance or production availability.
+
+Ordinary Planner/Tasks entry, planning and completion keep zero additional
+steps. Existing Calendar setup/focus/recovery tests are the neighboring journey
+regression gate. The combined Linear and Calendar Settings run passed 22 browser
+checks, with 42 existing viewport-specific skips and no failures. Live OAuth,
+workspace grants and rollout certification remain LIN-03/LIN-08/LIN-12 work.
 
 ## Verification plan
 
