@@ -2441,6 +2441,7 @@ export const linearConnectionScopes = pgTable(
     viewerId: uuid("viewer_id").notNull(),
     workspaceName: text("workspace_name").notNull(),
     workspaceUrlKey: text("workspace_url_key").notNull(),
+    paused: boolean("paused"),
     selectedScope: jsonb("selected_scope")
       .$type<{
         teams: { teamId: string; projectIds: string[] | null; includeUnprojected: boolean }[];
