@@ -60,7 +60,7 @@ type Scope = {
   active: boolean;
   operations: Map<string, Capture>;
   controllers: Set<AbortController>;
-  captured: Set<string>;
+  captured: Map<string, { taskId: string; linkId: string }>;
 };
 type Query = {
   scope: Scope;
@@ -177,7 +177,7 @@ export function useLinearAvailableWork(input: {
       active: true,
       operations: new Map(),
       controllers: new Set(),
-      captured: new Set()
+      captured: new Map()
     };
     scopeRef.current = scope;
     setMutation(emptyMutation(owner));
@@ -379,7 +379,7 @@ export function useLinearAvailableWork(input: {
       }
       if (!active(scope)) return null;
       scope.operations.delete(itemId);
-      scope.captured.add(itemId);
+      scope.captured.set(itemId, { taskId: result.taskId, linkId: result.linkId });
       const query = queryRef.current;
       if (query?.scope === scope && query.page)
         query.page = { ...query.page, items: query.page.items.filter(({ id }) => id !== itemId) };
@@ -514,6 +514,23 @@ export function useLinearAvailableWork(input: {
       current.owner === owner && current.fresh.length > 0 ? { ...current, fresh: [] } : current
     );
   }, [owner]);
+  const releaseCapturedLink = useCallback(
+    (taskId: string, linkId: string) => {
+      const scope = scopeRef.current;
+      if (!enabled || !scope?.active || scope.owner !== owner) return;
+      for (const [itemId, association] of scope.captured) {
+        if (
+          association.taskId.toLowerCase() === taskId.toLowerCase() &&
+          association.linkId.toLowerCase() === linkId.toLowerCase()
+        )
+          scope.captured.delete(itemId);
+      }
+      // Only a fresh server page may expose work again. Different associations
+      // and concurrently confirmed captures keep their independent suppression.
+      setRevision((current) => current + 1);
+    },
+    [enabled, owner]
+  );
 
   return {
     items,
@@ -543,6 +560,7 @@ export function useLinearAvailableWork(input: {
     retryCapture,
     markRenderedItemsSeen,
     clearNewItemIndicators,
+    releaseCapturedLink,
     retry: () => setRevision((current) => current + 1),
     add: async (item: LinearAvailableWorkItem) => {
       if (input.defaultDestination) await createTask(item, input.defaultDestination);
