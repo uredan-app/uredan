@@ -330,6 +330,17 @@ provider consent and production registration remain live conformance gates.
 
 ### Remaining implementation verification
 
+The internal refresh adapter now joins the bounded issue/project read session
+to that transaction. Synthetic provider-to-PostgreSQL cases cover complete
+commit, partial GraphQL errors preserving the prior snapshot, independent
+coordinator coalescing, workspace renames preserving resource and scope identity,
+and healthy confirmation with a persisted quota reset.
+Service fixtures cover owner/account isolation, registry/rollout/pause/scope/
+grant/deletion changes during pagination, safe failure state, bounded backoff
+and lease deadlines. The runtime registry still excludes Linear, and no public
+route, MCP tool or job invokes the adapter. There is no new user-facing step;
+browser/MCP discovery and capture remain the next journey implementation.
+
 Each child PR reports its focused evidence and relevant root gates. Register
 new/versioned browser and MCP contracts together; run `pnpm mcp:check` on every
 capability or package-boundary change. Persistence changes need reviewed

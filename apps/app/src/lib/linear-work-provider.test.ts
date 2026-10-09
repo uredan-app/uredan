@@ -429,6 +429,32 @@ describe("bounded Linear work provider", () => {
     ).toBe(issueId);
   });
 
+  it("exposes only verified workspace context and rejects a slug change within one refresh", async () => {
+    const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValue(json(issuePage()));
+    const adapter = provider(fetch);
+    expect(adapter.getWorkspaceContext()).toBeNull();
+    await adapter.listIssues({ scope });
+    expect(adapter.getWorkspaceContext()).toEqual({
+      workspaceId,
+      viewerId,
+      workspaceName: "Synthetic workspace",
+      workspaceUrlKey: "synthetic"
+    });
+    const context = adapter.getWorkspaceContext()!;
+    context.workspaceUrlKey = "caller-change";
+    expect(adapter.getWorkspaceContext()!.workspaceUrlKey).toBe("synthetic");
+    fetch.mockResolvedValueOnce(
+      json({
+        data: {
+          viewer: { ...viewer, organization: { ...viewer.organization, urlKey: "renamed" } },
+          issues: { nodes: [], pageInfo: { hasNextPage: false, endCursor: null } }
+        }
+      })
+    );
+    await expect(adapter.listIssues({ scope })).rejects.toMatchObject({ code: "scope_mismatch" });
+    expect(adapter.getWorkspaceContext()!.workspaceUrlKey).toBe("synthetic");
+  });
+
   it("never interprets HTTP 200 partial errors, missing/null nodes or unknown payload fields as a successful page", async () => {
     for (const body of [
       { ...issuePage(), errors: [{ message: "private failure" }] },

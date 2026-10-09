@@ -481,6 +481,39 @@ describePostgres("Linear complete observation snapshots", () => {
     ).toEqual([{ stale: false, version: 1 }]);
   });
 
+  it("rejects unsafe or different verified workspace authority without changing the stored scope", async () => {
+    const input = await review([syntheticLinearResource()]);
+    await expect(
+      confirm({
+        ...input,
+        verifiedWorkspace: {
+          workspaceId: fixture.otherTeam,
+          workspaceName: "Different workspace",
+          workspaceUrlKey: "synthetic"
+        }
+      })
+    ).rejects.toMatchObject({ code: "identity_mismatch" });
+    await expect(
+      confirm({
+        ...input,
+        verifiedWorkspace: {
+          workspaceId: fixture.workspace,
+          workspaceName: "Synthetic workspace",
+          workspaceUrlKey: "unsafe/path"
+        }
+      })
+    ).rejects.toMatchObject({ code: "invalid_input" });
+    expect(await counts()).toEqual([
+      { resources: 0, metadata: 0, observations: 0, tasks: 0, links: 0 }
+    ]);
+    expect(
+      await createLinearAdministrationRepository(harness.database).getScope(
+        fixture.owner,
+        connectionId
+      )
+    ).toMatchObject({ workspaceUrlKey: "synthetic", version: 1 });
+  });
+
   it("commits a complete refresh across the batching boundary", async () => {
     const base = syntheticLinearResource();
     const resources = Array.from({ length: 251 }, (_, index) => ({
@@ -556,6 +589,16 @@ describePostgres("Linear complete observation snapshots", () => {
     ).toEqual([{ version: 1, stale: false }]);
     expect(await counts()).toEqual([
       { resources: 1, metadata: 1, observations: 1, tasks: 0, links: 0 }
+    ]);
+  });
+
+  it("rejects a reset deadline beyond the provider's bounded backoff", async () => {
+    const input = await review([syntheticLinearResource()]);
+    await expect(
+      confirm({ ...input, retryNotBefore: new Date(Date.now() + 901_000) })
+    ).rejects.toMatchObject({ code: "invalid_input" });
+    expect(await counts()).toEqual([
+      { resources: 0, metadata: 0, observations: 0, tasks: 0, links: 0 }
     ]);
   });
 });

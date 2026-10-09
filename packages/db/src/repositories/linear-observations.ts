@@ -9,6 +9,7 @@ import {
   linearObservationInSelectedScope,
   linearObservationResourceInputSchema,
   linearObservationSelectedScopeSchema,
+  linearObservationWorkspaceInputSchema,
   type LinearObservationResourceInput
 } from "../linear-work-inputs";
 import {
@@ -32,6 +33,8 @@ const snapshotSchema = z
     expectedGrantRevision: revision,
     expectedScopeVersion: revision,
     claimToken: uuid,
+    retryNotBefore: z.date().nullable().optional(),
+    verifiedWorkspace: linearObservationWorkspaceInputSchema.optional(),
     resources: z.array(linearObservationResourceInputSchema).max(7_500)
   })
   .strict();
@@ -43,6 +46,8 @@ export type ConfirmLinearObservationSnapshotInput = {
   expectedGrantRevision: number;
   expectedScopeVersion: number;
   claimToken: string;
+  retryNotBefore?: Date | null;
+  verifiedWorkspace?: z.input<typeof linearObservationWorkspaceInputSchema>;
   resources: LinearObservationResourceInput[];
 };
 
@@ -187,6 +192,11 @@ export function createLinearObservationRepository(database: Database = getDb()) 
           .for("update")
           .limit(1);
         const confirmedAt = await clock(scoped);
+        if (
+          input.retryNotBefore &&
+          input.retryNotBefore.getTime() > confirmedAt.getTime() + 900_000
+        )
+          throw new LinearObservationError("invalid_input");
         if (!row) throw new LinearObservationError("conflict");
         const scope = row.linear_connection_scopes;
         const connection = row.integration_connections;
@@ -211,11 +221,18 @@ export function createLinearObservationRepository(database: Database = getDb()) 
         const selection = linearObservationSelectedScopeSchema.safeParse(scope.selectedScope);
         if (!selection.success) throw new LinearObservationError("conflict");
         const selectedTeamIds = new Set(selection.data.teams.map(({ teamId }) => teamId));
+        const workspace = input.verifiedWorkspace ?? {
+          workspaceId: scope.workspaceId,
+          workspaceName: scope.workspaceName,
+          workspaceUrlKey: scope.workspaceUrlKey
+        };
+        if (workspace.workspaceId !== scope.workspaceId)
+          throw new LinearObservationError("identity_mismatch");
         for (const { projection } of resources) {
           if (
             projection.identity.providerInstanceId !== scope.workspaceId ||
             projection.teams.some(({ id }) => !selectedTeamIds.has(id)) ||
-            new URL(projection.externalUrl).pathname.split("/")[1] !== scope.workspaceUrlKey ||
+            new URL(projection.externalUrl).pathname.split("/")[1] !== workspace.workspaceUrlKey ||
             !linearObservationInSelectedScope(projection, selection.data)
           )
             throw new LinearObservationError("identity_mismatch");
@@ -293,7 +310,11 @@ export function createLinearObservationRepository(database: Database = getDb()) 
               throw new LinearObservationError("resource_tombstoned");
             return {
               resource,
-              projection: { ...projection, lastConfirmedAt: confirmedAt.toISOString() }
+              projection: {
+                ...projection,
+                workspace: { id: workspace.workspaceId, name: workspace.workspaceName },
+                lastConfirmedAt: confirmedAt.toISOString()
+              }
             };
           });
           const ids = resolved.map(({ resource }) => resource.id);
@@ -462,6 +483,23 @@ export function createLinearObservationRepository(database: Database = getDb()) 
           )
           .returning({ id: integrationConnectionDiscoveryClaims.connectionId });
         if (!released) throw new LinearObservationError("conflict");
+        if (
+          workspace.workspaceName !== scope.workspaceName ||
+          workspace.workspaceUrlKey !== scope.workspaceUrlKey
+        )
+          await scoped
+            .update(linearConnectionScopes)
+            .set({
+              workspaceName: workspace.workspaceName,
+              workspaceUrlKey: workspace.workspaceUrlKey,
+              updatedAt: confirmedAt
+            })
+            .where(
+              and(
+                eq(linearConnectionScopes.ownerId, ownerId),
+                eq(linearConnectionScopes.connectionId, connection.id)
+              )
+            );
         await scoped
           .update(integrationConnections)
           .set({
@@ -469,7 +507,10 @@ export function createLinearObservationRepository(database: Database = getDb()) 
             state: null,
             statusReason: null,
             consecutiveFailures: 0,
-            retryNotBefore: null,
+            retryNotBefore:
+              input.retryNotBefore && input.retryNotBefore > confirmedAt
+                ? input.retryNotBefore
+                : null,
             lastConfirmedAt: confirmedAt,
             updatedAt: confirmedAt
           })

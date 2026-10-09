@@ -68,8 +68,9 @@ provider reset times in epoch milliseconds, with a one-to-900-second backoff;
 
 Private continuation handles bind the operation, exact scope and refinements
 to one server session and one use. They cannot be serialized, cloned or reused
-as browser/MCP cursor authority. Durable client pagination and the fenced
-observation coordinator remain separate implementation work. Page completion
+as browser/MCP cursor authority. Durable client pagination remains separate
+implementation work; the internal complete-refresh coordinator is described
+below. Page completion
 does not imply resource absence or deletion, and an incremental read never
 replaces a complete snapshot. The adapter alone does not write observations,
 create a Uredan task, expose credentials or authorize Linear publication.
@@ -111,10 +112,42 @@ monotonic versions and one released lease. Lease expiry during persistence
 rolls back all batches. A complete omission only marks an observation stale;
 it never tombstones a resource or modifies a task/source link, including Trash.
 
-This writer has no production caller yet. The authoritative refresh
-coordinator, public browser/MCP discovery/capture contracts, generic link
-capture and retention cleanup remain separate implementation work. It creates
-no task, source link or provider issue and does not register or enable Linear.
+The writer is consumed by the internal refresh adapter below. Public browser/MCP
+discovery/capture contracts, generic link capture and retention cleanup remain
+separate implementation work. It creates no task, source link or provider issue
+and does not register or enable Linear.
+
+Provider-confirmed workspace name and URL-key changes commit with the complete
+snapshot while retaining the same workspace/resource UUIDs, selection version
+and grant revision. A URL-key change between pages aborts that refresh; a new
+refresh can accept the verified presentation change. Caller-supplied URLs never
+establish a new workspace identity.
+
+`createLinearObservationService` is an internal complete-refresh adapter with no
+public route, MCP tool or job caller yet. It requires both the owner rollout and
+the exact v1 manifest in the provider registry. While Linear is absent from that
+registry, even valid development flags cannot authorize observation. Synthetic
+conformance fixtures inject their own exact registry; they never change the
+runtime registry or its immutable history.
+
+The adapter claims one connection fetch lease before credential access,
+coalesces concurrent coordinators and honors persisted backoff. Every page
+rechecks owner deletion, registry/kill switch, workspace/viewer/subject,
+scope/grant, pause and connection health before using the fixed GraphQL adapter.
+Issue and project pages share the existing request/resource/session budgets;
+provider continuations stay inside that one read session. Only both completed
+collections call the transactional writer. Partial HTTP 200 errors, incomplete
+pagination, duplicate/out-of-scope resources and changed fences retain the
+preceding snapshot. A complete final response with exhausted quota can confirm
+metadata while retaining its bounded reset deadline for the next refresh.
+
+Provider errors write only fenced machine health/retry state. Transient backoff
+increases to a quiet fifteen-minute circuit after three failures; a later
+successful probe resets it. Permission or identity failure requires reconnect.
+Scope/grant/claim changes cannot be overwritten by an older failure report.
+Owner sweeps run at most 25 independently owned accounts sequentially and
+isolate one account's failure. No content, token or provider cursor appears in
+their status results or telemetry.
 
 Linear selection changes use the exact owner/connection, grant revision and
 scope version. A successful edit increments that version transactionally,
