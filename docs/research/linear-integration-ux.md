@@ -814,6 +814,71 @@ and versioned source-read/MCP semantics are unchanged. Unlink with Undo,
 outbound-created exclusion, configured-host certification and live provider
 conformance remain required; this slice does not register or enable Linear.
 
+### Local detach transport refinement (2026-10-09)
+
+**Outcome and frequency.** LIN-07 needs a trustworthy browser adapter for the
+existing v2 local source detach before its occasional task-detail Unlink/Undo
+journey is composed. This slice has no visible control, focus transition,
+planning step or navigation change. It never changes the Linear issue/project.
+
+**Revalidated evidence.** The retained-source detail refinement above and the
+accepted [ADR 0052](../adr/0052-linear-work-sources-and-reviewed-issue-creation.md)
+remain the exact pattern. Current `TaskInspector` confirms source removal;
+`planner-client.tsx` and `tasks-client.tsx` hold the existing GitHub/Gmail
+5-second Undo notification and delay dispatch for 5.5 seconds. Those handlers
+remove only the association and reconcile after commit. Their legacy DELETE
+adapter has no versioned result validation. The existing generic v2 route,
+application/MCP schemas and database transaction already enforce trusted owner,
+writable entitlement, exact link/task/version, request digest and receipt.
+An identical committed intent returns its original result; another intent cannot
+reuse that receipt. New account access or provider capture eligibility is not
+needed for a local detach. The database increments the canonical task version,
+so later UI composition must reconcile through the existing task update path.
+Brand, logo, Figtree, Stone tokens, Base UI, source display and notification
+primitives stay applicable. No additional competitor research changes this
+narrow extension of the accepted source-confirmation/Undo pattern. The preceding
+real-host desktop/mobile inspection covers source reading; this transport-only
+slice does not claim that the unfinished visible Unlink journey has been run.
+
+**Options and decision.** Reusing the legacy endpoint would bypass Linear's
+accepted generic source authority. A raw DELETE with any successful status would
+allow wrong-task, wrong-link or malformed acknowledgements. Re-fetching only the
+source after a lost response is insufficient: a still-present link does not prove
+that an in-flight DELETE cannot commit later. Use only the existing v2 endpoint
+with its exact strict input/output contract. Copy and freeze the reviewed intent
+before dispatch. Retry, when offered by the later controller, replays that same
+task/link/version/idempotency key rather than manufacturing another mutation.
+No transport retry or provider request happens automatically.
+
+**State and data contract.** Validate UUIDs, positive 32-bit link version and
+allowed keys before network I/O; never send an owner or provider field. One
+uncached same-origin DELETE has a bounded deadline and bounded JSON response.
+Accept only the route's final 200 acknowledgement with exact task/link identity
+and `detached: true`. A malformed, redirected, incomplete, oversized, wrong
+identity, lost or timed-out response is unknown, even if the server may have
+committed. Error messages expose only bounded local copy, status and a bounded
+numeric rate-limit hint, never response content or the request. Distinguish a
+known rejection of this attempt from unknown outcome; a rejection on a later
+replay cannot prove that an earlier unknown attempt failed. Preserve that
+uncertainty in the eventual operation controller until an exact acknowledgement
+or authoritative reconciliation settles it. Aborting a dispatched request is
+not Undo. Keep that cancellation API out of this mutation adapter; Undo belongs
+before dispatch in the later controller. Read-only/offline/Trash controls,
+optimistic source-only rollback, navigation lifetime and focus return must be
+verified in that subsequent UI composition, with no restoration of old task
+notes or whole-task snapshots.
+
+**Verification.** Compare the browser schemas with the public application/MCP
+schemas for valid and invalid input/output; verify exact URL/method/body,
+unchanged intent replay, no request before validation, no automatic retry,
+strict final status/content/identity, bounded streaming/UTF-8/deadline failures
+and safe errors. Retain existing source-read and legacy unlink tests. Run root
+format/lint/typecheck/unit/architecture/environment/MCP/recovery checks, relevant
+builds and CI before merging. No migration, registry, environment, dependency,
+deployment enablement or public capability change is required. Existing
+responsive/keyboard/touch/reduced-motion behavior has zero delta in this slice;
+visible confirmation/Undo whole-journey evidence remains required for LIN-07.
+
 ### Remaining implementation verification
 
 The additive Available work v3 read contract keeps one provider per request.
