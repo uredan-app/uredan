@@ -5,6 +5,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import {
   createLinearAdministrationRepository,
   createLinearConnectionRepository,
+  createLinearMaintenanceRepository,
   createLinearTaskSourceRepository,
   createProfileRepository,
   createTaskRepository,
@@ -643,6 +644,60 @@ describePostgres("atomic canonical Linear task capture", () => {
     await harness.queryRows("delete from profiles where user_id=$1", [f.owner]);
     expect((await counts())?.receipts).toBe(0);
   });
+
+  it.each([false, true])(
+    "keeps capture replay after unlink/expiry with disconnected=%s",
+    async (disconnected) => {
+      const input = await inputFor(await seed());
+      const result = await repository().createFromLinearWorkResource(f.owner, input);
+      await repository().detachIntegrationSourceV2(f.owner, {
+        taskId: result.taskId,
+        linkId: result.linkId,
+        expectedLinkVersion: 1,
+        idempotencyKey: randomUUID()
+      });
+      if (disconnected)
+        expect(
+          await createLinearConnectionRepository(harness.database).purgeConnection(
+            f.owner,
+            input.authority.connectionId
+          )
+        ).toBe(true);
+      await harness.queryRows(
+        "update linear_work_observations set last_confirmed_at=statement_timestamp()-interval '8 days',retention_expires_at=statement_timestamp()-interval '1 day' where owner_id=$1",
+        [f.owner]
+      );
+      await harness.queryRows(
+        "update linear_source_metadata set last_confirmed_at=statement_timestamp()-interval '8 days' where owner_id=$1",
+        [f.owner]
+      );
+      const before = await harness.queryRows("select * from tasks where owner_id=$1", [f.owner]);
+      expect(
+        await createLinearMaintenanceRepository(harness.database).purgeExpiredUnlinked(f.owner)
+      ).toEqual({
+        skipped: false,
+        expiredObservations: disconnected ? 0 : 1,
+        expiredUnlinkedMetadata: 1
+      });
+      expect(
+        await repository().getLinearTaskCaptureReceipt(
+          f.owner,
+          input.idempotencyKey,
+          input.requestDigest
+        )
+      ).toMatchObject({ taskId: result.taskId, linkId: result.linkId });
+      expect(await repository().createFromLinearWorkResource(f.owner, input)).toEqual(result);
+      expect(await harness.queryRows("select * from tasks where owner_id=$1", [f.owner])).toEqual(
+        before
+      );
+      expect(
+        await harness.queryRows(
+          "select state,version from task_integration_source_links where owner_id=$1 and id=$2",
+          [f.owner, result.linkId]
+        )
+      ).toEqual([{ state: "detached", version: 2 }]);
+    }
+  );
 
   it.each(
     (["issue", "project"] as const).flatMap((kind) =>

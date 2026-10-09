@@ -5,9 +5,14 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import {
   createLinearAdministrationRepository,
   createLinearConnectionRepository,
+  createLinearAvailableWorkRepository,
+  createLinearCaptureResourceRepository,
+  createLinearMaintenanceRepository,
   createLinearObservationRepository,
+  createLinearTaskSourceRepository,
   createProfileRepository,
   createTaskRepository,
+  TaskConflictError,
   type ConfirmLinearObservationSnapshotInput,
   type LinearObservationResourceInput
 } from "../src";
@@ -114,6 +119,40 @@ async function counts() {
     [fixture.owner]
   );
 }
+
+async function expire(
+  connection = connectionId,
+  owner: string = fixture.owner,
+  minutes = 1440,
+  metadata = true
+) {
+  await harness.queryRows(
+    `update linear_work_observations set
+    last_confirmed_at=statement_timestamp()-interval '7 days'-($3::int*interval '1 minute'),
+    retention_expires_at=statement_timestamp()-($3::int*interval '1 minute')
+    where owner_id=$1 and connection_id=$2`,
+    [owner, connection, minutes]
+  );
+  if (metadata)
+    await harness.queryRows(
+      `update linear_source_metadata set
+      last_confirmed_at=statement_timestamp()-interval '7 days'-($3::int*interval '1 minute')
+      where owner_id=$1 and resource_id in
+      (select resource_id from linear_work_observations where owner_id=$1 and connection_id=$2)`,
+      [owner, connection, minutes]
+    );
+}
+const maintenance = (owner: string = fixture.owner, limit = 100) =>
+  createLinearMaintenanceRepository(harness.database).purgeExpiredUnlinked(owner, limit);
+const available = (owner: string = fixture.owner) =>
+  createLinearAvailableWorkRepository(harness.database).list(owner, {
+    provider: "linear",
+    pageSize: 50,
+    state: "active",
+    includeArchived: false,
+    subIssues: "all",
+    unprojectedOnly: false
+  });
 
 describePostgres("Linear complete observation snapshots", () => {
   beforeAll(async () => {
@@ -599,6 +638,322 @@ describePostgres("Linear complete observation snapshots", () => {
     ).rejects.toMatchObject({ code: "invalid_input" });
     expect(await counts()).toEqual([
       { resources: 0, metadata: 0, observations: 0, tasks: 0, links: 0 }
+    ]);
+  });
+
+  it.each(["issue", "project"] as const)(
+    "purges expired unlinked %s content without deleting its identity",
+    async (kind) => {
+      const resource = syntheticLinearResource(kind);
+      const result = await confirm(await review([resource]));
+      await expire();
+      expect((await available()).items[0]?.binding).toBeNull();
+      expect(await maintenance()).toEqual({
+        skipped: false,
+        expiredObservations: 1,
+        expiredUnlinkedMetadata: 1
+      });
+      expect((await available()).items).toEqual([]);
+      expect(await counts()).toEqual([
+        { resources: 1, metadata: 0, observations: 0, tasks: 0, links: 0 }
+      ]);
+      expect(await maintenance()).toEqual({
+        skipped: false,
+        expiredObservations: 0,
+        expiredUnlinkedMetadata: 0
+      });
+      const renewed = await confirm(await review([resource]));
+      expect(renewed.resourceIds).toEqual(result.resourceIds);
+      expect((await available()).items[0]?.binding).not.toBeNull();
+    }
+  );
+
+  it.each([1, 10])(
+    "keeps data %s minutes into expiry and renews the original observation version",
+    async (minutes) => {
+      const resource = syntheticLinearResource();
+      await confirm(await review([resource]));
+      const before = await available();
+      const binding = before.items[0]!.binding!;
+      await expire(connectionId, fixture.owner, minutes);
+      expect((await available()).items[0]?.binding).toBeNull();
+      expect(await maintenance()).toEqual({
+        skipped: false,
+        expiredObservations: 0,
+        expiredUnlinkedMetadata: 0
+      });
+      await expect(
+        createLinearCaptureResourceRepository(harness.database).resolve(fixture.owner, {
+          ...binding,
+          expiresAt: before.captureExpiresAt
+        })
+      ).rejects.toBeInstanceOf(TaskConflictError);
+      await confirm(await review([resource]));
+      expect((await available()).items[0]?.binding?.observationVersion).toBe(2);
+      await expect(
+        createLinearCaptureResourceRepository(harness.database).resolve(fixture.owner, {
+          ...binding,
+          expiresAt: before.captureExpiresAt
+        })
+      ).rejects.toBeInstanceOf(TaskConflictError);
+      expect(await maintenance()).toEqual({
+        skipped: false,
+        expiredObservations: 0,
+        expiredUnlinkedMetadata: 0
+      });
+    }
+  );
+
+  it("purges unlinked metadata after the eleven-minute authority grace", async () => {
+    await confirm(await review([syntheticLinearResource()]));
+    await expire(connectionId, fixture.owner, 11);
+    expect(await maintenance()).toEqual({
+      skipped: false,
+      expiredObservations: 1,
+      expiredUnlinkedMetadata: 1
+    });
+  });
+
+  it("purges only the expired account while a fresh account preserves shared metadata", async () => {
+    const resource = syntheticLinearResource();
+    await confirm(await review([resource]));
+    const second = await seedConnection(fixture.otherViewer);
+    await confirm(await review([resource], second), second);
+    await expire(connectionId, fixture.owner, 1440, false);
+    expect(await maintenance()).toEqual({
+      skipped: false,
+      expiredObservations: 1,
+      expiredUnlinkedMetadata: 0
+    });
+    expect(await counts()).toEqual([
+      { resources: 1, metadata: 1, observations: 1, tasks: 0, links: 0 }
+    ]);
+    expect((await available()).items[0]?.binding?.connectionId).toBe(second);
+  });
+
+  it("does not let metadata's cascade bypass the per-account batch bound", async () => {
+    const resource = syntheticLinearResource();
+    await confirm(await review([resource]));
+    const second = await seedConnection(fixture.otherViewer);
+    await confirm(await review([resource], second), second);
+    await expire();
+    await expire(second);
+    expect(await maintenance(fixture.owner, 1)).toEqual({
+      skipped: false,
+      expiredObservations: 1,
+      expiredUnlinkedMetadata: 0
+    });
+    expect(await counts()).toEqual([
+      { resources: 1, metadata: 1, observations: 1, tasks: 0, links: 0 }
+    ]);
+    expect(await maintenance(fixture.owner, 1)).toEqual({
+      skipped: false,
+      expiredObservations: 1,
+      expiredUnlinkedMetadata: 1
+    });
+    expect(await counts()).toEqual([
+      { resources: 1, metadata: 0, observations: 0, tasks: 0, links: 0 }
+    ]);
+  });
+
+  it.each(["active", "completed", "trashed"] as const)(
+    "protects expired provenance for a %s task",
+    async (state) => {
+      const result = await confirm(await review([syntheticLinearResource()]));
+      const tasks = createTaskRepository(harness.database);
+      const task = await tasks.create(fixture.owner, {
+        title: "Canonical local task",
+        plannedDate: null,
+        plannedMinutes: null
+      });
+      await harness.queryRows(
+        "insert into task_integration_source_links(owner_id,task_id,resource_id,provider,direction_policy_version) values($1,$2,$3,'linear','linear.read-only.v1')",
+        [fixture.owner, task.id, result.resourceIds[0]!]
+      );
+      if (state === "completed")
+        await tasks.setCompletion(fixture.owner, task.id, true, new Date(), {
+          expectedVersion: task.version
+        });
+      if (state === "trashed")
+        await tasks.trash(fixture.owner, task.id, { expectedVersion: task.version });
+      await expire();
+      const before = await harness.queryRows("select * from tasks where owner_id=$1", [
+        fixture.owner
+      ]);
+      expect(await maintenance()).toEqual({
+        skipped: false,
+        expiredObservations: 0,
+        expiredUnlinkedMetadata: 0
+      });
+      expect(
+        await harness.queryRows("select * from tasks where owner_id=$1", [fixture.owner])
+      ).toEqual(before);
+      expect(await counts()).toEqual([
+        { resources: 1, metadata: 1, observations: 1, tasks: 1, links: 1 }
+      ]);
+      expect(
+        await createLinearTaskSourceRepository(harness.database).listForTask(fixture.owner, task.id)
+      ).toMatchObject([
+        {
+          connectionState: "connected",
+          sourceState: "unavailable",
+          externalHref: null,
+          title: "Synthetic issue"
+        }
+      ]);
+    }
+  );
+
+  it("keeps another owner's expired provider data and other provider identities unchanged", async () => {
+    const resource = syntheticLinearResource();
+    await confirm(await review([resource]));
+    const foreign = await seedConnection(fixture.otherViewer, fixture.otherOwner);
+    await confirm(
+      await review([resource], foreign, fixture.otherOwner),
+      foreign,
+      fixture.otherOwner
+    );
+    await expire();
+    await expire(foreign, fixture.otherOwner);
+    const gmailId = randomUUID();
+    const digest = hash(
+      JSON.stringify([
+        "uredan-source-identity-v1",
+        fixture.owner,
+        "gmail",
+        "mail.google.com",
+        "message",
+        gmailId
+      ])
+    );
+    await harness.queryRows(
+      "insert into integration_source_resources(owner_id,provider,provider_instance,resource_type,immutable_resource_id,source_identity_digest) values($1,'gmail','mail.google.com','message',$2,$3)",
+      [fixture.owner, gmailId, digest]
+    );
+    const before = await harness.queryRows(
+      "select * from integration_source_resources order by owner_id,id"
+    );
+    const foreignBefore = await harness.queryRows(
+      "select * from linear_work_observations where owner_id=$1",
+      [fixture.otherOwner]
+    );
+    expect(await maintenance()).toEqual({
+      skipped: false,
+      expiredObservations: 1,
+      expiredUnlinkedMetadata: 1
+    });
+    expect(
+      await harness.queryRows("select * from integration_source_resources order by owner_id,id")
+    ).toEqual(before);
+    expect(
+      await harness.queryRows("select * from linear_work_observations where owner_id=$1", [
+        fixture.otherOwner
+      ])
+    ).toEqual(foreignBefore);
+    expect((await available(fixture.otherOwner)).items).toHaveLength(1);
+  });
+
+  it.each([31, 19])("skips an owner with a busy namespace %s lock", async (namespace) => {
+    await confirm(await review([syntheticLinearResource()]));
+    await expire();
+    const connection = await harness.connect();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let pending: ReturnType<typeof maintenance> | undefined;
+    try {
+      await connection.queryRows("begin");
+      await connection.queryRows(
+        "select pg_advisory_xact_lock(hashtextextended($1::text,$2::bigint))",
+        [fixture.owner, namespace]
+      );
+      pending = maintenance();
+      expect(
+        await Promise.race([
+          pending,
+          new Promise((_, reject) => {
+            timer = setTimeout(
+              () => reject(new Error("Cleanup waited behind an owner lock.")),
+              3000
+            );
+          })
+        ])
+      ).toEqual({ skipped: true, expiredObservations: 0, expiredUnlinkedMetadata: 0 });
+    } finally {
+      if (timer) clearTimeout(timer);
+      await connection.queryRows("rollback");
+      await connection.close();
+      await pending;
+    }
+    expect(await maintenance()).toEqual({
+      skipped: false,
+      expiredObservations: 1,
+      expiredUnlinkedMetadata: 1
+    });
+  });
+
+  it("skips an active owner deletion fence and resumes after expiry", async () => {
+    await confirm(await review([syntheticLinearResource()]));
+    await expire();
+    await harness.queryRows(
+      "insert into calendar_account_deletion_fences(owner_id,claim_token,claim_expires_at) values($1,gen_random_uuid(),clock_timestamp()+interval '1 minute')",
+      [fixture.owner]
+    );
+    expect(await maintenance()).toEqual({
+      skipped: true,
+      expiredObservations: 0,
+      expiredUnlinkedMetadata: 0
+    });
+    await harness.queryRows(
+      "update calendar_account_deletion_fences set claim_expires_at=clock_timestamp()-interval '1 minute',updated_at=clock_timestamp()-interval '2 minutes' where owner_id=$1",
+      [fixture.owner]
+    );
+    expect(await maintenance()).toEqual({
+      skipped: false,
+      expiredObservations: 1,
+      expiredUnlinkedMetadata: 1
+    });
+  });
+
+  it("rolls back expired observation deletion if metadata cleanup fails", async () => {
+    await confirm(await review([syntheticLinearResource()]));
+    await expire();
+    const before = await harness.queryRows(
+      "select * from linear_work_observations where owner_id=$1",
+      [fixture.owner]
+    );
+    await harness.queryRows(
+      "create function linear_retention_test_failure() returns trigger language plpgsql as $$ begin raise exception 'synthetic retention failure'; end $$"
+    );
+    await harness.queryRows(
+      "create trigger linear_retention_test_failure before delete on linear_source_metadata for each row execute function linear_retention_test_failure()"
+    );
+    try {
+      await expect(maintenance()).rejects.toMatchObject({
+        cause: { code: "P0001", message: "synthetic retention failure" }
+      });
+      expect(
+        await harness.queryRows("select * from linear_work_observations where owner_id=$1", [
+          fixture.owner
+        ])
+      ).toEqual(before);
+      expect(await counts()).toEqual([
+        { resources: 1, metadata: 1, observations: 1, tasks: 0, links: 0 }
+      ]);
+    } finally {
+      await harness.queryRows(
+        "drop trigger linear_retention_test_failure on linear_source_metadata"
+      );
+      await harness.queryRows("drop function linear_retention_test_failure()");
+    }
+  });
+
+  it("rejects malformed owners and unsafe cleanup batch bounds without deleting data", async () => {
+    await confirm(await review([syntheticLinearResource()]));
+    await expire();
+    await expect(maintenance("not-an-owner")).rejects.toMatchObject({ name: "ZodError" });
+    for (const limit of [0, 501, 1.5, Number.NaN])
+      await expect(maintenance(fixture.owner, limit)).rejects.toMatchObject({ name: "ZodError" });
+    expect(await counts()).toEqual([
+      { resources: 1, metadata: 1, observations: 1, tasks: 0, links: 0 }
     ]);
   });
 });
