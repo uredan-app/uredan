@@ -310,6 +310,87 @@ workspace grants and rollout certification remain LIN-03/LIN-08/LIN-12 work.
 
 ## Verification plan
 
+### Available work composition refinement (2026-10-09)
+
+This frequent, optional journey extends the existing Planner/Tasks source rail:
+select a configured source, find a row, then Add or Add to. Braindump, ordinary
+task capture and planning retain their steps; the standard-flow step delta is
+zero. Linear projects add one planning task, while issue rows retain their own
+project/parent context. No project tree, List, setup control, destination or
+recurring prompt is introduced.
+
+The current `AvailableWorkPanel`, `WorkSourceTabs`, GitHub hook, Planner/Tasks
+composition and stories were traced before UI implementation. The built
+Default story was inspected at 1280 px and 375 px through the in-app browser.
+Its filter menu opens from the rail header, focuses its first refinement and
+returns focus to the trigger on Escape. Add to opens the existing destination
+picker; Escape returns focus to that row's trigger. Mobile keeps the same
+controls in place with the existing larger touch targets. Storybook uses
+synthetic rows and proves presentation only; no authenticated live Linear
+workspace is available. Existing GitHub e2e and hook suites supply the host
+journey baseline.
+
+The [Linear issue](https://linear.app/docs/creating-issues) and
+[project](https://linear.app/docs/projects) contracts were revalidated today:
+issues belong to one team, while projects may span teams and use broader date
+timeframes. [Sunsama's contextual Add/drag pattern](https://help.sunsama.com/docs/integrations/linear/)
+and [Akiflow's project/status/sub-issue refinements](https://product.akiflow.com/en/help/articles/1028587-linear)
+still support the accepted insertion point. Their automatic import and status
+synchronization remain outside this Uredan contract. Authenticated competitor
+UIs were not inspected; these are official help sources. The original research
+and ADR 0052 already accept the same pattern, so no additional workflow or ADR
+decision is needed.
+
+Choose explicit provider-discriminated row and refinement presentation inside
+the shared panel. Keep the SidePanel, source tabs, search, kind tabs,
+TaskDayPicker, row actions and load-more controls. Separate provider panels
+would duplicate focus/recovery behavior; pretending Linear has a GitHub
+repository or PR lifecycle would misstate its data. Brand tokens, Figtree,
+Stone surfaces, radii and Lucide remain unchanged. Public reusable UI and its
+stories precede Planner/Tasks composition.
+
+Linear gets All / Issues / Projects and optional workspace, account, team,
+project, normalized status, relationship, sub-issue, archived and updated
+refinements in the existing anchored filter menu. Project selection describes
+source work in that project; a project resource remains a distinct row. An
+explicit Issues without a project refinement preserves standalone work.
+Bounded team/project choices expose facet-name search when the first page is
+limited, without losing the selected value. Filters, pagination, seen/new-ID
+ledgers and pending requests stay owner/provider-scoped across source switches.
+Changing filters starts a fresh cursor; switching a source preserves its own
+query and does not acknowledge the other source's rows.
+
+Loading and empty/no-match states stay inside the panel. Read-only/offline,
+stale/unknown status and missing capture authority disable Add/Add to/drag but
+retain approved readable context. A missing validated backlink renders text,
+never a fabricated link. Permission/provider errors remain scoped to that
+source; failed Add preserves the row and reports its own error without hiding
+other results. Loading more preserves loaded rows. Exact already-linked
+results announce the existing task, without claiming creation, movement or
+Trash restoration. New captures alone insert a canonical task into host state.
+After a removed focused row, focus moves to its next available row or panel
+search; rejected capture keeps focus. Source switching stays on the chosen tab.
+Escape first closes a filter/picker, then follows the host rail behavior.
+
+Desktop drag remains an explicit alternative to identical keyboard/touch
+Add/Add to. Buttons/links do not initiate drag, and no task exists at drag start.
+Only a rendered writable deterministic target submits capture; outside,
+canceled, ambiguous and read-only targets create nothing. New source UI adds
+no animation; existing transitions respect reduced motion. Local unlink/Undo
+and task deletion retain their separate source-detail contract and never
+publish a provider mutation.
+
+Verification before host composition covers shared light/dark/narrow,
+loading/empty/error/read-only/stale/unknown/disabled/mixed-kind stories,
+keyboard focus, picker cancellation, filters, accessible source text and a11y.
+Hook tests cover strict DTOs/backlinks, independent filter/cursor/seen state,
+abort/stale-response races, row failures and committed-result retry. Planner
+and Tasks e2e then cover both providers at desktop and 375 px, keyboard/touch,
+200% zoom, source switches, project one-task capture, valid/canceled/invalid
+drag, announcements and focus. Repeat GitHub Issues/PRs/Discussions and
+Braindump capture to establish unchanged steps and placement. Live provider
+conformance and runtime registration remain LIN-08/LIN-12 gates.
+
 ### Observation persistence evidence (2026-10-09)
 
 The inert persistence port confirms a whole bounded observation refresh under
