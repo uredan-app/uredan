@@ -412,6 +412,20 @@ drag, announcements and focus. Repeat GitHub Issues/PRs/Discussions and
 Braindump capture to establish unchanged steps and placement. Live provider
 conformance and runtime registration remain LIN-08/LIN-12 gates.
 
+Client composition keeps the Linear v3 reader and v2 capture transport separate
+from the frozen GitHub reader. The browser validates only bounded display and
+wire fields, exact approved source links and response agreement; owner, scope,
+entitlement, identity and placement authority stay in the shared server use
+case. Queries retain one update-time reference across pages. Aborted or late
+responses cannot populate a different owner/provider/filter state. Capture
+stores the exact submitted handle, destination and receipt key until its result
+is known: an uncertain response retries that immutable request, without
+minting a new key or changing its destination. An inline retry explains that
+original destination. Only a confirmed created result inserts a task into host
+state; already-linked results announce the existing task without moving or
+restoring it. Client validation errors retain safe copy and never expose raw
+provider bodies, signed handles or connection credentials.
+
 Shared presentation validation (2026-10-09): `pnpm check`, `pnpm build`, and
 `pnpm storybook:test` pass, including 555 stories in 78 files. Focused panel and
 Select interaction/a11y coverage passes 41 cases; the filter helper also has
