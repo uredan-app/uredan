@@ -192,13 +192,17 @@ export const ProjectRequired: Story = {
   args: { allowNoProject: false },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
+    const project = canvas.getByRole("combobox", { name: "Project" });
     await expect(canvas.getByRole("button", { name: "Review issue" })).toBeDisabled();
-    await userEvent.click(canvas.getByRole("combobox", { name: "Project" }));
-    await userEvent.click(
-      await within(canvasElement.ownerDocument.body).findByRole("option", {
-        name: "Planner improvements"
-      })
-    );
+    await userEvent.click(project);
+    const option = await within(canvasElement.ownerDocument.body).findByRole("option", {
+      name: "Planner improvements"
+    });
+    await userEvent.click(option);
+    // The value commits before the animated popup and focus trap close.
+    // Verify settled selection/focus before Storybook's accessibility scan.
+    await waitFor(() => expect(option).not.toBeVisible());
+    await waitFor(() => expect(project).toHaveFocus());
     await expect(canvas.getByRole("button", { name: "Review issue" })).toBeEnabled();
   }
 };

@@ -1891,3 +1891,14 @@ schema, and app, website and Storybook builds pass. CI includes the new receipt
 file in its explicit PostgreSQL job. This verifies inert persistence and
 cleanup; it does not certify dispatch, source creation, transport recovery or
 live Linear behavior.
+
+The first PR CI run exposed an existing Project Required story race: its
+selected value enabled Review issue before the animated Base UI popup and
+focus trap closed. The story now awaits a hidden option and restored
+project-trigger focus before the unchanged accessibility scan. No production
+component, animation or accessibility rule changes; the settled selection and
+focus assertions cover the actual interaction boundary.
+All 19 focused issue-review stories and the complete 602-story interaction/
+accessibility suite pass locally after this synchronization fix; root checks
+pass again. The failed first CI attempt is retained as diagnostic evidence and
+cannot serve as merge validation for the final head.
