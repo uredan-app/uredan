@@ -2427,6 +2427,56 @@ export const taskIntegrationSourceLinks = pgTable(
   ]
 );
 
+// Minimal local capture evidence survives account disconnect. It contains no
+// provider credential, draft, raw request, or temporary authority handle.
+export const linearTaskCaptureReceipts = pgTable(
+  "linear_task_capture_receipts",
+  {
+    ownerId: uuid("owner_id")
+      .notNull()
+      .references(() => profiles.userId, { onDelete: "cascade" }),
+    idempotencyKey: uuid("idempotency_key").notNull(),
+    requestDigest: text("request_digest").notNull(),
+    provider: text("provider").$type<"linear">().notNull().default("linear"),
+    resourceId: uuid("resource_id").notNull(),
+    taskId: uuid("task_id").notNull(),
+    linkId: uuid("link_id").notNull(),
+    created: boolean("created").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).notNull().defaultNow()
+  },
+  (table) => [
+    primaryKey({
+      columns: [table.ownerId, table.idempotencyKey],
+      name: "linear_task_capture_receipts_pk"
+    }),
+    foreignKey({
+      columns: [table.taskId],
+      foreignColumns: [tasks.id],
+      name: "linear_task_capture_receipts_task_fk"
+    }).onDelete("cascade"),
+    foreignKey({
+      columns: [table.ownerId, table.linkId],
+      foreignColumns: [taskIntegrationSourceLinks.ownerId, taskIntegrationSourceLinks.id],
+      name: "linear_task_capture_receipts_owned_link_fk"
+    }).onDelete("cascade"),
+    foreignKey({
+      columns: [table.ownerId, table.resourceId, table.provider],
+      foreignColumns: [
+        integrationSourceResources.ownerId,
+        integrationSourceResources.id,
+        integrationSourceResources.provider
+      ],
+      name: "linear_task_capture_receipts_owned_resource_fk"
+    }).onDelete("cascade"),
+    check(
+      "linear_task_capture_receipts_digest_valid",
+      sql`${table.requestDigest} ~ '^[a-f0-9]{64}$'`
+    ),
+    check("linear_task_capture_receipts_provider_valid", sql`${table.provider} = 'linear'`),
+    index("linear_task_capture_receipts_owner_task_idx").on(table.ownerId, table.taskId)
+  ]
+);
+
 // Inert Linear storage. Generic resources remain the canonical identity authority;
 // the writer must verify raw identity and provider subject before using these rows.
 export const linearConnectionScopes = pgTable(

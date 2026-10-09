@@ -418,6 +418,20 @@ deduplication, receipt replay, notes/minutes/date defaults, points/timeframes,
 task lifecycle and unchanged GitHub/Gmail paths. Rollback disables new capture
 callers while preserving canonical tasks and retained source information.
 
+The inert LIN-07 database writer now implements that atomic capture boundary.
+It requires a fresh exact provider projection, a current discovery lease and a
+server assertion for owner entitlement and rollout; no browser, MCP or job calls
+it yet. Minimal receipts use existing owned-link/resource foreign keys and a
+task foreign key, with explicit owner and exact-association checks in the writer
+and receipt reader. It creates only a new task or returns the existing owned
+association, including Trash. The expand-only receipt migration adds no
+constraints or indexes to existing tables. Deterministic PostgreSQL fixtures
+exercise both resource kinds, canonical drafts and anchored placement,
+cross-account concurrency, exact retry, account purge, owner/task deletion,
+changed authority and expiry during insertion. Public browser/MCP capture and
+the rendered panel/drag journey remain pending and are not certified by these
+internal tests.
+
 The internal refresh adapter now joins the bounded issue/project read session
 to that transaction. Synthetic provider-to-PostgreSQL cases cover complete
 commit, partial GraphQL errors preserving the prior snapshot, independent

@@ -968,8 +968,8 @@ task or Azure DevOps resource is mutated.
 
 Linear remains absent from the runtime provider registry. The OAuth adapter,
 credential envelope, refresh repository and authenticated account coordinator
-do not prove live provider conformance. The Settings UI and work adapters follow
-in separate slices. Keep
+do not prove live provider conformance. Settings and stored browser/MCP browsing
+are present; capture adapters and reviewed issue creation remain incomplete. Keep
 `UREDAN_LINEAR_ENABLED=false` and `UREDAN_LINEAR_ISSUE_CREATE_ENABLED=false`
 until browser/MCP observation and capture adapters and isolated provider
 verification ship. Do not enable these gates
@@ -1015,6 +1015,25 @@ constraints. Rollback leaves both gates off and retains the additive table for
 a forward fix; no destructive migration or credential backfill is needed.
 Live proof of consent overlap, refresh replay, revocation blast radius and
 issue creation remains part of LIN-08/LIN-12.
+
+Migration `0051_linear_capture_receipts.sql` adds only the dedicated, minimal
+Linear task-capture receipt table, its owner/link/resource/task foreign keys,
+and a new-table index. Existing tables, constraints, and deployed GitHub/Gmail
+writers remain unchanged. Capture resolves the exact owned resource and current
+account grant/scope/observation under the connection and task-owner locks,
+confirms only that resource, and commits its canonical task, local source link,
+ordering and receipt together. A missing server entitlement/rollout assertion
+keeps the writer unavailable. There is no runtime capture caller in this slice.
+The browser/MCP capability and UI are separate remaining LIN-07 work.
+
+Committed receipt replay returns the original local result without provider I/O
+or task/projection writes; it remains owner- and entitlement-scoped and cannot
+reuse a key for another request. Account disconnect preserves the receipt and
+canonical task; permanent task/link or owner deletion cascades minimal receipts.
+Rollback keeps both Linear gates off, leaves the additive table and retained
+source/task information for a forward fix, and never rolls the database back
+or writes a Linear issue/project. Live provider confirmation and rollout
+certification remain unverified until LIN-08/LIN-12.
 
 The protected coordinator provides connect, callback, account listing,
 reconnect, targeted issue-permission and disconnect routes. OAuth state is
