@@ -62,6 +62,10 @@ surface. There is no additional destination or automatic import.
   editable review of the exact account, workspace, team, title, description,
   and optional project. Notes enter the description only by explicit selection.
   Attachments, checklists, recurrence, and other task properties are not exported.
+- Owned active and completed tasks may prepare an issue. Trash, permanently
+  deleted tasks and read-only entitlements cannot prepare or publish. An active
+  Linear source blocks additional creation; use the retained source action.
+  Preparation uses a separate client permission and does not grant publication.
 - Confirmation publishes one real issue, with copy explaining its visibility
   and possible Linear notifications. Preparation and cancel have no remote
   effect. Success exposes **Open in Linear**. Unlink is local and never deletes

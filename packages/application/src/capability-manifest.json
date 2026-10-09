@@ -2999,6 +2999,27 @@
         "adr": "docs/adr/0052-linear-work-sources-and-reviewed-issue-creation.md",
         "reason": "A dedicated trusted scheduler principal refreshes bounded source projections for an explicit server-configured owner cohort under exact manifest/read rollout authority. Browser/MCP user principals cannot initiate the job; capture and publication authority are excluded."
       }
+    },
+    {
+      "id": "external_issue_reviews.prepare_v1",
+      "description": "Prepare an expiring exact-content Linear issue review without publishing or exporting task notes implicitly. Live creation remains separately gated.",
+      "application": "external_issue_reviews.prepare_v1",
+      "authentication": "required",
+      "data": "user",
+      "mode": "read",
+      "inputSchema": "external_issue_reviews.prepare_v1.input.v1",
+      "outputSchema": "external_issue_reviews.prepare_v1.output.v1",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/task-system/tasks/[taskId]/external-issue-review/route.ts",
+        "operation": "POST"
+      },
+      "mcp": {
+        "tool": "external_issue_review_prepare_v1",
+        "scope": "external-issue-reviews:read",
+        "additionalScopes": ["tasks:read"]
+      },
+      "exemption": null
     }
   ]
 }

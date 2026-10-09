@@ -53,6 +53,33 @@ registration requires deterministic provider conformance and browser/MCP parity.
 Hosted read/create enablement requires the separate live evidence gates. Keep
 GitHub transition authority and Gmail-owned draft contracts unchanged.
 
+The additive `external_issue_reviews.prepare_v1` capability now shares
+`POST /api/task-system/tasks/[taskId]/external-issue-review` and the MCP
+`external_issue_review_prepare_v1` tool. It requires `tasks:read` plus the
+separate `external-issue-reviews:read` client permission and writable access.
+Active/completed owned tasks may prepare; Trash, permanent deletion and an
+active Linear source reject. Preparation reads only the exact selected team
+and optional compatible project through fixed metadata operations under a
+connection lease and current grant/scope/owner/cohort/manifest fences. It does
+not implicitly export notes or other task properties.
+
+The response includes the complete edited title/description, authenticated
+`/planner?task=<UUID>` backlink, exact destination/account context and a
+Backlog/Triage candidate explicitly marked unverified. It discloses missing
+create consent, possible issue visibility/notifications and
+`publicationAuthorized: false`. A ten-minute opaque AES-GCM handle binds IDs,
+revisions, policy/catalog/content/review digests and exact expiry to its owner;
+reviewed text is returned only to the caller and is not stored in the handle,
+database or telemetry. Preparation/cancel makes no publishing request. Internal
+review validation re-reads current authority and metadata and requires renewed
+review after edits, task/source changes, consent escalation, scope/grant/policy
+or destination changes. The handle cannot authorize publication by itself.
+The capability stays unavailable without exact runtime registration and the
+independent creation gate. MCP exposes it only under the global creation policy
+and checks the protected owner when called. No live verdict, issue mutation,
+publication receipt/recovery, inline editor or deployment enablement is claimed
+by this preparation contract; those remain LIN-08/LIN-09/LIN-10/LIN-12 work.
+
 Linear resources use workspace and resource UUID identity independent of
 connections, team identifiers, and URL slugs. Read OAuth is user-actor account
 authority; selected teams/projects are Uredan restrictions. `issues:create` is a

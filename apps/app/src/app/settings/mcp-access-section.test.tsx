@@ -191,3 +191,23 @@ describe("formatMcpConnectionDate", () => {
     expect(formatMcpConnectionDate("not-a-date", "Europe/Zagreb")).toBe("Date unavailable");
   });
 });
+
+it("displays the granted issue-preparation permission without publication authority", () => {
+  const html = renderToStaticMarkup(
+    <McpAccessSection
+      {...baseProps}
+      connections={[
+        {
+          id: "review-grant",
+          clientLabel: "Planning client",
+          scopes: ["tasks:read", "external-issue-reviews:read"],
+          connectedAt: null,
+          lastUsedAt: null
+        }
+      ]}
+    />
+  );
+  expect(html).toContain("Prepare external issue reviews (external-issue-reviews:read)");
+  expect(html).not.toContain("Publish Linear issues");
+  expect(html).not.toContain("Create reviewed external drafts");
+});
