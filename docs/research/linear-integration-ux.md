@@ -1462,3 +1462,90 @@ expand-only chain applies to the isolated synthetic PostgreSQL database, and
 the schema/migration gate passes. Root checks and all three product/Storybook
 builds pass; actual hosted scheduling, alert delivery, capacity and provider
 conformance remain unverified.
+
+### Scheduled Linear reconciliation UX impact (2026-10-09)
+
+**Outcome and frequency.** Keep selected source context current without an owner
+step and without changing canonical tasks. Reuse the accepted Settings,
+Available work and retained-source states. Normal planning, capture, completion,
+keyboard/touch interaction and focus retain a zero-step delta. Provider closure,
+archive, move or access loss changes source availability, never local task
+properties. No new UI primitive, logo, token, story variant or navigation is
+needed; the existing brand and product UI guides remain applicable.
+
+**Journey and current evidence.** The bounded read adapter already includes
+archived resources, filtered `updatedAt` reads, exact UUID reads, fixed metadata
+selections and private single-use pagination. The observation coordinator owns
+connection leases, revision checks and persisted provider backoff. Stored
+browser/MCP readers and retained source details consume the same observations;
+there is no scheduled observation caller yet. The accepted Linear research and
+ADR 0052 cover the exact source-state pattern, so a new competitor comparison
+would not change this extension. Linear's official GraphQL, pagination,
+filtering and rate-limit guidance were revalidated on 2026-10-09: recent filtered
+reads are preferable to blanket per-item polling; partial errors and incomplete
+pages cannot establish absence. Optional webhooks remain excluded from this
+slice and cannot replace authoritative reads.
+
+**Options and decision.** Reject refreshing every selected resource on every
+browser read, an integration inbox, recurring Planner prompts and webhook-only
+freshness. Use one authenticated internal scheduled application capability,
+connection-scoped durable scheduling/watermarks and the existing discovery
+lease. Claim at most four connections per tick from an explicit bounded owner
+cohort; rotate attempted connections, skip active claims and honor persisted
+backoff. Incremental reads overlap the last successful database-clock start by
+two minutes. First use, changed grant/scope and hourly reconciliation use complete
+selected-scope reads. A complete refresh may make omissions stale but cannot
+prove deletion. Incremental omission changes nothing. A bounded rotating exact
+read set checks retained links, including completed/Trash tasks; null or proven
+out-of-scope results make only that connection's observation unavailable.
+Other authorized accounts retain their independent source authority.
+
+**State and data contract.** Persist watermarks, complete-reconciliation time,
+linked-read position and the five-minute due time only with a fully validated
+observation transaction and current owner/connection/claim/grant/scope fences.
+Partial GraphQL results, failed pages, rate limits, replaced authority or late
+leases cannot advance progress or regress retained projections. A failed owner
+or connection does not stop another. All requests and writes recheck default-off
+rollout and exact manifest registration. Disable/disconnect/deletion stops new
+provider work; retention and local source/task reads remain independent. No
+provider mutation, description/comment/body retention or task write is added.
+Numeric aggregate route telemetry never includes identities, cursors, titles,
+URLs, credentials or raw provider errors.
+
+**Responsive/accessibility and recovery.** Desktop/375 px, keyboard, touch,
+focus and reduced-motion controls retain existing behavior because no control
+or geometry changes. Background refresh does not move focus or replace current
+input. Existing loading, stale, empty, error, read-only, offline and disconnected
+copy remains truthful after canonical reads. No client optimism or destructive
+confirmation applies. A failure retains the old watermark and source identity;
+a later bounded run retries. Rolling deployment uses an additive connection
+state table; rollback stops the schedule, preserves compatible observations and
+leaves the additive table for a forward fix. A configured cadence is not proof
+of a deployed freshness objective; measure queue capacity and provider budgets
+before enablement.
+
+**Verification.** Test the full authenticated route → trusted application job →
+real PostgreSQL → synthetic fixed GraphQL responses → browser/MCP-backed source
+reads. Cover first/full/incremental refresh, overlap and omission semantics,
+complete omission, provider timestamp regression, scope/grant/lease replacement,
+paused/deleted owners, concurrent ticks, persisted backoff, one-account failure,
+linked exact-read rotation/null/out-of-scope results, shared accounts and intact
+canonical task rows. Re-run existing capture, source/details/Unlink and all Linear
+PostgreSQL regressions, safe migration/schema and package/MCP/root gates, builds
+and required exact-head PR CI. Actual live OAuth, hosted schedule/capacity,
+permission loss and outbound creation certification remain LIN-08/LIN-12 gates.
+
+**Implemented local verification.** All 225 Linear PostgreSQL cases and all 83
+app PostgreSQL cases pass against an isolated synthetic database, including 17
+new scheduling/progress cases and 20 real scheduled-route cases through the
+fixed GraphQL adapter. The route cases verify shared available-item reads,
+complete/incremental omission, exact linked closure/cancel/archive/scope/access
+changes, unchanged active/completed/Trash task rows, later-page and partial-result
+rollback, changed grants/scopes/rollout and default-off/auth/cohort boundaries.
+Concurrent queue selection, exact link rotation, owner deletion and owned cleanup
+are covered. Seventeen application cases and 36 focused telemetry/alert-policy
+cases pass. Root checks pass (2,107 app tests and 83 conditional PostgreSQL skips,
+with those integrations run separately), all three builds pass, and all 54
+expand-only migrations apply with schema parity. The existing ledger entries
+and schema objects remain unchanged. Actual hosted scheduling, alert delivery,
+representative capacity and live provider/outbound conformance remain unverified.

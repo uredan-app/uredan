@@ -2595,6 +2595,52 @@ export const linearMaintenanceOwners = pgTable(
   ]
 );
 
+export const linearConnectionSyncStates = pgTable(
+  "linear_connection_sync_states",
+  {
+    ownerId: uuid("owner_id").notNull(),
+    connectionId: uuid("connection_id").notNull(),
+    grantRevision: integer("grant_revision").notNull(),
+    scopeVersion: integer("scope_version").notNull(),
+    version: integer("version").notNull().default(1),
+    watermark: timestamp("watermark", { withTimezone: true, mode: "date" }),
+    completeReconciledAt: timestamp("complete_reconciled_at", { withTimezone: true, mode: "date" }),
+    linkedCursor: uuid("linked_cursor"),
+    nextSyncAt: timestamp("next_sync_at", { withTimezone: true, mode: "date" })
+      .notNull()
+      .defaultNow(),
+    lastAttemptAt: timestamp("last_attempt_at", { withTimezone: true, mode: "date" })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" }).notNull().defaultNow()
+  },
+  (table) => [
+    primaryKey({
+      columns: [table.ownerId, table.connectionId],
+      name: "linear_connection_sync_states_pk"
+    }),
+    foreignKey({
+      columns: [table.ownerId, table.connectionId],
+      foreignColumns: [integrationConnections.ownerId, integrationConnections.id],
+      name: "linear_connection_sync_states_connection_fk"
+    }).onDelete("cascade"),
+    index("linear_connection_sync_states_due_idx").on(
+      table.nextSyncAt,
+      table.lastAttemptAt,
+      table.ownerId,
+      table.connectionId
+    ),
+    check(
+      "linear_connection_sync_states_revisions_valid",
+      sql`${table.grantRevision} >= 1 and ${table.scopeVersion} >= 1 and ${table.version} >= 1`
+    ),
+    check(
+      "linear_connection_sync_states_times_valid",
+      sql`(${table.watermark} is null or ${table.watermark} <= ${table.updatedAt}) and (${table.completeReconciledAt} is null or ${table.completeReconciledAt} <= ${table.updatedAt}) and ${table.lastAttemptAt} <= ${table.updatedAt} and ${table.nextSyncAt} <= ${table.updatedAt} + interval '15 minutes'`
+    )
+  ]
+);
+
 export const linearSourceMetadata = pgTable(
   "linear_source_metadata",
   {

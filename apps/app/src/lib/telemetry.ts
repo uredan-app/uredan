@@ -54,6 +54,9 @@ export const TELEMETRY_DETAIL_KEYS = [
   "expiredObservations",
   "expiredUnlinkedMetadata",
   "pendingOwners",
+  "pendingConnections",
+  "oldestSyncSeconds",
+  "oldestReconciliationSeconds",
   "backlogLimited",
   "oldestPendingSeconds",
   "failed",
@@ -132,11 +135,14 @@ const FORBIDDEN_VALUE_PATTERNS: readonly RegExp[] = [
   /^[0-9]{12,19}$/ // payment account number
 ];
 
-const RETENTION_COUNTER_MAXIMUM: Readonly<Record<string, number>> = {
+const MAINTENANCE_COUNTER_MAXIMUM: Readonly<Record<string, number>> = {
   expiredOAuthTransactions: 400,
   expiredObservations: 400,
   expiredUnlinkedMetadata: 400,
   pendingOwners: 1000,
+  pendingConnections: 1000,
+  oldestSyncSeconds: 2147483647,
+  oldestReconciliationSeconds: 2147483647,
   oldestPendingSeconds: 2147483647
 };
 
@@ -265,7 +271,7 @@ export function sanitizeTelemetryDetail(
       redactedFieldCount += 1;
       continue;
     }
-    const maximum = RETENTION_COUNTER_MAXIMUM[key];
+    const maximum = MAINTENANCE_COUNTER_MAXIMUM[key];
     if (
       (maximum !== undefined &&
         (typeof value !== "number" ||

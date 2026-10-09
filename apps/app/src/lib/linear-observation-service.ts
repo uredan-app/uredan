@@ -16,12 +16,14 @@ import {
   createLinearAdministrationRepository,
   createLinearConnectionRepository,
   createLinearObservationRepository,
+  createLinearReconciliationRepository,
   IntegrationConnectionError,
   LinearObservationError,
   type IntegrationConnectionRepository,
   type LinearAdministrationRepository,
   type LinearObservationRepository
 } from "@uredan/db";
+import type { LinearReconciliationPlan, LinearReconciliationRepository } from "@uredan/db";
 import { z } from "zod";
 
 import {
@@ -44,7 +46,8 @@ type Access = ReturnType<typeof createLinearIntegrationService>["access"];
 type Provider = Pick<
   ReturnType<typeof createLinearWorkProvider>,
   "listIssues" | "listProjects" | "getWorkspaceContext"
->;
+> &
+  Partial<Pick<ReturnType<typeof createLinearWorkProvider>, "getResource">>;
 type Dependencies = {
   administration?: Pick<LinearAdministrationRepository, "getScope">;
   connections?: Pick<
@@ -55,7 +58,9 @@ type Dependencies = {
     | "completeConnectionDiscoveryClaim"
     | "releaseConnectionDiscoveryClaim"
   >;
-  observations?: Pick<LinearObservationRepository, "confirmSnapshot">;
+  observations?: Pick<LinearObservationRepository, "confirmSnapshot"> &
+    Partial<Pick<LinearObservationRepository, "confirmRefresh">>;
+  reconciliation?: Pick<LinearReconciliationRepository, "prepare">;
   access?: Access;
   environment?: LinearIntegrationEnvironment;
   registry?: IntegrationProviderRegistry;
@@ -85,8 +90,8 @@ function safeError(error: unknown) {
   return new LinearIntegrationServiceError("unavailable");
 }
 
-/** Internal observation adapter. No route, MCP tool or scheduled job calls it
- * until the exact provider manifest is registered and rollout is authorized. */
+/** Bounded provider adapter; scheduled use still requires exact registration
+ * and explicit read rollout. It never captures a task or publishes. */
 export function createLinearObservationService(dependencies: Dependencies = {}) {
   const environment = dependencies.environment ?? process.env;
   const registry = dependencies.registry ?? integrationProviderRegistry;
@@ -96,6 +101,7 @@ export function createLinearObservationService(dependencies: Dependencies = {}) 
   let observations = dependencies.observations;
   let access = dependencies.access;
   let deletion = dependencies.ownerDeletionFence;
+  let reconciliation = dependencies.reconciliation;
   const scopes = () => (administration ??= createLinearAdministrationRepository());
   const accounts = () => (connections ??= createLinearConnectionRepository());
   const writer = () => (observations ??= createLinearObservationRepository());
@@ -159,7 +165,8 @@ export function createLinearObservationService(dependencies: Dependencies = {}) 
 
   async function refresh(
     ownerIdValue: string,
-    accountIdValue: string
+    accountIdValue: string,
+    scheduled = false
   ): Promise<LinearObservationRefreshResult> {
     let claim: { claimToken: string; claimExpiresAt: Date } | undefined;
     let ownerId: string | undefined;
@@ -187,6 +194,13 @@ export function createLinearObservationService(dependencies: Dependencies = {}) 
       if (discovery.kind !== "claimed")
         return { status: discovery.kind, accountId, retryAt: discovery.retryAt.toISOString() };
       claim = discovery.claim;
+      const progress: LinearReconciliationPlan | undefined = scheduled
+        ? await (reconciliation ??= createLinearReconciliationRepository()).prepare(
+            ownerId,
+            accountId,
+            claim.claimToken
+          )
+        : undefined;
       const grant = await (access ??= createLinearIntegrationService({ environment, now }).access)(
         ownerId,
         accountId
@@ -216,6 +230,7 @@ export function createLinearObservationService(dependencies: Dependencies = {}) 
         fetch: dependencies.fetch
       });
       const resources: LinearWorkResourceV1[] = [];
+      const unavailableResourceIds: string[] = [];
       const workspaceContext = () => {
         const parsed = z
           .object({
@@ -245,7 +260,8 @@ export function createLinearObservationService(dependencies: Dependencies = {}) 
           if (++pages > 250) throw new LinearWorkProviderError("budget_exceeded");
           const page = await (kind === "issue" ? provider.listIssues : provider.listProjects)({
             scope: snapshot.selectedScope,
-            continuation
+            continuation,
+            ...(progress?.updatedSince ? { updatedSince: progress.updatedSince } : {})
           });
           if (page.complete ? Boolean(page.continuation) : !page.continuation)
             throw new LinearWorkProviderError("invalid_response");
@@ -275,9 +291,56 @@ export function createLinearObservationService(dependencies: Dependencies = {}) 
           continuation = page.continuation!;
         }
       }
+      if (progress) {
+        for (const target of progress.linked) {
+          await check();
+          if (!provider.getResource) throw new LinearWorkProviderError("invalid_response");
+          try {
+            const exact = linearWorkResourceV1Schema.parse(
+              await provider.getResource({
+                kind: target.kind,
+                resourceId: target.resourceUuid,
+                scope: snapshot.selectedScope
+              })
+            );
+            if (
+              exact.identity.resourceType !== target.kind ||
+              exact.identity.immutableResourceId !== target.resourceUuid ||
+              exact.identity.providerInstanceId !== snapshot.workspaceId ||
+              exact.teams.some(({ id }) => !teamIds.has(id)) ||
+              !linearResourceInSelectedScopeV1(exact, snapshot.selectedScope) ||
+              new URL(exact.externalUrl).pathname.split("/")[1] !==
+                workspaceContext().workspaceUrlKey
+            )
+              throw new LinearWorkProviderError("identity_mismatch");
+            const key = `${target.kind}:${target.resourceUuid}`;
+            if (identities.has(key)) {
+              const index = resources.findIndex(
+                (resource) =>
+                  resource.identity.resourceType === target.kind &&
+                  resource.identity.immutableResourceId === target.resourceUuid
+              );
+              if (new Date(exact.providerUpdatedAt) < new Date(resources[index]!.providerUpdatedAt))
+                throw new LinearWorkProviderError("invalid_response");
+              resources[index] = exact;
+            } else {
+              identities.add(key);
+              resources.push(exact);
+            }
+            if (resources.length > 7_500) throw new LinearWorkProviderError("budget_exceeded");
+          } catch (error) {
+            if (
+              error instanceof LinearWorkProviderError &&
+              ["resource_unavailable", "scope_mismatch"].includes(error.code)
+            )
+              unavailableResourceIds.push(target.resourceId);
+            else throw error;
+          }
+        }
+      }
       await check();
       const { viewerId: _viewerId, ...verifiedWorkspace } = workspaceContext();
-      const confirmed = await writer().confirmSnapshot(ownerId, accountId, {
+      const input = {
         expectedProviderSubjectId: snapshot.providerSubjectId,
         expectedWorkspaceId: snapshot.workspaceId,
         expectedViewerId: snapshot.viewerId,
@@ -287,7 +350,23 @@ export function createLinearObservationService(dependencies: Dependencies = {}) 
         resources,
         verifiedWorkspace,
         retryNotBefore
-      });
+      };
+      const observations = writer();
+      if (progress && !observations.confirmRefresh)
+        throw new LinearIntegrationServiceError("unavailable");
+      const confirmed = progress
+        ? await observations.confirmRefresh!(ownerId, accountId, {
+            ...input,
+            progress: {
+              version: progress.version,
+              mode: progress.mode,
+              startedAt: progress.startedAt,
+              updatedSince: progress.updatedSince,
+              linkedCursor: progress.linkedCursor,
+              unavailableResourceIds
+            }
+          })
+        : await observations.confirmSnapshot(ownerId, accountId, input);
       committed = true;
       return {
         status: "confirmed",
@@ -358,7 +437,8 @@ export function createLinearObservationService(dependencies: Dependencies = {}) 
     }
   }
   return {
-    refresh,
+    refresh: (owner: string, account: string) => refresh(owner, account),
+    refreshScheduled: (owner: string, account: string) => refresh(owner, account, true),
     async refreshOwner(ownerIdValue: string) {
       let ownerId: string;
       let connections: Awaited<ReturnType<IntegrationConnectionRepository["listConnections"]>>;

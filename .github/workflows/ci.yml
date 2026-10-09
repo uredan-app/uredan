@@ -283,6 +283,7 @@ jobs:
           tests/linear-credentials.integration.test.ts
           tests/linear-maintenance.integration.test.ts
           tests/linear-observations.integration.test.ts
+          tests/linear-reconciliation.integration.test.ts
           tests/linear-task-sources.integration.test.ts
           tests/linear-available-work.integration.test.ts
           tests/linear-task-capture.integration.test.ts

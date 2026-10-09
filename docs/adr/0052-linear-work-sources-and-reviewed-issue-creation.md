@@ -165,6 +165,13 @@ ADR 0012. It discovers bounded stored owner work and performs explicit
 owner-scoped cleanup through the application boundary; it cannot grant user,
 provider, discovery or publication authority.
 
+Authenticated scheduled reconciliation is a separate internal-operations
+exemption under ADR 0012. It uses an explicit owner cohort, connection-scoped
+leases, overlap watermarks and periodic complete reads through the application
+boundary. It may update only bounded owned source projections and health under
+the existing exact manifest/read rollout policy; it cannot capture tasks or
+publish, and does not grant a browser/MCP caller scheduled-operation authority.
+
 Use bounded machine-only telemetry. No titles, descriptions, tokens, raw URLs,
 GraphQL payloads, or provider error messages enter operational records.
 
