@@ -123,6 +123,10 @@ import {
 import { activateSettingsSessionForMcpResume, mcpResumeRelayPath } from "./mcp-resume";
 import { settingsSectionPath, type SettingsSectionId } from "./settings-sections";
 import {
+  LinearIntegrationsController,
+  type LinearIntegrationsControllerProps
+} from "./linear-integrations-controller";
+import {
   browserSupportedTimezoneIds,
   buildTimezoneOptionGroups,
   timezoneSelectionLabel
@@ -182,6 +186,7 @@ export type SettingsClientProps = {
   >;
   gmailAccess?: Omit<GmailIntegrationsControllerProps, "timeZone">;
   githubAccess?: GithubIntegrationsControllerProps;
+  linearAccess?: Omit<LinearIntegrationsControllerProps, "timeZone">;
   mcpAccess?: Omit<McpAccessControllerProps, "timeZone">;
   quickAdd: RouteQuickAddProps;
 };
@@ -290,6 +295,7 @@ export function SettingsClient({
   calendarAccess,
   gmailAccess,
   githubAccess,
+  linearAccess,
   mcpAccess,
   quickAdd
 }: SettingsClientProps) {
@@ -1555,12 +1561,21 @@ export function SettingsClient({
         </section>
       ) : null}
 
-      {activeSection === "integrations" && (calendarAccess || gmailAccess || githubAccess) ? (
+      {activeSection === "integrations" &&
+      (calendarAccess || gmailAccess || githubAccess || linearAccess) ? (
         <div className="space-y-6 [&>section]:mt-0">
           {gmailAccess ? (
             <GmailIntegrationsController {...gmailAccess} timeZone={savedTimezone} />
           ) : null}
-          {githubAccess ? <GithubIntegrationsController {...githubAccess} /> : null}
+          {githubAccess || linearAccess ? (
+            <div role="group" aria-label="Task and work sources" className="space-y-6">
+              <p className="text-sm font-medium text-muted-foreground">Task and work sources</p>
+              {githubAccess ? <GithubIntegrationsController {...githubAccess} /> : null}
+              {linearAccess ? (
+                <LinearIntegrationsController {...linearAccess} timeZone={savedTimezone} />
+              ) : null}
+            </div>
+          ) : null}
           {calendarAccess ? (
             <CalendarIntegrationsController
               {...calendarAccess}

@@ -26,6 +26,7 @@ export * from "./components/gmail-icon";
 export * from "./components/google-calendar-icon";
 export * from "./components/github-icon";
 export * from "./components/input";
+export * from "./components/integration-resource-selection";
 export * from "./components/inline-error";
 export * from "./components/markdown-content";
 export * from "./components/markdown-editor";
