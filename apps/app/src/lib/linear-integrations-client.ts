@@ -164,9 +164,12 @@ function owned<T extends { accountId: string }>(accountId: string, result: T): T
   return result;
 }
 export const linearSettingsClient = {
-  accounts: () => request("accounts", linearClientAccountsSchema),
-  scope: async (accountId: string) =>
-    owned(accountId, await request(accountPath(accountId, "scope"), linearClientScopeSchema)),
+  accounts: (signal?: AbortSignal) => request("accounts", linearClientAccountsSchema, { signal }),
+  scope: async (accountId: string, signal?: AbortSignal) =>
+    owned(
+      accountId,
+      await request(accountPath(accountId, "scope"), linearClientScopeSchema, { signal })
+    ),
   catalog: async (
     accountId: string,
     input: { teamIds: readonly string[]; teamSearch?: string; projectSearch?: string },

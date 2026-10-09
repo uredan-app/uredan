@@ -95,6 +95,7 @@ import type {
   TaskIntegrationSourceDetachV2Result
 } from "@/lib/task-integration-source-detach-client";
 import { LinearTaskSources } from "./linear-task-sources";
+import { LinearTaskIssueAction } from "./linear-task-issue-action";
 
 type TaskInspectorProps = {
   task: PlannerTask;
@@ -260,6 +261,25 @@ function TaskInspector({
   onDelete
 }: TaskInspectorProps) {
   const removeCachedThumbnail = useTaskThumbnailCacheRemoval();
+  const [linearEligibility, setLinearEligibility] = useState<{
+    taskId: string;
+    ownerId: string | null;
+    value: boolean | null;
+  }>({ taskId: task.id, ownerId, value: null });
+  const onLinearEligibilityChange = useCallback(
+    (value: boolean | null) => {
+      setLinearEligibility((current) =>
+        current.taskId === task.id && current.ownerId === ownerId && current.value === value
+          ? current
+          : { taskId: task.id, ownerId, value }
+      );
+    },
+    [task.id, ownerId]
+  );
+  const hasLinearSource =
+    linearEligibility.taskId === task.id && linearEligibility.ownerId === ownerId
+      ? linearEligibility.value
+      : null;
   const effectiveStatus = effectivePlannerTaskStatus(task);
   const fieldPrefix = useId();
   const titleId = `${fieldPrefix}-title`;
@@ -274,6 +294,7 @@ function TaskInspector({
   const [completionError, setCompletionError] = useState<string | null>(null);
   const [completionPending, setCompletionPending] = useState(false);
   const completionButtonRef = useRef<HTMLButtonElement>(null);
+  const closeButtonRef = useRef<HTMLButtonElement>(null);
   const unlinkSucceededRef = useRef(false);
   const [unlinkOpen, setUnlinkOpen] = useState(false);
   const [unlinkPending, setUnlinkPending] = useState(false);
@@ -1083,6 +1104,7 @@ function TaskInspector({
             </Button>
             <Button
               data-task-inspector-close
+              ref={closeButtonRef}
               type="button"
               size="sm"
               variant="ghost"
@@ -1739,6 +1761,23 @@ function TaskInspector({
           />
         )}
 
+        {task.version === undefined ? null : (
+          <LinearTaskIssueAction
+            key={`${ownerId}:${task.id}`}
+            taskId={task.id}
+            taskVersion={task.version}
+            ownerId={ownerId}
+            suggestedTitle={committedDraft.title}
+            taskNotes={committedDraft.notes}
+            mode={mode}
+            online={online}
+            readOnly={readOnly}
+            trashed={Boolean(task.trashed)}
+            hasLinearSource={hasLinearSource}
+            fallbackFocusRef={closeButtonRef}
+          />
+        )}
+
         <LinearTaskSources
           taskId={task.id}
           taskTitle={task.title}
@@ -1747,6 +1786,7 @@ function TaskInspector({
           online={online}
           readOnly={readOnly || Boolean(task.trashed)}
           completionFocusTarget={completionButtonRef}
+          onEligibilityChange={onLinearEligibilityChange}
           dispatchUnlink={dispatchSourceUnlink}
         />
 

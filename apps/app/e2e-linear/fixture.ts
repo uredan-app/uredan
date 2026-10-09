@@ -13,6 +13,7 @@ import {
 } from "../test-fixtures/linear-drag/seeds";
 import { configuredQuickLinks } from "../test-fixtures/linear-drag/quick-links";
 import { linearTaskSourceFixture } from "../test-fixtures/linear-task-sources";
+import { linearReviewAccounts } from "../test-fixtures/linear-issue-review";
 
 export type Host = "planner" | "tasks";
 export async function setup(page: Page) {
@@ -308,6 +309,14 @@ export async function setup(page: Page) {
         readOnly: new URL(page.url()).searchParams.get("readOnly") === "true",
         captureEnabled: false,
         draftRolloutEnabled: false,
+        accounts: []
+      });
+    if (url.pathname === "/api/integrations/linear/accounts")
+      return reply({
+        ...linearReviewAccounts(),
+        enabled: false,
+        available: false,
+        issueCreateAvailable: false,
         accounts: []
       });
     if (url.pathname === "/api/task-system/tasks") {

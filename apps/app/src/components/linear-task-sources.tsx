@@ -42,6 +42,7 @@ type Props = {
   online: boolean;
   readOnly: boolean;
   completionFocusTarget?: RefObject<HTMLButtonElement | null>;
+  onEligibilityChange?: (hasLinearSource: boolean | null) => void;
   dispatchUnlink?: (
     intent: TaskIntegrationSourceDetachV2Intent
   ) => Promise<TaskIntegrationSourceDetachV2Result>;
@@ -72,6 +73,7 @@ function ScopedLinearTaskSources({
   online,
   readOnly,
   completionFocusTarget,
+  onEligibilityChange,
   dispatchUnlink
 }: Omit<Props, "ownerId" | "mode"> & { ownerId: string }) {
   const [state, setState] = useState<ReadState>({
@@ -121,6 +123,10 @@ function ScopedLinearTaskSources({
     !state.error &&
     state.epoch === connection.epoch &&
     state.revision === revision;
+
+  useEffect(() => {
+    onEligibilityChange?.(checked ? Boolean(state.sources?.length) : null);
+  }, [onEligibilityChange, checked, state.sources?.length]);
 
   useLayoutEffect(() => {
     if (!undoFocusLink) return;

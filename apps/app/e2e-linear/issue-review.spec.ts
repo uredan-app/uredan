@@ -1,0 +1,287 @@
+import AxeBuilder from "@axe-core/playwright";
+import { expect, test, type Page } from "@playwright/test";
+import { z } from "zod";
+import {
+  linearPreparedReview,
+  linearReviewAccounts,
+  linearReviewCatalog,
+  linearReviewScope,
+  reviewIds as f
+} from "../test-fixtures/linear-issue-review";
+import { setup, type Host } from "./fixture";
+
+const reviewInput = z
+  .object({
+    provider: z.literal("linear"),
+    taskId: z.uuid(),
+    taskVersion: z.number().int().nonnegative(),
+    connectionId: z.uuid(),
+    teamId: z.uuid(),
+    projectId: z.uuid().nullable(),
+    fields: z
+      .object({ title: z.string().min(1).max(360), description: z.string().max(4000) })
+      .strict()
+  })
+  .strict();
+
+async function reviewFixture(page: Page) {
+  const base = await setup(page);
+  const accounts = linearReviewAccounts();
+  const scope = linearReviewScope();
+  const catalog = linearReviewCatalog();
+  const preparations: z.output<typeof reviewInput>[] = [];
+  const accountReads: string[] = [];
+  const consent: string[] = [];
+  const state = { error: false, unknownSources: false };
+  await page
+    .context()
+    .route("**/api/integrations/linear/accounts/*/issue-permission", async (route) => {
+      const request = route.request();
+      expect(new URL(request.url()).pathname).toBe(
+        `/api/integrations/linear/accounts/${f.account}/issue-permission`
+      );
+      expect(request.method()).toBe("POST");
+      expect(request.postData() ?? "").toBe("");
+      consent.push(new URL(request.url()).pathname);
+      return route.fulfill({
+        contentType: "text/html",
+        body: "<p>Synthetic permission handoff</p>"
+      });
+    });
+  await page.route("**/api/**", async (route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    if (
+      path === `/api/task-system/tasks/${f.task}/external-source/v2` &&
+      request.method() === "GET"
+    )
+      return route.fulfill({
+        status: state.unknownSources ? 503 : 200,
+        json: { taskId: f.task, sources: [] }
+      });
+    if (path === "/api/integrations/linear/accounts") {
+      accountReads.push(path);
+      return route.fulfill({ json: accounts });
+    }
+    if (path === `/api/integrations/linear/accounts/${f.account}/scope`)
+      return route.fulfill({ json: scope });
+    if (path === `/api/integrations/linear/accounts/${f.account}/catalog`)
+      return route.fulfill({ json: catalog });
+    if (path === `/api/task-system/tasks/${f.task}/external-issue-review`) {
+      expect(request.method()).toBe("POST");
+      const input = reviewInput.parse(request.postDataJSON());
+      expect(input.taskId).toBe(f.task);
+      preparations.push(input);
+      return route.fulfill(
+        state.error
+          ? { status: 409, json: { error: "Private synthetic provider error" } }
+          : { json: linearPreparedReview(input) }
+      );
+    }
+    return route.fallback();
+  });
+  return {
+    ...base,
+    accounts,
+    scope,
+    catalog,
+    preparations,
+    accountReads,
+    consent,
+    reviewState: state
+  };
+}
+async function openTask(page: Page, host: Host, query = "") {
+  await page.goto(`/?host=${host}&seed=review${query}`);
+  const surface =
+    host === "tasks"
+      ? page.locator(`[data-task-library-task="${f.task}"]`)
+      : page.getByRole("complementary", { name: "Braindump", exact: true });
+  const origin = surface.getByRole("button", {
+    name: "View details for Existing synthetic task",
+    exact: true
+  });
+  await origin.click();
+  const details = page.locator("[data-task-details-dialog]");
+  await expect(details).toBeVisible();
+  await expect(details.locator("[data-task-inspector-close]")).toBeFocused();
+  return { details, origin };
+}
+
+for (const host of ["planner", "tasks"] as const) {
+  test(`${host}: reviews an exact export inline, cancels to its trigger and preserves the ordinary task journey`, async ({
+    page
+  }, testInfo) => {
+    const fixture = await reviewFixture(page);
+    await page.emulateMedia({ reducedMotion: "reduce", colorScheme: "dark" });
+    const { details, origin } = await openTask(page, host, "&appearance=dark");
+    const trigger = details.getByRole("button", { name: "Prepare Linear issue", exact: true });
+    await expect(trigger).toBeEnabled();
+    expect(fixture.preparations).toEqual([]);
+    await trigger.click();
+    const review = details.getByRole("region", { name: "Review Linear issue", exact: true });
+    const title = review.getByRole("textbox", { name: "Issue title", exact: true });
+    await expect(title).toBeFocused();
+    const team = review.getByRole("combobox", { name: "Team", exact: true });
+    await expect(team).toBeEnabled();
+    await team.focus();
+    await page.keyboard.press("Space");
+    await expect(
+      page.getByRole("option", { name: "Synthetic team (SYN)", exact: true })
+    ).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(review).toBeVisible();
+    await expect(team).toBeFocused();
+    const description = review.getByRole("textbox", { name: "Issue description", exact: true });
+    await expect(description).toHaveValue("");
+    await title.fill("Explicitly reviewed title");
+    await description.fill("Chosen exported context");
+    await review.getByRole("button", { name: "Include task notes" }).click();
+    await expect(description).toHaveValue(
+      "Chosen exported context\n\nPrivate synthetic task notes"
+    );
+    await review.getByRole("combobox", { name: "Project (optional)", exact: true }).click();
+    await page.getByRole("option", { name: "Planner improvements", exact: true }).click();
+    await review.getByRole("button", { name: "Review issue", exact: true }).click();
+    await expect(review).toContainText("Complete issue export");
+    await expect(review).toContainText("Backlog (not yet verified)");
+    await expect(review).toContainText(
+      `[Open in Uredan](https://app.uredan.example/planner?task=${f.task})`
+    );
+    await expect(
+      review.getByRole("button", { name: "Create Linear issue", exact: true })
+    ).toBeDisabled();
+    expect(fixture.preparations).toEqual([
+      {
+        provider: "linear",
+        taskId: f.task,
+        taskVersion: 1,
+        connectionId: f.account,
+        teamId: f.team,
+        projectId: f.project,
+        fields: {
+          title: "Explicitly reviewed title",
+          description: "Chosen exported context\n\nPrivate synthetic task notes"
+        }
+      }
+    ]);
+    expect(fixture.captures).toEqual([]);
+    expect(fixture.updates).toEqual([]);
+    await expect(details.getByRole("textbox", { name: "Task", exact: true })).toHaveValue(
+      "Existing synthetic task"
+    );
+    await expect(details.getByRole("textbox", { name: "Notes", exact: true })).toContainText(
+      "Private synthetic task notes"
+    );
+    const overflow = await review.evaluate((element) => element.scrollWidth > element.clientWidth);
+    expect(overflow).toBe(false);
+    const accessibility = await new AxeBuilder({ page })
+      .include("[data-task-details-dialog]")
+      .analyze();
+    expect(accessibility.violations).toEqual([]);
+    await review
+      .getByRole("button", { name: "Create Linear issue", exact: true })
+      .scrollIntoViewIfNeeded();
+    await page.screenshot({ path: testInfo.outputPath(`${host}-issue-review.png`) });
+    await title.focus();
+    await page.keyboard.press("Escape");
+    await expect(review).toHaveCount(0);
+    await expect(details).toBeVisible();
+    await expect(trigger).toBeFocused();
+    await trigger.click();
+    await expect(description).toHaveValue("");
+    await review.getByRole("button", { name: "Cancel", exact: true }).click();
+    await expect(trigger).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(details).toHaveCount(0);
+    await expect(origin).toBeFocused();
+    expect(fixture.preparations).toHaveLength(1);
+    expect(fixture.unexpected).toEqual([]);
+  });
+}
+
+test("preserves exact edits after preparation conflicts and consent in a separate tab", async ({
+  page
+}) => {
+  const fixture = await reviewFixture(page);
+  const { details } = await openTask(page, "planner");
+  await details.getByRole("button", { name: "Prepare Linear issue", exact: true }).click();
+  const review = details.getByRole("region", { name: "Review Linear issue", exact: true });
+  const description = review.getByRole("textbox", { name: "Issue description" });
+  await description.fill("Keep this deliberate export");
+  fixture.reviewState.error = true;
+  await review.getByRole("button", { name: "Review issue", exact: true }).click();
+  await expect(review).toContainText("This task or destination changed");
+  await expect(description).toHaveValue("Keep this deliberate export");
+  await expect(review).not.toContainText("Private synthetic provider error");
+  fixture.reviewState.error = false;
+  await review.getByRole("button", { name: "Reload account access" }).click();
+  await review.getByRole("button", { name: "Review issue", exact: true }).click();
+  await expect(review).toContainText("Complete issue export");
+  const popupPromise = page.waitForEvent("popup");
+  await review.getByRole("button", { name: "Enable issue creation" }).click();
+  const popup = await popupPromise;
+  await expect(popup.getByText("Synthetic permission handoff")).toBeVisible();
+  expect(fixture.consent).toEqual([
+    `/api/integrations/linear/accounts/${f.account}/issue-permission`
+  ]);
+  await popup.close();
+  await expect(description).toHaveValue("Keep this deliberate export");
+  await expect(review).not.toContainText("Complete issue export");
+  fixture.accounts.accounts[0]!.issueCreateGranted = true;
+  await review.getByRole("button", { name: "Reload account access" }).click();
+  await expect(review.getByRole("button", { name: "Enable issue creation" })).toHaveCount(0);
+  await expect(description).toHaveValue("Keep this deliberate export");
+  expect(fixture.preparations).toHaveLength(2);
+  expect(fixture.updates).toEqual([]);
+  expect(fixture.unexpected).toEqual([]);
+});
+
+test("requires an explicit permitted project and keeps a project search inside selected scope", async ({
+  page
+}) => {
+  const fixture = await reviewFixture(page);
+  fixture.scope.selectedScope.teams[0]!.includeUnprojected = false;
+  fixture.scope.selectedScope.teams[0]!.projectIds = [f.project];
+  fixture.catalog.projectHasMore = true;
+  const { details } = await openTask(page, "tasks");
+  await details.getByRole("button", { name: "Prepare Linear issue", exact: true }).click();
+  const review = details.getByRole("region", { name: "Review Linear issue", exact: true });
+  await expect(review.getByRole("button", { name: "Review issue", exact: true })).toBeDisabled();
+  await review.getByRole("textbox", { name: "Find a project" }).fill("Planner");
+  const searched = page.waitForRequest(
+    (request) => new URL(request.url()).searchParams.get("projectSearch") === "Planner"
+  );
+  await review.getByRole("button", { name: "Search projects" }).click();
+  const request = await searched;
+  expect(new URL(request.url()).searchParams.get("teamIds")).toBe(f.team);
+  await review.getByRole("combobox", { name: "Project", exact: true }).click();
+  await expect(page.getByRole("option", { name: "No project", exact: true })).toHaveCount(0);
+  await page.getByRole("option", { name: "Planner improvements", exact: true }).click();
+  await review.getByRole("button", { name: "Review issue", exact: true }).click();
+  await expect(review).toContainText("Complete issue export");
+  expect(fixture.preparations[0]!.projectId).toBe(f.project);
+  expect(fixture.unexpected).toEqual([]);
+});
+
+test("fails closed when source eligibility is unknown while ordinary task details remain usable", async ({
+  page
+}) => {
+  const fixture = await reviewFixture(page);
+  fixture.reviewState.unknownSources = true;
+  const { details } = await openTask(page, "planner");
+  await expect(details).toContainText("Task sources could not be loaded");
+  await expect(
+    details.getByRole("button", { name: "Prepare Linear issue", exact: true })
+  ).toHaveCount(0);
+  await expect(details.getByRole("textbox", { name: "Task", exact: true })).toBeEnabled();
+  expect(fixture.accountReads).toEqual([]);
+  fixture.reviewState.unknownSources = false;
+  await details.getByRole("button", { name: "Try loading sources again" }).click();
+  await expect(
+    details.getByRole("button", { name: "Prepare Linear issue", exact: true })
+  ).toBeEnabled();
+  expect(fixture.accountReads).toHaveLength(1);
+  expect(fixture.preparations).toEqual([]);
+  expect(fixture.unexpected).toEqual([]);
+});
