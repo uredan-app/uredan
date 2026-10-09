@@ -366,7 +366,7 @@ export async function setup(page: Page) {
 }
 
 export async function mount(page: Page, host: Host, query = "") {
-  await page.goto(`/?host=${host}${query}`);
+  await page.goto(`/?host=${host}${query}`, { waitUntil: "domcontentloaded" });
   const tab = page.locator('[data-work-source-tab="linear"]');
   await expect(tab).toBeVisible();
   await tab.click();

@@ -2082,3 +2082,68 @@ checks. These are synthetic provider/transport fixtures and local artifacts,
 not live creation, physical-device or deployed-cohort evidence. LIN-08's verdict,
 a certified production driver/resolver and LIN-09's enabled confirmation remain
 open.
+
+## Configured panel host verification UX impact (2026-10-10)
+
+**Outcome, frequency and insertion.** Finish LIN-06's remaining rendered-host
+acceptance: selecting work across independently connected accounts must preserve
+the current Planner/Tasks rail, filter context and focus. This verifies the
+already accepted journey; ordinary planning and capture have zero added steps.
+
+**Existing journey and evidence.** Revalidated ADR 0052 and the panel/host briefs
+above against `AvailableWorkPanel`, `LinearWorkFilters`, Planner, Tasks and the
+isolated actual-host browser fixture. Shared stories already cover narrow
+controls and nested Select/Popover Escape. Current native browser journeys cover
+capture, return to the source tab, pending receipt recovery and retained source
+actions, but do not exercise multiple-account facet isolation and the entire
+configured panel at a 200% zoom-equivalent viewport. These exact accepted
+patterns require no new competitor workflow or design decision. Stone/Figtree,
+Base UI, tokens, logo assets and the existing shared primitives remain applicable.
+
+**Options and decision.** Extend the actual-host synthetic browser verification,
+with independent accounts/workspaces and an unavailable account. Reject relying
+only on shared-component stories or forcing a mobile Tasks source rail: Tasks
+already hides that desktop rail below its breakpoint, while Planner switches
+sources in place. Assert that distinction and keep the existing mobile task
+details journey complete. No production capability, navigation, source lane or
+setup control is added by these test fixtures.
+
+**State and input contract.** Verify desktop keyboard filtering, nested Escape
+and focus return, workspace-scoped account choices, healthy work beside an
+unavailable account, per-provider query preservation, and focus after a captured
+row disappears. At 375 px use touch, 44 px controls, no native drag and no page
+overflow. At 640×400 inspect the responsive layout produced by 200% zoom of a
+1280×800 viewport; this is reflow evidence rather than a claim about physical
+browser zoom or physical-device testing. Dark/reduced-motion checks reuse the
+same flow. Existing loading/empty/error/read-only/offline/pending/rollback and
+destructive source actions remain covered by the earlier suites; this change
+adds no new state or mutation. The intercepted browse responses verify rendered
+client behavior; real browser/MCP/database authority and live provider
+conformance retain their separate evidence and gates.
+
+**Whole-journey verification plan.** In Chromium/WebKit desktop and Chromium
+touch, open the real host, switch into Linear, scope workspace/account facets,
+retain filters across source switching, capture one issue and verify the
+original destination/focus without duplicate requests. Check source-tab/filter/
+row geometry, nested keyboard cancellation, accessibility and screenshots. At
+mobile/zoom widths confirm the existing Tasks rail visibility and task details.
+Run the complete isolated native/touch/review regression suite, root quality
+gates, relevant builds and final-head CI. LIN-08 and LIN-12 still own live
+OAuth, outbound creation, hosted cohort and physical-device claims.
+
+The first full browser run passed all nine new panel cases but one existing
+WebKit unlink-dialog contrast scan measured intermediate entrance colors. The
+dialog uses an opacity transition; the failure reported blended `#8a8783`
+text against white, while the settled screenshot uses the established darker
+text. That existing scan now explicitly waits for computed opacity `1` before
+running every accessibility rule. It keeps motion enabled and changes no
+production colors, transition or interaction. The failed run remains diagnostic;
+the final complete suite must pass after this timing correction.
+
+The next complete run passed 126 cases, including the corrected contrast
+scan, but one WebKit navigation timed out before the panel was rendered. The
+shared fixture mount now waits for DOM content followed by its existing
+visible-source and font-readiness assertions, rather than the whole-document
+load event. This retains explicit product readiness and changes no production
+navigation. The final suite must pass with these fixture corrections; neither
+diagnostic run is counted as a successful complete verification.

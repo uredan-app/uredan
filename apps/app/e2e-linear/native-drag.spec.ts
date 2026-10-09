@@ -512,6 +512,8 @@ for (const host of ["planner", "tasks"] as const satisfies readonly Host[]) {
       await page.keyboard.press("Enter");
       const review = page.getByRole("alertdialog");
       await expect(review.getByRole("button", { name: "Keep linked", exact: true })).toBeFocused();
+      // Contrast uses settled colors rather than the entrance transition's blend.
+      await expect(review).toHaveCSS("opacity", "1");
       const accessibility = await new AxeBuilder({ page })
         .include('[role="alertdialog"]')
         .exclude("[data-base-ui-focus-guard]")
