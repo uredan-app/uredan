@@ -29,7 +29,7 @@ export const Priority: Story = {
       <SelectTrigger aria-label="Task priority">
         <SelectValue placeholder="Priority" />
       </SelectTrigger>
-      <SelectContent>
+      <SelectContent listLabel="Task priority choices">
         <SelectGroup>
           <SelectLabel>Priority</SelectLabel>
           <SelectItem value="none">No priority</SelectItem>
@@ -45,6 +45,7 @@ export const Priority: Story = {
     const body = within(canvasElement.ownerDocument.body);
     const trigger = canvas.getByRole("combobox", { name: "Task priority" });
     await userEvent.click(trigger);
+    await body.findByRole("listbox", { name: "Task priority choices" });
     const option = await body.findByRole("option", { name: "Low" });
     await waitFor(() => expect(option.getBoundingClientRect().height).toBe(32));
     await userEvent.keyboard("{Escape}");

@@ -351,7 +351,7 @@ stories precede Planner/Tasks composition.
 
 Linear gets All / Issues / Projects and optional workspace, account, team,
 project, normalized status, relationship, sub-issue, archived and updated
-refinements in the existing anchored filter menu. Project selection describes
+refinements in the existing anchored filter popup. Project selection describes
 source work in that project; a project resource remains a distinct row. An
 explicit Issues without a project refinement preserves standalone work.
 Bounded team/project choices expose facet-name search when the first page is
@@ -359,6 +359,18 @@ limited, without losing the selected value. Filters, pagination, seen/new-ID
 ledgers and pending requests stay owner/provider-scoped across source switches.
 Changing filters starts a fresh cursor; switching a source preserves its own
 query and does not acknowledge the other source's rows.
+
+The first rendered keyboard/a11y probe rejected an input inside a Menu: menu
+typeahead intercepted facet-search typing, and its required-child semantics
+exclude a searchbox. Linear therefore uses the existing nonmodal Popover with
+a labelled filter form and existing Select controls, at the same header
+trigger. Search receives initial keyboard focus; Tab visits each refinement,
+Escape closes the current Select before the popup, and closing the popup
+returns focus to its trigger. A menu with suppressed keyboard events or
+overridden roles would conceal the mismatch. GitHub retains its established
+menu because it contains only menu commands. This changes no standard-flow
+step or destination. Keyboard typing, selected values, limited choices and
+open-popup accessibility must pass before host composition.
 
 Loading and empty/no-match states stay inside the panel. Read-only/offline,
 stale/unknown status and missing capture authority disable Add/Add to/drag but
@@ -390,6 +402,22 @@ and Tasks e2e then cover both providers at desktop and 375 px, keyboard/touch,
 drag, announcements and focus. Repeat GitHub Issues/PRs/Discussions and
 Braindump capture to establish unchanged steps and placement. Live provider
 conformance and runtime registration remain LIN-08/LIN-12 gates.
+
+Shared presentation validation (2026-10-09): `pnpm check`, `pnpm build`, and
+`pnpm storybook:test` pass, including 552 stories in 78 files. Focused panel and
+Select interaction/a11y coverage passes 38 cases; the filter helper also has
+colocated loading, disabled and narrow stories. Checks cover mixed kinds,
+unknown/stale authority, pending-row isolation, retained selections outside
+facet results, keyboard search/Select dismissal, Add to cancellation, and focus
+after both direct Add and portaled-picker removal. The built synthetic story
+was inspected through the in-app browser at 1280 px and 375 px: the filter
+popup has no horizontal overflow and all ten refinement controls measure
+44 px at 375 px. Actual `prefers-reduced-motion: reduce` inspection confirms
+a zero-duration popup transition. Escape closes a Select first, then the
+filter popup and returns focus to its trigger. Preview viewport/media overrides
+were reset afterward. This certifies shared presentation only; configured
+Planner/Tasks composition, rendered drag targets and live provider conformance
+remain pending.
 
 ### Observation persistence evidence (2026-10-09)
 

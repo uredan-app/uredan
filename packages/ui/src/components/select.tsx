@@ -49,8 +49,7 @@ function SelectTrigger({
   );
 }
 
-type SelectContentProps = SelectPrimitive.Popup.Props &
-  Pick<
+type SelectContentProps = SelectPrimitive.Popup.Props & { listLabel?: string } & Pick<
     SelectPrimitive.Positioner.Props,
     "align" | "alignOffset" | "side" | "sideOffset" | "alignItemWithTrigger"
   >;
@@ -63,6 +62,7 @@ function SelectContent({
   align = "center",
   alignOffset = 0,
   alignItemWithTrigger = true,
+  listLabel,
   ...props
 }: SelectContentProps) {
   return (
@@ -84,7 +84,7 @@ function SelectContent({
           {...props}
         >
           <SelectScrollUpButton />
-          <SelectPrimitive.List>{children}</SelectPrimitive.List>
+          <SelectPrimitive.List aria-label={listLabel}>{children}</SelectPrimitive.List>
           <SelectScrollDownButton />
         </SelectPrimitive.Popup>
       </SelectPrimitive.Positioner>

@@ -250,7 +250,16 @@ function WorkItemContext({ item }: { item: AvailableWorkSourceItem }) {
   ].filter(Boolean);
   return (
     <div className="mt-1 space-y-1 text-[0.6875rem] leading-4 text-muted-foreground">
-      <p className="truncate" title={item.teams.map(({ name }) => name).join(", ")}>
+      <p
+        className="truncate"
+        title={[
+          item.workspace.name,
+          item.teams.map(({ name }) => name).join(", "),
+          item.project?.name
+        ]
+          .filter(Boolean)
+          .join(" · ")}
+      >
         {item.workspace.name} · {teamContext}
         {item.teams.length > 2 ? ` +${item.teams.length - 2} teams` : ""}
         {item.project ? ` · ${item.project.name}` : ""}
@@ -401,12 +410,36 @@ export function AvailableWorkPanel<T extends AvailableWorkSourceItem = GithubAva
       : githubFilterCount;
   const displayedKind = provider === "linear" ? (linear?.filters.itemKind ?? "all") : itemKind;
   const newItemIdSet = new Set(newItemIds);
+  const filterTrigger = (
+    <Button
+      type="button"
+      size="icon-sm"
+      variant="ghost"
+      className={cn(activeFilterCount > 0 && "bg-accent text-accent-foreground")}
+      disabled={
+        provider === "linear"
+          ? !linear
+          : !onRelationshipChange &&
+            !onOrganizationChange &&
+            !onRepositoryChange &&
+            !onLifecycleChange &&
+            !onUpdatedChange
+      }
+      aria-label={`Filter ${providerLabel} work, ${activeFilterCount === 0 ? "no additional filters" : `${activeFilterCount} active ${activeFilterCount === 1 ? "filter" : "filters"}`}`}
+      aria-pressed={activeFilterCount > 0}
+      data-filter-active={activeFilterCount > 0 || undefined}
+    >
+      <ListFilterIcon aria-hidden="true" />
+    </Button>
+  );
   return (
     <SidePanel
       id={id}
       tabIndex={-1}
       onFocusCapture={(event) => {
         panelRef.current = event.currentTarget;
+        // A portaled picker still belongs to the focused row.
+        if (!event.currentTarget.contains(event.target)) return;
         focusedRow.current =
           event.target instanceof Element
             ? (event.target.closest<HTMLElement>("[data-available-work-item]")?.dataset
@@ -418,159 +451,126 @@ export function AvailableWorkPanel<T extends AvailableWorkSourceItem = GithubAva
       side="left"
       topNavigation={sourceNavigation}
       headerAction={
-        <DropdownMenu>
-          <DropdownMenuTrigger
-            render={
-              <Button
-                type="button"
-                size="icon-sm"
-                variant="ghost"
-                className={cn(activeFilterCount > 0 && "bg-accent text-accent-foreground")}
-                disabled={
-                  provider === "linear"
-                    ? !linear
-                    : !onRelationshipChange &&
-                      !onOrganizationChange &&
-                      !onRepositoryChange &&
-                      !onLifecycleChange &&
-                      !onUpdatedChange
-                }
-                aria-label={`Filter ${providerLabel} work, ${activeFilterCount === 0 ? "no additional filters" : `${activeFilterCount} active ${activeFilterCount === 1 ? "filter" : "filters"}`}`}
-                aria-pressed={activeFilterCount > 0}
-                data-filter-active={activeFilterCount > 0 || undefined}
-              />
-            }
-          >
-            <ListFilterIcon aria-hidden="true" />
-          </DropdownMenuTrigger>
-          <DropdownMenuContent
-            align="end"
-            className="max-h-[min(36rem,80dvh)] w-64 overflow-y-auto"
-            aria-label={`Filter ${providerLabel} work`}
-          >
-            {provider === "linear" ? (
-              linear ? (
-                <LinearWorkFilters refinements={linear} />
-              ) : null
-            ) : (
-              <>
-                <DropdownMenuLabel>Additional filters</DropdownMenuLabel>
-                <DropdownMenuSub>
-                  <DropdownMenuSubTrigger icon={<UserRoundCheckIcon />}>
-                    <span className="min-w-0 flex-1">Relationship</span>
-                    <span className="max-w-28 truncate text-xs text-muted-foreground">
-                      {relationshipFilterLabels[relationship]}
-                    </span>
-                  </DropdownMenuSubTrigger>
-                  <DropdownMenuSubContent aria-label="Relationship filter">
-                    <DropdownMenuRadioGroup
-                      value={relationship}
-                      onValueChange={(value) =>
-                        onRelationshipChange?.(value as typeof relationship)
-                      }
-                    >
-                      {Object.entries(relationshipFilterLabels).map(([value, label]) => (
-                        <DropdownMenuRadioItem key={value} value={value} closeOnClick>
-                          {value === "all" ? "All relationships" : label}
-                        </DropdownMenuRadioItem>
-                      ))}
-                    </DropdownMenuRadioGroup>
-                  </DropdownMenuSubContent>
-                </DropdownMenuSub>
-                <DropdownMenuSub>
-                  <DropdownMenuSubTrigger icon={<Building2Icon />}>
-                    <span className="min-w-0 flex-1">Organization</span>
-                    <span className="max-w-28 truncate text-xs text-muted-foreground">
-                      {organization === "all" ? "All" : organization}
-                    </span>
-                  </DropdownMenuSubTrigger>
-                  <DropdownMenuSubContent aria-label="Organization filter">
-                    <DropdownMenuRadioGroup
-                      value={organization}
-                      onValueChange={(value) => onOrganizationChange?.(value)}
-                    >
-                      <DropdownMenuRadioItem value="all" closeOnClick>
-                        All organizations
+        provider === "linear" ? (
+          <LinearWorkFilters refinements={linear} trigger={filterTrigger} />
+        ) : (
+          <DropdownMenu>
+            <DropdownMenuTrigger render={filterTrigger} />
+            <DropdownMenuContent align="end" className="w-64" aria-label="Filter GitHub work">
+              <DropdownMenuLabel>Additional filters</DropdownMenuLabel>
+              <DropdownMenuSub>
+                <DropdownMenuSubTrigger icon={<UserRoundCheckIcon />}>
+                  <span className="min-w-0 flex-1">Relationship</span>
+                  <span className="max-w-28 truncate text-xs text-muted-foreground">
+                    {relationshipFilterLabels[relationship]}
+                  </span>
+                </DropdownMenuSubTrigger>
+                <DropdownMenuSubContent aria-label="Relationship filter">
+                  <DropdownMenuRadioGroup
+                    value={relationship}
+                    onValueChange={(value) => onRelationshipChange?.(value as typeof relationship)}
+                  >
+                    {Object.entries(relationshipFilterLabels).map(([value, label]) => (
+                      <DropdownMenuRadioItem key={value} value={value} closeOnClick>
+                        {value === "all" ? "All relationships" : label}
                       </DropdownMenuRadioItem>
-                      {organizations.map((value) => (
-                        <DropdownMenuRadioItem key={value} value={value} closeOnClick>
-                          {value}
-                        </DropdownMenuRadioItem>
-                      ))}
-                    </DropdownMenuRadioGroup>
-                  </DropdownMenuSubContent>
-                </DropdownMenuSub>
-                <DropdownMenuSub>
-                  <DropdownMenuSubTrigger icon={<BookOpenIcon />}>
-                    <span className="min-w-0 flex-1">Repository</span>
-                    <span className="max-w-28 truncate text-xs text-muted-foreground">
-                      {repository === "all" ? "All" : repository}
-                    </span>
-                  </DropdownMenuSubTrigger>
-                  <DropdownMenuSubContent aria-label="Repository filter">
-                    <DropdownMenuRadioGroup
-                      value={repository}
-                      onValueChange={(value) => onRepositoryChange?.(value)}
-                    >
-                      <DropdownMenuRadioItem value="all" closeOnClick>
-                        All repositories
+                    ))}
+                  </DropdownMenuRadioGroup>
+                </DropdownMenuSubContent>
+              </DropdownMenuSub>
+              <DropdownMenuSub>
+                <DropdownMenuSubTrigger icon={<Building2Icon />}>
+                  <span className="min-w-0 flex-1">Organization</span>
+                  <span className="max-w-28 truncate text-xs text-muted-foreground">
+                    {organization === "all" ? "All" : organization}
+                  </span>
+                </DropdownMenuSubTrigger>
+                <DropdownMenuSubContent aria-label="Organization filter">
+                  <DropdownMenuRadioGroup
+                    value={organization}
+                    onValueChange={(value) => onOrganizationChange?.(value)}
+                  >
+                    <DropdownMenuRadioItem value="all" closeOnClick>
+                      All organizations
+                    </DropdownMenuRadioItem>
+                    {organizations.map((value) => (
+                      <DropdownMenuRadioItem key={value} value={value} closeOnClick>
+                        {value}
                       </DropdownMenuRadioItem>
-                      {filteredRepositories.map((candidate) => (
-                        <DropdownMenuRadioItem
-                          key={candidate.sourceContainer}
-                          value={candidate.sourceContainer}
-                          closeOnClick
-                        >
-                          {candidate.owner}/{candidate.name}
-                        </DropdownMenuRadioItem>
-                      ))}
-                    </DropdownMenuRadioGroup>
-                  </DropdownMenuSubContent>
-                </DropdownMenuSub>
-                <DropdownMenuSub>
-                  <DropdownMenuSubTrigger icon={<CircleDotIcon />}>
-                    <span className="min-w-0 flex-1">Status</span>
-                    <span className="max-w-28 truncate text-xs text-muted-foreground">
-                      {lifecycleFilterLabels[lifecycle]}
-                    </span>
-                  </DropdownMenuSubTrigger>
-                  <DropdownMenuSubContent aria-label="Status filter">
-                    <DropdownMenuRadioGroup
-                      value={lifecycle}
-                      onValueChange={(value) => onLifecycleChange?.(value as typeof lifecycle)}
-                    >
-                      {Object.entries(lifecycleFilterLabels).map(([value, label]) => (
-                        <DropdownMenuRadioItem key={value} value={value} closeOnClick>
-                          {label}
-                        </DropdownMenuRadioItem>
-                      ))}
-                    </DropdownMenuRadioGroup>
-                  </DropdownMenuSubContent>
-                </DropdownMenuSub>
-                <DropdownMenuSub>
-                  <DropdownMenuSubTrigger icon={<CalendarDaysIcon />}>
-                    <span className="min-w-0 flex-1">Updated</span>
-                    <span className="max-w-28 truncate text-xs text-muted-foreground">
-                      {updatedFilterLabels[updated]}
-                    </span>
-                  </DropdownMenuSubTrigger>
-                  <DropdownMenuSubContent aria-label="Updated filter">
-                    <DropdownMenuRadioGroup
-                      value={updated}
-                      onValueChange={(value) => onUpdatedChange?.(value as typeof updated)}
-                    >
-                      {Object.entries(updatedFilterLabels).map(([value, label]) => (
-                        <DropdownMenuRadioItem key={value} value={value} closeOnClick>
-                          {label}
-                        </DropdownMenuRadioItem>
-                      ))}
-                    </DropdownMenuRadioGroup>
-                  </DropdownMenuSubContent>
-                </DropdownMenuSub>
-              </>
-            )}
-          </DropdownMenuContent>
-        </DropdownMenu>
+                    ))}
+                  </DropdownMenuRadioGroup>
+                </DropdownMenuSubContent>
+              </DropdownMenuSub>
+              <DropdownMenuSub>
+                <DropdownMenuSubTrigger icon={<BookOpenIcon />}>
+                  <span className="min-w-0 flex-1">Repository</span>
+                  <span className="max-w-28 truncate text-xs text-muted-foreground">
+                    {repository === "all" ? "All" : repository}
+                  </span>
+                </DropdownMenuSubTrigger>
+                <DropdownMenuSubContent aria-label="Repository filter">
+                  <DropdownMenuRadioGroup
+                    value={repository}
+                    onValueChange={(value) => onRepositoryChange?.(value)}
+                  >
+                    <DropdownMenuRadioItem value="all" closeOnClick>
+                      All repositories
+                    </DropdownMenuRadioItem>
+                    {filteredRepositories.map((candidate) => (
+                      <DropdownMenuRadioItem
+                        key={candidate.sourceContainer}
+                        value={candidate.sourceContainer}
+                        closeOnClick
+                      >
+                        {candidate.owner}/{candidate.name}
+                      </DropdownMenuRadioItem>
+                    ))}
+                  </DropdownMenuRadioGroup>
+                </DropdownMenuSubContent>
+              </DropdownMenuSub>
+              <DropdownMenuSub>
+                <DropdownMenuSubTrigger icon={<CircleDotIcon />}>
+                  <span className="min-w-0 flex-1">Status</span>
+                  <span className="max-w-28 truncate text-xs text-muted-foreground">
+                    {lifecycleFilterLabels[lifecycle]}
+                  </span>
+                </DropdownMenuSubTrigger>
+                <DropdownMenuSubContent aria-label="Status filter">
+                  <DropdownMenuRadioGroup
+                    value={lifecycle}
+                    onValueChange={(value) => onLifecycleChange?.(value as typeof lifecycle)}
+                  >
+                    {Object.entries(lifecycleFilterLabels).map(([value, label]) => (
+                      <DropdownMenuRadioItem key={value} value={value} closeOnClick>
+                        {label}
+                      </DropdownMenuRadioItem>
+                    ))}
+                  </DropdownMenuRadioGroup>
+                </DropdownMenuSubContent>
+              </DropdownMenuSub>
+              <DropdownMenuSub>
+                <DropdownMenuSubTrigger icon={<CalendarDaysIcon />}>
+                  <span className="min-w-0 flex-1">Updated</span>
+                  <span className="max-w-28 truncate text-xs text-muted-foreground">
+                    {updatedFilterLabels[updated]}
+                  </span>
+                </DropdownMenuSubTrigger>
+                <DropdownMenuSubContent aria-label="Updated filter">
+                  <DropdownMenuRadioGroup
+                    value={updated}
+                    onValueChange={(value) => onUpdatedChange?.(value as typeof updated)}
+                  >
+                    {Object.entries(updatedFilterLabels).map(([value, label]) => (
+                      <DropdownMenuRadioItem key={value} value={value} closeOnClick>
+                        {label}
+                      </DropdownMenuRadioItem>
+                    ))}
+                  </DropdownMenuRadioGroup>
+                </DropdownMenuSubContent>
+              </DropdownMenuSub>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        )
       }
       closeLabel={`Collapse ${providerLabel} source`}
       onClose={onClose}

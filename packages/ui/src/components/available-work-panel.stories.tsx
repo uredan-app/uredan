@@ -520,16 +520,16 @@ export const LinearFilters: Story = {
       name: "Filter Linear work, no additional filters"
     });
     await userEvent.click(filter);
-    const menu = await body.findByRole("menu", { name: "Filter Linear work" });
+    const menu = await body.findByRole("dialog", { name: "Filter Linear work" });
     await waitFor(() =>
       expect(
         within(menu).getByRole("searchbox", { name: "Search teams and projects" })
       ).toBeVisible()
     );
-    await userEvent.click(within(menu).getByRole("menuitem", { name: /Project membership/ }));
-    const projectMenu = await body.findByRole("menu", { name: "Project membership filter" });
+    await userEvent.click(within(menu).getByRole("combobox", { name: "Project membership" }));
+    const projectMenu = await body.findByRole("listbox", { name: "Project membership filter" });
     await userEvent.click(
-      within(projectMenu).getByRole("menuitemradio", { name: "Issues without a project" })
+      within(projectMenu).getByRole("option", { name: "Issues without a project" })
     );
     await expect(args.linear!.onChange).toHaveBeenCalledWith({
       unprojectedOnly: true,
@@ -625,6 +625,163 @@ export const LinearLimitedChoices: Story = {
   args: {
     ...linearArgs,
     linear: { ...linearRefinements, limited: { teams: true, projects: true } }
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(
+      canvas.getByRole("button", { name: "Filter Linear work, no additional filters" })
+    );
+    const menu = await within(canvasElement.ownerDocument.body).findByRole("dialog", {
+      name: "Filter Linear work"
+    });
+    await waitFor(() =>
+      expect(
+        within(menu).getByText("First 100 choices shown. Search names to find more.")
+      ).toBeVisible()
+    );
+    await userEvent.keyboard("{Escape}");
+  }
+};
+
+export const LinearDark: Story = {
+  ...LinearMixedKinds,
+  globals: { colorMode: "dark" }
+};
+
+export const LinearLoadingMore: Story = {
+  args: { ...linearArgs, hasMore: true, loadingMore: true, onLoadMore: fn() },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByRole("button", { name: "Loading…" })).toBeDisabled();
+    await expect(
+      canvas.getByRole("button", { name: `Add ${linearProject.title} to Today` })
+    ).toBeEnabled();
+  }
+};
+
+function LinearKeyboardFiltersExample() {
+  const [filters, setFilters] = useState(linearRefinements.filters);
+  return (
+    <AvailableWorkPanel
+      {...linearArgs}
+      linear={{
+        ...linearRefinements,
+        filters,
+        onChange: (patch) => setFilters((current) => ({ ...current, ...patch }))
+      }}
+      destinations={[]}
+      planningOptions={[]}
+      defaultDestinationLabel="Today"
+      onAdd={fn()}
+      onAddTo={fn()}
+      onAddToPlanning={fn()}
+    />
+  );
+}
+export const LinearKeyboardFilters: Story = {
+  render: () => <LinearKeyboardFiltersExample />,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const filter = canvas.getByRole("button", {
+      name: "Filter Linear work, no additional filters"
+    });
+    filter.focus();
+    await userEvent.keyboard("{Enter}");
+    const menu = await within(canvasElement.ownerDocument.body).findByRole("dialog", {
+      name: "Filter Linear work"
+    });
+    const search = within(menu).getByRole("searchbox", { name: "Search teams and projects" });
+    await waitFor(() => expect(search).toHaveFocus());
+    await userEvent.keyboard("Planner");
+    await expect(search).toHaveValue("Planner");
+    await userEvent.tab();
+    const workspace = within(menu).getByRole("combobox", { name: "Workspace" });
+    await waitFor(() => expect(workspace).toHaveFocus());
+    await userEvent.keyboard("{ArrowDown}");
+    await within(canvasElement.ownerDocument.body).findByRole("listbox", {
+      name: "Workspace filter"
+    });
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(workspace).toHaveFocus());
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(filter).toHaveFocus());
+  }
+};
+
+export const LinearFiltersOpen: Story = {
+  args: linearArgs,
+  play: async ({ canvasElement }) => {
+    await userEvent.click(
+      within(canvasElement).getByRole("button", {
+        name: "Filter Linear work, no additional filters"
+      })
+    );
+    const popup = await within(canvasElement.ownerDocument.body).findByRole("dialog", {
+      name: "Filter Linear work"
+    });
+    await waitFor(() => expect(popup).toBeVisible());
+  }
+};
+
+export const LinearSelectedOutsideChoices: Story = {
+  args: {
+    ...linearArgs,
+    linear: {
+      ...linearRefinements,
+      filters: {
+        ...linearRefinements.filters,
+        projectId: "outside-project",
+        facetQuery: "Planner"
+      },
+      limited: { teams: false, projects: true }
+    }
+  },
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    const body = within(canvasElement.ownerDocument.body);
+    const filter = canvas.getByRole("button", { name: "Filter Linear work, 1 active filter" });
+    await userEvent.click(filter);
+    const popup = await body.findByRole("dialog", { name: "Filter Linear work" });
+    const project = within(popup).getByRole("combobox", { name: "Project" });
+    await expect(project).toHaveTextContent("Selected project");
+    await userEvent.click(project);
+    const list = await body.findByRole("listbox", { name: "Project filter" });
+    await expect(within(list).getByRole("option", { name: "Selected project" })).toHaveAttribute(
+      "aria-selected",
+      "true"
+    );
+    await userEvent.click(within(list).getByRole("option", { name: "All projects" }));
+    await expect(args.linear!.onChange).toHaveBeenCalledWith({
+      projectId: "all",
+      unprojectedOnly: false
+    });
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(filter).toHaveFocus());
+  }
+};
+
+export const LinearKeyboardAddTo: Story = {
+  args: linearArgs,
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    const body = within(canvasElement.ownerDocument.body);
+    const trigger = canvas.getByRole("button", {
+      name: `Add ${linearProject.title} to another destination`
+    });
+    trigger.focus();
+    await userEvent.keyboard("{Enter}");
+    const picker = await body.findByRole("dialog", { name: "Add to" });
+    await waitFor(() => expect(picker).toBeVisible());
+    await expect(within(picker).getByRole("button", { name: "Important" })).toHaveFocus();
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(trigger).toHaveFocus());
+    await expect(args.onAddTo).not.toHaveBeenCalled();
+    await userEvent.keyboard("{Enter}");
+    await body.findByRole("dialog", { name: "Add to" });
+    await waitFor(() => expect(body.getByRole("button", { name: "Important" })).toHaveFocus());
+    await userEvent.keyboard("{Enter}");
+    await expect(args.onAddTo).toHaveBeenCalledWith(linearProject, "important");
+    await waitFor(() => expect(trigger).toHaveFocus());
   }
 };
 
@@ -634,10 +791,10 @@ function LinearFocusExample() {
     <AvailableWorkPanel
       {...linearArgs}
       items={items}
-      destinations={[]}
+      destinations={[{ id: "important", label: "Important" }]}
       planningOptions={[]}
       onAdd={(item) => setItems((current) => current.filter(({ id }) => id !== item.id))}
-      onAddTo={fn()}
+      onAddTo={(item) => setItems((current) => current.filter(({ id }) => id !== item.id))}
       onAddToPlanning={fn()}
       defaultDestinationLabel="Today"
     />
@@ -662,4 +819,28 @@ export const LinearFocusAfterRemoval: Story = {
       expect(canvas.getByRole("searchbox", { name: "Search available work" })).toHaveFocus()
     );
   }
+};
+
+export const LinearFocusAfterPickerCapture: Story = {
+  render: () => <LinearFocusExample />,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(
+      canvas.getByRole("button", { name: `Add ${linearIssue.title} to another destination` })
+    );
+    const picker = await within(canvasElement.ownerDocument.body).findByRole("dialog", {
+      name: "Add to"
+    });
+    await userEvent.click(within(picker).getByRole("button", { name: "Important" }));
+    await waitFor(() =>
+      expect(
+        canvas.getByRole("link", { name: `Open ${linearProject.title} in Linear` })
+      ).toHaveFocus()
+    );
+  }
+};
+
+export const LinearReducedMotion: Story = {
+  ...LinearFiltersOpen,
+  parameters: { reducedMotion: "reduce" }
 };
