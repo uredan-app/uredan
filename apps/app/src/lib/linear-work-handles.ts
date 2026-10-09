@@ -24,6 +24,7 @@ const capturePayload = z
   })
   .strict();
 const lifetime = 600_000;
+const clockSkew = 60_000;
 function mac(key: Buffer, purpose: string, owner: string, version: string, body: string) {
   return createHmac("sha256", key)
     .update(`uredan-linear-work-handle-v1\0${purpose}\0${owner}\0${version}\0${body}`)
@@ -79,7 +80,11 @@ export function createLinearWorkHandles(
   }
   function validExpiry(value: number) {
     const current = now().getTime();
-    if (value <= current || value > current + lifetime) throw new Error("Linear handle expired.");
+    // The signed deadline is never extended. A bounded future check tolerates
+    // the verifier being behind the issuer/database clock; capture additionally
+    // enforces the exact deadline against PostgreSQL at resolution and commit.
+    if (value <= current || value > current + lifetime + clockSkew)
+      throw new Error("Linear handle expired.");
   }
   return {
     cursor(
@@ -94,8 +99,12 @@ export function createLinearWorkHandles(
       validExpiry(value.expiresAt);
       return value;
     },
-    capture(owner: string, input: Omit<z.output<typeof capturePayload>, "expiresAt">) {
-      return seal("capture", input, undefined, owner);
+    capture(
+      owner: string,
+      input: Omit<z.output<typeof capturePayload>, "expiresAt">,
+      expiresAt?: number
+    ) {
+      return seal("capture", input, expiresAt, owner);
     },
     readCapture(owner: string, token: string) {
       const value = capturePayload.parse(open("capture", token, owner));

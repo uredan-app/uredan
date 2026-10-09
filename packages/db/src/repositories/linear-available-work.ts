@@ -313,6 +313,8 @@ export function createLinearAvailableWorkRepository(database: Database = getDb()
           return {
             items: page,
             snapshot,
+            // Capture expires against the database clock used by its atomic writer.
+            captureExpiresAt: new Date(now.getTime() + 600_000),
             sourcesConfigured: configured,
             nextPosition:
               candidates.length > input.pageSize && last

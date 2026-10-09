@@ -6,6 +6,8 @@ import type {
   TaskIntegrationSourcesListOutput,
   TaskIntegrationSourcesListV2Output,
   WorkItemCreateTaskInput,
+  WorkItemCreateTaskV2Input,
+  WorkItemCreateTaskV2Output,
   WorkItemCreateTaskOutput,
   WorkSourceAvailableListV2Input,
   WorkSourceAvailableListV2Output,
@@ -29,6 +31,10 @@ export interface WorkSourceProjectionPort {
 }
 
 export interface WorkSourceMutationPort {
+  createTaskV2?(
+    ownerId: string,
+    input: WorkItemCreateTaskV2Input
+  ): Promise<WorkItemCreateTaskV2Output>;
   createTask(ownerId: string, input: WorkItemCreateTaskInput): Promise<WorkItemCreateTaskOutput>;
   unlink(
     ownerId: string,

@@ -420,17 +420,48 @@ callers while preserving canonical tasks and retained source information.
 
 The inert LIN-07 database writer now implements that atomic capture boundary.
 It requires a fresh exact provider projection, a current discovery lease and a
-server assertion for owner entitlement and rollout; no browser, MCP or job calls
-it yet. Minimal receipts use existing owned-link/resource foreign keys and a
+server assertion for owner entitlement and rollout. The versioned browser/MCP
+capture use case now calls it after bounded exact refetch. Minimal receipts use
+existing owned-link/resource foreign keys and a
 task foreign key, with explicit owner and exact-association checks in the writer
 and receipt reader. It creates only a new task or returns the existing owned
 association, including Trash. The expand-only receipt migration adds no
 constraints or indexes to existing tables. Deterministic PostgreSQL fixtures
 exercise both resource kinds, canonical drafts and anchored placement,
 cross-account concurrency, exact retry, account purge, owner/task deletion,
-changed authority and expiry during insertion. Public browser/MCP capture and
-the rendered panel/drag journey remain pending and are not certified by these
-internal tests.
+changed authority and expiry during insertion. The rendered panel/drag journey
+remains pending and is not certified by these internal tests.
+
+The additive `work_sources.items.create_task_v2` accepts GitHub's existing local
+item authority or a Linear signed capture handle, while preserving frozen
+GitHub v1/v2 and Gmail contracts. Browser and MCP call the same owner-scoped
+application mutation; raw source IDs/URLs, incompatible destination fields,
+foreign owners/anchors, missing scopes and read-only access reject. Each
+capture checks current authority before and after the exact provider metadata
+read, and the writer repeats it at commit. A missing/private or partial provider
+response creates no fallback task. Failure releases only its own discovery
+claim; provider-wide permission/rate failures retain bounded health/backoff.
+Committed receipt replay needs neither provider access nor handle/key/rollout
+authority, while still requiring writable entitlement. A new request for an
+already linked resource returns the existing task, including Trash, without a
+move or restore. Output names the requested destination as intent.
+
+Capture deadlines are minted from PostgreSQL's clock and enforced there again
+before final commit; bounded verifier clock skew never extends that deadline.
+Deterministic real browser/MCP PostgreSQL fixtures cover both resource kinds,
+defaults versus source points/dates/priority, explicit Quick Add, source-detail
+parity, exact retries, changed requests, disconnect, Trash, foreign anchors,
+scopes, authority changes before/after refetch, partial/missing responses,
+discovery coalescing and read-only entitlement. The runtime registry remains
+unregistered and both rollout gates remain off. These fixtures establish
+adapter/database behavior, not live Linear conformance or rendered drag/drop.
+
+Adapter validation (2026-10-09): `pnpm check`, `pnpm db:check` and `pnpm build`
+pass. Sequential disposable PostgreSQL runs pass 135 database cases across
+capture/resolution/browse/source/GitHub/Gmail suites and 24 real adapter cases
+across capture/browse/observation. CI runs the new database resolution and
+browser/MCP capture suites explicitly. No live provider credentials or customer
+workspace data are used.
 
 The internal refresh adapter now joins the bounded issue/project read session
 to that transaction. Synthetic provider-to-PostgreSQL cases cover complete
@@ -441,7 +472,7 @@ Service fixtures cover owner/account isolation, registry/rollout/pause/scope/
 grant/deletion changes during pagination, safe failure state, bounded backoff
 and lease deadlines. The runtime registry still excludes Linear, and no public
 route, MCP tool or job invokes the adapter. There is no new user-facing step;
-browser/MCP discovery and capture remain the next journey implementation.
+rendered discovery/capture and reviewed publication remain the next journey implementation.
 
 The retained-source API extends the already accepted task-detail provenance
 pattern through additive browser/MCP v2 reads and detach. It adds no entry,

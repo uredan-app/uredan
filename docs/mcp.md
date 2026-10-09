@@ -19,31 +19,32 @@ environment-specific OAuth configuration passes validation. The Settings
 
 ## Tools and scopes
 
-| Tool                                    | Scope                                  | Behavior                                                |
-| --------------------------------------- | -------------------------------------- | ------------------------------------------------------- |
-| `tasks_list`                            | `tasks:read`                           | Braindump and 1–31 local days, bounded opaque paging    |
-| `tasks_get`                             | `tasks:read`                           | One owned task; foreign and missing both mean not found |
-| `tasks_create`                          | `tasks:write`                          | Create first in a date, Weekly Backlog, or Braindump    |
-| `tasks_update`                          | `tasks:write`                          | Title, notes, planned minutes, or priority              |
-| `tasks_set_completed`                   | `tasks:write`                          | Set an explicit completion boolean                      |
-| `tasks_move`                            | `tasks:write`                          | Semantic placement with an optional owned anchor        |
-| `tasks_reorder`                         | `tasks:write`                          | Reorder in the current list with an owned anchor        |
-| `tasks_delete`                          | `tasks:delete`                         | Permanently delete one task                             |
-| `calendar_events_list`                  | `calendar:read`                        | Selected read-only events for 1-28 local days           |
-| `calendar_events_list_v2`               | `calendar:read`                        | Events with Busy/Free and Planner disposition           |
-| `calendar_event_set_planner_visibility` | `calendar:write`                       | Dismiss or restore one event in Planner                 |
-| `calendar_event_create_task`            | `tasks:write`                          | Explicitly create one populated Uredan task             |
-| `work_items_available`                  | `work-sources:read`                    | Active unlinked GitHub issues and pull requests         |
-| `work_items_available_v3`               | `work-sources:read`                    | Provider-specific GitHub/Linear stored browsing         |
-| `work_items_available_v2`               | `work-sources:read`                    | Refined Available work; may include Discussions         |
-| `work_item_create_task`                 | `work-sources:read` + `tasks:write`    | Explicit atomic task creation and source link           |
-| `task_integration_sources_list_v2`      | `tasks:read`                           | Retained Gmail and Linear issue/project provenance      |
-| `task_integration_source_detach_v2`     | `tasks:write`                          | Exact local Gmail or Linear source detach               |
-| `task_external_source_unlink`           | `tasks:write`                          | Remove only the Uredan task/source association          |
-| `external_draft_preview_v1`             | `tasks:read` + `external-drafts:write` | Bind reviewed fields to an exact task and account       |
-| `external_draft_create_v1`              | `external-drafts:write` + `tasks:read` | Create one confirmed provider-owned draft               |
-| `preferences_get`                       | `preferences:read`                     | Saved timezone, color mode, and visual theme            |
-| `preferences_update`                    | `preferences:write`                    | Strict partial update of those preferences              |
+| Tool                                    | Scope                                  | Behavior                                                     |
+| --------------------------------------- | -------------------------------------- | ------------------------------------------------------------ |
+| `tasks_list`                            | `tasks:read`                           | Braindump and 1–31 local days, bounded opaque paging         |
+| `tasks_get`                             | `tasks:read`                           | One owned task; foreign and missing both mean not found      |
+| `tasks_create`                          | `tasks:write`                          | Create first in a date, Weekly Backlog, or Braindump         |
+| `tasks_update`                          | `tasks:write`                          | Title, notes, planned minutes, or priority                   |
+| `tasks_set_completed`                   | `tasks:write`                          | Set an explicit completion boolean                           |
+| `tasks_move`                            | `tasks:write`                          | Semantic placement with an optional owned anchor             |
+| `tasks_reorder`                         | `tasks:write`                          | Reorder in the current list with an owned anchor             |
+| `tasks_delete`                          | `tasks:delete`                         | Permanently delete one task                                  |
+| `calendar_events_list`                  | `calendar:read`                        | Selected read-only events for 1-28 local days                |
+| `calendar_events_list_v2`               | `calendar:read`                        | Events with Busy/Free and Planner disposition                |
+| `calendar_event_set_planner_visibility` | `calendar:write`                       | Dismiss or restore one event in Planner                      |
+| `calendar_event_create_task`            | `tasks:write`                          | Explicitly create one populated Uredan task                  |
+| `work_items_available`                  | `work-sources:read`                    | Active unlinked GitHub issues and pull requests              |
+| `work_items_available_v3`               | `work-sources:read`                    | Provider-specific GitHub/Linear stored browsing              |
+| `work_items_available_v2`               | `work-sources:read`                    | Refined Available work; may include Discussions              |
+| `work_item_create_task`                 | `work-sources:read` + `tasks:write`    | Explicit atomic task creation and source link                |
+| `work_item_create_task_v2`              | `work-sources:read` + `tasks:write`    | GitHub capture or signed-handle Linear issue/project capture |
+| `task_integration_sources_list_v2`      | `tasks:read`                           | Retained Gmail and Linear issue/project provenance           |
+| `task_integration_source_detach_v2`     | `tasks:write`                          | Exact local Gmail or Linear source detach                    |
+| `task_external_source_unlink`           | `tasks:write`                          | Remove only the Uredan task/source association               |
+| `external_draft_preview_v1`             | `tasks:read` + `external-drafts:write` | Bind reviewed fields to an exact task and account            |
+| `external_draft_create_v1`              | `external-drafts:write` + `tasks:read` | Create one confirmed provider-owned draft                    |
+| `preferences_get`                       | `preferences:read`                     | Saved timezone, color mode, and visual theme                 |
+| `preferences_update`                    | `preferences:write`                    | Strict partial update of those preferences                   |
 
 Task dates and Weekly Backlog keys are explicit `YYYY-MM-DD` values; backlog
 keys must be Mondays. Tools never accept an owner ID, timezone override, raw
@@ -71,6 +72,23 @@ and make no provider request; stale metadata has no active link or capture handl
 Exact runtime registration and the owner rollout fence Linear separately, so
 valid flags alone cannot enable this unregistered provider. Browser and MCP can
 exchange its cursor, while changed filters/authority require reload.
+The additive `work_item_create_task_v2` shares the browser's
+`POST /api/work-sources/items/v2/task` use case. Its `provider` selects GitHub's
+existing local item ID or Linear's opaque `captureHandle` from v3 browsing;
+caller-supplied source metadata and raw Linear provider IDs reject. Linear
+performs one bounded exact metadata refetch under current account, scope and
+grant authority, then atomically commits the canonical task, source link,
+placement and minimal receipt. Points and source dates/priority are context.
+Only explicit Quick Add drafts can supply destination properties; ordinary
+capture may override title, notes and planned minutes without importing them.
+An exact existing association returns `already_linked`, including Trash,
+without moving/restoring the task. `requestedDestination` records request intent
+and does not assert an existing task's placement. Retry the identical original
+payload and idempotency key to recover a committed result without provider I/O;
+changed intent requires a new key. A committed replay remains entitlement- and
+owner-scoped even after handle expiry, disconnect or the Linear kill switch.
+New capture requires current rollout and exact registry authority. The runtime
+registry still excludes Linear pending provider conformance and rollout evidence.
 Unlinking removes only Uredan's association and never changes either record's
 content. The provider kill switch also fails task creation closed.
 The additive retained-source v2 tools register whenever the MCP transport is

@@ -969,7 +969,8 @@ task or Azure DevOps resource is mutated.
 Linear remains absent from the runtime provider registry. The OAuth adapter,
 credential envelope, refresh repository and authenticated account coordinator
 do not prove live provider conformance. Settings and stored browser/MCP browsing
-are present; capture adapters and reviewed issue creation remain incomplete. Keep
+and versioned capture adapters are present; the rendered panel/drag journey and
+reviewed issue creation remain incomplete. Keep
 `UREDAN_LINEAR_ENABLED=false` and `UREDAN_LINEAR_ISSUE_CREATE_ENABLED=false`
 until browser/MCP observation and capture adapters and isolated provider
 verification ship. Do not enable these gates
@@ -1023,8 +1024,18 @@ writers remain unchanged. Capture resolves the exact owned resource and current
 account grant/scope/observation under the connection and task-owner locks,
 confirms only that resource, and commits its canonical task, local source link,
 ordering and receipt together. A missing server entitlement/rollout assertion
-keeps the writer unavailable. There is no runtime capture caller in this slice.
-The browser/MCP capability and UI are separate remaining LIN-07 work.
+keeps the writer unavailable. The versioned browser/MCP capture capability now
+calls it after a bounded exact metadata refetch; the rendered panel/drag journey
+remains LIN-06/LIN-07 work. New capture still requires the exact registered
+manifest, selected read grant and owner cohort, so the absent runtime registry
+entry keeps it unavailable regardless of flag values.
+
+Capture handles use a ten-minute deadline minted from the database clock used
+by resource resolution and the atomic writer. The app verifier allows at most
+60 seconds of negative clock skew for its future-deadline sanity check, without
+extending the signed deadline. PostgreSQL enforces that exact expiry before
+resolution and again at the end of the task transaction. No clock tolerance
+permits a late commit. Paging retains its original signed deadline.
 
 Committed receipt replay returns the original local result without provider I/O
 or task/projection writes; it remains owner- and entitlement-scoped and cannot

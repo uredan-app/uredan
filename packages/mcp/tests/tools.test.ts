@@ -485,6 +485,60 @@ describe("MCP tool enforcement", () => {
     expect(result.structuredContent).toEqual(output);
   });
 
+  it("registers and dispatches provider-neutral capture with both least-privilege scopes", async () => {
+    const input = {
+      provider: "linear",
+      captureHandle: "signed-local-authority",
+      destination: { kind: "braindump" as const },
+      idempotencyKey: "66666666-6666-4666-8666-666666666666"
+    };
+    const output = {
+      provider: "linear",
+      itemId: "55555555-5555-4555-8555-555555555555",
+      taskId: "77777777-7777-4777-8777-777777777777",
+      linkId: "88888888-8888-4888-8888-888888888888",
+      result: "created",
+      requestedDestination: input.destination
+    };
+    const createTaskV2 = vi.fn(async () => output);
+    const factory = vi.fn(
+      async (_principal: ApplicationPrincipal) =>
+        ({ createTaskV2 }) as unknown as WorkSourceApplication
+    );
+    const { callbacks, configs, server } = captureTools();
+    registerUredanMcpTools(server, {
+      application: applicationReturningPreferences(),
+      audit: auditSink(),
+      rateLimiter: rateLimiter(),
+      workSourceApplicationFor: factory
+    });
+    expect(configs.get("work_item_create_task_v2")).toMatchObject({
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: true
+      },
+      _meta: {
+        "uredan/capability": "work_sources.items.create_task_v2",
+        "uredan/requiredScopes": ["tasks:write", "work-sources:read"]
+      }
+    });
+    const callback = callbacks.get("work_item_create_task_v2")!;
+    for (const scopes of [["tasks:write"], ["work-sources:read"]]) {
+      const denied = await callback(input, { authInfo: { ...authInfo, scopes } });
+      expect(denied.isError).toBe(true);
+    }
+    expect(factory).not.toHaveBeenCalled();
+    const context = { authInfo: { ...authInfo, scopes: ["tasks:write", "work-sources:read"] } };
+    const result = await callback(input, context);
+    expect(result.structuredContent).toEqual(output);
+    expect(createTaskV2).toHaveBeenCalledWith(factory.mock.calls[0]![0], input);
+    const rejected = await callback({ ...input, itemId: output.itemId }, context);
+    expect(rejected.isError).toBe(true);
+    expect(factory).toHaveBeenCalledTimes(1);
+  });
+
   it("registers expanded tools alongside stable v1 with their declared least-privilege scopes", () => {
     const { callbacks, configs, server } = captureTools();
     registerUredanMcpTools(server, {

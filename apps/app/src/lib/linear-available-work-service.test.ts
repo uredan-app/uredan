@@ -59,6 +59,7 @@ function fixture() {
       }
     ],
     snapshot: "a".repeat(64),
+    captureExpiresAt: new Date(now.getTime() + 600_000),
     sourcesConfigured: true,
     nextPosition: { at: now.toISOString(), id: f.issueId },
     facets: {
