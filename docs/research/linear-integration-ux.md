@@ -1268,3 +1268,23 @@ lost keys, default-off cleanup, local failure before identity deletion and
 best-effort remote revocation. Run relevant repository gates and actual PR CI.
 Scheduled retention/reconciliation and live-provider certification remain
 separate LIN-11/LIN-12 requirements.
+
+**Focused verification evidence.** Six real PostgreSQL capture cases reproduced
+the restrictive resource-FK failure before the ordering change. After the fix,
+89 capture/credential/source cases pass, including issue/project cleanup in
+active, detached, Trash and disconnected states. Canonical tasks, change
+records, organization and Trash entries remain identical; another owner's
+Linear resource/link and this owner's Gmail resource/link survive. Repeated
+purge succeeds. A provider-resource delete trigger injects a known database
+failure after link deletion; credentials, observations, metadata, source links
+and minimal capture receipts roll back to the original records. Thirty-one
+account-route, Linear-service and disabled-billing checks pass, including local
+purge before best-effort revoke with both Linear gates off and no remote work
+after a failed local purge. These synthetic checks do not certify live OAuth,
+provider deletion/revocation or scheduled retention.
+
+The complete seven-file Linear PostgreSQL suite passes all 162 cases. Full root
+checks pass with 2,086 app tests and 59 conditional integration skips, all three
+builds pass (two reused unchanged build inputs), and the 52-migration/schema
+check passes. No schema, public capability, shared UI or environment change is
+required for this cleanup ordering repair.
