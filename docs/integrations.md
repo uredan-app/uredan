@@ -111,6 +111,32 @@ and selection require valid grant authority. The server token coordinator
 rejects paused scope before claiming refresh and binds its workspace/viewer
 and grant revision to authenticated credential identity.
 
+Protected resource administration adds `GET/PUT` on
+`/api/integrations/linear/accounts/[accountId]/scope`, `PUT` on its `/pause`
+child and `GET` on `/catalog`. Their four versioned schemas record the accepted
+account-administration exemption; they do not expose work discovery or expand
+publication authority. JSON mutations are capped at 64 KiB and ten seconds.
+Path account IDs and server-validated owners cannot be overridden by the body.
+Reads and writes use separate owner budgets and no-store responses.
+
+Catalog choices return at most 100 searched teams and 100 searched projects;
+`teamHasMore` and `projectHasMore` mean narrow the search. Only private provider
+continuations are used internally. Persisted selections are hydrated separately
+by exact IDs, with at most 100 teams and 500 projects. Missing choices never
+silently remove a selection. Catalogs are resource labels and IDs only; they
+exclude issue content, credentials and provider cursors. Project choice pages
+use creation order to avoid movement caused by unrelated project edits.
+
+A save refetches every selected team and each team's explicitly selected
+projects before the owner-scoped transactional writer checks the reviewed grant
+and scope versions. A project admitted through another selected team cannot
+authorize it for the requested team. Every provider page and the final response
+recheck scope, pause, grant, rollout and owner-deletion fences. Catalog reads
+share the durable discovery lease and quota backoff with observation workers;
+a partial failure does not change choices. Stopping remains available while
+read-only or rollout-disabled; resume and selection require writable access.
+These controls do not enable work capture, publication or the runtime registry.
+
 Rolling deployment is safe because preceding binaries neither read nor write
 these new tables. Rollback stops new provider work and leaves additive storage
 for a forward fix. Do not drop the tables as an application rollback, run a

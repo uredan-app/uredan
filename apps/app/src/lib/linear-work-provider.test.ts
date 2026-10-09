@@ -199,6 +199,103 @@ describe("bounded Linear work provider", () => {
     });
   });
 
+  it("binds searched and exact-ID catalogs to private continuations and verifies returned IDs", async () => {
+    const fetch = vi
+      .fn<typeof globalThis.fetch>()
+      .mockResolvedValueOnce(
+        json({
+          data: {
+            viewer,
+            teams: { nodes: [team], pageInfo: { hasNextPage: true, endCursor: "teams-next" } }
+          }
+        })
+      )
+      .mockResolvedValueOnce(
+        json({
+          data: {
+            viewer,
+            projects: {
+              nodes: [
+                { id: projectId, name: "Synthetic project", teams: { nodes: [team], pageInfo } }
+              ],
+              pageInfo
+            }
+          }
+        })
+      );
+    const source = provider(fetch);
+    const first = await source.listTeams({ teamIds: [teamId], search: "Synthetic" });
+    expect(JSON.parse(fetch.mock.calls[0]![1]!.body as string).variables.filter).toEqual({
+      id: { in: [teamId] },
+      name: { containsIgnoreCase: "Synthetic" }
+    });
+    await expect(
+      source.listTeams({ teamIds: [teamId], search: "Changed", continuation: first.continuation! })
+    ).rejects.toMatchObject({ code: "invalid_context" });
+    await source.listProjectCatalog({
+      teamIds: [teamId],
+      projectIds: [projectId],
+      search: "Project"
+    });
+    expect(JSON.parse(fetch.mock.calls[1]![1]!.body as string).variables.filter).toEqual({
+      and: [
+        { accessibleTeams: { some: { id: { in: [teamId] } } } },
+        { id: { in: [projectId] } },
+        { name: { containsIgnoreCase: "Project" } }
+      ]
+    });
+    await expect(
+      provider(
+        vi
+          .fn<typeof globalThis.fetch>()
+          .mockResolvedValue(
+            json({ data: { viewer, teams: { nodes: [{ ...team, id: secondTeamId }], pageInfo } } })
+          )
+      ).listTeams({ teamIds: [teamId] })
+    ).rejects.toMatchObject({ code: "scope_mismatch" });
+    await expect(
+      provider(
+        vi.fn<typeof globalThis.fetch>().mockResolvedValue(
+          json({
+            data: {
+              viewer,
+              projects: {
+                nodes: [
+                  { id: parentId, name: "Other project", teams: { nodes: [team], pageInfo } }
+                ],
+                pageInfo
+              }
+            }
+          })
+        )
+      ).listProjectCatalog({ teamIds: [teamId], projectIds: [projectId] })
+    ).rejects.toMatchObject({ code: "scope_mismatch" });
+  });
+
+  it("checks the local fence before every provider request and preserves its safe error", async () => {
+    const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValue(
+      json({
+        data: {
+          viewer,
+          teams: { nodes: [team], pageInfo: { hasNextPage: true, endCursor: "teams-next" } }
+        }
+      })
+    );
+    const changed = new Error("local scope changed");
+    const beforeRequest = vi.fn().mockResolvedValueOnce(undefined).mockRejectedValueOnce(changed);
+    const source = createLinearWorkProvider({
+      accessToken: "synthetic-access",
+      context,
+      fetch,
+      now: () => now,
+      beforeRequest
+    });
+    const first = await source.listTeams();
+    await expect(source.listTeams({ continuation: first.continuation! })).rejects.toBe(changed);
+    expect(beforeRequest).toHaveBeenCalledTimes(2);
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
   it("does not fetch anything for an empty selection or an explicitly empty project/unprojected scope", async () => {
     const fetch = vi.fn<typeof globalThis.fetch>();
     const source = provider(fetch);

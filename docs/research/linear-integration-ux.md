@@ -239,6 +239,32 @@ application boundary; the whole universal platform is not a prerequisite.
 | [#219](https://github.com/uredan-app/uredan/issues/219) health/recovery       | LIN-03 credential refresh; LIN-04 independent recovery; LIN-11 reconciliation/retention/disconnect/account deletion.                            |
 | [#220](https://github.com/uredan-app/uredan/issues/220) manifests/conformance | LIN-02 inert exact manifest; LIN-05 deterministic bounded read adapter; LIN-08 publication proof; LIN-12 staging/rollback certification.        |
 
+### Resource-choice implementation refinement (2026-10-09)
+
+The accepted Settings pattern remains applicable: one account setup opens
+inline team selection, optional per-team project restriction and the explicit
+issues-without-projects choice. The resource catalog is bounded to the first
+100 teams or projects per search; a text indication asks the owner to narrow
+search when more exist. Exact saved selections remain visible separately even
+when outside search results. An unavailable saved resource stays selected and
+is labeled unavailable until the owner explicitly removes it. Save rechecks
+provider accessibility and the reviewed scope/grant version; a failed save
+preserves local edits and offers reload without automatic replacement.
+
+This refines the existing inline choice pattern rather than adding a setup
+wizard or client cursor. The alternatives were an unbounded full workspace
+picker and raw provider pagination; both introduce unnecessary load or trust
+boundaries. Ordinary Planner step delta remains zero. Keyboard and touch use
+labeled checkboxes and search, with visible loading, empty, search-limit and
+unavailable text; the Save action announces failure/success and retains focus.
+Pause is independent of transient health. Stop and disconnect remain usable
+for read-only or rollout-disabled accounts; resume requires writable access.
+
+Boundary tests cover owner/path overrides, query and JSON bounds, stale review,
+per-team accessibility, missing saved choices, quota leases and scope/pause/
+reconnect/kill/deletion changes during pagination. The Settings UI and its
+rendered responsive/focus verification remain outstanding in LIN-04.
+
 ## Verification plan
 
 Each child PR reports its focused evidence and relevant root gates. Register

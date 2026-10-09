@@ -330,6 +330,7 @@ export {
 } from "./integrations/provider-manifests/linear-v1";
 export * from "./integrations/linear/contract-v1";
 export * from "./integrations/linear/administration-v1";
+export * from "./integrations/linear/resource-administration-v1";
 export { githubProviderManifestV2 } from "./integrations/provider-manifests/github-v2";
 export { googleCalendarProviderManifestV1 } from "./integrations/provider-manifests/google-calendar-v1";
 export {
