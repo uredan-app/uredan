@@ -13,6 +13,30 @@ code and in a pull request.
 
 ### Accepted Linear implementation boundary
 
+Task provenance has additive browser/MCP v2 contracts:
+`tasks.integration_sources.list_v2` and `tasks.integration_sources.detach_v2`
+at `/api/task-system/tasks/[taskId]/external-source/v2`. The original Gmail v1
+schemas, routes and tools keep their existing semantics; GitHub retains its
+legacy authority. The v2 read includes retained Gmail sources and minimal
+Linear issue/project title, identifier, workspace and source availability.
+It returns only exact local link IDs and bounded account labels, with no
+credentials, provider payloads or Gmail draft fields on Linear sources.
+
+A Linear backlink requires a current healthy authorized observation matching
+workspace/resource UUID, selected scope, grant and scope versions, retention,
+resource lifecycle and the stored workspace URL key. Another independently
+authorized account can keep the same resource available. Permission loss,
+stale or expired authority and disconnect retain the minimal local source but
+return an unavailable state and no active backlink. Reads remain available
+with read-only entitlement and independent of discovery rollout; they make no
+provider request. Completion and Trash preserve links. Versioned detach is
+local, writable, owner-scoped and idempotent; it changes neither task content
+nor Linear work. Its receipt cannot be replayed through the Gmail-only v1
+operation. UI composition, capture and retention cleanup remain follow-up work.
+When the MCP transport is enabled, these two retained-source tools register
+independently of GitHub/Linear discovery flags. Turning discovery off does not
+hide local provenance or cleanup; disabled discovery tools remain unregistered.
+
 [ADR 0052](./adr/0052-linear-work-sources-and-reviewed-issue-creation.md) and
 [Linear UX impact](./research/linear-integration-ux.md) accept selected Linear
 issues/sub-issues and projects in contextual Available work, atomic one-task

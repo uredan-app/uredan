@@ -341,6 +341,19 @@ and lease deadlines. The runtime registry still excludes Linear, and no public
 route, MCP tool or job invokes the adapter. There is no new user-facing step;
 browser/MCP discovery and capture remain the next journey implementation.
 
+The retained-source API extends the already accepted task-detail provenance
+pattern through additive browser/MCP v2 reads and detach. It adds no entry,
+navigation, confirmation, animation, focus transition or planning step. UI
+composition remains LIN-06/LIN-07. A lost source keeps its local title and kind
+and reports unavailable without an active backlink; an independently valid
+account can preserve availability. Read-only owners may read provenance, while
+detach retains the canonical writable gate. Keyboard, touch and viewport
+behavior remain with the existing task detail until that UI composition ships.
+API and disposable database checks cover owner isolation, exact identity,
+stale/expired/changed scope and grants, unavailable links, local detach/replay,
+completion/Trash and unchanged Gmail v1/GitHub authority. Rollback removes the
+additive v2 callers and leaves retained links intact.
+
 Each child PR reports its focused evidence and relevant root gates. Register
 new/versioned browser and MCP contracts together; run `pnpm mcp:check` on every
 capability or package-boundary change. Persistence changes need reviewed

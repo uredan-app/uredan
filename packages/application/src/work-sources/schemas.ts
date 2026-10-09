@@ -7,6 +7,7 @@ import {
   taskPrioritySchema
 } from "../schemas";
 import { TASK_NOTES_MAX_LENGTH, TASK_TITLE_MAX_LENGTH } from "../task-content-limits";
+import { linearWorkResourceV1Schema } from "../integrations/linear/contract-v1";
 
 const localIdSchema = z.uuid();
 const boundedText = (maximum: number) => z.string().trim().min(1).max(maximum);
@@ -294,6 +295,44 @@ export const taskIntegrationSourcesListOutputSchema = z
   })
   .strict();
 
+export const linearTaskIntegrationSourceSchema = z
+  .object({
+    kind: z.literal("linear"),
+    linkId: localIdSchema,
+    resourceKind: z.enum(["issue", "project"]),
+    title: linearWorkResourceV1Schema.shape.title,
+    identifier: linearWorkResourceV1Schema.shape.identifier,
+    workspaceName: linearWorkResourceV1Schema.shape.workspace.shape.name.nullable(),
+    externalHref: linearWorkResourceV1Schema.shape.externalUrl.nullable(),
+    accountLabels: z.array(linearWorkResourceV1Schema.shape.workspace.shape.name).max(25),
+    connectionState: z.enum(["connected", "disconnected"]),
+    sourceState: z.enum(["available", "unavailable"]),
+    relationshipMode: z.enum(["created_from", "attached"]),
+    capturedAt: z.iso.datetime({ offset: true }),
+    lastConfirmedAt: z.iso.datetime({ offset: true }),
+    linkVersion: z.number().int().positive().max(2_147_483_647)
+  })
+  .strict()
+  .superRefine((source, context) => {
+    if (
+      (source.externalHref &&
+        new URL(source.externalHref).pathname.split("/")[2] !== source.resourceKind) ||
+      (source.resourceKind === "project" && source.identifier !== null) ||
+      (source.sourceState === "available" &&
+        (!source.externalHref || source.connectionState !== "connected")) ||
+      (source.sourceState === "unavailable" && source.externalHref !== null)
+    )
+      context.addIssue({ code: "custom", message: "Source availability and identity must agree." });
+  });
+
+export const taskIntegrationSourceV2Schema = z.discriminatedUnion("kind", [
+  gmailTaskIntegrationSourceSchema,
+  linearTaskIntegrationSourceSchema
+]);
+export const taskIntegrationSourcesListV2OutputSchema = z
+  .object({ taskId: localIdSchema, sources: z.array(taskIntegrationSourceV2Schema).max(100) })
+  .strict();
+
 export const taskIntegrationSourceDetachInputSchema = z
   .object({
     taskId: localIdSchema,
@@ -309,6 +348,10 @@ export const taskIntegrationSourceDetachOutputSchema = z
     linkId: localIdSchema,
     detached: z.literal(true)
   })
+  .strict();
+
+export const taskIntegrationSourceDetachV2InputSchema = taskIntegrationSourceDetachInputSchema
+  .extend({ expectedLinkVersion: z.number().int().positive().max(2_147_483_647) })
   .strict();
 
 export const workSourceCapabilitySchemasById = {
@@ -335,6 +378,14 @@ export const workSourceCapabilitySchemasById = {
   "tasks.integration_sources.detach_v1": {
     input: taskIntegrationSourceDetachInputSchema,
     output: taskIntegrationSourceDetachOutputSchema
+  },
+  "tasks.integration_sources.list_v2": {
+    input: taskIntegrationSourcesListInputSchema,
+    output: taskIntegrationSourcesListV2OutputSchema
+  },
+  "tasks.integration_sources.detach_v2": {
+    input: taskIntegrationSourceDetachV2InputSchema,
+    output: taskIntegrationSourceDetachOutputSchema
   }
 } as const;
 
@@ -352,6 +403,11 @@ export type TaskExternalSourceUnlinkInput = z.output<typeof taskExternalSourceUn
 export type TaskExternalSourceUnlinkOutput = z.output<typeof taskExternalSourceUnlinkOutputSchema>;
 export type GmailTaskIntegrationSource = z.output<typeof gmailTaskIntegrationSourceSchema>;
 export type TaskIntegrationSource = z.output<typeof taskIntegrationSourceSchema>;
+export type LinearTaskIntegrationSource = z.output<typeof linearTaskIntegrationSourceSchema>;
+export type TaskIntegrationSourceV2 = z.output<typeof taskIntegrationSourceV2Schema>;
+export type TaskIntegrationSourcesListV2Output = z.output<
+  typeof taskIntegrationSourcesListV2OutputSchema
+>;
 export type TaskIntegrationSourcesListInput = z.output<
   typeof taskIntegrationSourcesListInputSchema
 >;

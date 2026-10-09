@@ -276,6 +276,99 @@ describe("MCP tool enforcement", () => {
     expect(result.structuredContent).toEqual(output);
   });
 
+  it("can register only retained v2 source tools while provider discovery remains disabled", () => {
+    const { callbacks, server } = captureTools();
+    registerUredanMcpTools(server, {
+      application: applicationReturningPreferences(),
+      audit: auditSink(),
+      rateLimiter: rateLimiter(),
+      workSourceApplicationFor: async () => ({}) as WorkSourceApplication,
+      workSourceCapabilities: [
+        "tasks.integration_sources.list_v2",
+        "tasks.integration_sources.detach_v2"
+      ]
+    });
+    expect(callbacks.has("task_integration_sources_list_v2")).toBe(true);
+    expect(callbacks.has("task_integration_source_detach_v2")).toBe(true);
+    for (const excluded of [
+      "work_items_available",
+      "work_items_available_v2",
+      "work_item_create_task",
+      "task_integration_sources_list_v1"
+    ])
+      expect(callbacks.has(excluded)).toBe(false);
+  });
+
+  it("dispatches versioned task source reads and detaches with independent task scopes", async () => {
+    const taskId = "b2000000-0000-4000-8000-000000000001";
+    const linkId = "b3000000-0000-4000-8000-000000000001";
+    const readOutput = {
+      taskId,
+      sources: [
+        {
+          kind: "linear" as const,
+          linkId,
+          resourceKind: "project" as const,
+          title: "Synthetic project",
+          identifier: null,
+          workspaceName: null,
+          externalHref: null,
+          accountLabels: [],
+          connectionState: "disconnected" as const,
+          sourceState: "unavailable" as const,
+          relationshipMode: "created_from" as const,
+          capturedAt: "2026-10-09T02:00:00Z",
+          lastConfirmedAt: "2026-10-09T02:00:00Z",
+          linkVersion: 1
+        }
+      ]
+    };
+    const detachOutput = { taskId, linkId, detached: true as const };
+    const listTaskSourcesV2 = vi.fn(async () => readOutput);
+    const detachTaskSourceV2 = vi.fn(async () => detachOutput);
+    const factory = vi.fn(
+      async (_principal: ApplicationPrincipal) =>
+        ({ listTaskSourcesV2, detachTaskSourceV2 }) as unknown as WorkSourceApplication
+    );
+    const { callbacks, configs, server } = captureTools();
+    registerUredanMcpTools(server, {
+      application: applicationReturningPreferences(),
+      audit: auditSink(),
+      rateLimiter: rateLimiter(),
+      workSourceApplicationFor: factory
+    });
+    for (const [tool, scope] of [
+      ["task_integration_sources_list_v2", "tasks:read"],
+      ["task_integration_source_detach_v2", "tasks:write"]
+    ])
+      expect(configs.get(tool!)).toMatchObject({ _meta: { "uredan/requiredScopes": [scope] } });
+    const denied = await callbacks.get("task_integration_sources_list_v2")!(
+      { taskId },
+      { authInfo: { ...authInfo, scopes: ["work-sources:read"] } }
+    );
+    expect(denied.isError).toBe(true);
+    expect(factory).not.toHaveBeenCalled();
+    const read = await callbacks.get("task_integration_sources_list_v2")!(
+      { taskId },
+      { authInfo: { ...authInfo, scopes: ["tasks:read"] } }
+    );
+    expect(read.structuredContent).toEqual(readOutput);
+    expect(listTaskSourcesV2).toHaveBeenCalledWith(factory.mock.calls[0]![0], { taskId });
+    const input = {
+      taskId,
+      linkId,
+      expectedLinkVersion: 1,
+      idempotencyKey: "b5000000-0000-4000-8000-000000000001"
+    };
+    const detached = await callbacks.get("task_integration_source_detach_v2")!(input, {
+      authInfo: { ...authInfo, scopes: ["tasks:write"] }
+    });
+    expect(detached.structuredContent).toEqual(detachOutput);
+    expect(detachTaskSourceV2).toHaveBeenCalledWith(factory.mock.calls[1]![0], input);
+    expect(callbacks.has("task_integration_sources_list_v1")).toBe(true);
+    expect(callbacks.has("task_integration_source_detach_v1")).toBe(true);
+  });
+
   it("requires source-read and task-write grants before creating a linked work item task", async () => {
     const itemId = "55555555-5555-4555-8555-555555555555";
     const input = {
