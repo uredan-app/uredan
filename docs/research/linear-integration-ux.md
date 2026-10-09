@@ -457,6 +457,82 @@ browser stores no handles or source content in its seen ledger. This verifies
 the client state foundation; visible retry controls, host composition and
 rendered drag remain the next implementation steps.
 
+Host composition preserves a configured source's recognition tab while its
+query loads or fails; switching tabs does not reset either provider's query,
+cursor or seen ledger. An ambiguous Tasks view has no direct Add destination:
+disable only that action with an explanation, while the existing Add to picker
+still permits an explicit valid destination. Do not substitute Braindump.
+
+An in-flight or uncertain capture displays the original destination even when
+the selected Planner day or Tasks view changes. An uncertain row replaces its
+Add action with Retry capture, disables a new Add to/drag, and replays only the
+retained request. If filtering or connection changes remove that row, a compact
+status within the same panel retains its approved title, original destination
+and retry control. This is failure recovery, not a second capture command or a
+new destination; ordinary capture remains one action with zero extra required
+steps. Pending/checking controls remain disabled; read-only disables retry;
+provider-off hides unavailable source controls. Success removes the row/status
+and returns keyboard focus to the next result or search. Safe errors retain
+context without exposing handles or raw bodies. These states require shared
+light/dark/narrow, keyboard/focus and accessibility stories before host code.
+
+Running host baseline rechecked on 2026-10-09 using the production-build mock
+app: desktop Tasks exposes its contextual Braindump/source rail; at 375 px that
+rail and its toggle are hidden. The existing bottom Braindump link opens
+`/planner?view=braindump`, where the same Work sources tabs are visible in
+place. Linear reuses that mobile path and the desktop Tasks rail. A separate
+mobile Tasks drawer, new toolbar command or navigation destination would
+duplicate the established source entry point and is rejected. Mock inspection
+verifies layout/navigation only; the provider is disabled and no live Linear
+account, consent, observation or publication was exercised. The temporary
+375 px viewport override was reset after inspection.
+
+Host composition implementation (2026-10-09): Planner and Tasks use the shared
+Linear panel with independent provider query/paging/seen state and a separate
+server-derived read-eligibility flag. Presentation requires both protected
+owner rollout and the exact registered Linear manifest; it does not inherit
+GitHub availability or enable provider registration. Planner Add keeps the
+selected day. Tasks Add uses only its deterministic current destination; an
+ambiguous view retains the explicit Add to picker without a Braindump fallback.
+Known existing links do not fetch, move, reinsert or restore a task. Confirmed
+created results load the canonical task, and a task already in Trash is not
+reinserted. The last pending result can keep an unavailable source visible;
+when that status resolves and the source falls back to Braindump, owned keyboard
+focus returns to its source tab without stealing focus from another control.
+
+Nineteen deterministic DOM tests exercise the actual Planner/Tasks hosts,
+source hooks, HTTP parsers, shared tabs/panel and replica initialization with
+synthetic responses. They cover independent filters/cursors/seen IDs, real
+canonical task insertion, existing links, one-task project capture, Trash,
+uncertain original-intent replay after source loss, fallback focus, read-only,
+safe browse retry, disabled rollout and explicit ambiguous-view placement.
+The fixture advances the debounce clock while yielding native event-loop turns
+for streams and IndexedDB; its geometry uses the existing unvirtualized
+fallback. These tests establish composition and transport wiring, not rendered
+viewport geometry or live provider conformance. Rendered drag targets, View
+task, task-detail provenance/Undo, outbound creation, maintenance and live
+certification remain separate implementation work. Linear remains unregistered
+and default-off.
+
+Host validation (2026-10-09): `pnpm check` passes, including 1,800 app tests
+with 59 skipped cases. All three production
+builds, the 52-migration/schema check and all 566 Storybook tests in 78 files
+pass. Built recovery stories were inspected at 375 px (no horizontal overflow;
+44 px retry/source/type/filter buttons) and 1280 px, in light/dark appearance
+and actual reduced-motion media. The original destination remains explicit
+when the current default changes; another row remains usable. Keyboard Enter
+opens explicit placement and Escape closes its picker and restores the trigger.
+Temporary viewport/media/cache overrides were reset. These are synthetic
+shared-component stories, not a configured live-provider host.
+
+Production mock Playwright regressions pass eight capture/task-detail cases
+across Chromium and WebKit at 375/1280 px, plus three desktop rail-state/mobile
+navigation cases. Four instant-navigation cases are development-only and were
+intentionally skipped in production; three navigation cross-product cases
+were skipped by their existing viewport/reference guards. No tests or timeouts
+were weakened to obtain this evidence. Production mock mode keeps Linear off;
+the configured host path is covered by the nineteen composed DOM cases above.
+
 ### Observation persistence evidence (2026-10-09)
 
 The inert persistence port confirms a whole bounded observation refresh under

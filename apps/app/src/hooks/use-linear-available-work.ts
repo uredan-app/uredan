@@ -1,6 +1,11 @@
 "use client";
 
-import type { LinearAvailableWorkFilters, LinearAvailableWorkItem, TaskDayValue } from "@uredan/ui";
+import type {
+  AvailableWorkCaptureState,
+  LinearAvailableWorkFilters,
+  LinearAvailableWorkItem,
+  TaskDayValue
+} from "@uredan/ui";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import {
@@ -43,6 +48,7 @@ const EMPTY_FACETS: LinearAvailableWorkPage["facets"] = {
   limited: { teams: false, projects: false }
 };
 type Capture = {
+  title: string;
   request: LinearCaptureRequest;
   destinationLabel: string;
   running: boolean;
@@ -80,6 +86,7 @@ type Mutation = {
   busyItemIds: string[];
   rowErrors: Record<string, string>;
   recoveries: Record<string, { destinationLabel: string }>;
+  captureStates: Record<string, AvailableWorkCaptureState>;
   refreshError: string | null;
 };
 const emptyMutation = (owner: string | null): Mutation => ({
@@ -87,6 +94,7 @@ const emptyMutation = (owner: string | null): Mutation => ({
   busyItemIds: [],
   rowErrors: {},
   recoveries: {},
+  captureStates: {},
   refreshError: null
 });
 const seenKey = (owner: string) => `uredan:work-source-seen:v1:${encodeURIComponent(owner)}:linear`;
@@ -97,7 +105,7 @@ const activeQuery = (query: Query) => active(query.scope) && query.active;
 export function useLinearAvailableWork(input: {
   enabled: boolean;
   ownerId: string | null;
-  defaultDestination: AvailableWorkDestinationInput;
+  defaultDestination: AvailableWorkDestinationInput | null;
   destinations: readonly AvailableWorkDestinationOption[];
   onCaptureResult: (result: LinearCaptureResult) => void | Promise<void>;
 }) {
@@ -320,6 +328,12 @@ export function useLinearAvailableWork(input: {
       if (operation.error) next.rowErrors[id] = operation.error;
       if (operation.recovery)
         next.recoveries[id] = { destinationLabel: operation.destinationLabel };
+      if (operation.running || operation.recovery)
+        next.captureStates[id] = {
+          title: operation.title,
+          destinationLabel: operation.destinationLabel,
+          status: operation.running ? (operation.recovery ? "checking" : "adding") : "unknown"
+        };
     }
     setMutation((current) => ({
       ...next,
@@ -442,7 +456,12 @@ export function useLinearAvailableWork(input: {
                           destination.kind === "list" &&
                           candidate.listId === destination.listId
                       )?.label ?? "the selected destination");
-      const operation: Capture = { request, destinationLabel, running: false };
+      const operation: Capture = {
+        request,
+        title: currentItem.title,
+        destinationLabel,
+        running: false
+      };
       scope.operations.set(item.id, operation);
       return dispatchCapture(scope, item.id, operation);
     },
@@ -510,6 +529,9 @@ export function useLinearAvailableWork(input: {
     busyItemIds: enabled && mutation.owner === owner ? mutation.busyItemIds : [],
     rowErrors: enabled && mutation.owner === owner ? mutation.rowErrors : {},
     recoveries: enabled && mutation.owner === owner ? mutation.recoveries : {},
+    captureStates: enabled && mutation.owner === owner ? mutation.captureStates : {},
+    hasPendingCaptures:
+      enabled && mutation.owner === owner && Object.keys(mutation.captureStates).length > 0,
     captureRefreshError: enabled && mutation.owner === owner ? mutation.refreshError : null,
     newItemIds: enabled && seen.owner === owner ? seen.fresh : [],
     hasUnseenItems:
@@ -522,14 +544,16 @@ export function useLinearAvailableWork(input: {
     markRenderedItemsSeen,
     clearNewItemIndicators,
     retry: () => setRevision((current) => current + 1),
-    add: (item: LinearAvailableWorkItem) => createTask(item, input.defaultDestination),
-    addTo: (item: LinearAvailableWorkItem, destinationId: string) => {
-      const destination = destinationById.get(destinationId);
-      return destination ? createTask(item, destination) : Promise.resolve(null);
+    add: async (item: LinearAvailableWorkItem) => {
+      if (input.defaultDestination) await createTask(item, input.defaultDestination);
     },
-    addToPlanning: (item: LinearAvailableWorkItem, value: TaskDayValue) => {
+    addTo: async (item: LinearAvailableWorkItem, destinationId: string) => {
+      const destination = destinationById.get(destinationId);
+      if (destination) await createTask(item, destination);
+    },
+    addToPlanning: async (item: LinearAvailableWorkItem, value: TaskDayValue) => {
       const destination = availableWorkPlanningDestination(value);
-      return destination ? createTask(item, destination) : Promise.resolve(null);
+      if (destination) await createTask(item, destination);
     }
   };
 }

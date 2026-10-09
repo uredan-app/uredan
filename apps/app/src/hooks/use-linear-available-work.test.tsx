@@ -285,6 +285,63 @@ describe("owner and query-scoped Linear panel state", () => {
 });
 
 describe("Linear capture result and receipt state", () => {
+  it("requires an explicit destination when the current Tasks view is ambiguous", async () => {
+    await mount({ defaultDestination: null });
+    await action(() => state.add(state.items[0]!));
+    expect(linearAvailableWorkClient.capture).not.toHaveBeenCalled();
+    await action(() => state.addTo(state.items[0]!, "tasks"));
+    expect(linearAvailableWorkClient.capture).toHaveBeenCalledWith(
+      expect.objectContaining({ destination: { kind: "all_tasks" } }),
+      f.issue,
+      expect.any(AbortSignal)
+    );
+  });
+  it("retains capture status when a filter or disconnect removes the source row", async () => {
+    await mount();
+    vi.mocked(linearAvailableWorkClient.capture).mockRejectedValueOnce(
+      new LinearWorkRequestError(0)
+    );
+    await action(() => state.add(state.items[0]!));
+    vi.mocked(linearAvailableWorkClient.list).mockResolvedValueOnce({
+      ...page(),
+      items: [],
+      sourcesConfigured: false
+    });
+    await act(async () => state.setQuery("another item"));
+    await debounce();
+    expect(state.items).toEqual([]);
+    expect(state.sourcesConfigured).toBe(false);
+    expect(state.hasPendingCaptures).toBe(true);
+    expect(state.captureStates[f.issue]).toEqual({
+      title: "Review planner interactions",
+      destinationLabel: "2026-10-09",
+      status: "unknown"
+    });
+    await action(() => state.retryCapture(f.issue));
+    expect(state.hasPendingCaptures).toBe(false);
+    expect(state.captureStates).toEqual({});
+  });
+  it("reports checking the original intent separately from a first capture", async () => {
+    await mount();
+    const issue = state.items[0]!;
+    vi.mocked(linearAvailableWorkClient.capture).mockRejectedValueOnce(
+      new LinearWorkRequestError(0)
+    );
+    await action(() => state.add(issue));
+    const check = deferred<LinearCaptureResult>();
+    vi.mocked(linearAvailableWorkClient.capture).mockReturnValueOnce(check.promise);
+    let pending!: Promise<unknown>;
+    await act(async () => {
+      pending = state.retryCapture(f.issue);
+    });
+    expect(state.captureStates[f.issue]?.status).toBe("checking");
+    const request = vi.mocked(linearAvailableWorkClient.capture).mock.calls.at(-1)![0];
+    await act(async () => {
+      check.resolve(result(request));
+      await pending;
+    });
+    expect(state.captureStates).toEqual({});
+  });
   it("isolates pending rows, permits a second row and coalesces repeated Add", async () => {
     await mount();
     const issue = state.items[0]!,

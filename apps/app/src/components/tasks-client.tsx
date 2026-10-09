@@ -21,6 +21,9 @@ import {
 import { tomorrowTaskInsertionIndex } from "@/lib/tomorrow-task-order";
 import { useActivePageRevalidation } from "@/hooks/use-active-page-revalidation";
 import { useAvailableWork, type AvailableWorkDestinationInput } from "@/hooks/use-available-work";
+import { useLinearAvailableWork } from "@/hooks/use-linear-available-work";
+import { useWorkSourceRailFocus } from "@/hooks/use-work-source-rail-focus";
+import { linearAvailableWorkPanelProps } from "@/lib/linear-available-work-panel-props";
 import { useDesktopFinePointer } from "@/hooks/use-desktop-fine-pointer";
 import { useOfflineQuickAdd } from "@/hooks/use-offline-quick-add";
 import { useResourceLifetime } from "@/hooks/use-resource-lifetime";
@@ -192,6 +195,7 @@ import {
   CalendarDaysIcon,
   CalendarMinusIcon,
   InboxIcon,
+  LayersIcon,
   ArchiveIcon,
   ArrowDownIcon,
   ArrowUpIcon,
@@ -522,6 +526,7 @@ export function TasksClient({
   aiTaskSuggestionsEnabled = false,
   automaticDurationEnabled = true,
   workSourcesEnabled = false,
+  linearWorkSourcesEnabled = false,
   initialView,
   initialQuery = "",
   initialPriorities = [],
@@ -823,7 +828,7 @@ export function TasksClient({
   } | null>(null);
   const [trashUndo, setTrashUndo] = useState<PlannerTask | null>(null);
   const pendingGithubUnlinksRef = useRef(new Map<string, ScheduledGithubExternalSourceUnlink>());
-  const [workRailMode, setWorkRailMode] = useState<"braindump" | "github">("braindump");
+  const [workRailMode, setWorkRailMode] = useState<"braindump" | "github" | "linear">("braindump");
   const [hiddenSmartViews, setHiddenSmartViews] = useState<Set<PredefinedSmartViewId>>(
     () => new Set()
   );
@@ -2745,7 +2750,37 @@ export function TasksClient({
       setStatusMessage("Added a task from GitHub.");
     }
   });
-  const activeWorkRailMode = availableWork.sourcesConfigured ? workRailMode : "braindump";
+  const linearAvailableWork = useLinearAvailableWork({
+    enabled: linearWorkSourcesEnabled && mode === "live" && !offlineRestore,
+    ownerId: user.id ?? null,
+    defaultDestination: currentAvailableWorkDestination,
+    destinations: availableWorkDestinations,
+    onCaptureResult: async (result) => {
+      if (result.result === "already_linked") {
+        setStatusMessage(
+          "This Linear item is already linked to a Uredan task. Its placement is unchanged."
+        );
+        return;
+      }
+      const task = await loadTaskSystemTask(result.taskId);
+      if (task.trashed) {
+        setStatusMessage("The linked task is in Trash.");
+        return;
+      }
+      mergeTaskLocally(task);
+      setRefreshRevision((current) => current + 1);
+      setStatusMessage(`Added ${task.title} from Linear.`);
+    }
+  });
+  const githubAvailable = workSourcesEnabled && availableWork.sourcesConfigured;
+  const linearAvailable =
+    linearWorkSourcesEnabled &&
+    (linearAvailableWork.sourcesConfigured || linearAvailableWork.hasPendingCaptures);
+  const activeWorkRailMode =
+    (workRailMode === "github" && githubAvailable) || (workRailMode === "linear" && linearAvailable)
+      ? workRailMode
+      : "braindump";
+  const workSourceFocus = useWorkSourceRailFocus("tasks", activeWorkRailMode);
   const workSourceNavigation = (
     <WorkSourceTabs
       value={activeWorkRailMode}
@@ -2756,7 +2791,7 @@ export function TasksClient({
           icon: <InboxIcon />,
           panelId: "tasks-desktop-braindump-content"
         },
-        ...(workSourcesEnabled && availableWork.sourcesConfigured
+        ...(githubAvailable
           ? [
               {
                 id: "github",
@@ -2766,12 +2801,24 @@ export function TasksClient({
                 hasNewItems: availableWork.hasUnseenItems
               }
             ]
+          : []),
+        ...(linearAvailable
+          ? [
+              {
+                id: "linear",
+                label: "Linear",
+                icon: <LayersIcon />,
+                panelId: "tasks-linear-available-work-content",
+                hasNewItems: linearAvailableWork.hasUnseenItems
+              }
+            ]
           : [])
       ]}
       onValueChange={(value) => {
         if (
           value === "braindump" ||
-          (value === "github" && workSourcesEnabled && availableWork.sourcesConfigured)
+          (value === "github" && githubAvailable) ||
+          (value === "linear" && linearAvailable)
         ) {
           setWorkRailMode(value);
           requestAnimationFrame(() => {
@@ -2799,6 +2846,24 @@ export function TasksClient({
     availableWork.loaded,
     availableWork.loading,
     availableWork.markRenderedItemsSeen
+  ]);
+
+  useEffect(() => {
+    if (activeWorkRailMode !== "linear") {
+      linearAvailableWork.clearNewItemIndicators();
+      return;
+    }
+    if (!linearAvailableWork.loaded || linearAvailableWork.loading || linearAvailableWork.error)
+      return;
+    linearAvailableWork.markRenderedItemsSeen(linearAvailableWork.items);
+  }, [
+    activeWorkRailMode,
+    linearAvailableWork.clearNewItemIndicators,
+    linearAvailableWork.error,
+    linearAvailableWork.items,
+    linearAvailableWork.loaded,
+    linearAvailableWork.loading,
+    linearAvailableWork.markRenderedItemsSeen
   ]);
 
   useEffect(() => {
@@ -8164,6 +8229,7 @@ export function TasksClient({
   const clientReady = taskViewLoadResolved && !braindumpLoading;
   const tasksContent = (
     <div
+      {...workSourceFocus}
       ref={taskSelectionScopeRef}
       data-tasks-shell
       data-task-selection-scope="tasks"
@@ -8932,6 +8998,26 @@ export function TasksClient({
                 onItemDragStart={(item, event) => {
                   event.dataTransfer.effectAllowed = "copy";
                   event.dataTransfer.setData("application/x-uredan-work-item", item.id);
+                }}
+              />
+            ) : activeWorkRailMode === "linear" ? (
+              <AvailableWorkPanel
+                {...linearAvailableWorkPanelProps(linearAvailableWork)}
+                id="tasks-linear-available-work"
+                className="h-full min-h-0"
+                sourceNavigation={workSourceNavigation}
+                destinations={availableWorkAdditionalDestinations}
+                planningOptions={availableWorkPlanningOptions}
+                defaultDestinationAvailable={Boolean(currentAvailableWorkDestination)}
+                defaultDestinationLabel={
+                  currentAvailableWorkDestination
+                    ? availableWorkDefaultDestinationLabel
+                    : "selected destination"
+                }
+                readOnly={quickAddReadOnly || taskViewReadOnly}
+                onClose={() => {
+                  setWorkRailMode("braindump");
+                  collapseDesktopBraindump();
                 }}
               />
             ) : (

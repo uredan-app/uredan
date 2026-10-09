@@ -74,6 +74,9 @@ import {
 } from "@/lib/task-inspector-history";
 import { useActivePageRevalidation } from "@/hooks/use-active-page-revalidation";
 import { plannerDateAvailableWorkDestination, useAvailableWork } from "@/hooks/use-available-work";
+import { useLinearAvailableWork } from "@/hooks/use-linear-available-work";
+import { useWorkSourceRailFocus } from "@/hooks/use-work-source-rail-focus";
+import { linearAvailableWorkPanelProps } from "@/lib/linear-available-work-panel-props";
 import { useDesktopFinePointer } from "@/hooks/use-desktop-fine-pointer";
 import { useOfflineQuickAdd } from "@/hooks/use-offline-quick-add";
 import { useResourceLifetime } from "@/hooks/use-resource-lifetime";
@@ -254,6 +257,7 @@ import {
   FlagIcon,
   FolderInputIcon,
   InboxIcon,
+  LayersIcon,
   ListChecksIcon,
   LogOutIcon,
   Maximize2Icon,
@@ -451,6 +455,7 @@ export function PlannerClient({
   automaticDurationEnabled = true,
   calendarEventsEnabled = false,
   workSourcesEnabled = false,
+  linearWorkSourcesEnabled = false,
   initialNextCursor = null,
   initialStartDate,
   initialToday,
@@ -1034,8 +1039,41 @@ export function PlannerClient({
     }
   });
   const pendingGithubUnlinksRef = useRef(new Map<string, ScheduledGithubExternalSourceUnlink>());
-  const [workRailMode, setWorkRailMode] = useState<"braindump" | "github">("braindump");
-  const activeWorkRailMode = availableWork.sourcesConfigured ? workRailMode : "braindump";
+  const linearAvailableWork = useLinearAvailableWork({
+    enabled: linearWorkSourcesEnabled && mode === "live" && !offlineRestore,
+    ownerId: user.id ?? null,
+    defaultDestination: availableWorkDefaultDestination,
+    destinations: availableWorkDestinations,
+    onCaptureResult: async (result) => {
+      if (result.result === "already_linked") {
+        setActionAnnouncement(
+          "This Linear item is already linked to a Uredan task. Its placement is unchanged."
+        );
+        return;
+      }
+      const task = await loadTaskSystemTask(result.taskId);
+      if (task.trashed) {
+        setActionAnnouncement("The linked task is in Trash.");
+        return;
+      }
+      mutationRevisionRef.current += 1;
+      setMutationState((current) => ({
+        ...current,
+        authoritative: applyPlannerChange(current.authoritative, { kind: "create", task })
+      }));
+      setActionAnnouncement(`Added ${task.title} from Linear.`);
+    }
+  });
+  const [workRailMode, setWorkRailMode] = useState<"braindump" | "github" | "linear">("braindump");
+  const githubAvailable = workSourcesEnabled && availableWork.sourcesConfigured;
+  const linearAvailable =
+    linearWorkSourcesEnabled &&
+    (linearAvailableWork.sourcesConfigured || linearAvailableWork.hasPendingCaptures);
+  const activeWorkRailMode =
+    (workRailMode === "github" && githubAvailable) || (workRailMode === "linear" && linearAvailable)
+      ? workRailMode
+      : "braindump";
+  const workSourceFocus = useWorkSourceRailFocus("planner", activeWorkRailMode);
   const workSourceNavigation = (
     <WorkSourceTabs
       value={activeWorkRailMode}
@@ -1046,7 +1084,7 @@ export function PlannerClient({
           icon: <InboxIcon />,
           panelId: "planner-desktop-braindump-content"
         },
-        ...(workSourcesEnabled && availableWork.sourcesConfigured
+        ...(githubAvailable
           ? [
               {
                 id: "github",
@@ -1056,12 +1094,24 @@ export function PlannerClient({
                 hasNewItems: availableWork.hasUnseenItems
               }
             ]
+          : []),
+        ...(linearAvailable
+          ? [
+              {
+                id: "linear",
+                label: "Linear",
+                icon: <LayersIcon />,
+                panelId: "planner-linear-available-work-content",
+                hasNewItems: linearAvailableWork.hasUnseenItems
+              }
+            ]
           : [])
       ]}
       onValueChange={(value) => {
         if (
           value === "braindump" ||
-          (value === "github" && workSourcesEnabled && availableWork.sourcesConfigured)
+          (value === "github" && githubAvailable) ||
+          (value === "linear" && linearAvailable)
         ) {
           setWorkRailMode(value);
           requestAnimationFrame(() => {
@@ -1089,6 +1139,24 @@ export function PlannerClient({
     availableWork.loaded,
     availableWork.loading,
     availableWork.markRenderedItemsSeen
+  ]);
+
+  useEffect(() => {
+    if (activeWorkRailMode !== "linear") {
+      linearAvailableWork.clearNewItemIndicators();
+      return;
+    }
+    if (!linearAvailableWork.loaded || linearAvailableWork.loading || linearAvailableWork.error)
+      return;
+    linearAvailableWork.markRenderedItemsSeen(linearAvailableWork.items);
+  }, [
+    activeWorkRailMode,
+    linearAvailableWork.clearNewItemIndicators,
+    linearAvailableWork.error,
+    linearAvailableWork.items,
+    linearAvailableWork.loaded,
+    linearAvailableWork.loading,
+    linearAvailableWork.markRenderedItemsSeen
   ]);
 
   useEffect(() => {
@@ -6246,7 +6314,9 @@ export function PlannerClient({
     ? null
     : activeWorkRailMode === "github"
       ? "source:github"
-      : "source:braindump";
+      : activeWorkRailMode === "linear"
+        ? null
+        : "source:braindump";
 
   function applyPlannerQuickLinkFilter(
     filter: PlannerQuickLinkTaskFilterId | null,
@@ -6349,6 +6419,25 @@ export function PlannerClient({
               event.dataTransfer.effectAllowed = "copy";
               event.dataTransfer.setData("application/x-uredan-work-item", item.id);
             }}
+          />
+        ) : activeWorkRailMode === "linear" ? (
+          <AvailableWorkPanel
+            {...linearAvailableWorkPanelProps(linearAvailableWork)}
+            id="planner-linear-available-work"
+            className="h-full min-h-0 min-w-72"
+            sourceNavigation={workSourceNavigation}
+            destinations={[]}
+            planningOptions={availableWorkPlanningOptions}
+            defaultDestinationLabel={availableWorkDefaultDestinationLabel}
+            readOnly={readOnly || quickAddOffline}
+            onClose={
+              isNarrowViewport
+                ? undefined
+                : () => {
+                    setWorkRailMode("braindump");
+                    collapseBraindump();
+                  }
+            }
           />
         ) : (
           <BraindumpPanel
@@ -6495,6 +6584,7 @@ export function PlannerClient({
       onDragEnd={handleDragEnd}
     >
       <div
+        {...workSourceFocus}
         ref={plannerSelectionScopeRef}
         className="uredan-app-canvas flex min-h-[calc(100dvh-3rem-env(safe-area-inset-top))] flex-col text-foreground md:h-[calc(100dvh-3rem-env(safe-area-inset-top)-1px)] md:min-h-0 md:overflow-hidden"
         data-task-selection-scope="planner"

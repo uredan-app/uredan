@@ -130,6 +130,7 @@ export function LinearWorkFilters({
             <Input
               ref={searchRef}
               type="search"
+              maxLength={200}
               className="mt-1 h-11 md:h-9"
               value={f.facetQuery}
               onChange={(event) => r.onChange({ facetQuery: event.currentTarget.value })}

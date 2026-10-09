@@ -8,6 +8,7 @@ import { Suspense } from "react";
 import { PlannerClient } from "@/components/planner-client";
 import { resolveCalendarIntegrationRolloutState } from "@/lib/calendar-integration-config";
 import { resolveWorkSourceRolloutState } from "@/lib/work-source-config";
+import { linearWorkSourceAvailableForOwner } from "@/lib/linear-work-source-presentation-server";
 import { loadPlannerShell, PlannerAuthenticationError } from "@/lib/planner-server";
 import { createPlannerSyncScopeToken } from "@/lib/planner-sync-scope";
 import { getPlannerQuickLinksForBrowser } from "@/lib/planner-quick-links-application";
@@ -119,6 +120,9 @@ async function PlannerPageContent({ searchParams }: PlannerPageProps) {
       automaticDurationEnabled={payload.automaticDurationEnabled}
       calendarEventsEnabled={calendarConfig.enabled}
       workSourcesEnabled={payload.mode === "live" && workSourceConfig.available}
+      linearWorkSourcesEnabled={
+        payload.mode === "live" && linearWorkSourceAvailableForOwner(payload.user.id)
+      }
       initialNextCursor={payload.nextCursor}
       initialStartDate={payload.startDate}
       initialSelectedDate={selectedDate}

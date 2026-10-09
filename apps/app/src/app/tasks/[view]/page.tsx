@@ -17,6 +17,7 @@ import { loadPlannerShell, PlannerAuthenticationError } from "@/lib/planner-serv
 import { createPlannerSyncScopeToken } from "@/lib/planner-sync-scope";
 import { isAiTaskSuggestionsEnabled } from "@/lib/task-ai-suggestions";
 import { resolveWorkSourceRolloutState } from "@/lib/work-source-config";
+import { linearWorkSourceAvailableForOwner } from "@/lib/linear-work-source-presentation-server";
 
 import TasksLoading from "../loading";
 
@@ -215,6 +216,9 @@ async function TasksPageContent({ params, searchParams }: TasksPageProps) {
       aiTaskSuggestionsEnabled={payload.mode === "live" && isAiTaskSuggestionsEnabled()}
       automaticDurationEnabled={payload.automaticDurationEnabled}
       workSourcesEnabled={payload.mode === "live" && workSourceConfig.available}
+      linearWorkSourcesEnabled={
+        payload.mode === "live" && linearWorkSourceAvailableForOwner(payload.user.id)
+      }
       initialView={view}
       initialQuery={query}
       initialPriorities={priorities}
