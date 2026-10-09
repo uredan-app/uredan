@@ -2162,3 +2162,81 @@ therefore use a separate WebKit project with the same desktop device and a
 fresh browser process. Every panel/native/review/touch assertion still runs,
 with one worker and zero retries. This records a local runner-isolation
 limitation rather than certifying a production navigation or provider defect.
+
+## Candidate issue transport UX impact (2026-10-10)
+
+### User outcome and frequency
+
+The requested outcome remains one reviewed Linear issue from an existing task,
+with an exact retained source and safe recovery after an unknown result. This
+slice implements the fixed provider transport needed for LIN-08 investigation;
+it does not install a publication protocol or enable the action.
+
+### Existing journey and regression surface
+
+The inline task-details editor, v1 preparation, shared publication coordinator
+and durable receipt/link writer are already merged. Production currently uses
+an unavailable protocol regardless of configuration. That remains the runtime
+boundary. Ordinary planning and review keep a zero-step delta; no browser,
+MCP, Settings, focus, responsive or offline contract changes.
+
+### Current pattern evidence
+
+Revalidated [Linear OAuth](https://linear.app/developers/oauth-2-0-authentication)
+and [GraphQL](https://linear.app/developers/graphql) on 2026-10-10. The official
+[SDK schema](https://github.com/linear/linear/blob/7d2bc4279f1887cf763c59f9a173d9c590620023/packages/sdk/src/schema.graphql)
+still has Git blob `d8934579de8d31152bd189c4612b14b9e103bf94` and exposes candidate
+`issueCreate` input fields `id`, `title`, `description`, `teamId` and `projectId`.
+Its `id` documentation specifies UUID v4. Public schema presence does not prove
+targeted-grant permission, provider defaults or same-key behavior. The accepted
+ADR 0052 review/recovery pattern applies unchanged; another product workflow
+comparison would not change this private transport decision. The available
+connector does not supply the isolated Uredan-owned OAuth test context. No live
+create, grant, default or recovery verdict is available.
+
+### Options and integration decision
+
+Build a small uninstalled candidate with one fixed create mutation and exact
+UUID read. Reject a runtime adapter authorized by flags, client scopes or a
+conformance digest, a configurable GraphQL transport, additional issue fields,
+provider attachments and any mutation retry. Keep existing application
+principal, review, receipt and independent certification gates authoritative.
+Brand, logo, Stone/Figtree tokens and Base UI guidance need no change; this
+server-only slice introduces no shared UI primitive or story.
+
+### State, accessibility and data contract
+
+Require bounded validated input, exact account/workspace/team/project identity,
+an individual user creator, provider `success: true`, an exact reserved UUID and
+canonical correlated issue URL. Return only bounded acknowledgement/default
+state metadata. A null or inaccessible exact read never proves noncreation.
+Partial errors, malformed acknowledgements, transport loss and timeout remain
+unknown to the shared coordinator. Consume the instance's sole create attempt
+before asynchronous work; this supplements the durable dispatch fence and
+never replaces it. Repeat a trusted authority check before each request;
+enforce time, size, request and provider rate-hint bounds without retry.
+Errors retain only machine codes, never payloads, credentials or fetch causes.
+Responsive, keyboard, touch and reduced-motion behavior is unchanged because
+the candidate has no product consumer. Rollback leaves it uninstalled and keeps
+all existing receipts/source links intact.
+
+### Verification plan
+
+Verify fixed endpoint/operation/field policy, exact successful acknowledgement,
+read-only grant rejection for create, authority-change and concurrent-call
+fences, partial/null/substituted identities, malformed URLs, body/time/request
+limits, rate hints, sanitized errors and no retry after any attempted result.
+Validate both operations against the revalidated public schema. Run relevant
+root quality, architecture, environment, MCP, recovery, schema, unit and build
+gates. Live targeted grant/default/UUID lookup and same-key/response-loss proof,
+certified protocol installation, enabled confirmation and hosted release remain
+LIN-08/LIN-09/LIN-10/LIN-12 work, with separate evidence.
+
+Local implementation evidence: all 63 focused transport cases and 2,312 app
+unit cases pass; 119 PostgreSQL cases are conditionally skipped in that unit
+run. The full root suite passes, with seven unchanged package suites reusing
+their cache. Root format, architecture, environment, MCP, recovery, lint,
+typecheck and schema gates pass. All three builds pass, with unchanged web and
+Storybook artifacts reused. Both fixed operations and their input variables
+validate against the revalidated public schema snapshot. No live provider
+request or certified protocol is established by this evidence.
