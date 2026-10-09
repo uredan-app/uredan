@@ -129,6 +129,13 @@ export type AvailableWorkRepositoryFilter = Readonly<{
   sourceContainer: string;
 }>;
 
+export type AvailableWorkCaptureState = Readonly<{
+  title: string;
+  destinationLabel: string;
+  status: "adding" | "checking" | "unknown";
+}>;
+const EMPTY_CAPTURE_STATES: Readonly<Record<string, AvailableWorkCaptureState>> = {};
+
 export type AvailableWorkPanelProps<T extends AvailableWorkSourceItem = GithubAvailableWorkItem> = {
   id?: string;
   provider?: T["provider"];
@@ -140,6 +147,8 @@ export type AvailableWorkPanelProps<T extends AvailableWorkSourceItem = GithubAv
   busyItemId?: string | null;
   busyItemIds?: readonly string[];
   rowErrors?: Readonly<Record<string, string | undefined>>;
+  captureStates?: Readonly<Record<string, AvailableWorkCaptureState>>;
+  defaultDestinationAvailable?: boolean;
   readOnly?: boolean;
   loading?: boolean;
   loadingMore?: boolean;
@@ -161,6 +170,7 @@ export type AvailableWorkPanelProps<T extends AvailableWorkSourceItem = GithubAv
   onAddTo: (item: T, destinationId: string) => void | Promise<void>;
   onAddToPlanning: (item: T, value: TaskDayValue) => void | Promise<void>;
   onRetry?: () => void;
+  onRetryCapture?: (itemId: string) => void | Promise<void>;
   onQueryChange?: (query: string) => void;
   onItemKindChange?: (itemKind: "all" | AvailableWorkItem["itemKind"]) => void;
   onRelationshipChange?: (relationship: "all" | AvailableWorkItem["relationship"]) => void;
@@ -318,6 +328,8 @@ export function AvailableWorkPanel<T extends AvailableWorkSourceItem = GithubAva
   busyItemId = null,
   busyItemIds = [],
   rowErrors = {},
+  captureStates = EMPTY_CAPTURE_STATES,
+  defaultDestinationAvailable = true,
   readOnly = false,
   loading = false,
   loadingMore = false,
@@ -339,6 +351,7 @@ export function AvailableWorkPanel<T extends AvailableWorkSourceItem = GithubAva
   onAddTo,
   onAddToPlanning,
   onRetry,
+  onRetryCapture,
   onQueryChange,
   onItemKindChange,
   onRelationshipChange,
@@ -352,28 +365,41 @@ export function AvailableWorkPanel<T extends AvailableWorkSourceItem = GithubAva
   footer
 }: AvailableWorkPanelProps<T>) {
   const providerLabel = provider === "linear" ? "Linear" : "GitHub";
+  const itemIds = new Set(items.map(({ id }) => id));
+  const hiddenCaptures = Object.entries(captureStates).filter(([id]) => !itemIds.has(id));
   const searchRef = useRef<HTMLInputElement>(null);
   const focusedRow = useRef<string | null>(null);
-  const previousIds = useRef(items.map(({ id }) => id));
+  const previousIds = useRef([...items.map(({ id }) => id), ...hiddenCaptures.map(([id]) => id)]);
+  const previousRows = useRef(new Set(items.map(({ id }) => id)));
   const panelRef = useRef<HTMLElement | null>(null);
   useEffect(() => {
     const previous = previousIds.current;
+    const previousRowIds = previousRows.current;
     const focused = focusedRow.current;
-    previousIds.current = items.map(({ id }) => id);
-    if (!focused || items.some(({ id }) => id === focused)) return;
+    const ids = [
+      ...items.map(({ id }) => id),
+      ...Object.keys(captureStates).filter((id) => !items.some((item) => item.id === id))
+    ];
+    previousIds.current = ids;
+    const rowIds = new Set(items.map(({ id }) => id));
+    previousRows.current = rowIds;
+    if (!focused || (ids.includes(focused) && previousRowIds.has(focused) === rowIds.has(focused)))
+      return;
     focusedRow.current = null;
     if (document.activeElement && document.activeElement !== document.body) return;
     const index = previous.indexOf(focused);
-    const next = items[Math.min(Math.max(0, index), items.length - 1)];
+    const next = ids.includes(focused)
+      ? focused
+      : ids[Math.min(Math.max(0, index), ids.length - 1)];
     const row = next
       ? [
           ...(panelRef.current?.querySelectorAll<HTMLElement>("[data-available-work-item]") ?? [])
-        ].find((element) => element.dataset.availableWorkItem === next.id)
+        ].find((element) => element.dataset.availableWorkItem === next)
       : null;
     const target = row?.querySelector<HTMLElement>("a,button:not(:disabled)") ?? searchRef.current;
     if (target && !(target instanceof HTMLInputElement && target.disabled)) target.focus();
     else panelRef.current?.focus();
-  }, [items]);
+  }, [captureStates, items]);
   const destinationValuePrefix = "available-work-destination:";
   const addToOptions: TaskDayOption[] = [
     ...destinations.map((destination) => ({
@@ -586,6 +612,7 @@ export function AvailableWorkPanel<T extends AvailableWorkSourceItem = GithubAva
           <Input
             ref={searchRef}
             type="search"
+            maxLength={provider === "linear" ? 200 : undefined}
             value={query}
             placeholder={
               provider === "linear"
@@ -721,7 +748,12 @@ export function AvailableWorkPanel<T extends AvailableWorkSourceItem = GithubAva
         <>
           <ul className="space-y-2">
             {items.map((item) => {
-              const busy = item.id === busyItemId || busyItemIds.includes(item.id);
+              const capture = captureStates[item.id];
+              const retrying = capture?.status === "unknown";
+              const busy =
+                item.id === busyItemId ||
+                busyItemIds.includes(item.id) ||
+                Boolean(capture && capture.status !== "unknown");
               const isNew = newItemIdSet.has(item.id);
               const capturable =
                 !item.stale &&
@@ -730,9 +762,11 @@ export function AvailableWorkPanel<T extends AvailableWorkSourceItem = GithubAva
               return (
                 <li key={item.id}>
                   <article
-                    draggable={Boolean(onItemDragStart) && !readOnly && !busy && capturable}
+                    draggable={
+                      Boolean(onItemDragStart) && !readOnly && !busy && !capture && capturable
+                    }
                     onDragStart={(event) => {
-                      if (readOnly || busy || !capturable) {
+                      if (readOnly || busy || capture || !capturable) {
                         event.preventDefault();
                         return;
                       }
@@ -811,20 +845,41 @@ export function AvailableWorkPanel<T extends AvailableWorkSourceItem = GithubAva
                         description={item.title}
                         customDateLabel="Choose a planned date"
                         selectionErrorMessage={`The ${item.provider === "linear" ? "Linear" : "GitHub"} item could not be added. Try again.`}
-                        disabled={readOnly || busy || !capturable || addToOptions.length === 0}
+                        disabled={
+                          readOnly ||
+                          busy ||
+                          Boolean(capture) ||
+                          !capturable ||
+                          addToOptions.length === 0
+                        }
                         className="h-8 gap-1 px-2 text-xs font-normal text-foreground"
                       />
                       <Button
                         type="button"
                         size="sm"
-                        disabled={readOnly || busy || !capturable}
-                        aria-label={`${busy ? "Adding" : "Add"} ${item.title} to ${defaultDestinationLabel}`}
-                        onClick={() => onAdd(item)}
+                        disabled={
+                          readOnly ||
+                          busy ||
+                          (retrying ? !onRetryCapture : !capturable || !defaultDestinationAvailable)
+                        }
+                        aria-label={`${capture?.status === "checking" ? "Checking capture of" : retrying ? "Retry capture of" : busy ? "Adding" : "Add"} ${item.title} to ${capture?.destinationLabel ?? defaultDestinationLabel}`}
+                        onClick={() => (retrying ? onRetryCapture?.(item.id) : onAdd(item))}
                       >
-                        {busy ? "Adding…" : "Add"}
-                        {busy ? null : <ChevronRightIcon aria-hidden="true" />}
+                        {capture?.status === "checking"
+                          ? "Checking…"
+                          : retrying
+                            ? "Retry capture"
+                            : busy
+                              ? "Adding…"
+                              : "Add"}
+                        {busy || retrying ? null : <ChevronRightIcon aria-hidden="true" />}
                       </Button>
                     </div>
+                    {capture ? (
+                      <p className="mt-2 text-xs text-muted-foreground">
+                        Original destination: {capture.destinationLabel}.
+                      </p>
+                    ) : null}
                     {rowErrors[item.id] ? (
                       <div className="mt-2">
                         <InlineError>{rowErrors[item.id]}</InlineError>
@@ -848,6 +903,46 @@ export function AvailableWorkPanel<T extends AvailableWorkSourceItem = GithubAva
           ) : null}
         </>
       )}
+      {!defaultDestinationAvailable && !readOnly && items.length > 0 ? (
+        <p className="text-xs leading-5 text-muted-foreground">
+          Choose Add to… to select a destination in this view.
+        </p>
+      ) : null}
+      {hiddenCaptures.length > 0 ? (
+        <section aria-label="Capture status" className="space-y-2">
+          {hiddenCaptures.map(([id, capture]) => (
+            <article
+              key={id}
+              data-available-work-item={id}
+              className="rounded-lg border bg-background p-3"
+            >
+              <p role="status" className="break-words text-xs leading-5">
+                {capture.status === "unknown"
+                  ? "Unconfirmed capture of"
+                  : capture.status === "checking"
+                    ? "Checking capture of"
+                    : "Adding"}{" "}
+                {capture.title} to {capture.destinationLabel}.
+              </p>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="mt-2"
+                disabled={readOnly || capture.status !== "unknown" || !onRetryCapture}
+                aria-label={`${capture.status === "unknown" ? "Retry capture of" : capture.status === "checking" ? "Checking capture of" : "Adding"} ${capture.title} to ${capture.destinationLabel}`}
+                onClick={() => onRetryCapture?.(id)}
+              >
+                {capture.status === "checking"
+                  ? "Checking…"
+                  : capture.status === "adding"
+                    ? "Adding…"
+                    : "Retry capture"}
+              </Button>
+            </article>
+          ))}
+        </section>
+      ) : null}
       {footer}
     </SidePanel>
   );

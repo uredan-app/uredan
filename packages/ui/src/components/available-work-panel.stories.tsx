@@ -5,6 +5,7 @@ import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 
 import {
   AvailableWorkPanel,
+  type AvailableWorkCaptureState,
   type LinearAvailableWorkItem,
   type LinearAvailableWorkRefinements
 } from "./available-work-panel";
@@ -928,5 +929,253 @@ export const LinearProjectRefinements: Story = {
         canvas.getByRole("button", { name: "Filter Linear work, no additional filters" })
       ).toHaveFocus()
     );
+  }
+};
+
+const originalCapture: AvailableWorkCaptureState = {
+  title: linearIssue.title,
+  destinationLabel: "Friday, Oct 9",
+  status: "unknown"
+};
+export const LinearOriginalCaptureRetry: Story = {
+  args: {
+    ...linearArgs,
+    defaultDestinationLabel: "Tomorrow",
+    captureStates: { [linearIssue.id]: originalCapture },
+    rowErrors: {
+      [linearIssue.id]:
+        "The capture result is unknown. Check the original request before adding again."
+    },
+    onRetryCapture: fn()
+  },
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    const retry = canvas.getByRole("button", {
+      name: `Retry capture of ${linearIssue.title} to Friday, Oct 9`
+    });
+    await waitFor(() => expect(retry).toBeVisible());
+    await expect(canvas.getByText("Original destination: Friday, Oct 9.")).toBeVisible();
+    await expect(
+      canvas.getByRole("button", { name: `Add ${linearIssue.title} to another destination` })
+    ).toBeDisabled();
+    await expect(
+      canvas.queryByRole("button", { name: `Add ${linearIssue.title} to Tomorrow` })
+    ).not.toBeInTheDocument();
+    await expect(
+      canvasElement.querySelector(`[data-available-work-item="${linearIssue.id}"]`)
+    ).toHaveAttribute("draggable", "false");
+    await expect(
+      canvas.getByRole("button", { name: `Add ${linearProject.title} to Tomorrow` })
+    ).toBeEnabled();
+    await userEvent.click(retry);
+    await expect(args.onRetryCapture).toHaveBeenCalledWith(linearIssue.id);
+    await expect(args.onAdd).not.toHaveBeenCalled();
+    await expect(canvas.queryByRole("region", { name: "Capture status" })).not.toBeInTheDocument();
+  }
+};
+export const LinearOriginalRetryAfterSourceLoss: Story = {
+  args: {
+    ...LinearOriginalCaptureRetry.args,
+    items: [{ ...linearIssue, stale: true, captureHandle: null, externalUrl: null }]
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await waitFor(() =>
+      expect(
+        canvas.getByRole("button", {
+          name: `Retry capture of ${linearIssue.title} to Friday, Oct 9`
+        })
+      ).toBeEnabled()
+    );
+    await expect(canvas.queryByRole("link", { name: /in Linear/ })).not.toBeInTheDocument();
+    await expect(
+      canvas.getByRole("button", { name: `Add ${linearIssue.title} to another destination` })
+    ).toBeDisabled();
+  }
+};
+export const LinearRetryReadOnlyNarrow: Story = {
+  args: { ...LinearOriginalCaptureRetry.args, readOnly: true },
+  globals: { viewport: { value: "mobile1", isRotated: false } },
+  play: async ({ canvasElement }) => {
+    const retry = within(canvasElement).getByRole("button", {
+      name: `Retry capture of ${linearIssue.title} to Friday, Oct 9`
+    });
+    await expect(retry).toBeDisabled();
+    await expect(retry.getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
+  }
+};
+export const LinearCheckingOriginalCapture: Story = {
+  args: {
+    ...LinearOriginalCaptureRetry.args,
+    captureStates: { [linearIssue.id]: { ...originalCapture, status: "checking" } },
+    rowErrors: {}
+  },
+  play: async ({ canvasElement }) => {
+    await expect(
+      within(canvasElement).getByRole("button", {
+        name: `Checking capture of ${linearIssue.title} to Friday, Oct 9`
+      })
+    ).toBeDisabled();
+    await waitFor(() => expect(within(canvasElement).getByText("Checking…")).toBeVisible());
+  }
+};
+export const LinearHiddenCaptureWhileLoading: Story = {
+  args: { ...LinearOriginalCaptureRetry.args, items: [], loading: true },
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    await waitFor(() =>
+      expect(canvas.getByRole("region", { name: "Capture status" })).toBeVisible()
+    );
+    await expect(
+      canvas.getByText(`Unconfirmed capture of ${linearIssue.title} to Friday, Oct 9.`)
+    ).toBeVisible();
+    await userEvent.click(
+      canvas.getByRole("button", { name: `Retry capture of ${linearIssue.title} to Friday, Oct 9` })
+    );
+    await expect(args.onRetryCapture).toHaveBeenCalledWith(linearIssue.id);
+  }
+};
+export const LinearHiddenPendingCapture: Story = {
+  args: {
+    ...LinearOriginalCaptureRetry.args,
+    items: [],
+    captureStates: { [linearIssue.id]: { ...originalCapture, status: "adding" } }
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await waitFor(() =>
+      expect(canvas.getByText(`Adding ${linearIssue.title} to Friday, Oct 9.`)).toBeVisible()
+    );
+    await expect(
+      canvas.getByRole("button", { name: `Adding ${linearIssue.title} to Friday, Oct 9` })
+    ).toBeDisabled();
+  }
+};
+function LinearHiddenRecoveryExample({ empty = false }: { empty?: boolean }) {
+  const [captureStates, setCaptureStates] = useState<
+    Readonly<Record<string, AvailableWorkCaptureState>>
+  >({ [linearIssue.id]: originalCapture });
+  return (
+    <AvailableWorkPanel
+      {...linearArgs}
+      items={empty ? [] : [linearProject]}
+      destinations={[]}
+      planningOptions={[]}
+      captureStates={captureStates}
+      onAdd={fn()}
+      onAddTo={fn()}
+      onAddToPlanning={fn()}
+      onRetryCapture={() => setCaptureStates({})}
+    />
+  );
+}
+export const LinearHiddenRecoveryFocus: Story = {
+  render: () => <LinearHiddenRecoveryExample />,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const retry = canvas.getByRole("button", {
+      name: `Retry capture of ${linearIssue.title} to Friday, Oct 9`
+    });
+    retry.focus();
+    await userEvent.keyboard("{Enter}");
+    await waitFor(() =>
+      expect(canvas.queryByRole("region", { name: "Capture status" })).not.toBeInTheDocument()
+    );
+    await waitFor(() =>
+      expect(
+        canvas.getByRole("link", { name: `Open ${linearProject.title} in Linear` })
+      ).toHaveFocus()
+    );
+  }
+};
+export const LinearLastRecoveryFocus: Story = {
+  render: () => <LinearHiddenRecoveryExample empty />,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    canvas
+      .getByRole("button", { name: `Retry capture of ${linearIssue.title} to Friday, Oct 9` })
+      .focus();
+    await userEvent.keyboard("{Enter}");
+    await waitFor(() =>
+      expect(canvas.getByRole("searchbox", { name: "Search available work" })).toHaveFocus()
+    );
+  }
+};
+export const LinearExplicitDestinationRequired: Story = {
+  args: { ...linearArgs, defaultDestinationAvailable: false },
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    await expect(
+      canvas.getByRole("button", { name: `Add ${linearIssue.title} to Today` })
+    ).toBeDisabled();
+    const choose = canvas.getByRole("button", {
+      name: `Add ${linearIssue.title} to another destination`
+    });
+    await expect(choose).toBeEnabled();
+    await waitFor(() =>
+      expect(canvas.getByText("Choose Add to… to select a destination in this view.")).toBeVisible()
+    );
+    await userEvent.click(choose);
+    const picker = await within(canvasElement.ownerDocument.body).findByRole("dialog", {
+      name: "Add to"
+    });
+    await userEvent.click(within(picker).getByRole("button", { name: "Important" }));
+    await expect(args.onAddTo).toHaveBeenCalledWith(linearIssue, "important");
+    await expect(args.onAdd).not.toHaveBeenCalled();
+    await expect(canvas.getByRole("searchbox", { name: "Search available work" })).toHaveAttribute(
+      "maxlength",
+      "200"
+    );
+  }
+};
+
+function LinearMovedRecoveryExample() {
+  const [hidden, setHidden] = useState(false);
+  return (
+    <AvailableWorkPanel
+      {...linearArgs}
+      items={hidden ? [] : [linearIssue, linearProject]}
+      destinations={[]}
+      planningOptions={[]}
+      captureStates={{ [linearIssue.id]: originalCapture }}
+      onAdd={fn()}
+      onAddTo={fn()}
+      onAddToPlanning={fn()}
+      onRetryCapture={() => setHidden(true)}
+    />
+  );
+}
+export const LinearRecoveryMovedToStatusFocus: Story = {
+  render: () => <LinearMovedRecoveryExample />,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    canvas
+      .getByRole("button", { name: `Retry capture of ${linearIssue.title} to Friday, Oct 9` })
+      .focus();
+    await userEvent.keyboard("{Enter}");
+    const region = await canvas.findByRole("region", { name: "Capture status" });
+    await waitFor(() =>
+      expect(
+        within(region).getByRole("button", {
+          name: `Retry capture of ${linearIssue.title} to Friday, Oct 9`
+        })
+      ).toHaveFocus()
+    );
+  }
+};
+export const LinearHiddenRecoveryNarrow: Story = {
+  args: { ...LinearHiddenCaptureWhileLoading.args, loading: false },
+  globals: { viewport: { value: "mobile1", isRotated: false } },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const region = canvas.getByRole("region", { name: "Capture status" });
+    await waitFor(() => expect(region).toBeVisible());
+    const panel = canvas.getByRole("complementary", { name: "Linear available work" });
+    await expect(panel.scrollWidth).toBeLessThanOrEqual(panel.clientWidth);
+    await expect(
+      within(region)
+        .getByRole("button", { name: `Retry capture of ${linearIssue.title} to Friday, Oct 9` })
+        .getBoundingClientRect().height
+    ).toBeGreaterThanOrEqual(44);
   }
 };
