@@ -47,7 +47,7 @@ type Provider = Pick<
   ReturnType<typeof createLinearWorkProvider>,
   "listIssues" | "listProjects" | "getWorkspaceContext"
 > &
-  Partial<Pick<ReturnType<typeof createLinearWorkProvider>, "getResource">>;
+  Partial<Pick<ReturnType<typeof createLinearWorkProvider>, "getResource" | "getRetryAt">>;
 type Dependencies = {
   administration?: Pick<LinearAdministrationRepository, "getScope">;
   connections?: Pick<
@@ -339,6 +339,12 @@ export function createLinearObservationService(dependencies: Dependencies = {}) 
         }
       }
       await check();
+      // Exact reads share the provider session's response-driven quota. The
+      // final successful read can exhaust it without throwing; persist its
+      // reset deadline together with the confirmed projections.
+      const finalRetry = provider.getRetryAt?.();
+      if (finalRetry && (!retryNotBefore || finalRetry > retryNotBefore))
+        retryNotBefore = z.date().parse(finalRetry);
       const { viewerId: _viewerId, ...verifiedWorkspace } = workspaceContext();
       const input = {
         expectedProviderSubjectId: snapshot.providerSubjectId,

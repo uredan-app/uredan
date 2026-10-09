@@ -1535,16 +1535,18 @@ PostgreSQL regressions, safe migration/schema and package/MCP/root gates, builds
 and required exact-head PR CI. Actual live OAuth, hosted schedule/capacity,
 permission loss and outbound creation certification remain LIN-08/LIN-12 gates.
 
-**Implemented local verification.** All 225 Linear PostgreSQL cases and all 83
+**Implemented local verification.** All 225 Linear PostgreSQL cases and all 84
 app PostgreSQL cases pass against an isolated synthetic database, including 17
-new scheduling/progress cases and 20 real scheduled-route cases through the
+new scheduling/progress cases and 21 real scheduled-route cases through the
 fixed GraphQL adapter. The route cases verify shared available-item reads,
 complete/incremental omission, exact linked closure/cancel/archive/scope/access
 changes, unchanged active/completed/Trash task rows, later-page and partial-result
 rollback, changed grants/scopes/rollout and default-off/auth/cohort boundaries.
-Concurrent queue selection, exact link rotation, owner deletion and owned cleanup
+The final successful exact read persists its quota reset and suppresses new
+requests until recovery. Concurrent queue selection, exact link rotation, owner
+deletion and owned cleanup
 are covered. Seventeen application cases and 36 focused telemetry/alert-policy
-cases pass. Root checks pass (2,107 app tests and 83 conditional PostgreSQL skips,
+cases pass. Root checks pass (2,107 app tests and 84 conditional PostgreSQL skips,
 with those integrations run separately), all three builds pass, and all 54
 expand-only migrations apply with schema parity. The existing ledger entries
 and schema objects remain unchanged. Actual hosted scheduling, alert delivery,

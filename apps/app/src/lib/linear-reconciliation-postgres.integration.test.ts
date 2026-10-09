@@ -470,4 +470,31 @@ describePostgres("scheduled route → application → Linear read adapter → Po
     expect(t.fetch).not.toHaveBeenCalled();
     expect(await progress()).toEqual([]);
   });
+  it("persists a quota reset from the last successful exact read and skips requests until recovery", async () => {
+    const t = fixture();
+    await link();
+    const reset = new Date(Date.now() + 60000);
+    const original = t.fetch.getMockImplementation()!;
+    t.fetch.mockImplementation(async (url, init) => {
+      const response = await original(url, init);
+      if (JSON.parse(init!.body as string).query !== linearWorkQueries.issue) return response;
+      return Response.json(await response.json(), {
+        headers: {
+          "X-RateLimit-Requests-Remaining": "0",
+          "X-RateLimit-Requests-Reset": String(reset.getTime())
+        }
+      });
+    });
+    expect((await run()).status).toBe(200);
+    expect(
+      await createLinearConnectionRepository(harness.database).getConnection(
+        f.ownerId,
+        account.connection.id
+      )
+    ).toMatchObject({ health: "healthy", retryNotBefore: reset });
+    await due();
+    const calls = t.fetch.mock.calls.length;
+    expect(await (await run()).json()).toMatchObject({ attempted: 0, confirmed: 0, healthy: true });
+    expect(t.fetch).toHaveBeenCalledTimes(calls);
+  });
 });
