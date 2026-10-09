@@ -221,57 +221,64 @@ teardown, so no standing production-restore access exists between drills.
 
 `uredan-app`:
 
-| Variable                                     | Production               | Preview/Development                   |
-| -------------------------------------------- | ------------------------ | ------------------------------------- |
-| Neon connection variables                    | production resource      | development resource or its branch    |
-| `NEON_AUTH_BASE_URL`                         | production Auth          | branchable development Auth           |
-| `NEON_AUTH_COOKIE_SECRET`                    | production-only secret   | separate nonproduction secret         |
-| `RATE_LIMIT_SECRET`                          | production-only secret   | separate nonproduction secret         |
-| `CRON_SECRET`                                | production-only secret   | separate Preview test secret          |
-| `BLOB_READ_WRITE_TOKEN`                      | private production store | separate private nonproduction store  |
-| `UREDAN_AUTH_MODE`                           | `live`                   | `live` for hosted previews            |
-| `UREDAN_BILLING_MODE`                        | `disabled` until Stripe  | `disabled`                            |
-| `UREDAN_MCP_ENABLED`                         | protected cohort only    | `false` unless isolated smoke enabled |
-| `UREDAN_MCP_ROLLOUT_OWNER_IDS`               | protected owner IDs      | isolated owner IDs only               |
-| `UREDAN_CALENDAR_PLATFORM_ENABLED`           | `false` until rollout    | `false` unless isolated smoke enabled |
-| `UREDAN_GOOGLE_CALENDAR_ENABLED`             | `false` until rollout    | `false` unless isolated smoke enabled |
-| `UREDAN_GOOGLE_CALENDAR_ROLLOUT_OWNER_IDS`   | omit at global release   | isolated owner IDs only               |
-| `UREDAN_GOOGLE_CALENDAR_MODE`                | `live`                   | `live` in hosted environments         |
-| Google Calendar OAuth credentials            | production-only client   | separate nonproduction client         |
-| Calendar credential keyring                  | production-only keys     | separate nonproduction keys           |
-| Calendar provider-identity keyring           | production-only keys     | separate nonproduction keys           |
-| `UREDAN_GMAIL_PLATFORM_ENABLED`              | `false` until rollout    | `false` unless isolated smoke enabled |
-| `UREDAN_GMAIL_ENABLED`                       | protected cohort only    | `false` unless isolated smoke enabled |
-| `UREDAN_GMAIL_CAPTURE_ENABLED`               | protected cohort only    | isolated Apps Script smoke only       |
-| `UREDAN_GMAIL_DRAFT_ENABLED`                 | `false` until review     | isolated reviewed-draft smoke only    |
-| `UREDAN_GMAIL_ROLLOUT_OWNER_IDS`             | protected owner IDs      | isolated owner IDs only               |
-| Gmail OAuth credentials                      | production-only client   | separate nonproduction client         |
-| Gmail Apps Script OAuth client audience      | production-only add-on   | separate nonproduction add-on         |
-| Gmail credential keyring                     | production-only keys     | separate nonproduction keys           |
-| Gmail provider-identity keyring              | production-only keys     | separate nonproduction keys           |
-| `UREDAN_WORK_SOURCES_ENABLED`                | `false` until rollout    | `false` unless isolated smoke enabled |
-| `UREDAN_GITHUB_ENABLED`                      | `false` until rollout    | `false` unless isolated smoke enabled |
-| `UREDAN_GITHUB_ROLLOUT_OWNER_IDS`            | omit after verification  | isolated owner IDs only               |
-| `UREDAN_GITHUB_MODE`                         | `live`                   | `live` in hosted environments         |
-| GitHub App credentials                       | production-only app      | separate nonproduction app            |
-| `UREDAN_AZURE_DEVOPS_ENABLED`                | `false` until rollout    | `false` unless isolated smoke enabled |
-| `UREDAN_AZURE_DEVOPS_BOARDS_ENABLED`         | `false` until runtime    | `false` until runtime parity ships    |
-| `UREDAN_AZURE_DEVOPS_REPOS_ENABLED`          | `false` until runtime    | `false` until runtime parity ships    |
-| `UREDAN_AZURE_DEVOPS_PREPARE_ENABLED`        | `false`                  | `false`                               |
-| `UREDAN_AZURE_DEVOPS_ROLLOUT_OWNER_IDS`      | protected owner IDs      | isolated owner IDs only               |
-| Azure DevOps Entra client ID and secret      | production-only app      | separate nonproduction app            |
-| Work-source credential keyring               | production-only keys     | separate nonproduction keys           |
-| Work-source provider-identity keyring        | production-only keys     | separate nonproduction keys           |
-| `UREDAN_TASK_SUGGESTIONS_AI_GATEWAY_API_KEY` | required dedicated key   | optional separate nonproduction key   |
-| `UREDAN_WEB_PUSH_ENABLED`                    | `true`                   | `true`                                |
-| `UREDAN_REMINDER_DELIVERY_SCHEDULED`         | `true`                   | `false`                               |
-| `UREDAN_REMINDER_DELIVERY_MANUAL`            | `false`                  | `true`                                |
-| `WEB_PUSH_VAPID_PUBLIC_KEY`                  | production key           | separate Preview key                  |
-| `WEB_PUSH_VAPID_PRIVATE_KEY`                 | production-only secret   | separate Preview secret               |
-| `WEB_PUSH_VAPID_SUBJECT`                     | Uredan contact URI       | Uredan contact URI                    |
-| `UREDAN_PREVIEW_DATABASE_ISOLATED`           | omit                     | `true` only after branch verification |
-| Stripe variables                             | omit until billing setup | never use live values                 |
-| both `NEXT_PUBLIC_*_URL`s                    | public canonical URLs    | public canonical URLs                 |
+| Variable                                     | Production                | Preview/Development                   |
+| -------------------------------------------- | ------------------------- | ------------------------------------- |
+| Neon connection variables                    | production resource       | development resource or its branch    |
+| `NEON_AUTH_BASE_URL`                         | production Auth           | branchable development Auth           |
+| `NEON_AUTH_COOKIE_SECRET`                    | production-only secret    | separate nonproduction secret         |
+| `RATE_LIMIT_SECRET`                          | production-only secret    | separate nonproduction secret         |
+| `CRON_SECRET`                                | production-only secret    | separate Preview test secret          |
+| `BLOB_READ_WRITE_TOKEN`                      | private production store  | separate private nonproduction store  |
+| `UREDAN_AUTH_MODE`                           | `live`                    | `live` for hosted previews            |
+| `UREDAN_BILLING_MODE`                        | `disabled` until Stripe   | `disabled`                            |
+| `UREDAN_MCP_ENABLED`                         | protected cohort only     | `false` unless isolated smoke enabled |
+| `UREDAN_MCP_ROLLOUT_OWNER_IDS`               | protected owner IDs       | isolated owner IDs only               |
+| `UREDAN_CALENDAR_PLATFORM_ENABLED`           | `false` until rollout     | `false` unless isolated smoke enabled |
+| `UREDAN_GOOGLE_CALENDAR_ENABLED`             | `false` until rollout     | `false` unless isolated smoke enabled |
+| `UREDAN_GOOGLE_CALENDAR_ROLLOUT_OWNER_IDS`   | omit at global release    | isolated owner IDs only               |
+| `UREDAN_GOOGLE_CALENDAR_MODE`                | `live`                    | `live` in hosted environments         |
+| Google Calendar OAuth credentials            | production-only client    | separate nonproduction client         |
+| Calendar credential keyring                  | production-only keys      | separate nonproduction keys           |
+| Calendar provider-identity keyring           | production-only keys      | separate nonproduction keys           |
+| `UREDAN_GMAIL_PLATFORM_ENABLED`              | `false` until rollout     | `false` unless isolated smoke enabled |
+| `UREDAN_GMAIL_ENABLED`                       | protected cohort only     | `false` unless isolated smoke enabled |
+| `UREDAN_GMAIL_CAPTURE_ENABLED`               | protected cohort only     | isolated Apps Script smoke only       |
+| `UREDAN_GMAIL_DRAFT_ENABLED`                 | `false` until review      | isolated reviewed-draft smoke only    |
+| `UREDAN_GMAIL_ROLLOUT_OWNER_IDS`             | protected owner IDs       | isolated owner IDs only               |
+| Gmail OAuth credentials                      | production-only client    | separate nonproduction client         |
+| Gmail Apps Script OAuth client audience      | production-only add-on    | separate nonproduction add-on         |
+| Gmail credential keyring                     | production-only keys      | separate nonproduction keys           |
+| Gmail provider-identity keyring              | production-only keys      | separate nonproduction keys           |
+| `UREDAN_WORK_SOURCES_ENABLED`                | `false` until rollout     | `false` unless isolated smoke enabled |
+| `UREDAN_LINEAR_ENABLED`                      | `false` until conformance | `false` until isolated verification   |
+| `UREDAN_LINEAR_ISSUE_CREATE_ENABLED`         | `false` until conformance | `false` until isolated verification   |
+| `UREDAN_LINEAR_MODE`                         | `live`                    | `live`                                |
+| `UREDAN_LINEAR_ROLLOUT_OWNER_IDS`            | protected owner IDs       | isolated synthetic owner IDs only     |
+| Linear OAuth client ID and secret            | production-only app       | separate nonproduction OAuth app      |
+| Linear credential keyring                    | production-only keys      | separate nonproduction keys           |
+| Linear provider-identity keyring             | production-only keys      | separate nonproduction keys           |
+| `UREDAN_GITHUB_ENABLED`                      | `false` until rollout     | `false` unless isolated smoke enabled |
+| `UREDAN_GITHUB_ROLLOUT_OWNER_IDS`            | omit after verification   | isolated owner IDs only               |
+| `UREDAN_GITHUB_MODE`                         | `live`                    | `live` in hosted environments         |
+| GitHub App credentials                       | production-only app       | separate nonproduction app            |
+| `UREDAN_AZURE_DEVOPS_ENABLED`                | `false` until rollout     | `false` unless isolated smoke enabled |
+| `UREDAN_AZURE_DEVOPS_BOARDS_ENABLED`         | `false` until runtime     | `false` until runtime parity ships    |
+| `UREDAN_AZURE_DEVOPS_REPOS_ENABLED`          | `false` until runtime     | `false` until runtime parity ships    |
+| `UREDAN_AZURE_DEVOPS_PREPARE_ENABLED`        | `false`                   | `false`                               |
+| `UREDAN_AZURE_DEVOPS_ROLLOUT_OWNER_IDS`      | protected owner IDs       | isolated owner IDs only               |
+| Azure DevOps Entra client ID and secret      | production-only app       | separate nonproduction app            |
+| Work-source credential keyring               | production-only keys      | separate nonproduction keys           |
+| Work-source provider-identity keyring        | production-only keys      | separate nonproduction keys           |
+| `UREDAN_TASK_SUGGESTIONS_AI_GATEWAY_API_KEY` | required dedicated key    | optional separate nonproduction key   |
+| `UREDAN_WEB_PUSH_ENABLED`                    | `true`                    | `true`                                |
+| `UREDAN_REMINDER_DELIVERY_SCHEDULED`         | `true`                    | `false`                               |
+| `UREDAN_REMINDER_DELIVERY_MANUAL`            | `false`                   | `true`                                |
+| `WEB_PUSH_VAPID_PUBLIC_KEY`                  | production key            | separate Preview key                  |
+| `WEB_PUSH_VAPID_PRIVATE_KEY`                 | production-only secret    | separate Preview secret               |
+| `WEB_PUSH_VAPID_SUBJECT`                     | Uredan contact URI        | Uredan contact URI                    |
+| `UREDAN_PREVIEW_DATABASE_ISOLATED`           | omit                      | `true` only after branch verification |
+| Stripe variables                             | omit until billing setup  | never use live values                 |
+| both `NEXT_PUBLIC_*_URL`s                    | public canonical URLs     | public canonical URLs                 |
 
 `uredan-web` receives only both public URLs.
 
@@ -956,6 +963,57 @@ response truthfully reports remote revocation as unconfirmed; operators and
 owners must not interpret local cleanup as proof that tenant consent was
 removed. Additive records remain available for a forward fix, and no Uredan
 task or Azure DevOps resource is mutated.
+
+### Linear OAuth protocol foundation
+
+Linear remains absent from the runtime provider registry. The OAuth adapter,
+credential envelope and refresh repository are inert foundations, not a
+connected Settings feature or proof of live provider conformance. Keep
+`UREDAN_LINEAR_ENABLED=false` and `UREDAN_LINEAR_ISSUE_CREATE_ENABLED=false`
+until the authenticated coordinator, browser/MCP observation and capture
+adapters, and isolated provider verification ship. Do not enable these gates
+merely because a migration or deterministic test passes.
+
+The reserved configuration uses `UREDAN_WORK_SOURCES_ENABLED`,
+`UREDAN_LINEAR_MODE=live`, an explicit environment-specific
+`UREDAN_LINEAR_ROLLOUT_OWNER_IDS` cohort of at most 25 owners, and
+`LINEAR_OAUTH_CLIENT_ID` / `LINEAR_OAUTH_CLIENT_SECRET`. Register the exact
+`/api/integrations/linear/callback` URL on `NEXT_PUBLIC_APP_URL` in a separate
+nonproduction OAuth application. Development/Preview use synthetic workspaces
+and identities; never share production credentials or customer workspace data.
+Only undeployed localhost may use HTTP. Every hosted callback uses HTTPS.
+
+Linear secrets use the provider-specific `uredan-linear-secret-v1` namespace,
+owner/connection/purpose authenticated encryption, and independent
+`UREDAN_LINEAR_CREDENTIAL_ACTIVE_KEY` / `UREDAN_LINEAR_CREDENTIAL_KEYS` and
+`UREDAN_LINEAR_IDENTITY_ACTIVE_KEY` / `UREDAN_LINEAR_IDENTITY_KEYS` rings.
+Generate separate 32-byte keys for each hosted environment; deterministic
+`.env.example` values are local fixtures. Keep historical keys through a
+reviewed rotation until all credentials and identity hashes have migrated.
+Cleanup resolves credential material independently of rollout gates.
+
+Initial consent requests only `read`, user actor, fresh consent and PKCE S256.
+The separate reviewed-creation flow may request `read,issues:create`; the latter
+also grants attachment authority at the provider, which Uredan must not use.
+Token responses must contain exactly the requested scope set and a rotating
+refresh token. The identity query projects only viewer and workspace UUIDs,
+names and workspace URL key; GraphQL partial errors never confirm identity.
+
+The additive `linear_credential_refresh_claims` table records a durable
+connection-scoped 60-second lease and a digest of the expected encrypted grant
+before any refresh request. Concurrent workers coalesce. An uncertain response
+keeps the old encrypted token and original attempt deadline; retries may replay
+that same token within 25 minutes, reserving five minutes of Linear's documented
+30-minute grace for latency and clock skew. A worker may commit only while its
+lease, credential digest, grant revision and owner remain current. Replay-window
+expiry requires reconnect; it never starts another replay clock. Disconnect
+cascades local claims without touching Linear objects.
+
+Migration `0049_green_major_mapleleaf.sql` creates only this new table and its
+constraints. Rollback leaves both gates off and retains the additive table for
+a forward fix; no destructive migration or credential backfill is needed.
+Live proof of consent overlap, refresh replay, revocation blast radius and
+issue creation remains part of LIN-08/LIN-12.
 
 ### AI task-suggestion availability
 

@@ -8,6 +8,7 @@ export * from "./checklists";
 export * from "./external-drafts";
 export * from "./imports";
 export * from "./integration-connections";
+export * from "./linear-credentials";
 export * from "./gmail-integrations";
 export * from "./integration-items";
 export * from "./integration-resources";
