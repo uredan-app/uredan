@@ -93,6 +93,24 @@ allowing linked minimal source metadata to remain. Retention maintenance and the
 generic source writer/read/detach capabilities follow in later implementation
 slices; the inert tables alone do not grant capture or publication authority.
 
+Linear selection changes use the exact owner/connection, grant revision and
+scope version. A successful edit increments that version transactionally,
+marks preceding observations stale and invalidates older discovery claims.
+Concurrent edits, a replaced grant, account deletion or another owner fail
+without a partial update. No task, retained source identity or grant scope is
+changed by selection. Provider catalogs must verify every selected team/project
+before the administration coordinator calls this writer; the repository alone
+cannot authorize a caller-supplied selection.
+
+Migration `0050_damp_ulik` adds a nullable boolean `paused` to the connection
+scope. A missing value means unpaused, allowing earlier binaries to keep
+writing compatible rows without a backfill or required-column rewrite. Pause
+is independent of transient connection health, so a late health update cannot
+resume provider access. Stop remains available after permission loss; resume
+and selection require valid grant authority. The server token coordinator
+rejects paused scope before claiming refresh and binds its workspace/viewer
+and grant revision to authenticated credential identity.
+
 Rolling deployment is safe because preceding binaries neither read nor write
 these new tables. Rollback stops new provider work and leaves additive storage
 for a forward fix. Do not drop the tables as an application rollback, run a

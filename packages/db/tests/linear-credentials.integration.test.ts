@@ -45,6 +45,21 @@ async function complete(value: Awaited<ReturnType<typeof claim>>) {
   });
 }
 
+async function seedScope() {
+  const connection = await createLinearConnectionRepository(harness.database).getConnection(
+    owner,
+    connectionId
+  );
+  if (!connection) throw new Error("Missing synthetic connection.");
+  await harness.queryRows(
+    `insert into linear_connection_scopes
+    (owner_id,connection_id,provider_subject_id,workspace_id,viewer_id,workspace_name,workspace_url_key,selected_scope)
+    values ($1,$2,$3,$4,$5,'Synthetic workspace','synthetic','{"teams":[]}'::jsonb)`,
+    [owner, connectionId, connection.providerSubjectId, workspace, randomUUID()]
+  );
+  return createLinearAdministrationRepository(harness.database);
+}
+
 describePostgres("Linear rotating credential fences", () => {
   beforeAll(async () => {
     harness = await createPostgresTestHarness();
@@ -113,6 +128,216 @@ describePostgres("Linear rotating credential fences", () => {
         [owner]
       )
     ).toEqual([]);
+  });
+
+  it("fences concurrent scope edits and preserves grant authority", async () => {
+    const administration = await seedScope();
+    expect((await administration.getScope(owner, connectionId))?.paused).toBe(false);
+    expect(await administration.getScope(otherOwner, connectionId)).toBeNull();
+    const teamId = randomUUID();
+    const selectedScope = { teams: [{ teamId, projectIds: null, includeUnprojected: true }] };
+    const results = await Promise.allSettled([
+      administration.updateScope(owner, connectionId, {
+        expectedGrantRevision: 1,
+        expectedScopeVersion: 1,
+        selectedScope
+      }),
+      administration.updateScope(owner, connectionId, {
+        expectedGrantRevision: 1,
+        expectedScopeVersion: 1,
+        selectedScope
+      })
+    ]);
+    expect(results.filter((result) => result.status === "fulfilled")).toHaveLength(1);
+    const failed = results.find((result) => result.status === "rejected");
+    expect(failed?.status === "rejected" && failed.reason.code).toBe("conflict");
+    const scope = await administration.getScope(owner, connectionId);
+    expect(scope).toMatchObject({ version: 2, selectedScope, paused: false, grantRevision: 1 });
+    const connection = await createLinearConnectionRepository(harness.database).getConnection(
+      owner,
+      connectionId
+    );
+    expect(connection).toMatchObject({
+      grantedScopes: ["read"],
+      secretCiphertext: secret.ciphertext,
+      grantRevision: 1,
+      state: "syncing",
+      statusReason: "resource_scope_changed"
+    });
+    // Same selection is a no-op; it does not age a scope or clear an active fetch.
+    expect(
+      (
+        await administration.updateScope(owner, connectionId, {
+          expectedGrantRevision: 1,
+          expectedScopeVersion: 2,
+          selectedScope
+        })
+      ).version
+    ).toBe(2);
+    await expect(
+      administration.updateScope(otherOwner, connectionId, {
+        expectedGrantRevision: 1,
+        expectedScopeVersion: 2,
+        paused: true
+      })
+    ).rejects.toMatchObject({ code: "conflict" });
+    await expect(
+      administration.updateScope(owner, connectionId, {
+        expectedGrantRevision: 2,
+        expectedScopeVersion: 2,
+        paused: true
+      })
+    ).rejects.toMatchObject({ code: "conflict" });
+  });
+
+  it("invalidates old observations and discovery claims while retaining source provenance", async () => {
+    const administration = await seedScope();
+    const resourceId = randomUUID();
+    const sourceId = randomUUID();
+    await harness.queryRows(
+      `insert into integration_source_resources
+      (id,owner_id,provider,provider_instance,resource_type,immutable_resource_id,source_identity_digest)
+      values ($1,$2,'linear',$3,'issue',$4,$5)`,
+      [
+        resourceId,
+        owner,
+        workspace,
+        sourceId,
+        hash(
+          JSON.stringify([
+            "uredan-source-identity-v1",
+            owner,
+            "linear",
+            workspace,
+            "issue",
+            sourceId
+          ])
+        )
+      ]
+    );
+    await harness.queryRows(
+      `insert into linear_source_metadata
+      (resource_id,owner_id,workspace_id,resource_kind,title,identifier,external_url,last_confirmed_at)
+      values ($1,$2,$3,'issue','Synthetic issue','SYN-1','https://linear.app/synthetic/issue/SYN-1',statement_timestamp())`,
+      [resourceId, owner, workspace]
+    );
+    await harness.queryRows(
+      `insert into linear_work_observations
+      (owner_id,connection_id,resource_id,workspace_id,resource_kind,confirmed_grant_revision,scope_version,projection,provider_updated_at,last_confirmed_at,retention_expires_at)
+      values ($1,$2,$3,$4,'issue',1,1,$5::jsonb,statement_timestamp(),statement_timestamp(),statement_timestamp()+interval '7 days')`,
+      [
+        owner,
+        connectionId,
+        resourceId,
+        workspace,
+        JSON.stringify({
+          identity: {
+            provider: "linear",
+            providerInstanceId: workspace,
+            resourceType: "issue",
+            immutableResourceId: sourceId
+          }
+        })
+      ]
+    );
+    const connections = createLinearConnectionRepository(harness.database);
+    const discovery = await connections.claimConnectionDiscovery(owner, connectionId, {
+      expectedGrantRevision: 1
+    });
+    if (discovery.kind !== "claimed") throw new Error("Missing discovery claim.");
+    await administration.updateScope(owner, connectionId, {
+      expectedGrantRevision: 1,
+      expectedScopeVersion: 1,
+      paused: true
+    });
+    expect(
+      await harness.queryRows(
+        "select stale, version from linear_work_observations where owner_id=$1 and connection_id=$2",
+        [owner, connectionId]
+      )
+    ).toEqual([{ stale: true, version: 2 }]);
+    expect(
+      await harness.queryRows("select resource_id from linear_source_metadata where owner_id=$1", [
+        owner
+      ])
+    ).toEqual([{ resource_id: resourceId }]);
+    expect(
+      await connections.completeConnectionDiscoveryClaim(owner, connectionId, {
+        claimToken: discovery.claim.claimToken,
+        expectedGrantRevision: 1,
+        health: "healthy",
+        state: null,
+        statusReason: null,
+        consecutiveFailures: 0,
+        retryNotBefore: null
+      })
+    ).toBeNull();
+    expect((await administration.getScope(owner, connectionId))?.paused).toBe(true);
+  });
+
+  it("keeps pause available after permission loss but refuses selection and resume", async () => {
+    const administration = await seedScope();
+    await harness.queryRows(
+      "update integration_connections set health='reauthorization_required',state='permission_required' where owner_id=$1 and id=$2",
+      [owner, connectionId]
+    );
+    expect(
+      (
+        await administration.updateScope(owner, connectionId, {
+          expectedGrantRevision: 1,
+          expectedScopeVersion: 1,
+          paused: true
+        })
+      ).paused
+    ).toBe(true);
+    await expect(
+      administration.updateScope(owner, connectionId, {
+        expectedGrantRevision: 1,
+        expectedScopeVersion: 2,
+        paused: false
+      })
+    ).rejects.toMatchObject({ code: "conflict" });
+    await expect(
+      administration.updateScope(owner, connectionId, {
+        expectedGrantRevision: 1,
+        expectedScopeVersion: 2,
+        selectedScope: { teams: [] }
+      })
+    ).rejects.toMatchObject({ code: "conflict" });
+    expect(
+      (await createLinearConnectionRepository(harness.database).getConnection(owner, connectionId))
+        ?.health
+    ).toBe("reauthorization_required");
+  });
+
+  it("rejects malformed scope and owner deletion without a partial update", async () => {
+    const administration = await seedScope();
+    const teamId = randomUUID();
+    const duplicate = {
+      teams: [
+        { teamId, projectIds: null, includeUnprojected: true },
+        { teamId, projectIds: [], includeUnprojected: false }
+      ]
+    };
+    await expect(
+      administration.updateScope(owner, connectionId, {
+        expectedGrantRevision: 1,
+        expectedScopeVersion: 1,
+        selectedScope: duplicate
+      })
+    ).rejects.toThrow();
+    await harness.queryRows(
+      `insert into calendar_account_deletion_fences (owner_id,claim_token,claim_expires_at) values ($1,$2,statement_timestamp()+interval '1 minute')`,
+      [owner, randomUUID()]
+    );
+    await expect(
+      administration.updateScope(owner, connectionId, {
+        expectedGrantRevision: 1,
+        expectedScopeVersion: 1,
+        paused: true
+      })
+    ).rejects.toMatchObject({ code: "conflict" });
+    expect((await administration.getScope(owner, connectionId))?.version).toBe(1);
   });
 
   it("preserves the original replay deadline after a lost response and fences the first worker", async () => {

@@ -188,6 +188,12 @@ function fixture(overrides: LinearIntegrationEnvironment = {}) {
   };
   const administration = {
     finalizeOAuthConnection,
+    getScope: vi.fn(async () => ({
+      workspaceId,
+      viewerId,
+      paused: false,
+      grantRevision: 1
+    })),
     accountContexts: vi.fn(async () => [
       {
         integration_connections: current,
@@ -195,6 +201,7 @@ function fixture(overrides: LinearIntegrationEnvironment = {}) {
           workspaceId,
           workspaceName: identity.workspaceName,
           workspaceUrlKey: "synthetic",
+          paused: false,
           selectedScope: { teams: [] },
           version: 1
         }
@@ -282,6 +289,50 @@ function fixture(overrides: LinearIntegrationEnvironment = {}) {
 }
 
 describe("Linear authenticated connection coordinator", () => {
+  it("stops paused accounts before refresh and keeps pause visible despite a stale worker health update", async () => {
+    const f = fixture();
+    f.administration.getScope.mockResolvedValue({
+      workspaceId,
+      viewerId,
+      paused: true,
+      grantRevision: 1
+    });
+    await expect(f.service.access(ownerId, accountId)).rejects.toMatchObject({ code: "conflict" });
+    expect(f.credentials.claimRefresh).not.toHaveBeenCalled();
+    f.administration.accountContexts.mockResolvedValue([
+      {
+        integration_connections: { ...f.current, state: "syncing" },
+        linear_connection_scopes: {
+          workspaceId,
+          workspaceName: identity.workspaceName,
+          workspaceUrlKey: "synthetic",
+          paused: true,
+          selectedScope: { teams: [] },
+          version: 2
+        }
+      }
+    ]);
+    expect((await f.service.accounts(ownerId, false)).accounts[0]).toMatchObject({
+      state: "paused",
+      statusReason: "owner_paused",
+      scopeVersion: 2
+    });
+  });
+
+  it("rejects stored scope identity or grant revision that disagrees with token authority", async () => {
+    for (const values of [
+      { workspaceId, viewerId: otherOwner, paused: false, grantRevision: 1 },
+      { workspaceId, viewerId, paused: false, grantRevision: 2 }
+    ]) {
+      const f = fixture();
+      f.administration.getScope.mockResolvedValue(values);
+      await expect(f.service.access(ownerId, accountId)).rejects.toMatchObject({
+        code: "conflict"
+      });
+      expect(f.refreshAccessToken).not.toHaveBeenCalled();
+    }
+  });
+
   it("persists an encrypted, owner/session-bound ten-minute read-only handoff", async () => {
     const f = fixture();
     const state = await f.begin();
@@ -408,7 +459,8 @@ describe("Linear authenticated connection coordinator", () => {
     expect(await f.service.access(ownerId, accountId)).toEqual({
       accessToken: stored.accessToken,
       connectionId: accountId,
-      grantRevision: 1
+      grantRevision: 1,
+      identity
     });
     f.credentials.claimRefresh.mockResolvedValueOnce({
       kind: "usable",

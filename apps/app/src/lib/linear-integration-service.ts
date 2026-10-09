@@ -494,8 +494,8 @@ export function createLinearIntegrationService(dependencies: Dependencies = {}) 
             workspaceName: context.workspaceName,
             workspaceUrlKey: context.workspaceUrlKey,
             health: connection.health,
-            state: connection.state,
-            statusReason: connection.statusReason,
+            state: context.paused ? "paused" : connection.state,
+            statusReason: context.paused ? "owner_paused" : connection.statusReason,
             issueCreateGranted: connection.grantedScopes.includes("issues:create"),
             selectedTeamCount: context.selectedScope.teams.length,
             scopeVersion: context.version,
@@ -508,7 +508,12 @@ export function createLinearIntegrationService(dependencies: Dependencies = {}) 
     async access(
       ownerIdValue: string,
       connectionIdValue: string
-    ): Promise<{ accessToken: string; connectionId: string; grantRevision: number }> {
+    ): Promise<{
+      accessToken: string;
+      connectionId: string;
+      grantRevision: number;
+      identity: z.output<typeof identitySchema>;
+    }> {
       const ownerId = z.uuid().parse(ownerIdValue);
       const connectionId = z.uuid().parse(connectionIdValue);
       const resolved = config();
@@ -519,6 +524,9 @@ export function createLinearIntegrationService(dependencies: Dependencies = {}) 
       )
         throw new LinearIntegrationServiceError("unavailable");
       await assertOwnerActive(ownerId);
+      const scope = await administration().getScope(ownerId, connectionId);
+      if (!scope) throw new LinearIntegrationServiceError("not_found");
+      if (scope.paused) throw new LinearIntegrationServiceError("conflict");
       const claim = await credentials().claimRefresh(ownerId, connectionId);
       if (claim.kind === "recovery_required")
         throw new LinearIntegrationServiceError("permission_required");
@@ -527,6 +535,12 @@ export function createLinearIntegrationService(dependencies: Dependencies = {}) 
       const connection = claim.kind === "usable" ? claim.connection : claim.claim.connection;
       try {
         let stored = decryptGrant(ownerId, connection, resolved.secrets);
+        if (
+          scope.grantRevision !== connection.grantRevision ||
+          scope.workspaceId !== stored.identity.workspaceId ||
+          scope.viewerId !== stored.identity.viewerId
+        )
+          throw new LinearIntegrationServiceError("conflict");
         let current = connection;
         if (claim.kind === "claimed") {
           const refreshed = await refresh({
@@ -565,7 +579,8 @@ export function createLinearIntegrationService(dependencies: Dependencies = {}) 
         return {
           accessToken: stored.accessToken,
           connectionId: current.id,
-          grantRevision: current.grantRevision
+          grantRevision: current.grantRevision,
+          identity: stored.identity
         };
       } catch (error) {
         recordFailure("credential_refresh", error);
