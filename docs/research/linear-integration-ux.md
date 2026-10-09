@@ -442,6 +442,18 @@ were reset afterward. This certifies shared presentation only; configured
 Planner/Tasks composition, rendered drag targets and live provider conformance
 remain pending.
 
+Client state validation (2026-10-09): 66 focused adapter, hook and existing
+GitHub tests pass. Coverage includes Strict Mode cleanup, owner/filter changes
+during initial reads and pagination, retained source recognition while queries
+load or fail, independent bounded seen-ID storage, concurrent row captures,
+original-intent retry after network/5xx/invalid acknowledgement failures, and
+known linked results after host refresh failure. Confirmed 4xx rejection leaves
+the row recoverable with safe access/reload/backoff copy; an uncertain result
+locks a new capture until the original request is explicitly retried. The
+browser stores no handles or source content in its seen ledger. This verifies
+the client state foundation; visible retry controls, host composition and
+rendered drag remain the next implementation steps.
+
 ### Observation persistence evidence (2026-10-09)
 
 The inert persistence port confirms a whole bounded observation refresh under
