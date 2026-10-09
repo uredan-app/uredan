@@ -6,6 +6,7 @@ export {
   capabilitySchemaBindings,
   capabilityDefinitionSchema,
   capabilityManifestSchema,
+  issueReviewCapabilityRegistry,
   externalDraftCapabilityIds,
   externalDraftCapabilityRegistry,
   getCapability,
@@ -638,3 +639,11 @@ export * as taskAdvancedShared from "./tasks/advanced/shared";
 export * from "./integrations/linear/retention-v1";
 
 export * from "./integrations/linear/reconciliation-v1";
+
+export * from "./issue-reviews/schemas";
+export {
+  createIssueReviewApplication,
+  type IssueReviewApplication,
+  type IssueReviewApplicationPorts,
+  type IssueReviewConnectionV1
+} from "./issue-reviews/service";

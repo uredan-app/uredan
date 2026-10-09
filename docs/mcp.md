@@ -46,6 +46,23 @@ environment-specific OAuth configuration passes validation. The Settings
 | `preferences_get`                       | `preferences:read`                     | Saved timezone, color mode, and visual theme                 |
 | `preferences_update`                    | `preferences:write`                    | Strict partial update of those preferences                   |
 
+`external_issue_review_prepare_v1` shares the browser's versioned issue-review
+application and requires `tasks:read` plus `external-issue-reviews:read`.
+It is exposed only while Linear's creation policy is configured; exact provider
+registration and the protected owner cohort remain server checks. It prepares
+an expiring exact-content review from explicit input, without provider mutation,
+automatic notes export or publication authority. Active/completed tasks may
+prepare; Trash, read-only entitlement and an active Linear source reject.
+The result contains the complete export/backlink, exact account/team/project,
+unverified documented default candidate and create-permission state. Its
+opaque owner-bound handle contains only IDs, revisions and digests, expires in
+ten minutes, and becomes invalid after task/content/authority/catalog changes.
+It cannot be used through Gmail `external_draft_create_v1`; issue publication
+requires its own later capability and durable duplicate-safe recovery. Linear
+remains absent from the runtime registry and no deployed preparation access is
+claimed. Existing role grants are not expanded: the new client permission
+requires separately reviewed assignment/consent before a live client can use it.
+
 Task dates and Weekly Backlog keys are explicit `YYYY-MM-DD` values; backlog
 keys must be Mondays. Tools never accept an owner ID, timezone override, raw
 position/sort key, numeric position, or revision. Reads use the saved timezone

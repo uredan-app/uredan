@@ -1616,3 +1616,81 @@ No live provider request or publication certification is claimed.
 A reproduced conflicting Triage relation now rejects the destination. Matching
 references to the same Triage state remain valid, including equivalent timestamp
 spellings. The final root checks and all three builds pass after this refinement.
+
+### Reviewed Linear issue preparation UX impact (2026-10-09)
+
+**Outcome, insertion and frequency.** Extend the accepted secondary task-details
+Create Linear issue journey with its shared browser/MCP preparation boundary.
+This is an occasional explicit export, with no extra ordinary planning or
+completion step. The inline editor starts from the local title; description is
+explicit edited input, never an implicit notes, attachment, checklist or source
+export. Preparation and cancellation create no external issue.
+
+**Journey and evidence.** Revalidated ADR 0052, the Linear and Gmail inline
+review guidance, current Gmail review component and its preview application,
+owner-scoped active task reads, Linear selected-scope/credential/lease adapters
+and the new destination context. Linear's official GraphQL and individual OAuth
+guides were rechecked on 2026-10-09. They distinguish real issue creation from
+preparation and document Backlog/Triage defaults; live targeted-scope, default
+and duplicate-safety certification remains outstanding. The accepted research
+covers this exact contextual review, so another competitor comparison would
+not change its placement. This server/transport slice adds no task-detail
+control yet; rendered editor verification remains part of LIN-09 composition.
+
+**Options and decision.** Reject reusing Gmail draft creation, a new destination,
+provider-held drafts, automatic notes export and broad task-write permission as
+publication permission. Add a versioned provider-neutral issue-review capability
+and separate client preparation scope. Read the exact chosen selected team and
+optional compatible project; return the complete title, description and
+server-generated authenticated task backlink for review. The default remains
+explicitly an unverified documented candidate. A ten-minute opaque encrypted
+handle carries only authority IDs, revisions and digests, never reviewed text.
+There is no server review-content retention or cancel cleanup requirement.
+Publication needs its separate later capability, live verdict and durable
+single-dispatch operation; a preparation handle alone cannot publish.
+
+**State and authority contract.** Active and completed owned tasks are eligible;
+Trash, permanent deletion, read-only entitlement and an existing active Linear
+source reject preparation. A read-only Linear grant may prepare under the
+separate creation rollout policy, but the result explicitly requires create
+consent. Escalation changes the grant and invalidates the old review. Bind owner,
+task/version, account/subject/workspace/viewer, grant/scope/policy revisions,
+selected destination catalog, compatible project metadata and canonical exported
+content. Re-read authority around provider requests and before issuing a handle.
+Editing, expiry, task/source/destination/account/scope/grant/policy changes
+require renewed review. Missing/archived/incompatible projects, empty/unselected
+teams, partial reads and identity mismatches fail closed. Default-off/exact
+manifest gates prevent database/provider work. No provider mutation is exposed.
+
+**Responsive, accessibility and recovery.** Existing inline-review decisions
+remain: 375 px/zoom, keyboard/touch, focus return on cancel, stable input through
+loading, permission/network errors and stale reviews, and no motion beyond
+existing reduced-motion behavior. Transport errors do not rewrite edited text.
+This slice changes no editor geometry or shared primitive; existing Stone,
+Figtree, tokens and provider-neutral branding are confirmed. MCP Settings may
+display the separate preparation permission as text using its existing grant
+list. Offline preparation is unavailable; local task editing remains available
+under existing rules. No optimistic task mutation, destructive action or remote
+Undo applies. Rollback disables new preparation and preserves local tasks and
+sources; old handles expire without creating a redispatch permission.
+
+**Verification plan.** Exercise browser/MCP → same trusted application → exact
+owner/task/connection/grant/scope → bounded synthetic provider reads → canonical
+review/opaque handle. Cover active/completed/Trash/read-only, foreign task/account,
+existing Linear link, absent prepare scope, notes omission, canonical content,
+project restrictions and cross-team compatibility, mid-read policy/authority
+replacement, expiry/tamper/key rotation and stale task/content/catalog handles.
+Ensure no mutation operation, reviewed content retention or raw telemetry.
+Run focused route/application/MCP/adapter tests, architecture/manifest/root gates
+and builds. The later inline composition must run the full desktop/375 px,
+keyboard/touch edit/cancel/confirm/recovery journey before LIN-09 is complete.
+
+**Implementation evidence.** Root formatting, lint, typecheck, architecture,
+environment, MCP, plugin and recovery gates pass. The complete local app suite
+passes 2,185 cases with 103 conditional PostgreSQL skips; application passes 454
+and MCP passes 114. The separate enabled disposable-PostgreSQL run executes all
+103 app integration cases successfully, including 17 new review cases. App,
+website and Storybook builds pass, and all 54 checked-in expand-only migrations
+match the schema. No database schema, dependency or environment contract changes
+are introduced. This verifies deterministic preparation, not live permissions,
+the uncomposed inline editor or issue publication/recovery.

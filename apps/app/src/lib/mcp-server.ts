@@ -37,6 +37,9 @@ import { createApplicationServerRuntime } from "./application-server";
 import { createAdvancedTaskApplicationPorts } from "./advanced-task-system-server";
 import { createCalendarApplicationRuntime } from "./calendar-application-server";
 import { resolveCalendarIntegrationRolloutState } from "./calendar-integration-config";
+import { createIssueReviewApplicationRuntime } from "./issue-review-application-server";
+import { resolveLinearRolloutState } from "./linear-integration-config";
+
 import { createExternalDraftApplicationRuntime } from "./external-draft-application-server";
 import { resolveGmailRolloutState } from "./gmail-integration-config";
 import { createWorkSourceApplicationRuntime } from "./work-source-application-server";
@@ -607,6 +610,7 @@ export async function handleMcpPost(request: Request): Promise<Response> {
     const calendarRollout = resolveCalendarIntegrationRolloutState();
     const gmailRollout = resolveGmailRolloutState();
     const workSourceRollout = resolveWorkSourceRolloutState();
+    const linearRollout = resolveLinearRolloutState();
     const handler = createUredanMcpPostHandler({
       application: withCanonicalTaskMutationLimit(runtime.application, request),
       audit: createAuditSink(config),
@@ -621,6 +625,26 @@ export async function handleMcpPost(request: Request): Promise<Response> {
               createMcpExternalDraftApplication(principal, request.headers),
             externalDraftMutationLimiter: (principal: ApplicationPrincipal) =>
               enforceExternalDraftMutationLimit(request, principal)
+          }
+        : {}),
+      ...(linearRollout.issueCreateAvailable
+        ? {
+            issueReviewApplicationFor: async (principal: ApplicationPrincipal) => {
+              const access = await runtime.ports.accounts.getAccess(principal.ownerId, new Date());
+              return createIssueReviewApplicationRuntime(
+                { ownerId: principal.ownerId, canWrite: access.canWrite },
+                {
+                  entitlements: {
+                    async canWrite(ownerId, now) {
+                      return (
+                        ownerId === principal.ownerId &&
+                        (await runtime.ports.accounts.getAccess(ownerId, now)).canWrite
+                      );
+                    }
+                  }
+                }
+              ).application;
+            }
           }
         : {}),
       workSourceApplicationFor: async () => createWorkSourceApplicationRuntime().application,
