@@ -1,0 +1,478 @@
+// @vitest-environment happy-dom
+
+import { act, type ReactNode } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { IDBFactory, IDBKeyRange } from "fake-indexeddb";
+import { setImmediate as yieldEventLoop } from "node:timers/promises";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  linearAvailableFixture,
+  linearAvailableIds as f
+} from "../../test-fixtures/linear-available";
+import type { LinearCaptureRequest } from "@/lib/linear-available-work-client";
+import type { PlannerTask } from "@/lib/planner";
+import type { TasksClientProps } from "./tasks/task-library-core";
+import { PlannerClient } from "./planner-client";
+import { TasksClient } from "./tasks-client";
+
+// Keep both product hosts, source hooks, transport parsers, tabs and panel real.
+// Only surrounding navigation/theme are fixtures. The offline replica initializes
+// in its normal mock mode against a fresh IndexedDB factory for each case.
+vi.mock("@/lib/planner-replica", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/planner-replica")>();
+  return {
+    ...actual,
+    createPlannerReplica(input: Parameters<typeof actual.createPlannerReplica>[0]) {
+      return actual.createPlannerReplica({
+        ...input,
+        databaseName: `linear-host-${crypto.randomUUID()}`,
+        indexedDB: globalThis.indexedDB,
+        IDBKeyRange
+      });
+    }
+  };
+});
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn(), prefetch: vi.fn() })
+}));
+vi.mock("@/components/authenticated-product-shell", () => ({
+  AUTHENTICATED_PRODUCT_IDENTITY_ID: "synthetic-product-identity",
+  ProductShellActions: ({ children }: { children: ReactNode }) => children,
+  ProductShellCenter: ({ children }: { children: ReactNode }) => children,
+  useProductShellAccount: () => undefined,
+  useProductShellQuickAdd: () => undefined,
+  useAuthenticatedProductShell: () => ({
+    braindumpCollapsed: false,
+    mobilePlannerView: "braindump",
+    initializeMobilePlannerView: vi.fn(),
+    focusBraindumpToggle: vi.fn(),
+    setBraindumpCollapsed: vi.fn(),
+    setMobileNavigationHidden: vi.fn(),
+    setMobilePlannerView: vi.fn()
+  })
+}));
+vi.mock("./theme-runtime", () => ({
+  ThemePreferenceSync: () => null,
+  useThemeRuntime: () => ({
+    appearance: { colorMode: "system", visualTheme: "neutral" },
+    phase: "day"
+  })
+}));
+
+const owner = "b0000000-0000-4000-8000-000000000001";
+const githubId = "c0000000-0000-4000-8000-000000000001";
+const today = "2026-10-09";
+const githubPage = {
+  items: [
+    {
+      id: githubId,
+      provider: "github",
+      title: "Synthetic GitHub issue",
+      itemKind: "issue",
+      lifecycleState: "open",
+      relationship: "assigned",
+      repository: { owner: "synthetic", name: "planner", number: 42 },
+      accountLabels: ["Synthetic account"],
+      externalUrl: "https://github.com/synthetic/planner/issues/42",
+      providerUpdatedAt: "2026-10-09T03:00:00Z",
+      lastConfirmedAt: "2026-10-09T03:00:00Z",
+      stale: false
+    }
+  ],
+  nextCursor: null,
+  sourcesConfigured: true,
+  facets: {
+    organizations: ["synthetic"],
+    repositories: [{ owner: "synthetic", name: "planner", sourceContainer: "synthetic/planner" }]
+  }
+};
+type Host = "planner" | "tasks";
+let root: Root;
+let container: HTMLDivElement;
+let requests: { url: URL; init?: RequestInit }[];
+let captures: LinearCaptureRequest[];
+let available: ReturnType<typeof linearAvailableFixture>;
+let outcome: "created" | "already_linked" | "unknown";
+let canonical: PlannerTask[];
+let canonicalReads: number;
+let trashed: boolean;
+let browseFailure: boolean;
+let linearEnabled: boolean;
+let writable: boolean;
+let view: TasksClientProps["initialView"];
+
+const json = (value: unknown, status = 200) =>
+  new Response(JSON.stringify(value), {
+    status,
+    headers: { "content-type": "application/json" }
+  });
+function createdTask(): PlannerTask {
+  const destination = captures.at(-1)?.destination;
+  return {
+    id: f.task,
+    title: "Canonical captured task",
+    priority: "none",
+    completed: false,
+    plannedDate: destination?.kind === "planner_date" ? destination.plannedDate : null,
+    backlogWeekStart: destination?.kind === "weekly_backlog" ? destination.backlogWeekStart : null,
+    sortKey: 1024,
+    rolloverCount: 0,
+    version: 1,
+    ...(trashed ? { trashed: true } : {})
+  };
+}
+function wireTask(task: PlannerTask) {
+  return {
+    ...task,
+    notes: null,
+    plannedMinutes: null,
+    plannedStartMinutes: null,
+    completedAt: null,
+    listId: null,
+    organizationSortKey: null,
+    dueDate: null,
+    dueTime: null,
+    createdAt: "2026-10-09T03:00:00Z",
+    labels: [],
+    ...(task.trashed ? { deletedAt: "2026-10-09T04:00:00Z" } : {})
+  };
+}
+async function render(host: Host) {
+  const common = {
+    initialTasks: [],
+    mode: "live" as const,
+    workSourcesEnabled: true,
+    linearWorkSourcesEnabled: linearEnabled,
+    entitlement: { state: "active" as const, canWrite: writable, writeEndsAt: null },
+    user: {
+      id: owner,
+      name: "Synthetic owner",
+      email: "owner@example.test",
+      timeZone: "Europe/Zagreb"
+    }
+  };
+  await act(async () =>
+    root.render(
+      host === "planner" ? (
+        <PlannerClient
+          {...common}
+          initialStartDate="2026-10-05"
+          initialToday={today}
+          initialSelectedDate={today}
+          initialMobileView="braindump"
+          offlineEnabled={false}
+          offlineAccessEndsAt="2099-01-01T00:00:00Z"
+        />
+      ) : (
+        <TasksClient {...common} initialView={view} today={today} timeZone="Europe/Zagreb" />
+      )
+    )
+  );
+}
+async function settle(assertion: () => void) {
+  for (let attempt = 0; attempt < 100; attempt += 1) {
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(25);
+      // Streams and IndexedDB complete on native event-loop turns, independently
+      // of the presentation debounce clock controlled by this test.
+      await yieldEventLoop();
+    });
+    try {
+      assertion();
+      return;
+    } catch (error) {
+      if (attempt === 99) throw error;
+    }
+  }
+}
+function tab(provider: string) {
+  return container.querySelector<HTMLButtonElement>(`[data-work-source-tab="${provider}"]`);
+}
+async function select(provider: string) {
+  expect(tab(provider)).not.toBeNull();
+  await act(async () => tab(provider)!.click());
+}
+function panel(host: Host) {
+  return container.querySelector<HTMLElement>(`#${host}-linear-available-work`)!;
+}
+function buttonWithin(element: Element, label: string) {
+  const button = [...element.querySelectorAll<HTMLButtonElement>("button")].find(
+    (button) => button.textContent?.trim() === label
+  );
+  expect(button, `Button ${label}`).toBeDefined();
+  return button!;
+}
+function add(host: Host, id = f.issue) {
+  const row = panel(host).querySelector<HTMLElement>(`[data-available-work-item="${id}"]`)!;
+  expect(row).not.toBeNull();
+  return buttonWithin(row, "Add");
+}
+async function mount(host: Host) {
+  await render(host);
+  await settle(() => expect(tab("linear"), container.textContent ?? "Host text").not.toBeNull());
+  await select("linear");
+  await settle(() =>
+    expect(panel(host)?.querySelector(`[data-available-work-item="${f.issue}"]`)).not.toBeNull()
+  );
+}
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  // DOM tests exercise the components' unvirtualized fallback. Viewport geometry
+  // and actual observer behavior are verified by Storybook/browser regression gates.
+  vi.stubGlobal("IntersectionObserver", undefined);
+  vi.stubGlobal("indexedDB", new IDBFactory());
+  vi.stubGlobal("IDBKeyRange", IDBKeyRange);
+  vi.spyOn(navigator, "onLine", "get").mockReturnValue(true);
+  window.localStorage.clear();
+  window.history.replaceState({}, "", "/tasks/all");
+  requests = [];
+  captures = [];
+  canonical = [];
+  canonicalReads = 0;
+  available = linearAvailableFixture();
+  outcome = "created";
+  trashed = false;
+  browseFailure = false;
+  linearEnabled = true;
+  writable = true;
+  view = "all";
+  container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container);
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(String(input), "https://app.uredan.test");
+      requests.push({ url, init });
+      if (url.pathname === "/api/work-sources/available/v2") return json(githubPage);
+      if (url.pathname === "/api/work-sources/available/v3") {
+        if (browseFailure) return json({}, 503);
+        const kind = url.searchParams.get("itemKind");
+        return json({
+          ...available,
+          items: available.items.filter((item) => !kind || item.itemKind === kind),
+          ...(url.searchParams.has("cursor") ? { nextCursor: null } : {})
+        });
+      }
+      if (url.pathname === "/api/work-sources/items/v2/task") {
+        const request = JSON.parse(String(init?.body)) as LinearCaptureRequest;
+        captures.push(request);
+        if (outcome === "unknown") return json({}, 503);
+        const itemId =
+          request.captureHandle === linearAvailableFixture().items[1]!.captureHandle
+            ? f.project
+            : f.issue;
+        if (outcome === "created") canonical = [createdTask()];
+        return json(
+          {
+            provider: "linear",
+            itemId,
+            taskId: f.task,
+            linkId: f.link,
+            result: outcome,
+            requestedDestination: request.destination
+          },
+          outcome === "created" ? 201 : 200
+        );
+      }
+      if (url.pathname === `/api/task-system/tasks/${f.task}`) {
+        canonicalReads += 1;
+        return json({ task: wireTask(createdTask()) });
+      }
+      if (url.pathname === "/api/task-system/tasks")
+        return json({ tasks: canonical.map(wireTask), total: canonical.length, nextCursor: null });
+      if (url.pathname === "/api/tasks") return json({ tasks: canonical, nextCursor: null });
+      if (url.pathname === "/api/task-system/lists") return json({ lists: [] });
+      if (url.pathname === "/api/task-system/labels") return json({ labels: [] });
+      if (url.pathname === "/api/task-system/saved-views") return json({ views: [] });
+      if (url.pathname === "/api/task-system/statuses/tasks") return json({ selections: [] });
+      if (url.pathname === "/api/preferences/daily-capacity")
+        return json({ dailyCapacityMinutes: 360 });
+      if (url.pathname === "/api/daily-planning") return json({ session: null });
+      if (url.pathname === "/api/preferences/planner-quick-links") return json({}, 404);
+      throw new Error(`Unexpected host request: ${url.pathname}`);
+    })
+  );
+});
+afterEach(async () => {
+  await act(async () => root.unmount());
+  container.remove();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
+
+describe.each<Host>(["planner", "tasks"])("Linear Available work in %s", (host) => {
+  it("keeps provider tabs, filters, paging and seen ledgers independent", async () => {
+    await mount(host);
+    expect(panel(host).textContent).toContain("Add creates one linked planning task.");
+    await act(async () => buttonWithin(panel(host), "Projects").click());
+    await settle(() =>
+      expect(panel(host).querySelector(`[data-available-work-item="${f.issue}"]`)).toBeNull()
+    );
+    await settle(() =>
+      expect(panel(host).querySelector(`[data-available-work-item="${f.project}"]`)).not.toBeNull()
+    );
+    await act(async () => buttonWithin(panel(host), "Load more").click());
+    await settle(() =>
+      expect(
+        requests.some(
+          ({ url }) =>
+            url.pathname.endsWith("/v3") && url.searchParams.get("cursor") === "synthetic.cursor"
+        )
+      ).toBe(true)
+    );
+    const browseCount = requests.filter(({ url }) => url.pathname.endsWith("/v3")).length;
+    await select("github");
+    expect(container.querySelector(`[data-available-work-item="${githubId}"]`)).not.toBeNull();
+    expect(
+      [...container.querySelectorAll<HTMLInputElement>("input")].some((input) => input.value === "")
+    ).toBe(true);
+    await select("linear");
+    expect(buttonWithin(panel(host), "Projects").getAttribute("aria-selected")).toBe("true");
+    expect(panel(host).querySelector(`[data-available-work-item="${f.project}"]`)).not.toBeNull();
+    expect(requests.filter(({ url }) => url.pathname.endsWith("/v3"))).toHaveLength(browseCount);
+    const linearSeen = window.localStorage.getItem(`uredan:work-source-seen:v1:${owner}:linear`)!;
+    expect(linearSeen).toContain(f.issue);
+    expect(linearSeen).not.toContain(githubId);
+    expect(linearSeen).not.toContain("synthetic.issue.handle");
+  });
+  it("uses the actual host destination and loads only a confirmed canonical task", async () => {
+    await mount(host);
+    await act(async () => add(host).click());
+    await settle(() => expect(canonicalReads).toBe(1));
+    expect(captures[0]!.destination).toEqual(
+      host === "planner" ? { kind: "planner_date", plannedDate: today } : { kind: "all_tasks" }
+    );
+    await settle(() =>
+      expect(container.textContent).toContain("Added Canonical captured task from Linear.")
+    );
+    expect(panel(host).querySelector(`[data-available-work-item="${f.issue}"]`)).toBeNull();
+    await settle(() =>
+      expect(
+        container.querySelector(`[data-task-library-task="${f.task}"]`) ??
+          container.querySelector('[data-slot="planner-task-row"]'),
+        container.textContent ?? "Host text"
+      ).not.toBeNull()
+    );
+  });
+  it("does not load, move, insert or restore an existing linked task", async () => {
+    outcome = "already_linked";
+    await mount(host);
+    await act(async () => add(host).click());
+    await settle(() => expect(container.textContent).toContain("already linked to a Uredan task"));
+    expect(canonicalReads).toBe(0);
+    expect(canonical).toEqual([]);
+    expect(captures).toHaveLength(1);
+    expect(panel(host).querySelector(`[data-available-work-item="${f.issue}"]`)).toBeNull();
+  });
+  it("captures a project as exactly one task without child or List creation", async () => {
+    await mount(host);
+    await act(async () => add(host, f.project).click());
+    await settle(() => expect(canonicalReads).toBe(1));
+    expect(captures).toHaveLength(1);
+    expect(captures[0]!.captureHandle).toBe(linearAvailableFixture().items[1]!.captureHandle);
+    expect(Object.keys(captures[0]!).sort()).toEqual([
+      "captureHandle",
+      "destination",
+      "idempotencyKey",
+      "provider"
+    ]);
+    expect(requests.filter(({ init }) => init?.method === "POST")).toHaveLength(1);
+    expect(panel(host).querySelector(`[data-available-work-item="${f.project}"]`)).toBeNull();
+  });
+  it("does not reinsert a captured task that was moved to Trash before recovery", async () => {
+    trashed = true;
+    await mount(host);
+    await act(async () => add(host).click());
+    await settle(() => expect(container.textContent).toContain("The linked task is in Trash."));
+    expect(canonicalReads).toBe(1);
+    expect(container.querySelector(`[data-task-library-task="${f.task}"]`)).toBeNull();
+    expect(container.querySelector('[data-slot="planner-task-row"]')).toBeNull();
+    expect(requests.some(({ init }) => init?.method === "PATCH" || init?.method === "DELETE")).toBe(
+      false
+    );
+  });
+  it("keeps an uncertain capture recoverable after filtering and source loss", async () => {
+    outcome = "unknown";
+    await mount(host);
+    await act(async () => add(host).click());
+    await settle(() => expect(panel(host).textContent).toContain("Retry capture"));
+    const original = captures[0];
+    available = { ...available, items: [], sourcesConfigured: false };
+    await act(async () => buttonWithin(panel(host), "Projects").click());
+    await settle(() =>
+      expect(panel(host).querySelector('section[aria-label="Capture status"]')).not.toBeNull()
+    );
+    expect(tab("linear")).not.toBeNull();
+    outcome = "already_linked";
+    await act(async () => {
+      const retry = buttonWithin(panel(host), "Retry capture");
+      retry.focus();
+      retry.click();
+    });
+    await settle(() => expect(captures).toHaveLength(2));
+    expect(captures[1]).toEqual(original);
+    expect(canonicalReads).toBe(0);
+    await settle(() => expect(tab("linear")).toBeNull());
+    expect(tab("braindump")?.getAttribute("aria-selected")).toBe("true");
+    expect(document.activeElement).toBe(tab("braindump"));
+  });
+  it("keeps read-only source context and disables all capture controls", async () => {
+    writable = false;
+    await mount(host);
+    expect(add(host).disabled).toBe(true);
+    const destinationButton = panel(host).querySelector<HTMLButtonElement>(
+      'button[aria-label$="to another destination"]'
+    );
+    expect(destinationButton?.disabled).toBe(true);
+    await act(async () => add(host).click());
+    expect(captures).toEqual([]);
+  });
+  it("retains the configured tab and safe retry when browsing fails", async () => {
+    await mount(host);
+    browseFailure = true;
+    await act(async () => buttonWithin(panel(host), "Projects").click());
+    await settle(() => expect(panel(host).textContent).toContain("could not be loaded"));
+    expect(tab("linear")?.getAttribute("aria-selected")).toBe("true");
+    browseFailure = false;
+    await act(async () => buttonWithin(panel(host), "Retry").click());
+    await settle(() =>
+      expect(panel(host).querySelector(`[data-available-work-item="${f.project}"]`)).not.toBeNull()
+    );
+  });
+  it("does not read or expose Linear when its independent flag is disabled", async () => {
+    linearEnabled = false;
+    await render(host);
+    await settle(() => expect(tab("github")).not.toBeNull());
+    expect(tab("linear")).toBeNull();
+    expect(requests.some(({ url }) => url.pathname.endsWith("/v3"))).toBe(false);
+  });
+});
+
+it("requires an explicit destination in an ambiguous Tasks view without a Braindump fallback", async () => {
+  view = "upcoming";
+  await mount("tasks");
+  expect(add("tasks").disabled).toBe(true);
+  expect(panel("tasks").textContent).toContain("Choose Add to… to select a destination");
+  expect(
+    panel("tasks").querySelector<HTMLButtonElement>('button[aria-label$="to another destination"]')
+      ?.disabled
+  ).toBe(false);
+  await act(async () => add("tasks").click());
+  expect(captures).toEqual([]);
+  await act(async () =>
+    panel("tasks")
+      .querySelector<HTMLButtonElement>('button[aria-label$="to another destination"]')!
+      .click()
+  );
+  await settle(() =>
+    expect(document.querySelector('[role="dialog"][aria-labelledby]')).not.toBeNull()
+  );
+  const picker = document.querySelector('[role="dialog"]')!;
+  await act(async () => buttonWithin(picker, "Important").click());
+  await settle(() => expect(captures).toHaveLength(1));
+  expect(captures[0]!.destination).toEqual({ kind: "important" });
+});

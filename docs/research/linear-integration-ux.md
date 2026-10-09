@@ -476,6 +476,17 @@ and returns keyboard focus to the next result or search. Safe errors retain
 context without exposing handles or raw bodies. These states require shared
 light/dark/narrow, keyboard/focus and accessibility stories before host code.
 
+Running host baseline rechecked on 2026-10-09 using the production-build mock
+app: desktop Tasks exposes its contextual Braindump/source rail; at 375 px that
+rail and its toggle are hidden. The existing bottom Braindump link opens
+`/planner?view=braindump`, where the same Work sources tabs are visible in
+place. Linear reuses that mobile path and the desktop Tasks rail. A separate
+mobile Tasks drawer, new toolbar command or navigation destination would
+duplicate the established source entry point and is rejected. Mock inspection
+verifies layout/navigation only; the provider is disabled and no live Linear
+account, consent, observation or publication was exercised. The temporary
+375 px viewport override was reset after inspection.
+
 ### Observation persistence evidence (2026-10-09)
 
 The inert persistence port confirms a whole bounded observation refresh under

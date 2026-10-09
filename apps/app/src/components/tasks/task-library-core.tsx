@@ -358,6 +358,8 @@ export type TasksClientProps = {
    */
   automaticDurationEnabled?: boolean;
   workSourcesEnabled?: boolean;
+  /** Enables Linear reads only for the exact registered manifest and protected owner. */
+  linearWorkSourcesEnabled?: boolean;
   initialView: TaskLibraryView;
   initialQuery?: string;
   initialPriorities?: TaskLibraryPriority[];

@@ -77,6 +77,8 @@ export type PlannerClientProps = {
   calendarEventsEnabled?: boolean;
   /** Enables the provider-neutral Available work projection. */
   workSourcesEnabled?: boolean;
+  /** Enables Linear reads only for the exact registered manifest and protected owner. */
+  linearWorkSourcesEnabled?: boolean;
   /** Opaque cursor for explicitly loading the next bounded server page. */
   initialNextCursor?: string | null;
   initialStartDate: string;
