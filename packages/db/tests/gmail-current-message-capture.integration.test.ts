@@ -185,7 +185,7 @@ describePostgres("Gmail current-message capture persistence", () => {
          (select count(*)::int from task_integration_source_links where owner_id = $1::uuid) as links,
          (select count(*)::int from gmail_message_source_projections where owner_id = $1::uuid) as projections,
          (select count(*)::int from gmail_capture_receipts where owner_id = $1::uuid) as receipts,
-         (select references from gmail_message_source_projections where owner_id = $1::uuid) as references,
+         (select "references" from gmail_message_source_projections where owner_id = $1::uuid) as "references",
          (select immutable_resource_id from integration_source_resources where owner_id = $1::uuid) as "immutableResourceId"`,
       [ownerId]
     );
