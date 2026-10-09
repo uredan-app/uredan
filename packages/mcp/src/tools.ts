@@ -6,6 +6,8 @@ import {
   calendarCapabilityRegistry,
   createTrustedApplicationPrincipal,
   issueReviewCapabilityRegistry,
+  externalIssueCapabilityIds,
+  externalIssueCapabilityRegistry,
   externalDraftCapabilityIds,
   externalDraftCapabilityRegistry,
   mcpCapabilityRegistrations,
@@ -20,6 +22,7 @@ import {
   type CalendarCapabilityId,
   type CapabilityId,
   type IssueReviewApplication,
+  type ExternalIssueApplication,
   type ExternalDraftApplication,
   type ExternalDraftManifestCapabilityId,
   type UredanApplicationService,
@@ -80,6 +83,10 @@ export interface UredanMcpToolDependencies {
   readonly issueReviewApplicationFor?: (
     principal: ApplicationPrincipal
   ) => Promise<IssueReviewApplication>;
+  readonly externalIssueApplicationFor?: (
+    principal: ApplicationPrincipal
+  ) => Promise<ExternalIssueApplication>;
+  readonly externalIssueMutationLimiter?: (principal: ApplicationPrincipal) => Promise<void>;
   readonly externalDraftMutationLimiter?: (principal: ApplicationPrincipal) => Promise<void>;
   readonly rateLimiter: McpToolRateLimiter;
   readonly taskApplicationFor?: (principal: ApplicationPrincipal) => Promise<TaskApplication>;
@@ -1368,6 +1375,134 @@ export function registerUredanMcpTools(
       } as never,
       handler as never
     );
+  }
+
+  const externalIssueApplicationFor = dependencies.externalIssueApplicationFor;
+  if (externalIssueApplicationFor) {
+    for (const id of externalIssueCapabilityIds) {
+      const capability = externalIssueCapabilityRegistry[id];
+      const reading = id === "external_issues.operation_read_v1";
+      const mapping = capability.mcp!;
+      const handler = async (input: unknown, extra: { readonly authInfo?: AuthInfo }) => {
+        const requestId = randomUUID();
+        let ownerId: string | null = null;
+        let auditStarted = false;
+        try {
+          if (!extra.authInfo)
+            throw new ApplicationError(
+              "AUTHENTICATION_REQUIRED",
+              "A valid OAuth bearer token is required."
+            );
+          const verified = mcpPrincipalFromAuthInfo(extra.authInfo);
+          ownerId = verified.ownerId;
+          const principal = createTrustedApplicationPrincipal({
+            subject: ownerId,
+            transport: "mcp",
+            clientId: extra.authInfo.clientId,
+            scopes: verified.scopes
+          });
+          const category = categoryForScope(mapping.scope);
+          await dependencies.audit.start({
+            category,
+            clientId: extra.authInfo.clientId,
+            ownerId,
+            requestId,
+            tool: mapping.tool
+          });
+          auditStarted = true;
+          await consumeRateLimit(dependencies.rateLimiter, {
+            category,
+            clientId: extra.authInfo.clientId,
+            ownerId
+          });
+          principal.requireScope(mapping.scope);
+          for (const scope of mapping.additionalScopes) principal.requireScope(scope);
+          const parsed = capability.schemas.input.safeParse(input);
+          if (!parsed.success)
+            throw new ApplicationError(
+              "INVALID_INPUT",
+              "The issue publication request was not valid."
+            );
+          if (!reading) {
+            if (!dependencies.externalIssueMutationLimiter)
+              throw new ApplicationError(
+                "UNAVAILABLE",
+                "Issue publication is temporarily unavailable."
+              );
+            await dependencies.externalIssueMutationLimiter(principal);
+          }
+          const application = await externalIssueApplicationFor(principal);
+          const output = capability.schemas.output.safeParse(
+            await application.execute(id, principal, parsed.data)
+          );
+          if (!output.success)
+            throw new ApplicationError(
+              "UNAVAILABLE",
+              "Issue publication is temporarily unavailable."
+            );
+          try {
+            await dependencies.audit.finish({ outcome: "succeeded", ownerId, requestId });
+          } catch {
+            /* The durable audit start remains available. */
+          }
+          return successfulToolResult(output.data);
+        } catch (caught) {
+          const error = normalizeApplicationError(caught);
+          if (auditStarted && ownerId) {
+            try {
+              await dependencies.audit.finish({
+                outcome: auditOutcome(error),
+                ownerId,
+                reason: error.code,
+                requestId
+              });
+            } catch {
+              /* Preserve the safe domain result. */
+            }
+          }
+          return safeErrorResult(
+            error,
+            { ...safeErrorMessages, UNAVAILABLE: "Issue publication is temporarily unavailable." },
+            dependencies.resourceMetadataUrl
+          );
+        }
+      };
+      registrar.register(
+        mapping.tool,
+        {
+          title: reading
+            ? "Read issue publication"
+            : id === "external_issues.publish_v1"
+              ? "Publish reviewed issue"
+              : "Recover issue publication",
+          description: capability.description,
+          inputSchema: capability.schemas.input,
+          outputSchema: capability.schemas.output,
+          annotations: {
+            title: reading
+              ? "Read issue publication"
+              : id === "external_issues.publish_v1"
+                ? "Publish reviewed issue"
+                : "Recover issue publication",
+            readOnlyHint: reading,
+            destructiveHint: false,
+            idempotentHint: true,
+            openWorldHint: true
+          },
+          _meta: {
+            ...authMeta(),
+            "uredan/capability": id,
+            "uredan/inputSchema": capability.inputSchema,
+            "uredan/outputSchema": capability.outputSchema,
+            "uredan/requiredPermission": mapping.scope,
+            "uredan/requiredPermissions": [mapping.scope, ...mapping.additionalScopes],
+            "uredan/requiredScope": mapping.scope,
+            "uredan/requiredScopes": [mapping.scope, ...mapping.additionalScopes]
+          }
+        } as never,
+        handler as never
+      );
+    }
   }
 
   const taskApplicationFor = dependencies.taskApplicationFor;

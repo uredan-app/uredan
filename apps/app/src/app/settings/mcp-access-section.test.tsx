@@ -105,6 +105,39 @@ describe("McpAccessSection", () => {
     }
   );
 
+  it("describes the separately granted publication permission without adding it to other clients", () => {
+    const granted = renderToStaticMarkup(
+      <McpAccessSection
+        {...baseProps}
+        connections={[
+          {
+            id: "publish-grant",
+            clientLabel: "Publisher",
+            scopes: ["external-issues:write"],
+            connectedAt: null,
+            lastUsedAt: null
+          }
+        ]}
+      />
+    );
+    expect(granted).toContain("Publish reviewed external issues (external-issues:write)");
+    const existing = renderToStaticMarkup(
+      <McpAccessSection
+        {...baseProps}
+        connections={[
+          {
+            id: "read-grant",
+            clientLabel: "Reader",
+            scopes: ["tasks:read"],
+            connectedAt: null,
+            lastUsedAt: null
+          }
+        ]}
+      />
+    );
+    expect(existing).not.toContain("external-issues:write");
+  });
+
   it("shows only content-free connection metadata", () => {
     const html = renderToStaticMarkup(
       <McpAccessSection

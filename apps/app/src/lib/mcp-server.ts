@@ -37,6 +37,7 @@ import { createApplicationServerRuntime } from "./application-server";
 import { createAdvancedTaskApplicationPorts } from "./advanced-task-system-server";
 import { createCalendarApplicationRuntime } from "./calendar-application-server";
 import { resolveCalendarIntegrationRolloutState } from "./calendar-integration-config";
+import { createExternalIssueApplicationRuntime } from "./external-issue-application-server";
 import { createIssueReviewApplicationRuntime } from "./issue-review-application-server";
 import { resolveLinearRolloutState } from "./linear-integration-config";
 
@@ -611,6 +612,7 @@ export async function handleMcpPost(request: Request): Promise<Response> {
     const gmailRollout = resolveGmailRolloutState();
     const workSourceRollout = resolveWorkSourceRolloutState();
     const linearRollout = resolveLinearRolloutState();
+    const verifyBearer = bearerVerifier(config);
     const handler = createUredanMcpPostHandler({
       application: withCanonicalTaskMutationLimit(runtime.application, request),
       audit: createAuditSink(config),
@@ -647,6 +649,31 @@ export async function handleMcpPost(request: Request): Promise<Response> {
             }
           }
         : {}),
+      externalIssueApplicationFor: async (principal: ApplicationPrincipal) =>
+        createExternalIssueApplicationRuntime({
+          ownerId: principal.ownerId,
+          async assertPrincipalCurrent(currentPrincipal) {
+            const token = request.headers.get("authorization")?.match(/^Bearer\s+(.+)$/i)?.[1];
+            const current = await verifyBearer(request, token);
+            if (
+              !current ||
+              current.clientId !== currentPrincipal.clientId ||
+              current.extra?.ownerId !== currentPrincipal.ownerId ||
+              !currentPrincipal.scopes.every((scope) => current.scopes.includes(scope))
+            )
+              throw new ApplicationError("PERMISSION_DENIED", "The client authorization changed.");
+          },
+          entitlements: {
+            async canWrite(ownerId, now) {
+              return (
+                ownerId === principal.ownerId &&
+                (await runtime.ports.accounts.getAccess(ownerId, now)).canWrite
+              );
+            }
+          }
+        }).application,
+      externalIssueMutationLimiter: (principal) =>
+        enforceCanonicalTaskMutationLimit(request, principal),
       workSourceApplicationFor: async () => createWorkSourceApplicationRuntime().application,
       workSourceCapabilities: workSourceRollout.enabled
         ? undefined
@@ -655,7 +682,7 @@ export async function handleMcpPost(request: Request): Promise<Response> {
       rateLimiter: createToolRateLimiter(request),
       taskApplicationFor: (principal) => createMcpTaskApplication(principal, request.headers),
       taskMutationLimiter: (principal) => enforceCanonicalTaskMutationLimit(request, principal),
-      verifyToken: bearerVerifier(config)
+      verifyToken: verifyBearer
     });
     return responseWithNoStore(await handler(bounded));
   } catch {

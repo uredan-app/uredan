@@ -13,7 +13,7 @@ const instant = z.iso.datetime({ offset: true });
 const description = z
   .string()
   .max(TASK_NOTES_MAX_LENGTH)
-  .transform((value) => value.replace(/\r\n?/g, "\n"));
+  .overwrite((value) => value.replace(/\r\n?/g, "\n"));
 export const issueReviewFieldsV1Schema = z
   .object({
     title: z.string().trim().min(1).max(TASK_TITLE_MAX_LENGTH),

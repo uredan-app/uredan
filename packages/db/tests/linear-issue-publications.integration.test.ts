@@ -175,6 +175,136 @@ describePostgres("Linear publication durable single-dispatch storage", () => {
     expect(await repository().get(f.owner, lookupKey(row))).toEqual(row);
   });
 
+  it("reads an operation only for its exact owner and task, without a current grant", async () => {
+    const row = await begin();
+    await harness.queryRows(
+      "update integration_connections set state='disconnected' where owner_id=$1 and id=$2",
+      [f.owner, row.connectionId]
+    );
+    expect(
+      await repository().getForTask(f.owner, { taskId: row.taskId, operationId: row.operationId })
+    ).toEqual(row);
+    expect(
+      await repository().getForTask(f.owner, { taskId: randomUUID(), operationId: row.operationId })
+    ).toBeNull();
+    expect(
+      await repository().getForTask(f.otherOwner, {
+        taskId: row.taskId,
+        operationId: row.operationId
+      })
+    ).toBeNull();
+    expect(
+      await repository().getForTask(f.owner, { taskId: row.taskId, operationId: randomUUID() })
+    ).toBeNull();
+  });
+
+  it("revalidates the sole current dispatch and refuses substituted tokens", async () => {
+    const row = await begin();
+    await expect(repository().assertDispatchReady(f.owner, key(row))).resolves.toBeUndefined();
+    await expect(
+      repository().assertDispatchReady(f.owner, { ...key(row), dispatchToken: randomUUID() })
+    ).rejects.toMatchObject({ code: "conflict" });
+    await expect(repository().assertDispatchReady(f.otherOwner, key(row))).rejects.toMatchObject({
+      code: "not_found"
+    });
+  });
+
+  it.each([
+    "task_version",
+    "trash",
+    "read_grant",
+    "grant_revision",
+    "scope_revision",
+    "paused",
+    "selection",
+    "health",
+    "backoff",
+    "expired_token",
+    "expired_review",
+    "expired_claim",
+    "uncertain",
+    "acknowledged",
+    "source",
+    "deletion_fence"
+  ] as const)("rejects changed pre-I/O authority after beginning: %s", async (condition) => {
+    const row = await begin();
+    if (condition === "task_version")
+      await harness.queryRows("update tasks set version=version+1 where owner_id=$1 and id=$2", [
+        f.owner,
+        row.taskId
+      ]);
+    if (condition === "trash")
+      await createTaskRepository(harness.database).trash(f.owner, row.taskId);
+    if (condition === "read_grant")
+      await harness.queryRows(
+        "update integration_connections set granted_scopes=array['read'] where owner_id=$1 and id=$2",
+        [f.owner, row.connectionId]
+      );
+    if (condition === "grant_revision")
+      await harness.queryRows(
+        "update integration_connections set grant_revision=grant_revision+1 where owner_id=$1 and id=$2",
+        [f.owner, row.connectionId]
+      );
+    if (condition === "scope_revision")
+      await harness.queryRows(
+        "update linear_connection_scopes set version=version+1 where owner_id=$1 and connection_id=$2",
+        [f.owner, row.connectionId]
+      );
+    if (condition === "paused")
+      await harness.queryRows(
+        "update linear_connection_scopes set paused=true where owner_id=$1 and connection_id=$2",
+        [f.owner, row.connectionId]
+      );
+    if (condition === "selection")
+      await harness.queryRows(
+        "update linear_connection_scopes set selected_scope=$3::jsonb where owner_id=$1 and connection_id=$2",
+        [
+          f.owner,
+          row.connectionId,
+          JSON.stringify({
+            teams: [{ teamId: f.otherTeam, projectIds: null, includeUnprojected: true }]
+          })
+        ]
+      );
+    if (condition === "health")
+      await harness.queryRows(
+        "update integration_connections set health='degraded' where owner_id=$1 and id=$2",
+        [f.owner, row.connectionId]
+      );
+    if (condition === "backoff")
+      await harness.queryRows(
+        "update integration_connections set retry_not_before=now()+interval '5 minutes' where owner_id=$1 and id=$2",
+        [f.owner, row.connectionId]
+      );
+    if (condition === "expired_token")
+      await harness.queryRows(
+        "update integration_connections set access_token_expires_at=now()-interval '1 minute' where owner_id=$1 and id=$2",
+        [f.owner, row.connectionId]
+      );
+    if (condition === "expired_review")
+      await harness.queryRows(
+        "update linear_issue_publications set created_at=created_at-interval '1 minute',dispatch_expires_at=dispatch_expires_at-interval '1 minute',review_expires_at=now()-interval '1 second' where owner_id=$1 and operation_id=$2",
+        [f.owner, row.operationId]
+      );
+    if (condition === "expired_claim")
+      await harness.queryRows(
+        "update linear_issue_publications set created_at=created_at-interval '3 minutes',dispatch_expires_at=dispatch_expires_at-interval '3 minutes' where owner_id=$1 and operation_id=$2",
+        [f.owner, row.operationId]
+      );
+    if (condition === "uncertain") await repository().markUncertain(f.owner, key(row));
+    if (condition === "acknowledged") await repository().acknowledge(f.owner, acknowledgement(row));
+    if (condition === "source") await source(row, { issueId: randomUUID() });
+    if (condition === "deletion_fence")
+      await harness.queryRows(
+        "insert into calendar_account_deletion_fences (owner_id,claim_token,started_at,claim_expires_at) values ($1,$2,now(),now()+interval '10 minutes')",
+        [f.owner, randomUUID()]
+      );
+    await expect(repository().assertDispatchReady(f.owner, key(row))).rejects.toMatchObject({
+      code: "authority_changed"
+    });
+    expect(await count()).toBe(1);
+  });
+
   it.each([
     "requestDigest",
     "contentDigest",

@@ -7,6 +7,8 @@ export {
   capabilityDefinitionSchema,
   capabilityManifestSchema,
   issueReviewCapabilityRegistry,
+  externalIssueCapabilityIds,
+  externalIssueCapabilityRegistry,
   externalDraftCapabilityIds,
   externalDraftCapabilityRegistry,
   getCapability,
@@ -647,3 +649,31 @@ export {
   type IssueReviewApplicationPorts,
   type IssueReviewConnectionV1
 } from "./issue-reviews/service";
+
+export {
+  createExternalIssueApplication,
+  type ExternalIssueApplication
+} from "./external-issues/service";
+export type {
+  ExternalIssueApplicationPorts,
+  ExternalIssueProtocolPort,
+  ExternalIssueDispatchKey,
+  ValidatedIssueReview
+} from "./external-issues/ports";
+export {
+  externalIssueCapabilitySchemasById,
+  externalIssuePublishV1InputSchema,
+  externalIssueOperationV1InputSchema,
+  externalIssueOperationV1OutputSchema,
+  externalIssueAcknowledgementV1Schema,
+  externalIssueIntentV1Schema,
+  externalIssueRecordV1Schema,
+  externalIssueRequestDigestV1,
+  type ExternalIssueCapabilityId,
+  type ExternalIssuePublishV1Input,
+  type ExternalIssueOperationV1Input,
+  type ExternalIssueOperationV1Output,
+  type ExternalIssueAcknowledgementV1,
+  type ExternalIssueIntentV1,
+  type ExternalIssueRecordV1
+} from "./external-issues/schemas";

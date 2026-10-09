@@ -1992,3 +1992,93 @@ and MCP delayed-handle tests: a completed publication returns its original
 task/link from Trash without moving, restoring or duplicating it. The initial
 108-case app PostgreSQL run precedes these two tests; fresh PR CI must exercise
 all 110 cases on the final commit.
+
+### Publication coordinator and transport UX impact (2026-10-10)
+
+**Outcome, frequency and existing journey.** Extend the accepted occasional
+inline task-details review with a shared server coordinator for explicit
+publication, operation reads and recovery. The existing v1 review remains
+preparation-only and its unverified default remains unchanged. This change
+adds versioned browser/MCP contracts and the separate **Publish reviewed external
+issues** client permission; it does not enable the Create button or live
+Linear mutations. LIN-08's accepted live protocol and LIN-09's certified review
+remain required for their later composition. Standard planning/capture steps
+and the accepted review/confirm step count have a delta of zero.
+
+**Current evidence and options.** Revalidated ADR 0052, the exact review binding,
+Gmail's reviewed handoff boundary, generic acknowledged source writer and
+publication receipt/hold briefs above against their current implementations.
+These accepted patterns cover this extension; another competitor workflow would
+not change the insertion point. Reject transport-owned persistence, publishing
+through Gmail's draft API, silent scope upgrades, expiring a dispatch into retry,
+and title/search recovery. Choose one application coordinator and minimal
+content-free durable records. A trusted provider protocol port must supply an
+accepted live conformance verdict before a new dispatch; the production runtime
+has no certified protocol today, and configuration flags cannot supply one.
+
+**Authority and states.** New publication needs an explicit operation UUID,
+exact current review handle/content/destination confirmation, current writable
+owner authority and the independent client publish permission. Commit its
+immutable operation before I/O and repeat review, policy, entitlement, protocol
+and database task/account/grant checks immediately before the sole create call.
+A changed preflight that has sent no request can record irrevocable noncreation
+only within the live dispatch lease. Once a create call might have begun, any
+exception, invalid result or unrecorded acknowledgement retains **Checking
+creation**. Replays never create again, even after expiry. Exact acknowledgement
+is committed before local linking. Local-link failures retain an acknowledged
+operation; explicit recovery links the original task without a provider mutation
+or fresh review, including after disconnect or local edit/Trash. Permanent
+removal/deletion fences still reject. A linked replay never restores an unlinked
+source. Unknown-result recovery can only query a live-certified exact reserved
+identity; null, inaccessible, changed or partial results never prove absence or
+authorize redispatch. Read-only owners can read retained operation state; writes
+and recovery require current entitlement. No offline publication queue exists.
+
+**Responsive, access and rollback.** Confirm the brand/UI guides, logo assets,
+tokens and existing inspector, source and MCP-consent primitives. No new panel,
+modal, layout, gesture, focus transition, animation or destructive control is
+added. Existing desktop/375 px/zoom, keyboard/touch, reduced-motion, loading,
+empty, error and source-return behavior remains applicable; a single explicit
+client-permission label uses the existing accessible connected-client permission list. Running
+mock UI cannot generate provider acknowledgements, so authenticated transport
+fixtures and disposable PostgreSQL must establish these server states. Prior
+rendered review/panel evidence is baseline, not certification of publication.
+Rollback disables new dispatch while preserving operation reads and local
+acknowledged recovery. Existing unknown holds survive rollback/disconnect; no
+schema change or manual shared-database migration is needed.
+
+**Verification plan.** Test actual browser and MCP adapters against the same
+coordinator for least scopes, principal/owner isolation, same-origin/bounded
+input/output, limiter/audit behavior, exact confirmation and stable replay;
+concurrent identical/different operations; preflight authority changes; single
+attempt, timeout/invalid/partial result holds; durable acknowledgement before
+atomic linking; local-link recovery after edits/Trash/disconnect; expired/revoked
+read-only reads and no blind retry; empty production conformance gate even with
+flags enabled. PostgreSQL covers the new immediate pre-I/O authority check and
+owned task/operation lookup. Existing capture/hold tests, MCP registry,
+architecture, root quality gates and fresh final-head CI remain required.
+
+The full authenticated PostgreSQL run exposed a discovery regression: the MCP
+SDK serializes output schemas, while Linear UUID/scope and review-description
+normalization used opaque Zod transforms. They now use Zod's type-preserving
+`overwrite`, retaining identical lowercase UUID, ordered scope and line-ending
+behavior with representable JSON schemas. Actual `tools/list` covers the three
+publication tools plus preparation, including flags configured and Linear still
+absent from the runtime registry. The failed pre-fix run remains diagnostic
+only; final CI and the repaired enabled PostgreSQL suite must pass.
+
+**Local verification.** Root format, architecture, environment, MCP, recovery,
+lint, typecheck, database/schema and unit gates pass. Unit suites pass 2,249 app,
+500 application and 128 MCP cases. The separately enabled, serialized disposable
+PostgreSQL runs pass all 119 authenticated app cases and 697 database cases,
+including 81 publication-repository cases; 13 migration-runner cases remain
+conditionally skipped locally and are separately enabled in CI. All 55
+checked-in migrations apply and match the schema. Actual configured `tools/list`
+now serializes all four preparation/publication/recovery contracts. App, web and
+Storybook builds pass (unchanged web/Storybook artifacts reuse the task cache).
+Ordinary production smoke passes six checks with four conditional skips before
+the schema-normalization repair; final-head CI must rerun its applicable browser
+checks. These are synthetic provider/transport fixtures and local artifacts,
+not live creation, physical-device or deployed-cohort evidence. LIN-08's verdict,
+a certified production driver/resolver and LIN-09's enabled confirmation remain
+open.
