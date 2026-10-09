@@ -507,7 +507,9 @@ export const LinearMixedKinds: Story = {
     await userEvent.click(canvas.getByRole("tab", { name: "Projects" }));
     await expect(args.linear!.onChange).toHaveBeenCalledWith({
       itemKind: "project",
-      unprojectedOnly: false
+      unprojectedOnly: false,
+      projectId: "all",
+      subIssues: "all"
     });
   }
 };
@@ -843,4 +845,88 @@ export const LinearFocusAfterPickerCapture: Story = {
 export const LinearReducedMotion: Story = {
   ...LinearFiltersOpen,
   parameters: { reducedMotion: "reduce" }
+};
+
+export const LinearProjectKindClearsIssueFilters: Story = {
+  args: {
+    ...linearArgs,
+    linear: {
+      ...linearRefinements,
+      filters: {
+        ...linearRefinements.filters,
+        itemKind: "issue",
+        projectId: "project",
+        subIssues: "sub_issues",
+        relationship: "assigned",
+        state: "triage"
+      }
+    }
+  },
+  play: async ({ canvasElement, args }) => {
+    await userEvent.click(within(canvasElement).getByRole("tab", { name: "Projects" }));
+    await expect(args.linear!.onChange).toHaveBeenCalledWith({
+      itemKind: "project",
+      projectId: "all",
+      unprojectedOnly: false,
+      subIssues: "all",
+      relationship: "all",
+      state: "active"
+    });
+  }
+};
+
+export const LinearIssueKindClearsProjectFilters: Story = {
+  args: {
+    ...linearArgs,
+    linear: {
+      ...linearRefinements,
+      filters: {
+        ...linearRefinements.filters,
+        itemKind: "project",
+        relationship: "lead",
+        state: "planned"
+      }
+    }
+  },
+  play: async ({ canvasElement, args }) => {
+    await userEvent.click(within(canvasElement).getByRole("tab", { name: "Issues" }));
+    await expect(args.linear!.onChange).toHaveBeenCalledWith({
+      itemKind: "issue",
+      relationship: "all",
+      state: "active"
+    });
+  }
+};
+
+export const LinearProjectRefinements: Story = {
+  args: {
+    ...linearArgs,
+    items: [linearProject],
+    linear: { ...linearRefinements, filters: { ...linearRefinements.filters, itemKind: "project" } }
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const body = within(canvasElement.ownerDocument.body);
+    await userEvent.click(
+      canvas.getByRole("button", { name: "Filter Linear work, no additional filters" })
+    );
+    const popup = await body.findByRole("dialog", { name: "Filter Linear work" });
+    for (const name of ["Project", "Project membership", "Sub-issues"]) {
+      await expect(within(popup).getByRole("combobox", { name })).toBeDisabled();
+    }
+    await userEvent.click(within(popup).getByRole("combobox", { name: "Status" }));
+    const list = await body.findByRole("listbox", { name: "Status filter" });
+    await expect(within(list).queryByRole("option", { name: "Triage" })).not.toBeInTheDocument();
+    await expect(within(list).getByRole("option", { name: "Planned" })).toBeInTheDocument();
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() =>
+      expect(within(popup).getByRole("combobox", { name: "Status" })).toHaveFocus()
+    );
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() =>
+      expect(
+        canvas.getByRole("button", { name: "Filter Linear work, no additional filters" })
+      ).toHaveFocus()
+    );
+  }
 };

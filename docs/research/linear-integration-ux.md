@@ -360,6 +360,15 @@ ledgers and pending requests stay owner/provider-scoped across source switches.
 Changing filters starts a fresh cursor; switching a source preserves its own
 query and does not acknowledge the other source's rows.
 
+Kind changes preserve compatible refinements and clear only incompatible ones:
+Projects clears issue project-membership/sub-issue filters, assignment and
+issue-only status categories; Issues clears project-only relationships and
+status categories. The chosen kind limits the corresponding choice controls,
+and Projects disables issue project-membership/sub-issue controls. This avoids
+an invalid server query without requiring a separate reset step or silently
+displaying a filter the selected resource kind cannot satisfy. Search, account,
+workspace, team, archive and update refinements remain intact.
+
 The first rendered keyboard/a11y probe rejected an input inside a Menu: menu
 typeahead intercepted facet-search typing, and its required-child semantics
 exclude a searchbox. Linear therefore uses the existing nonmodal Popover with
@@ -404,8 +413,8 @@ Braindump capture to establish unchanged steps and placement. Live provider
 conformance and runtime registration remain LIN-08/LIN-12 gates.
 
 Shared presentation validation (2026-10-09): `pnpm check`, `pnpm build`, and
-`pnpm storybook:test` pass, including 552 stories in 78 files. Focused panel and
-Select interaction/a11y coverage passes 38 cases; the filter helper also has
+`pnpm storybook:test` pass, including 555 stories in 78 files. Focused panel and
+Select interaction/a11y coverage passes 41 cases; the filter helper also has
 colocated loading, disabled and narrow stories. Checks cover mixed kinds,
 unknown/stale authority, pending-row isolation, retained selections outside
 facet results, keyboard search/Select dismissal, Add to cancellation, and focus

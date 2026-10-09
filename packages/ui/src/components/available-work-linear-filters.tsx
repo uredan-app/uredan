@@ -24,6 +24,7 @@ function Choice({
   value,
   choices,
   fallback,
+  disabled = false,
   onChange
 }: {
   label: string;
@@ -31,11 +32,16 @@ function Choice({
   value: string;
   choices: readonly { id: string; label: string }[];
   fallback?: string;
+  disabled?: boolean;
   onChange: (value: string) => void;
 }) {
   const selected = choices.find(({ id }) => id === value)?.label ?? fallback ?? "Selected";
   return (
-    <Select value={value} onValueChange={(value) => value !== null && onChange(value)}>
+    <Select
+      disabled={disabled}
+      value={value}
+      onValueChange={(value) => value !== null && onChange(value)}
+    >
       <SelectTrigger
         aria-label={label}
         className="w-full min-w-0 gap-2 border-0 bg-transparent px-2 data-[size=default]:h-11 md:data-[size=default]:h-9"
@@ -185,6 +191,7 @@ export function LinearWorkFilters({
         />
         <Choice
           label="Project"
+          disabled={f.itemKind === "project"}
           icon={<FolderIcon />}
           value={f.projectId}
           fallback="Selected project"
@@ -196,6 +203,7 @@ export function LinearWorkFilters({
         />
         <Choice
           label="Project membership"
+          disabled={f.itemKind === "project"}
           icon={<FolderIcon />}
           value={f.unprojectedOnly ? "unprojected" : "all"}
           choices={[
@@ -213,20 +221,33 @@ export function LinearWorkFilters({
           label="Status"
           icon={<CircleDotIcon />}
           value={f.state}
-          choices={choices(states)}
+          choices={choices(states).filter(({ id }) =>
+            f.itemKind === "project"
+              ? !["triage", "unstarted"].includes(id)
+              : f.itemKind === "issue"
+                ? !["planned", "paused"].includes(id)
+                : true
+          )}
           onChange={(state) => r.onChange({ state: state as typeof f.state })}
         />
         <Choice
           label="Relationship"
           icon={<UsersIcon />}
           value={f.relationship}
-          choices={choices(relationships)}
+          choices={choices(relationships).filter(({ id }) =>
+            f.itemKind === "project"
+              ? id !== "assigned"
+              : f.itemKind === "issue"
+                ? !["lead", "member"].includes(id)
+                : true
+          )}
           onChange={(relationship) =>
             r.onChange({ relationship: relationship as typeof f.relationship })
           }
         />
         <Choice
           label="Sub-issues"
+          disabled={f.itemKind === "project"}
           icon={<LayersIcon />}
           value={f.subIssues}
           choices={choices(subIssues)}

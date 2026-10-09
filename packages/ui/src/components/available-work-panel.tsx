@@ -603,7 +603,28 @@ export function AvailableWorkPanel<T extends AvailableWorkSourceItem = GithubAva
               if (value === "all" || value === "issue" || value === "project")
                 linear?.onChange({
                   itemKind: value,
-                  ...(value === "project" ? { unprojectedOnly: false } : {})
+                  ...(value === "project"
+                    ? {
+                        projectId: "all",
+                        unprojectedOnly: false,
+                        subIssues: "all",
+                        ...(linear.filters.relationship === "assigned"
+                          ? { relationship: "all" as const }
+                          : {}),
+                        ...(["triage", "unstarted"].includes(linear.filters.state)
+                          ? { state: "active" as const }
+                          : {})
+                      }
+                    : value === "issue"
+                      ? {
+                          ...(["lead", "member"].includes(linear.filters.relationship)
+                            ? { relationship: "all" as const }
+                            : {}),
+                          ...(["planned", "paused"].includes(linear.filters.state)
+                            ? { state: "active" as const }
+                            : {})
+                        }
+                      : {})
                 });
               return;
             }
