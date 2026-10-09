@@ -215,6 +215,18 @@ describePostgres("Linear Available work projection", () => {
     );
     await expect(list()).rejects.toMatchObject({ code: "conflict" });
   });
+  it("keeps unknown status readable without capture authority until a supported confirmation", async () => {
+    await seedLinearAccount(harness, [
+      syntheticLinearResource("issue", {
+        providerState: { id: f.state, name: "Future provider state", type: "unknown" }
+      })
+    ]);
+    expect((await list()).items).toEqual([]);
+    const page = await list({ state: "all" });
+    expect(page.items).toHaveLength(1);
+    expect(page.items[0]?.resource.providerState).toMatchObject({ type: "unknown" });
+    expect(page.items[0]?.binding).toBeNull();
+  });
   it("applies literal search, parent, project, team and updated filters", async () => {
     await seedLinearAccount(harness, [
       syntheticLinearResource("issue", {

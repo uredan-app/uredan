@@ -2,6 +2,8 @@ import { describe, expect, it, vi } from "vitest";
 
 import {
   createTrustedApplicationPrincipal,
+  createTrustedBrowserPrincipal,
+  workItemCreateTaskV2InputSchema,
   createWorkSourceApplication,
   githubExternalUrlSchema,
   workItemCreateTaskInputSchema,
@@ -385,6 +387,144 @@ describe("additive provider-specific Available work v3", () => {
         includeArchived: false,
         unprojectedOnly: false
       })
+    ).rejects.toMatchObject({ code: "UNAVAILABLE" });
+  });
+});
+
+type CaptureV2 = NonNullable<NonNullable<WorkSourceApplicationPorts["mutations"]>["createTaskV2"]>;
+
+describe("versioned provider-neutral task capture", () => {
+  it.each(["github", "linear"] as const)(
+    "uses the same trusted owner, scopes and mutation for %s browser/MCP requests",
+    async (provider) => {
+      const p = ports();
+      const input = workItemCreateTaskV2InputSchema.parse({
+        provider,
+        ...(provider === "github" ? { itemId } : { captureHandle: "signed-local-authority" }),
+        destination: { kind: "planner_date", plannedDate: "2026-10-12" },
+        idempotencyKey
+      });
+      p.mutations!.createTaskV2 = vi.fn<CaptureV2>(async () => ({
+        provider,
+        itemId,
+        taskId,
+        linkId,
+        result: "already_linked",
+        requestedDestination: input.destination
+      }));
+      const application = createWorkSourceApplication(p);
+      const browser = await application.createTaskV2(createTrustedBrowserPrincipal(ownerId), input);
+      const mcp = await application.createTaskV2(
+        principal(["work-sources:read", "tasks:write"]),
+        input
+      );
+      expect(browser).toEqual(mcp);
+      expect(browser).toMatchObject({
+        result: "already_linked",
+        requestedDestination: input.destination
+      });
+      expect(p.mutations!.createTaskV2).toHaveBeenCalledWith(ownerId, input);
+      expect(p.mutations!.createTask).not.toHaveBeenCalled();
+    }
+  );
+
+  it("rejects missing scope, read-only entitlement and a missing versioned port without mutation", async () => {
+    const p = ports();
+    const input = workItemCreateTaskV2InputSchema.parse({
+      provider: "linear",
+      captureHandle: "signed-local-authority",
+      destination: { kind: "braindump" },
+      idempotencyKey
+    });
+    p.mutations!.createTaskV2 = vi.fn();
+    const app = createWorkSourceApplication(p);
+    for (const scopes of [["tasks:write"], ["work-sources:read"]] as Array<
+      Array<"tasks:write" | "work-sources:read">
+    >)
+      await expect(app.createTaskV2(principal(scopes), input)).rejects.toMatchObject({
+        code: "PERMISSION_DENIED"
+      });
+    vi.mocked(p.entitlements!.canWrite).mockResolvedValue(false);
+    await expect(
+      app.createTaskV2(createTrustedBrowserPrincipal(ownerId), input)
+    ).rejects.toMatchObject({ code: "READ_ONLY" });
+    expect(p.mutations!.createTaskV2).not.toHaveBeenCalled();
+    delete p.mutations!.createTaskV2;
+    vi.mocked(p.entitlements!.canWrite).mockResolvedValue(true);
+    await expect(
+      app.createTaskV2(createTrustedBrowserPrincipal(ownerId), input)
+    ).rejects.toMatchObject({ code: "UNAVAILABLE" });
+  });
+
+  it("rejects caller authority, incompatible drafts and ambiguous destinations while preserving frozen v1", () => {
+    const input = {
+      provider: "linear",
+      captureHandle: "signed-local-authority",
+      destination: { kind: "braindump" },
+      idempotencyKey
+    };
+    for (const extra of [
+      { ownerId },
+      { itemId },
+      { connectionId: itemId },
+      { externalUrl: "https://linear.app/forged/issue/SYN-1" },
+      { taskDraft: { plannedDate: "2026-10-12" } },
+      { destination: { kind: "upcoming" } },
+      { destination: { kind: "planner_date", plannedDate: "2026-02-30" } },
+      { destination: { kind: "braindump", beforeTaskId: taskId, afterTaskId: linkId } },
+      { destination: { kind: "quick_add" } },
+      {
+        destination: { kind: "quick_add" },
+        taskDraft: { title: "Explicit task", labelIds: [itemId, itemId] }
+      }
+    ])
+      expect(workItemCreateTaskV2InputSchema.safeParse({ ...input, ...extra }).success).toBe(false);
+    expect(
+      workItemCreateTaskInputSchema.safeParse({
+        itemId,
+        destination: { kind: "braindump" },
+        idempotencyKey
+      }).success
+    ).toBe(true);
+    expect(workItemCreateTaskInputSchema.safeParse(input).success).toBe(false);
+    expect(
+      workItemCreateTaskV2InputSchema.safeParse({
+        ...input,
+        taskDraft: { title: "Manual", notes: "Explicit notes", plannedMinutes: 25 }
+      }).success
+    ).toBe(true);
+  });
+
+  it("rejects a port result for another provider or requested destination", async () => {
+    const p = ports();
+    const app = createWorkSourceApplication(p);
+    const input = workItemCreateTaskV2InputSchema.parse({
+      provider: "linear",
+      captureHandle: "signed-local-authority",
+      destination: { kind: "braindump" },
+      idempotencyKey
+    });
+    p.mutations!.createTaskV2 = vi.fn<CaptureV2>(async () => ({
+      provider: "github",
+      itemId,
+      taskId,
+      linkId,
+      result: "created",
+      requestedDestination: input.destination
+    }));
+    await expect(
+      app.createTaskV2(createTrustedBrowserPrincipal(ownerId), input)
+    ).rejects.toMatchObject({ code: "UNAVAILABLE" });
+    vi.mocked(p.mutations!.createTaskV2!).mockResolvedValue({
+      provider: "linear",
+      itemId,
+      taskId,
+      linkId,
+      result: "created",
+      requestedDestination: { kind: "today" }
+    });
+    await expect(
+      app.createTaskV2(createTrustedBrowserPrincipal(ownerId), input)
     ).rejects.toMatchObject({ code: "UNAVAILABLE" });
   });
 });

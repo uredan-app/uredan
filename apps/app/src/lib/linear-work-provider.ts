@@ -582,6 +582,9 @@ export function createLinearWorkProvider(input: {
   }
 
   return {
+    getRetryAt() {
+      return blockedUntil ? new Date(blockedUntil) : null;
+    },
     getWorkspaceContext() {
       return verifiedOrganization
         ? {

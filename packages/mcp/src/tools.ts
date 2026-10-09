@@ -172,6 +172,7 @@ const workSourceTitles: Record<WorkSourceCapabilityId, string> = {
   "work_sources.available.list_v2": "List and refine available work",
   "work_sources.available.list_v3": "Browse GitHub or Linear work",
   "work_sources.items.create_task": "Create task from work item",
+  "work_sources.items.create_task_v2": "Capture task from GitHub or Linear work",
   "tasks.external_source.unlink": "Unlink external task source",
   "tasks.integration_sources.list_v1": "List task integration sources",
   "tasks.integration_sources.list_v2": "List Gmail and Linear task sources",
@@ -208,6 +209,8 @@ async function executeWorkSourceCapability(
     return application.listAvailableV2(principal, input as never);
   if (id === "work_sources.available.list_v3")
     return application.listAvailableV3(principal, input as never);
+  if (id === "work_sources.items.create_task_v2")
+    return application.createTaskV2(principal, input as never);
   if (id === "work_sources.items.create_task")
     return application.createTask(principal, input as never);
   if (id === "tasks.integration_sources.list_v1")

@@ -103,7 +103,9 @@ export function createLinearAvailableWorkService(dependencies: Dependencies = {}
             providerUpdatedAt: resource.providerUpdatedAt,
             lastConfirmedAt: resource.lastConfirmedAt,
             stale: !binding,
-            captureHandle: binding ? handles.capture(owner, binding) : null
+            captureHandle: binding
+              ? handles.capture(owner, binding, page.captureExpiresAt.getTime())
+              : null
           }))
         });
         return output;

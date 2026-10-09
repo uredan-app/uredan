@@ -476,6 +476,7 @@ describePostgres("atomic canonical Linear task capture", () => {
 
   it.each([
     "identity",
+    "unknown status",
     "team",
     "workspace",
     "url",
@@ -491,6 +492,7 @@ describePostgres("atomic canonical Linear task capture", () => {
     const seeded = await seed();
     const input: CreateLinearWorkResourceTaskInput = await inputFor(seeded);
     if (kind === "identity") input.authority.resource.identity.immutableResourceId = f.parent;
+    if (kind === "unknown status") input.authority.resource.providerState.type = "unknown";
     if (kind === "team")
       input.authority.resource.teams = [{ id: f.otherTeam, key: "OTHER", name: "Other" }];
     if (kind === "workspace") input.authority.expectedWorkspaceId = randomUUID();

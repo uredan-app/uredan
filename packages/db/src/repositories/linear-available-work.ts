@@ -259,6 +259,7 @@ export function createLinearAvailableWorkRepository(database: Database = getDb()
             const fresh = values.find(
               ({ row, resource, account }) =>
                 !row.stale &&
+                resource.providerState.type !== "unknown" &&
                 new Date(row.expiresAt) > now &&
                 account.health === "healthy" &&
                 account.state === null &&
@@ -313,6 +314,8 @@ export function createLinearAvailableWorkRepository(database: Database = getDb()
           return {
             items: page,
             snapshot,
+            // Capture expires against the database clock used by its atomic writer.
+            captureExpiresAt: new Date(now.getTime() + 600_000),
             sourcesConfigured: configured,
             nextPosition:
               candidates.length > input.pageSize && last

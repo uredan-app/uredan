@@ -2544,6 +2544,27 @@
       "exemption": null
     },
     {
+      "id": "work_sources.items.create_task_v2",
+      "description": "Explicitly capture one owned GitHub item or signed, freshly confirmed Linear issue/project into a canonical task; exact existing links retain their task and placement.",
+      "application": "work_sources.items.create_task_v2",
+      "authentication": "required",
+      "data": "user",
+      "mode": "write",
+      "inputSchema": "work_sources.items.create_task_v2.input.v2",
+      "outputSchema": "work_sources.items.create_task_v2.output.v2",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/work-sources/items/v2/task/route.ts",
+        "operation": "POST"
+      },
+      "mcp": {
+        "tool": "work_item_create_task_v2",
+        "scope": "tasks:write",
+        "additionalScopes": ["work-sources:read"]
+      },
+      "exemption": null
+    },
+    {
       "id": "work_sources.items.create_task",
       "description": "Explicitly create and deterministically place one Uredan task linked to an owned external work item.",
       "application": "work_sources.items.create_task",

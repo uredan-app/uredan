@@ -428,6 +428,64 @@ export const workItemCreateTaskOutputSchema = z
   })
   .strict();
 
+const githubWorkItemCreateTaskV2InputSchema = workItemCreateTaskInputSchema.safeExtend({
+  provider: z.literal("github")
+});
+const linearWorkItemCreateTaskV2InputSchema = z
+  .object({
+    provider: z.literal("linear"),
+    captureHandle: z.string().min(1).max(2_048),
+    destination: workItemTaskDestinationSchema,
+    taskDraft: explicitTaskDraftSchema.optional(),
+    idempotencyKey: localIdSchema
+  })
+  .strict()
+  .refine(
+    ({ destination, taskDraft }) => destination.kind !== "quick_add" || Boolean(taskDraft?.title),
+    "Quick Add requires an explicit task draft."
+  );
+export const workItemCreateTaskV2InputSchema = z
+  .discriminatedUnion("provider", [
+    githubWorkItemCreateTaskV2InputSchema,
+    linearWorkItemCreateTaskV2InputSchema
+  ])
+  .superRefine(({ destination, taskDraft }, context) => {
+    if (
+      destination.kind !== "quick_add" &&
+      taskDraft &&
+      [
+        "plannedDate",
+        "backlogWeekStart",
+        "priority",
+        "listId",
+        "dueDate",
+        "dueTime",
+        "labelIds"
+      ].some((key) => key in taskDraft)
+    )
+      context.addIssue({
+        code: "custom",
+        message: "Destination properties require an explicit Quick Add draft.",
+        path: ["taskDraft"]
+      });
+    if (taskDraft?.labelIds && new Set(taskDraft.labelIds).size !== taskDraft.labelIds.length)
+      context.addIssue({
+        code: "custom",
+        message: "Label IDs must be unique.",
+        path: ["taskDraft", "labelIds"]
+      });
+  });
+export const workItemCreateTaskV2OutputSchema = z
+  .object({
+    provider: z.enum(["github", "linear"]),
+    itemId: localIdSchema,
+    taskId: localIdSchema,
+    linkId: localIdSchema,
+    result: z.enum(["created", "already_linked"]),
+    requestedDestination: workItemTaskDestinationSchema
+  })
+  .strict();
+
 export const taskExternalSourceUnlinkInputSchema = z
   .object({
     taskId: localIdSchema,
@@ -544,6 +602,10 @@ export const workSourceCapabilitySchemasById = {
     input: workSourceAvailableListV2InputSchema,
     output: workSourceAvailableListV2OutputSchema
   },
+  "work_sources.items.create_task_v2": {
+    input: workItemCreateTaskV2InputSchema,
+    output: workItemCreateTaskV2OutputSchema
+  },
   "work_sources.items.create_task": {
     input: workItemCreateTaskInputSchema,
     output: workItemCreateTaskOutputSchema
@@ -608,3 +670,6 @@ export type TaskIntegrationSourceDetachOutput = z.output<
   typeof taskIntegrationSourceDetachOutputSchema
 >;
 export type WorkSourceCapabilityId = keyof typeof workSourceCapabilitySchemasById;
+
+export type WorkItemCreateTaskV2Input = z.output<typeof workItemCreateTaskV2InputSchema>;
+export type WorkItemCreateTaskV2Output = z.output<typeof workItemCreateTaskV2OutputSchema>;

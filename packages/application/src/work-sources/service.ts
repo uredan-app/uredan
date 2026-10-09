@@ -11,6 +11,10 @@ import {
   taskIntegrationSourcesListOutputSchema,
   taskIntegrationSourcesListV2OutputSchema,
   workItemCreateTaskInputSchema,
+  workItemCreateTaskV2InputSchema,
+  workItemCreateTaskV2OutputSchema,
+  type WorkItemCreateTaskV2Input,
+  type WorkItemCreateTaskV2Output,
   workItemCreateTaskOutputSchema,
   workSourceAvailableListInputSchema,
   workSourceAvailableListOutputSchema,
@@ -95,6 +99,29 @@ export function createWorkSourceApplication(ports: WorkSourceApplicationPorts) {
       return workSourceAvailableListV2OutputSchema.parse(
         await ports.projections.listAvailable(principal.subject, parsed)
       );
+    },
+
+    async createTaskV2(
+      principal: ApplicationPrincipal,
+      input: WorkItemCreateTaskV2Input
+    ): Promise<WorkItemCreateTaskV2Output> {
+      assertApplicationPrincipal(principal);
+      principal.requireScope("work-sources:read");
+      principal.requireScope("tasks:write");
+      const parsed = workItemCreateTaskV2InputSchema.parse(input);
+      await assertWritable(principal, ports);
+      if (!ports.mutations!.createTaskV2)
+        throw unavailableError("Work sources are temporarily unavailable.");
+      const output = workItemCreateTaskV2OutputSchema.parse(
+        await ports.mutations!.createTaskV2(principal.subject, parsed)
+      );
+      if (
+        output.provider !== parsed.provider ||
+        (parsed.provider === "github" && output.itemId !== parsed.itemId) ||
+        JSON.stringify(output.requestedDestination) !== JSON.stringify(parsed.destination)
+      )
+        throw unavailableError("Work sources are temporarily unavailable.");
+      return output;
     },
 
     async createTask(

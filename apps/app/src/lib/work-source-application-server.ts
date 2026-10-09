@@ -4,7 +4,6 @@ import {
   createTrustedBrowserPrincipal,
   createWorkSourceApplication,
   type ApplicationPrincipal,
-  type WorkItemCreateTaskInput,
   type WorkSourceApplication,
   type WorkSourceEntitlementPort,
   type WorkSourceMutationPort,
@@ -24,107 +23,14 @@ import {
   type WorkSourceRepository
 } from "@uredan/db";
 
+import { createLinearCaptureService } from "./linear-capture-service";
 import { createLinearAvailableWorkService } from "./linear-available-work-service";
 
 import { PlannerAuthenticationError } from "./planner-server";
 import { getBillingMode, getViewerSession } from "./runtime";
 import { resolveWorkSourceRolloutState } from "./work-source-config";
 import { dateInTimeZone } from "./zoned-date";
-
-type DestinationMetadata = Readonly<{
-  plannedDate: string | null;
-  backlogWeekStart: string | null;
-  listId: string | null;
-  priority: "none" | "low" | "medium" | "high";
-  dueDate: string | null;
-  labelIds: string[];
-  beforeTaskId?: string;
-  afterTaskId?: string;
-}>;
-
-function destinationMetadata(input: WorkItemCreateTaskInput, today: string): DestinationMetadata {
-  const destination = input.destination;
-  switch (destination.kind) {
-    case "braindump":
-      return {
-        plannedDate: null,
-        backlogWeekStart: null,
-        listId: null,
-        priority: "none" as const,
-        dueDate: null,
-        labelIds: [] as string[],
-        beforeTaskId: destination.beforeTaskId,
-        afterTaskId: destination.afterTaskId
-      };
-    case "planner_date":
-      return {
-        plannedDate: destination.plannedDate,
-        backlogWeekStart: null,
-        listId: null,
-        priority: "none" as const,
-        dueDate: null,
-        labelIds: [] as string[],
-        beforeTaskId: destination.beforeTaskId,
-        afterTaskId: destination.afterTaskId
-      };
-    case "today":
-      return {
-        plannedDate: today,
-        backlogWeekStart: null,
-        listId: null,
-        priority: "none" as const,
-        dueDate: null,
-        labelIds: [] as string[]
-      };
-    case "weekly_backlog":
-      return {
-        plannedDate: null,
-        backlogWeekStart: destination.backlogWeekStart,
-        listId: null,
-        priority: "none" as const,
-        dueDate: null,
-        labelIds: [] as string[],
-        beforeTaskId: destination.beforeTaskId,
-        afterTaskId: destination.afterTaskId
-      };
-    case "important":
-      return {
-        plannedDate: null,
-        backlogWeekStart: null,
-        listId: null,
-        priority: "high" as const,
-        dueDate: null,
-        labelIds: [] as string[]
-      };
-    case "list":
-      return {
-        plannedDate: null,
-        backlogWeekStart: null,
-        listId: destination.listId,
-        priority: "none" as const,
-        dueDate: null,
-        labelIds: [] as string[]
-      };
-    case "quick_add":
-      return {
-        plannedDate: input.taskDraft?.plannedDate ?? null,
-        backlogWeekStart: input.taskDraft?.backlogWeekStart ?? null,
-        listId: input.taskDraft?.listId ?? null,
-        priority: input.taskDraft?.priority ?? ("none" as const),
-        dueDate: input.taskDraft?.dueDate ?? null,
-        labelIds: input.taskDraft?.labelIds ?? []
-      };
-    case "all_tasks":
-      return {
-        plannedDate: null,
-        backlogWeekStart: null,
-        listId: null,
-        priority: "none" as const,
-        dueDate: null,
-        labelIds: [] as string[]
-      };
-  }
-}
+import { workSourceTaskDestinationMetadata } from "./work-source-task-destination";
 
 function gmailSourceDto(source: TaskIntegrationSourceProjection) {
   return {
@@ -237,7 +143,14 @@ function createWorkSourceMutationPort(
   })
 ): WorkSourceMutationPort {
   const profiles = createProfileRepository();
-  return {
+  const linear = createLinearCaptureService({ entitlements: createWorkSourceEntitlementPort() });
+  const mutations: WorkSourceMutationPort = {
+    async createTaskV2(ownerId, input) {
+      if (input.provider === "linear") return linear.capture(ownerId, input);
+      const { provider: _provider, ...github } = input;
+      const { destination: _destination, ...result } = await mutations.createTask(ownerId, github);
+      return { provider: "github", ...result, requestedDestination: input.destination };
+    },
     async createTask(ownerId, input) {
       try {
         if (!resolveWorkSourceRolloutState(process.env, ownerId).available) {
@@ -247,7 +160,10 @@ function createWorkSourceMutationPort(
         if (!item) throw new ApplicationError("NOT_FOUND", "The GitHub item was not found.");
         const profile = await profiles.get(ownerId);
         if (!profile) throw new ApplicationError("NOT_FOUND", "The owner profile was not found.");
-        const metadata = destinationMetadata(input, dateInTimeZone(new Date(), profile.timezone));
+        const metadata = workSourceTaskDestinationMetadata(
+          input,
+          dateInTimeZone(new Date(), profile.timezone)
+        );
         const result = await tasks.createFromExternalWorkItem(ownerId, {
           itemId: input.itemId,
           idempotencyKey: input.idempotencyKey,
@@ -312,6 +228,7 @@ function createWorkSourceMutationPort(
       }
     }
   };
+  return mutations;
 }
 
 function createWorkSourceEntitlementPort(): WorkSourceEntitlementPort {

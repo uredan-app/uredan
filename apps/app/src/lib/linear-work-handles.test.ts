@@ -65,6 +65,18 @@ describe("Linear signed work handles", () => {
     rotated.keys.delete(version);
     expect(() => createLinearWorkHandles(rotated).readCapture(f.ownerId, capture)).toThrow();
   });
+  it("uses the explicit database deadline despite bounded clock skew without extending expiry", () => {
+    const databaseNow = new Date("2026-10-09T03:00:00Z").getTime();
+    const expiresAt = databaseNow + 600_000;
+    const issuer = createLinearWorkHandles(keyring, () => new Date(databaseNow + 1_000));
+    const capture = issuer.capture(f.ownerId, binding, expiresAt);
+    const behind = createLinearWorkHandles(keyring, () => new Date(databaseNow - 60_000));
+    expect(behind.readCapture(f.ownerId, capture).expiresAt).toBe(expiresAt);
+    const tooFarBehind = createLinearWorkHandles(keyring, () => new Date(databaseNow - 60_001));
+    expect(() => tooFarBehind.readCapture(f.ownerId, capture)).toThrow();
+    const expired = createLinearWorkHandles(keyring, () => new Date(expiresAt));
+    expect(() => expired.readCapture(f.ownerId, capture)).toThrow();
+  });
   it.each(["", "invalid", "a".repeat(2049), `${version}.e30.AA`, `${version}.e30=.AA`])(
     "rejects malformed handle %s",
     (value) => {
