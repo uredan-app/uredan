@@ -94,6 +94,30 @@ function evaluateApp(inventory) {
 }
 
 describe("hosted environment contract", () => {
+  it("requires the Linear platform, isolated credentials, cohort and independent create gate", () => {
+    const inventory = compliantApp();
+    inventory.production.UREDAN_LINEAR_ISSUE_CREATE_ENABLED = "true";
+    expect(evaluateApp(inventory).violations).toContain(
+      "UREDAN_LINEAR_ENABLED must be true in production while issue creation is enabled."
+    );
+    inventory.production.UREDAN_LINEAR_ENABLED = "true";
+    const violations = evaluateApp(inventory).violations;
+    expect(violations).toContain(
+      "UREDAN_WORK_SOURCES_ENABLED must be true in production while Linear is enabled."
+    );
+    for (const name of [
+      "UREDAN_LINEAR_MODE",
+      "UREDAN_LINEAR_ROLLOUT_OWNER_IDS",
+      "LINEAR_OAUTH_CLIENT_ID",
+      "LINEAR_OAUTH_CLIENT_SECRET",
+      "UREDAN_LINEAR_CREDENTIAL_ACTIVE_KEY",
+      "UREDAN_LINEAR_CREDENTIAL_KEYS",
+      "UREDAN_LINEAR_IDENTITY_ACTIVE_KEY",
+      "UREDAN_LINEAR_IDENTITY_KEYS"
+    ])
+      expect(violations).toContain(`${name} is required in production while Linear is enabled.`);
+  });
+
   it("accepts a fully isolated production and preview configuration", () => {
     const report = evaluateApp(compliantApp());
 

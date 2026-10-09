@@ -261,6 +261,50 @@ const APP_VARIABLES = Object.freeze([
     secret: true
   }),
   variable("UREDAN_WORK_SOURCES_ENABLED", { format: "flag" }),
+  variable("UREDAN_LINEAR_ENABLED", { format: "flag" }),
+  variable("UREDAN_LINEAR_ISSUE_CREATE_ENABLED", { format: "flag" }),
+  variable("UREDAN_LINEAR_MODE", {
+    format: "enum",
+    allowed: { production: ["live"], preview: ["live"], development: ["live"] }
+  }),
+  variable("UREDAN_LINEAR_ROLLOUT_OWNER_IDS", {
+    isolation: "environment-specific",
+    format: "owner-ids",
+    secret: true
+  }),
+  variable("LINEAR_OAUTH_CLIENT_ID", {
+    isolation: "environment-specific",
+    minimumLength: 1,
+    maximumLength: 512,
+    forbidWhitespace: true
+  }),
+  variable("LINEAR_OAUTH_CLIENT_SECRET", {
+    isolation: "environment-specific",
+    minimumLength: 1,
+    maximumLength: 512,
+    forbidWhitespace: true,
+    secret: true
+  }),
+  variable("UREDAN_LINEAR_CREDENTIAL_ACTIVE_KEY", {
+    isolation: "environment-specific",
+    format: "key-id"
+  }),
+  variable("UREDAN_LINEAR_CREDENTIAL_KEYS", {
+    isolation: "environment-specific",
+    format: "keyring",
+    activeKeyName: "UREDAN_LINEAR_CREDENTIAL_ACTIVE_KEY",
+    secret: true
+  }),
+  variable("UREDAN_LINEAR_IDENTITY_ACTIVE_KEY", {
+    isolation: "environment-specific",
+    format: "key-id"
+  }),
+  variable("UREDAN_LINEAR_IDENTITY_KEYS", {
+    isolation: "environment-specific",
+    format: "keyring",
+    activeKeyName: "UREDAN_LINEAR_IDENTITY_ACTIVE_KEY",
+    secret: true
+  }),
   variable("UREDAN_GITHUB_ENABLED", { format: "flag" }),
   variable("UREDAN_GITHUB_MODE", {
     format: "enum",
@@ -697,6 +741,35 @@ const CROSS_RULES = Object.freeze([
       report(
         `UREDAN_CALENDAR_CREDENTIAL_ACTIVE_KEY and UREDAN_CALENDAR_IDENTITY_ACTIVE_KEY must name separate keys in ${target}.`
       );
+    }
+  },
+  function linearRollout(target, get, report) {
+    const provider = get("UREDAN_LINEAR_ENABLED");
+    const create = get("UREDAN_LINEAR_ISSUE_CREATE_ENABLED");
+    const platform = get("UREDAN_WORK_SOURCES_ENABLED");
+    if (create.available && create.value === "true" && provider.value !== "true") {
+      report(`UREDAN_LINEAR_ENABLED must be true in ${target} while issue creation is enabled.`);
+    }
+    if (!provider.available || provider.value !== "true") return;
+    if (platform.value !== "true") {
+      report(`UREDAN_WORK_SOURCES_ENABLED must be true in ${target} while Linear is enabled.`);
+    }
+    for (const name of [
+      "UREDAN_LINEAR_MODE",
+      "UREDAN_LINEAR_ROLLOUT_OWNER_IDS",
+      "LINEAR_OAUTH_CLIENT_ID",
+      "LINEAR_OAUTH_CLIENT_SECRET",
+      "UREDAN_LINEAR_CREDENTIAL_ACTIVE_KEY",
+      "UREDAN_LINEAR_CREDENTIAL_KEYS",
+      "UREDAN_LINEAR_IDENTITY_ACTIVE_KEY",
+      "UREDAN_LINEAR_IDENTITY_KEYS"
+    ]) {
+      if (!get(name).present) report(`${name} is required in ${target} while Linear is enabled.`);
+    }
+    const credential = get("UREDAN_LINEAR_CREDENTIAL_ACTIVE_KEY");
+    const identity = get("UREDAN_LINEAR_IDENTITY_ACTIVE_KEY");
+    if (credential.available && identity.available && credential.value === identity.value) {
+      report(`Linear credential and identity keys must be separate in ${target}.`);
     }
   },
   function gmailRollout(target, get, report) {

@@ -2484,6 +2484,43 @@ export const linearConnectionScopes = pgTable(
   ]
 );
 
+export const linearCredentialRefreshClaims = pgTable(
+  "linear_credential_refresh_claims",
+  {
+    ownerId: uuid("owner_id").notNull(),
+    connectionId: uuid("connection_id").notNull(),
+    grantRevision: integer("grant_revision").notNull(),
+    credentialDigest: text("credential_digest").notNull(),
+    claimToken: uuid("claim_token").notNull(),
+    claimExpiresAt: timestamp("claim_expires_at", { withTimezone: true, mode: "date" }).notNull(),
+    firstDispatchedAt: timestamp("first_dispatched_at", {
+      withTimezone: true,
+      mode: "date"
+    }).notNull(),
+    replayExpiresAt: timestamp("replay_expires_at", { withTimezone: true, mode: "date" }).notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" }).notNull()
+  },
+  (table) => [
+    primaryKey({
+      columns: [table.ownerId, table.connectionId],
+      name: "linear_credential_refresh_claims_pk"
+    }),
+    foreignKey({
+      columns: [table.ownerId, table.connectionId],
+      foreignColumns: [integrationConnections.ownerId, integrationConnections.id],
+      name: "linear_credential_refresh_claims_connection_fk"
+    }).onDelete("cascade"),
+    check(
+      "linear_credential_refresh_claims_fence_valid",
+      sql`${table.grantRevision} >= 1 and ${table.credentialDigest} ~ '^[a-f0-9]{64}$'`
+    ),
+    check(
+      "linear_credential_refresh_claims_timing_valid",
+      sql`${table.claimExpiresAt} <= ${table.replayExpiresAt} and ${table.replayExpiresAt} = ${table.firstDispatchedAt} + interval '25 minutes' and ${table.updatedAt} >= ${table.firstDispatchedAt}`
+    )
+  ]
+);
+
 export const linearSourceMetadata = pgTable(
   "linear_source_metadata",
   {
