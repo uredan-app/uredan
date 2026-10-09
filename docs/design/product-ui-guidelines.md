@@ -3819,6 +3819,14 @@ These are implementation requirements; acceptance does not enable the provider.
   tab; unavailable sources keep text without a guessed link. Lazy loading and
   exact-task retry never block editing or move focus. Already loaded text remains
   readable offline, with links disabled until an online read confirms them.
+- Local Linear Unlink uses the existing source confirmation and five-second
+  Undo notification. Delay the local detach until Undo expires, preserve intent
+  across in-app navigation, and keep unknown results available for exact-intent
+  recovery. Restore only source presentation; never restore an older task
+  snapshot or imply a provider deletion/relink. Read-only/offline/Trash states
+  disable new unlink actions, while account disconnect does not block local
+  removal. Confirmation returns focus to the existing task control; background
+  reconciliation keeps current focus.
 - Create Linear issue is a secondary action inside existing task details. Use
   an inline editable review of exact account/workspace/team/title/description
   and optional project. Include notes only when explicitly selected. Explain
