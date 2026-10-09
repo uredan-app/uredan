@@ -9,7 +9,7 @@
     "lint": "biome lint src e2e playwright.config.ts vitest.config.mts",
     "start": "next start --port 3000",
     "test": "node ../../scripts/run-app-tests.mjs",
-    "test:db": "vitest run src/app/api/tasks/live-postgres.integration.test.ts src/app/api/sync/live-postgres.integration.test.ts src/lib/mcp-postgres.integration.test.ts src/lib/advanced-task-persistence-import-large.integration.test.ts --no-file-parallelism",
+    "test:db": "vitest run src/app/api/tasks/live-postgres.integration.test.ts src/app/api/sync/live-postgres.integration.test.ts src/lib/mcp-postgres.integration.test.ts src/lib/advanced-task-persistence-import-large.integration.test.ts src/lib/linear-observation-postgres.integration.test.ts --no-file-parallelism",
     "test:e2e": "playwright test",
     "test:e2e:performance": "playwright test --project=chromium-desktop-1280 --grep \"keeps dense-list pointer dragging\"",
     "test:e2e:smoke": "playwright test --project=chromium-mobile-375 --project=chromium-desktop-1280 --grep \"persists a Braindump capture|edits task details inline|website contains page-level overflow|keeps Planner-to-Tasks navigation instant|renders static comparison navigation instantly\"",

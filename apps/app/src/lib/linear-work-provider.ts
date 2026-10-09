@@ -311,6 +311,7 @@ export function createLinearWorkProvider(input: {
   let resources = 0;
   let busy = false;
   let blockedUntil: Date | null = null;
+  let verifiedOrganization: Organization | null = null;
 
   async function request<S extends z.ZodType>(
     operation: keyof typeof linearWorkQueries,
@@ -403,6 +404,9 @@ export function createLinearWorkProvider(input: {
   function organization(viewer: z.output<typeof viewerSchema>) {
     if (viewer.id !== context.viewerId || viewer.organization.id !== context.workspaceId)
       throw new LinearWorkProviderError("identity_mismatch");
+    if (verifiedOrganization && verifiedOrganization.urlKey !== viewer.organization.urlKey)
+      throw new LinearWorkProviderError("scope_mismatch");
+    verifiedOrganization = { ...viewer.organization };
     return viewer.organization;
   }
   function teams(values: z.output<typeof teamSchema>[], allowed?: readonly string[]) {
@@ -578,6 +582,16 @@ export function createLinearWorkProvider(input: {
   }
 
   return {
+    getWorkspaceContext() {
+      return verifiedOrganization
+        ? {
+            workspaceId: verifiedOrganization.id,
+            workspaceName: verifiedOrganization.name,
+            workspaceUrlKey: verifiedOrganization.urlKey,
+            viewerId: context.viewerId
+          }
+        : null;
+    },
     async listTeams(
       value: {
         teamIds?: readonly string[];

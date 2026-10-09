@@ -26,6 +26,14 @@ const label = (maximum: number) =>
     });
 const uniqueIds = (values: readonly string[]) => new Set(values).size === values.length;
 
+export const linearObservationWorkspaceInputSchema = z
+  .object({
+    workspaceId: linearUuidSchema,
+    workspaceName: label(100),
+    workspaceUrlKey: z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9-]{0,99}$/)
+  })
+  .strict();
+
 const linearResourceKindSchema = z.enum(["issue", "project"]);
 const linearIdentityV1Schema = z
   .object({
