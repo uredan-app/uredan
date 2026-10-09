@@ -533,6 +533,70 @@ were skipped by their existing viewport/reference guards. No tests or timeouts
 were weakened to obtain this evidence. Production mock mode keeps Linear off;
 the configured host path is covered by the nineteen composed DOM cases above.
 
+### Rendered Linear drag refinement (2026-10-09)
+
+This slice extends the accepted ADR 0052/0038 explicit-placement pattern after
+host composition; it adds no destination or required step. Add/Add to remain
+the complete keyboard/touch path. A desktop fine-pointer drag is one optional
+gesture and uses the same signed-handle capture capability only after a valid
+drop. The standard capture/completion journey stays at +0 required steps.
+Brand, tokens, Figtree, icons and radius policy remain applicable; the existing
+source tabs and restrained destination treatment carry the interaction.
+
+Revalidated code evidence: the existing GitHub rows use the browser's native
+drag activation, and the host listens for its provider item type. Planner's
+virtual placeholders also expose `data-task-group` despite having no rendered
+content. The left-rail group wraps whichever source panel is active, so its
+group ID alone cannot distinguish a Braindump destination from a source row.
+Tasks exposes group sections even in nonconstructible views. A Linear adapter
+must therefore admit an explicit rendered target rather than reuse those group
+IDs as sufficient placement evidence. The original host remains covered by
+the production mock and shared-component regressions recorded above; Linear
+remains unavailable in mock mode, and live-provider inspection is still gated.
+
+Choose an owner/host-scoped native drag session with an opaque item ID and an
+ephemeral session token. The transfer payload is presentation data, never a
+capture handle, owner ID, URL or server authority. A source press on a control,
+link, editable or no-drag region cannot activate it. Touch/narrow, offline,
+read-only, stale, pending and uncertain captures remain nondraggable. Source,
+owner, eligibility or query changes cancel the session; Escape, outside drop,
+drag end and window loss clear it. No task, link or optimistic task exists at
+pickup or hover.
+
+Only rendered writable Planner day/backlog groups and deterministic writable
+Tasks groups accept placement. Unrendered placeholders, hidden/collapsed
+content, source-panel rows, completed groups, ambiguous/derived views and
+foreign/stale row anchors reject. Row insertion uses the actual rendered task
+identity and canonical group membership, rather than a displayed row index.
+The server still validates final placement, ownership and anchors.
+
+Braindump remains reachable while the source panel is open: during an active
+eligible drag, its existing source tab shows its name and an explicit drop
+cue. Dropping there names Braindump as the destination while retaining the
+selected Linear source. This adds no command, surface or navigation step.
+Reject an invisible Braindump group fallback, switching/unmounting the source
+on hover, and a permanent new destination zone. Other source tabs retain their
+selection/navigation semantics. Shared tab stories must cover eligibility,
+hover, disabled state, unchanged selected source, keyboard behavior, narrow
+geometry and reduced motion before host composition.
+
+Pickup, named valid destination, drop and cancellation use the existing live
+announcement. Rejected/canceled drops leave source rows available; successful
+capture follows the canonical result/retry/focus contract above. Invalidation
+does not take focus from another control. Destination indicators use existing
+neutral surfaces and no new motion; loading/empty/error/unknown/read-only
+behavior remains the capture contract, and no destructive/provider action is
+introduced.
+
+Verification will cover native drag session admission/cancel/replay, source
+and owner changes, valid day/backlog/Braindump/Tasks placement and exact
+anchors, placeholders/source-panel/hidden/completed/ambiguous/read-only
+rejection, no writes before drop, per-row pending isolation and original-intent
+recovery. Shared browser interactions and rendered inspection verify tab
+semantics and noninteractive row activation; composed-host tests verify the
+same placement inputs as Add/Add to. Rendered configured-host geometry and
+live conformance must be reported separately from DOM fixtures.
+
 ### Observation persistence evidence (2026-10-09)
 
 The inert persistence port confirms a whole bounded observation refresh under
