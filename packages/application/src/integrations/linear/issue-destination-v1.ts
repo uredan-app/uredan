@@ -16,6 +16,16 @@ const workflowState = z
     teamId: linearUuidSchema
   })
   .strict();
+function stateIdentity(state: z.output<typeof workflowState>) {
+  return [
+    state.id,
+    state.name,
+    state.type,
+    state.position,
+    new Date(state.updatedAt).toISOString(),
+    state.teamId
+  ];
+}
 const destinationMetadata = z
   .object({
     workspace: z.object({ id: linearUuidSchema, name: boundedWorkSourceDisplayText(100) }).strict(),
@@ -30,12 +40,17 @@ const destinationMetadata = z
   })
   .strict()
   .superRefine((value, context) => {
+    const repeatedTriage = value.states.find(({ id }) => id === value.triageState?.id);
     if (
       value.selectedTeam.teamId !== value.team.id ||
       (!value.selectedTeam.includeUnprojected && value.selectedTeam.projectIds?.length === 0) ||
       new Set(value.states.map(({ id }) => id)).size !== value.states.length ||
       value.states.some(({ teamId }) => teamId !== value.team.id) ||
-      (value.triageState && value.triageState.teamId !== value.team.id)
+      (value.triageState && value.triageState.teamId !== value.team.id) ||
+      (value.triageState &&
+        repeatedTriage &&
+        JSON.stringify(stateIdentity(value.triageState)) !==
+          JSON.stringify(stateIdentity(repeatedTriage)))
     )
       context.addIssue({ code: "custom", message: "The destination context is invalid." });
   });
@@ -88,14 +103,6 @@ export function resolveLinearIssueDestinationContextV1(
     ...input.selectedTeam,
     projectIds: input.selectedTeam.projectIds ? [...input.selectedTeam.projectIds].sort() : null
   };
-  const stateIdentity = (state: z.output<typeof workflowState>) => [
-    state.id,
-    state.name,
-    state.type,
-    state.position,
-    new Date(state.updatedAt).toISOString(),
-    state.teamId
-  ];
   const catalogDigest = createHash("sha256")
     .update(
       JSON.stringify([

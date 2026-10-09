@@ -172,6 +172,15 @@ describe("Linear issue destination metadata read", () => {
       triageEnabled: true,
       triageIssueState: { ...state(triageId, "triage"), archivedAt: now.toISOString() }
     },
+    {
+      ...team,
+      triageEnabled: true,
+      triageIssueState: state(triageId, "triage"),
+      states: {
+        ...team.states,
+        nodes: [{ ...state(triageId, "triage"), name: "Conflicting intake" }]
+      }
+    },
     { ...team, states: { ...team.states, nodes: [state(backlogId, "future_category")] } }
   ])("fails closed on incomplete, ambiguous or unsupported destination metadata", async (team) => {
     const f = fixture({ viewer, team });

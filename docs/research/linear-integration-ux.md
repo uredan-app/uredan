@@ -1606,9 +1606,13 @@ publication recovery scenarios remain LIN-08 evidence, with browser/MCP review
 and rendered whole-journey coverage delivered in the later composition.
 
 **Implementation evidence.** All seven fixed operations validate against that
-exact published schema. Thirteen application digest cases and 105 focused
-provider/observation/capture cases pass; full root checks pass with 2,134 app
+exact published schema. Fourteen application digest cases and 106 focused
+provider/observation/capture cases pass; full root checks pass with 2,135 app
 tests and 86 conditional PostgreSQL skips. All three builds and the 54-migration
 schema check pass. The new destination read is private and unused by public
 transports; review-handle, browser/MCP and UI implementation remains outstanding.
 No live provider request or publication certification is claimed.
+
+A reproduced conflicting Triage relation now rejects the destination. Matching
+references to the same Triage state remain valid, including equivalent timestamp
+spellings. The final root checks and all three builds pass after this refinement.

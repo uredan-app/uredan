@@ -94,4 +94,23 @@ describe("canonical Linear issue destination context", () => {
       apiDefaultCandidate: { id: backlogId, type: "backlog" }
     });
   });
+
+  it("accepts matching Triage metadata through both relations with equivalent timestamp spelling", () => {
+    const triage = {
+      id: projectId,
+      name: "Intake",
+      type: "triage" as const,
+      position: 0,
+      updatedAt: time,
+      teamId
+    };
+    expect(
+      resolveLinearIssueDestinationContextV1({
+        ...metadata(),
+        triageEnabled: true,
+        triageState: triage,
+        states: [...metadata().states, { ...triage, updatedAt: "2026-10-09T00:00:00+00:00" }]
+      }).apiDefaultCandidate
+    ).toMatchObject({ id: projectId, type: "triage" });
+  });
 });
