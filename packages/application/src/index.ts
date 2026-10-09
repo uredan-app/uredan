@@ -635,3 +635,5 @@ export * as taskAdvancedReminders from "./tasks/advanced/reminders";
 export * as taskAdvancedShared from "./tasks/advanced/shared";
 
 export * from "./integrations/linear/retention-v1";
+
+export * from "./integrations/linear/reconciliation-v1";

@@ -141,15 +141,16 @@ repository, so an operator configures a Vercel log drain or an equivalent
 monitor from that file. Its tests prove that every alert watches a signal the
 application actually emits and names both an owner and a runbook section here.
 
-| Alert                           | Severity | Owner               | Runbook                                             |
-| ------------------------------- | -------- | ------------------- | --------------------------------------------------- |
-| Sustained 5xx responses         | Page     | `uredan-operations` | [Runbook](#runbook-sustained-5xx-responses)         |
-| Dependency readiness failing    | Page     | `uredan-operations` | [Runbook](#runbook-dependency-readiness-failing)    |
-| Sustained 429 responses         | Ticket   | `uredan-operations` | [Runbook](#runbook-sustained-429-responses)         |
-| Authentication failing          | Page     | `uredan-operations` | [Runbook](#runbook-authentication-failing)          |
-| Webhook processing failing      | Page     | `uredan-operations` | [Runbook](#runbook-webhook-processing-failing)      |
-| Linear retention falling behind | Page     | `uredan-operations` | [Runbook](#runbook-linear-retention-falling-behind) |
-| Missed scheduled run            | Page     | `uredan-operations` | [Runbook](#runbook-missed-scheduled-run)            |
+| Alert                                       | Severity | Owner               | Runbook                                                         |
+| ------------------------------------------- | -------- | ------------------- | --------------------------------------------------------------- |
+| Sustained 5xx responses                     | Page     | `uredan-operations` | [Runbook](#runbook-sustained-5xx-responses)                     |
+| Dependency readiness failing                | Page     | `uredan-operations` | [Runbook](#runbook-dependency-readiness-failing)                |
+| Sustained 429 responses                     | Ticket   | `uredan-operations` | [Runbook](#runbook-sustained-429-responses)                     |
+| Authentication failing                      | Page     | `uredan-operations` | [Runbook](#runbook-authentication-failing)                      |
+| Webhook processing failing                  | Page     | `uredan-operations` | [Runbook](#runbook-webhook-processing-failing)                  |
+| Linear source reconciliation falling behind | Page     | `uredan-operations` | [Runbook](#runbook-linear-source-reconciliation-falling-behind) |
+| Linear retention falling behind             | Page     | `uredan-operations` | [Runbook](#runbook-linear-retention-falling-behind)             |
+| Missed scheduled run                        | Page     | `uredan-operations` | [Runbook](#runbook-missed-scheduled-run)                        |
 
 `uredan-operations` is a role, not a person. It is currently held by the
 `uredan` Vercel team owner. Keep the holder's contact details in the alerting
@@ -294,3 +295,31 @@ It is the continuous monitor instead.
 - [Data recovery](./recovery.md)
 - [Testing guide](./testing.md)
 - [ADR 0044: privacy-safe operational telemetry](./adr/0044-privacy-safe-operational-telemetry.md)
+
+### Runbook: Linear source reconciliation falling behind
+
+1. Filter production records for `job: sync-linear-work-sources`. Establish that
+   the exact registered Linear manifest, read flags and explicit owner cohort
+   are enabled. Default unregistered ticks are intentionally inert and cannot
+   establish provider freshness. Page on three missed one-minute records for an
+   enabled cohort, any failed run or clipped backlog.
+2. Inspect only aggregate pendingConnections, oldestSyncSeconds and
+   oldestReconciliationSeconds. Ticket on sync age at least 600 seconds or
+   complete-read age at least 7,200 seconds for ten minutes. Page on sync age
+   3,600 seconds or complete age 14,400 seconds. Ages include active leases and
+   backoff, and exclude paused/revoked/permission-required/deleting accounts.
+   Settings owns account-specific recovery; never log identities or source text.
+3. Check request budgets, provider rate limits and selected-scope size against
+   the [capacity contract](./deployment.md#linear-scheduled-read-reconciliation).
+   Four accounts per minute is a bounded service rate; a five-minute due time
+   does not guarantee capacity for every permitted cohort. Reduce the rollout
+   cohort or supported resource scope rather than bypassing budgets or backoff.
+4. Disable the Linear/read gate while investigating persistent failures. A
+   partial provider result, stale grant/scope or failed database commit retains
+   the previous source snapshot and watermark; recovery resumes from the last
+   committed overlap or a complete read. Canonical task fields and retained
+   links remain available. Never fabricate progress or treat absence as deletion.
+5. Verify healthy commits, decreasing ages and independent account recovery in
+   a synthetic hosted cohort before restoring rollout. Local tests do not prove
+   live GraphQL permissions, cron delivery or monitoring installation. Outbound
+   issue creation remains separately disabled.

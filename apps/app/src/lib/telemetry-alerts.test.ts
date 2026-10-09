@@ -83,6 +83,7 @@ describe("telemetry alert policy", () => {
       "sustained-server-errors: runbook anchor must link a runbook section.",
       "authentication-failures: required alert is missing.",
       "dependency-unavailable: required alert is missing.",
+      "linear-reconciliation-backlog: required alert is missing.",
       "linear-retention-backlog: required alert is missing.",
       "missed-cron-run: required alert is missing.",
       "sustained-rate-limiting: required alert is missing.",

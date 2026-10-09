@@ -42,6 +42,10 @@
     {
       "path": "/api/cron/purge-linear-retention",
       "schedule": "*/5 * * * *"
+    },
+    {
+      "path": "/api/cron/sync-linear-work-sources",
+      "schedule": "* * * * *"
     }
   ]
 }

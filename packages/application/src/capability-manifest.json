@@ -2978,6 +2978,27 @@
         "adr": "docs/adr/0052-linear-work-sources-and-reviewed-issue-creation.md",
         "reason": "Authenticated scheduled retention uses a dedicated internal principal, bounded stored-owner claims and explicit owner-scoped deletion. It exposes only aggregate counts and cannot invoke discovery, task capture or publication. User browser/MCP principals cannot initiate the job."
       }
+    },
+    {
+      "id": "linear.reconciliation.run_v1",
+      "description": "Run bounded scheduled Linear source reconciliation without task or provider mutation.",
+      "application": "linear.reconciliation.run_v1",
+      "authentication": "required",
+      "data": "user",
+      "mode": "write",
+      "inputSchema": "linear.reconciliation.run_v1.input.v1",
+      "outputSchema": "linear.reconciliation.run_v1.output.v1",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/cron/sync-linear-work-sources/route.ts",
+        "operation": "GET"
+      },
+      "mcp": null,
+      "exemption": {
+        "category": "internal-operations",
+        "adr": "docs/adr/0052-linear-work-sources-and-reviewed-issue-creation.md",
+        "reason": "A dedicated trusted scheduler principal refreshes bounded source projections for an explicit server-configured owner cohort under exact manifest/read rollout authority. Browser/MCP user principals cannot initiate the job; capture and publication authority are excluded."
+      }
     }
   ]
 }

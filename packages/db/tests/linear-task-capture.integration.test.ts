@@ -55,7 +55,9 @@ async function inputFor(seeded: Awaited<ReturnType<typeof seed>>, viewer: string
       expectedScopeVersion: 1,
       expectedObservationVersion: 1,
       claimToken: claim.claim.claimToken,
-      handleExpiresAt: new Date(Date.now() + 600_000),
+      // Mint synthetic authority from the same database clock as the lease;
+      // host/VM clock skew must not exceed the strict ten-minute server fence.
+      handleExpiresAt: new Date(claim.claim.claimExpiresAt.getTime() + 480_000),
       verifiedWorkspace: {
         workspaceId: f.workspace,
         workspaceName: "Synthetic workspace",

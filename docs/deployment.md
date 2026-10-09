@@ -1076,6 +1076,84 @@ radius and recovery guidance before hosted account setup is enabled. Account
 administration has explicit ADR 0052 exemptions in the capability manifest;
 observation, capture and publication retain browser/MCP parity requirements.
 
+### Linear scheduled read reconciliation
+
+Vercel invokes `GET /api/cron/sync-linear-work-sources` every minute. It accepts
+only the exact environment-specific Bearer `CRON_SECRET` (at least 32
+characters), with no query parameters. The separate trusted
+`linear.reconciliation.run_v1` capability accepts no caller-selected owner,
+connection or batch. Exact Linear manifest registration, both read flags, valid
+Linear configuration and one to 25 unique `UREDAN_LINEAR_ROLLOUT_OWNER_IDS` are
+required before any database or provider work, including on localhost. The
+normal registry remains unregistered; this change enables no deployment.
+
+A run seeds at most 64 missing connection states and rotates at most four due
+accounts by their last attempt. The queue gives selected accounts a two-minute
+cooldown; the existing 120-second discovery lease owns actual provider work and
+coalesces competing coordinators. A crash before acquiring that lease becomes
+eligible after the cooldown. A crash during a read cannot commit progress and
+recovers after the lease expires. Paused, disconnected, revoked, permission-
+required, empty-resource and owner-deleting accounts are excluded; persisted provider backoff
+and active discovery leases prevent requests. The route has a 180-second host
+limit; each read retains the 110-second coordinator limit, 120-second provider
+session, ten-second individual request limit, 250-request and 7,500-resource
+budgets. Exact linked reads share those budgets. Exceeding a limit aborts the
+entire account read and preserves its previous watermark. No provider cursor
+is persisted or transferred between sessions.
+
+Initial, grant/scope-changing and at-least-hour-old complete reads include
+archived resources. Other confirmed accounts become due five minutes after
+commit, requesting changes since the previous committed database lease start
+minus two minutes. Complete absence stales only the current account's old
+observations; incremental absence leaves unchanged observations alone. Up to
+ten active source links are checked by exact provider UUID per pass, rotating
+across completed and trashed tasks too. A validated null/out-of-scope response
+stales only the current account's observation, retaining resource identity,
+links and every local task field. Partial results, session/context or identity mismatch, stale
+revision, expired/replaced lease, older projections and database failures never
+advance progress. The final transaction commits observations, watermark,
+complete-read time, rotation position, lease release and connection health
+together. A changed scope/grant forces the next successful read to be complete.
+
+Responses and `job: sync-linear-work-sources` records expose only bounded
+aggregate counts and ages: attempted/confirmed/deferred/failed (zero to four),
+resources (zero to 30,000 in responses), pendingConnections (zero to 1,000),
+oldestSyncSeconds, oldestReconciliationSeconds, backlogLimited and healthy.
+Ages use last committed progress, falling back to connection time for an
+unconfirmed account. The bounded query inspects at most 1,001 eligible accounts,
+clips counts and reports clipping. It includes backoff/leased accounts so a
+persistent provider outage cannot look fresh. Excluded accounts need their
+Settings recovery action and are not counted as eligible sync backlog. Numeric
+telemetry rejects raw identities, URLs, text, fractions and out-of-bound values.
+
+Each healthy run can serve four accounts per minute. Five-minute polling and
+hourly complete reconciliation are eligibility targets, not unconditional
+freshness promises: a large cohort, expensive pages, backoff or lock contention
+can exceed them. Before enabling a hosted cohort, measure its account count,
+resource/page sizes, rate-limit behavior and worst-case full-read duration. Keep
+the cohort within verified capacity; do not enable larger cohorts merely
+because the configuration allows 25 owners. Treat oldestSyncSeconds of at least
+600 or oldestReconciliationSeconds of at least 7,200 for ten minutes as a ticket.
+Page on failures, clipped backlog, a sync age of 3,600, complete age of 14,400,
+or three missing one-minute ticks. The age/page thresholds return 503 with
+healthy=false; ordinary deferral alone does not. Configure the checked-in alert
+policy in the hosted log drain before enabling, then prove cadence and recovery
+against a synthetic Linear workspace. Local tests prove neither live GraphQL
+conformance nor production monitoring configuration.
+
+To roll back, disable `UREDAN_LINEAR_ENABLED` or
+`UREDAN_WORK_SOURCES_ENABLED`; authenticated ticks become inert, and local task
+access/retained provenance continues. Do not roll a watermark forward, bypass
+backoff, or delete a retained source to clear an alert. Stop scheduling while
+investigating oversized scopes, reduce the explicit cohort or selected read
+scope through its supported controls, and retry after gates/permissions recover.
+A new grant/scope receives a complete read. Migration
+`0053_linear_connection_sync.sql` creates only the owned state table and its
+indexes/constraints; disconnect and owner deletion cascade its rows. The older
+application ignores that additive state. Forward-fix scheduled work without
+renaming or dropping deployed columns. Optional webhooks and outbound
+publication remain separately gated.
+
 ### Linear scheduled retention
 
 Vercel invokes `GET /api/cron/purge-linear-retention` every five minutes. It

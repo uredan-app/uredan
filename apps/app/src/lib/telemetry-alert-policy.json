@@ -65,6 +65,15 @@
       "runbookAnchor": "#runbook-linear-retention-falling-behind"
     },
     {
+      "id": "linear-reconciliation-backlog",
+      "title": "Linear source reconciliation falling behind",
+      "severity": "page",
+      "signal": { "event": "route_request", "job": "sync-linear-work-sources" },
+      "condition": "For a configured production cohort, ticket at oldestSyncSeconds >= 600 or oldestReconciliationSeconds >= 7200 for 10 minutes. Page on failed runs, backlogLimited=true, oldestSyncSeconds >= 3600, oldestReconciliationSeconds >= 14400, or no record for three consecutive one-minute ticks.",
+      "owner": "uredan-operations",
+      "runbookAnchor": "#runbook-linear-source-reconciliation-falling-behind"
+    },
+    {
       "id": "missed-cron-run",
       "title": "Missed scheduled run",
       "severity": "page",

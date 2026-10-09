@@ -18,6 +18,7 @@ import {
   integrationConnections,
   integrationProviderSubjects,
   integrationSourceResources,
+  linearConnectionSyncStates,
   linearConnectionScopes,
   linearSourceMetadata,
   linearWorkObservations
@@ -38,6 +39,23 @@ const snapshotSchema = z
     resources: z.array(linearObservationResourceInputSchema).max(7_500)
   })
   .strict();
+
+const refreshProgressSchema = z
+  .object({
+    version: revision,
+    mode: z.enum(["complete", "incremental"]),
+    startedAt: z.date(),
+    updatedSince: z.iso.datetime({ offset: true }).nullable(),
+    linkedCursor: uuid.nullable(),
+    unavailableResourceIds: z
+      .array(uuid)
+      .max(10)
+      .refine((ids) => new Set(ids).size === ids.length)
+  })
+  .strict();
+export type ConfirmLinearObservationRefreshInput = ConfirmLinearObservationSnapshotInput & {
+  progress: z.input<typeof refreshProgressSchema>;
+};
 
 export type ConfirmLinearObservationSnapshotInput = {
   expectedProviderSubjectId: string;
@@ -88,16 +106,17 @@ function nextVersion(version: number) {
 }
 
 /**
- * Stores only a complete, provider-validated refresh. The coordinator must own
+ * Stores only fully validated complete or incremental refreshes. The coordinator must own
  * a current discovery lease and check rollout/policy before calling this port.
  * No task, source link, provider mutation or absence tombstone is created here.
  */
 export function createLinearObservationRepository(database: Database = getDb()) {
-  return {
+  const persistence = {
     async confirmSnapshot(
       ownerIdValue: string,
       connectionIdValue: string,
-      inputValue: ConfirmLinearObservationSnapshotInput
+      inputValue: ConfirmLinearObservationSnapshotInput,
+      progress?: z.output<typeof refreshProgressSchema>
     ) {
       const ownerId = uuid.parse(ownerIdValue);
       const connectionId = uuid.parse(connectionIdValue);
@@ -220,6 +239,54 @@ export function createLinearObservationRepository(database: Database = getDb()) 
           throw new LinearObservationError("conflict");
         const selection = linearObservationSelectedScopeSchema.safeParse(scope.selectedScope);
         if (!selection.success) throw new LinearObservationError("conflict");
+        let syncState: typeof linearConnectionSyncStates.$inferSelect | undefined;
+        if (progress) {
+          [syncState] = await scoped
+            .select()
+            .from(linearConnectionSyncStates)
+            .where(
+              and(
+                eq(linearConnectionSyncStates.ownerId, ownerId),
+                eq(linearConnectionSyncStates.connectionId, connectionId)
+              )
+            )
+            .for("update")
+            .limit(1);
+          if (
+            !syncState ||
+            syncState.version !== progress.version ||
+            progress.startedAt.getTime() !== claim.claimExpiresAt.getTime() - 120_000 ||
+            progress.startedAt > confirmedAt ||
+            (syncState.watermark && syncState.watermark > progress.startedAt)
+          )
+            throw new LinearObservationError("conflict");
+          if (
+            progress.mode === "incremental" &&
+            (!syncState.watermark ||
+              !syncState.completeReconciledAt ||
+              syncState.grantRevision !== connection.grantRevision ||
+              syncState.scopeVersion !== scope.version ||
+              progress.updatedSince !==
+                new Date(syncState.watermark.getTime() - 120_000).toISOString() ||
+              progress.startedAt.getTime() - syncState.completeReconciledAt.getTime() >= 3_600_000)
+          )
+            throw new LinearObservationError("conflict");
+          if (progress.mode === "complete" && progress.updatedSince !== null)
+            throw new LinearObservationError("invalid_input");
+          nextVersion(syncState.version);
+          if (progress.unavailableResourceIds.length) {
+            const owned = rows<{ id: string }>(
+              await scoped.execute(
+                sql`select observation.resource_id as id from linear_work_observations observation where observation.owner_id=${ownerId}::uuid and observation.connection_id=${connectionId}::uuid and observation.resource_id in (${sql.join(
+                  progress.unavailableResourceIds.map((id) => sql`${id}::uuid`),
+                  sql`, `
+                )}) and exists(select 1 from task_integration_source_links link where link.owner_id=${ownerId}::uuid and link.resource_id=observation.resource_id and link.provider='linear' and link.state='active')`
+              )
+            );
+            if (owned.length !== progress.unavailableResourceIds.length)
+              throw new LinearObservationError("conflict");
+          }
+        }
         const selectedTeamIds = new Set(selection.data.teams.map(({ teamId }) => teamId));
         const workspace = input.verifiedWorkspace ?? {
           workspaceId: scope.workspaceId,
@@ -242,20 +309,23 @@ export function createLinearObservationRepository(database: Database = getDb()) 
           )
             throw new LinearObservationError("invalid_input");
         }
-        const previous = await scoped
-          .select({
-            resourceId: linearWorkObservations.resourceId,
-            version: linearWorkObservations.version
-          })
-          .from(linearWorkObservations)
-          .where(
-            and(
-              eq(linearWorkObservations.ownerId, ownerId),
-              eq(linearWorkObservations.connectionId, connection.id),
-              eq(linearWorkObservations.stale, false)
-            )
-          )
-          .limit(7_501);
+        const previous =
+          progress?.mode === "incremental"
+            ? []
+            : await scoped
+                .select({
+                  resourceId: linearWorkObservations.resourceId,
+                  version: linearWorkObservations.version
+                })
+                .from(linearWorkObservations)
+                .where(
+                  and(
+                    eq(linearWorkObservations.ownerId, ownerId),
+                    eq(linearWorkObservations.connectionId, connection.id),
+                    eq(linearWorkObservations.stale, false)
+                  )
+                )
+                .limit(7_501);
         if (previous.length > 7_500) throw new LinearObservationError("conflict");
         for (const item of previous) nextVersion(item.version);
         const retainedIds: string[] = [];
@@ -321,14 +391,14 @@ export function createLinearObservationRepository(database: Database = getDb()) 
           retainedIds.push(...ids);
           const latest = rows<{ resourceId: string; updatedAt: Date }>(
             await scoped.execute(sql`
-            select resource_id as "resourceId", max(provider_updated_at) as "updatedAt"
-              from ${linearWorkObservations}
-             where owner_id = ${ownerId} and resource_id in (${sql.join(
-               ids.map((id) => sql`${id}::uuid`),
-               sql`, `
-             )})
-             group by resource_id
-          `)
+              select resource_id as "resourceId", max(provider_updated_at) as "updatedAt"
+                from ${linearWorkObservations}
+               where owner_id = ${ownerId} and resource_id in (${sql.join(
+                 ids.map((id) => sql`${id}::uuid`),
+                 sql`, `
+               )})
+               group by resource_id
+            `)
           );
           const latestUpdates = new Map(
             latest.map((item) => [item.resourceId, new Date(item.updatedAt).getTime()])
@@ -452,7 +522,10 @@ export function createLinearObservationRepository(database: Database = getDb()) 
         // A complete refresh can make omitted observations stale; absence never
         // proves deletion or removes a retained task/resource association.
         const retainedSet = new Set(retainedIds);
-        const missing = previous.filter(({ resourceId }) => !retainedSet.has(resourceId));
+        const unavailable = new Set(progress?.unavailableResourceIds ?? []);
+        const missing = previous.filter(
+          ({ resourceId }) => !retainedSet.has(resourceId) && !unavailable.has(resourceId)
+        );
         for (const batch of batches(missing))
           await scoped
             .update(linearWorkObservations)
@@ -471,6 +544,46 @@ export function createLinearObservationRepository(database: Database = getDb()) 
                 )
               )
             );
+        if (progress?.unavailableResourceIds.length) {
+          await scoped
+            .update(linearWorkObservations)
+            .set({
+              stale: true,
+              version: sql`${linearWorkObservations.version}+1`,
+              updatedAt: confirmedAt
+            })
+            .where(
+              and(
+                eq(linearWorkObservations.ownerId, ownerId),
+                eq(linearWorkObservations.connectionId, connectionId),
+                inArray(linearWorkObservations.resourceId, progress.unavailableResourceIds)
+              )
+            );
+        }
+        if (progress && syncState) {
+          const [advanced] = await scoped
+            .update(linearConnectionSyncStates)
+            .set({
+              grantRevision: connection.grantRevision,
+              scopeVersion: scope.version,
+              version: nextVersion(syncState.version),
+              watermark: progress.startedAt,
+              completeReconciledAt:
+                progress.mode === "complete" ? confirmedAt : syncState.completeReconciledAt,
+              linkedCursor: progress.linkedCursor,
+              nextSyncAt: new Date(confirmedAt.getTime() + 300_000),
+              updatedAt: confirmedAt
+            })
+            .where(
+              and(
+                eq(linearConnectionSyncStates.ownerId, ownerId),
+                eq(linearConnectionSyncStates.connectionId, connectionId),
+                eq(linearConnectionSyncStates.version, progress.version)
+              )
+            )
+            .returning({ id: linearConnectionSyncStates.connectionId });
+          if (!advanced) throw new LinearObservationError("conflict");
+        }
         const [released] = await scoped
           .delete(integrationConnectionDiscoveryClaims)
           .where(
@@ -523,6 +636,23 @@ export function createLinearObservationRepository(database: Database = getDb()) 
           );
         return { connectionId: connection.id, confirmedAt, resourceIds: retainedIds };
       });
+    }
+  };
+  return {
+    confirmSnapshot: (
+      owner: string,
+      connection: string,
+      input: ConfirmLinearObservationSnapshotInput
+    ) => persistence.confirmSnapshot(owner, connection, input),
+    async confirmRefresh(
+      owner: string,
+      connection: string,
+      value: ConfirmLinearObservationRefreshInput
+    ) {
+      const { progress, ...snapshot } = value;
+      const parsed = refreshProgressSchema.safeParse(progress);
+      if (!parsed.success) throw new LinearObservationError("invalid_input");
+      return persistence.confirmSnapshot(owner, connection, snapshot, parsed.data);
     }
   };
 }

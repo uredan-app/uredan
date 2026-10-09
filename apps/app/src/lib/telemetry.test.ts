@@ -363,3 +363,41 @@ it("retention fields cannot carry safe-looking tokens or out-of-bound values", (
     })
   ).toEqual({ detail: {}, redactedFieldCount: 6 });
 });
+
+describe("Linear reconciliation telemetry privacy", () => {
+  it("allows bounded numeric freshness signals", () => {
+    expect(
+      sanitizeTelemetryDetail({
+        pendingConnections: 4,
+        oldestSyncSeconds: 600,
+        oldestReconciliationSeconds: 7200
+      })
+    ).toEqual({
+      detail: { pendingConnections: 4, oldestSyncSeconds: 600, oldestReconciliationSeconds: 7200 },
+      redactedFieldCount: 0
+    });
+  });
+  it.each([
+    "SecretTokenABC",
+    "private issue title",
+    "a1000000-0000-4000-8000-000000000001",
+    "https://linear.app/private",
+    -1,
+    1.5,
+    2147483648
+  ])("drops identities, content and invalid numeric values under every freshness key", (value) => {
+    expect(
+      sanitizeTelemetryDetail({
+        pendingConnections: value,
+        oldestSyncSeconds: value,
+        oldestReconciliationSeconds: value
+      })
+    ).toEqual({ detail: {}, redactedFieldCount: 3 });
+  });
+  it("enforces the connection count bound", () => {
+    expect(sanitizeTelemetryDetail({ pendingConnections: 1001 })).toEqual({
+      detail: {},
+      redactedFieldCount: 1
+    });
+  });
+});

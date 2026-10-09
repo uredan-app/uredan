@@ -312,6 +312,35 @@ separate and off pending the live safety gate. Shared picker stories and
 synthetic HTTP browser tests verify responsive, keyboard, touch, read-only and
 failure behavior without granting real provider authority.
 
+Scheduled read reconciliation runs through the separate trusted internal
+`linear.reconciliation.run_v1` capability. The one-minute scheduler selects at
+most four due connections from the explicit server-configured owner cohort.
+Initial, changed-grant/scope and hourly complete reads replace only that
+account's observations. Five-minute incremental reads use the last committed
+lease-start watermark with a two-minute overlap; omitted unchanged resources
+stay available. Projections, watermark and linked-source rotation commit
+together after the existing grant, scope, owner-deletion and lease fences pass.
+A failed page or partial GraphQL result preserves the previous snapshot and
+watermark.
+
+Each pass also checks up to ten rotating exact linked issue/project UUIDs,
+including links on completed and trashed tasks. A validated unavailable or
+out-of-scope exact resource makes only that account's observation stale; another
+account's valid observation remains independent. Complete absence never proves
+provider deletion. Provider closure, archive, renaming, movement or access loss
+updates source context and capture availability while retaining all canonical
+Uredan task fields and links. No webhook, provider mutation or task import runs.
+Browser and MCP source reads consume these same committed observations.
+
+The job requires the exact registered manifest, both read gates, valid provider
+configuration and a nonempty explicit cohort even locally. It remains inert in
+the default runtime registry. Its ADR 0052 internal-operations exemption grants
+no browser or MCP scheduling authority. Aggregate freshness and backlog signals,
+capacity limits and recovery are documented in the
+[deployment runbook](./deployment.md#linear-scheduled-read-reconciliation).
+Synthetic adapter/database evidence does not certify live provider schema,
+permissions, hosted scheduling or outbound issue creation.
+
 Scheduled retention runs through the trusted internal `linear.retention.run_v1`
 application capability. The authenticated `/api/cron/purge-linear-retention`
 route invokes it every five minutes, with no caller-supplied owner or batch
