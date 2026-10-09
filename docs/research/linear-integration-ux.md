@@ -1987,3 +1987,8 @@ typecheck, database/schema checks and unit tests pass; app, web and Storybook
 builds pass. The disposable database applies all 55 checked-in migrations and
 is removed after verification. No live provider, physical-device or deployed
 publication claim follows from these fixtures.
+The final capture suite additionally passes all 25 cases after adding browser
+and MCP delayed-handle tests: a completed publication returns its original
+task/link from Trash without moving, restoring or duplicating it. The initial
+108-case app PostgreSQL run precedes these two tests; fresh PR CI must exercise
+all 110 cases on the final commit.

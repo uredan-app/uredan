@@ -510,6 +510,60 @@ describePostgres("Linear capture browser/MCP PostgreSQL parity", () => {
       ).toEqual([]);
     }
   );
+  it.each(["browser", "mcp"] as const)(
+    "%s returns the original published task for a delayed capture handle, including Trash",
+    async (adapter) => {
+      const input = await request("issue", { kind: "planner_date", plannedDate: "2026-10-13" });
+      const row = await reservePublication();
+      const key = {
+        operationId: row.operationId,
+        requestDigest: row.requestDigest,
+        dispatchToken: row.dispatchToken
+      };
+      await createLinearIssuePublicationRepository().acknowledge(f.ownerId, {
+        ...key,
+        workspaceId: f.workspaceId,
+        teamId: f.teamId,
+        projectId: null,
+        issueId: f.issueId,
+        issueIdentifier: "SYN-1",
+        issueUrl: "https://linear.app/synthetic/issue/SYN-1"
+      });
+      const linked = await createLinearIssuePublicationRepository().linkAcknowledgedIssue(
+        f.ownerId,
+        key
+      );
+      await createTaskRepository().trash(f.ownerId, row.taskId);
+      const before = await harness.queryRows(
+        "select t.title,t.notes,t.planned_date,t.version,tr.deleted_at from tasks t join task_trash tr on tr.owner_id=$1 and tr.task_id=t.id where t.owner_id=$1 and t.id=$2",
+        [f.ownerId, row.taskId]
+      );
+      let result;
+      if (adapter === "browser") {
+        const response = await post(input);
+        expect(response.status).toBe(200);
+        result = await response.json();
+      } else {
+        const response = await tool("work_item_create_task_v2", input);
+        expect(response.isError).not.toBe(true);
+        result = response.structuredContent;
+      }
+      expect(result).toMatchObject({
+        taskId: row.taskId,
+        linkId: linked.linkedSourceId,
+        result: "already_linked",
+        requestedDestination: input.destination
+      });
+      expect(await counts()).toEqual({ tasks: 1, links: 1, receipts: 1, changes: 3 });
+      expect(
+        await harness.queryRows(
+          "select t.title,t.notes,t.planned_date,t.version,tr.deleted_at from tasks t join task_trash tr on tr.owner_id=$1 and tr.task_id=t.id where t.owner_id=$1 and t.id=$2",
+          [f.ownerId, row.taskId]
+        )
+      ).toEqual(before);
+      expect(state.calls).toBe(1);
+    }
+  );
   it.each(["partial", "missing", "unknown"] as const)(
     "rejects a %s provider response without an unlinked fallback",
     async (kind) => {
