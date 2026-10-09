@@ -536,7 +536,9 @@ try {
       `${pullRequestWorkflowPath}: only the quality and product lanes may persist reusable Turbo caches.`
     );
   }
-  if (workflow.match(/^\s*image:\s+postgres:/gm)?.length !== 1) {
+  if (
+    workflow.match(/^\s*image:\s+(?:public\.ecr\.aws\/docker\/library\/)?postgres:/gm)?.length !== 1
+  ) {
     violations.push(
       `${pullRequestWorkflowPath}: PostgreSQL must remain isolated to one uncached integration lane.`
     );

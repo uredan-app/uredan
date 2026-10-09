@@ -2477,6 +2477,118 @@ export const linearTaskCaptureReceipts = pgTable(
   ]
 );
 
+// A dispatch hold is never reclaimed for another provider call. Connection and
+// source identifiers are immutable snapshots, without cascading account FKs:
+// disconnect must retain unknown/acknowledged outcomes for local recovery.
+export const linearIssuePublications = pgTable(
+  "linear_issue_publications",
+  {
+    ownerId: uuid("owner_id")
+      .notNull()
+      .references(() => profiles.userId, { onDelete: "cascade" }),
+    operationId: uuid("operation_id").notNull(),
+    taskId: uuid("task_id")
+      .notNull()
+      .references(() => tasks.id, { onDelete: "cascade" }),
+    taskVersion: integer("task_version").notNull(),
+    connectionId: uuid("connection_id").notNull(),
+    providerSubjectId: uuid("provider_subject_id").notNull(),
+    workspaceId: uuid("workspace_id").notNull(),
+    viewerId: uuid("viewer_id").notNull(),
+    workspaceUrlKey: text("workspace_url_key").notNull(),
+    grantRevision: integer("grant_revision").notNull(),
+    scopeVersion: integer("scope_version").notNull(),
+    teamId: uuid("team_id").notNull(),
+    projectId: uuid("project_id"),
+    policyDigest: text("policy_digest").notNull(),
+    catalogDigest: text("catalog_digest").notNull(),
+    reviewDigest: text("review_digest").notNull(),
+    contentDigest: text("content_digest").notNull(),
+    requestDigest: text("request_digest").notNull(),
+    conformanceDigest: text("conformance_digest").notNull(),
+    reviewExpiresAt: timestamp("review_expires_at", { withTimezone: true, mode: "date" }).notNull(),
+    recoveryIssueId: uuid("recovery_issue_id"),
+    state: text("state")
+      .$type<
+        "dispatching" | "creation_uncertain" | "provider_acknowledged" | "linked" | "not_created"
+      >()
+      .notNull(),
+    dispatchToken: uuid("dispatch_token").notNull(),
+    dispatchExpiresAt: timestamp("dispatch_expires_at", {
+      withTimezone: true,
+      mode: "date"
+    }).notNull(),
+    issueId: uuid("issue_id"),
+    issueIdentifier: text("issue_identifier"),
+    issueUrl: text("issue_url"),
+    acknowledgedAt: timestamp("acknowledged_at", { withTimezone: true, mode: "date" }),
+    linkedSourceId: uuid("linked_source_id"),
+    linkedAt: timestamp("linked_at", { withTimezone: true, mode: "date" }),
+    nonCreationReason: text("non_creation_reason").$type<
+      "request_not_sent" | "provider_rejection_confirmed"
+    >(),
+    nonCreationAt: timestamp("non_creation_at", { withTimezone: true, mode: "date" }),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" }).notNull().defaultNow()
+  },
+  (table) => [
+    primaryKey({
+      columns: [table.ownerId, table.operationId],
+      name: "linear_issue_publications_pk"
+    }),
+    uniqueIndex("linear_issue_publications_pending_task_uq")
+      .on(table.ownerId, table.taskId)
+      .where(sql`${table.state} in ('dispatching','creation_uncertain','provider_acknowledged')`),
+    uniqueIndex("linear_issue_publications_exact_issue_uq")
+      .on(
+        table.ownerId,
+        table.workspaceId,
+        sql`coalesce(${table.issueId}, ${table.recoveryIssueId})`
+      )
+      .where(sql`coalesce(${table.issueId}, ${table.recoveryIssueId}) is not null`),
+    index("linear_issue_publications_owner_task_idx").on(
+      table.ownerId,
+      table.taskId,
+      table.createdAt,
+      table.operationId
+    ),
+    check(
+      "linear_issue_publications_versions_valid",
+      sql`${table.taskVersion} >= 0 and ${table.grantRevision} >= 1 and ${table.scopeVersion} >= 1`
+    ),
+    check(
+      "linear_issue_publications_url_key_valid",
+      sql`${table.workspaceUrlKey} ~ '^[A-Za-z0-9][A-Za-z0-9-]{0,99}$'`
+    ),
+    check(
+      "linear_issue_publications_digests_valid",
+      sql`${table.policyDigest} ~ '^[a-f0-9]{64}$' and ${table.catalogDigest} ~ '^[a-f0-9]{64}$' and ${table.reviewDigest} ~ '^[a-f0-9]{64}$' and ${table.contentDigest} ~ '^[a-f0-9]{64}$' and ${table.requestDigest} ~ '^[a-f0-9]{64}$' and ${table.conformanceDigest} ~ '^[a-f0-9]{64}$'`
+    ),
+    check(
+      "linear_issue_publications_state_valid",
+      sql`${table.state} in ('dispatching', 'creation_uncertain', 'provider_acknowledged', 'linked', 'not_created')`
+    ),
+    check(
+      "linear_issue_publications_result_valid",
+      sql`coalesce(
+      (${table.state} in ('dispatching','creation_uncertain','not_created') and ${table.issueId} is null and ${table.issueIdentifier} is null and ${table.issueUrl} is null and ${table.acknowledgedAt} is null)
+      or (${table.state} in ('provider_acknowledged','linked') and ${table.issueId} is not null and ${table.issueIdentifier} ~ '^[A-Za-z][A-Za-z0-9]*-[1-9][0-9]*$' and char_length(${table.issueIdentifier}) <= 100 and char_length(${table.issueUrl}) between 1 and 2048 and ${table.issueUrl} ~ ('^https://linear[.]app/' || ${table.workspaceUrlKey} || '/issue/' || ${table.issueIdentifier} || '(/[A-Za-z0-9][A-Za-z0-9-]{0,249})?$') and ${table.acknowledgedAt} >= ${table.createdAt} and (${table.recoveryIssueId} is null or ${table.recoveryIssueId} = ${table.issueId})),false)`
+    ),
+    check(
+      "linear_issue_publications_link_valid",
+      sql`(${table.state} = 'linked' and ${table.linkedSourceId} is not null and ${table.linkedAt} is not null and ${table.linkedAt} >= ${table.acknowledgedAt}) or (${table.state} <> 'linked' and ${table.linkedSourceId} is null and ${table.linkedAt} is null)`
+    ),
+    check(
+      "linear_issue_publications_noncreation_valid",
+      sql`coalesce((${table.state} = 'not_created' and ${table.nonCreationReason} in ('request_not_sent','provider_rejection_confirmed') and ${table.nonCreationAt} >= ${table.createdAt}) or (${table.state} <> 'not_created' and ${table.nonCreationReason} is null and ${table.nonCreationAt} is null),false)`
+    ),
+    check(
+      "linear_issue_publications_timing_valid",
+      sql`${table.updatedAt} >= coalesce(${table.linkedAt}, ${table.acknowledgedAt}, ${table.nonCreationAt}, ${table.createdAt}) and ${table.reviewExpiresAt} > ${table.createdAt} and ${table.reviewExpiresAt} <= ${table.createdAt} + interval '10 minutes' and ${table.dispatchExpiresAt} = ${table.createdAt} + interval '2 minutes'`
+    )
+  ]
+);
+
 // Inert Linear storage. Generic resources remain the canonical identity authority;
 // the writer must verify raw identity and provider subject before using these rows.
 export const linearConnectionScopes = pgTable(
@@ -4449,6 +4561,7 @@ export type WorkSourceConnection = typeof workSourceConnections.$inferSelect;
 export type IntegrationConnection = typeof integrationConnections.$inferSelect;
 export type ExternalDraftCommand = typeof externalDraftCommands.$inferSelect;
 export type ExternalDraftReceipt = typeof externalDraftReceipts.$inferSelect;
+export type LinearIssuePublication = typeof linearIssuePublications.$inferSelect;
 export type IntegrationConnectionDiscoveryClaimRow =
   typeof integrationConnectionDiscoveryClaims.$inferSelect;
 export type IntegrationOAuthTransaction = typeof integrationOAuthTransactions.$inferSelect;

@@ -11,6 +11,7 @@ import {
   integrationSourceResources,
   linearConnectionScopes,
   linearMaintenanceOwners,
+  linearIssuePublications,
   linearWorkObservations,
   taskIntegrationSourceLinks
 } from "../schema";
@@ -383,6 +384,9 @@ export function createLinearAdministrationRepository(database: Database = getDb(
         await scoped
           .delete(linearMaintenanceOwners)
           .where(eq(linearMaintenanceOwners.ownerId, ownerId));
+        await scoped
+          .delete(linearIssuePublications)
+          .where(eq(linearIssuePublications.ownerId, ownerId));
         await scoped
           .delete(integrationOAuthTransactions)
           .where(

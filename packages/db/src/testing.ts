@@ -113,6 +113,7 @@ export async function createPostgresTestHarness(): Promise<PostgresTestHarness> 
         integrationOAuthTransactions: string | null;
         linearMaintenanceOwners: string | null;
         linearConnectionSyncStates: string | null;
+        linearIssuePublications: string | null;
         integrationProviderSubjects: string | null;
         integrationResourceObservations: string | null;
         integrationResourceDiscoveryOmissions: string | null;
@@ -162,6 +163,7 @@ export async function createPostgresTestHarness(): Promise<PostgresTestHarness> 
            to_regclass('public.integration_oauth_transactions')::text as "integrationOAuthTransactions",
            to_regclass('public.linear_maintenance_owners')::text as "linearMaintenanceOwners",
            to_regclass('public.linear_connection_sync_states')::text as "linearConnectionSyncStates",
+           to_regclass('public.linear_issue_publications')::text as "linearIssuePublications",
            to_regclass('public.integration_provider_subjects')::text as "integrationProviderSubjects",
            to_regclass('public.integration_resource_observations')::text as "integrationResourceObservations",
            to_regclass('public.integration_resource_discovery_omissions')::text as "integrationResourceDiscoveryOmissions",
@@ -212,6 +214,7 @@ export async function createPostgresTestHarness(): Promise<PostgresTestHarness> 
         !tables.integrationOAuthTransactions ||
         !tables.linearMaintenanceOwners ||
         !tables.linearConnectionSyncStates ||
+        !tables.linearIssuePublications ||
         !tables.integrationProviderSubjects ||
         !tables.integrationResourceObservations ||
         !tables.integrationResourceDiscoveryOmissions ||
@@ -284,6 +287,7 @@ export async function createPostgresTestHarness(): Promise<PostgresTestHarness> 
            gmail_message_source_projections,
            linear_maintenance_owners,
            linear_connection_sync_states,
+           linear_issue_publications,
            integration_oauth_transactions,
            integration_item_observations,
            integration_item_collections,

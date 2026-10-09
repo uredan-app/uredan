@@ -37,3 +37,4 @@ export * from "./linear-available-work";
 
 export * from "./linear-capture-resources";
 export * from "./linear-reconciliation";
+export * from "./linear-issue-publications";

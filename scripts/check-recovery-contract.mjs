@@ -147,7 +147,7 @@ export function validateRecoveryContractSources(root = repositoryRoot) {
   if (pinnedMajor !== null) {
     const ciMajor = Number(
       readRepositoryFile(root, ".github/workflows/ci.yml").match(
-        /image:\s*postgres:(\d{1,3})-/
+        /^\s*image:\s*(?:public\.ecr\.aws\/docker\/library\/)?postgres:(\d{1,3})-alpine(?:@sha256:[a-f0-9]{64})?\s*$/m
       )?.[1] ?? Number.NaN
     );
     if (!Number.isInteger(ciMajor)) {
