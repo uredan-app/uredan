@@ -4,6 +4,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import {
   createLinearConnectionRepository,
+  createLinearAdministrationRepository,
   createLinearCredentialRepository,
   createProfileRepository
 } from "../src";
@@ -165,6 +166,13 @@ describePostgres("Linear rotating credential fences", () => {
     );
     expect(await complete(first)).toBeNull();
     expect(
+      await createLinearCredentialRepository(harness.database).failRefresh(owner, connectionId, {
+        claimToken: first.claimToken,
+        credentialDigest: first.credentialDigest,
+        reason: "transient"
+      })
+    ).toBe(false);
+    expect(
       await createLinearCredentialRepository(harness.database).claimRefresh(owner, connectionId)
     ).toEqual({ kind: "recovery_required" });
     expect(
@@ -177,5 +185,242 @@ describePostgres("Linear rotating credential fences", () => {
       )
     ).toEqual([]);
     await expect(complete(first)).rejects.toMatchObject({ code: "conflict" });
+  });
+
+  it("cannot mark a newer credential as revoked after an older refresh fails", async () => {
+    const first = await claim();
+    const repository = createLinearCredentialRepository(harness.database);
+    await repository.releaseRefresh(owner, connectionId, first.claimToken);
+    const second = await claim();
+    await complete(second);
+    expect(
+      await repository.failRefresh(owner, connectionId, {
+        claimToken: first.claimToken,
+        credentialDigest: first.credentialDigest,
+        reason: "invalid_grant"
+      })
+    ).toBe(false);
+    expect(
+      (await createLinearConnectionRepository(harness.database).getConnection(owner, connectionId))
+        ?.health
+    ).toBe("healthy");
+  });
+
+  it("records transient backoff without losing the rotating token's replay deadline", async () => {
+    const first = await claim();
+    const repository = createLinearCredentialRepository(harness.database);
+    expect(
+      await repository.failRefresh(owner, connectionId, {
+        claimToken: first.claimToken,
+        credentialDigest: first.credentialDigest,
+        reason: "transient"
+      })
+    ).toBe(true);
+    expect(await repository.claimRefresh(owner, connectionId)).toMatchObject({ kind: "deferred" });
+    const current = await createLinearConnectionRepository(harness.database).getConnection(
+      owner,
+      connectionId
+    );
+    expect(current).toMatchObject({
+      health: "degraded",
+      state: "stale",
+      secretCiphertext: secret.ciphertext
+    });
+    await harness.queryRows(
+      "update integration_connections set retry_not_before = null where owner_id = $1 and id = $2",
+      [owner, connectionId]
+    );
+    const retry = await claim();
+    expect(retry.replayExpiresAt).toEqual(first.replayExpiresAt);
+    expect((await complete(retry))?.state).toBe("syncing");
+  });
+
+  it("rolls back OAuth confirmation when its retained workspace context conflicts", async () => {
+    const repository = createLinearConnectionRepository(harness.database);
+    const connection = await repository.getConnection(owner, connectionId);
+    if (!connection) throw new Error("No connection");
+    const transactionId = randomUUID();
+    const session = { hash: hash("session"), keyVersion: "v1" };
+    await repository.createOAuthTransaction(owner, {
+      id: transactionId,
+      provider: "linear",
+      stateHash: hash("state"),
+      sessionIdHash: session.hash,
+      sessionIdKeyVersion: session.keyVersion,
+      mode: "reconnect",
+      authorizationIntent: "repair_permissions",
+      expectedConnectionId: connectionId,
+      payload: secret,
+      expiresAt: new Date(Date.now() + 600_000)
+    });
+    await repository.consumeOAuthTransaction({
+      ownerId: owner,
+      stateHash: hash("state"),
+      sessionIdCandidates: [session]
+    });
+    await harness.queryRows(
+      `insert into linear_connection_scopes (owner_id,connection_id,provider_subject_id,workspace_id,viewer_id,workspace_name,workspace_url_key,selected_scope)
+      values ($1,$2,$3,$4,$5,'Synthetic','synthetic','{"teams":[]}'::jsonb)`,
+      [owner, connectionId, connection.providerSubjectId, workspace, otherOwner]
+    );
+    await expect(
+      createLinearAdministrationRepository(harness.database).finalizeOAuthConnection(
+        owner,
+        transactionId,
+        {
+          id: connectionId,
+          provider: "linear",
+          providerInstance: workspace,
+          providerSubjectHash: connection.providerSubjectHash,
+          providerSubjectKeyVersion: connection.providerSubjectKeyVersion,
+          providerSubjectCandidates: [
+            {
+              hash: connection.providerSubjectHash,
+              keyVersion: connection.providerSubjectKeyVersion
+            }
+          ],
+          providerAccountHash: connection.providerAccountHash,
+          providerAccountKeyVersion: connection.providerAccountKeyVersion,
+          providerAccountCandidates: [
+            {
+              hash: connection.providerAccountHash,
+              keyVersion: connection.providerAccountKeyVersion
+            }
+          ],
+          accountLabel: "Reauthorized",
+          grantedScopes: ["read"],
+          secret: rotatedSecret,
+          accessTokenExpiresAt: new Date(Date.now() + 3_600_000),
+          refreshTokenExpiresAt: null,
+          reconnectConnectionId: connectionId,
+          expectedGrantRevision: 1
+        },
+        {
+          viewerId: owner,
+          workspaceId: workspace,
+          workspaceName: "Synthetic",
+          workspaceUrlKey: "synthetic"
+        }
+      )
+    ).rejects.toMatchObject({ code: "conflict" });
+    expect(await repository.getConnection(owner, connectionId)).toMatchObject({
+      grantRevision: 1,
+      secretCiphertext: secret.ciphertext
+    });
+    expect(
+      await repository.getOAuthTransactionResult({
+        ownerId: owner,
+        stateHash: hash("state"),
+        sessionIdCandidates: [session]
+      })
+    ).toBeNull();
+  });
+
+  it("commits the exact duplicate connection and workspace context together without changing a retained selection", async () => {
+    const repository = createLinearConnectionRepository(harness.database);
+    const connection = await repository.getConnection(owner, connectionId);
+    if (!connection) throw new Error("No connection");
+    const transactionId = randomUUID();
+    const proposedConnectionId = randomUUID();
+    const session = { hash: hash("duplicate-session"), keyVersion: "v1" };
+    const stateHash = hash("duplicate-state");
+    await repository.createOAuthTransaction(owner, {
+      id: transactionId,
+      provider: "linear",
+      stateHash,
+      sessionIdHash: session.hash,
+      sessionIdKeyVersion: session.keyVersion,
+      mode: "connect",
+      authorizationIntent: "connect",
+      payload: secret,
+      expiresAt: new Date(Date.now() + 600_000)
+    });
+    await repository.consumeOAuthTransaction({
+      ownerId: owner,
+      stateHash,
+      sessionIdCandidates: [session]
+    });
+    const confirmation = {
+      id: proposedConnectionId,
+      provider: "linear",
+      providerInstance: workspace,
+      providerSubjectHash: connection.providerSubjectHash,
+      providerSubjectKeyVersion: connection.providerSubjectKeyVersion,
+      providerSubjectCandidates: [
+        { hash: connection.providerSubjectHash, keyVersion: connection.providerSubjectKeyVersion }
+      ],
+      providerAccountHash: connection.providerAccountHash,
+      providerAccountKeyVersion: connection.providerAccountKeyVersion,
+      providerAccountCandidates: [
+        { hash: connection.providerAccountHash, keyVersion: connection.providerAccountKeyVersion }
+      ],
+      accountLabel: "Duplicate",
+      grantedScopes: ["read"],
+      secret: rotatedSecret,
+      accessTokenExpiresAt: new Date(Date.now() + 3_600_000),
+      refreshTokenExpiresAt: null
+    };
+    const accountContext = {
+      viewerId: owner,
+      workspaceId: workspace,
+      workspaceName: "Synthetic",
+      workspaceUrlKey: "synthetic"
+    };
+    const administration = createLinearAdministrationRepository(harness.database);
+    const result = await administration.finalizeOAuthConnection(
+      owner,
+      transactionId,
+      confirmation,
+      accountContext
+    );
+    expect(result).toMatchObject({
+      outcome: "already_connected",
+      resultingConnectionId: connectionId
+    });
+    expect(
+      (await administration.accountContexts(owner))[0]?.linear_connection_scopes
+    ).toMatchObject({ connectionId, workspaceId: workspace, selectedScope: { teams: [] } });
+    expect(await repository.getConnection(owner, connectionId)).toMatchObject({
+      secretCiphertext: secret.ciphertext,
+      grantRevision: 1
+    });
+    await harness.queryRows(
+      "update linear_connection_scopes set selected_scope = $3::jsonb, version = 2 where owner_id = $1 and connection_id = $2",
+      [
+        owner,
+        connectionId,
+        JSON.stringify({
+          teams: [{ teamId: otherOwner, projectIds: null, includeUnprojected: true }]
+        })
+      ]
+    );
+    await administration.finalizeOAuthConnection(
+      owner,
+      transactionId,
+      confirmation,
+      accountContext
+    );
+    expect((await administration.accountContexts(owner))[0]?.linear_connection_scopes.version).toBe(
+      2
+    );
+    await harness.queryRows(
+      "update integration_oauth_transactions set created_at = statement_timestamp() - interval '11 minutes', expires_at = statement_timestamp() - interval '1 minute' where owner_id = $1 and id = $2",
+      [owner, transactionId]
+    );
+    await expect(
+      administration.finalizeOAuthConnection(owner, transactionId, confirmation, accountContext)
+    ).rejects.toMatchObject({ code: "conflict" });
+    expect(await administration.accountContexts(otherOwner)).toEqual([]);
+    await administration.purgeOwnerData(otherOwner);
+    expect(await repository.getConnection(owner, connectionId)).not.toBeNull();
+    await administration.purgeOwnerData(owner);
+    expect(await repository.getConnection(owner, connectionId)).toBeNull();
+    expect(
+      await repository.getOAuthTransactionResult({
+        ownerId: owner,
+        stateHash,
+        sessionIdCandidates: [session]
+      })
+    ).toBeNull();
   });
 });

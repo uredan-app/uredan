@@ -166,8 +166,25 @@ export function createLinearCredentialRepository(database: Database = getDb()) {
           sameAttempt &&
           prior.replayExpiresAt.getTime() <=
             now.getTime() + LINEAR_CREDENTIAL_REFRESH_LEASE_MILLISECONDS
-        )
+        ) {
+          await scoped
+            .update(integrationConnections)
+            .set({
+              health: "reauthorization_required",
+              state: "permission_required",
+              statusReason: "credential_replay_expired",
+              retryNotBefore: null,
+              updatedAt: now
+            })
+            .where(
+              and(
+                eq(integrationConnections.ownerId, ownerId),
+                eq(integrationConnections.id, connectionId),
+                eq(integrationConnections.grantRevision, connection.grantRevision)
+              )
+            );
           return { kind: "recovery_required" };
+        }
         const firstDispatchedAt = sameAttempt ? prior.firstDispatchedAt : now;
         const replayExpiresAt = new Date(
           firstDispatchedAt.getTime() + LINEAR_CREDENTIAL_REPLAY_MILLISECONDS
@@ -263,7 +280,7 @@ export function createLinearCredentialRepository(database: Database = getDb()) {
           accessTokenExpiresAt.getTime() > now.getTime() + 86_400_000
         )
           throw new RangeError("Invalid refreshed Linear expiry.");
-        await scoped
+        const [updated] = await scoped
           .update(integrationConnections)
           .set({
             secretCiphertext: secret.ciphertext,
@@ -271,6 +288,14 @@ export function createLinearCredentialRepository(database: Database = getDb()) {
             secretAuthTag: secret.authTag,
             secretKeyVersion: secret.keyVersion,
             accessTokenExpiresAt,
+            ...(connection.statusReason === "credential_refresh_failed"
+              ? {
+                  health: "degraded" as const,
+                  state: "syncing" as const,
+                  statusReason: "resource_discovery_pending",
+                  retryNotBefore: null
+                }
+              : {}),
             updatedAt: now
           })
           .where(
@@ -280,7 +305,9 @@ export function createLinearCredentialRepository(database: Database = getDb()) {
               eq(integrationConnections.grantRevision, expectedGrantRevision),
               eq(integrationConnections.secretCiphertext, connection.secretCiphertext)
             )
-          );
+          )
+          .returning({ id: integrationConnections.id });
+        if (!updated) return null;
         await scoped
           .delete(linearCredentialRefreshClaims)
           .where(
@@ -291,6 +318,93 @@ export function createLinearCredentialRepository(database: Database = getDb()) {
             )
           );
         return createLinearConnectionRepository(scoped).getConnection(ownerId, connectionId);
+      });
+    },
+
+    async failRefresh(
+      ownerIdValue: string,
+      connectionIdValue: string,
+      input: {
+        claimToken: string;
+        credentialDigest: string;
+        reason: "invalid_grant" | "scope_mismatch" | "transient" | "rate_limited";
+        retryAt?: Date | null;
+      }
+    ): Promise<boolean> {
+      const ownerId = z.uuid().parse(ownerIdValue);
+      const connectionId = z.uuid().parse(connectionIdValue);
+      const claimToken = z.uuid().parse(input.claimToken);
+      const expectedDigest = z
+        .string()
+        .regex(/^[a-f0-9]{64}$/)
+        .parse(input.credentialDigest);
+      const reason = z
+        .enum(["invalid_grant", "scope_mismatch", "transient", "rate_limited"])
+        .parse(input.reason);
+      const hint = input.retryAt ? z.date().parse(input.retryAt) : null;
+      return database.transaction(async (transaction) => {
+        const scoped = transaction as unknown as Database;
+        const connection = await lock(scoped, ownerId, connectionId);
+        const now = await clock(scoped);
+        const [claim] = await scoped
+          .select()
+          .from(linearCredentialRefreshClaims)
+          .where(
+            and(
+              eq(linearCredentialRefreshClaims.ownerId, ownerId),
+              eq(linearCredentialRefreshClaims.connectionId, connectionId)
+            )
+          )
+          .for("update")
+          .limit(1);
+        if (
+          !claim ||
+          claim.claimToken !== claimToken ||
+          claim.claimExpiresAt <= now ||
+          claim.credentialDigest !== expectedDigest ||
+          digest(connection) !== expectedDigest ||
+          claim.grantRevision !== connection.grantRevision ||
+          connection.health === "revoked" ||
+          connection.health === "reauthorization_required"
+        )
+          return false;
+        const needsPermission = reason === "invalid_grant" || reason === "scope_mismatch";
+        const retryNotBefore = needsPermission
+          ? null
+          : new Date(
+              now.getTime() +
+                Math.max(
+                  60_000,
+                  Math.min((hint?.getTime() ?? now.getTime() + 60_000) - now.getTime(), 900_000)
+                )
+            );
+        await scoped
+          .update(integrationConnections)
+          .set({
+            health: needsPermission ? "reauthorization_required" : "degraded",
+            state: needsPermission ? "permission_required" : "stale",
+            statusReason: needsPermission ? "permission_required" : "credential_refresh_failed",
+            retryNotBefore,
+            updatedAt: now
+          })
+          .where(
+            and(
+              eq(integrationConnections.ownerId, ownerId),
+              eq(integrationConnections.id, connectionId),
+              eq(integrationConnections.grantRevision, connection.grantRevision)
+            )
+          );
+        await scoped
+          .update(linearCredentialRefreshClaims)
+          .set({ claimExpiresAt: now, updatedAt: now })
+          .where(
+            and(
+              eq(linearCredentialRefreshClaims.ownerId, ownerId),
+              eq(linearCredentialRefreshClaims.connectionId, connectionId),
+              eq(linearCredentialRefreshClaims.claimToken, claimToken)
+            )
+          );
+        return true;
       });
     },
 

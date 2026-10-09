@@ -964,14 +964,15 @@ owners must not interpret local cleanup as proof that tenant consent was
 removed. Additive records remain available for a forward fix, and no Uredan
 task or Azure DevOps resource is mutated.
 
-### Linear OAuth protocol foundation
+### Linear protected account-administration gate
 
 Linear remains absent from the runtime provider registry. The OAuth adapter,
-credential envelope and refresh repository are inert foundations, not a
-connected Settings feature or proof of live provider conformance. Keep
+credential envelope, refresh repository and authenticated account coordinator
+do not prove live provider conformance. The Settings UI and work adapters follow
+in separate slices. Keep
 `UREDAN_LINEAR_ENABLED=false` and `UREDAN_LINEAR_ISSUE_CREATE_ENABLED=false`
-until the authenticated coordinator, browser/MCP observation and capture
-adapters, and isolated provider verification ship. Do not enable these gates
+until browser/MCP observation and capture adapters and isolated provider
+verification ship. Do not enable these gates
 merely because a migration or deterministic test passes.
 
 The reserved configuration uses `UREDAN_WORK_SOURCES_ENABLED`,
@@ -1014,6 +1015,36 @@ constraints. Rollback leaves both gates off and retains the additive table for
 a forward fix; no destructive migration or credential backfill is needed.
 Live proof of consent overlap, refresh replay, revocation blast radius and
 issue creation remains part of LIN-08/LIN-12.
+
+The protected coordinator provides connect, callback, account listing,
+reconnect, targeted issue-permission and disconnect routes. OAuth state is
+single-use, encrypted, owner/session bound and expires in ten minutes; expiry
+is rechecked inside the atomic finalization transaction. A changed session,
+read-only entitlement, unavailable cohort or disabled create gate cannot finish
+an authorization handoff. The exact provider account and its initial empty
+team selection commit together; no callback publishes a connected state with
+missing workspace context. Reconnect preserves identity and prior selections.
+
+Grant refresh failures update health only while their own credential digest,
+claim and grant revision remain current. Transient failures persist backoff and
+retain the original replay window; an older worker cannot revoke a newer
+credential. Successful refresh restores a pending-discovery state when needed,
+without claiming observed resources are fresh.
+
+Disconnect and account deletion do not depend on rollout gates or writable
+entitlement. They purge owned local credentials and OAuth/observation state
+first, then attempt bounded remote revocation. Missing keys or unconfirmed
+remote revocation never prevent local credential removal. Local purge failure
+blocks Neon identity deletion. Minimal linked source identity remains on
+connection disconnect; complete owner deletion removes owned Linear source
+records, without issuing any Linear resource mutation.
+
+An unretained duplicate or wrong-account consent handoff is not automatically
+revoked: token revocation overlap across workspace grants remains unproven.
+No such token is stored. LIN-08 must establish the shared grant/revocation blast
+radius and recovery guidance before hosted account setup is enabled. Account
+administration has explicit ADR 0052 exemptions in the capability manifest;
+observation, capture and publication retain browser/MCP parity requirements.
 
 ### AI task-suggestion availability
 

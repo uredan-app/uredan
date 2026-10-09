@@ -14,6 +14,7 @@ import {
   gmailAppsScriptCaptureRequestSchemaV1,
   gmailAppsScriptCaptureResultSchemaV1
 } from "./integrations/gmail/apps-script-capture-v1";
+import { linearAdministrationCapabilitySchemasById } from "./integrations/linear/administration-v1";
 import {
   workSourceCapabilitySchemasById,
   type WorkSourceCapabilityId as WorkSourceManifestCapabilityId
@@ -275,6 +276,7 @@ const taskCapabilitySchemasById = {
 };
 
 const manifestCapabilitySchemasById = {
+  ...linearAdministrationCapabilitySchemasById,
   ...taskCapabilitySchemasById,
   ...calendarCapabilitySchemasById,
   ...workSourceCapabilitySchemasById,

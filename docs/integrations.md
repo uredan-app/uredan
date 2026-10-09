@@ -71,6 +71,39 @@ production preparer, backfill unrelated sources, or modify the migration ledger
 after this migration is released. Database release still uses the serialized
 automatic migration policy and advisory lock.
 
+The protected Linear account coordinator exposes:
+
+- `POST /api/integrations/linear/connect`;
+- `GET /api/integrations/linear/callback`;
+- `GET /api/integrations/linear/accounts`;
+- `POST /api/integrations/linear/accounts/[accountId]/reconnect`;
+- `POST /api/integrations/linear/accounts/[accountId]/issue-permission`; and
+- `DELETE /api/integrations/linear/accounts/[accountId]`.
+
+These routes derive the owner/session from validated authentication and use
+same-origin mutation, owner rate budgets, bounded schemas, no-store responses
+and content-free route telemetry. Their explicit ADR 0052 account-administration
+exemptions do not widen the separate work capabilities. OAuth confirmation and
+the exact user/workspace context commit atomically; raw immutable identity
+cannot change on reconnect, and a duplicate callback returns its exact receipt.
+The ten-minute handoff expiry is rechecked during finalization. New accounts
+start with no selected teams, and no observation or issue is created by setup.
+
+Credential rotation uses the additive `0049_green_major_mapleleaf` migration's
+durable connection lease and encrypted-grant digest. Uncertain refresh keeps
+the original replay deadline. Transient backoff and permission health changes
+are claim/digest/revision fenced so an old worker cannot invalidate a newer
+credential. Disconnect purges credentials and transient state before attempting
+revocation; account deletion also purges owned OAuth and source records before
+Neon identity removal. Neither action changes Linear issues or projects.
+
+Hosted setup stays off pending live consent, refresh replay and revocation
+overlap verification. In particular, an unretained duplicate or wrong-account
+consent is not automatically revoked until LIN-08 proves that doing so cannot
+invalidate another retained workspace grant. No unretained token is stored.
+Read-source and publication conformance and the Settings UI remain separate
+gates; these routes alone do not register Linear or enable work capture.
+
 ### Implemented registry
 
 Provider manifests are server-only application contracts under
