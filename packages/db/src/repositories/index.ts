@@ -10,6 +10,7 @@ export * from "./imports";
 export * from "./integration-connections";
 export * from "./linear-credentials";
 export * from "./linear-administration";
+export * from "./linear-observations";
 export * from "./gmail-integrations";
 export * from "./integration-items";
 export * from "./integration-resources";

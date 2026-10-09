@@ -310,6 +310,26 @@ workspace grants and rollout certification remain LIN-03/LIN-08/LIN-12 work.
 
 ## Verification plan
 
+### Observation persistence evidence (2026-10-09)
+
+The inert persistence port confirms a whole bounded observation refresh under
+the reviewed owner/account/workspace/viewer, grant/scope and fetch lease. Its
+coordinator must call it only after a complete read. Missing rows become stale
+and retain their source identity; no missing row becomes a deletion, task or imported project
+child. Concurrent accounts share exact resources and cannot regress newer
+confirmed metadata. This adds zero Planner/Tasks/Settings steps and no UI.
+
+Disposable PostgreSQL fixtures exercise overlapping accounts, resource kinds,
+renames and team moves, private/unselected context, stale grant/scope/claims,
+permission/backoff/account-deletion fences, transaction rollback across batches,
+lease expiry during writes, versions, omission and retained links in Trash.
+Application/database fixtures compare normalized metadata and reject private
+fields, unsafe URLs, invalid dates and incompatible resource semantics. These
+are deterministic boundary checks; UUID continuity on a real Linear team move,
+provider consent and production registration remain live conformance gates.
+
+### Remaining implementation verification
+
 Each child PR reports its focused evidence and relevant root gates. Register
 new/versioned browser and MCP contracts together; run `pnpm mcp:check` on every
 capability or package-boundary change. Persistence changes need reviewed

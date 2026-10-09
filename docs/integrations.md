@@ -93,6 +93,29 @@ allowing linked minimal source metadata to remain. Retention maintenance and the
 generic source writer/read/detach capabilities follow in later implementation
 slices; the inert tables alone do not grant capture or publication authority.
 
+The inert `createLinearObservationRepository` stores a complete bounded refresh
+under the exact owner, connection, provider subject, workspace/viewer, grant,
+scope and unexpired discovery-claim fences. It rechecks pause, permission,
+backoff and account deletion under the same owner locks used by authorization
+and scope changes. The persistence boundary independently validates the frozen
+v1 metadata allowlist, selected-team/project membership and authoritative
+workspace URL key; application/database contract fixtures guard against drift.
+
+Canonical resources use the database-verified owner/provider/workspace/kind/UUID
+digest, with raw identity collision checks. Independent accounts share that
+resource but retain separate observations. Titles, identifiers and links may
+change without changing identity; a response older than any retained confirmed
+provider update fails atomically. Metadata and observations commit with the
+database confirmation clock, exactly seven days of observation retention,
+monotonic versions and one released lease. Lease expiry during persistence
+rolls back all batches. A complete omission only marks an observation stale;
+it never tombstones a resource or modifies a task/source link, including Trash.
+
+This writer has no production caller yet. The authoritative refresh
+coordinator, public browser/MCP discovery/capture contracts, generic link
+capture and retention cleanup remain separate implementation work. It creates
+no task, source link or provider issue and does not register or enable Linear.
+
 Linear selection changes use the exact owner/connection, grant revision and
 scope version. A successful edit increments that version transactionally,
 marks preceding observations stale and invalidates older discovery claims.
