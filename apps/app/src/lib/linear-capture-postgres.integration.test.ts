@@ -1,7 +1,11 @@
-import { createHmac, randomUUID } from "node:crypto";
+import { createHash, createHmac, randomUUID } from "node:crypto";
 
 import type { ApplicationScope } from "@uredan/application";
-import { createLinearConnectionRepository, createTaskRepository } from "@uredan/db";
+import {
+  createLinearConnectionRepository,
+  createLinearIssuePublicationRepository,
+  createTaskRepository
+} from "@uredan/db";
 import { createPostgresTestHarness, type PostgresTestHarness } from "@uredan/db/testing";
 import { createMockMcpToken, resolveMcpConfig } from "@uredan/mcp/server";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -202,6 +206,48 @@ async function counts() {
 }
 const post = (body: object, owner: string = f.ownerId) =>
   capture(browser("/api/work-sources/items/v2/task", body, owner));
+
+async function reservePublication() {
+  // Synthetic fixture supplies a targeted grant without changing the signed
+  // observation revision. This never enables a publisher or calls Linear.
+  await harness.queryRows(
+    "update integration_connections set granted_scopes=array['read','issues:create'] where owner_id=$1 and id=$2",
+    [f.ownerId, seeded.connection.id]
+  );
+  const task = await createTaskRepository().create(f.ownerId, {
+    title: "Original synthetic publishing task",
+    plannedDate: null,
+    plannedMinutes: null
+  });
+  const [time] = await harness.queryRows<{ expires: Date }>(
+    "select clock_timestamp()+interval '5 minutes' as expires"
+  );
+  const digest = createHash("sha256").update("synthetic fixture, not conformance").digest("hex");
+  const result = await createLinearIssuePublicationRepository().begin(f.ownerId, {
+    operationId: randomUUID(),
+    taskId: task.id,
+    taskVersion: task.version ?? 0,
+    connectionId: seeded.connection.id,
+    providerSubjectId: seeded.connection.providerSubjectId,
+    workspaceId: f.workspaceId,
+    viewerId: f.viewerId,
+    workspaceUrlKey: "synthetic",
+    grantRevision: 1,
+    scopeVersion: 1,
+    teamId: f.teamId,
+    projectId: null,
+    policyDigest: digest,
+    catalogDigest: digest,
+    reviewDigest: digest,
+    contentDigest: digest,
+    requestDigest: digest,
+    conformanceDigest: digest,
+    reviewExpiresAt: time!.expires,
+    recoveryIssueId: f.issueId
+  });
+  if (result.kind !== "dispatch") throw new Error("Synthetic publication was not reserved.");
+  return result.operation;
+}
 
 describePostgres("Linear capture browser/MCP PostgreSQL parity", () => {
   beforeAll(async () => {
@@ -404,6 +450,120 @@ describePostgres("Linear capture browser/MCP PostgreSQL parity", () => {
       )
     ).toEqual([]);
   });
+
+  it.each(["dispatching", "creation_uncertain", "provider_acknowledged"] as const)(
+    "excludes a %s publication and rejects old browser/MCP handles before provider I/O",
+    async (publicationState) => {
+      const input = await request();
+      const row = await reservePublication();
+      const key = {
+        operationId: row.operationId,
+        requestDigest: row.requestDigest,
+        dispatchToken: row.dispatchToken
+      };
+      if (publicationState === "creation_uncertain")
+        await createLinearIssuePublicationRepository().markUncertain(f.ownerId, key);
+      if (publicationState === "provider_acknowledged")
+        await createLinearIssuePublicationRepository().acknowledge(f.ownerId, {
+          ...key,
+          workspaceId: f.workspaceId,
+          teamId: f.teamId,
+          projectId: null,
+          issueId: f.issueId,
+          issueIdentifier: "SYN-1",
+          issueUrl: "https://linear.app/synthetic/issue/SYN-1"
+        });
+      const page = await (
+        await available(browser("/api/work-sources/available/v3?provider=linear"))
+      ).json();
+      expect(page.items.map((item: { itemKind: string }) => item.itemKind)).toEqual(["project"]);
+      const listed = await tool("work_items_available_v3", { provider: "linear" }, [
+        "work-sources:read"
+      ]);
+      expect(listed.isError).not.toBe(true);
+      expect(
+        listed.structuredContent.items.map((item: { itemKind: string }) => item.itemKind)
+      ).toEqual(["project"]);
+      expect((await post(input)).status).toBe(409);
+      expect((await tool("work_item_create_task_v2", input)).isError).toBe(true);
+      expect(state.calls).toBe(0);
+      expect(await counts()).toEqual({ tasks: 1, links: 0, receipts: 0, changes: 1 });
+    }
+  );
+
+  it.each(["browser", "mcp"] as const)(
+    "rejects a publication reserved during %s refetch without creating a duplicate",
+    async (adapter) => {
+      const input = await request();
+      state.beforeResponse = async () => {
+        await reservePublication();
+      };
+      if (adapter === "browser") expect((await post(input)).status).toBe(409);
+      else expect((await tool("work_item_create_task_v2", input)).isError).toBe(true);
+      expect(state.calls).toBe(1);
+      expect(await counts()).toEqual({ tasks: 1, links: 0, receipts: 0, changes: 1 });
+      expect(
+        await harness.queryRows(
+          "select connection_id from integration_connection_discovery_claims where owner_id=$1",
+          [f.ownerId]
+        )
+      ).toEqual([]);
+    }
+  );
+  it.each(["browser", "mcp"] as const)(
+    "%s returns the original published task for a delayed capture handle, including Trash",
+    async (adapter) => {
+      const input = await request("issue", { kind: "planner_date", plannedDate: "2026-10-13" });
+      const row = await reservePublication();
+      const key = {
+        operationId: row.operationId,
+        requestDigest: row.requestDigest,
+        dispatchToken: row.dispatchToken
+      };
+      await createLinearIssuePublicationRepository().acknowledge(f.ownerId, {
+        ...key,
+        workspaceId: f.workspaceId,
+        teamId: f.teamId,
+        projectId: null,
+        issueId: f.issueId,
+        issueIdentifier: "SYN-1",
+        issueUrl: "https://linear.app/synthetic/issue/SYN-1"
+      });
+      const linked = await createLinearIssuePublicationRepository().linkAcknowledgedIssue(
+        f.ownerId,
+        key
+      );
+      await createTaskRepository().trash(f.ownerId, row.taskId);
+      const before = await harness.queryRows(
+        "select t.title,t.notes,t.planned_date,t.version,tr.deleted_at from tasks t join task_trash tr on tr.owner_id=$1 and tr.task_id=t.id where t.owner_id=$1 and t.id=$2",
+        [f.ownerId, row.taskId]
+      );
+      let result;
+      if (adapter === "browser") {
+        const response = await post(input);
+        expect(response.status).toBe(200);
+        result = await response.json();
+      } else {
+        const response = await tool("work_item_create_task_v2", input);
+        expect(response.isError).not.toBe(true);
+        result = response.structuredContent;
+      }
+      expect(result).toMatchObject({
+        taskId: row.taskId,
+        linkId: linked.linkedSourceId,
+        result: "already_linked",
+        requestedDestination: input.destination
+      });
+      expect(await counts()).toEqual({ tasks: 1, links: 1, receipts: 1, changes: 3 });
+      expect(
+        await harness.queryRows(
+          "select t.title,t.notes,t.planned_date,t.version,tr.deleted_at from tasks t join task_trash tr on tr.owner_id=$1 and tr.task_id=t.id where t.owner_id=$1 and t.id=$2",
+          [f.ownerId, row.taskId]
+        )
+      ).toEqual(before);
+      expect(state.calls).toBe(1);
+    }
+  );
   it.each(["partial", "missing", "unknown"] as const)(
     "rejects a %s provider response without an unlinked fallback",
     async (kind) => {

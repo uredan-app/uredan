@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 
 import { sql } from "drizzle-orm";
 import { z } from "zod";
+import { linearPublicationBlocksCapture } from "./linear-publication-identity";
 
 import { getDb, type Database } from "../client";
 import {
@@ -158,7 +159,32 @@ export function createLinearAvailableWorkRepository(database: Database = getDb()
             )
               throw new LinearAvailableWorkError("conflict");
           }
-          const snapshot = createHash("sha256").update(JSON.stringify(accounts)).digest("hex");
+          const workspaceIds = [...new Set(accounts.map(({ workspaceId }) => workspaceId))];
+          const workspaces = sql`array[${sql.join(
+            workspaceIds.map((id) => sql`${id}`),
+            sql`, `
+          )}]::text[]`;
+          const [eligibility] = rows<{ digest: string }>(
+            await tx.execute(sql`
+              select encode(sha256(convert_to(coalesce(string_agg(identity,',' order by identity),'empty'),'UTF8')),'hex') as digest
+              from (
+                select 'link:' || l.id::text as identity from task_integration_source_links l
+                join integration_source_resources r on r.owner_id=${ownerId}::uuid and r.id=l.resource_id and r.provider='linear'
+                where l.owner_id=${ownerId}::uuid and l.provider='linear' and l.state='active'
+                  and r.provider_instance=any(${workspaces})
+                union all
+                select 'publication:' || p.workspace_id::text || ':' || coalesce(p.issue_id,p.recovery_issue_id)::text
+                from linear_issue_publications p where p.owner_id=${ownerId}::uuid
+                  and p.workspace_id::text=any(${workspaces})
+                  and p.state in ('dispatching','creation_uncertain','provider_acknowledged')
+                  and coalesce(p.issue_id,p.recovery_issue_id) is not null
+              ) eligibility
+            `)
+          );
+          if (!eligibility) throw new LinearAvailableWorkError("conflict");
+          const snapshot = createHash("sha256")
+            .update(JSON.stringify([accounts, eligibility.digest]))
+            .digest("hex");
           if (input.expectedSnapshot && snapshot !== input.expectedSnapshot)
             throw new LinearAvailableWorkError("conflict");
           const configured = accounts.some((account) =>
@@ -188,6 +214,11 @@ export function createLinearAvailableWorkRepository(database: Database = getDb()
                  : sql`null::uuid`
              })
              and not exists(select 1 from task_integration_source_links l where l.owner_id=${ownerId}::uuid and l.resource_id=r.id and l.provider='linear' and l.state='active')
+             and not ${linearPublicationBlocksCapture(ownerId, {
+               workspaceId: sql`r.provider_instance`,
+               kind: sql`r.resource_type`,
+               issueId: sql`r.immutable_resource_id`
+             })}
              and exists (
                select 1 from jsonb_array_elements(s.selected_scope->'teams') choice, jsonb_array_elements(o.projection->'teams') team
                 where choice->>'teamId'=team->>'id' and (
