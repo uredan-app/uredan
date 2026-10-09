@@ -9,12 +9,16 @@ import { linearHostSeed } from "./seeds";
 import { configuredQuickLinks } from "./quick-links";
 
 const parameters = new URLSearchParams(window.location.search);
-const seed = linearHostSeed(parameters.get("seed"));
+const initialSeed = linearHostSeed(parameters.get("seed"));
+const seed =
+  initialSeed && parameters.get("view") === "trash"
+    ? { ...initialSeed, trashed: true }
+    : initialSeed;
 const common = {
   initialTasks: seed ? [seed] : [],
   mode: "live" as const,
   workSourcesEnabled: true,
-  linearWorkSourcesEnabled: true,
+  linearWorkSourcesEnabled: parameters.get("linearEnabled") !== "false",
   entitlement: {
     state: "active" as const,
     canWrite: parameters.get("readOnly") !== "true",
@@ -28,12 +32,15 @@ const common = {
   }
 };
 const today = "2026-10-09";
+document.documentElement.dataset.colorMode =
+  parameters.get("appearance") === "dark" ? "dark" : "light";
 if (parameters.get("appearance") === "dark") document.documentElement.classList.add("dark");
 createRoot(document.getElementById("root")!).render(
   <>
     {parameters.get("host") === "tasks" ? (
       <TasksClient
         {...common}
+        offlineReplicaOwnerId={common.user.id}
         initialView={(parameters.get("view") ?? "all") as TasksClientProps["initialView"]}
         today={today}
         timeZone="Europe/Zagreb"

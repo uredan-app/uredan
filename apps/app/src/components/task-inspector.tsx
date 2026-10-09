@@ -90,6 +90,7 @@ import {
 import type { UpdateTaskInput } from "./planner-types";
 import { GmailTaskDraftAction } from "./gmail-task-draft-action";
 import { TaskAdvancedProperties } from "./task-advanced-properties";
+import { LinearTaskSources } from "./linear-task-sources";
 
 type TaskInspectorProps = {
   task: PlannerTask;
@@ -1729,6 +1730,14 @@ function TaskInspector({
             }
           />
         )}
+
+        <LinearTaskSources
+          taskId={task.id}
+          taskTitle={task.title}
+          ownerId={ownerId}
+          mode={mode}
+          online={online}
+        />
 
         {task.origin ? (
           <section

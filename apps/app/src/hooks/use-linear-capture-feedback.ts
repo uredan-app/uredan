@@ -154,6 +154,8 @@ export function useLinearCaptureFeedback(input: Input) {
                   };
                   // Sonner restores its previous focus on blur. Complete that
                   // handoff before the dialog applies its initial Close focus.
+                  // WebKit does not always focus a pointer-activated button.
+                  if (trigger.isConnected) trigger.focus({ preventScroll: true });
                   if (document.activeElement === trigger) trigger.blur();
                   if (dismissOpeningNotification) notifications.dismiss(scope.id);
                   current.current.onOpenTask(task, restoreFocus);

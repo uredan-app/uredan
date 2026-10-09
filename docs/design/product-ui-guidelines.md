@@ -3812,6 +3812,13 @@ These are implementation requirements; acceptance does not enable the provider.
   Add to... keeps the existing destination picker. Desktop drag accepts only a
   rendered writable deterministic destination and creates nothing before drop.
   Keyboard and touch use Add/Add to...; invalid drop never falls back.
+- Read retained Linear issue/project provenance at the existing bottom source
+  area of task details, independently of capture rollout. Keep the source title,
+  identifier, workspace/accounts, relationship and captured/last-confirmed times
+  distinct from local edits. Opening a validated available source uses a separate
+  tab; unavailable sources keep text without a guessed link. Lazy loading and
+  exact-task retry never block editing or move focus. Already loaded text remains
+  readable offline, with links disabled until an online read confirms them.
 - Create Linear issue is a secondary action inside existing task details. Use
   an inline editable review of exact account/workspace/team/title/description
   and optional project. Include notes only when explicitly selected. Explain

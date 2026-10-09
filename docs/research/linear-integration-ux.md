@@ -728,6 +728,92 @@ pass with 1,896 app tests and 59 service-dependent skips; all three builds, the
 final app rebuild, and the 52-migration/schema check pass. This verifies local
 composition, not provider consent, a configured live workspace or enablement.
 
+### Retained Linear source read refinement (2026-10-09)
+
+This LIN-07 refinement lets an owner inspect the retained issue/project source
+of a canonical task in existing task details. It adds zero standard planning,
+capture or completion steps. Source title, kind, identifier, workspace,
+independently authorized account labels, relationship and capture/confirmation
+times remain context; none changes task Status, duration, due date or content.
+
+Revalidated pattern evidence is the accepted GitHub/Gmail task-details source
+section and TaskOriginLink stories, including safe/unavailable links, narrow
+width and keyboard focus. ADR 0052, provider-neutral UI guidance and the original
+Linear research already accept exact source identity and local task ownership.
+The existing v2 source route/MCP reader supports bounded retained Linear and
+Gmail metadata independently of capture rollout. This is the exact established
+source-return pattern; another external workflow comparison would not change
+its insertion point. Brand/UI guidance confirms Stone light/dark surfaces,
+Figtree, existing neutral Layers glyph and 44 px narrow link targets. Local
+product and synthetic details evidence remains available; configured live
+Linear access remains unavailable.
+
+Choose one lazy exact-task v2 read in live task details and a separate shared
+Linear source-link primitive. Preserve legacy GitHub/Gmail rendering. Reject
+widening frozen TaskDTO v1 origin or the offline replica, loading source data
+for every task card, and adding another destination. Retained provenance stays
+readable when capture is disabled or an account is disconnected; only current,
+connected, available server projections expose an active validated source URL.
+A project stays one planning task, with a project source kind and no imported
+children. A changed local task title does not replace the retained source title.
+
+Source loading never blocks task editing and takes no focus. Empty results
+continue to add no provider section. The composed read-failure journey also
+revalidates pointer activation of View task in WebKit: finish the existing
+notification focus handoff before mounting details, including browsers that do
+not focus a clicked button. This keeps Close/Back initial focus authoritative.
+Loading/error/retry occupy the existing secondary source area; errors are
+bounded and retry performs only GET. Exact
+task/owner changes abort and invalidate old reads before they can display data.
+Read-only and trashed tasks may read provenance and open an available source;
+this read slice has no mutation or destructive action. Offline retains any
+already loaded text while disabling its external link; a never-loaded source
+requires going online rather than inventing an empty or available state. No
+new offline persistence or account cache is introduced.
+
+Keyboard and touch open the explicit source link in a separate tab. Closing
+existing details retains its established task/capture focus return. Source
+text wraps at 375 px and 200% zoom; connection/availability use text rather than
+color. Reduced motion requires no extra behavior because this primitive does
+not animate. Unavailable metadata states Source link unavailable and explains
+recovery through existing Integrations; it never substitutes a guessed URL.
+There is no optimistic task mutation, rollback, provider write, grant upgrade
+or automatic relink. Unlink/Undo remains a separate subsequent composition of
+the existing v2 local detach capability and accepted source confirmation/Undo
+pattern; this reader does not dispatch it.
+
+Verify shared link variants and accessibility before composing the feature:
+issue/project, created-from/attached, multiple/no account labels, connected,
+disconnected/unavailable, unsafe URL, narrow/dark/reduced-motion and keyboard.
+Then verify strict v2 mixed-provider parsing, exact task identity, bounded
+failure/retry, loading/empty/offline/read-only/Trash, owner/task/unmount and late
+responses, both actual hosts, retained sources after completion/movement,
+Chromium/WebKit desktop and 375 px touch, legacy GitHub/Gmail source behavior,
+ordinary editing, browser/MCP read parity and relevant root gates. Synthetic
+projection evidence does not certify provider consent or runtime registration.
+
+Implementation verification (2026-10-09): the shared source display passed its
+initial ten interaction/accessibility stories before composition, with an
+eleventh covering disconnected-and-offline recovery copy afterward. All 583
+Storybook cases pass. The focused reader, browser/MCP output parity, actual
+Planner/Tasks, task-inspector and feedback suite passes 126 cases. Sixty-five
+isolated real-host Chromium/WebKit desktop and Chromium 375 px touch journeys
+pass with zero retries/skips, including issue/project provenance, exact source
+read retry, capture-disabled/read-only context and actual Trash details without
+restore. Desktop, real dark-token and mobile screenshots were inspected.
+
+The composed journey exposed a WebKit pointer notification focus handoff, now
+completed before details mount. Fixtures now supply the real server-page owner
+prop and honor unscheduled/Trash reads and the dark token attribute. An existing
+wrong-account reconnect prototype story now waits for its scheduled focus
+restoration rather than asserting before the animation frame. Eight production
+mock capture/details/accessibility regressions pass; both Linear gates remain
+off. Root checks pass (1,945 app tests, 59 conditional integration skips), all
+three builds pass, and the 52-migration/schema check passes. Database adapters
+and versioned source-read/MCP semantics are unchanged. Unlink with Undo,
+outbound-created exclusion, configured-host certification and live provider
+conformance remain required; this slice does not register or enable Linear.
+
 ### Remaining implementation verification
 
 The additive Available work v3 read contract keeps one provider per request.
