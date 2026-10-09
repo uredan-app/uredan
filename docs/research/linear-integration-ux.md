@@ -1362,3 +1362,15 @@ linked provenance remains readable. Verify capture replay after rich metadata
 removal. Run package-boundary/MCP, schema, root checks and actual PR CI before
 merge. This does not certify scheduled freshness, provider lifecycle changes,
 live OAuth or outbound recovery.
+
+**Focused retention verification (2026-10-09).** All 180 cases in the seven-file
+Linear PostgreSQL suite pass, including 18 new retention cases. They prove
+issue/project stale-to-empty reads and stable identity after fresh confirmation;
+one- and ten-minute grace, eleven-minute purge, renewed observation versions
+and rejection of the old binding; fresh shared-account preservation; batch
+limits without metadata-cascade overreach; active/completed/Trash provenance;
+owner/provider isolation; both busy owner locks; deletion-fence expiry;
+transactional rollback after metadata-delete failure; malformed owner/batch
+rejection; and original receipt replay after unlink, with or without account
+disconnect, after rich metadata removal. Canonical task rows and detached source
+state remain unchanged. No route or scheduled job calls the port yet.
