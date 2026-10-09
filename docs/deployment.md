@@ -1093,7 +1093,7 @@ cooldown; the existing 120-second discovery lease owns actual provider work and
 coalesces competing coordinators. A crash before acquiring that lease becomes
 eligible after the cooldown. A crash during a read cannot commit progress and
 recovers after the lease expires. Paused, disconnected, revoked, permission-
-required and owner-deleting accounts are excluded; persisted provider backoff
+required, empty-resource and owner-deleting accounts are excluded; persisted provider backoff
 and active discovery leases prevent requests. The route has a 180-second host
 limit; each read retains the 110-second coordinator limit, 120-second provider
 session, ten-second individual request limit, 250-request and 7,500-resource
@@ -1109,7 +1109,7 @@ observations; incremental absence leaves unchanged observations alone. Up to
 ten active source links are checked by exact provider UUID per pass, rotating
 across completed and trashed tasks too. A validated null/out-of-scope response
 stales only the current account's observation, retaining resource identity,
-links and every local task field. Partial results, identity mismatch, stale
+links and every local task field. Partial results, session/context or identity mismatch, stale
 revision, expired/replaced lease, older projections and database failures never
 advance progress. The final transaction commits observations, watermark,
 complete-read time, rotation position, lease release and connection health

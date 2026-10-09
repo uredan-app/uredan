@@ -401,4 +401,19 @@ describePostgres("scheduled Linear progress and account isolation", () => {
     expect(await state()).toEqual([]);
     expect(await state(other, f.otherOwner)).toHaveLength(1);
   });
+  it("skips a valid team selection that excludes every project and unprojected issue", async () => {
+    await createLinearAdministrationRepository(harness.database).updateScope(f.owner, account, {
+      expectedGrantRevision: 1,
+      expectedScopeVersion: 1,
+      selectedScope: { teams: [{ teamId: f.team, projectIds: [], includeUnprojected: false }] }
+    });
+    expect(await repo().claimDueConnections([f.owner])).toEqual([]);
+    expect(await state()).toEqual([]);
+    expect(await repo().backlog([f.owner])).toEqual({
+      pendingConnections: 0,
+      oldestSyncSeconds: 0,
+      oldestReconciliationSeconds: 0,
+      backlogLimited: false
+    });
+  });
 });

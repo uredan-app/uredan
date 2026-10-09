@@ -497,4 +497,52 @@ describePostgres("scheduled route → application → Linear read adapter → Po
     expect(await (await run()).json()).toMatchObject({ attempted: 0, confirmed: 0, healthy: true });
     expect(t.fetch).toHaveBeenCalledTimes(calls);
   });
+  it("treats a workspace context change during the exact read as an incomplete refresh, not resource absence", async () => {
+    const t = fixture();
+    await link();
+    await run();
+    await due();
+    const before = await observed(),
+      old = await progress();
+    const original = t.fetch.getMockImplementation()!;
+    t.fetch.mockImplementation(async (url, init) => {
+      if (JSON.parse(init!.body as string).query !== linearWorkQueries.issue)
+        return original(url, init);
+      return Response.json({
+        data: {
+          viewer: {
+            ...t.wire.viewer,
+            organization: { ...t.wire.viewer.organization, urlKey: "renamed" }
+          },
+          issue: { ...t.wire.issue, url: "https://linear.app/renamed/issue/SYN-1" }
+        }
+      });
+    });
+    expect((await run()).status).toBe(503);
+    expect(await progress()).toEqual(old);
+    expect(await observed()).toEqual(before);
+  });
+  it("performs no provider read or progress write for a valid empty resource selection", async () => {
+    const t = fixture();
+    await createLinearAdministrationRepository(harness.database).updateScope(
+      f.ownerId,
+      account.connection.id,
+      {
+        expectedGrantRevision: 1,
+        expectedScopeVersion: 1,
+        selectedScope: { teams: [{ teamId: f.teamId, projectIds: [], includeUnprojected: false }] }
+      }
+    );
+    // Settings already invalidates the old selection. The scheduler must leave
+    // that committed state alone and perform no read for an empty scope.
+    const before = await observed();
+    expect(await (await run()).json()).toMatchObject({
+      configured: true,
+      attempted: 0,
+      healthy: true
+    });
+    expect(t.fetch).not.toHaveBeenCalled();
+    expect(await progress()).toEqual([]);
+    expect(await observed()).toEqual(before);
+  });
 });

@@ -1478,7 +1478,7 @@ archived resources, filtered `updatedAt` reads, exact UUID reads, fixed metadata
 selections and private single-use pagination. The observation coordinator owns
 connection leases, revision checks and persisted provider backoff. Stored
 browser/MCP readers and retained source details consume the same observations;
-there is no scheduled observation caller yet. The accepted Linear research and
+at the pre-implementation review there was no scheduled observation caller. The accepted Linear research and
 ADR 0052 cover the exact source-state pattern, so a new competitor comparison
 would not change this extension. Linear's official GraphQL, pagination,
 filtering and rate-limit guidance were revalidated on 2026-10-09: recent filtered
@@ -1535,18 +1535,20 @@ PostgreSQL regressions, safe migration/schema and package/MCP/root gates, builds
 and required exact-head PR CI. Actual live OAuth, hosted schedule/capacity,
 permission loss and outbound creation certification remain LIN-08/LIN-12 gates.
 
-**Implemented local verification.** All 225 Linear PostgreSQL cases and all 84
-app PostgreSQL cases pass against an isolated synthetic database, including 17
-new scheduling/progress cases and 21 real scheduled-route cases through the
+**Implemented local verification.** All 226 Linear PostgreSQL cases and all 86
+app PostgreSQL cases pass against an isolated synthetic database, including 18
+new scheduling/progress cases and 23 real scheduled-route cases through the
 fixed GraphQL adapter. The route cases verify shared available-item reads,
 complete/incremental omission, exact linked closure/cancel/archive/scope/access
 changes, unchanged active/completed/Trash task rows, later-page and partial-result
 rollback, changed grants/scopes/rollout and default-off/auth/cohort boundaries.
 The final successful exact read persists its quota reset and suppresses new
-requests until recovery. Concurrent queue selection, exact link rotation, owner
+requests until recovery. Workspace context changes fail the whole refresh,
+while a proven out-of-scope exact item becomes stale only for its account.
+Valid empty resource selections perform no provider or progress work. Concurrent queue selection, exact link rotation, owner
 deletion and owned cleanup
 are covered. Seventeen application cases and 36 focused telemetry/alert-policy
-cases pass. Root checks pass (2,107 app tests and 84 conditional PostgreSQL skips,
+cases pass. Root checks pass (2,107 app tests and 86 conditional PostgreSQL skips,
 with those integrations run separately), all three builds pass, and all 54
 expand-only migrations apply with schema parity. The existing ledger entries
 and schema objects remain unchanged. Actual hosted scheduling, alert delivery,

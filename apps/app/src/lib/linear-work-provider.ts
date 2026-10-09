@@ -170,6 +170,14 @@ export class LinearWorkProviderError extends Error {
   }
 }
 
+/** Only an exact resource checked against the selected read scope can prove
+ * this result. A session/context mismatch remains an incomplete refresh. */
+export class LinearWorkResourceOutOfScopeError extends LinearWorkProviderError {
+  constructor() {
+    super("scope_mismatch");
+  }
+}
+
 // These handles are single-use and private to a server-side read session. They
 // must never be accepted as browser/MCP cursors or serialized into persisted state.
 export type LinearProviderContinuation = Readonly<{ kind: "linear_provider_continuation" }>;
@@ -720,7 +728,7 @@ export function createLinearWorkProvider(input: {
       const kind = parse(z.enum(["issue", "project"]), value.kind, "invalid_context");
       const id = parse(linearUuidSchema, value.resourceId, "invalid_context");
       const scope = selected(value.scope);
-      if (!scopedFilter(scope, kind)) throw new LinearWorkProviderError("scope_mismatch");
+      if (!scopedFilter(scope, kind)) throw new LinearWorkResourceOutOfScopeError();
       const teamIds = scope.teams.map(({ teamId }) => teamId);
       const schema =
         kind === "issue"
@@ -740,7 +748,7 @@ export function createLinearWorkProvider(input: {
         !linearResourceInSelectedScopeV1(resource, scope) ||
         resource.teams.some(({ id }) => !teamIds.includes(id))
       )
-        throw new LinearWorkProviderError("scope_mismatch");
+        throw new LinearWorkResourceOutOfScopeError();
       resources += 1;
       return resource;
     }

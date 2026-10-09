@@ -37,6 +37,7 @@ import {
 import {
   createLinearWorkProvider,
   LinearWorkProviderError,
+  LinearWorkResourceOutOfScopeError,
   type LinearProviderContinuation
 } from "./linear-work-provider";
 import { annotateRouteTelemetry } from "./route-telemetry";
@@ -330,8 +331,8 @@ export function createLinearObservationService(dependencies: Dependencies = {}) 
             if (resources.length > 7_500) throw new LinearWorkProviderError("budget_exceeded");
           } catch (error) {
             if (
-              error instanceof LinearWorkProviderError &&
-              ["resource_unavailable", "scope_mismatch"].includes(error.code)
+              error instanceof LinearWorkResourceOutOfScopeError ||
+              (error instanceof LinearWorkProviderError && error.code === "resource_unavailable")
             )
               unavailableResourceIds.push(target.resourceId);
             else throw error;

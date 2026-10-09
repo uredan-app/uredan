@@ -11,6 +11,13 @@ const cohortSchema = z
   .min(1)
   .max(25)
   .refine((ids) => new Set(ids).size === ids.length);
+// A selected team can intentionally contain no selected projects and exclude
+// unprojected issues. It then has no read work, just like an empty team list.
+const selectedWork = sql`exists (
+  select 1 from jsonb_array_elements(s.selected_scope->'teams') picked(team)
+  where picked.team->'projectIds' <> '[]'::jsonb
+     or picked.team->'includeUnprojected' = 'true'::jsonb
+)`;
 function rows<T>(value: unknown): T[] {
   if (Array.isArray(value)) return value as T[];
   if (value && typeof value === "object" && "rows" in value && Array.isArray(value.rows))
@@ -55,7 +62,7 @@ export function createLinearReconciliationRepository(database: Database = getDb(
           left join ${linearConnectionSyncStates} pending on pending.owner_id=c.owner_id and pending.connection_id=c.id
           where s.owner_id in (${owners}) and c.owner_id in (${owners}) and p.owner_id in (${owners})
             and p.provider='linear' and p.provider_instance=s.workspace_id::text
-            and not coalesce(s.paused,false) and jsonb_array_length(s.selected_scope->'teams')>0
+            and not coalesce(s.paused,false) and ${selectedWork}
             and c.health not in ('revoked','reauthorization_required')
             and coalesce(c.state,'') not in ('connecting','paused','disconnected','permission_required')
             and not exists(select 1 from calendar_account_deletion_fences fence where fence.owner_id=c.owner_id and fence.claim_expires_at>clock_timestamp())
@@ -90,7 +97,7 @@ export function createLinearReconciliationRepository(database: Database = getDb(
             join integration_provider_subjects p on p.owner_id=c.owner_id and p.id=c.provider_subject_id
            where s.owner_id in (${owners}) and c.owner_id in (${owners}) and p.owner_id in (${owners})
              and p.provider='linear' and p.provider_instance=s.workspace_id::text
-             and not coalesce(s.paused,false) and jsonb_array_length(s.selected_scope->'teams') > 0
+             and not coalesce(s.paused,false) and ${selectedWork}
              and c.health not in ('revoked','reauthorization_required')
              and coalesce(c.state,'') not in ('connecting','paused','disconnected','permission_required')
              and not exists (select 1 from calendar_account_deletion_fences fence where fence.owner_id=s.owner_id and fence.claim_expires_at>clock_timestamp())
@@ -108,7 +115,7 @@ export function createLinearReconciliationRepository(database: Database = getDb(
             where pending.owner_id in (${owners}) and s.owner_id in (${owners}) and c.owner_id in (${owners}) and p.owner_id in (${owners})
               and p.provider='linear' and p.provider_instance=s.workspace_id::text
               and pending.next_sync_at <= clock_timestamp() and not coalesce(s.paused,false)
-              and jsonb_array_length(s.selected_scope->'teams') > 0
+              and ${selectedWork}
               and c.health not in ('revoked','reauthorization_required')
               and coalesce(c.state,'') not in ('connecting','paused','disconnected','permission_required')
               and (c.retry_not_before is null or c.retry_not_before <= clock_timestamp())
