@@ -154,6 +154,183 @@ export const workSourceAvailableListV2OutputSchema = workSourceAvailableListOutp
   })
   .strict();
 
+const linearFields = linearWorkResourceV1Schema.shape;
+// Frozen internal UUID transforms remain internal. Public schemas support JSON Schema.
+const linearWorkspaceV3Schema = linearFields.workspace.extend({ id: localIdSchema });
+const linearTeamV3Schema = linearFields.teams.element.extend({ id: localIdSchema });
+const linearProjectV3Schema = linearFields.project.unwrap().extend({ id: localIdSchema });
+export const linearAvailableWorkItemV3Schema = z
+  .object({
+    id: localIdSchema,
+    provider: z.literal("linear"),
+    itemKind: z.enum(["issue", "project"]),
+    title: linearFields.title,
+    identifier: linearFields.identifier,
+    workspace: linearWorkspaceV3Schema,
+    teams: z
+      .array(linearTeamV3Schema)
+      .min(1)
+      .max(100)
+      .refine((teams) => new Set(teams.map(({ id }) => id)).size === teams.length),
+    project: linearProjectV3Schema.nullable(),
+    parentIdentifier: linearFields.parentIdentifier,
+    providerState: linearFields.providerState.omit({ id: true }),
+    relationships: linearFields.relationships,
+    priority: linearFields.priority,
+    estimatePoints: linearFields.estimate,
+    dueDate: linearFields.dueDate,
+    startDate: linearFields.startDate,
+    targetDate: linearFields.targetDate,
+    archivedAt: linearFields.archivedAt,
+    accountLabels: z.array(boundedText(100)).min(1).max(25),
+    externalUrl: linearFields.externalUrl.nullable(),
+    providerUpdatedAt: linearFields.providerUpdatedAt,
+    lastConfirmedAt: linearFields.lastConfirmedAt,
+    stale: z.boolean(),
+    captureHandle: z
+      .string()
+      .min(1)
+      .max(2_048)
+      .regex(/^[A-Za-z0-9._-]+$/)
+      .nullable()
+  })
+  .strict()
+  .superRefine((value, context) => {
+    if (
+      (value.stale && (value.captureHandle || value.externalUrl)) ||
+      (!value.stale && (!value.captureHandle || !value.externalUrl))
+    )
+      context.addIssue({ code: "custom", message: "Capture requires a fresh source." });
+    if (value.externalUrl && new URL(value.externalUrl).pathname.split("/")[2] !== value.itemKind)
+      context.addIssue({ code: "custom", message: "Source kind and link must agree." });
+    if (
+      value.itemKind === "project" &&
+      (value.identifier ||
+        value.project ||
+        value.parentIdentifier ||
+        value.estimatePoints !== null ||
+        value.dueDate ||
+        value.relationships.includes("assigned") ||
+        ["triage", "unstarted"].includes(value.providerState.type))
+    )
+      context.addIssue({ code: "custom", message: "A project is one planning item." });
+    if (
+      value.itemKind === "issue" &&
+      (!value.identifier ||
+        value.teams.length !== 1 ||
+        value.startDate ||
+        value.targetDate ||
+        value.relationships.some(
+          (relationship) => relationship === "lead" || relationship === "member"
+        ) ||
+        ["planned", "paused"].includes(value.providerState.type))
+    )
+      context.addIssue({ code: "custom", message: "Issue context must remain distinct." });
+    if (
+      value.itemKind === "issue" &&
+      value.externalUrl &&
+      new URL(value.externalUrl).pathname.split("/")[3] !== value.identifier
+    )
+      context.addIssue({ code: "custom", message: "Issue identifier and link must agree." });
+  });
+
+export const linearAvailableListV3InputSchema = z
+  .object({
+    provider: z.literal("linear"),
+    query: z.string().trim().max(200).optional(),
+    facetQuery: z.string().trim().max(200).optional(),
+    connectionId: localIdSchema.optional(),
+    workspaceId: localIdSchema.optional(),
+    teamId: localIdSchema.optional(),
+    projectId: localIdSchema.optional(),
+    unprojectedOnly: z.boolean().optional().default(false),
+    itemKind: z.enum(["issue", "project"]).optional(),
+    state: z
+      .enum([
+        "active",
+        "all",
+        "triage",
+        "backlog",
+        "unstarted",
+        "started",
+        "planned",
+        "paused",
+        "completed",
+        "canceled",
+        "unknown"
+      ])
+      .optional()
+      .default("active"),
+    includeArchived: z.boolean().optional().default(false),
+    relationship: z.enum(["none", "assigned", "author", "lead", "member"]).optional(),
+    subIssues: z.enum(["all", "parents", "sub_issues"]).optional().default("all"),
+    updatedAfter: z.iso.datetime({ offset: true }).optional(),
+    pageSize: z.number().int().min(1).max(100).optional().default(50),
+    cursor: opaqueCursorSchema.optional()
+  })
+  .strict()
+  .superRefine((value, context) => {
+    if (value.projectId && value.unprojectedOnly)
+      context.addIssue({
+        code: "custom",
+        message: "Project and unprojected filters are exclusive."
+      });
+    if (
+      value.itemKind === "project" &&
+      (value.projectId ||
+        value.unprojectedOnly ||
+        value.subIssues !== "all" ||
+        value.relationship === "assigned" ||
+        ["triage", "unstarted"].includes(value.state))
+    )
+      context.addIssue({ code: "custom", message: "Issue refinements cannot filter projects." });
+    if (
+      value.itemKind === "issue" &&
+      (["lead", "member"].includes(value.relationship ?? "") ||
+        ["planned", "paused"].includes(value.state))
+    )
+      context.addIssue({ code: "custom", message: "Project refinements cannot filter issues." });
+  });
+const githubAvailableListV3InputSchema = workSourceAvailableListV2InputSchema.extend({
+  provider: z.literal("github")
+});
+export const workSourceAvailableListV3InputSchema = z.discriminatedUnion("provider", [
+  githubAvailableListV3InputSchema,
+  linearAvailableListV3InputSchema
+]);
+export const linearAvailableFacetsV3Schema = z
+  .object({
+    workspaces: z.array(linearWorkspaceV3Schema).max(25),
+    accounts: z
+      .array(
+        z
+          .object({
+            connectionId: localIdSchema,
+            workspaceId: localIdSchema,
+            label: boundedText(100),
+            state: z.enum(["healthy", "paused", "degraded"])
+          })
+          .strict()
+      )
+      .max(25),
+    teams: z.array(linearTeamV3Schema.extend({ workspaceId: localIdSchema })).max(100),
+    projects: z.array(linearProjectV3Schema.extend({ workspaceId: localIdSchema })).max(100),
+    limited: z.object({ teams: z.boolean(), projects: z.boolean() }).strict()
+  })
+  .strict();
+export const workSourceAvailableListV3OutputSchema = z.discriminatedUnion("provider", [
+  workSourceAvailableListV2OutputSchema.extend({ provider: z.literal("github") }),
+  z
+    .object({
+      provider: z.literal("linear"),
+      items: z.array(linearAvailableWorkItemV3Schema).max(100),
+      nextCursor: opaqueCursorSchema.nullable(),
+      sourcesConfigured: z.boolean(),
+      facets: linearAvailableFacetsV3Schema
+    })
+    .strict()
+]);
+
 const destinationAnchors = {
   beforeTaskId: localIdSchema.optional(),
   afterTaskId: localIdSchema.optional()
@@ -355,6 +532,10 @@ export const taskIntegrationSourceDetachV2InputSchema = taskIntegrationSourceDet
   .strict();
 
 export const workSourceCapabilitySchemasById = {
+  "work_sources.available.list_v3": {
+    input: workSourceAvailableListV3InputSchema,
+    output: workSourceAvailableListV3OutputSchema
+  },
   "work_sources.available.list": {
     input: workSourceAvailableListInputSchema,
     output: workSourceAvailableListOutputSchema
@@ -390,6 +571,12 @@ export const workSourceCapabilitySchemasById = {
 } as const;
 
 export type ExternalWorkItem = z.output<typeof externalWorkItemSchema>;
+export type LinearAvailableWorkItemV3 = z.output<typeof linearAvailableWorkItemV3Schema>;
+export type LinearAvailableListV3Input = z.output<typeof linearAvailableListV3InputSchema>;
+export type WorkSourceAvailableListV3Input = z.output<typeof workSourceAvailableListV3InputSchema>;
+export type WorkSourceAvailableListV3Output = z.output<
+  typeof workSourceAvailableListV3OutputSchema
+>;
 export type WorkSourceAvailableListInput = z.output<typeof workSourceAvailableListInputSchema>;
 export type WorkSourceAvailableListOutput = z.output<typeof workSourceAvailableListOutputSchema>;
 export type WorkSourceAvailableListV2Input = z.output<typeof workSourceAvailableListV2InputSchema>;

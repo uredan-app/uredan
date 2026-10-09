@@ -136,8 +136,7 @@ monotonic versions and one released lease. Lease expiry during persistence
 rolls back all batches. A complete omission only marks an observation stale;
 it never tombstones a resource or modifies a task/source link, including Trash.
 
-The writer is consumed by the internal refresh adapter below. Public browser/MCP
-discovery/capture contracts, generic link capture and retention cleanup remain
+The writer is consumed by the internal refresh adapter below. Versioned stored browsing is described below; generic link capture and retention cleanup remain
 separate implementation work. It creates no task, source link or provider issue
 and does not register or enable Linear.
 
@@ -172,6 +171,42 @@ Scope/grant/claim changes cannot be overwritten by an older failure report.
 Owner sweeps run at most 25 independently owned accounts sequentially and
 isolate one account's failure. No content, token or provider cursor appears in
 their status results or telemetry.
+
+The additive `work_sources.available.list_v3` capability exposes authenticated
+`GET /api/work-sources/available/v3` and MCP `work_items_available_v3` with the
+same owner principal and `work-sources:read` permission. A required provider
+selects GitHub's unchanged v2 row/filter semantics or Linear's issue/project
+projection. Linear includes selected workspace/team/project, provider status,
+account relationships, parent display context, source dates and `estimatePoints`.
+No source property silently becomes a local task property.
+
+Stored reads make no provider request and create no task or link. The exact
+manifest and owner rollout still fence every Linear read, so the runtime's
+unregistered Linear provider remains unavailable. Default results are active,
+unlinked selected work; explicit filters cover state, archived items, relationship,
+workspace/team/project, unprojected issues, top-level/sub-issues, updated date and
+literal search. Exact resources appear once across independently authorized
+accounts. Latest provider metadata controls state refinements, rather than an
+older account's former active state. Active links in Trash remain linked.
+
+Linear pages use a ten-minute purpose-separated HMAC cursor over normalized
+filters, owner, account/scope/grant and confirmed snapshot digests, plus a local
+keyset. They never expose a provider continuation. A refresh or changed authority
+requires reload. Facets expose at most 25 accounts/workspaces and 100 observed
+selected teams/projects with explicit truncation flags. Bounded literal `facetQuery` searches observed
+choice names, including choices beyond the initial hundred; they are not a complete
+workspace catalog. The database reads one consistent snapshot and bounds page
+metadata to eight MiB before returning projections.
+
+Paused, degraded, stale and expired current-scope metadata can remain readable
+until maintenance, with a stale state, no active URL and no capture handle.
+Removed scope, obsolete grant, revoked/disconnected accounts, tombstones and an
+owner-deletion fence exclude discovery. Fresh rows carry an owner-bound ten-minute
+signed handle over the local resource/account and grant/scope/observation versions.
+The future capture capability must revalidate all authority and writable access;
+these display fields or handles alone create nothing. Signing uses the identity
+keyring with distinct cursor/capture purposes and accepts retained rotation keys.
+GitHub's old cursor and capture authority remain on the legacy transition path.
 
 Linear selection changes use the exact owner/connection, grant revision and
 scope version. A successful edit increments that version transactionally,

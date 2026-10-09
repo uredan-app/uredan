@@ -330,6 +330,44 @@ provider consent and production registration remain live conformance gates.
 
 ### Remaining implementation verification
 
+The additive Available work v3 read contract keeps one provider per request.
+GitHub retains its v2 row and refinement semantics; Linear rows carry workspace,
+team, optional project and parent context, normalized provider status, verified
+account relationships, source dates and explicitly named estimate points.
+Workspace/team/project/status/relationship/sub-issue filters and bounded search
+reuse the existing panel refinements. Projects remain one planning item. The
+default is active unlinked work, including Triage and Backlog; completed,
+canceled, archived and unknown states require an explicit broader refinement.
+
+Linear pagination reads stored complete snapshots rather than making a provider
+request on each Load more. Its ten-minute signed cursor binds the owner, exact
+refinements and current account/scope/grant snapshot. Changed authority or a
+refresh requires an explicit reload; no mixed snapshot is silently appended.
+Independent accounts deduplicate exact resources. Current-scope stale, paused,
+degraded or expired metadata remains readable until maintenance removes it,
+with no capture handle or active source link. Removed scope, revoked authority,
+disconnected accounts and tombstoned resources cannot authorize discovery.
+Fresh rows receive a ten-minute, owner-bound, purpose-separated signed capture
+handle over local resource/account and observation/grant/scope versions. Titles,
+URLs, filter IDs and displayed context cannot substitute for capture authority.
+
+This API slice adds zero entry/selection/confirmation/focus steps and no shared
+UI or animation. LIN-06 will compose it into the existing responsive, keyboard
+and touch panel; its loading, empty, stale, account recovery, read-only and
+reload states must follow the accepted baseline. Read-only owners can browse;
+task capture remains a separate writable capability. Bounded owner-scoped
+facets include explicit truncation indicators so unavailable search choices are
+not presented as a complete workspace catalog. Literal facet search can retrieve
+observed choices outside the initial hundred without fetching a provider catalog. Rollback removes only the new
+callers and leaves old GitHub contracts and retained sources intact.
+
+Verification covers browser/MCP contract parity, strict provider-specific
+filters, owner isolation, signed-cursor/handle tampering, expiry and rotation,
+current scope/grant/permission/pause/deletion fences, exact cross-account
+deduplication, linked items including Trash, stable keyset paging, points and
+project timeframe preservation, and bounded facet output. Provider polling and
+live conformance remain separate work; synthetic reads cannot enable Linear.
+
 The internal refresh adapter now joins the bounded issue/project read session
 to that transaction. Synthetic provider-to-PostgreSQL cases cover complete
 commit, partial GraphQL errors preserving the prior snapshot, independent

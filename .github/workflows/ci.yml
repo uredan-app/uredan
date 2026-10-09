@@ -283,6 +283,7 @@ jobs:
           tests/linear-credentials.integration.test.ts
           tests/linear-observations.integration.test.ts
           tests/linear-task-sources.integration.test.ts
+          tests/linear-available-work.integration.test.ts
           tests/gmail-current-message-capture.integration.test.ts
           tests/external-drafts.integration.test.ts
           tests/external-work-source-link-writer.integration.test.ts

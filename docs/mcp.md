@@ -34,6 +34,7 @@ environment-specific OAuth configuration passes validation. The Settings
 | `calendar_event_set_planner_visibility` | `calendar:write`                       | Dismiss or restore one event in Planner                 |
 | `calendar_event_create_task`            | `tasks:write`                          | Explicitly create one populated Uredan task             |
 | `work_items_available`                  | `work-sources:read`                    | Active unlinked GitHub issues and pull requests         |
+| `work_items_available_v3`               | `work-sources:read`                    | Provider-specific GitHub/Linear stored browsing         |
 | `work_items_available_v2`               | `work-sources:read`                    | Refined Available work; may include Discussions         |
 | `work_item_create_task`                 | `work-sources:read` + `tasks:write`    | Explicit atomic task creation and source link           |
 | `task_integration_sources_list_v2`      | `tasks:read`                           | Retained Gmail and Linear issue/project provenance      |
@@ -63,6 +64,13 @@ creates a distinct Uredan task; it never changes the provider event.
 Discovery and capture work-source tools are registered only while the work-source platform gate is
 enabled. GitHub items are read-only projections; task creation is explicit,
 idempotent, owner-scoped, and requires both source-read and task-write grants.
+The additive `work_items_available_v3` requires a provider and preserves GitHub
+v2 semantics. Linear uses distinct issue/project context, points, bounded owner
+facets and signed local pagination/capture handles. Reads create no task/link
+and make no provider request; stale metadata has no active link or capture handle.
+Exact runtime registration and the owner rollout fence Linear separately, so
+valid flags alone cannot enable this unregistered provider. Browser and MCP can
+exchange its cursor, while changed filters/authority require reload.
 Unlinking removes only Uredan's association and never changes either record's
 content. The provider kill switch also fails task creation closed.
 The additive retained-source v2 tools register whenever the MCP transport is

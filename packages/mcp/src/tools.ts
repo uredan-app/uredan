@@ -170,6 +170,7 @@ const safeExternalDraftErrorMessages: Record<ApplicationErrorCode, string> = {
 const workSourceTitles: Record<WorkSourceCapabilityId, string> = {
   "work_sources.available.list": "List available work",
   "work_sources.available.list_v2": "List and refine available work",
+  "work_sources.available.list_v3": "Browse GitHub or Linear work",
   "work_sources.items.create_task": "Create task from work item",
   "tasks.external_source.unlink": "Unlink external task source",
   "tasks.integration_sources.list_v1": "List task integration sources",
@@ -205,6 +206,8 @@ async function executeWorkSourceCapability(
     return application.listAvailable(principal, input as never);
   if (id === "work_sources.available.list_v2")
     return application.listAvailableV2(principal, input as never);
+  if (id === "work_sources.available.list_v3")
+    return application.listAvailableV3(principal, input as never);
   if (id === "work_sources.items.create_task")
     return application.createTask(principal, input as never);
   if (id === "tasks.integration_sources.list_v1")
@@ -1103,6 +1106,7 @@ export function registerUredanMcpTools(
             destructiveHint: false,
             idempotentHint: true,
             openWorldHint:
+              id !== "work_sources.available.list_v3" &&
               id !== "tasks.integration_sources.list_v2" &&
               id !== "tasks.integration_sources.detach_v2"
           },
