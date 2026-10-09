@@ -1,8 +1,13 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { InboxIcon } from "lucide-react";
+import { InboxIcon, LayersIcon } from "lucide-react";
+import { useState } from "react";
 import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 
-import { AvailableWorkPanel } from "./available-work-panel";
+import {
+  AvailableWorkPanel,
+  type LinearAvailableWorkItem,
+  type LinearAvailableWorkRefinements
+} from "./available-work-panel";
 import { GitHubIcon } from "./github-icon";
 import { WorkSourceTabs } from "./work-source-tabs";
 
@@ -368,5 +373,293 @@ export const DiscussionItemNarrow: Story = {
     const canvas = within(canvasElement);
     await expect(canvas.getByRole("tab", { name: "Discussions" })).toBeVisible();
     await expect(canvasElement.scrollWidth).toBeLessThanOrEqual(canvasElement.clientWidth);
+  }
+};
+
+const linearIssue: LinearAvailableWorkItem = {
+  id: "10000000-0000-4000-8000-000000000010",
+  provider: "linear",
+  title: "Review planner interactions",
+  itemKind: "issue",
+  identifier: "SYN-42",
+  workspace: { id: "workspace", name: "Synthetic workspace" },
+  teams: [{ id: "team", key: "SYN", name: "Synthetic team" }],
+  project: { id: "project", name: "Planner improvements" },
+  parentIdentifier: "SYN-1",
+  providerState: { name: "In progress", type: "started" },
+  relationships: ["assigned"],
+  priority: 2,
+  estimatePoints: 5,
+  dueDate: "2026-10-12",
+  startDate: null,
+  targetDate: null,
+  archivedAt: null,
+  accountLabels: ["Synthetic account"],
+  externalUrl: "https://linear.app/synthetic/issue/SYN-42",
+  stale: false,
+  captureHandle: "synthetic-ui-only-handle"
+};
+const linearProject: LinearAvailableWorkItem = {
+  ...linearIssue,
+  id: "10000000-0000-4000-8000-000000000011",
+  title: "Planner improvements",
+  itemKind: "project",
+  identifier: null,
+  project: null,
+  parentIdentifier: null,
+  providerState: { name: "Planned", type: "planned" },
+  relationships: ["lead", "member"],
+  priority: null,
+  estimatePoints: null,
+  dueDate: null,
+  targetDate: { kind: "timeframe", label: "Q4 2026", precision: "quarter" },
+  externalUrl: "https://linear.app/synthetic/project/planner-improvements/overview"
+};
+const linearRefinements: LinearAvailableWorkRefinements = {
+  filters: {
+    itemKind: "all",
+    workspaceId: "all",
+    connectionId: "all",
+    teamId: "all",
+    projectId: "all",
+    unprojectedOnly: false,
+    state: "active",
+    relationship: "all",
+    subIssues: "all",
+    includeArchived: false,
+    updated: "any",
+    facetQuery: ""
+  },
+  workspaces: [linearIssue.workspace],
+  accounts: [
+    {
+      connectionId: "account",
+      workspaceId: "workspace",
+      label: "Synthetic account",
+      state: "healthy"
+    }
+  ],
+  teams: [{ ...linearIssue.teams[0]!, workspaceId: "workspace" }],
+  projects: [{ id: "project", workspaceId: "workspace", name: "Planner improvements" }],
+  limited: { teams: false, projects: false },
+  onChange: fn()
+};
+const linearSourceTabs = (
+  <WorkSourceTabs
+    value="linear"
+    tabs={[
+      {
+        id: "braindump",
+        label: "Braindump",
+        icon: <InboxIcon />,
+        panelId: "available-work-braindump-content"
+      },
+      {
+        id: "github",
+        label: "GitHub",
+        icon: <GitHubIcon />,
+        panelId: "available-work-github-content"
+      },
+      {
+        id: "linear",
+        label: "Linear",
+        icon: <LayersIcon />,
+        panelId: "available-work-linear-content"
+      }
+    ]}
+    onValueChange={fn()}
+  />
+);
+const linearArgs = {
+  provider: "linear" as const,
+  id: "available-work-linear",
+  items: [linearIssue, linearProject],
+  linear: linearRefinements,
+  sourceNavigation: linearSourceTabs,
+  onQueryChange: fn(),
+  onItemDragStart: fn()
+};
+
+export const LinearMixedKinds: Story = {
+  args: linearArgs,
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    await waitFor(() =>
+      expect(canvas.getByRole("complementary", { name: "Linear available work" })).toBeVisible()
+    );
+    await expect(canvas.getByRole("tab", { name: "Linear" })).toHaveAttribute(
+      "aria-selected",
+      "true"
+    );
+    await expect(canvas.getByRole("tab", { name: "Projects" })).toBeVisible();
+    await expect(canvas.queryByRole("tab", { name: "Pull requests" })).not.toBeInTheDocument();
+    await expect(canvas.getByText("5 points", { exact: false })).toBeVisible();
+    await expect(canvas.getByText("Source target: Q4 2026")).toBeVisible();
+    await expect(canvas.getByText("Sub-issue of SYN-1")).toBeVisible();
+    await expect(canvas.getByText("Add creates one linked planning task.")).toBeVisible();
+    await expect(
+      canvas.getByRole("link", { name: `Open ${linearProject.title} in Linear` })
+    ).toHaveAttribute("href", linearProject.externalUrl!);
+    await userEvent.click(
+      canvas.getByRole("button", { name: `Add ${linearProject.title} to Today` })
+    );
+    await expect(args.onAdd).toHaveBeenCalledWith(linearProject);
+    await userEvent.click(canvas.getByRole("tab", { name: "Projects" }));
+    await expect(args.linear!.onChange).toHaveBeenCalledWith({
+      itemKind: "project",
+      unprojectedOnly: false
+    });
+  }
+};
+export const LinearFilters: Story = {
+  args: linearArgs,
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement),
+      body = within(canvasElement.ownerDocument.body);
+    const filter = canvas.getByRole("button", {
+      name: "Filter Linear work, no additional filters"
+    });
+    await userEvent.click(filter);
+    const menu = await body.findByRole("menu", { name: "Filter Linear work" });
+    await waitFor(() =>
+      expect(
+        within(menu).getByRole("searchbox", { name: "Search teams and projects" })
+      ).toBeVisible()
+    );
+    await userEvent.click(within(menu).getByRole("menuitem", { name: /Project membership/ }));
+    const projectMenu = await body.findByRole("menu", { name: "Project membership filter" });
+    await userEvent.click(
+      within(projectMenu).getByRole("menuitemradio", { name: "Issues without a project" })
+    );
+    await expect(args.linear!.onChange).toHaveBeenCalledWith({
+      unprojectedOnly: true,
+      projectId: "all",
+      itemKind: "issue"
+    });
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(filter).toHaveFocus());
+  }
+};
+export const LinearUnavailableSource: Story = {
+  args: {
+    ...linearArgs,
+    items: [{ ...linearIssue, stale: true, captureHandle: null, externalUrl: null }]
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.queryByRole("link", { name: /in Linear/ })).not.toBeInTheDocument();
+    await expect(
+      canvas.getByRole("button", { name: `Add ${linearIssue.title} to Today` })
+    ).toBeDisabled();
+    await expect(
+      canvas.getByRole("button", { name: `Add ${linearIssue.title} to another destination` })
+    ).toBeDisabled();
+    await expect(canvasElement.querySelector("[data-available-work-item]")).toHaveAttribute(
+      "draggable",
+      "false"
+    );
+  }
+};
+export const LinearUnknownStatus: Story = {
+  args: {
+    ...linearArgs,
+    items: [
+      {
+        ...linearIssue,
+        providerState: { name: "Future state", type: "unknown" },
+        captureHandle: null
+      }
+    ]
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await waitFor(() => expect(canvas.getByText(/Unsupported source status/)).toBeVisible());
+    await expect(
+      canvas.getByRole("button", { name: `Add ${linearIssue.title} to Today` })
+    ).toBeDisabled();
+  }
+};
+export const LinearPendingRowError: Story = {
+  args: {
+    ...linearArgs,
+    busyItemIds: [linearIssue.id],
+    rowErrors: { [linearProject.id]: "Available work changed. Reload and try again." }
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(
+      canvas.getByRole("button", { name: `Adding ${linearIssue.title} to Today` })
+    ).toBeDisabled();
+    await expect(
+      canvas.getByRole("button", { name: `Add ${linearProject.title} to Today` })
+    ).toBeEnabled();
+    await waitFor(() =>
+      expect(canvas.getByText("Available work changed. Reload and try again.")).toBeVisible()
+    );
+  }
+};
+export const LinearReadOnlyNarrow: Story = {
+  globals: { viewport: { value: "mobile1", isRotated: false } },
+  args: { ...linearArgs, readOnly: true },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const add = canvas.getByRole("button", { name: `Add ${linearProject.title} to Today` });
+    await expect(add).toBeDisabled();
+    await expect(add.getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
+    await expect(canvasElement.scrollWidth).toBeLessThanOrEqual(canvasElement.clientWidth);
+  }
+};
+export const LinearLoading: Story = { args: { ...linearArgs, items: [], loading: true } };
+export const LinearEmpty: Story = { args: { ...linearArgs, items: [] } };
+export const LinearNoMatch: Story = {
+  args: { ...linearArgs, items: [], query: "Nothing matches" }
+};
+export const LinearError: Story = {
+  args: {
+    ...linearArgs,
+    error: "Linear needs attention. Reconnect this account in Settings.",
+    onRetry: fn()
+  }
+};
+export const LinearLimitedChoices: Story = {
+  args: {
+    ...linearArgs,
+    linear: { ...linearRefinements, limited: { teams: true, projects: true } }
+  }
+};
+
+function LinearFocusExample() {
+  const [items, setItems] = useState([linearIssue, linearProject]);
+  return (
+    <AvailableWorkPanel
+      {...linearArgs}
+      items={items}
+      destinations={[]}
+      planningOptions={[]}
+      onAdd={(item) => setItems((current) => current.filter(({ id }) => id !== item.id))}
+      onAddTo={fn()}
+      onAddToPlanning={fn()}
+      defaultDestinationLabel="Today"
+    />
+  );
+}
+export const LinearFocusAfterRemoval: Story = {
+  render: () => <LinearFocusExample />,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(
+      canvas.getByRole("button", { name: `Add ${linearIssue.title} to Today` })
+    );
+    await waitFor(() =>
+      expect(
+        canvas.getByRole("link", { name: `Open ${linearProject.title} in Linear` })
+      ).toHaveFocus()
+    );
+    await userEvent.click(
+      canvas.getByRole("button", { name: `Add ${linearProject.title} to Today` })
+    );
+    await waitFor(() =>
+      expect(canvas.getByRole("searchbox", { name: "Search available work" })).toHaveFocus()
+    );
   }
 };
