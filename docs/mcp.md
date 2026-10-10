@@ -46,6 +46,15 @@ environment-specific OAuth configuration passes validation. The Settings
 | `preferences_get`                       | `preferences:read`                     | Saved timezone, color mode, and visual theme                 |
 | `preferences_update`                    | `preferences:write`                    | Strict partial update of those preferences                   |
 
+`external_issue_review_prepare_v2` shares the task-details browser's configured-default
+review. It resolves the selected team's exact default or Triage, binds a distinct
+v2 content/catalog digest and owner-bound expiring handle, and makes no publishing
+call. It requires `external-issue-reviews:read` and `tasks:read`; creation retains
+its separate capability and authority. Metadata and prepared-review evidence
+flags remain false, and production rollout stays default-off. The original
+`external_issue_review_prepare_v1` remains available under its frozen schema and
+documented-default projection.
+
 `external_issue_review_prepare_v1` shares the browser's versioned issue-review
 application and requires `tasks:read` plus `external-issue-reviews:read`.
 It is exposed only while Linear's creation policy is configured; exact provider

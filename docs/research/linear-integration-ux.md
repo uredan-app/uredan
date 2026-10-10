@@ -1,5 +1,45 @@
 # Linear integration UX impact
 
+## Configured-default browser and MCP review v2 impact (2026-10-11)
+
+**Outcome and existing journey.** The occasional task-details issue review must
+show the selected team's configured default, or Triage when enabled. Revalidate
+the accepted inline review, its shared stories and task action tests, the v2
+metadata resolver, and the dated live default evidence. This is the same
+Linear/Gmail review pattern already investigated here; no new workflow or
+competitor comparison is needed. The Stone/Figtree/Base UI guidance, assets and
+tokens remain appropriate. Ordinary planning, task editing, capture and
+completion gain zero steps.
+
+**Decision and alternatives.** Add `external_issue_reviews.prepare_v2`, a distinct
+browser endpoint and MCP tool, with domain-separated handles and digests. Reuse
+the common owner/task/grant/scope/catalog/content checks while preserving every
+v1 input, output and digest. The task action consumes v2 and displays its exact
+default name. Reject rewriting v1, guessing Backlog/Todo, forcing a hidden state,
+or treating a resolved default as publishing authority. Both metadata evidence
+flags and review publication authority remain false. Installing the separately
+gated publication driver is the next implementation step.
+
+**States and data contract.** Entry, edited fields, explicit notes selection,
+prepare/reprepare, cancel, focus return and permission handoff remain unchanged.
+Desktop, 375 px, touch, keyboard, zoom and reduced motion retain the existing
+shared component. Loading, empty destinations, errors, expired/stale handles,
+offline and read-only behavior preserve edits and fail closed. Missing,
+incomplete or changed defaults reject preparation or invalidate the review.
+The same server checks task version, retained Linear source, owner, independent
+account, workspace/viewer, selected team/project, policy and grant revisions.
+Preparation retains no title/description and makes no provider mutation. Cancel
+has no external effect; rollback restores v1 consumers while keeping v2 inert.
+
+**Verification plan.** Preserve the v1 suite; verify v2 configured Todo/Triage,
+default/catalog/content and identity changes, cross-version and cross-owner
+handle rejection, expiry/key rotation, browser/MCP parity and least scopes.
+Verify the browser client mirror and actual task action consume v2 without an
+enabled Create control. Exercise the full existing review/cancel/permission
+journey on desktop and touch, including 375 px and keyboard. Run the relevant
+root, architecture, MCP, database and build gates. Live second-user/workspace
+tests retain the accepted postdeployment sequence and are not claimed here.
+
 Status: accepted design for implementation under
 [ADR 0052](../adr/0052-linear-work-sources-and-reviewed-issue-creation.md).
 Reviewed 2026-10-09 for [feature #660](https://github.com/uredan-app/uredan/issues/660)

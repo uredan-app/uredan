@@ -1,6 +1,9 @@
 import {
   ApplicationError,
   createIssueReviewApplication,
+  createIssueReviewApplicationV2,
+  resolveLinearIssueDestinationContextV2,
+  type IssueReviewApplicationPorts,
   resolveLinearIssueDestinationContextV1,
   type UredanApplicationService
 } from "@uredan/application";
@@ -24,7 +27,7 @@ const input = {
   projectId: null,
   fields: { title: "Reviewed title", description: "Explicit content" }
 };
-function setup() {
+function setup(version: 1 | 2 = 1) {
   const destination = resolveLinearIssueDestinationContextV1({
     workspace: { id: owner, name: "Workspace" },
     viewerId: owner,
@@ -46,7 +49,7 @@ function setup() {
     lastConfirmedAt: now.toISOString()
   });
   const read = vi.fn(async () => ({ destination, project: null }));
-  const application = createIssueReviewApplication({
+  const ports: IssueReviewApplicationPorts = {
     appOrigin: "https://app.uredan.test",
     clock: () => now,
     assertAvailable: async () => {},
@@ -81,8 +84,53 @@ function setup() {
         throw new Error();
       }
     }
+  };
+  const applicationV1 = createIssueReviewApplication(ports);
+  const readV2 = vi.fn(async () => ({
+    destination: resolveLinearIssueDestinationContextV2({
+      workspace: destination.workspace,
+      viewerId: destination.viewerId,
+      team: destination.team,
+      teamUpdatedAt: destination.teamUpdatedAt,
+      selectedTeam: destination.selectedTeam,
+      lastConfirmedAt: destination.lastConfirmedAt,
+      triageEnabled: false,
+      triageState: null,
+      defaultState: {
+        id: taskId,
+        name: "Todo",
+        type: "unstarted",
+        position: 1,
+        updatedAt: now.toISOString(),
+        teamId
+      },
+      states: [
+        {
+          id: taskId,
+          name: "Todo",
+          type: "unstarted",
+          position: 1,
+          updatedAt: now.toISOString(),
+          teamId
+        }
+      ]
+    }),
+    project: null
+  }));
+  const applicationV2 = createIssueReviewApplicationV2({
+    ...ports,
+    destinations: { read: readV2 },
+    handles: {
+      seal: async () => "opaque-v2-review".repeat(8),
+      open: async () => {
+        throw new Error();
+      }
+    }
   });
-  const factory = vi.fn(async (_principal: unknown) => application);
+  const application = version === 1 ? applicationV1 : applicationV2;
+  const factoryV1 = vi.fn(async (_principal: unknown) => applicationV1);
+  const factoryV2 = vi.fn(async (_principal: unknown) => applicationV2);
+  const factory = version === 1 ? factoryV1 : factoryV2;
   const audit = { start: vi.fn(async () => {}), finish: vi.fn(async () => {}) };
   const limiter = { consume: vi.fn(async () => {}) };
   const configs = new Map<string, Record<string, unknown>>();
@@ -104,7 +152,8 @@ function setup() {
     application: { execute: vi.fn() } as unknown as UredanApplicationService,
     audit,
     rateLimiter: limiter,
-    issueReviewApplicationFor: factory
+    issueReviewApplicationFor: factoryV1,
+    issueReviewApplicationV2For: factoryV2
   });
   const authInfo: AuthInfo = {
     token: "opaque",
@@ -113,7 +162,7 @@ function setup() {
     extra: { ownerId: owner, grantId: "grant" }
   };
   return {
-    callback: callbacks.get("external_issue_review_prepare_v1")!,
+    callback: callbacks.get(`external_issue_review_prepare_v${version}`)!,
     configs,
     callbacks,
     application,
@@ -121,12 +170,12 @@ function setup() {
     audit,
     limiter,
     authInfo,
-    read
+    read: version === 1 ? read : readV2
   };
 }
-describe("MCP issue-review adapter", () => {
+describe.each([1, 2] as const)("MCP issue-review adapter v%s", (version) => {
   it("uses the same application review and validates its complete output", async () => {
-    const x = setup();
+    const x = setup(version);
     const result = await x.callback(input, { authInfo: x.authInfo });
     expect(result.isError).not.toBe(true);
     expect(result.structuredContent).toMatchObject({
@@ -141,7 +190,7 @@ describe("MCP issue-review adapter", () => {
       ownerId: string;
     };
     expect(principal).toMatchObject({ transport: "mcp", ownerId: owner });
-    expect(x.configs.get("external_issue_review_prepare_v1")).toMatchObject({
+    expect(x.configs.get(`external_issue_review_prepare_v${version}`)).toMatchObject({
       annotations: { readOnlyHint: true, destructiveHint: false },
       _meta: { "uredan/requiredScopes": ["external-issue-reviews:read", "tasks:read"] }
     });
@@ -153,7 +202,7 @@ describe("MCP issue-review adapter", () => {
   it.each(["missing_auth", "task_only", "review_only", "gmail_permission", "task_write"])(
     "rejects %s before application construction",
     async (kind) => {
-      const x = setup();
+      const x = setup(version);
       const scopes =
         kind === "review_only"
           ? ["external-issue-reviews:read"]
@@ -172,7 +221,7 @@ describe("MCP issue-review adapter", () => {
     }
   );
   it("rejects foreign owner task using the application owner predicate", async () => {
-    const x = setup();
+    const x = setup(version);
     const result = await x.callback(input, {
       authInfo: { ...x.authInfo, extra: { ownerId: account, grantId: "other-grant" } }
     });
@@ -180,7 +229,7 @@ describe("MCP issue-review adapter", () => {
     expect(x.read).not.toHaveBeenCalled();
   });
   it("rejects unsupported exported fields and sanitizes raw errors", async () => {
-    const x = setup();
+    const x = setup(version);
     expect(
       (
         await x.callback(
@@ -196,7 +245,7 @@ describe("MCP issue-review adapter", () => {
     expect(JSON.stringify(result)).not.toContain("private raw");
   });
   it("rejects invalid output rather than claiming a prepared review", async () => {
-    const x = setup();
+    const x = setup(version);
     vi.spyOn(x.application, "prepare").mockResolvedValue({ publicationAuthorized: true } as never);
     expect((await x.callback(input, { authInfo: x.authInfo })).isError).toBe(true);
   });

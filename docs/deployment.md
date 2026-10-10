@@ -989,8 +989,12 @@ then permits only identified synthetic owners to validate the exact deployed
 version, with read/create independently gated and separate production OAuth
 credentials. Independent-identity evidence is deferred, not passed or waived;
 complete it before expansion beyond that synthetic cohort. The current unavailable
-publication runtime still requires the versioned configured-default review and
-installed exact dispatcher/resolver before any synthetic create smoke.
+publication runtime still requires an installed exact dispatcher/resolver before
+any synthetic create smoke. Task details now uses the separately versioned
+`external_issue_reviews.prepare_v2` and `external_issue_review_prepare_v2` contract
+to bind/disclose the configured team default or Triage. Frozen v1 remains exact;
+preparation and metadata retain false publication/evidence flags, the Create
+control remains unavailable, and all production rollout gates remain default-off.
 
 The reserved configuration uses `UREDAN_WORK_SOURCES_ENABLED`,
 `UREDAN_LINEAR_MODE=live`, an explicit environment-specific

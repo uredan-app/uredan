@@ -644,6 +644,12 @@ export * from "./integrations/linear/retention-v1";
 export * from "./integrations/linear/reconciliation-v1";
 
 export * from "./issue-reviews/schemas";
+export * from "./issue-reviews/schemas-v2";
+export {
+  createIssueReviewApplicationV2,
+  type IssueReviewApplicationV2,
+  type IssueReviewApplicationV2Ports
+} from "./issue-reviews/service-v2";
 export {
   createIssueReviewApplication,
   type IssueReviewApplication,

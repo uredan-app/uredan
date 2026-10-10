@@ -117,3 +117,24 @@ export function linearPreparedReview(
     reviewHandle: "synthetic-review-handle-".repeat(2)
   };
 }
+
+export function linearPreparedReviewV2(
+  input?: Parameters<typeof linearPreparedReview>[0]
+): import("../src/lib/linear-issue-review-v2-client").LinearIssueReviewV2 {
+  const previous = linearPreparedReview(input);
+  const { apiDefaultCandidate: _previousDefault, ...destination } = previous.destination;
+  return {
+    ...previous,
+    destination: {
+      ...destination,
+      version: 2,
+      triageEnabled: false,
+      effectiveDefaultCandidate: {
+        id: reviewIds.workflowState,
+        name: "Todo",
+        type: "unstarted",
+        basis: "configured_team_default"
+      }
+    }
+  };
+}

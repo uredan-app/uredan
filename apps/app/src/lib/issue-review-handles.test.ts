@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { IssueReviewBindingV1 } from "@uredan/application";
 
-import { createIssueReviewHandles } from "./issue-review-handles";
+import { createIssueReviewHandles, createIssueReviewHandlesV2 } from "./issue-review-handles";
 import { encryptLinearSecret, linearKeyVersion } from "./linear-secret-envelope";
 
 const owner = "11111111-1111-4111-8111-111111111111";
@@ -31,6 +31,21 @@ const binding: IssueReviewBindingV1 = {
   expiresAt: new Date(clock.getTime() + 600_000).toISOString()
 };
 describe("opaque issue-review handles", () => {
+  it("separates v2 handles from v1 and the owner without retaining content", async () => {
+    const v1 = createIssueReviewHandles(keys, () => clock);
+    const v2 = createIssueReviewHandlesV2(keys, () => clock);
+    const next = { ...binding, reviewVersion: 2 as const };
+    const first = await v1.seal(owner, binding);
+    const second = await v2.seal(owner, next);
+    expect(await v2.open(owner, second)).toEqual(next);
+    await expect(v1.open(owner, second)).rejects.toThrow();
+    await expect(v2.open(owner, first)).rejects.toThrow();
+    await expect(v2.open(other, second)).rejects.toThrow();
+    await expect(
+      createIssueReviewHandlesV2(keys, () => new Date(next.expiresAt)).open(owner, second)
+    ).rejects.toThrow();
+    expect(await v2.seal(owner, next)).not.toBe(second);
+  });
   it("encrypts only content-free binding and uses fresh nonces", async () => {
     const handles = createIssueReviewHandles(keys, () => clock);
     const token = await handles.seal(owner, binding);

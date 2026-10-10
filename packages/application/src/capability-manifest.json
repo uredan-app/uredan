@@ -3022,6 +3022,27 @@
       "exemption": null
     },
     {
+      "id": "external_issue_reviews.prepare_v2",
+      "description": "Prepare an expiring exact-content Linear issue review using the configured team default or Triage without publishing or implicitly exporting notes.",
+      "application": "external_issue_reviews.prepare_v2",
+      "authentication": "required",
+      "data": "user",
+      "mode": "read",
+      "inputSchema": "external_issue_reviews.prepare_v2.input.v2",
+      "outputSchema": "external_issue_reviews.prepare_v2.output.v2",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/task-system/tasks/[taskId]/external-issue-review-v2/route.ts",
+        "operation": "POST"
+      },
+      "mcp": {
+        "tool": "external_issue_review_prepare_v2",
+        "scope": "external-issue-reviews:read",
+        "additionalScopes": ["tasks:read"]
+      },
+      "exemption": null
+    },
+    {
       "id": "external_issues.pending_read_v1",
       "description": "Read an owned task pending publication receipt without provider access or writable entitlement; absence is not proof of remote noncreation.",
       "application": "external_issues.pending_read_v1",

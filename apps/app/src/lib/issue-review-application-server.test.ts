@@ -33,7 +33,7 @@ const request = {
   projectId: null as string | null,
   fields: { title: "Reviewed task title", description: "Deliberately exported text" }
 };
-function fixture() {
+function fixture(version: 1 | 2 = 1) {
   let now = new Date(initial),
     registered = true,
     deleting = false,
@@ -148,15 +148,35 @@ function fixture() {
       pageInfo: wire.pageInfo
     }
   };
+  const todo = {
+    ...destinationTeam.states.nodes[0]!,
+    id: "b1000000-0000-4000-8000-000000000002",
+    name: "Todo",
+    type: "unstarted",
+    position: 2
+  };
+  const destinationTeamV2 = {
+    ...destinationTeam,
+    defaultIssueState: todo,
+    states: { ...destinationTeam.states, nodes: [...destinationTeam.states.nodes, todo] }
+  };
   const fetch = vi.fn<typeof globalThis.fetch>(async (_url, init) => {
     const { query } = JSON.parse(init!.body as string);
-    if (query === linearWorkQueries.issueDestination)
-      return Response.json({ data: { viewer: wire.viewer, team: destinationTeam } });
+    if (
+      query === linearWorkQueries.issueDestination ||
+      query === linearWorkQueries.issueDestinationV2
+    )
+      return Response.json({
+        data: {
+          viewer: wire.viewer,
+          team: query === linearWorkQueries.issueDestinationV2 ? destinationTeamV2 : destinationTeam
+        }
+      });
     if (query === linearWorkQueries.project)
       return Response.json({ data: { viewer: wire.viewer, project: wire.project } });
     throw new Error("Unexpected provider operation");
   });
-  const application = createIssueReviewApplicationRuntime(
+  const runtime = createIssueReviewApplicationRuntime(
     { ownerId: f.ownerId, canWrite: true },
     {
       environment,
@@ -180,7 +200,8 @@ function fixture() {
       access,
       fetch
     }
-  ).application;
+  );
+  const application = version === 1 ? runtime.application : runtime.applicationV2;
   return {
     application,
     principal: createTrustedBrowserPrincipal(f.ownerId),
@@ -198,6 +219,7 @@ function fixture() {
     release,
     sources,
     destinationTeam,
+    destinationTeamV2,
     wire,
     setRegistered(value: boolean) {
       registered = value;
@@ -216,9 +238,59 @@ function fixture() {
     }
   };
 }
-describe("Linear issue-review runtime", () => {
+describe.each([1, 2] as const)("Linear issue-review runtime v%s", (version) => {
+  if (version === 2) {
+    it("binds configured Todo with a distinct review digest and rejects a changed default", async () => {
+      const x = fixture(2);
+      const review = await x.application.prepare(x.principal, request);
+      expect(review.destination).toMatchObject({
+        version: 2,
+        effectiveDefaultCandidate: {
+          name: "Todo",
+          type: "unstarted",
+          basis: "configured_team_default"
+        },
+        liveVerified: false,
+        publicationAuthorized: false
+      });
+      const validated = await x.application.validateReview(
+        x.principal,
+        request,
+        review.reviewHandle
+      );
+      expect(validated.binding.reviewVersion).toBe(2);
+      const previous = await fixture(1).application.prepare(x.principal, request);
+      expect(review.contentDigest).not.toBe(previous.contentDigest);
+      expect(review.reviewDigest).not.toBe(previous.reviewDigest);
+      await expect(
+        x.application.validateReview(x.principal, request, previous.reviewHandle)
+      ).rejects.toMatchObject({ code: "CONFLICT" });
+      x.destinationTeamV2.defaultIssueState.name = "Ready";
+      await expect(
+        x.application.validateReview(x.principal, request, review.reviewHandle)
+      ).rejects.toMatchObject({ code: "CONFLICT" });
+    });
+    it("uses Triage when configured and invalidates a handle on a Triage change", async () => {
+      const x = fixture(2);
+      const review = await x.application.prepare(x.principal, request);
+      const triage = {
+        ...x.destinationTeamV2.defaultIssueState,
+        id: taskId,
+        name: "Triage",
+        type: "triage"
+      };
+      Object.assign(x.destinationTeamV2, { triageEnabled: true, triageIssueState: triage });
+      x.destinationTeamV2.states.nodes.push(triage);
+      await expect(
+        x.application.validateReview(x.principal, request, review.reviewHandle)
+      ).rejects.toMatchObject({ code: "CONFLICT" });
+      expect((await x.application.prepare(x.principal, request)).destination).toMatchObject({
+        effectiveDefaultCandidate: { name: "Triage", type: "triage", basis: "triage_configuration" }
+      });
+    });
+  }
   it("reads only fixed metadata through a lease and prepares a real opaque review without a publishing operation", async () => {
-    const x = fixture();
+    const x = fixture(version);
     const result = await x.application.prepare(x.principal, request);
     expect(result).toMatchObject({
       creationPermission: "required",
@@ -227,7 +299,8 @@ describe("Linear issue-review runtime", () => {
     });
     expect(x.fetch).toHaveBeenCalledTimes(1);
     expect(JSON.parse(x.fetch.mock.calls[0]![1]!.body as string)).toEqual({
-      query: linearWorkQueries.issueDestination,
+      query:
+        version === 1 ? linearWorkQueries.issueDestination : linearWorkQueries.issueDestinationV2,
       variables: { id: f.teamId }
     });
     expect(x.complete).toHaveBeenCalledWith(
@@ -248,13 +321,13 @@ describe("Linear issue-review runtime", () => {
     ).toBe(true);
   });
   it("validates an exact compatible project through a second fixed read", async () => {
-    const x = fixture();
+    const x = fixture(version);
     const result = await x.application.prepare(x.principal, { ...request, projectId: f.projectId });
     expect(result.project).toEqual({ id: f.projectId, name: "Synthetic project" });
     expect(x.fetch).toHaveBeenCalledTimes(2);
   });
   it("canonicalizes project-selection order without widening authority", async () => {
-    const x = fixture();
+    const x = fixture(version);
     x.scope.selectedScope.teams[0]!.projectIds = [taskId, f.projectId];
     expect(
       (await x.application.prepare(x.principal, { ...request, projectId: f.projectId })).project?.id
@@ -263,7 +336,7 @@ describe("Linear issue-review runtime", () => {
   it.each(["registry", "read_gate", "create_gate", "cohort", "readonly"])(
     "rejects %s before data/provider work",
     async (kind) => {
-      const x = fixture();
+      const x = fixture(version);
       if (kind === "registry") x.setRegistered(false);
       if (kind === "read_gate") x.environment.UREDAN_LINEAR_ENABLED = "false";
       if (kind === "create_gate") x.environment.UREDAN_LINEAR_ISSUE_CREATE_ENABLED = "false";
@@ -278,7 +351,7 @@ describe("Linear issue-review runtime", () => {
     }
   );
   it("default runtime stays inert without environment credentials despite registration", async () => {
-    const x = fixture();
+    const x = fixture(version);
     const app = createIssueReviewApplicationRuntime(
       { ownerId: f.ownerId, canWrite: true },
       {
@@ -304,7 +377,7 @@ describe("Linear issue-review runtime", () => {
     "permission",
     "backoff"
   ])("rejects %s before provider work", async (kind) => {
-    const x = fixture();
+    const x = fixture(version);
     const input = { ...request };
     if (kind === "deleted_owner") x.setDeleting(true);
     if (kind === "linked_task") x.setLinked(true);
@@ -324,7 +397,7 @@ describe("Linear issue-review runtime", () => {
   it.each(["scope", "grant", "kill", "deletion", "lease", "readonly", "task", "source"])(
     "rejects mid-read %s replacement and releases the owned lease",
     async (kind) => {
-      const x = fixture();
+      const x = fixture(version);
       const original = x.fetch.getMockImplementation()!;
       x.fetch.mockImplementation(async (...args) => {
         const response = await original(...args);
@@ -347,7 +420,7 @@ describe("Linear issue-review runtime", () => {
     }
   );
   it("fails closed on missing/incomplete destination and never records a review", async () => {
-    const x = fixture();
+    const x = fixture(version);
     x.destinationTeam.states.pageInfo.hasNextPage = true;
     await expect(x.application.prepare(x.principal, request)).rejects.toMatchObject({
       code: "UNAVAILABLE"
@@ -359,7 +432,7 @@ describe("Linear issue-review runtime", () => {
     );
   });
   it("records permission loss using bounded machine values", async () => {
-    const x = fixture();
+    const x = fixture(version);
     x.fetch.mockResolvedValue(new Response("private raw provider body", { status: 403 }));
     await expect(x.application.prepare(x.principal, request)).rejects.toMatchObject({
       code: "PERMISSION_DENIED"
