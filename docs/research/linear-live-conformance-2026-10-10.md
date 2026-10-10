@@ -11,6 +11,9 @@ This record extends [the accepted UX research](./linear-integration-ux.md) and
 [ADR 0052](../adr/0052-linear-work-sources-and-reviewed-issue-creation.md).
 Application/provider source was `c129a3e85abfca9ea1308fad9e90ae560ec0ed7a`.
 Live observations below were made on 2026-10-10 between 19:55 and 20:15 UTC.
+The later [project/Triage/default follow-up](./linear-destination-conformance-2026-10-10.md)
+supersedes the fixture-unavailable observations below and establishes a new
+ordinary-intake default mismatch. Both records retain a partial no-ship verdict.
 
 ## Authority and evidence boundary
 
@@ -165,14 +168,22 @@ capacity are not covered by these local tests.
 
 ## Remaining gate and consumers
 
-LIN-08 remains open for compatible-project, Triage and changed UI-default/template
-fixtures; real create-permission loss after review; independent connections and
-multiple workspace identities; and measured notification/workflow effects.
+The approved compatible-project/Triage/changed-default fixtures subsequently
+ran in the [dated follow-up](./linear-destination-conformance-2026-10-10.md).
+They verify targeted project permission, Triage routing and explicit Todo, but
+ordinary omitted-status creation enters the configured Todo instead of the v1
+documented Backlog candidate. This newly observed mismatch blocks enabled
+destination disclosure until a verified new contract exists. The follow-up also
+records bounded subscriber/Inbox checkpoints and workflow side effects.
+
+LIN-08 remains open for real create-permission loss after review, independent
+connections and multiple workspace identities, broader notification/workflow
+effects, and the final manifest/ship verdict.
 Initial escalation denial before any create grant also remains distinct from
-the verified post-upgrade cancellation case. The maintainer has been asked to
-approve one disposable project and a
-new test-only intake team without changing the existing team's settings or
-members. Approval is not inferred from elapsed time.
+the verified post-upgrade cancellation case. The maintainer approved the
+disposable fixtures, and the original team's settings/membership remained
+unchanged. A second isolated workspace/user has been promised but is not yet
+identified or authenticated.
 
 LIN-09 must consume the verified destination/permission contract through a new
 enabled response version rather than changing inert v1 semantics. LIN-10 must
