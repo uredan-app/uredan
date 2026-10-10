@@ -277,7 +277,7 @@ describe("Linear issue-review runtime", () => {
       expect(x.fetch).not.toHaveBeenCalled();
     }
   );
-  it("default runtime stays inert with no registry or environment credentials", async () => {
+  it("default runtime stays inert without environment credentials despite registration", async () => {
     const x = fixture();
     const app = createIssueReviewApplicationRuntime(
       { ownerId: f.ownerId, canWrite: true },

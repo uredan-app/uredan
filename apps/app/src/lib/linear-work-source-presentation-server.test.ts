@@ -13,7 +13,7 @@ describe("Linear host presentation eligibility", () => {
   it("requires the exact registered read manifest and protected owner", () => {
     const environment = linearObservationEnvironment();
     expect(linearWorkSourceAvailableForOwner(f.ownerId, environment, registered)).toBe(true);
-    expect(linearWorkSourceAvailableForOwner(f.ownerId, environment)).toBe(false);
+    expect(linearWorkSourceAvailableForOwner(f.ownerId, environment)).toBe(true);
     expect(
       linearWorkSourceAvailableForOwner(
         f.ownerId,
@@ -55,5 +55,21 @@ describe("Linear host presentation eligibility", () => {
         linearWorkSourceAvailableForOwner(f.ownerId, { ...environment, ...override }, registered)
       ).toBe(false);
     expect(linearWorkSourceAvailableForOwner(f.ownerId, {}, registered)).toBe(false);
+  });
+  it("keeps the actual runtime disabled without valid production gates and cohort", () => {
+    const environment = { ...linearObservationEnvironment(), VERCEL_ENV: "production" };
+    expect(linearWorkSourceAvailableForOwner(f.ownerId, environment)).toBe(true);
+    expect(linearWorkSourceAvailableForOwner(f.viewerId, environment)).toBe(false);
+    expect(linearWorkSourceAvailableForOwner(f.ownerId, {})).toBe(false);
+    for (const override of [
+      { UREDAN_WORK_SOURCES_ENABLED: "false" },
+      { UREDAN_LINEAR_ENABLED: "false" },
+      { UREDAN_LINEAR_ROLLOUT_OWNER_IDS: "" },
+      { UREDAN_LINEAR_CREDENTIAL_KEYS: "" },
+      { LINEAR_OAUTH_CLIENT_SECRET: "" }
+    ])
+      expect(linearWorkSourceAvailableForOwner(f.ownerId, { ...environment, ...override })).toBe(
+        false
+      );
   });
 });

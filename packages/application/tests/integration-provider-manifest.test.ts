@@ -102,7 +102,8 @@ describe("integration provider manifests", () => {
       "github",
       "github",
       "gmail",
-      "google_calendar"
+      "google_calendar",
+      "linear"
     ]);
     expect(integrationProviderRegistry.getExact("github", 1)).toStrictEqual(
       githubProviderManifestV1

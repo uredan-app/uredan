@@ -966,16 +966,20 @@ task or Azure DevOps resource is mutated.
 
 ### Linear protected account-administration gate
 
-Linear remains absent from the runtime provider registry. The OAuth adapter,
+Linear v1 is registered with an immutable canonical manifest fingerprint
+`031ca367863cfa9e28f4049a4b786d6513bce2dc670929324760a4499d2fdbb5`.
+Both provider gates remain default-off. Registration completes the manifest
+prerequisite for the accepted synthetic-cohort sequence; it does not install
+the publisher or establish full live certification. The OAuth adapter,
 credential envelope, refresh repository and authenticated account coordinator
 do not prove live provider conformance. Settings, the Available work panel,
 desktop drag placement and versioned browser/MCP capture adapters are present;
 configured-host synthetic verification is complete. Live provider conformance
 and enabled reviewed issue creation remain incomplete. Keep
 `UREDAN_LINEAR_ENABLED=false` and `UREDAN_LINEAR_ISSUE_CREATE_ENABLED=false`
-until browser/MCP observation and capture adapters and isolated provider
-verification ship. Do not enable these gates
-merely because a migration or deterministic test passes.
+outside a recorded synthetic validation cohort until the complete live rollout
+evidence passes. Do not enable these gates merely because registration, a
+migration or a deterministic test passes.
 
 The [2026-10-11 production validation amendment](./adr/0052-linear-work-sources-and-reviewed-issue-creation.md#production-validation-amendment-2026-10-11)
 allows remaining implementation and a protected default-off deployment before
@@ -1081,8 +1085,9 @@ rather than attempting to recover its former ciphertext.
 Migration `0049_green_major_mapleleaf.sql` creates only this new table and its
 constraints. Rollback leaves both gates off and retains the additive table for
 a forward fix; no destructive migration or credential backfill is needed.
-Live proof of consent overlap, refresh replay, revocation blast radius and
-issue creation remains part of LIN-08/LIN-12.
+Remaining live consent/refresh/independent-identity and revocation blast-radius
+cases remain part of LIN-08/LIN-12; bounded same-identity and issue-creation
+evidence is recorded separately in the dated conformance records.
 
 The private `linear-issue-provider-candidate` implements fixed candidate
 `issueCreate` and exact UUID reads for protocol investigation. It is not
@@ -1106,8 +1111,8 @@ ordering and receipt together. A missing server entitlement/rollout assertion
 keeps the writer unavailable. The versioned browser/MCP capture capability now
 calls it after a bounded exact metadata refetch; hosted panel/drag certification
 remains LIN-06/LIN-07 work. New capture still requires the exact registered
-manifest, selected read grant and owner cohort, so the absent runtime registry
-entry keeps it unavailable regardless of flag values.
+manifest, selected read grant and owner cohort. Registered v1 does not bypass
+those runtime checks, and both provider gates remain default-off.
 
 Capture handles use a ten-minute deadline minted from the database clock used
 by resource resolution and the atomic writer. The app verifier allows at most
@@ -1151,7 +1156,8 @@ records, without issuing any Linear resource mutation.
 An unretained duplicate or wrong-account consent handoff is not automatically
 revoked: token revocation overlap across workspace grants remains unproven.
 No such token is stored. LIN-08 must establish the shared grant/revocation blast
-radius and recovery guidance before hosted account setup is enabled. Account
+radius and recovery guidance before expanding hosted setup beyond the identified
+synthetic validation cohort. Account
 administration has explicit ADR 0052 exemptions in the capability manifest;
 observation, capture and publication retain browser/MCP parity requirements.
 
@@ -1164,7 +1170,8 @@ characters), with no query parameters. The separate trusted
 connection or batch. Exact Linear manifest registration, both read flags, valid
 Linear configuration and one to 25 unique `UREDAN_LINEAR_ROLLOUT_OWNER_IDS` are
 required before any database or provider work, including on localhost. The
-normal registry remains unregistered; this change enables no deployment.
+v1 registry entry is present, but registration alone starts no scheduled work;
+both read flags and the explicit cohort remain required and default-off.
 
 A run seeds at most 64 missing connection states and rotates at most four due
 accounts by their last attempt. The queue gives selected accounts a two-minute

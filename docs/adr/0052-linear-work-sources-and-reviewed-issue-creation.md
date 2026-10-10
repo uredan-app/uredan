@@ -291,3 +291,21 @@ the implementation disabled or to validate the first identified synthetic
 identity. Preserve each pending verdict in LIN-08/LIN-12, the exact release SHA,
 cohort/gate state and rollback evidence. General availability and epic closure
 still require both requested directions and the complete remaining evidence.
+
+## Disabled manifest registration, 2026-10-11
+
+Register the existing reviewed Linear v1 manifest and append canonical SHA-256
+`031ca367863cfa9e28f4049a4b786d6513bce2dc670929324760a4499d2fdbb5` to immutable
+history under the accepted production-validation sequence. The manifest content
+is unchanged; historical GitHub/Gmail/Calendar entries remain exact. Runtime
+observation/capture still requires both read flags, valid environment-specific
+configuration, the protected owner cohort and per-account authority. Flags stay
+default-off and no production cohort is enabled by registration.
+
+The outbound declaration is a capability contract, not an installed driver or
+live certificate. Inert review v1, the separate default-aware metadata and the
+unavailable production publication protocol retain their current semantics.
+Even all flags plus a registered manifest cannot publish through that protocol.
+The [registration impact brief](../research/linear-integration-ux.md#disabled-manifest-registration-ux-impact-2026-10-11)
+specifies boundary/rollout checks; deferred independent-identity and hosted
+conformance remain required before wider availability.

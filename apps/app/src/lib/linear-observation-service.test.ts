@@ -312,6 +312,21 @@ describe("Linear authoritative complete refresh", () => {
     }
   );
 
+  it("uses the actual registered read manifest only for the protected owner", async () => {
+    const { registry: _, ...options } = fixture().options;
+    const service = createLinearObservationService(options);
+    await expect(service.refresh(f.ownerId, f.accountId)).resolves.toMatchObject({
+      status: "confirmed",
+      resourceCount: 2
+    });
+    const requests = options.fetch.mock.calls.length;
+    expect(requests).toBeGreaterThan(0);
+    await expect(service.refresh(f.viewerId, f.accountId)).rejects.toMatchObject({
+      code: "unavailable"
+    });
+    expect(options.fetch).toHaveBeenCalledTimes(requests);
+  });
+
   it("keeps empty selection inert and requires an exact registered manifest beyond valid flags", async () => {
     const t = fixture();
     t.scope.selectedScope = { teams: [] };
@@ -330,7 +345,10 @@ describe("Linear authoritative complete refresh", () => {
     expect(t.claim).not.toHaveBeenCalled();
     const { registry: _, ...options } = fixture().options;
     await expect(
-      createLinearObservationService(options).refresh(f.ownerId, f.accountId)
+      createLinearObservationService({
+        ...options,
+        registry: createIntegrationProviderRegistry([])
+      }).refresh(f.ownerId, f.accountId)
     ).rejects.toMatchObject({ code: "unavailable" });
     expect(options.administration.getScope).not.toHaveBeenCalled();
     expect(options.fetch).not.toHaveBeenCalled();
