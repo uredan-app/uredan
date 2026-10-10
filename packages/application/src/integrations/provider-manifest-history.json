@@ -23,6 +23,12 @@
         "manifestVersion": 1,
         "sha256": "c41513bbb8984f251213a752c71ddb7edd966d07574cf5da36fbfcfbeedfd510"
       }
+    ],
+    "linear": [
+      {
+        "manifestVersion": 1,
+        "sha256": "031ca367863cfa9e28f4049a4b786d6513bce2dc670929324760a4499d2fdbb5"
+      }
     ]
   }
 }

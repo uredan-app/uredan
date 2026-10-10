@@ -143,6 +143,7 @@ describe("Linear Available work adapter", () => {
     await expect(
       createLinearAvailableWorkService({
         environment: fxt.environment,
+        registry: createIntegrationProviderRegistry([]),
         repository: { list: fxt.list }
       }).list(f.ownerId, fxt.input)
     ).rejects.toMatchObject({ code: "UNAVAILABLE" });
@@ -155,6 +156,29 @@ describe("Linear Available work adapter", () => {
       code: "UNAVAILABLE"
     });
     expect(fxt.list).not.toHaveBeenCalled();
+  });
+  it("uses the actual registered manifest only for the configured owner and read gate", async () => {
+    const fxt = fixture();
+    const service = createLinearAvailableWorkService({
+      environment: { ...fxt.environment, VERCEL_ENV: "production" },
+      now: () => fxt.now,
+      repository: { list: fxt.list }
+    });
+    await expect(service.list(f.ownerId, fxt.input)).resolves.toMatchObject({
+      provider: "linear",
+      items: [expect.objectContaining({ itemKind: "issue" })]
+    });
+    expect(fxt.list).toHaveBeenCalledOnce();
+    await expect(service.list(f.viewerId, fxt.input)).rejects.toMatchObject({
+      code: "UNAVAILABLE"
+    });
+    await expect(
+      createLinearAvailableWorkService({
+        environment: { ...fxt.environment, UREDAN_LINEAR_ENABLED: "false" },
+        repository: { list: fxt.list }
+      }).list(f.ownerId, fxt.input)
+    ).rejects.toMatchObject({ code: "UNAVAILABLE" });
+    expect(fxt.list).toHaveBeenCalledOnce();
   });
   it("rechecks rollout after the snapshot read", async () => {
     const fxt = fixture();

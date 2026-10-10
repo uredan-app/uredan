@@ -237,7 +237,8 @@ describe("inert Azure DevOps provider manifest", () => {
       "github",
       "github",
       "gmail",
-      "google_calendar"
+      "google_calendar",
+      "linear"
     ]);
     expect(Object.isFrozen(azureDevOpsProviderManifestV1)).toBe(true);
   });

@@ -1,5 +1,9 @@
 import { createHash, createHmac, randomUUID } from "node:crypto";
-import type { ApplicationScope } from "@uredan/application";
+import {
+  integrationProviderRegistry,
+  linearProviderManifestV1,
+  type ApplicationScope
+} from "@uredan/application";
 import {
   createLinearIssuePublicationRepository,
   createTaskRepository,
@@ -332,7 +336,10 @@ describePostgres("authenticated browser/MCP retained Linear publication PostgreS
       });
   });
 
-  it("keeps new publication unavailable with every Linear flag set and no accepted live protocol", async () => {
+  it("keeps new publication unavailable after manifest registration even with every flag set", async () => {
+    expect(integrationProviderRegistry.getExact("linear", 1)).toStrictEqual(
+      linearProviderManifestV1
+    );
     const value = publishInput();
     const response = await publish(browser("POST", "", value), {
       params: Promise.resolve({ taskId: task.id })

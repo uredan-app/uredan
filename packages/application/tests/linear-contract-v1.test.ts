@@ -59,7 +59,7 @@ const projectRow: LinearWorkResourceV1 = {
   targetDate: { kind: "timeframe", label: "Q4 2026", precision: "quarter" }
 };
 
-describe("inert Linear v1 contract", () => {
+describe("gated Linear v1 contract", () => {
   it("separates exact workspace/kind/UUID identity from team, title and connection presentation", () => {
     const identity = linearIdentityV1Schema.parse(issue.identity);
     const digest = createIntegrationSourceIdentityDigestV1({ ownerId: owner, identity });
@@ -157,8 +157,10 @@ describe("inert Linear v1 contract", () => {
     ).toBe(false);
   });
 
-  it("never registers the candidate or silently permits outbound through read consent", () => {
-    expect(integrationProviderRegistry.getExact("linear", 1)).toBeNull();
+  it("registers the exact manifest without permitting outbound through read consent", () => {
+    expect(integrationProviderRegistry.getExact("linear", 1)).toStrictEqual(
+      linearProviderManifestV1
+    );
     expect(Object.isFrozen(linearProviderManifestV1)).toBe(true);
     expect(linearGrantedScopesSchema.parse(["issues:create", "read"])).toEqual([
       "read",

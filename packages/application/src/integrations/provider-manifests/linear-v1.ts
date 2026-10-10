@@ -46,8 +46,8 @@ const sourceFields = [
 ] as const;
 
 /**
- * Candidate manifest, deliberately absent from the production registry/history.
- * Its outbound declaration is a required contract, not live conformance proof.
+ * Registered behind independent default-off rollout gates. Registration and
+ * outbound declarations do not install a publisher or prove live conformance.
  */
 export const linearProviderManifestV1 = parseIntegrationProviderManifest({
   schemaVersion: 1,

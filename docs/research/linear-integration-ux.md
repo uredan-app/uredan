@@ -2712,3 +2712,51 @@ rollback and whole-journey contracts. A separately versioned enabled review,
 installed exact publication/recovery driver and relevant implementation checks
 are still required; the amendment does not turn the inert v1 into an enabled
 contract or claim full certification.
+
+## Disabled manifest registration UX impact (2026-10-11)
+
+**Outcome and baseline.** Complete LIN-02's immutable manifest registration so
+the implemented read/capture adapters can be deployed for later identified
+synthetic-cohort verification. This is a narrow extension of the accepted
+Settings/Available-work/source-details journey and the production-validation
+amendment. Existing running-product, Storybook and host-test evidence remains
+applicable: this change composes no UI or new public capability. Brand, tokens,
+assets, Stone/Figtree and Base UI guidance remain appropriate.
+
+**Decision and alternatives.** Append the exact existing Linear v1 manifest's
+canonical fingerprint to immutable history and register that version. Reject
+enabling rollout flags, copying development grants, mutating existing history,
+claiming a live certificate, or installing the unverified v1 publisher through
+registration. Read/capture still require the existing platform/provider gates,
+valid environment-specific keys/OAuth configuration and protected owner cohort.
+The enabled default-aware review and production dispatcher remain separate work.
+
+**Journey and states.** Standard planning, capture and completion step delta is
+zero. No new control, destination, modal, keyboard/touch behavior, focus change,
+loading/empty/error, 375 px, reduced-motion, read-only/offline or destructive
+behavior is added. With flags off, presentation and provider work stay disabled.
+Only an explicitly configured synthetic cohort can later use the existing
+controls. Wrong/missing cohort, invalid configuration or modified manifest stays
+unavailable. Source cleanup and acknowledged local recovery keep their existing
+contracts. Rollback disables provider reads and creation; additive storage and
+immutable history remain for a forward fix.
+
+**Verification plan.** Run manifest history/append-only and policy-scope tests,
+actual default-registry presentation and discovery checks with valid, absent,
+wrong-owner and disabled gates, and prove publication stays unavailable even
+with all flags set. Re-run relevant root/MCP/architecture/environment/schema
+gates, builds and required CI browser/database lanes. Preserve GitHub/Gmail
+fingerprints and frozen Linear v1 review. This registration does not pass the
+deferred independent-identity tests or authorize general availability.
+
+**Verified outcome.** The canonical v1 manifest is registered and pinned without
+changing its content or earlier provider fingerprints. Actual default-registry
+discovery/presentation/observation cases enforce the configured owner and read
+gates. All 123 serialized authenticated app PostgreSQL cases pass, including
+browser/MCP publication remaining unavailable with every flag set and no durable
+operation created. The initial unit run exposed an old empty-default-registry
+test assumption; an explicit empty registry preserves that rejection and a new
+actual-registry case checks owner isolation. The successful full root run passes
+2,357 app cases; relevant application/MCP tests, schema/root checks and builds
+also pass. The disposable database was removed. These are synthetic transport
+and storage checks, not a hosted Linear or independent-identity certificate.
