@@ -2575,3 +2575,28 @@ duplicate safety or support for unsent native drafts. The exact
 `read,issues:create` user/PKCE consent is prepared separately for action-time
 maintainer approval in the same isolated workspace. No create grant or provider
 resource mutation has occurred, and runtime registration/enablement remains off.
+
+## Targeted creation and exact recovery evidence (2026-10-10)
+
+The maintainer subsequently approved the exact `read,issues:create` grant and
+synthetic field, duplicate-dispatch and response-loss tests in the isolated
+workspace. The [dated live conformance record](./linear-live-conformance-2026-10-10.md)
+supersedes the preceding pending-consent observation: targeted creation, five
+optional fields, caller UUID, duplicate rejection and exact response-loss
+recovery now have actual provider evidence. The real application coordinators
+and disposable PostgreSQL also verify one concurrent dispatch, acknowledgement
+before linking, recovery with creation disabled, abrupt-process-exit recovery,
+and non-dispatch after task/grant revision changes. Cancellation and same-user,
+same-workspace grant overlap/revocation have bounded live evidence.
+
+This investigation changes no product steps, controls, focus, layout, mobile,
+keyboard, touch, read-only or rollback behavior. Optional field permission does
+not add property synchronization or export controls. Linear normalizes plain
+backlinks in descriptions, so reviewed outbound content and exact resource
+recovery remain distinct checks. Duplicate errors do not authorize redispatch.
+Preparation stays in Uredan; confirmation publishes a real issue rather than a
+native unsent draft. The record explicitly separates provider, application,
+database and authentication boundaries, fixture corrections, side effects and
+remaining gates. Compatible-project/Triage/default fixtures, further permission
+and independent-identity cases, notifications and hosted/physical-device rollout
+proof remain outstanding. Inert v1 semantics and all runtime gates stay intact.

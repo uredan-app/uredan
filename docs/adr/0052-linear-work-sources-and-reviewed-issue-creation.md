@@ -212,3 +212,18 @@ reachable. Additive storage remains for a forward fix.
   acceptance. Implementation and deterministic tests may proceed behind inert
   gates, while production enablement and certification remain blocked by those
   concrete evidence requirements.
+
+## Conformance evidence, 2026-10-10
+
+The [dated isolated live record](../research/linear-live-conformance-2026-10-10.md)
+proves targeted creation and reserved-UUID recovery for ordinary intake,
+including real application/database and separate-process crash recovery through
+a temporary test protocol. Same-key duplicate attempts return provider errors;
+they do not establish an idempotent-success or safe-redispatch contract. Retain
+the durable no-redispatch hold. Description Markdown normalization does not
+change reviewed outbound content binding or exact immutable-resource recovery.
+
+This is partial conformance, not connector certification or deployed enablement.
+It does not widen fields/scopes, change inert review/destination v1 contracts,
+install a publication driver or close LIN-08. The record names the remaining
+fixture, permission, identity, side-effect and hosted rollout evidence.
