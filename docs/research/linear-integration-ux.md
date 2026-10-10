@@ -2444,3 +2444,54 @@ the 55-migration schema check. The full app unit suite passes 2,330 cases with
 All three builds pass, with unchanged web/Storybook builds cached. No new
 rendered-browser, PostgreSQL, authenticated setup-form or live-provider
 conformance is claimed for this local configuration helper.
+
+## Live OAuth application homepage correction (2026-10-10)
+
+**Outcome and existing journey.** A maintainer can submit the generated private
+development app without manually repairing its developer homepage. This extends
+the occasional setup journey above; ordinary planning, Settings consent,
+capture and reviewed publication gain zero steps. Brand, tokens, shared
+components and the accepted ADR 0052 account journey remain applicable.
+
+**Current evidence.** After the maintainer authenticated and explicitly confirmed
+the Uredan workspace as isolated synthetic test data, the live creation form
+rejected `http://localhost:3000` in its Developer URL field with “Must be a valid
+URL”. The same form accepted `https://uredan.com` as the homepage and retained
+`http://localhost:3000/api/integrations/linear/callback` as its only callback.
+The resulting Uredan Development detail page confirms private availability and
+that exact callback. Client-credentials and webhooks were off. Application
+creation is now verified; read/create consent, refresh, revocation and provider
+resource conformance are still unverified. The earlier inaccessible-form
+statements above describe evidence before this authenticated session.
+
+**Options and recommendation.** Use Uredan's public HTTPS homepage for
+`oauth.client_uri`, independently of the environment-specific callback origin.
+Reject a fabricated HTTPS localhost homepage, weakening callback isolation, or
+another operator override for this fixed public metadata. The accepted setup
+pattern is unchanged; a second product comparison would not alter this narrow
+live-validation correction. Public homepage metadata grants no production
+callback or data access.
+
+**States and inputs.** Entry, manual review, cancellation, keyboard, touch,
+focus, responsive and reduced-motion behavior stay in Linear's existing form.
+The helper remains offline, secret-free and non-overwriting, with unchanged
+validation/error behavior and private distribution by default. No Uredan
+loading, empty, disabled, read-only, rollback or destructive state changes.
+The generated configuration creates no credential or grant by itself; both
+runtime gates stay off. The separately approved private app's generated client
+credentials are retained only in ignored local configuration with mode 0600.
+
+**Verification plan.** Regress the failed HTTP-localhost setup case by asserting
+the public HTTPS homepage and exact HTTP-localhost callback separately. Cover
+development and preview origins, preserve all production-origin and secret
+rejections, rerun the setup suite and root quality gates, and revalidate the
+generated manifest against the published provider schema. Treat the live
+application detail page as setup evidence only, not consent or rollout evidence.
+
+Local validation passes all 48 setup cases within 293 script cases, root
+format/lint/type/unit/architecture/environment/MCP/plugin/recovery gates, the
+55-migration safety check and all three builds. Eight unchanged package test
+suites and two unchanged product builds reuse Turbo cache. Development/preview
+private/public manifests pass draft 2020-12 plus URI validation against the
+published schema digest recorded above. No fresh PostgreSQL or rendered Uredan
+journey is claimed for this public-metadata correction.

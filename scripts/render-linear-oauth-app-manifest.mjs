@@ -53,7 +53,7 @@ export function renderLinearOAuthAppManifest(input) {
     developer: { name: "Uredan" },
     oauth: {
       client_name: environment === "development" ? "Uredan Development" : "Uredan Preview",
-      client_uri: origin,
+      client_uri: PRODUCTION_WEB_ORIGIN,
       redirect_uris: [new URL(callbackPath, origin).toString()],
       grant_types: ["authorization_code"]
     }
