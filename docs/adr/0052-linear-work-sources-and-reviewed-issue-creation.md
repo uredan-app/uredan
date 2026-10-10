@@ -227,3 +227,15 @@ This is partial conformance, not connector certification or deployed enablement.
 It does not widen fields/scopes, change inert review/destination v1 contracts,
 install a publication driver or close LIN-08. The record names the remaining
 fixture, permission, identity, side-effect and hosted rollout evidence.
+
+The later [project/intake follow-up](../research/linear-destination-conformance-2026-10-10.md)
+verifies compatible-project creation, Triage routing and explicit Todo under the
+targeted grant. It also observes ordinary omitted-status creation entering the
+configured Todo default rather than the documented Backlog candidate, both with
+and without a project. Retain the no-ship verdict: an enabled version must bind
+and disclose the verified current default, reject ambiguity/change and preserve
+inert v1 semantics. Do not force an undisclosed explicit status to hide this
+mismatch. Conservative empty selected-team project metadata cannot establish
+an authoritative retained-source out-of-scope state. The record separates
+workflow effects and bounded subscriber/Inbox evidence from broader notification,
+independent-identity and hosted conformance.

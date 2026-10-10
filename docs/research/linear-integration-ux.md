@@ -2599,4 +2599,32 @@ native unsent draft. The record explicitly separates provider, application,
 database and authentication boundaries, fixture corrections, side effects and
 remaining gates. Compatible-project/Triage/default fixtures, further permission
 and independent-identity cases, notifications and hosted/physical-device rollout
-proof remain outstanding. Inert v1 semantics and all runtime gates stay intact.
+proof were outstanding at that checkpoint. Inert v1 semantics and all runtime
+gates stay intact.
+
+## Project and changed-default live evidence (2026-10-10)
+
+The maintainer approved the disposable project and intake team. The
+[dated destination follow-up](./linear-destination-conformance-2026-10-10.md)
+verifies project assignment, Triage routing and explicit Todo under the exact
+targeted grant. With Triage off and UI default Todo, two real omitted-status
+creates instead enter Todo, with and without a project. This contradicts the
+documented Backlog candidate. The existing destination/review v1 remains inert;
+the new enabled version must bind and disclose the actual verified default,
+reject ambiguity/change and avoid an invisible explicit-status override.
+
+Five issues were created, with UUIDs held before I/O and no redispatch after
+failed assertions. Triage was restored on the disposable team, Todo retained,
+and the original team unchanged. Exact subscriber reads, bounded Inbox
+checkpoints and the Triage configuration side effect are recorded with their
+limits. An excluded project's empty filtered team metadata remains a conservative
+invalid response, not proof of an authoritative out-of-scope retained source.
+
+This provider investigation adds no product step, control, focus transition,
+layout, keyboard, mobile, touch, rollback or destructive behavior. The accepted
+task-details review pattern and brand/UI guidance remain applicable. Its
+enablement verification must cover actual current default metadata, a changed
+destination before dispatch, project compatibility, browser/MCP parity and the
+existing durable unknown-result hold. Independent workspace/user tests await
+the maintainer's identified session; remaining permission, lifecycle and hosted
+rollout evidence stays open. No connector certification is inferred.
