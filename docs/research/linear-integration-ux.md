@@ -2378,3 +2378,69 @@ PostgreSQL skips), with seven unchanged package suites cached. All three builds
 pass, with unchanged web/Storybook builds reused. Disposable PostgreSQL is
 removed after testing. Synthetic evidence does not establish live OAuth or
 provider publication certification.
+
+## Isolated OAuth application setup impact (2026-10-10)
+
+**Outcome and frequency.** A maintainer can prepare one environment-specific
+OAuth application configuration for the isolated LIN-03/LIN-08/LIN-12 live
+tests. This is occasional development setup, with zero additional steps in
+ordinary planning, connection consent, capture or issue review.
+
+**Existing journey and access.** The runtime already uses an exact callback,
+individual-user PKCE and initial read consent. Live verification still lacks a
+Uredan-owned test application and synthetic workspace. The available browser
+reaches Linear's login screen; it has no authenticated session for application
+administration. No local Linear OAuth credentials are configured. Existing
+third-party connector access cannot establish Uredan's declared grant behavior.
+There is no product UI or shared primitive change; the Stone/Figtree/Base UI
+guidance, stories, runtime gates and existing account journey stay applicable.
+
+**Current evidence and options.** Linear's official
+[OAuth application manifest](https://linear.app/developers/oauth-app-manifests)
+and [OAuth](https://linear.app/developers/oauth-2-0-authentication) documentation,
+reviewed 2026-10-10, support a JSON configuration and prefilled setup page.
+Application names cannot include the provider name. Prefer a reproducible
+minimal configuration over manual field copying. Reject automatic registration,
+client-credentials/app actors, shared production callbacks and webhook setup.
+The accepted OAuth administration pattern is unchanged, so a second product
+comparison would not change the insertion point.
+
+**Contract and states.** A local helper accepts an explicit development/preview
+environment and exact app origin, emits one exact callback and only the
+authorization-code grant, and defaults to private distribution. Public
+distribution must be selected explicitly for multiple isolated workspaces;
+it is installability, not directory approval or a permission grant. Production
+origins, noncanonical origins, hosted HTTP, extra options and secret inputs are
+rejected. The selected hostname still needs independent nonproduction checks.
+The helper sends no network requests, creates no credentials and cannot change
+runtime availability. It produces JSON or a setup URL for manual review.
+Output-file conflicts fail without overwriting. Validation errors retain no
+input values. Cancellation before manual registration has no provider effect.
+Keyboard, touch, focus, loading, read-only and responsive product states are
+unchanged because no application control is added. Maintainers complete login
+and sensitive administration in Linear's own UI; generated artifacts contain
+only public configuration, never tokens or client secrets.
+
+**Verification plan.** Verify exact callback isolation, default-private and
+explicit-public configuration, authorization-code-only output, rejection of
+production/credential-bearing/noncanonical origins and unsupported arguments,
+and non-overwriting CLI behavior. Validate representative development and
+preview output against Linear's current published JSON Schema and record its
+digest. Run root gates and CI before merge. Schema validation is setup evidence,
+not live consent, targeted-field/default, UUID-recovery, revocation or rollout
+conformance; those criteria remain open.
+
+Schema setup evidence: development/private and preview/private/public output
+validate with JSON Schema draft 2020-12 and URI format checks against the
+published Linear schema retrieved 2026-10-10 (SHA-256
+`dd2e8c1314eb17653cb96e7d21f46d263eaece2956c76bd8c1215338d922871a`).
+The provider's authenticated creation form and live consent remain inaccessible
+until a maintainer signs in. No app, credential, grant or source was created.
+
+Local verification passes all 47 setup cases within the 292 script tests, root
+format/lint/type/unit/architecture/environment/MCP/plugin/recovery gates and
+the 55-migration schema check. The full app unit suite passes 2,330 cases with
+123 conditional PostgreSQL skips; unchanged package suites reuse Turbo cache.
+All three builds pass, with unchanged web/Storybook builds cached. No new
+rendered-browser, PostgreSQL, authenticated setup-form or live-provider
+conformance is claimed for this local configuration helper.
