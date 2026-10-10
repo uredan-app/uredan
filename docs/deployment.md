@@ -977,6 +977,17 @@ until browser/MCP observation and capture adapters and isolated provider
 verification ship. Do not enable these gates
 merely because a migration or deterministic test passes.
 
+The [2026-10-11 production validation amendment](./adr/0052-linear-work-sources-and-reviewed-issue-creation.md#production-validation-amendment-2026-10-11)
+allows remaining implementation and a protected default-off deployment before
+the second isolated workspace/user becomes available. The
+[staged validation plan](./research/linear-production-validation-2026-10-11.md)
+then permits only identified synthetic owners to validate the exact deployed
+version, with read/create independently gated and separate production OAuth
+credentials. Independent-identity evidence is deferred, not passed or waived;
+complete it before expansion beyond that synthetic cohort. The current unavailable
+publication runtime still requires the versioned configured-default review and
+installed exact dispatcher/resolver before any synthetic create smoke.
+
 The reserved configuration uses `UREDAN_WORK_SOURCES_ENABLED`,
 `UREDAN_LINEAR_MODE=live`, an explicit environment-specific
 `UREDAN_LINEAR_ROLLOUT_OWNER_IDS` cohort of at most 25 owners, and

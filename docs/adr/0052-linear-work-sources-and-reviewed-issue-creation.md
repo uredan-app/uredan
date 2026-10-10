@@ -120,9 +120,12 @@ I/O. Record the returned exact issue UUID and acknowledgement before finishing
 local linking. Crash or lost acknowledgement recovery must use a conformance-
 proven exact creation identity, or retain a no-redispatch hold until an exact
 result is resolved. Never infer success or absence from title/search matches.
-`LIN-08` is a hard gate: live targeted-scope, creation identity, permission loss,
-duplicate dispatch, timeout, and local-link recovery evidence is required before
-any live publication is enabled.
+`LIN-08` is a release gate: live targeted-scope, creation identity, permission
+loss, duplicate dispatch, timeout, and local-link recovery evidence is required
+before general publication availability. The bounded synthetic production
+validation amendment below specifies which evidence may follow a default-off
+deployment and precede cohort expansion; an untested identity never receives
+authority from an existing connection.
 
 ### Observation, privacy, and lifecycle
 
@@ -184,9 +187,11 @@ GraphQL payloads, or provider error messages enter operational records.
 Independent observation and creation gates default off, with an owner cohort
 and prospective kill switches. Registration requires the exact versioned
 manifest, endpoint/field policy, deterministic mock/conformance evidence,
-browser/MCP parity, safe migrations, and complete UX verification. Hosted
-enablement additionally requires isolated live OAuth/permission/resource
-conformance, exact deployed SHA, receipt/recovery and cleanup evidence.
+browser/MCP parity, safe migrations, and complete UX verification. Deployment
+with both Linear gates off may precede the remaining isolated identity tests.
+General availability additionally requires isolated live OAuth/permission/resource
+conformance, exact deployed SHA, receipt/recovery and cleanup evidence. Synthetic
+production validation follows the bounded amendment below.
 
 Rollback stops new provider reads or publication as appropriate. Local task
 reads and edits remain available under normal entitlements; Settings cleanup,
@@ -248,3 +253,41 @@ metadata resolution is not connector certification, an enabled browser/MCP
 review or an installed mutation protocol. The
 [v2 impact and verification brief](../research/linear-integration-ux.md#configured-default-context-v2-ux-impact-2026-10-10)
 records the bounded read and remaining consumers.
+
+## Production validation amendment, 2026-10-11
+
+The owner explicitly directed continuing without a second isolated workspace
+and test user, and testing those cases after production deployment. Accept that
+sequence. Their missing authenticated sessions no longer block implementation,
+pull requests, protected merges, or deployment with the read/create gates off.
+Record those cases as **deferred**, never passed or waived. The
+[production validation plan](../research/linear-production-validation-2026-10-11.md)
+assigns the remaining evidence to implementation and staged rollout.
+
+After the required deterministic, database, browser/MCP and UX checks pass,
+reviewed manifests and a fully gated production driver may ship disabled. An
+exact-SHA deployment may then admit only explicitly identified synthetic Uredan
+owners to a validation cohort, using a separate production OAuth app and
+production-only keys. Existing private development credentials and grants are
+not copied to production. The current isolated targeted-scope, caller-UUID,
+duplicate rejection and crash/response-loss evidence is an entry prerequisite
+for synthetic creation; it is not full connector certification. The enabled
+review must consume the new configured-default version and the durable
+no-redispatch/exact-result recovery contract must be installed and tested first.
+
+Read and create remain independently controlled. Enable read first for the
+identified synthetic owner; enable create only for the bounded reviewed-issue
+smoke after the installed version's publication checks pass. These tests use
+labeled synthetic tasks/issues, exact selected scope and one individually
+consenting Linear identity at a time. They do not authorize customer workspace
+access, extra members, broad scopes, automatic import or lifecycle coupling.
+
+Complete the second-user/workspace isolation, overlap, reconnect and permission
+blast-radius tests on that deployed version before expanding beyond the
+synthetic validation cohort. New identities still require identified sessions
+and individual consent when those tests run; a promise of future access is not
+an authenticated grant. No second identity is required to finish and deploy
+the implementation disabled or to validate the first identified synthetic
+identity. Preserve each pending verdict in LIN-08/LIN-12, the exact release SHA,
+cohort/gate state and rollback evidence. General availability and epic closure
+still require both requested directions and the complete remaining evidence.
