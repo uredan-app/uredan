@@ -1009,8 +1009,21 @@ keeps the old encrypted token and original attempt deadline; retries may replay
 that same token within 25 minutes, reserving five minutes of Linear's documented
 30-minute grace for latency and clock skew. A worker may commit only while its
 lease, credential digest, grant revision and owner remain current. Replay-window
-expiry requires reconnect; it never starts another replay clock. Disconnect
-cascades local claims without touching Linear objects.
+expiry requires reconnect; it never starts another replay clock. Definitive
+`invalid_grant`, refreshed scope mismatch and local replay exhaustion atomically
+replace all encrypted-envelope fields with the non-secret `linear-erased-v1`
+marker, clear token expiries, advance the grant revision and remove only that
+account's refresh/discovery claims. Linear keyring versions are deterministic
+`sha256-` IDs, so the marker cannot name a configured encryption key. Stale
+workers cannot restore healthy status or store an old rotated token. Transient
+and rate failures retain their credential, grant revision and original replay
+deadline. Reconnect identity/selection, canonical tasks, source links and
+uncertain/acknowledged publication receipts survive; acknowledged local linking
+remains possible. No encryption key or remote revoke is needed for this local
+erasure, and other accounts/providers are unaffected. Disconnect cascades local
+claims without touching Linear objects. No schema/environment change is needed;
+rollback keeps Linear off and requires explicit reconnect for an erased grant
+rather than attempting to recover its former ciphertext.
 
 Migration `0049_green_major_mapleleaf.sql` creates only this new table and its
 constraints. Rollback leaves both gates off and retains the additive table for

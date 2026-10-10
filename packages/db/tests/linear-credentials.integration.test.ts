@@ -6,6 +6,7 @@ import {
   createLinearConnectionRepository,
   createLinearAdministrationRepository,
   createLinearCredentialRepository,
+  createIntegrationConnectionRepository,
   createProfileRepository
 } from "../src";
 import { createPostgresTestHarness, type PostgresTestHarness } from "../src/testing";
@@ -58,6 +59,32 @@ async function seedScope() {
     [owner, connectionId, connection.providerSubjectId, workspace, randomUUID()]
   );
   return createLinearAdministrationRepository(harness.database);
+}
+
+async function seedIndependentAccount(ownerId: string, provider: "linear" | "azure_devops") {
+  const repository =
+    provider === "linear"
+      ? createLinearConnectionRepository(harness.database)
+      : createIntegrationConnectionRepository(harness.database);
+  const candidate = { hash: hash(`independent-${ownerId}-${provider}`), keyVersion: "v1" };
+  const { connection } = await repository.confirmConnection(ownerId, {
+    id: randomUUID(),
+    provider,
+    providerInstance:
+      provider === "linear" ? workspace : `https://login.microsoftonline.com/${workspace}/v2.0`,
+    providerSubjectHash: candidate.hash,
+    providerSubjectKeyVersion: candidate.keyVersion,
+    providerSubjectCandidates: [candidate],
+    providerAccountHash: candidate.hash,
+    providerAccountKeyVersion: candidate.keyVersion,
+    providerAccountCandidates: [candidate],
+    accountLabel: "Independent synthetic account",
+    grantedScopes: provider === "linear" ? ["read"] : ["vso.profile", "vso.work", "vso.code"],
+    secret,
+    accessTokenExpiresAt: new Date(Date.now() + 30_000),
+    refreshTokenExpiresAt: null
+  });
+  return { repository, connection };
 }
 
 describePostgres("Linear rotating credential fences", () => {
@@ -354,7 +381,7 @@ describePostgres("Linear rotating credential fences", () => {
   });
 
   it("stops replay outside the bounded grace instead of extending an uncertain refresh", async () => {
-    await claim();
+    const first = await claim();
     await harness.queryRows(
       `update linear_credential_refresh_claims
       set first_dispatched_at = statement_timestamp() - interval '26 minutes',
@@ -366,6 +393,20 @@ describePostgres("Linear rotating credential fences", () => {
     expect(
       await createLinearCredentialRepository(harness.database).claimRefresh(owner, connectionId)
     ).toEqual({ kind: "recovery_required" });
+    expect(
+      await createLinearConnectionRepository(harness.database).getConnection(owner, connectionId)
+    ).toMatchObject({
+      secretKeyVersion: "linear-erased-v1",
+      grantRevision: 2,
+      accessTokenExpiresAt: null,
+      statusReason: "credential_replay_expired"
+    });
+    expect(await complete(first)).toBeNull();
+    expect(
+      await harness.queryRows("select * from linear_credential_refresh_claims where owner_id=$1", [
+        owner
+      ])
+    ).toEqual([]);
   });
 
   it("rejects wrong owners, changed grants and credentials from a replaced authorization", async () => {
@@ -431,33 +472,324 @@ describePostgres("Linear rotating credential fences", () => {
     ).toBe("healthy");
   });
 
-  it("records transient backoff without losing the rotating token's replay deadline", async () => {
+  it("fences an already-dispatched discovery worker after terminal credential loss", async () => {
+    const connections = createLinearConnectionRepository(harness.database);
+    const discovery = await connections.claimConnectionDiscovery(owner, connectionId, {
+      expectedGrantRevision: 1
+    });
+    if (discovery.kind !== "claimed") throw new Error("Missing discovery claim.");
     const first = await claim();
-    const repository = createLinearCredentialRepository(harness.database);
     expect(
-      await repository.failRefresh(owner, connectionId, {
+      await createLinearCredentialRepository(harness.database).failRefresh(owner, connectionId, {
         claimToken: first.claimToken,
         credentialDigest: first.credentialDigest,
-        reason: "transient"
+        reason: "invalid_grant"
       })
     ).toBe(true);
-    expect(await repository.claimRefresh(owner, connectionId)).toMatchObject({ kind: "deferred" });
-    const current = await createLinearConnectionRepository(harness.database).getConnection(
-      owner,
-      connectionId
-    );
-    expect(current).toMatchObject({
-      health: "degraded",
-      state: "stale",
-      secretCiphertext: secret.ciphertext
+    await expect(
+      connections.completeConnectionDiscoveryClaim(owner, connectionId, {
+        claimToken: discovery.claim.claimToken,
+        expectedGrantRevision: 1,
+        health: "healthy",
+        state: null,
+        statusReason: null,
+        consecutiveFailures: 0,
+        retryNotBefore: null
+      })
+    ).rejects.toMatchObject({ code: "conflict" });
+    expect(await connections.getConnection(owner, connectionId)).toMatchObject({
+      health: "reauthorization_required",
+      state: "permission_required"
     });
-    await harness.queryRows(
-      "update integration_connections set retry_not_before = null where owner_id = $1 and id = $2",
-      [owner, connectionId]
+  });
+
+  it.each(["invalid_grant", "scope_mismatch"] as const)(
+    "erases only the exact claimed credential after %s and retains reconnect context",
+    async (reason) => {
+      const administration = await seedScope();
+      const connections = createLinearConnectionRepository(harness.database);
+      const original = await connections.getConnection(owner, connectionId);
+      const originalScope = await administration.getScope(owner, connectionId);
+      const first = await claim();
+      const credentials = createLinearCredentialRepository(harness.database);
+      expect(
+        await credentials.failRefresh(owner, connectionId, {
+          claimToken: first.claimToken,
+          credentialDigest: first.credentialDigest,
+          reason
+        })
+      ).toBe(true);
+      const current = await connections.getConnection(owner, connectionId);
+      expect(current).toMatchObject({
+        id: connectionId,
+        providerSubjectId: original?.providerSubjectId,
+        providerSubjectHash: original?.providerSubjectHash,
+        providerAccountHash: original?.providerAccountHash,
+        grantRevision: 2,
+        grantedScopes: ["read"],
+        accessTokenExpiresAt: null,
+        refreshTokenExpiresAt: null,
+        health: "reauthorization_required",
+        state: "permission_required",
+        retryNotBefore: null
+      });
+      expect(current?.secretKeyVersion).toBe("linear-erased-v1");
+      expect(current?.secretCiphertext).not.toBe(secret.ciphertext);
+      expect(current?.secretNonce).not.toBe(secret.nonce);
+      expect(current?.secretAuthTag).not.toBe(secret.authTag);
+      expect(await administration.getScope(owner, connectionId)).toMatchObject({
+        version: originalScope?.version,
+        selectedScope: originalScope?.selectedScope,
+        workspaceId: originalScope?.workspaceId,
+        viewerId: originalScope?.viewerId
+      });
+      expect(await credentials.claimRefresh(owner, connectionId)).toEqual({
+        kind: "recovery_required"
+      });
+      expect(await complete(first)).toBeNull();
+      expect(
+        await harness.queryRows(
+          "select connection_id from linear_credential_refresh_claims where owner_id=$1 and connection_id=$2",
+          [owner, connectionId]
+        )
+      ).toEqual([]);
+    }
+  );
+
+  it.each(["transient", "rate_limited"] as const)(
+    "records %s backoff without losing the rotating token's replay deadline",
+    async (reason) => {
+      const first = await claim();
+      const repository = createLinearCredentialRepository(harness.database);
+      expect(
+        await repository.failRefresh(owner, connectionId, {
+          claimToken: first.claimToken,
+          credentialDigest: first.credentialDigest,
+          reason,
+          retryAt: new Date(Date.now() + 300_000)
+        })
+      ).toBe(true);
+      expect(await repository.claimRefresh(owner, connectionId)).toMatchObject({
+        kind: "deferred"
+      });
+      const current = await createLinearConnectionRepository(harness.database).getConnection(
+        owner,
+        connectionId
+      );
+      expect(current).toMatchObject({
+        health: "degraded",
+        state: "stale",
+        secretCiphertext: secret.ciphertext,
+        secretNonce: secret.nonce,
+        secretAuthTag: secret.authTag,
+        secretKeyVersion: secret.keyVersion,
+        grantRevision: first.connection.grantRevision,
+        accessTokenExpiresAt: first.connection.accessTokenExpiresAt
+      });
+      await harness.queryRows(
+        "update integration_connections set retry_not_before = null where owner_id = $1 and id = $2",
+        [owner, connectionId]
+      );
+      const retry = await claim();
+      expect(retry.replayExpiresAt).toEqual(first.replayExpiresAt);
+      expect((await complete(retry))?.state).toBe("syncing");
+    }
+  );
+
+  it.each(["wrong_claim", "wrong_digest", "expired_claim", "changed_grant", "changed_secret"])(
+    "refuses terminal erasure for %s without a partial change",
+    async (condition) => {
+      const first = await claim();
+      if (condition === "expired_claim")
+        await harness.queryRows(
+          "update linear_credential_refresh_claims set claim_expires_at=clock_timestamp()-interval '1 second' where owner_id=$1 and connection_id=$2",
+          [owner, connectionId]
+        );
+      if (condition === "changed_grant")
+        await harness.queryRows(
+          "update integration_connections set grant_revision=grant_revision+1 where owner_id=$1 and id=$2",
+          [owner, connectionId]
+        );
+      if (condition === "changed_secret")
+        await harness.queryRows(
+          "update integration_connections set secret_ciphertext=$3 where owner_id=$1 and id=$2",
+          [owner, connectionId, rotatedSecret.ciphertext]
+        );
+      const connections = createLinearConnectionRepository(harness.database);
+      const before = await connections.getConnection(owner, connectionId);
+      expect(
+        await createLinearCredentialRepository(harness.database).failRefresh(owner, connectionId, {
+          claimToken: condition === "wrong_claim" ? randomUUID() : first.claimToken,
+          credentialDigest: condition === "wrong_digest" ? "0".repeat(64) : first.credentialDigest,
+          reason: "invalid_grant"
+        })
+      ).toBe(false);
+      expect(await connections.getConnection(owner, connectionId)).toEqual(before);
+    }
+  );
+
+  it("keeps other owners, providers and independent account workers intact", async () => {
+    const second = await seedIndependentAccount(owner, "linear");
+    const foreign = await seedIndependentAccount(otherOwner, "linear");
+    const azure = await seedIndependentAccount(owner, "azure_devops");
+    const credentials = createLinearCredentialRepository(harness.database);
+    const secondRefresh = await credentials.claimRefresh(owner, second.connection.id);
+    const discovery = await second.repository.claimConnectionDiscovery(
+      owner,
+      second.connection.id,
+      {
+        expectedGrantRevision: 1
+      }
     );
-    const retry = await claim();
-    expect(retry.replayExpiresAt).toEqual(first.replayExpiresAt);
-    expect((await complete(retry))?.state).toBe("syncing");
+    expect(secondRefresh.kind).toBe("claimed");
+    expect(discovery.kind).toBe("claimed");
+    const secondBefore = await second.repository.getConnection(owner, second.connection.id);
+    const first = await claim();
+    const failure = {
+      claimToken: first.claimToken,
+      credentialDigest: first.credentialDigest,
+      reason: "invalid_grant" as const
+    };
+    await expect(credentials.failRefresh(otherOwner, connectionId, failure)).rejects.toMatchObject({
+      code: "conflict"
+    });
+    await expect(
+      credentials.failRefresh(owner, azure.connection.id, failure)
+    ).rejects.toMatchObject({
+      code: "conflict"
+    });
+    expect(await credentials.failRefresh(owner, connectionId, failure)).toBe(true);
+    for (const [ownerId, saved] of [
+      [owner, second],
+      [otherOwner, foreign],
+      [owner, azure]
+    ] as const)
+      expect(await saved.repository.getConnection(ownerId, saved.connection.id)).toEqual(
+        saved === second ? secondBefore : saved.connection
+      );
+    expect(
+      await harness.queryRows(
+        "select connection_id from linear_credential_refresh_claims where owner_id=$1",
+        [owner]
+      )
+    ).toEqual([{ connection_id: second.connection.id }]);
+    expect(
+      await harness.queryRows(
+        "select connection_id from integration_connection_discovery_claims where owner_id=$1",
+        [owner]
+      )
+    ).toEqual([{ connection_id: second.connection.id }]);
+  });
+
+  it("rolls back erasure, authority and refresh cleanup if discovery cleanup fails", async () => {
+    const connections = createLinearConnectionRepository(harness.database);
+    await connections.claimConnectionDiscovery(owner, connectionId, { expectedGrantRevision: 1 });
+    const first = await claim();
+    const original = await connections.getConnection(owner, connectionId);
+    const refreshRows = await harness.queryRows("select * from linear_credential_refresh_claims");
+    const discoveryRows = await harness.queryRows(
+      "select * from integration_connection_discovery_claims"
+    );
+    await harness.queryRows(
+      "create function test_linear_erasure_failure() returns trigger language plpgsql as $$ begin raise exception 'synthetic cleanup failure'; end $$"
+    );
+    try {
+      await harness.queryRows(
+        "create trigger test_linear_erasure_failure before delete on integration_connection_discovery_claims for each row execute function test_linear_erasure_failure()"
+      );
+      await expect(
+        createLinearCredentialRepository(harness.database).failRefresh(owner, connectionId, {
+          claimToken: first.claimToken,
+          credentialDigest: first.credentialDigest,
+          reason: "invalid_grant"
+        })
+      ).rejects.toThrow();
+      expect(await connections.getConnection(owner, connectionId)).toEqual(original);
+      expect(await harness.queryRows("select * from linear_credential_refresh_claims")).toEqual(
+        refreshRows
+      );
+      expect(
+        await harness.queryRows("select * from integration_connection_discovery_claims")
+      ).toEqual(discoveryRows);
+    } finally {
+      await harness.queryRows(
+        "drop trigger if exists test_linear_erasure_failure on integration_connection_discovery_claims"
+      );
+      await harness.queryRows("drop function test_linear_erasure_failure()");
+    }
+  });
+
+  it("keeps an owner deletion fence authoritative before terminal erasure", async () => {
+    const first = await claim();
+    const connections = createLinearConnectionRepository(harness.database);
+    const original = await connections.getConnection(owner, connectionId);
+    await harness.queryRows(
+      "insert into calendar_account_deletion_fences (owner_id,claim_token,claim_expires_at) values ($1,$2,clock_timestamp()+interval '1 minute')",
+      [owner, randomUUID()]
+    );
+    await expect(
+      createLinearCredentialRepository(harness.database).failRefresh(owner, connectionId, {
+        claimToken: first.claimToken,
+        credentialDigest: first.credentialDigest,
+        reason: "invalid_grant"
+      })
+    ).rejects.toMatchObject({ code: "conflict" });
+    expect(await connections.getConnection(owner, connectionId)).toEqual(original);
+  });
+
+  it("reconnects the same identity with a new credential without recovering erased tokens", async () => {
+    const administration = await seedScope();
+    const scope = await administration.getScope(owner, connectionId);
+    const connections = createLinearConnectionRepository(harness.database);
+    const original = await connections.getConnection(owner, connectionId);
+    if (!original || !scope) throw new Error("Missing synthetic context.");
+    const first = await claim();
+    await createLinearCredentialRepository(harness.database).failRefresh(owner, connectionId, {
+      claimToken: first.claimToken,
+      credentialDigest: first.credentialDigest,
+      reason: "invalid_grant"
+    });
+    const subject = {
+      hash: original.providerSubjectHash,
+      keyVersion: original.providerSubjectKeyVersion
+    };
+    const account = {
+      hash: original.providerAccountHash,
+      keyVersion: original.providerAccountKeyVersion
+    };
+    const { connection } = await connections.confirmConnection(owner, {
+      id: connectionId,
+      provider: "linear",
+      providerInstance: workspace,
+      providerSubjectHash: subject.hash,
+      providerSubjectKeyVersion: subject.keyVersion,
+      providerSubjectCandidates: [subject],
+      providerAccountHash: account.hash,
+      providerAccountKeyVersion: account.keyVersion,
+      providerAccountCandidates: [account],
+      accountLabel: original.accountLabel,
+      grantedScopes: ["read"],
+      secret: rotatedSecret,
+      accessTokenExpiresAt: new Date(Date.now() + 3_600_000),
+      refreshTokenExpiresAt: null,
+      reconnectConnectionId: connectionId,
+      expectedGrantRevision: 2
+    });
+    expect(connection).toMatchObject({
+      id: connectionId,
+      providerSubjectId: original.providerSubjectId,
+      secretCiphertext: rotatedSecret.ciphertext,
+      secretKeyVersion: "v1",
+      grantRevision: 3,
+      health: "healthy"
+    });
+    expect(await administration.getScope(owner, connectionId)).toMatchObject({
+      version: scope.version,
+      selectedScope: scope.selectedScope,
+      workspaceId: scope.workspaceId,
+      viewerId: scope.viewerId
+    });
+    expect(await complete(first)).toBeNull();
   });
 
   it("rolls back OAuth confirmation when its retained workspace context conflicts", async () => {
