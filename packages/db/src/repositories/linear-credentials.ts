@@ -6,6 +6,7 @@ import { z } from "zod";
 import { getDb, type Database } from "../client";
 import {
   calendarAccountDeletionFences,
+  integrationConnectionDiscoveryClaims,
   integrationConnections,
   integrationProviderSubjects,
   linearCredentialRefreshClaims
@@ -124,6 +125,60 @@ async function lock(database: Database, ownerId: string, connectionId: string) {
   return current;
 }
 
+async function eraseUnusableCredential(
+  database: Database,
+  ownerId: string,
+  connection: IntegrationConnectionProjection,
+  statusReason: "permission_required" | "credential_replay_expired",
+  now: Date
+): Promise<void> {
+  // Keep the reconnect identity and retained task/receipt history. These
+  // non-secret markers satisfy the existing required envelope columns without
+  // needing encryption keys. Linear keyrings only accept sha256-derived IDs,
+  // so this marker can never be decrypted as a configured provider credential.
+  const [updated] = await database
+    .update(integrationConnections)
+    .set({
+      secretCiphertext: "uredan_linear_credential_erased_v1",
+      secretNonce: "AAAAAAAAAAAAAAAA",
+      secretAuthTag: "AAAAAAAAAAAAAAAAAAAAAA",
+      secretKeyVersion: "linear-erased-v1",
+      accessTokenExpiresAt: null,
+      refreshTokenExpiresAt: null,
+      grantRevision: sql`${integrationConnections.grantRevision} + 1`,
+      health: "reauthorization_required",
+      state: "permission_required",
+      statusReason,
+      retryNotBefore: null,
+      updatedAt: now
+    })
+    .where(
+      and(
+        eq(integrationConnections.ownerId, ownerId),
+        eq(integrationConnections.id, connection.id),
+        eq(integrationConnections.grantRevision, connection.grantRevision)
+      )
+    )
+    .returning({ id: integrationConnections.id });
+  if (!updated) throw new IntegrationConnectionError("conflict");
+  await database
+    .delete(linearCredentialRefreshClaims)
+    .where(
+      and(
+        eq(linearCredentialRefreshClaims.ownerId, ownerId),
+        eq(linearCredentialRefreshClaims.connectionId, connection.id)
+      )
+    );
+  await database
+    .delete(integrationConnectionDiscoveryClaims)
+    .where(
+      and(
+        eq(integrationConnectionDiscoveryClaims.ownerId, ownerId),
+        eq(integrationConnectionDiscoveryClaims.connectionId, connection.id)
+      )
+    );
+}
+
 export function createLinearCredentialRepository(database: Database = getDb()) {
   return {
     async claimRefresh(
@@ -167,22 +222,13 @@ export function createLinearCredentialRepository(database: Database = getDb()) {
           prior.replayExpiresAt.getTime() <=
             now.getTime() + LINEAR_CREDENTIAL_REFRESH_LEASE_MILLISECONDS
         ) {
-          await scoped
-            .update(integrationConnections)
-            .set({
-              health: "reauthorization_required",
-              state: "permission_required",
-              statusReason: "credential_replay_expired",
-              retryNotBefore: null,
-              updatedAt: now
-            })
-            .where(
-              and(
-                eq(integrationConnections.ownerId, ownerId),
-                eq(integrationConnections.id, connectionId),
-                eq(integrationConnections.grantRevision, connection.grantRevision)
-              )
-            );
+          await eraseUnusableCredential(
+            scoped,
+            ownerId,
+            connection,
+            "credential_replay_expired",
+            now
+          );
           return { kind: "recovery_required" };
         }
         const firstDispatchedAt = sameAttempt ? prior.firstDispatchedAt : now;
@@ -369,21 +415,23 @@ export function createLinearCredentialRepository(database: Database = getDb()) {
         )
           return false;
         const needsPermission = reason === "invalid_grant" || reason === "scope_mismatch";
-        const retryNotBefore = needsPermission
-          ? null
-          : new Date(
-              now.getTime() +
-                Math.max(
-                  60_000,
-                  Math.min((hint?.getTime() ?? now.getTime() + 60_000) - now.getTime(), 900_000)
-                )
-            );
+        if (needsPermission) {
+          await eraseUnusableCredential(scoped, ownerId, connection, "permission_required", now);
+          return true;
+        }
+        const retryNotBefore = new Date(
+          now.getTime() +
+            Math.max(
+              60_000,
+              Math.min((hint?.getTime() ?? now.getTime() + 60_000) - now.getTime(), 900_000)
+            )
+        );
         await scoped
           .update(integrationConnections)
           .set({
-            health: needsPermission ? "reauthorization_required" : "degraded",
-            state: needsPermission ? "permission_required" : "stale",
-            statusReason: needsPermission ? "permission_required" : "credential_refresh_failed",
+            health: "degraded",
+            state: "stale",
+            statusReason: "credential_refresh_failed",
             retryNotBefore,
             updatedAt: now
           })

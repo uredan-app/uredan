@@ -8,6 +8,7 @@ import {
   createLinearAvailableWorkRepository,
   createLinearCaptureResourceRepository,
   createLinearConnectionRepository,
+  createLinearCredentialRepository,
   createLinearTaskSourceRepository,
   createProfileRepository,
   createTaskRepository,
@@ -662,6 +663,85 @@ describePostgres("Linear publication durable single-dispatch storage", () => {
     expect(await repository().markUncertain(f.owner, key(row))).toEqual(saved);
     expect((await repository().begin(f.owner, input)).kind).toBe("existing");
   });
+
+  it.each(["uncertain", "acknowledged", "linked", "detached"] as const)(
+    "retains the %s publication receipt and local recovery after credential erasure",
+    async (condition) => {
+      const row = await begin({ recoveryIssueId: randomUUID() });
+      if (condition === "uncertain") await repository().markUncertain(f.owner, key(row));
+      else await repository().acknowledge(f.owner, acknowledgement(row));
+      if (condition === "linked" || condition === "detached") {
+        const linked = await repository().linkAcknowledgedIssue(f.owner, key(row));
+        if (condition === "detached")
+          await createTaskRepository(harness.database).detachIntegrationSourceV2(f.owner, {
+            taskId: row.taskId,
+            linkId: linked.linkedSourceId!,
+            expectedLinkVersion: 1,
+            idempotencyKey: randomUUID()
+          });
+      }
+      const retained = await repository().get(f.owner, lookupKey(row));
+      const task = await createTaskRepository(harness.database).getById(f.owner, row.taskId);
+      const links = await harness.queryRows(
+        "select * from task_integration_source_links where owner_id=$1 and task_id=$2",
+        [f.owner, row.taskId]
+      );
+      const metadata = await harness.queryRows(
+        "select * from linear_source_metadata where owner_id=$1",
+        [f.owner]
+      );
+      await harness.queryRows(
+        "update integration_connections set access_token_expires_at=clock_timestamp() where owner_id=$1 and id=$2",
+        [f.owner, row.connectionId]
+      );
+      const credentials = createLinearCredentialRepository(harness.database);
+      const refresh = await credentials.claimRefresh(f.owner, row.connectionId);
+      if (refresh.kind !== "claimed") throw new Error("Missing synthetic refresh claim.");
+      expect(
+        await credentials.failRefresh(f.owner, row.connectionId, {
+          claimToken: refresh.claim.claimToken,
+          credentialDigest: refresh.claim.credentialDigest,
+          reason: "invalid_grant"
+        })
+      ).toBe(true);
+      expect(await repository().get(f.owner, lookupKey(row))).toEqual(retained);
+      expect(await createTaskRepository(harness.database).getById(f.owner, row.taskId)).toEqual(
+        task
+      );
+      expect(
+        await harness.queryRows(
+          "select * from task_integration_source_links where owner_id=$1 and task_id=$2",
+          [f.owner, row.taskId]
+        )
+      ).toEqual(links);
+      expect(
+        await harness.queryRows("select * from linear_source_metadata where owner_id=$1", [f.owner])
+      ).toEqual(metadata);
+      expect(
+        (await repository().begin(f.owner, { ...input, recoveryIssueId: row.recoveryIssueId })).kind
+      ).toBe("existing");
+      if (condition === "uncertain") {
+        await expect(repository().assertDispatchReady(f.owner, key(row))).rejects.toMatchObject({
+          code: "authority_changed"
+        });
+        await repository().acknowledge(f.owner, acknowledgement(row));
+      }
+      const recovered = await repository().linkAcknowledgedIssue(f.owner, key(row));
+      expect(recovered.state).toBe("linked");
+      const sources = await createLinearTaskSourceRepository(harness.database).listForTask(
+        f.owner,
+        row.taskId
+      );
+      if (condition === "detached") expect(sources).toEqual([]);
+      else expect(sources).toMatchObject([{ identifier: "SYN-23", relationshipMode: "attached" }]);
+      expect(
+        await harness.queryRows(
+          "select count(*)::int as count from linear_issue_publications where owner_id=$1",
+          [f.owner]
+        )
+      ).toEqual([{ count: 1 }]);
+    }
+  );
 
   it("freezes acknowledged identity/destination/link and keeps known recovery IDs correlated", async () => {
     const row = await begin({ recoveryIssueId: randomUUID() });

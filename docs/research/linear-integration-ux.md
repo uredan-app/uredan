@@ -2240,3 +2240,77 @@ typecheck and schema gates pass. All three builds pass, with unchanged web and
 Storybook artifacts reused. Both fixed operations and their input variables
 validate against the revalidated public schema snapshot. No live provider
 request or certified protocol is established by this evidence.
+
+## Terminal credential loss UX impact (2026-10-10)
+
+**User outcome and frequency.** An individually connected account with a
+confirmed unusable grant, mismatched refreshed scopes, or an exhausted local
+refresh replay window keeps an accurate Reconnect state. Recovery is occasional
+and remains in Settings → Integrations → Linear → the affected account.
+
+**Existing journey and regression surface.** The credential repository marks
+permission loss but retains the encrypted token and grant revision. A discovery
+worker already holding that revision can subsequently restore healthy status.
+The existing access service checks refresh authority before decryption; OAuth
+reconnect uses retained subject/workspace identity rather than the old secret.
+The account row, selected scope, linked task provenance and durable publication
+receipts therefore need to survive credential erasure. Ordinary planning,
+capture, local task editing, retained-source reading, independent accounts and
+acknowledged local-link recovery must keep their current behavior.
+
+**Current pattern evidence.** Revalidate the account-scoped recovery and retained
+provenance decisions above against ADR 0052 and the Linear section of the UI
+guide. The Stone/Figtree/Base UI brand and existing account actions remain
+appropriate; no primitive, visual token or Storybook export changes. Linear's
+[current OAuth documentation](https://linear.app/developers/oauth-2-0-authentication),
+reviewed 2026-10-10, describes rotating refresh tokens and a bounded response-loss
+replay grace. Uredan retains its existing conservative 25-minute deadline; no
+failure starts a fresh clock. This extends the accepted recovery pattern, so a
+second competitor workflow would not change the insertion point. No isolated
+Uredan-owned OAuth application/workspace is available for live grant conformance.
+
+**Options and recommended integration.** Keep the account's existing Reconnect
+action and atomically overwrite all four encrypted-envelope fields with an
+explicit non-secret erasure marker, clear token expiries, advance the grant
+revision and remove that connection's refresh/discovery claims. The marker fits
+the existing required-column constraints and cannot name a configured Linear
+key: real key versions use deterministic `sha256-` IDs. Retaining ciphertext
+after definitive loss leaves unnecessary authority material; deleting the
+account would discard the existing reconnect context; nullable-column/constraint
+changes are unnecessary. No provider revoke call is added because its cross-grant
+blast radius is not live-certified. Transient/rate failures retain their token,
+grant revision and original replay deadline.
+
+**Before/after steps and states.** Standard-flow step delta is zero. Entry,
+confirmation, cancellation, focus return, desktop/mobile layout, keyboard,
+touch and reduced motion use the unchanged Settings and task-detail controls.
+No new control or animation requires browser layout inspection. Existing loading,
+empty, disabled, read-only and permission-required presentations apply. Terminal
+loss prevents new provider work until explicit same-identity reconnect;
+entitlements still govern local mutations. Wrong owner/provider, replaced grant,
+expired worker and owner-deletion fences cannot erase a newer credential. All
+local erasure/fencing changes roll back together on storage failure. This is
+local credential cleanup, not task deletion or a claim of remote revocation.
+Previously acknowledged/unknown publication receipts, linked tasks, Unlink and
+Trash remain independent of provider-token availability.
+
+**Verification plan.** First reproduce the stale healthy-state overwrite in
+real disposable PostgreSQL. Cover invalid_grant and scope_mismatch erasure,
+replay exhaustion without deadline extension, old refresh/discovery workers,
+owner/provider/account isolation, rollback and same-identity reconnect. Prove
+transient and rate failures preserve replay material, and rerun publication
+and source-retention recovery contracts. Run root quality/boundary/schema/unit
+gates, enabled serialized app/database integrations and relevant builds. CI
+must validate the exact merged parents/tree. Live OAuth and release conformance
+remain LIN-08/LIN-12 gates; this fix does not register or enable Linear.
+
+Local verification: the pre-fix PostgreSQL test reproduced the stale healthy
+overwrite. All 111 focused credential/publication cases pass. The enabled
+serialized database suite passes 521 integration and 193 unit cases; 13
+conditional migration-runner cases remain for CI. All 119 real application
+PostgreSQL cases pass. Root quality/boundary/environment/MCP/plugin/recovery and
+schema gates pass; full unit checks pass 2,312 app cases (119 conditional
+PostgreSQL skips), with seven unchanged package suites cached. All three builds
+pass, with unchanged web/Storybook builds reused. Disposable PostgreSQL is
+removed after testing. Synthetic evidence does not establish live OAuth or
+provider publication certification.
