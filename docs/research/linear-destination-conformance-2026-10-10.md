@@ -147,3 +147,12 @@ unchanged. The eighth read validates against the pinned official SDK schema.
 This prepares a default-aware context; the public enabled review, certified
 driver, independent identities and hosted conformance still require their
 separate evidence and implementations.
+
+## Subsequent identity fixture follow-up
+
+The [2026-10-11 identity record](./linear-identity-conformance-2026-10-11.md)
+verifies exact issue UUID continuity through a reversible same-workspace team
+move and one project identity through both selected teams. The issue and project
+team associations were restored; no additional issue was created. These reads
+retain the conservative `invalid_response` project-scope distinction. Independent
+users/workspaces, hosted lifecycle and final certification remain open.

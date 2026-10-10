@@ -2681,3 +2681,16 @@ against official SDK schema commit `7d2bc4279f1887cf763c59f9a173d9c590620023`,
 verified Git blob `d8934579de8d31152bd189c4612b14b9e103bf94`. These metadata
 checks do not authorize an enabled review or an installed driver. Production
 review still uses v1; v2 has no runtime consumer.
+
+## Identity conformance follow-up (2026-10-11)
+
+The [dated live record](./linear-identity-conformance-2026-10-11.md) verifies one
+issue's exact UUID identity through a reversible team move and one project identity
+through two selected team paths. Mutable identifiers/URLs and team eligibility
+remain projections; the fixture associations were restored without creating an
+additional issue. Current official Linear issue/project guidance was revalidated.
+This extends the accepted identity pattern with provider evidence, with zero
+Uredan journey steps, UI states or capability changes. Existing capture and
+source-link deduplication tests remain separate from these provider-only reads.
+Independent identities/workspaces and the complete hosted journeys still gate
+registration and enabled publication.
