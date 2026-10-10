@@ -193,3 +193,10 @@ scope and catalog before I/O. A digest or this document cannot install that
 driver. LIN-11/LIN-12 still require independent lifecycle, hosted and rollout
 verification. The integrations roadmap #193 and Linear epic #660 must retain
 these open gates rather than report a deployed connector.
+
+The [2026-10-11 identity follow-up](./linear-identity-conformance-2026-10-11.md)
+subsequently verifies a same-workspace issue move and a shared multi-team project
+using the approved disposable fixtures. It creates no new issues, restores both
+associations and preserves the distinction between conservative filtered metadata
+failure and authoritative source deletion/access loss. It does not satisfy the
+independent-user/workspace or hosted-journey gates above.
