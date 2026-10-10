@@ -2,6 +2,8 @@ import {
   ApplicationError,
   externalIssueOperationV1InputSchema,
   externalIssueOperationV1OutputSchema,
+  externalIssuePendingReadV1InputSchema,
+  externalIssuePendingReadV1OutputSchema,
   externalIssuePublishV1InputSchema,
   type ExternalIssueCapabilityId
 } from "@uredan/application";
@@ -34,7 +36,7 @@ export async function externalIssueRoute(
   context: Context
 ) {
   try {
-    const mutation = id !== "external_issues.operation_read_v1";
+    const mutation = id === "external_issues.publish_v1" || id === "external_issues.recover_v1";
     if (mutation) assertSameOrigin(request);
     const runtime = await getBrowserExternalIssueApplication(request.headers);
     annotateRouteTelemetryOwner(runtime.ownerId);
@@ -53,6 +55,11 @@ export async function externalIssueRoute(
         ...(body && typeof body === "object" && !Array.isArray(body) ? body : {}),
         taskId: z.uuid().parse(params.taskId)
       });
+    } else if (id === "external_issues.pending_read_v1") {
+      input = externalIssuePendingReadV1InputSchema.parse({
+        provider: "linear",
+        taskId: params.taskId
+      });
     } else {
       // Recovery has no editable provider fields and never accepts a supplied
       // result, credentials, owner, recovery UUID or conformance digest.
@@ -66,9 +73,11 @@ export async function externalIssueRoute(
         operationId: params.operationId
       });
     }
-    const output = externalIssueOperationV1OutputSchema.safeParse(
-      await runtime.application.execute(id, runtime.principal, input)
-    );
+    const output = (
+      id === "external_issues.pending_read_v1"
+        ? externalIssuePendingReadV1OutputSchema
+        : externalIssueOperationV1OutputSchema
+    ).safeParse(await runtime.application.execute(id, runtime.principal, input));
     if (!output.success)
       throw new ApplicationError("UNAVAILABLE", "Issue publication is temporarily unavailable.");
     return Response.json(output.data, { headers: { "Cache-Control": "no-store" } });

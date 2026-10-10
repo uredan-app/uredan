@@ -97,6 +97,7 @@ describe("MCP external issue publication contracts", () => {
   it("registers distinct least-scope versioned tools, honest write/read annotations and standard OAuth metadata", () => {
     const f = fixture();
     expect([...f.callbacks.keys()].filter((x) => x.startsWith("external_issue_"))).toEqual([
+      "external_issue_pending_read_v1",
       "external_issue_publish_v1",
       "external_issue_operation_read_v1",
       "external_issue_recover_v1"
@@ -164,6 +165,53 @@ describe("MCP external issue publication contracts", () => {
     );
     expect(f.mutation).not.toHaveBeenCalled();
     expect(f.audit.start).toHaveBeenCalledWith(expect.objectContaining({ category: "read" }));
+  });
+  it.each(["pending", "empty"])(
+    "discovers %s task receipts with only read permission and no mutation authority",
+    async (kind) => {
+      const f = fixture();
+      const expected = {
+        provider: "linear",
+        taskId,
+        operation: kind === "pending" ? f.result : null
+      };
+      f.execute.mockResolvedValue(expected as never);
+      const result = await f.callbacks.get("external_issue_pending_read_v1")!(
+        { provider: "linear", taskId },
+        {
+          authInfo: { ...f.authInfo, scopes: ["tasks:read"] }
+        }
+      );
+      expect(result.isError).not.toBe(true);
+      expect(result.structuredContent).toEqual(expected);
+      expect(f.execute).toHaveBeenCalledWith(
+        "external_issues.pending_read_v1",
+        expect.objectContaining({ ownerId: owner }),
+        { provider: "linear", taskId }
+      );
+      expect(f.mutation).not.toHaveBeenCalled();
+      expect(f.configs.get("external_issue_pending_read_v1")).toMatchObject({
+        annotations: { readOnlyHint: true },
+        _meta: { "uredan/requiredScopes": ["tasks:read"] }
+      });
+    }
+  );
+  it("rejects injected pending-read authority and mismatched task output", async () => {
+    const f = fixture();
+    const callback = f.callbacks.get("external_issue_pending_read_v1")!;
+    expect(
+      (await callback({ provider: "linear", taskId, ownerId: owner }, { authInfo: f.authInfo }))
+        .isError
+    ).toBe(true);
+    expect(f.factory).not.toHaveBeenCalled();
+    f.execute.mockResolvedValue({
+      provider: "linear",
+      taskId: owner,
+      operation: f.result
+    } as never);
+    expect((await callback({ provider: "linear", taskId }, { authInfo: f.authInfo })).isError).toBe(
+      true
+    );
   });
   it("recovers without prep scope but needs the distinct publish permission and canonical limiter", async () => {
     const f = fixture();

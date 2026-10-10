@@ -3836,6 +3836,13 @@ These are implementation requirements; acceptance does not enable the provider.
   review. Unknown outcome says Checking creation and prevents repeated confirm;
   acknowledged publication exposes Open in Linear. Unlink never implies remote
   deletion or a publication Undo.
+- Reopening task details reads retained pending publication state independently
+  of creation rollout, account access and writable entitlement. Keep recovery
+  inline without moving focus: Check creation reads the exact reserved result;
+  Finish linking completes an acknowledged local link; read-only uses Refresh
+  status. Offline/errors preserve the hold. A null pending lookup cannot erase
+  a known hold without an exact-operation terminal result. Source opening uses
+  the existing currently validated retained-source projection.
 - Preserve Stone paired surfaces, Figtree, current tokens, icon/radius policy
   and Base UI. Extend reusable panel/review controls in `@uredan/ui`, with
   colocated interaction/a11y stories before composing feature UI. Text conveys

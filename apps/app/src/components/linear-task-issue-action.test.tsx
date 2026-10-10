@@ -10,6 +10,7 @@ import {
   reviewIds as f
 } from "../../test-fixtures/linear-issue-review";
 import { LinearTaskIssueAction } from "./linear-task-issue-action";
+import type { LinearIssueOperation } from "@/lib/linear-issue-publication-client";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 const props: ComponentProps<typeof LinearTaskIssueAction> = {
@@ -30,6 +31,30 @@ let fetcher: ReturnType<typeof vi.fn<typeof fetch>>;
 let accounts: ReturnType<typeof linearReviewAccounts>;
 let scope: ReturnType<typeof linearReviewScope>;
 let catalog: ReturnType<typeof linearReviewCatalog>;
+let storedResult: LinearIssueOperation | null;
+let recoveryResult: LinearIssueOperation | null;
+let resultError: boolean;
+const uncertain = (): LinearIssueOperation => ({
+  provider: "linear",
+  taskId: f.task,
+  operationId: f.project,
+  status: "checking_creation",
+  issue: null,
+  linkedSourceId: null,
+  recordedAt: "2026-10-10T00:00:00.000Z"
+});
+const acknowledged = (): LinearIssueOperation => ({
+  ...uncertain(),
+  status: "link_pending",
+  issue: {
+    issueId: f.project,
+    workspaceId: f.workspace,
+    teamId: f.team,
+    projectId: null,
+    issueIdentifier: "SYN-23",
+    issueUrl: "https://linear.app/synthetic/issue/SYN-23/reviewed"
+  }
+});
 function button(name: string) {
   const match = [...container.querySelectorAll("button")].find(
     (item) => item.textContent?.trim() === name
@@ -98,8 +123,22 @@ beforeEach(() => {
   accounts = linearReviewAccounts();
   scope = linearReviewScope();
   catalog = linearReviewCatalog();
+  storedResult = null;
+  recoveryResult = null;
+  resultError = false;
   fetcher = vi.fn<typeof fetch>(async (url, init) => {
     const path = String(url);
+    if (path.endsWith("/external-issues/pending"))
+      return resultError
+        ? Response.json({}, { status: 503 })
+        : Response.json({ provider: "linear", taskId: f.task, operation: storedResult });
+    if (path.endsWith(`/external-issues/operations/${f.project}/recover`)) {
+      if (resultError) return Response.json({}, { status: 503 });
+      storedResult = recoveryResult ?? storedResult;
+      return Response.json(storedResult);
+    }
+    if (path.endsWith(`/external-issues/operations/${f.project}`))
+      return resultError ? Response.json({}, { status: 503 }) : Response.json(recoveryResult);
     if (path.endsWith("/accounts")) return Response.json(accounts);
     if (path.endsWith("/scope")) return Response.json(scope);
     if (path.includes("/catalog")) return Response.json(catalog);
@@ -119,6 +158,100 @@ afterEach(async () => {
 });
 
 describe("inline Linear issue preparation", () => {
+  it("discovers an unknown receipt with creation disabled and blocks preparation", async () => {
+    storedResult = uncertain();
+    accounts.issueCreateAvailable = false;
+    await render({ trashed: true });
+    expect(container.textContent).toContain("Checking creation");
+    expect(button("Check creation").disabled).toBe(false);
+    expect(container.querySelector("a")).toBeNull();
+    expect(posts()).toEqual([]);
+  });
+  it("finishes acknowledged local linking with an empty exact-operation request and refreshes sources once", async () => {
+    storedResult = acknowledged();
+    recoveryResult = { ...storedResult, status: "linked", linkedSourceId: f.project };
+    const onLinked = vi.fn();
+    await render({ onLinked });
+    expect(button("Prepare Linear issue").disabled).toBe(true);
+    await click("Finish linking");
+    expect(container.textContent).toContain("Issue linked");
+    expect(onLinked).toHaveBeenCalledOnce();
+    expect(posts()).toHaveLength(1);
+    expect(posts()[0]).toMatchObject([
+      `/api/task-system/tasks/${f.task}/external-issues/operations/${f.project}/recover`,
+      { body: "{}", method: "POST" }
+    ]);
+    expect(container.querySelector("a")).toBeNull();
+  });
+  it("refreshes retained receipts in read-only without invoking recovery", async () => {
+    storedResult = acknowledged();
+    await render({ readOnly: true });
+    await click("Refresh status");
+    expect(container.textContent).toContain("Issue created · linking pending");
+    expect(posts()).toEqual([]);
+  });
+  it("keeps a hold on recovery failure and never clears it on a null pending read", async () => {
+    storedResult = uncertain();
+    await render();
+    resultError = true;
+    await click("Check creation");
+    expect(container.textContent).toContain("previous result is preserved");
+    expect(container.textContent).toContain("Checking creation");
+    expect(button("Prepare Linear issue").disabled).toBe(true);
+    resultError = false;
+    storedResult = null;
+    recoveryResult = uncertain();
+    await render({ readOnly: true });
+    expect(container.textContent).toContain("Checking creation");
+    expect(
+      fetcher.mock.calls.some(([url]) => String(url).endsWith(`/operations/${f.project}`))
+    ).toBe(true);
+  });
+  it("retains the receipt offline and requires an online read before new actions", async () => {
+    storedResult = acknowledged();
+    await render();
+    const count = fetcher.mock.calls.length;
+    await render({ online: false });
+    expect(container.textContent).toContain("Offline · retained result");
+    expect(button("Finish linking").getAttribute("aria-disabled")).toBe("true");
+    expect(fetcher.mock.calls).toHaveLength(count);
+    await render({ online: true });
+    expect(button("Finish linking").disabled).toBe(false);
+    expect(posts()).toEqual([]);
+  });
+  it("requires an authoritative pending read before preparation and recovers an initial read failure", async () => {
+    resultError = true;
+    await render();
+    expect(button("Prepare Linear issue").disabled).toBe(true);
+    expect(container.textContent).toContain("Refresh before preparing another issue");
+    resultError = false;
+    button("Refresh status").focus();
+    await click("Refresh status");
+    expect(button("Prepare Linear issue").disabled).toBe(false);
+    expect(document.activeElement).toBe(button("Prepare Linear issue"));
+    expect(posts()).toEqual([]);
+  });
+  it("fences a late pending response across owner changes", async () => {
+    const delayed = deferred();
+    const original = fetcher.getMockImplementation()!;
+    let first = true;
+    fetcher.mockImplementation(async (url, init) => {
+      if (first && String(url).endsWith("/pending")) {
+        first = false;
+        return delayed.promise;
+      }
+      return original(url, init);
+    });
+    await render();
+    await render({ ownerId: f.account });
+    await act(async () =>
+      delayed.resolve(
+        Response.json({ provider: "linear", taskId: f.task, operation: acknowledged() })
+      )
+    );
+    expect(container.textContent).not.toContain("Issue created · linking pending");
+    expect(button("Prepare Linear issue").disabled).toBe(false);
+  });
   it("returns focus to task details when a changed source removes the initiating action", async () => {
     const fallback = document.createElement("button");
     document.body.append(fallback);
@@ -166,14 +299,16 @@ describe("inline Linear issue preparation", () => {
     { hasLinearSource: null }
   ])("does not fetch or insert a step for ineligible context (%#)", async (changes) => {
     await render(changes);
-    expect(fetcher).not.toHaveBeenCalled();
+    expect(
+      fetcher.mock.calls.filter(([url]) => !String(url).endsWith("/external-issues/pending"))
+    ).toEqual([]);
     expect(container.textContent).toBe("");
   });
   it("respects independent creation rollout before rendering the secondary action", async () => {
     accounts.issueCreateAvailable = false;
     await render();
     expect(container.textContent).toBe("");
-    expect(fetcher).toHaveBeenCalledOnce();
+    expect(fetcher).toHaveBeenCalledTimes(2);
   });
   it("prepares an exact export with notes included only by explicit action and never publishes", async () => {
     await render();
@@ -226,7 +361,7 @@ describe("inline Linear issue preparation", () => {
     });
     await render();
     await click("Prepare Linear issue");
-    expect(fetcher).toHaveBeenCalledOnce();
+    expect(fetcher).toHaveBeenCalledTimes(2);
     expect(button("Review issue").disabled).toBe(true);
     await choose("Account", "Synthetic account · Synthetic workspace");
     expect(fetcher.mock.calls.map(([url]) => String(url))).toContain(

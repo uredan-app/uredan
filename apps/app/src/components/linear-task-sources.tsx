@@ -43,6 +43,7 @@ type Props = {
   readOnly: boolean;
   completionFocusTarget?: RefObject<HTMLButtonElement | null>;
   onEligibilityChange?: (hasLinearSource: boolean | null) => void;
+  refreshRevision?: number;
   dispatchUnlink?: (
     intent: TaskIntegrationSourceDetachV2Intent
   ) => Promise<TaskIntegrationSourceDetachV2Result>;
@@ -74,6 +75,7 @@ function ScopedLinearTaskSources({
   readOnly,
   completionFocusTarget,
   onEligibilityChange,
+  refreshRevision = 0,
   dispatchUnlink
 }: Omit<Props, "ownerId" | "mode"> & { ownerId: string }) {
   const [state, setState] = useState<ReadState>({
@@ -84,7 +86,8 @@ function ScopedLinearTaskSources({
     epoch: -1,
     revision: -1
   });
-  const [revision, setRevision] = useState(0);
+  const [internalRevision, setRevision] = useState(0);
+  const revision = internalRevision + refreshRevision;
   const [connection, setConnection] = useState({ online, epoch: 0 });
   // Invalidate a previous online check during render, before a stale href/action
   // can paint on reconnect. The next effect still owns the bounded source read.

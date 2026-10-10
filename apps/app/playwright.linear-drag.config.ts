@@ -20,7 +20,12 @@ export default defineConfig({
     },
     {
       name: "webkit-desktop",
-      testMatch: ["**/native-drag.spec.ts", "**/issue-review.spec.ts"],
+      testMatch: ["**/native-drag.spec.ts"],
+      use: { ...devices["Desktop Safari"], viewport: { width: 1280, height: 800 } }
+    },
+    {
+      name: "webkit-review",
+      testMatch: ["**/issue-review.spec.ts"],
       use: { ...devices["Desktop Safari"], viewport: { width: 1280, height: 800 } }
     },
     {

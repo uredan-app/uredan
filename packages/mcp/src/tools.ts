@@ -1381,7 +1381,7 @@ export function registerUredanMcpTools(
   if (externalIssueApplicationFor) {
     for (const id of externalIssueCapabilityIds) {
       const capability = externalIssueCapabilityRegistry[id];
-      const reading = id === "external_issues.operation_read_v1";
+      const reading = capability.mode === "read";
       const mapping = capability.mcp!;
       const handler = async (input: unknown, extra: { readonly authInfo?: AuthInfo }) => {
         const requestId = randomUUID();
@@ -1471,7 +1471,9 @@ export function registerUredanMcpTools(
         mapping.tool,
         {
           title: reading
-            ? "Read issue publication"
+            ? id === "external_issues.pending_read_v1"
+              ? "Read pending issue publication"
+              : "Read issue publication"
             : id === "external_issues.publish_v1"
               ? "Publish reviewed issue"
               : "Recover issue publication",

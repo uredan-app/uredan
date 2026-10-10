@@ -71,6 +71,7 @@ export * from "./components/task-list";
 export * from "./components/task-list-icon";
 export * from "./components/task-origin-link";
 export * from "./components/linear-task-source-link";
+export * from "./components/external-issue-result";
 export * from "./components/task-label-picker";
 export * from "./components/task-reminder-control";
 export * from "./components/task-recurrence-control";

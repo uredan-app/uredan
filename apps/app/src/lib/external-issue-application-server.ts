@@ -50,6 +50,8 @@ export function createExternalIssueApplicationRuntime(
     }
   }
   const operations: ExternalIssueApplicationPorts["operations"] = dependencies.operations ?? {
+    findPendingForTask: (owner, taskId) =>
+      stored((repository) => repository.findPendingForTask(owner, taskId)),
     getForTask: (owner, input) => stored((repository) => repository.getForTask(owner, input)),
     begin: (owner, input) => stored((repository) => repository.begin(owner, input)),
     assertDispatchReady: (owner, input) =>

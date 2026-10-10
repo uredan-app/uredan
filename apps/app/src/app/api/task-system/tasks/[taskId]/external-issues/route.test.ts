@@ -22,6 +22,7 @@ import { UnsafeRequestError } from "@/lib/http";
 import { RateLimitExceededError } from "@/lib/rate-limit";
 import { POST } from "./route";
 import { GET } from "./operations/[operationId]/route";
+import { GET as pending } from "./pending/route";
 import { POST as recover } from "./operations/[operationId]/recover/route";
 const owner = "11111111-1111-4111-8111-111111111111",
   taskId = "22222222-2222-4222-8222-222222222222",
@@ -101,6 +102,44 @@ describe("browser versioned issue publication routes", () => {
     });
     expect(mocks.limit).not.toHaveBeenCalled();
     expect(mocks.sameOrigin).not.toHaveBeenCalled();
+  });
+  it.each(["pending", "empty"])(
+    "reads %s task publication receipts through the shared capability",
+    async (kind) => {
+      const f = fixture();
+      const result = {
+        provider: "linear",
+        taskId,
+        operation: kind === "pending" ? f.result : null
+      };
+      f.execute.mockResolvedValue(result as never);
+      const response = await pending(request("GET"), { params: Promise.resolve({ taskId }) });
+      expect(response.status).toBe(200);
+      expect(response.headers.get("cache-control")).toBe("no-store");
+      expect(await response.json()).toEqual(result);
+      expect(f.execute).toHaveBeenCalledWith("external_issues.pending_read_v1", f.principal, {
+        provider: "linear",
+        taskId
+      });
+      expect(mocks.limit).not.toHaveBeenCalled();
+      expect(mocks.sameOrigin).not.toHaveBeenCalled();
+    }
+  );
+  it("rejects malformed pending task IDs and private output fields", async () => {
+    const f = fixture();
+    expect(
+      (await pending(request("GET"), { params: Promise.resolve({ taskId: "bad" }) })).status
+    ).toBe(400);
+    expect(f.execute).not.toHaveBeenCalled();
+    f.execute.mockResolvedValue({
+      provider: "linear",
+      taskId,
+      operation: null,
+      secret: "private"
+    } as never);
+    const response = await pending(request("GET"), { params: Promise.resolve({ taskId }) });
+    expect(response.status).toBe(503);
+    expect(await response.text()).not.toContain("private");
   });
   it("recovers only the named owned operation, accepting no client provider result", async () => {
     const f = fixture();

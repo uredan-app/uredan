@@ -163,6 +163,15 @@ export async function publicationFixture() {
     return row;
   };
   const operations: ExternalIssueApplicationPorts["operations"] = {
+    findPendingForTask: vi.fn(
+      async (requestedOwner, id) =>
+        [...records.values()].find(
+          (row) =>
+            row.ownerId === requestedOwner &&
+            row.taskId === id &&
+            ["dispatching", "creation_uncertain", "provider_acknowledged"].includes(row.state)
+        ) ?? null
+    ),
     getForTask: vi.fn<ExternalIssueApplicationPorts["operations"]["getForTask"]>(
       async (requestedOwner, key) => {
         const row = records.get(key.operationId);
