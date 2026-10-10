@@ -95,6 +95,61 @@ describe("canonical Linear issue destination context", () => {
     });
   });
 
+  it.each(["duplicate", "future_category"])(
+    "binds an unrelated %s category while keeping the exact Backlog candidate",
+    (type) => {
+      const original = metadata();
+      const unrelated = {
+        id: secondProjectId,
+        name: "Other workflow state",
+        type,
+        position: -100,
+        updatedAt: time,
+        teamId
+      };
+      const result = resolveLinearIssueDestinationContextV1({
+        ...original,
+        states: [...original.states, unrelated]
+      });
+      expect(result.apiDefaultCandidate).toEqual(
+        resolveLinearIssueDestinationContextV1(original).apiDefaultCandidate
+      );
+      expect(result.catalogDigest).not.toBe(
+        resolveLinearIssueDestinationContextV1(original).catalogDigest
+      );
+      expect(result.catalogDigest).not.toBe(
+        resolveLinearIssueDestinationContextV1({
+          ...original,
+          states: [...original.states, { ...unrelated, type: "changed_category" }]
+        }).catalogDigest
+      );
+      expect(result).toMatchObject({ liveVerified: false, publicationAuthorized: false });
+    }
+  );
+
+  it.each(["", "a".repeat(65), " duplicate", "Duplicate", "future-category", "bad\u202etype"])(
+    "rejects malformed workflow category %j without discarding it from the catalog",
+    (type) => {
+      const original = metadata();
+      expect(() =>
+        resolveLinearIssueDestinationContextV1({
+          ...original,
+          states: [...original.states, { ...original.states[1]!, id: secondProjectId, type }]
+        })
+      ).toThrow();
+    }
+  );
+
+  it("rejects an unknown-only catalog instead of guessing a default", () => {
+    const original = metadata();
+    expect(() =>
+      resolveLinearIssueDestinationContextV1({
+        ...original,
+        states: [{ ...original.states[0]!, type: "future_category" }]
+      })
+    ).toThrow();
+  });
+
   it("accepts matching Triage metadata through both relations with equivalent timestamp spelling", () => {
     const triage = {
       id: projectId,

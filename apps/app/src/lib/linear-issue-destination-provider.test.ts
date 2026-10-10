@@ -106,6 +106,41 @@ describe("Linear issue destination metadata read", () => {
     expect(result.publicationAuthorized).toBe(false);
   });
 
+  it.each(["duplicate", "future_category"])(
+    "retains an unrelated %s category in the catalog without replacing Backlog",
+    async (type) => {
+      const base = await fixture().provider.getIssueDestination({ teamId, scope });
+      const f = fixture({
+        viewer,
+        team: {
+          ...team,
+          states: { ...team.states, nodes: [...team.states.nodes, state(foreignId, type, -100)] }
+        }
+      });
+      const result = await f.provider.getIssueDestination({ teamId, scope });
+      expect(result.apiDefaultCandidate).toEqual(base.apiDefaultCandidate);
+      expect(result.catalogDigest).not.toBe(base.catalogDigest);
+      expect(result).toMatchObject({ liveVerified: false, publicationAuthorized: false });
+      expect(f.fetch).toHaveBeenCalledOnce();
+    }
+  );
+
+  it.each(["", "a".repeat(65), " duplicate", "Duplicate", "future-category", "bad\u202etype"])(
+    "rejects malformed workflow category %j even when Backlog is valid",
+    async (type) => {
+      const f = fixture({
+        viewer,
+        team: {
+          ...team,
+          states: { ...team.states, nodes: [...team.states.nodes, state(foreignId, type)] }
+        }
+      });
+      await expect(f.provider.getIssueDestination({ teamId, scope })).rejects.toMatchObject({
+        code: "invalid_response"
+      });
+    }
+  );
+
   it.each([
     { teams: [] },
     { teams: [{ ...scope.teams[0]!, teamId: foreignId }] },
@@ -167,6 +202,7 @@ describe("Linear issue destination metadata read", () => {
     { ...team, states: { ...team.states, nodes: [state(), state(foreignId, "backlog")] } },
     { ...team, triageEnabled: true },
     { ...team, triageEnabled: true, triageIssueState: state() },
+    { ...team, triageEnabled: true, triageIssueState: state(triageId, "future_category") },
     {
       ...team,
       triageEnabled: true,

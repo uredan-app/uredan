@@ -10,7 +10,11 @@ const workflowState = z
   .object({
     id: linearUuidSchema,
     name: boundedWorkSourceDisplayText(128),
-    type: z.enum(["triage", "backlog", "unstarted", "started", "completed", "canceled"]),
+    type: z
+      .string()
+      .min(1)
+      .max(64)
+      .regex(/^[a-z][a-z0-9_]*$/),
     position: z.number().finite(),
     updatedAt: instant,
     teamId: linearUuidSchema
