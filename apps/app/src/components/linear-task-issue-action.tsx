@@ -29,9 +29,9 @@ import {
 import {
   enableLinearIssuePermission,
   linearIssueReviewInput,
-  prepareLinearIssueReview,
-  type LinearIssueReview
-} from "@/lib/linear-issue-review-client";
+  prepareLinearIssueReviewV2 as prepareLinearIssueReview,
+  type LinearIssueReviewV2 as LinearIssueReview
+} from "@/lib/linear-issue-review-v2-client";
 import { TaskSystemRequestError } from "@/lib/task-system-request";
 import { useLinearIssueResult } from "./use-linear-issue-result";
 
@@ -598,7 +598,7 @@ function ScopedLinearTaskIssueAction({
                   title: review.fields.title,
                   exportedDescription: review.exportedDescription,
                   taskBacklink: review.taskBacklink,
-                  defaultStatus: review.destination.apiDefaultCandidate.name,
+                  defaultStatus: review.destination.effectiveDefaultCandidate.name,
                   defaultVerified: review.destination.liveVerified
                 }
               : null

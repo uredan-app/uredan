@@ -22,6 +22,7 @@ import {
   type CalendarCapabilityId,
   type CapabilityId,
   type IssueReviewApplication,
+  type IssueReviewApplicationV2,
   type ExternalIssueApplication,
   type ExternalDraftApplication,
   type ExternalDraftManifestCapabilityId,
@@ -83,6 +84,9 @@ export interface UredanMcpToolDependencies {
   readonly issueReviewApplicationFor?: (
     principal: ApplicationPrincipal
   ) => Promise<IssueReviewApplication>;
+  readonly issueReviewApplicationV2For?: (
+    principal: ApplicationPrincipal
+  ) => Promise<IssueReviewApplicationV2>;
   readonly externalIssueApplicationFor?: (
     principal: ApplicationPrincipal
   ) => Promise<ExternalIssueApplication>;
@@ -1270,9 +1274,15 @@ export function registerUredanMcpTools(
     }
   }
 
-  const issueReviewApplicationFor = dependencies.issueReviewApplicationFor;
-  if (issueReviewApplicationFor) {
-    const id = "external_issue_reviews.prepare_v1";
+  for (const id of [
+    "external_issue_reviews.prepare_v1",
+    "external_issue_reviews.prepare_v2"
+  ] as const) {
+    const issueReviewApplicationFor =
+      id === "external_issue_reviews.prepare_v1"
+        ? dependencies.issueReviewApplicationFor
+        : dependencies.issueReviewApplicationV2For;
+    if (!issueReviewApplicationFor) continue;
     const capability = issueReviewCapabilityRegistry[id];
     const mapping = capability.mcp!;
     const handler = async (input: unknown, extra: { readonly authInfo?: AuthInfo }) => {

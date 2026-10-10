@@ -3,7 +3,7 @@ import { act, type ComponentProps } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  linearPreparedReview,
+  linearPreparedReviewV2 as linearPreparedReview,
   linearReviewAccounts,
   linearReviewCatalog,
   linearReviewScope,
@@ -142,7 +142,7 @@ beforeEach(() => {
     if (path.endsWith("/accounts")) return Response.json(accounts);
     if (path.endsWith("/scope")) return Response.json(scope);
     if (path.includes("/catalog")) return Response.json(catalog);
-    if (path.endsWith("/external-issue-review"))
+    if (path.endsWith("/external-issue-review-v2"))
       return Response.json(linearPreparedReview(JSON.parse(String(init?.body))));
     throw new Error(`Unexpected ${path}`);
   });
@@ -334,7 +334,7 @@ describe("inline Linear issue preparation", () => {
       fields: { title: "Reviewed title", description: "Selected context\n\nPrivate task notes" }
     });
     expect(container.textContent).toContain("Complete issue export");
-    expect(container.textContent).toContain("Backlog (not yet verified)");
+    expect(container.textContent).toContain("Todo (not yet verified)");
     expect(container.textContent).toContain(
       `[Open in Uredan](https://app.uredan.example/planner?task=${f.task})`
     );

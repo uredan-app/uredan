@@ -20,7 +20,7 @@ export type LinearSecretKeyring = Readonly<{
 export type LinearSecretContext = Readonly<{
   connectionId: string;
   ownerId: string;
-  purpose: "oauth-transaction" | "provider-token" | "issue-review";
+  purpose: "oauth-transaction" | "provider-token" | "issue-review" | "issue-review-v2";
 }>;
 
 export type LinearIdentityHash = Readonly<{
@@ -88,7 +88,9 @@ function contextBytes(context: LinearSecretContext): Buffer {
   if (
     !UUID_PATTERN.test(context.ownerId) ||
     !UUID_PATTERN.test(context.connectionId) ||
-    !["oauth-transaction", "provider-token", "issue-review"].includes(context.purpose)
+    !["oauth-transaction", "provider-token", "issue-review", "issue-review-v2"].includes(
+      context.purpose
+    )
   ) {
     throw new Error("Linear secret context is invalid.");
   }

@@ -2,7 +2,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 import { z } from "zod";
 import {
-  linearPreparedReview,
+  linearPreparedReviewV2 as linearPreparedReview,
   linearReviewAccounts,
   linearReviewCatalog,
   linearReviewScope,
@@ -69,7 +69,7 @@ async function reviewFixture(page: Page) {
       return route.fulfill({ json: scope });
     if (path === `/api/integrations/linear/accounts/${f.account}/catalog`)
       return route.fulfill({ json: catalog });
-    if (path === `/api/task-system/tasks/${f.task}/external-issue-review`) {
+    if (path === `/api/task-system/tasks/${f.task}/external-issue-review-v2`) {
       expect(request.method()).toBe("POST");
       const input = reviewInput.parse(request.postDataJSON());
       expect(input.taskId).toBe(f.task);
@@ -287,7 +287,7 @@ for (const host of ["planner", "tasks"] as const) {
     await page.getByRole("option", { name: "Planner improvements", exact: true }).click();
     await review.getByRole("button", { name: "Review issue", exact: true }).click();
     await expect(review).toContainText("Complete issue export");
-    await expect(review).toContainText("Backlog (not yet verified)");
+    await expect(review).toContainText("Todo (not yet verified)");
     await expect(review).toContainText(
       `[Open in Uredan](https://app.uredan.example/planner?task=${f.task})`
     );

@@ -4,9 +4,14 @@ import {
   ApplicationError,
   assertIntegrationProviderPolicy,
   createIssueReviewApplication,
+  createIssueReviewApplicationV2,
   createTrustedBrowserPrincipal,
   integrationProviderRegistry,
   issueReviewDigestV1,
+  issueReviewDigestV2,
+  linearIssueDestinationContextV1Schema,
+  linearIssueDestinationContextV2Schema,
+  type IssueReviewPrepareV1Input,
   linearGrantedScopesSchema,
   linearProviderManifestV1,
   type IntegrationProviderRegistry,
@@ -24,7 +29,7 @@ import {
   type TaskRepository
 } from "@uredan/db";
 
-import { createIssueReviewHandles } from "./issue-review-handles";
+import { createIssueReviewHandles, createIssueReviewHandlesV2 } from "./issue-review-handles";
 import {
   resolveLinearIntegrationConfig,
   resolveLinearRolloutState,
@@ -40,7 +45,7 @@ import { getReadablePlannerContext } from "./planner-server";
 
 type Provider = Pick<
   ReturnType<typeof createLinearWorkProvider>,
-  "getIssueDestination" | "getResource" | "getRetryAt"
+  "getIssueDestination" | "getIssueDestinationV2" | "getResource" | "getRetryAt"
 >;
 type Dependencies = {
   environment?: LinearIntegrationEnvironment;
@@ -174,7 +179,7 @@ export function createIssueReviewApplicationRuntime(
       policyDigest: issueReviewDigestV1("policy", linearProviderManifestV1)
     };
   }
-  const application = createIssueReviewApplication({
+  const common: Omit<IssueReviewApplicationPorts, "handles" | "destinations"> = {
     appOrigin: resolveLinearIntegrationConfig(environment).appOrigin,
     clock: now,
     entitlements: dependencies.entitlements ?? {
@@ -200,171 +205,221 @@ export function createIssueReviewApplicationRuntime(
         };
       }
     },
-    connections: { getConnection: owned },
+    connections: { getConnection: owned }
+  };
+  const handles: IssueReviewApplicationPorts["handles"] = {
+    async seal(owner, value) {
+      active(owner);
+      const keys = resolveLinearIntegrationConfig(environment).secrets?.identityKeys;
+      if (!keys) throw unavailable();
+      return createIssueReviewHandles(keys, now).seal(owner, value);
+    },
+    async open(owner, handle) {
+      active(owner);
+      const keys = resolveLinearIntegrationConfig(environment).secrets?.identityKeys;
+      if (!keys) throw unavailable();
+      return createIssueReviewHandles(keys, now).open(owner, handle);
+    }
+  };
+  async function ownedForVersion(owner: string, accountId: string, version: 1 | 2) {
+    const connection = await owned(owner, accountId);
+    return connection && version === 2
+      ? { ...connection, policyDigest: issueReviewDigestV2("policy", linearProviderManifestV1) }
+      : connection;
+  }
+  async function readDestination(
+    owner: string,
+    binding: IssueReviewConnectionV1,
+    request: IssueReviewPrepareV1Input,
+    version: 1 | 2
+  ) {
+    let claim: { claimToken: string; claimExpiresAt: Date } | undefined;
+    let finished = false;
+    let provider: Provider | undefined;
+    const started = now().getTime();
+    const check = async () => {
+      await assertAvailable(owner);
+      if (
+        !(await (
+          dependencies.entitlements ?? {
+            async canWrite() {
+              return input.canWrite;
+            }
+          }
+        ).canWrite(owner, now()))
+      )
+        throw new ApplicationError("READ_ONLY", "The planner is read-only.");
+      if (!isDeepStrictEqual(binding, await ownedForVersion(owner, binding.id, version)))
+        throw conflict();
+      const present = await accounts().getConnection(owner, binding.id);
+      if (
+        !claim ||
+        !present ||
+        present.discoveryClaimToken !== claim.claimToken ||
+        !present.discoveryClaimExpiresAt ||
+        present.discoveryClaimExpiresAt <= now() ||
+        claim.claimExpiresAt <= now() ||
+        now().getTime() - started >= 110_000
+      )
+        throw conflict();
+    };
+    try {
+      const claimed = await accounts().claimConnectionDiscovery(owner, binding.id, {
+        expectedGrantRevision: binding.grantRevision,
+        leaseMilliseconds: 120_000
+      });
+      if (claimed.kind !== "claimed")
+        throw new ApplicationError("RATE_LIMITED", "Try again later.", {
+          retryAfterSeconds: 60
+        });
+      claim = claimed.claim;
+      const grant = await (access ??= createLinearIntegrationService({
+        environment,
+        now
+      }).access)(owner, binding.id);
+      if (
+        grant.connectionId !== binding.id ||
+        grant.grantRevision !== binding.grantRevision ||
+        grant.identity.workspaceId !== binding.workspaceId ||
+        grant.identity.viewerId !== binding.viewerId
+      )
+        throw conflict();
+      await check();
+      provider = (dependencies.providerFactory ?? createLinearWorkProvider)({
+        accessToken: grant.accessToken,
+        context: { workspaceId: binding.workspaceId, viewerId: binding.viewerId },
+        now,
+        fetch: dependencies.fetch,
+        beforeRequest: check
+      });
+      const destination = await (
+        version === 1 ? provider.getIssueDestination : provider.getIssueDestinationV2
+      )({
+        teamId: request.teamId,
+        scope: binding.selectedScope
+      });
+      const project = request.projectId
+        ? await provider.getResource({
+            kind: "project",
+            resourceId: request.projectId,
+            scope: binding.selectedScope
+          })
+        : null;
+      await check();
+      finished = Boolean(
+        await accounts().completeConnectionDiscoveryClaim(owner, binding.id, {
+          claimToken: claim.claimToken,
+          expectedGrantRevision: binding.grantRevision,
+          health: "healthy",
+          state: null,
+          statusReason: null,
+          consecutiveFailures: 0,
+          retryNotBefore: provider.getRetryAt(),
+          now: now()
+        })
+      );
+      if (!finished) throw conflict();
+      return { destination, project };
+    } catch (error) {
+      if (
+        claim &&
+        error instanceof LinearWorkProviderError &&
+        !["resource_unavailable", "scope_mismatch"].includes(error.code)
+      ) {
+        try {
+          await check();
+          const present = await accounts().getConnection(owner, binding.id);
+          const failures = Math.min(1_000, (present?.consecutiveFailures ?? 0) + 1);
+          const permission = ["permission_required", "identity_mismatch"].includes(error.code);
+          finished = Boolean(
+            await accounts().completeConnectionDiscoveryClaim(owner, binding.id, {
+              claimToken: claim.claimToken,
+              expectedGrantRevision: binding.grantRevision,
+              health: permission ? "reauthorization_required" : "degraded",
+              state: permission ? "permission_required" : "stale",
+              statusReason: permission ? "work_permission_required" : "work_refresh_unavailable",
+              consecutiveFailures: failures,
+              retryNotBefore: new Date(
+                now().getTime() +
+                  Math.min(
+                    900_000,
+                    Math.max(
+                      30_000 * 2 ** Math.min(failures - 1, 5),
+                      (error.retryAt?.getTime() ?? 0) - now().getTime()
+                    )
+                  )
+              ),
+              now: now()
+            })
+          );
+        } catch {
+          /* Replaced authority cannot receive a provider outcome. */
+        }
+      }
+      const safe = safeProviderError(error);
+      annotateRouteTelemetry({
+        provider: "linear",
+        phase: "issue_review",
+        reason: safe.code.toLowerCase()
+      });
+      throw safe;
+    } finally {
+      if (claim && !finished) {
+        try {
+          await accounts().releaseConnectionDiscoveryClaim(owner, binding.id, {
+            claimToken: claim.claimToken
+          });
+        } catch {
+          annotateRouteTelemetry({
+            provider: "linear",
+            phase: "issue_review",
+            reason: "claim_release_unconfirmed"
+          });
+        }
+      }
+    }
+  }
+  const application = createIssueReviewApplication({
+    ...common,
+    handles,
+    destinations: {
+      async read(owner, binding, request) {
+        const result = await readDestination(owner, binding, request, 1);
+        return {
+          ...result,
+          destination: linearIssueDestinationContextV1Schema.parse(result.destination)
+        };
+      }
+    }
+  });
+  const applicationV2 = createIssueReviewApplicationV2({
+    ...common,
+    connections: { getConnection: (owner, accountId) => ownedForVersion(owner, accountId, 2) },
     handles: {
-      async seal(owner, value) {
+      async seal(owner, binding) {
         active(owner);
         const keys = resolveLinearIntegrationConfig(environment).secrets?.identityKeys;
         if (!keys) throw unavailable();
-        return createIssueReviewHandles(keys, now).seal(owner, value);
+        return createIssueReviewHandlesV2(keys, now).seal(owner, binding);
       },
       async open(owner, handle) {
         active(owner);
         const keys = resolveLinearIntegrationConfig(environment).secrets?.identityKeys;
         if (!keys) throw unavailable();
-        return createIssueReviewHandles(keys, now).open(owner, handle);
+        return createIssueReviewHandlesV2(keys, now).open(owner, handle);
       }
     },
     destinations: {
       async read(owner, binding, request) {
-        let claim: { claimToken: string; claimExpiresAt: Date } | undefined;
-        let finished = false;
-        let provider: Provider | undefined;
-        const started = now().getTime();
-        const check = async () => {
-          await assertAvailable(owner);
-          if (
-            !(await (
-              dependencies.entitlements ?? {
-                async canWrite() {
-                  return input.canWrite;
-                }
-              }
-            ).canWrite(owner, now()))
-          )
-            throw new ApplicationError("READ_ONLY", "The planner is read-only.");
-          if (!isDeepStrictEqual(binding, await owned(owner, binding.id))) throw conflict();
-          const present = await accounts().getConnection(owner, binding.id);
-          if (
-            !claim ||
-            !present ||
-            present.discoveryClaimToken !== claim.claimToken ||
-            !present.discoveryClaimExpiresAt ||
-            present.discoveryClaimExpiresAt <= now() ||
-            claim.claimExpiresAt <= now() ||
-            now().getTime() - started >= 110_000
-          )
-            throw conflict();
+        const result = await readDestination(owner, binding, request, 2);
+        return {
+          ...result,
+          destination: linearIssueDestinationContextV2Schema.parse(result.destination)
         };
-        try {
-          const claimed = await accounts().claimConnectionDiscovery(owner, binding.id, {
-            expectedGrantRevision: binding.grantRevision,
-            leaseMilliseconds: 120_000
-          });
-          if (claimed.kind !== "claimed")
-            throw new ApplicationError("RATE_LIMITED", "Try again later.", {
-              retryAfterSeconds: 60
-            });
-          claim = claimed.claim;
-          const grant = await (access ??= createLinearIntegrationService({
-            environment,
-            now
-          }).access)(owner, binding.id);
-          if (
-            grant.connectionId !== binding.id ||
-            grant.grantRevision !== binding.grantRevision ||
-            grant.identity.workspaceId !== binding.workspaceId ||
-            grant.identity.viewerId !== binding.viewerId
-          )
-            throw conflict();
-          await check();
-          provider = (dependencies.providerFactory ?? createLinearWorkProvider)({
-            accessToken: grant.accessToken,
-            context: { workspaceId: binding.workspaceId, viewerId: binding.viewerId },
-            now,
-            fetch: dependencies.fetch,
-            beforeRequest: check
-          });
-          const destination = await provider.getIssueDestination({
-            teamId: request.teamId,
-            scope: binding.selectedScope
-          });
-          const project = request.projectId
-            ? await provider.getResource({
-                kind: "project",
-                resourceId: request.projectId,
-                scope: binding.selectedScope
-              })
-            : null;
-          await check();
-          finished = Boolean(
-            await accounts().completeConnectionDiscoveryClaim(owner, binding.id, {
-              claimToken: claim.claimToken,
-              expectedGrantRevision: binding.grantRevision,
-              health: "healthy",
-              state: null,
-              statusReason: null,
-              consecutiveFailures: 0,
-              retryNotBefore: provider.getRetryAt(),
-              now: now()
-            })
-          );
-          if (!finished) throw conflict();
-          return { destination, project };
-        } catch (error) {
-          if (
-            claim &&
-            error instanceof LinearWorkProviderError &&
-            !["resource_unavailable", "scope_mismatch"].includes(error.code)
-          ) {
-            try {
-              await check();
-              const present = await accounts().getConnection(owner, binding.id);
-              const failures = Math.min(1_000, (present?.consecutiveFailures ?? 0) + 1);
-              const permission = ["permission_required", "identity_mismatch"].includes(error.code);
-              finished = Boolean(
-                await accounts().completeConnectionDiscoveryClaim(owner, binding.id, {
-                  claimToken: claim.claimToken,
-                  expectedGrantRevision: binding.grantRevision,
-                  health: permission ? "reauthorization_required" : "degraded",
-                  state: permission ? "permission_required" : "stale",
-                  statusReason: permission
-                    ? "work_permission_required"
-                    : "work_refresh_unavailable",
-                  consecutiveFailures: failures,
-                  retryNotBefore: new Date(
-                    now().getTime() +
-                      Math.min(
-                        900_000,
-                        Math.max(
-                          30_000 * 2 ** Math.min(failures - 1, 5),
-                          (error.retryAt?.getTime() ?? 0) - now().getTime()
-                        )
-                      )
-                  ),
-                  now: now()
-                })
-              );
-            } catch {
-              /* Replaced authority cannot receive a provider outcome. */
-            }
-          }
-          const safe = safeProviderError(error);
-          annotateRouteTelemetry({
-            provider: "linear",
-            phase: "issue_review",
-            reason: safe.code.toLowerCase()
-          });
-          throw safe;
-        } finally {
-          if (claim && !finished) {
-            try {
-              await accounts().releaseConnectionDiscoveryClaim(owner, binding.id, {
-                claimToken: claim.claimToken
-              });
-            } catch {
-              annotateRouteTelemetry({
-                provider: "linear",
-                phase: "issue_review",
-                reason: "claim_release_unconfirmed"
-              });
-            }
-          }
-        }
       }
     }
   });
-  return { application };
+  return { application, applicationV2 };
 }
 
 export async function getBrowserIssueReviewApplication(requestHeaders: Headers) {

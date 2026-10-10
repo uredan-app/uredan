@@ -309,3 +309,16 @@ Even all flags plus a registered manifest cannot publish through that protocol.
 The [registration impact brief](../research/linear-integration-ux.md#disabled-manifest-registration-ux-impact-2026-10-11)
 specifies boundary/rollout checks; deferred independent-identity and hosted
 conformance remain required before wider availability.
+
+## Configured-default review v2, 2026-10-11
+
+Task details now consumes the separately versioned
+`external_issue_reviews.prepare_v2` browser/MCP contract. It binds the exact
+configured team default or Triage and compatible project metadata to new digest
+and encrypted-handle namespaces. The shared owner/task/grant/scope/content and
+expiry checks preserve the complete frozen v1 contract. Preparation and its
+metadata still report no publication authority or live certification; the
+Create control remains unavailable pending installation of the separate gated
+dispatcher/resolver. No field, scope, rollout or ordinary planning step expands.
+The [review v2 impact brief](../research/linear-integration-ux.md#configured-default-browser-and-mcp-review-v2-impact-2026-10-11)
+records the complete preparation and regression verification.

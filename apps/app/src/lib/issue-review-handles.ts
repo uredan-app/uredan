@@ -1,7 +1,9 @@
 import {
   issueReviewBindingV1Schema,
+  issueReviewBindingV2Schema,
   issueReviewHandleV1Schema,
-  type IssueReviewApplicationPorts
+  type IssueReviewApplicationPorts,
+  type IssueReviewApplicationV2Ports
 } from "@uredan/application";
 import { z } from "zod";
 
@@ -16,10 +18,24 @@ export function createIssueReviewHandles(
   keys: LinearSecretKeyring,
   now: () => Date = () => new Date()
 ): IssueReviewApplicationPorts["handles"] {
+  return createVersionedHandles(keys, now, issueReviewBindingV1Schema, "issue-review");
+}
+export function createIssueReviewHandlesV2(
+  keys: LinearSecretKeyring,
+  now: () => Date = () => new Date()
+): IssueReviewApplicationV2Ports["handles"] {
+  return createVersionedHandles(keys, now, issueReviewBindingV2Schema, "issue-review-v2");
+}
+function createVersionedHandles<B extends { issuedAt: string; expiresAt: string }>(
+  keys: LinearSecretKeyring,
+  now: () => Date,
+  schema: z.ZodType<B>,
+  purpose: "issue-review" | "issue-review-v2"
+) {
   const context = (owner: string) => ({
     ownerId: z.uuid().parse(owner).toLowerCase(),
     connectionId: owner.toLowerCase(),
-    purpose: "issue-review" as const
+    purpose
   });
   const envelopeSchema = z
     .object({
@@ -30,7 +46,7 @@ export function createIssueReviewHandles(
     })
     .strict();
   function current(value: unknown) {
-    const binding = issueReviewBindingV1Schema.parse(value);
+    const binding = schema.parse(value);
     if (
       Date.parse(binding.issuedAt) > now().getTime() + 60_000 ||
       Date.parse(binding.expiresAt) <= now().getTime()
@@ -39,14 +55,14 @@ export function createIssueReviewHandles(
     return binding;
   }
   return {
-    async seal(owner, value) {
+    async seal(owner: string, value: B) {
       const binding = current(value);
       const encrypted = encryptLinearSecret(JSON.stringify(binding), context(owner), keys);
       return issueReviewHandleV1Schema.parse(
         Buffer.from(JSON.stringify(encrypted)).toString("base64url")
       );
     },
-    async open(owner, value) {
+    async open(owner: string, value: string) {
       const handle = issueReviewHandleV1Schema.parse(value);
       if (!/^[A-Za-z0-9_-]+$/.test(handle)) throw new Error("Issue review invalid.");
       const decoded = Buffer.from(handle, "base64url");

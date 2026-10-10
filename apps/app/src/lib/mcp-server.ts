@@ -646,6 +646,22 @@ export async function handleMcpPost(request: Request): Promise<Response> {
                   }
                 }
               ).application;
+            },
+            issueReviewApplicationV2For: async (principal: ApplicationPrincipal) => {
+              const access = await runtime.ports.accounts.getAccess(principal.ownerId, new Date());
+              return createIssueReviewApplicationRuntime(
+                { ownerId: principal.ownerId, canWrite: access.canWrite },
+                {
+                  entitlements: {
+                    async canWrite(ownerId, now) {
+                      return (
+                        ownerId === principal.ownerId &&
+                        (await runtime.ports.accounts.getAccess(ownerId, now)).canWrite
+                      );
+                    }
+                  }
+                }
+              ).applicationV2;
             }
           }
         : {}),

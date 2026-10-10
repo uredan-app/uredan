@@ -3,6 +3,7 @@ import { z } from "zod";
 import { externalIssueCapabilitySchemasById } from "./external-issues/schemas";
 
 import { issueReviewCapabilitySchemasById } from "./issue-reviews/schemas";
+import { issueReviewV2CapabilitySchemasById } from "./issue-reviews/schemas-v2";
 
 import rawCapabilityManifest from "./capability-manifest.json";
 import rawCapabilityRegistry from "./capability-registry.json";
@@ -285,6 +286,7 @@ const taskCapabilitySchemasById = {
 const manifestCapabilitySchemasById = {
   ...externalIssueCapabilitySchemasById,
   ...issueReviewCapabilitySchemasById,
+  ...issueReviewV2CapabilitySchemasById,
   ...linearRetentionCapabilitySchemasById,
   ...linearReconciliationCapabilitySchemasById,
   ...linearAdministrationCapabilitySchemasById,
@@ -508,6 +510,10 @@ export const issueReviewCapabilityRegistry = {
   "external_issue_reviews.prepare_v1": {
     ...taskManifest.capabilities.find(({ id }) => id === "external_issue_reviews.prepare_v1")!,
     schemas: issueReviewCapabilitySchemasById["external_issue_reviews.prepare_v1"]
+  },
+  "external_issue_reviews.prepare_v2": {
+    ...taskManifest.capabilities.find(({ id }) => id === "external_issue_reviews.prepare_v2")!,
+    schemas: issueReviewV2CapabilitySchemasById["external_issue_reviews.prepare_v2"]
   }
 } as const;
 
