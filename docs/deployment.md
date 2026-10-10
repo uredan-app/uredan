@@ -1000,6 +1000,12 @@ only `/api/integrations/linear/callback` on the selected origin. Use a separate
 OAuth application for each environment. Existing output files are never
 overwritten.
 
+The developer homepage (`oauth.client_uri`) is always `https://uredan.com`.
+Linear's live form rejects the HTTP localhost origin in that field, while
+accepting the exact localhost callback. This public homepage metadata is
+independent of callback isolation; it does not register a production callback
+or grant production data access.
+
 The manifest defaults to private distribution. Select `--distribution public`
 only when the isolated multi-workspace tests require the same application to be
 installable in another synthetic workspace. Public distribution is not an

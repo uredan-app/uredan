@@ -30,7 +30,7 @@ describe("isolated Linear OAuth application setup", () => {
         developer: { name: "Uredan" },
         oauth: {
           client_name: name,
-          client_uri: origin,
+          client_uri: "https://uredan.com",
           redirect_uris: [`${origin}/api/integrations/linear/callback`],
           grant_types: ["authorization_code"]
         }
@@ -41,6 +41,19 @@ describe("isolated Linear OAuth application setup", () => {
       expect(manifest.oauth).not.toHaveProperty("client_secret");
     }
   );
+
+  it("uses the accepted HTTPS homepage independently of the local callback", () => {
+    const manifest = renderLinearOAuthAppManifest({
+      environment: "development",
+      origin: "http://localhost:3000"
+    });
+    expect(new URL(manifest.oauth.client_uri).protocol).toBe("https:");
+    expect(manifest.oauth.client_uri).toBe("https://uredan.com");
+    expect(manifest.oauth.redirect_uris).toEqual([
+      "http://localhost:3000/api/integrations/linear/callback"
+    ]);
+    expect(manifest.distribution).toBe("private");
+  });
 
   it("requires explicit public installability for multiple synthetic workspaces", () => {
     expect(renderLinearOAuthAppManifest(preview).distribution).toBe("private");
