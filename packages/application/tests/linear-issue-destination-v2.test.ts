@@ -129,6 +129,7 @@ describe("separate configured Linear default context v2", () => {
 
   it.each([
     { ...metadata(), defaultState: null },
+    { ...metadata(), triageEnabled: true, defaultState: null },
     { ...metadata(), defaultState: { ...metadata().defaultState, id: otherId } },
     { ...metadata(), defaultState: { ...metadata().defaultState, teamId: otherId } },
     { ...metadata(), defaultState: { ...metadata().defaultState, name: "Conflicting relation" } },

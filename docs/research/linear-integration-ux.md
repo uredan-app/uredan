@@ -2673,7 +2673,7 @@ in the PR. Public enabled review and full hosted journeys remain separate gates.
 **Verified outcome.** The separate v2 resolver and fixed provider read now pass
 the configured-default/Triage, identity, complete-catalog, scope, digest,
 partial-error and request-authority cases. Focused destination/review regressions
-pass (91 application and 80 provider tests). Actual metadata-only reads of the
+pass (92 application and 81 provider tests). Actual metadata-only reads of the
 approved fixture resolve Triage when on, configured Todo when off and Triage
 after restoration; v1 continues to report its documented Backlog candidate in
 the off case. No additional issue was created. All eight fixed reads validate

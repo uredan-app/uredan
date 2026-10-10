@@ -67,6 +67,7 @@ const metadata = z
       (!value.selectedTeam.includeUnprojected && value.selectedTeam.projectIds?.length === 0) ||
       new Set(value.states.map(({ id }) => id)).size !== value.states.length ||
       value.states.some(({ teamId }) => teamId !== value.team.id) ||
+      !value.defaultState ||
       !relationMatches(value.defaultState) ||
       !relationMatches(value.triageState) ||
       (value.defaultState && !knownDefaultType.safeParse(value.defaultState.type).success)

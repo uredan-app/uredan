@@ -94,6 +94,7 @@ describe("separate configured-default Linear metadata read", () => {
   });
   it.each([
     { ...team, defaultIssueState: null },
+    { ...team, triageEnabled: true, defaultIssueState: null },
     { ...team, defaultIssueState: { ...team.defaultIssueState, id: otherId } },
     { ...team, defaultIssueState: { ...team.defaultIssueState, name: "Conflicting" } },
     { ...team, defaultIssueState: { ...team.defaultIssueState, archivedAt: now.toISOString() } },
