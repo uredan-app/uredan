@@ -2694,3 +2694,21 @@ Uredan journey steps, UI states or capability changes. Existing capture and
 source-link deduplication tests remain separate from these provider-only reads.
 Independent identities/workspaces and the complete hosted journeys still gate
 registration and enabled publication.
+
+## Production validation sequence amendment (2026-10-11)
+
+The owner directed continuing without the second isolated workspace/user and
+testing those cases after production deployment. The
+[accepted amendment](../adr/0052-linear-work-sources-and-reviewed-issue-creation.md#production-validation-amendment-2026-10-11)
+and [validation plan](./linear-production-validation-2026-10-11.md) supersede that
+predeployment identity prerequisite. Continue implementation, protected merges
+and default-off deployment; then validate only identified synthetic owners on
+the exact deployed version before cohort expansion. Existing live evidence is
+retained with its limits and independent-identity cases remain deferred.
+
+The plan records zero standard-flow step/layout/control changes and confirms
+the accepted brand, responsive, keyboard/touch, focus, disabled/read-only,
+rollback and whole-journey contracts. A separately versioned enabled review,
+installed exact publication/recovery driver and relevant implementation checks
+are still required; the amendment does not turn the inert v1 into an enabled
+contract or claim full certification.
