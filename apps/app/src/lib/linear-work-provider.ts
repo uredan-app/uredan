@@ -10,6 +10,7 @@ import {
   linearUuidSchema,
   linearWorkResourceV1Schema,
   resolveLinearIssueDestinationContextV1,
+  resolveLinearIssueDestinationContextV2,
   type LinearSelectedScopeV1,
   type LinearWorkResourceV1
 } from "@uredan/application";
@@ -29,7 +30,8 @@ const PAGE_BUDGET = {
   projects: 10,
   issue: 1,
   project: 1,
-  issueDestination: 102
+  issueDestination: 102,
+  issueDestinationV2: 103
 } as const;
 const PAGE_INFO = "pageInfo { hasNextPage endCursor }";
 const VIEWER = "viewer { id organization { id name urlKey } }";
@@ -75,6 +77,14 @@ export const linearWorkQueries = Object.freeze({
     ${VIEWER} team(id: $id) {
       ${TEAM} updatedAt archivedAt triageEnabled
       triageIssueState { ${WORKFLOW} }
+      states(first: 100, includeArchived: false) { nodes { ${WORKFLOW} } ${PAGE_INFO} }
+    }
+  }`,
+  issueDestinationV2: `query UredanLinearIssueDestinationV2($id: String!) {
+    ${VIEWER} team(id: $id) {
+      ${TEAM} updatedAt archivedAt triageEnabled
+      triageIssueState { ${WORKFLOW} }
+      defaultIssueState { ${WORKFLOW} }
       states(first: 100, includeArchived: false) { nodes { ${WORKFLOW} } ${PAGE_INFO} }
     }
   }`
@@ -175,6 +185,9 @@ const destinationTeamSchema = teamSchema
     triageIssueState: workflowSchema.nullable(),
     states: connection(workflowSchema, 100)
   })
+  .strict();
+const destinationTeamV2Schema = destinationTeamSchema
+  .extend({ defaultIssueState: workflowSchema.nullable() })
   .strict();
 const contextSchema = z
   .object({ workspaceId: linearUuidSchema, viewerId: linearUuidSchema })
@@ -634,6 +647,66 @@ export function createLinearWorkProvider(input: {
             viewerId: context.viewerId
           }
         : null;
+    },
+    /** Internal configured-default metadata only. Existing review v1 and the
+     * unavailable runtime protocol do not consume or gain authority from it. */
+    async getIssueDestinationV2(value: { teamId: string; scope: LinearSelectedScopeV1 }) {
+      const id = parse(linearUuidSchema, value.teamId, "invalid_context");
+      const scope = selected(value.scope);
+      const selectedTeam = scope.teams.find(({ teamId }) => teamId === id);
+      if (
+        !selectedTeam ||
+        (!selectedTeam.includeUnprojected && selectedTeam.projectIds?.length === 0)
+      )
+        throw new LinearWorkResourceOutOfScopeError();
+      const { data, confirmedAt } = await request(
+        "issueDestinationV2",
+        { id },
+        z.object({ viewer: viewerSchema, team: destinationTeamV2Schema.nullable() }).strict()
+      );
+      const org = organization(data.viewer);
+      const team = data.team;
+      if (!team || team.archivedAt) throw new LinearWorkProviderError("resource_unavailable");
+      const relations = [team.defaultIssueState, team.triageIssueState];
+      if (
+        team.id !== id ||
+        team.organization.id !== context.workspaceId ||
+        team.states.nodes.some((state) => state.team.id !== id) ||
+        relations.some((state) => state && state.team.id !== id)
+      )
+        throw new LinearWorkProviderError("identity_mismatch");
+      if (
+        team.states.pageInfo.hasNextPage ||
+        team.states.nodes.some(({ archivedAt }) => archivedAt) ||
+        relations.some((state) => state?.archivedAt)
+      )
+        throw new LinearWorkProviderError("invalid_response");
+      const state = (metadata: z.output<typeof workflowSchema>) => ({
+        id: metadata.id,
+        name: metadata.name,
+        type: metadata.type,
+        position: metadata.position,
+        updatedAt: metadata.updatedAt,
+        teamId: metadata.team.id
+      });
+      try {
+        const result = resolveLinearIssueDestinationContextV2({
+          workspace: { id: org.id, name: org.name },
+          viewerId: context.viewerId,
+          team: { id, name: team.name, key: team.key },
+          teamUpdatedAt: team.updatedAt,
+          selectedTeam,
+          triageEnabled: team.triageEnabled,
+          triageState: team.triageIssueState ? state(team.triageIssueState) : null,
+          defaultState: team.defaultIssueState ? state(team.defaultIssueState) : null,
+          states: team.states.nodes.map(state),
+          lastConfirmedAt: confirmedAt.toISOString()
+        });
+        resources += team.states.nodes.length + 1 + relations.filter(Boolean).length;
+        return result;
+      } catch {
+        throw new LinearWorkProviderError("invalid_response");
+      }
     },
     /** Private read for the future reviewed-issue capability. It supplies only
      * an unverified API-default candidate; it cannot enable or publish an issue. */

@@ -239,3 +239,12 @@ mismatch. Conservative empty selected-team project metadata cannot establish
 an authoritative retained-source out-of-scope state. The record separates
 workflow effects and bounded subscriber/Inbox evidence from broader notification,
 independent-identity and hosted conformance.
+
+An additive internal configured-default context v2 reads the exact
+`defaultIssueState` and binds it with complete workflow/Triage metadata. It
+resolves configured Todo in the observed ordinary-intake fixture without
+rewriting v1. Its live-verification/publication-authority fields remain false;
+metadata resolution is not connector certification, an enabled browser/MCP
+review or an installed mutation protocol. The
+[v2 impact and verification brief](../research/linear-integration-ux.md#configured-default-context-v2-ux-impact-2026-10-10)
+records the bounded read and remaining consumers.
