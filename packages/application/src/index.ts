@@ -665,6 +665,8 @@ export {
   externalIssuePublishV1InputSchema,
   externalIssueOperationV1InputSchema,
   externalIssueOperationV1OutputSchema,
+  externalIssuePendingReadV1InputSchema,
+  externalIssuePendingReadV1OutputSchema,
   externalIssueAcknowledgementV1Schema,
   externalIssueIntentV1Schema,
   externalIssueRecordV1Schema,
@@ -673,6 +675,8 @@ export {
   type ExternalIssuePublishV1Input,
   type ExternalIssueOperationV1Input,
   type ExternalIssueOperationV1Output,
+  type ExternalIssuePendingReadV1Input,
+  type ExternalIssuePendingReadV1Output,
   type ExternalIssueAcknowledgementV1,
   type ExternalIssueIntentV1,
   type ExternalIssueRecordV1

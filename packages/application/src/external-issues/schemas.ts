@@ -30,6 +30,9 @@ export const externalIssueOperationV1InputSchema = z
     operationId: linearUuidSchema
   })
   .strict();
+export const externalIssuePendingReadV1InputSchema = z
+  .object({ provider: z.literal("linear"), taskId: linearUuidSchema })
+  .strict();
 export const externalIssueAcknowledgementV1Schema = z
   .object({
     issueId: linearUuidSchema,
@@ -63,6 +66,14 @@ export const externalIssueOperationV1OutputSchema = z
       (value.issue !== null) === ["link_pending", "linked"].includes(value.status) &&
       (value.linkedSourceId !== null) === (value.status === "linked")
   );
+export const externalIssuePendingReadV1OutputSchema = z
+  .object({
+    provider: z.literal("linear"),
+    taskId: linearUuidSchema,
+    operation: externalIssueOperationV1OutputSchema.nullable()
+  })
+  .strict()
+  .refine((value) => !value.operation || value.operation.taskId === value.taskId);
 
 /** Server-only content-free intent. Digests are bindings, never authority. */
 export const externalIssueIntentV1Schema = z
@@ -113,6 +124,12 @@ export const externalIssueRecordV1Schema = externalIssueIntentV1Schema
 export type ExternalIssuePublishV1Input = z.output<typeof externalIssuePublishV1InputSchema>;
 export type ExternalIssueOperationV1Input = z.output<typeof externalIssueOperationV1InputSchema>;
 export type ExternalIssueOperationV1Output = z.output<typeof externalIssueOperationV1OutputSchema>;
+export type ExternalIssuePendingReadV1Input = z.output<
+  typeof externalIssuePendingReadV1InputSchema
+>;
+export type ExternalIssuePendingReadV1Output = z.output<
+  typeof externalIssuePendingReadV1OutputSchema
+>;
 export type ExternalIssueAcknowledgementV1 = z.output<typeof externalIssueAcknowledgementV1Schema>;
 export type ExternalIssueIntentV1 = z.output<typeof externalIssueIntentV1Schema>;
 export type ExternalIssueRecordV1 = z.output<typeof externalIssueRecordV1Schema>;
@@ -125,6 +142,10 @@ export function externalIssueRequestDigestV1(input: ExternalIssuePublishV1Input)
     .digest("hex");
 }
 export const externalIssueCapabilitySchemasById = {
+  "external_issues.pending_read_v1": {
+    input: externalIssuePendingReadV1InputSchema,
+    output: externalIssuePendingReadV1OutputSchema
+  },
   "external_issues.publish_v1": {
     input: externalIssuePublishV1InputSchema,
     output: externalIssueOperationV1OutputSchema

@@ -3022,6 +3022,27 @@
       "exemption": null
     },
     {
+      "id": "external_issues.pending_read_v1",
+      "description": "Read an owned task pending publication receipt without provider access or writable entitlement; absence is not proof of remote noncreation.",
+      "application": "external_issues.pending_read_v1",
+      "authentication": "required",
+      "data": "user",
+      "mode": "read",
+      "inputSchema": "external_issues.pending_read_v1.input.v1",
+      "outputSchema": "external_issues.pending_read_v1.output.v1",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/task-system/tasks/[taskId]/external-issues/pending/route.ts",
+        "operation": "GET"
+      },
+      "mcp": {
+        "tool": "external_issue_pending_read_v1",
+        "scope": "tasks:read",
+        "additionalScopes": []
+      },
+      "exemption": null
+    },
+    {
       "id": "external_issues.publish_v1",
       "description": "Publish an explicitly confirmed Linear issue through a certified single-dispatch protocol; uncertain results never redispatch.",
       "application": "external_issues.publish_v1",

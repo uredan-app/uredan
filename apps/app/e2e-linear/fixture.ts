@@ -81,6 +81,11 @@ export async function setup(
       ...(task ? [task] : [])
     ];
     const reply = (value: unknown, status = 200) => route.fulfill({ status, json: value });
+    const pendingTask = url.pathname.match(
+      /^\/api\/task-system\/tasks\/([^/]+)\/external-issues\/pending$/
+    )?.[1];
+    if (pendingTask && request.method() === "GET")
+      return reply({ provider: "linear", taskId: pendingTask, operation: null });
     const captureRoute = url.pathname === "/api/work-sources/items/v2/task";
     const sourceTaskId = url.pathname.match(
       /^\/api\/task-system\/tasks\/([^/]+)\/external-source\/v2$/
@@ -385,7 +390,9 @@ export async function beginDrag(page: Page, host: Host, itemId: string = f.issue
   await expect(row).toHaveAttribute("draggable", "true");
   const point = await row.evaluate((element) => {
     const rectangle = element.getBoundingClientRect();
-    for (const x of [rectangle.left + 3, rectangle.right - 3]) {
+    // Leave enough non-control padding for the rail's final fractional-pixel
+    // settling; a three-pixel border origin can move outside before mouseDown.
+    for (const x of [rectangle.left + 12, rectangle.right - 12]) {
       for (const y of [
         rectangle.top + 12,
         rectangle.top + rectangle.height / 2,

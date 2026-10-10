@@ -261,6 +261,8 @@ function TaskInspector({
   onDelete
 }: TaskInspectorProps) {
   const removeCachedThumbnail = useTaskThumbnailCacheRemoval();
+  const [linearSourceRevision, setLinearSourceRevision] = useState(0);
+  const onLinearIssueLinked = useCallback(() => setLinearSourceRevision((value) => value + 1), []);
   const [linearEligibility, setLinearEligibility] = useState<{
     taskId: string;
     ownerId: string | null;
@@ -1775,6 +1777,7 @@ function TaskInspector({
             trashed={Boolean(task.trashed)}
             hasLinearSource={hasLinearSource}
             fallbackFocusRef={closeButtonRef}
+            onLinked={onLinearIssueLinked}
           />
         )}
 
@@ -1787,6 +1790,7 @@ function TaskInspector({
           readOnly={readOnly || Boolean(task.trashed)}
           completionFocusTarget={completionButtonRef}
           onEligibilityChange={onLinearEligibilityChange}
+          refreshRevision={linearSourceRevision}
           dispatchUnlink={dispatchSourceUnlink}
         />
 

@@ -15,6 +15,8 @@ import {
   externalIssueIntentV1Schema,
   externalIssueOperationV1InputSchema,
   externalIssueOperationV1OutputSchema,
+  externalIssuePendingReadV1InputSchema,
+  externalIssuePendingReadV1OutputSchema,
   externalIssuePublishV1InputSchema,
   externalIssueRecordV1Schema,
   externalIssueRequestDigestV1,
@@ -247,6 +249,32 @@ export function createExternalIssueApplication(ports: ExternalIssueApplicationPo
         return output(await finish(principal, row));
       });
     },
+    async readPending(principal: ApplicationPrincipal, value: unknown) {
+      return safe(async () => {
+        readAuthority(principal);
+        const parsed = externalIssuePendingReadV1InputSchema.safeParse(value);
+        if (!parsed.success) throw invalidInputError();
+        await ports.assertPrincipalCurrent(principal, clock());
+        const stored = await ports.operations.findPendingForTask(
+          principal.ownerId,
+          parsed.data.taskId
+        );
+        await ports.assertPrincipalCurrent(principal, clock());
+        const row = stored === null ? null : externalIssueRecordV1Schema.parse(stored);
+        if (
+          row &&
+          (row.ownerId !== principal.ownerId ||
+            row.taskId !== parsed.data.taskId ||
+            !["dispatching", "creation_uncertain", "provider_acknowledged"].includes(row.state))
+        )
+          throw unavailable();
+        return externalIssuePendingReadV1OutputSchema.parse({
+          provider: "linear",
+          taskId: parsed.data.taskId,
+          operation: row ? output(row) : null
+        });
+      });
+    },
     async read(principal: ApplicationPrincipal, value: unknown) {
       return safe(async () => {
         readAuthority(principal);
@@ -289,6 +317,8 @@ export function createExternalIssueApplication(ports: ExternalIssueApplicationPo
     },
     execute(id: ExternalIssueCapabilityId, principal: ApplicationPrincipal, value: unknown) {
       switch (id) {
+        case "external_issues.pending_read_v1":
+          return application.readPending(principal, value);
         case "external_issues.publish_v1":
           return application.publish(principal, value);
         case "external_issues.operation_read_v1":

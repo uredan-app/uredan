@@ -3,6 +3,7 @@
 import {
   Button,
   ExternalIssueReview,
+  ExternalIssueResult,
   InlineError,
   TASK_NOTES_MAX_LENGTH,
   type ExternalIssueReviewChoice,
@@ -32,6 +33,7 @@ import {
   type LinearIssueReview
 } from "@/lib/linear-issue-review-client";
 import { TaskSystemRequestError } from "@/lib/task-system-request";
+import { useLinearIssueResult } from "./use-linear-issue-result";
 
 type Props = {
   taskId: string;
@@ -45,6 +47,7 @@ type Props = {
   trashed: boolean;
   hasLinearSource: boolean | null;
   fallbackFocusRef?: RefObject<HTMLButtonElement | null>;
+  onLinked?: () => void;
 };
 const ready = (account: LinearClientAccounts["accounts"][number]) =>
   account.health === "healthy" && account.state === null;
@@ -76,8 +79,10 @@ function ScopedLinearTaskIssueAction({
   readOnly,
   trashed,
   hasLinearSource,
-  fallbackFocusRef
+  fallbackFocusRef,
+  onLinked
 }: Props) {
+  const result = useLinearIssueResult({ taskId, online, readOnly, onLinked });
   const [accounts, setAccounts] = useState<LinearClientAccounts | null>(null);
   const [accountLoading, setAccountLoading] = useState(true);
   const [scope, setScope] = useState<LinearClientScope | null>(null);
@@ -100,6 +105,7 @@ function ScopedLinearTaskIssueAction({
   const [projectSearch, setProjectSearch] = useState("");
   const [reload, setReload] = useState(0);
   const trigger = useRef<HTMLButtonElement>(null);
+  const resultRetryFocus = useRef<HTMLButtonElement | null>(null);
   const mounted = useRef(true);
   const permissionHandoff = useRef(false);
   const choiceSequence = useRef(0);
@@ -111,6 +117,21 @@ function ScopedLinearTaskIssueAction({
   const expandedRef = useRef(false);
   const wasExpanded = useRef(false);
   const authority = useRef({ taskVersion, online, readOnly, trashed, hasLinearSource });
+
+  useLayoutEffect(() => {
+    const previous = resultRetryFocus.current;
+    if (!previous || result.loading) return;
+    resultRetryFocus.current = null;
+    if (result.error) return;
+    if (
+      document.activeElement === previous ||
+      (!previous.isConnected && document.activeElement === document.body)
+    ) {
+      const target =
+        trigger.current && !trigger.current.disabled ? trigger.current : fallbackFocusRef?.current;
+      target?.focus();
+    }
+  }, [result.loading, result.error, fallbackFocusRef]);
 
   const invalidate = useCallback((showStale = true) => {
     prepareSequence.current++;
@@ -353,9 +374,11 @@ function ScopedLinearTaskIssueAction({
             ? "This task is already linked to Linear. Use its existing source action. Your edits are preserved."
             : hasLinearSource === null
               ? "Checking the task's source links. Your edited fields are preserved."
-              : !accounts?.issueCreateAvailable
-                ? "Linear issue preparation is unavailable. Your edited fields are preserved."
-                : undefined;
+              : result.blocked
+                ? "Checking the task's issue creation result. Your edited fields are preserved."
+                : !accounts?.issueCreateAvailable
+                  ? "Linear issue preparation is unavailable. Your edited fields are preserved."
+                  : undefined;
   const disabled = Boolean(disabledReason);
   const canPrepare =
     !disabled && Boolean(account && ready(account) && scope?.available && !scope.paused && catalog);
@@ -469,6 +492,19 @@ function ScopedLinearTaskIssueAction({
       setError("Linear permission could not be opened. Your edited fields are preserved.");
     }
   }
+  const receipt = result.operation ? (
+    <ExternalIssueResult
+      providerName="Linear"
+      status={result.operation.status}
+      issueIdentifier={result.operation.issue?.issueIdentifier}
+      loading={result.loading}
+      online={online}
+      readOnly={readOnly || Boolean(accounts?.readOnly)}
+      error={result.error}
+      onRefresh={result.refresh}
+      onRecover={result.recover}
+    />
+  ) : null;
   if (
     !expanded &&
     (!accounts?.enabled ||
@@ -477,10 +513,33 @@ function ScopedLinearTaskIssueAction({
       hasLinearSource !== false ||
       trashed)
   )
-    return null;
+    return receipt ? (
+      <section className="space-y-3 border-t border-border pt-4" aria-label="Linear issue creation">
+        {receipt}
+      </section>
+    ) : null;
   const settings = () => window.open("/settings/integrations", "_blank", "noopener,noreferrer");
   return (
     <section className="space-y-3 border-t border-border pt-4" aria-label="Linear issue creation">
+      {receipt}
+      {!receipt && result.error ? (
+        <div className="space-y-2">
+          <InlineError>{result.error}</InlineError>
+          <Button
+            type="button"
+            variant="outline"
+            className="min-h-11"
+            disabled={!online || result.loading}
+            focusableWhenDisabled
+            onClick={(event) => {
+              resultRetryFocus.current = event.currentTarget;
+              result.refresh();
+            }}
+          >
+            Refresh status
+          </Button>
+        </div>
+      ) : null}
       <Button
         ref={trigger}
         type="button"

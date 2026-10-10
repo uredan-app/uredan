@@ -127,6 +127,13 @@ requires the unchanged preview digest, explicit confirmation, and a fresh
 idempotency key. Current-message capture is not an MCP tool because its
 temporary provider authority exists only inside a validated Gmail add-on.
 
+The additive `external_issue_pending_read_v1` tool discovers an owned task's
+pending receipt with only `tasks:read`, including read-only, Trash and disconnected
+accounts. It performs no provider I/O. A null local receipt is not proof of
+remote noncreation. Browser task details use the same capability at
+`GET /api/task-system/tasks/[taskId]/external-issues/pending`; a known hold that
+disappears is resolved with the exact operation read.
+
 The separate `external_issue_publish_v1`, `external_issue_operation_read_v1`
 and `external_issue_recover_v1` tools use the same versioned coordinator as the
 browser. Publication requires `external-issues:write`, `tasks:read`,

@@ -2241,6 +2241,70 @@ Storybook artifacts reused. Both fixed operations and their input variables
 validate against the revalidated public schema snapshot. No live provider
 request or certified protocol is established by this evidence.
 
+## Pending publication recovery UX impact (2026-10-10)
+
+**User outcome and frequency.** An owner reopening a task after an interrupted
+issue creation can read its durable receipt and explicitly check the exact
+result or finish acknowledged local linking. This is occasional recovery in
+existing task details, including completed and trashed tasks.
+
+**Existing journey and regression surface.** The application already stores an
+uncertain/acknowledged receipt and offers exact-operation read/recovery, but a
+reloaded client has no operation ID. The database has an owner/task-scoped
+pending lookup. Add an additive pending-read capability, then compose a shared
+result presentation in task details. Existing inline preparation, local task
+edits, source Unlink/Undo and ordinary capture must retain their current behavior.
+The real Planner/Tasks hosts pass all ten current review cases on desktop and
+375 px touch Chromium before this change. Hosted live OAuth remains unavailable.
+
+**Current pattern evidence.** ADR 0052 and the accepted review/recovery research
+above already require Checking creation and prohibit blind retries. Linear's
+[GraphQL guidance](https://linear.app/developers/graphql), rechecked 2026-10-10,
+requires checking partial errors even with HTTP 200 and documents real issue
+creation. The accepted exact recovery pattern applies unchanged; another
+competitor workflow would not change its insertion point. Confirm the existing
+Stone surfaces, Figtree, Base UI, logo, icons and radius tokens without changes.
+
+**Options and recommended integration.** Use a quiet inline result next to the
+existing issue review and retained source area. Reject a new recovery page,
+modal, automatic remote polling, browser-stored authority and redispatch.
+Standard planning gains zero steps; recovery is one explicit action. A fresh
+pending read is local-only and uses tasks:read in browser and MCP. Null means
+no pending local record, never proof that an external issue was not created.
+Keep the existing exact-operation contract unchanged.
+
+**State, responsive, accessibility and data contract.** Read before allowing
+preparation. No receipt adds no persistent surface. Unknown receipts retain
+Checking creation and prevent preparation; acknowledged receipts offer Finish
+linking; read-only receipts offer only Refresh status. Offline retains known
+text with actions disabled. Errors preserve the last known receipt and offer a
+bounded explicit retry. If a held pending record disappears, read its known
+operation ID to learn the authoritative terminal result instead of clearing the
+hold. Linked results refresh the retained source projection; only that existing
+projection may expose a currently available source link. No acknowledgement URL
+alone grants access. Local edits, Trash and disconnect never erase the receipt.
+Permanent task/owner deletion remains the server's authority. Switching task or
+owner aborts reads and fences late results. Aborting recovery is never described
+as provider cancellation. No optimistic publication rollback or remote Undo
+exists. Keyboard and touch use the same inline buttons, with 44 px targets,
+wrapping at 375 px and visible focus; background reads never move focus. No
+animation makes reduced-motion behavior identical. Recovery never restores an
+older task snapshot or changes local task properties.
+An explicit retry that clears an initial read error returns focus to the
+existing preparation trigger or task-details close control; background reads
+never steal focus. Receipt actions retain focus through loading and terminal
+results using Base UI's focusable disabled behavior.
+
+**Verification plan.** Cover least-scope owner/task lookup, current-principal
+checks around storage, malformed storage/input/output, null and all pending
+states, provider-off/read-only/disconnect independence, no provider I/O, matching
+browser/MCP schemas and actual tools/list serialization. Cover shared result
+stories and accessibility, reload discovery, unknown-to-acknowledged-to-linked
+recovery, null/error preservation, owner/task switches, offline/read-only/Trash
+states, no duplicate create, source refresh and unchanged ordinary task editing
+in real Planner/Tasks hosts on desktop, WebKit and 375 px touch. Live creation
+and protocol installation remain separately gated by LIN-08.
+
 ## Terminal credential loss UX impact (2026-10-10)
 
 **User outcome and frequency.** An individually connected account with a

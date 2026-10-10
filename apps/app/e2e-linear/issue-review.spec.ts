@@ -9,6 +9,8 @@ import {
   reviewIds as f
 } from "../test-fixtures/linear-issue-review";
 import { setup, type Host } from "./fixture";
+import { linearTaskSourceFixture } from "../test-fixtures/linear-task-sources";
+import type { LinearIssueOperation } from "../src/lib/linear-issue-publication-client";
 
 const reviewInput = z
   .object({
@@ -107,6 +109,147 @@ async function openTask(page: Page, host: Host, query = "") {
   await expect(details.locator("[data-task-inspector-close]")).toBeFocused();
   return { details, origin };
 }
+
+async function resultFixture(page: Page) {
+  const fixture = await reviewFixture(page);
+  const source = { ...linearTaskSourceFixture(), relationshipMode: "attached" as const };
+  const operation: LinearIssueOperation = {
+    provider: "linear",
+    taskId: f.task,
+    operationId: f.project,
+    status: "checking_creation",
+    issue: null,
+    linkedSourceId: null,
+    recordedAt: "2026-10-10T00:00:00.000Z"
+  };
+  const state = {
+    operation,
+    error: false,
+    nullPending: false,
+    linked: false,
+    exactReads: 0,
+    recoveries: [] as string[]
+  };
+  await page.route("**/api/**", async (route) => {
+    const request = route.request(),
+      path = new URL(request.url()).pathname;
+    if (path === `/api/task-system/tasks/${f.task}/external-issues/pending`)
+      return route.fulfill({
+        json: {
+          provider: "linear",
+          taskId: f.task,
+          operation: state.nullPending ? null : state.operation
+        }
+      });
+    if (path === `/api/task-system/tasks/${f.task}/external-issues/operations/${f.project}`) {
+      expect(request.method()).toBe("GET");
+      state.exactReads++;
+      return route.fulfill({
+        status: state.error ? 503 : 200,
+        json: state.error ? {} : state.operation
+      });
+    }
+    if (
+      path === `/api/task-system/tasks/${f.task}/external-issues/operations/${f.project}/recover`
+    ) {
+      expect(request.method()).toBe("POST");
+      expect(request.postDataJSON()).toEqual({});
+      state.recoveries.push(path);
+      if (state.error) return route.fulfill({ status: 503, json: {} });
+      if (state.operation.status === "checking_creation")
+        state.operation = {
+          ...state.operation,
+          status: "link_pending",
+          issue: {
+            issueId: f.issue,
+            workspaceId: f.workspace,
+            teamId: f.team,
+            projectId: null,
+            issueIdentifier: source.identifier!,
+            issueUrl: source.externalHref!
+          }
+        };
+      else {
+        state.linked = true;
+        state.operation = { ...state.operation, status: "linked", linkedSourceId: source.linkId };
+      }
+      return route.fulfill({ json: state.operation });
+    }
+    if (path === `/api/task-system/tasks/${f.task}/external-source/v2` && state.linked)
+      return route.fulfill({ json: { taskId: f.task, sources: [source] } });
+    return route.fallback();
+  });
+  return { ...fixture, resultState: state, source };
+}
+
+for (const host of ["planner", "tasks"] as const) {
+  test(`${host}: reopens an uncertain creation, preserves a failed check, and finishes its exact local link`, async ({
+    page
+  }, testInfo) => {
+    const fixture = await resultFixture(page);
+    await page.emulateMedia({ reducedMotion: "reduce", colorScheme: "dark" });
+    const { details } = await openTask(page, host, "&appearance=dark");
+    const result = details.getByRole("region", { name: "Linear issue result", exact: true });
+    await expect(result).toContainText("Checking creation");
+    await expect(
+      details.getByRole("button", { name: "Prepare Linear issue", exact: true })
+    ).toBeDisabled();
+    await expect(details.getByRole("textbox", { name: "Task", exact: true })).toBeEnabled();
+    expect(fixture.resultState.recoveries).toEqual([]);
+    fixture.resultState.error = true;
+    const check = result.getByRole("button", { name: "Check creation", exact: true });
+    await check.focus();
+    await page.keyboard.press("Enter");
+    await expect(result).toContainText("previous result is preserved");
+    await expect(check).toBeFocused();
+    fixture.resultState.error = false;
+    await check.click();
+    await expect(result).toContainText("Issue created · linking pending");
+    const finish = result.getByRole("button", { name: "Finish linking", exact: true });
+    await expect(finish).toBeFocused();
+    await finish.click();
+    await expect(result).toContainText("Issue linked");
+    await expect(result.getByRole("button", { name: "Refresh status" })).toBeFocused();
+    await expect(details.locator(`a[href="${fixture.source.externalHref}"]`)).toHaveCount(1);
+    expect(fixture.resultState.recoveries).toHaveLength(3);
+    expect(fixture.preparations).toEqual([]);
+    expect(fixture.updates).toEqual([]);
+    expect(fixture.captures).toEqual([]);
+    expect(fixture.unexpected).toEqual([]);
+    const audit = await new AxeBuilder({ page }).include("[data-task-details-dialog]").analyze();
+    expect(audit.violations).toEqual([]);
+    expect(await result.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(
+      true
+    );
+    await page.screenshot({
+      path: testInfo.outputPath(`linear-result-${host}-${testInfo.project.name}.png`)
+    });
+  });
+}
+
+test("read-only reload preserves a known hold through null discovery and exact-read failure without recovery", async ({
+  page
+}) => {
+  const fixture = await resultFixture(page);
+  const { details } = await openTask(page, "tasks", "&readOnly=true");
+  const result = details.getByRole("region", { name: "Linear issue result", exact: true });
+  await expect(result).toContainText("Checking creation");
+  fixture.resultState.nullPending = true;
+  fixture.resultState.error = true;
+  const refresh = result.getByRole("button", { name: "Refresh status", exact: true });
+  await refresh.click();
+  await expect(result).toContainText("previous result is preserved");
+  await expect(result).toContainText("Checking creation");
+  fixture.resultState.error = false;
+  await refresh.click();
+  await expect(refresh).toBeEnabled();
+  await expect(result).not.toContainText("previous result is preserved");
+  expect(fixture.resultState.exactReads).toBe(2);
+  expect(fixture.resultState.recoveries).toEqual([]);
+  expect(fixture.preparations).toEqual([]);
+  expect(fixture.updates).toEqual([]);
+  expect(fixture.unexpected).toEqual([]);
+});
 
 for (const host of ["planner", "tasks"] as const) {
   test(`${host}: reviews an exact export inline, cancels to its trigger and preserves the ordinary task journey`, async ({

@@ -44,6 +44,7 @@ export interface ExternalIssueApplicationPorts {
   assertAvailable(ownerId: string): Promise<void>;
   protocol: ExternalIssueProtocolPort;
   operations: {
+    findPendingForTask(ownerId: string, taskId: string): Promise<ExternalIssueRecordV1 | null>;
     getForTask(
       ownerId: string,
       input: Pick<ExternalIssueOperationV1Input, "taskId" | "operationId">

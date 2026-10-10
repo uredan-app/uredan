@@ -18,6 +18,7 @@ import { TEST_SESSION_HEADER, TEST_SESSION_SIGNATURE_HEADER } from "./runtime";
 vi.mock("server-only", () => ({}));
 import { POST as publish } from "../app/api/task-system/tasks/[taskId]/external-issues/route";
 import { GET as read } from "../app/api/task-system/tasks/[taskId]/external-issues/operations/[operationId]/route";
+import { GET as pendingRead } from "../app/api/task-system/tasks/[taskId]/external-issues/pending/route";
 import { POST as recover } from "../app/api/task-system/tasks/[taskId]/external-issues/operations/[operationId]/recover/route";
 import { POST as mcp } from "../app/mcp/route";
 
@@ -61,6 +62,8 @@ function browser(method: string, path: string, body?: object, owner: string = f.
 }
 const readBrowser = (owner: string = f.ownerId) =>
   read(browser("GET", `/operations/${intent.operationId}`, undefined, owner), context());
+const pendingBrowser = (owner: string = f.ownerId) =>
+  pendingRead(browser("GET", "/pending", undefined, owner), context());
 const recoverBrowser = (body: object = {}) =>
   recover(browser("POST", `/operations/${intent.operationId}/recover`, body), context());
 async function tool(
@@ -134,6 +137,86 @@ const publishInput = () => ({
   }
 });
 describePostgres("authenticated browser/MCP retained Linear publication PostgreSQL parity", () => {
+  it.each(["dispatching", "creation_uncertain", "provider_acknowledged"] as const)(
+    "discovers %s after reload through both authenticated adapters without create authority",
+    async (state) => {
+      if (state === "provider_acknowledged") await acknowledgement();
+      else {
+        const decision = await repository().begin(f.ownerId, intent);
+        if (state === "creation_uncertain")
+          await repository().markUncertain(f.ownerId, key(decision.operation));
+      }
+      vi.stubEnv("UREDAN_LINEAR_ENABLED", "false");
+      vi.stubEnv("UREDAN_LINEAR_ISSUE_CREATE_ENABLED", "false");
+      await createTaskRepository().trash(f.ownerId, task.id);
+      await harness.queryRows("delete from integration_connections where owner_id=$1 and id=$2", [
+        f.ownerId,
+        intent.connectionId
+      ]);
+      const result = await (await pendingBrowser()).json();
+      expect(result).toMatchObject({
+        provider: "linear",
+        taskId: task.id,
+        operation: {
+          operationId: intent.operationId,
+          status: state === "provider_acknowledged" ? "link_pending" : "checking_creation"
+        }
+      });
+      expect(
+        (
+          await tool("external_issue_pending_read_v1", { provider: "linear", taskId: task.id }, [
+            "tasks:read"
+          ])
+        ).structuredContent
+      ).toEqual(result);
+      expect(await (await pendingBrowser(f.viewerId)).json()).toEqual({
+        provider: "linear",
+        taskId: task.id,
+        operation: null
+      });
+      expect(
+        (
+          await tool(
+            "external_issue_pending_read_v1",
+            { provider: "linear", taskId: task.id },
+            ["tasks:read"],
+            f.viewerId
+          )
+        ).structuredContent
+      ).toEqual({ provider: "linear", taskId: task.id, operation: null });
+      expect(JSON.stringify(result)).not.toMatch(/dispatchToken|Digest|Private notes/);
+    }
+  );
+  it("reads null without a receipt, preserves expired-entitlement acknowledgement, and excludes linked state", async () => {
+    expect(await (await pendingBrowser()).json()).toEqual({
+      provider: "linear",
+      taskId: task.id,
+      operation: null
+    });
+    const row = await acknowledgement();
+    vi.stubEnv("UREDAN_BILLING_MODE", "live");
+    await harness.queryRows(
+      "update profiles set trial_started_at=$1,trial_ends_at=$2 where user_id=$3",
+      [new Date("2026-09-01T00:00:00Z"), new Date("2026-09-04T00:00:00Z"), f.ownerId]
+    );
+    expect(await (await pendingBrowser()).json()).toMatchObject({
+      operation: { status: "link_pending" }
+    });
+    expect(
+      (
+        await tool("external_issue_pending_read_v1", { provider: "linear", taskId: task.id }, [
+          "tasks:read"
+        ])
+      ).structuredContent
+    ).toMatchObject({ operation: { status: "link_pending" } });
+    await repository().linkAcknowledgedIssue(f.ownerId, key(row));
+    expect(await (await pendingBrowser()).json()).toEqual({
+      provider: "linear",
+      taskId: task.id,
+      operation: null
+    });
+    expect(await (await readBrowser()).json()).toMatchObject({ status: "linked" });
+  });
   beforeAll(async () => {
     for (const [name, value] of Object.entries({
       ...linearObservationEnvironment(),
@@ -155,6 +238,8 @@ describePostgres("authenticated browser/MCP retained Linear publication PostgreS
   }, 30000);
   beforeEach(async () => {
     vi.stubEnv("UREDAN_BILLING_MODE", "disabled");
+    vi.stubEnv("UREDAN_LINEAR_ENABLED", "true");
+    vi.stubEnv("UREDAN_LINEAR_ISSUE_CREATE_ENABLED", "true");
     await harness.reset();
     await harness.seedAuthUsers([f.ownerId, f.viewerId]);
     await harness.queryRows(
@@ -232,6 +317,7 @@ describePostgres("authenticated browser/MCP retained Linear publication PostgreS
     const payload = await response.json();
     expect(payload.error).toBeUndefined();
     for (const name of [
+      "external_issue_pending_read_v1",
       "external_issue_publish_v1",
       "external_issue_operation_read_v1",
       "external_issue_recover_v1",
