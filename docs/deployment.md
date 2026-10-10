@@ -970,7 +970,8 @@ Linear remains absent from the runtime provider registry. The OAuth adapter,
 credential envelope, refresh repository and authenticated account coordinator
 do not prove live provider conformance. Settings, the Available work panel,
 desktop drag placement and versioned browser/MCP capture adapters are present;
-configured-host certification and reviewed issue creation remain incomplete. Keep
+configured-host synthetic verification is complete. Live provider conformance
+and enabled reviewed issue creation remain incomplete. Keep
 `UREDAN_LINEAR_ENABLED=false` and `UREDAN_LINEAR_ISSUE_CREATE_ENABLED=false`
 until browser/MCP observation and capture adapters and isolated provider
 verification ship. Do not enable these gates
@@ -1016,6 +1017,18 @@ constraints. Rollback leaves both gates off and retains the additive table for
 a forward fix; no destructive migration or credential backfill is needed.
 Live proof of consent overlap, refresh replay, revocation blast radius and
 issue creation remains part of LIN-08/LIN-12.
+
+The private `linear-issue-provider-candidate` implements fixed candidate
+`issueCreate` and exact UUID reads for protocol investigation. It is not
+installed in the external-issue application runtime, and no configuration
+flag, declared scope or digest installs it. Its five candidate fields and
+individual creator/workspace/team/project/URL acknowledgement checks still
+require the isolated live targeted-permission/default/identity/recovery verdict.
+It makes one creation invocation per instance without retry; this supplements,
+and cannot replace, the durable application dispatch fence. Production keeps
+the unavailable protocol and preserves local acknowledged recovery. No live
+provider mutation, certification or deployment enablement is established by
+the candidate's deterministic tests or public-schema validation.
 
 Migration `0051_linear_capture_receipts.sql` adds only the dedicated, minimal
 Linear task-capture receipt table, its owner/link/resource/task foreign keys,
