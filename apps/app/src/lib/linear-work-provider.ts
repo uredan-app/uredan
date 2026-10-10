@@ -156,7 +156,11 @@ const catalogProjectSchema = z
   .strict();
 const workflowSchema = stateSchema
   .extend({
-    type: z.enum(["triage", "backlog", "unstarted", "started", "completed", "canceled"]),
+    type: z
+      .string()
+      .min(1)
+      .max(64)
+      .regex(/^[a-z][a-z0-9_]*$/),
     position: z.number().finite(),
     updatedAt: timestamp,
     archivedAt: timestamp.nullable(),

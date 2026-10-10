@@ -2495,3 +2495,83 @@ suites and two unchanged product builds reuse Turbo cache. Development/preview
 private/public manifests pass draft 2020-12 plus URI validation against the
 published schema digest recorded above. No fresh PostgreSQL or rendered Uredan
 journey is claimed for this public-metadata correction.
+
+## Reserved workflow category compatibility impact (2026-10-10)
+
+**Outcome and existing journey.** A selected team's destination metadata can be
+read when its complete workflow catalog includes Linear's reserved Duplicate
+status. This repairs occasional issue preparation inside existing task details;
+ordinary planning, source capture and local task completion gain zero steps.
+ADR 0052, the Linear UI guide and Stone/Figtree/Base UI guidance stay applicable.
+No new control, component, token or navigation is needed.
+
+**Live evidence and access.** In the explicitly confirmed synthetic workspace,
+the maintainer-authorized user/PKCE flow returned exactly `read`, a rotating
+refresh token and validated workspace/viewer UUIDs. Team enumeration, four
+issue projections, exact issue refetch and empty project catalog/projection
+reads pass through the actual provider adapter. A real refresh followed by
+simulated response loss recovers the same replacement access/refresh tokens
+on replay, preserving identity and exact scope. These are provider-adapter
+observations, not deployed Uredan authentication or full connector certification.
+The grant is encrypted in owner-only local files; no source is mutated.
+
+Destination lookup fails despite a complete, valid Backlog catalog because the
+provider returns the additional `duplicate` category. Linear's current official
+[issue-status documentation](https://linear.app/docs/configuring-workflows),
+reviewed 2026-10-10, confirms this reserved system-managed status. Existing
+read-only work projections already preserve bounded unfamiliar source types.
+The exact accepted preparation pattern is unchanged, so another competitor
+comparison would not affect this compatibility repair.
+
+**Options and recommendation.** Accept bounded canonical provider category
+tokens in the internal complete catalog, include every state in its authority
+digest, and continue selecting only the exact documented Backlog or Triage
+candidate. Reject filtering unknown states out of the catalog, which would
+weaken digest binding, or guessing an unknown default. Adding only Duplicate
+to a closed catalog enum would reproduce this failure on a future unrelated
+category. Candidate output remains version 1 with `liveVerified: false` and
+`publicationAuthorized: false`; no public browser/MCP schema or issue writer
+authority changes.
+
+**States and inputs.** Keep fixed read selection sets, selected team/project
+fences, exact identities, complete-page checks, bounded metadata and rejection
+of partial/error/foreign/archived/ambiguous metadata. Unknown-only catalogs and
+an unknown selected Triage default remain unavailable. Entry, cancel, focus,
+keyboard, touch, 375 px, reduced motion, loading, read-only, offline and rollback
+use the existing preparation states; no rendered-layout change applies.
+Catalog compatibility never grants permission, publication, external editing,
+local task-lifecycle changes or destructive behavior. Both runtime gates stay
+off pending the remaining live conformance.
+
+**Verification plan.** First reproduce the live Duplicate failure with
+synthetic provider and application fixtures. Verify a lower-position unrelated
+category cannot replace Backlog, all category changes alter the complete digest,
+and output remains unverified/unavailable for publication. Preserve existing
+unknown-default, ambiguity, partial-error and identity-fence tests. Repeat the
+specific live destination read after the fix, then run affected unit tests,
+root gates, relevant builds and exact-merge CI. Retain only bounded verdicts,
+machine categories and counts; never credentials, workspace identifiers or
+raw provider payloads.
+
+**Verified outcome.** The four added mixed-category cases first reproduce the
+catalog rejection in the provider/application suites. After the fix, the same
+live selected-team destination read passes, resolves Backlog and produces a
+valid complete-catalog digest, while keeping live verification and publication
+authority false. Malformed category tokens, an unknown-only catalog and an
+unknown Triage default remain rejected. All root quality, architecture,
+environment, MCP, plugin and recovery checks pass: 2,339 app and 522 application
+unit cases, with 123 conditional app PostgreSQL cases skipped locally. Five
+unchanged package test suites reuse cache. The 55-migration safety/schema check
+and all three builds pass; unchanged web/Storybook builds reuse cache. No new
+rendered UI, hosted-authentication, PostgreSQL execution or physical-device
+evidence is claimed by this catalog repair.
+
+A separate read-only introspection of the deployed public schema on
+2026-10-10 finds `issueCreate`, all ten researched candidate input fields and
+no mutation name matching an issue draft. Its fixed query SHA-256 is
+`8ee63ab846c26df3732fdda2739dffcb5e7d3960b2467e721581e9bef2179e96`.
+This establishes schema presence only, not targeted-field permission,
+duplicate safety or support for unsent native drafts. The exact
+`read,issues:create` user/PKCE consent is prepared separately for action-time
+maintainer approval in the same isolated workspace. No create grant or provider
+resource mutation has occurred, and runtime registration/enablement remains off.
