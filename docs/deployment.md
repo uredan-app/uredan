@@ -986,6 +986,42 @@ nonproduction OAuth application. Development/Preview use synthetic workspaces
 and identities; never share production credentials or customer workspace data.
 Only undeployed localhost may use HTTP. Every hosted callback uses HTTPS.
 
+Prepare the isolated test application's public configuration with:
+
+```sh
+pnpm linear:oauth:manifest --environment development --origin http://localhost:3000 --output /tmp/uredan-development-oauth.json
+```
+
+For a dedicated hosted Preview, pass its exact `NEXT_PUBLIC_APP_URL` with
+`--environment preview`. Confirm that the hostname belongs to an isolated
+nonproduction deployment; the helper's environment argument does not certify
+that. The helper rejects Uredan's canonical production hostnames and registers
+only `/api/integrations/linear/callback` on the selected origin. Use a separate
+OAuth application for each environment. Existing output files are never
+overwritten.
+
+The manifest defaults to private distribution. Select `--distribution public`
+only when the isolated multi-workspace tests require the same application to be
+installable in another synthetic workspace. Public distribution is not an
+Integration Directory listing or a user permission grant. Generate the matching
+prefilled Linear administration URL by adding `--format setup-url` and choosing
+a new output file. Open it only after checking the current synthetic workspace
+and configuration; a maintainer completes login and reviews creation in Linear.
+The generated app names are `Uredan Development` or `Uredan Preview`, because
+Linear disallows its own name in OAuth application names.
+
+The configuration includes only `authorization_code`; it contains no app actor,
+client-credentials grant, scopes, webhook configuration, token or client secret.
+The existing Uredan consent adapter still chooses individual-user PKCE, initial
+`read` and the separate just-in-time `issues:create` upgrade. Keep generated
+credentials in the environment-specific secret store using the existing
+`LINEAR_OAUTH_CLIENT_ID` / `LINEAR_OAUTH_CLIENT_SECRET` keys; never add them to
+the manifest, setup URL, issue, pull request or logs. Leave both Linear runtime
+gates off. Successful manifest generation or schema validation does not prove
+live OAuth, consent/refresh/revocation, field/default/UUID recovery conformance
+or authorize runtime registration. See Linear's official
+[manifest format](https://linear.app/developers/oauth-app-manifests).
+
 Linear secrets use the provider-specific `uredan-linear-secret-v1` namespace,
 owner/connection/purpose authenticated encryption, and independent
 `UREDAN_LINEAR_CREDENTIAL_ACTIVE_KEY` / `UREDAN_LINEAR_CREDENTIAL_KEYS` and

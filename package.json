@@ -24,6 +24,7 @@
     "format:check": "prettier --check .",
     "gmail:addon:manifest": "node scripts/render-gmail-addon-manifest.mjs",
     "lint": "biome lint scripts && turbo run lint",
+    "linear:oauth:manifest": "node scripts/render-linear-oauth-app-manifest.mjs",
     "mcp:audit:public": "node scripts/audit-mcp-public-readiness.mjs",
     "mcp:check": "node scripts/mcp-check.mjs && node scripts/check-mcp.mjs",
     "plugins:build-public": "node scripts/build-public-plugin-distribution.mjs",
