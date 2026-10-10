@@ -134,3 +134,16 @@ LIN-09/LIN-10 remain gated on a verified new destination/review version and
 certified driver/resolver. LIN-11/LIN-12 also retain authoritative lifecycle,
 hosted, physical-device, representative-capacity and cohort/rollback gates.
 Linear remains unregistered and both rollout gates default off.
+
+## Internal configured-default context follow-up
+
+The [v2 impact brief](./linear-integration-ux.md#configured-default-context-v2-ux-impact-2026-10-10)
+records an additive internal resolver/fixed read for exact configured default
+metadata. Metadata-only live checks at 21:38–21:39 UTC resolve Triage when on,
+configured Todo when off and Triage after restoration. They create no additional
+issue and keep `liveVerified: false` and `publicationAuthorized: false`.
+The first seven fixed reads and existing production review/v1 output remain
+unchanged. The eighth read validates against the pinned official SDK schema.
+This prepares a default-aware context; the public enabled review, certified
+driver, independent identities and hosted conformance still require their
+separate evidence and implementations.

@@ -2628,3 +2628,56 @@ destination before dispatch, project compatibility, browser/MCP parity and the
 existing durable unknown-result hold. Independent workspace/user tests await
 the maintainer's identified session; remaining permission, lifecycle and hosted
 rollout evidence stays open. No connector certification is inferred.
+
+## Configured-default context v2 UX impact (2026-10-10)
+
+**Outcome, frequency and baseline.** Future occasional issue preparation in task
+details must disclose the actual selected team's default. The accepted inline
+review, Available work and Settings journeys remain the baseline; the current
+browser/MCP review stays unavailable and version 1 stays frozen. The live native
+composer and five provider fixtures in the dated follow-up establish the exact
+metadata mismatch. This is a narrow extension of the accepted Linear/Gmail
+preparation research, not a new workflow; another competitor comparison would
+not change the choice. Stone/Figtree/Base UI guidance, tokens and assets remain
+appropriate. No running Uredan layout is changed by this internal read context.
+
+**Options and decision.** Add a separate internal v2 resolver and fixed read
+that bind the configured `defaultIssueState` alongside complete workflow and
+Triage metadata. Choose exact Triage when enabled, otherwise the exact configured
+state. Reject guessing first Backlog, rewriting inert v1, dropping unknown
+catalog states or forcing an undisclosed status in the create call. The context
+remains `liveVerified: false` and `publicationAuthorized: false`; a later enabled
+review/driver must separately consume certified evidence and versioned adapters.
+
+**Steps and states.** Standard planning/capture/review step delta is zero. No
+entry, completion, cancel, focus-return, keyboard, touch, 375 px, zoom, reduced
+motion, loading, read-only, offline, optimistic rollback or destructive UI
+behavior changes. No new primitive or Storybook export is needed. Missing,
+unknown, archived, conflicting, foreign or incomplete default/workflow metadata
+fails closed. Selected-team/project and owner/workspace/viewer fences, bounded
+requests, complete pages, before-request authority and rate-limit behavior remain.
+Digest binding includes the configured pointer even when Triage wins, every
+catalog state and selected restrictions. A metadata read grants no mutation
+authority and a new context cannot authorize an old review handle.
+
+**Verification plan.** Reproduce Todo-versus-Backlog in the separate v2 unit and
+provider fixtures; preserve v1's exact output/query. Exercise Triage, missing and
+foreign pointers, conflicting relation/catalog metadata, unknown defaults,
+unrelated reserved categories, digest changes/stability, partial errors, incomplete
+pages, scope rejection, before-request and rate-limit fences. Repeat only the
+real fixture metadata reads with the new adapter; no additional issue is needed.
+Validate the added fixed query against the pinned official schema, run relevant
+root/package gates and builds, and retain runtime/transport/default-off limits
+in the PR. Public enabled review and full hosted journeys remain separate gates.
+
+**Verified outcome.** The separate v2 resolver and fixed provider read now pass
+the configured-default/Triage, identity, complete-catalog, scope, digest,
+partial-error and request-authority cases. Focused destination/review regressions
+pass (91 application and 80 provider tests). Actual metadata-only reads of the
+approved fixture resolve Triage when on, configured Todo when off and Triage
+after restoration; v1 continues to report its documented Backlog candidate in
+the off case. No additional issue was created. All eight fixed reads validate
+against official SDK schema commit `7d2bc4279f1887cf763c59f9a173d9c590620023`,
+verified Git blob `d8934579de8d31152bd189c4612b14b9e103bf94`. These metadata
+checks do not authorize an enabled review or an installed driver. Production
+review still uses v1; v2 has no runtime consumer.
