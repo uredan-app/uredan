@@ -120,7 +120,9 @@ payload and idempotency key to recover a committed result without provider I/O;
 changed intent requires a new key. A committed replay remains entitlement- and
 owner-scoped even after handle expiry, disconnect or the Linear kill switch.
 New capture requires current rollout and exact registry authority. The runtime
-registry still excludes Linear pending provider conformance and rollout evidence.
+registry includes the exact reviewed Linear manifest behind the independent
+read/create gates and identified synthetic cohort; wider rollout still requires
+the complete conformance evidence.
 Unlinking removes only Uredan's association and never changes either record's
 content. The provider kill switch also fails task creation closed.
 The additive retained-source v2 tools register whenever the MCP transport is
@@ -156,9 +158,24 @@ linking without provider access or a fresh review. A linked receipt does not
 restore a subsequently unlinked association. Operation reads remain available
 under read-only entitlement, and local acknowledged recovery survives dispatch
 rollback/disconnect when the owner is writable. The production runtime installs
-no certified creation or result-resolver adapter until LIN-08 passes; flags,
-review handles and stored conformance digests cannot enable live publication.
-These contracts do not claim a deployed Linear connector or enabled Create UI.
+the separately versioned `external_issue_publish_v2` dispatcher and reserved-UUID
+resolver behind the existing read/create gates and protected synthetic owner
+cohort. V1 publication remains unavailable and never accepts v2 authority.
+The v2 request binds the exact configured-default review v2, explicit effect,
+edited content and new request-digest namespace, while sharing the unchanged
+content-free receipt and read/recovery contracts above. Its minimal mutation
+sends only one reserved issue UUID, title, reviewed description/backlink, team
+and optional project. Every dispatch repeats current principal, entitlement,
+deletion, account/grant/scope/policy/review/default and provider identity checks.
+Exact remote recovery requires a recognized installed protocol fingerprint and
+current individually authorized read access to the original immutable identity;
+null, inaccessible or changed results retain the no-redispatch hold. Local
+acknowledged linking survives disconnect and both provider gates being off.
+Flags, review handles and fingerprints are never publication authority alone.
+The browser editor remains preparation-only until its confirm/result composition
+ships. Both gates stay off in production outside the separately recorded
+synthetic validation cohort. Deferred independent-identity and hosted evidence
+remain gates before wider availability under the accepted validation plan.
 
 ### Versioned personal task tools
 

@@ -5,6 +5,7 @@ import {
   externalIssuePendingReadV1InputSchema,
   externalIssuePendingReadV1OutputSchema,
   externalIssuePublishV1InputSchema,
+  externalIssuePublishV2InputSchema,
   type ExternalIssueCapabilityId
 } from "@uredan/application";
 import { z } from "zod";
@@ -36,7 +37,8 @@ export async function externalIssueRoute(
   context: Context
 ) {
   try {
-    const mutation = id === "external_issues.publish_v1" || id === "external_issues.recover_v1";
+    const publishing = id === "external_issues.publish_v1" || id === "external_issues.publish_v2";
+    const mutation = publishing || id === "external_issues.recover_v1";
     if (mutation) assertSameOrigin(request);
     const runtime = await getBrowserExternalIssueApplication(request.headers);
     annotateRouteTelemetryOwner(runtime.ownerId);
@@ -49,9 +51,13 @@ export async function externalIssueRoute(
       });
     const params = await context.params;
     let input: unknown;
-    if (id === "external_issues.publish_v1") {
+    if (publishing) {
       const body = await readExternalIssueRequest(request);
-      input = externalIssuePublishV1InputSchema.parse({
+      input = (
+        id === "external_issues.publish_v2"
+          ? externalIssuePublishV2InputSchema
+          : externalIssuePublishV1InputSchema
+      ).parse({
         ...(body && typeof body === "object" && !Array.isArray(body) ? body : {}),
         taskId: z.uuid().parse(params.taskId)
       });
@@ -77,7 +83,11 @@ export async function externalIssueRoute(
       id === "external_issues.pending_read_v1"
         ? externalIssuePendingReadV1OutputSchema
         : externalIssueOperationV1OutputSchema
-    ).safeParse(await runtime.application.execute(id, runtime.principal, input));
+    ).safeParse(
+      await (id === "external_issues.publish_v2"
+        ? runtime.applicationV2.execute(id, runtime.principal, input)
+        : runtime.application.execute(id, runtime.principal, input))
+    );
     if (!output.success)
       throw new ApplicationError("UNAVAILABLE", "Issue publication is temporarily unavailable.");
     return Response.json(output.data, { headers: { "Cache-Control": "no-store" } });

@@ -24,6 +24,7 @@ import {
   type IssueReviewApplication,
   type IssueReviewApplicationV2,
   type ExternalIssueApplication,
+  type ExternalIssueApplicationV2,
   type ExternalDraftApplication,
   type ExternalDraftManifestCapabilityId,
   type UredanApplicationService,
@@ -90,6 +91,9 @@ export interface UredanMcpToolDependencies {
   readonly externalIssueApplicationFor?: (
     principal: ApplicationPrincipal
   ) => Promise<ExternalIssueApplication>;
+  readonly externalIssueApplicationV2For?: (
+    principal: ApplicationPrincipal
+  ) => Promise<ExternalIssueApplicationV2>;
   readonly externalIssueMutationLimiter?: (principal: ApplicationPrincipal) => Promise<void>;
   readonly externalDraftMutationLimiter?: (principal: ApplicationPrincipal) => Promise<void>;
   readonly rateLimiter: McpToolRateLimiter;
@@ -1388,8 +1392,14 @@ export function registerUredanMcpTools(
   }
 
   const externalIssueApplicationFor = dependencies.externalIssueApplicationFor;
-  if (externalIssueApplicationFor) {
+  if (externalIssueApplicationFor || dependencies.externalIssueApplicationV2For) {
     for (const id of externalIssueCapabilityIds) {
+      if (
+        id === "external_issues.publish_v2"
+          ? !dependencies.externalIssueApplicationV2For
+          : !externalIssueApplicationFor
+      )
+        continue;
       const capability = externalIssueCapabilityRegistry[id];
       const reading = capability.mode === "read";
       const mapping = capability.mcp!;
@@ -1441,10 +1451,15 @@ export function registerUredanMcpTools(
               );
             await dependencies.externalIssueMutationLimiter(principal);
           }
-          const application = await externalIssueApplicationFor(principal);
-          const output = capability.schemas.output.safeParse(
-            await application.execute(id, principal, parsed.data)
-          );
+          const result =
+            id === "external_issues.publish_v2"
+              ? await (
+                  await dependencies.externalIssueApplicationV2For!(principal)
+                ).execute(id, principal, parsed.data)
+              : await (
+                  await externalIssueApplicationFor!(principal)
+                ).execute(id, principal, parsed.data);
+          const output = capability.schemas.output.safeParse(result);
           if (!output.success)
             throw new ApplicationError(
               "UNAVAILABLE",
@@ -1484,7 +1499,7 @@ export function registerUredanMcpTools(
             ? id === "external_issues.pending_read_v1"
               ? "Read pending issue publication"
               : "Read issue publication"
-            : id === "external_issues.publish_v1"
+            : id === "external_issues.publish_v1" || id === "external_issues.publish_v2"
               ? "Publish reviewed issue"
               : "Recover issue publication",
           description: capability.description,
@@ -1493,7 +1508,7 @@ export function registerUredanMcpTools(
           annotations: {
             title: reading
               ? "Read issue publication"
-              : id === "external_issues.publish_v1"
+              : id === "external_issues.publish_v1" || id === "external_issues.publish_v2"
                 ? "Publish reviewed issue"
                 : "Recover issue publication",
             readOnlyHint: reading,

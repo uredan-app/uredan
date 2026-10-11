@@ -322,3 +322,26 @@ Create control remains unavailable pending installation of the separate gated
 dispatcher/resolver. No field, scope, rollout or ordinary planning step expands.
 The [review v2 impact brief](../research/linear-integration-ux.md#configured-default-browser-and-mcp-review-v2-impact-2026-10-11)
 records the complete preparation and regression verification.
+
+## Installed minimal publication v2, 2026-10-11
+
+Install a separately versioned `external_issues.publish_v2` browser/MCP contract
+for the configured-default review v2. It shares the existing durable receipt,
+single-dispatch and read/pending/recovery semantics without translating a v2
+binding into frozen v1 authority. The fixed dispatcher exports the reserved UUID,
+team, optional project, edited title and reviewed description/backlink only.
+Fresh current principal, owner/write/deletion, selected destination, immutable
+identity, grant/scope/policy, exact review/default and targeted scope checks gate
+the sole mutation. Its recognized reserved-UUID resolver requires current read
+authority and retains uncertainty for absence, loss or tuple mismatch; locally
+acknowledged linking remains independent of prospective provider gates.
+The installed protocol uses the dated bounded targeted-scope/default/exact
+recovery evidence under the accepted production-validation amendment. This is
+implementation readiness for the identified synthetic cohort, not complete live
+certification or wider enablement. Both gates remain default-off; the inline UI
+still needs its confirm/result composition and hosted checks. Independent-user
+and workspace tests remain deferred until after deployment and before broader
+availability or epic completion. No field, scope, persistent schema, ordinary
+planning step or provider lifecycle authority expands. The
+[publication v2 impact brief](../research/linear-integration-ux.md#installed-reviewed-publication-v2-ux-impact-2026-10-11)
+records the contract and complete verification plan.

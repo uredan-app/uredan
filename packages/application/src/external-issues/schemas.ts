@@ -8,6 +8,8 @@ import {
   issueReviewPrepareV1InputSchema
 } from "../issue-reviews/schemas";
 
+import { issueReviewPrepareV2InputSchema } from "../issue-reviews/schemas-v2";
+
 const digest = z.string().regex(/^[a-f0-9]{64}$/);
 const revision = z.number().int().min(1).max(2_147_483_647);
 export const externalIssuePublishV1InputSchema = issueReviewPrepareV1InputSchema
@@ -23,6 +25,15 @@ export const externalIssuePublishV1InputSchema = issueReviewPrepareV1InputSchema
       .strict()
   })
   .strict();
+export const externalIssuePublishV2InputSchema = issueReviewPrepareV2InputSchema
+  .extend({
+    operationId: linearUuidSchema,
+    reviewHandle: issueReviewHandleV1Schema,
+    confirmation: externalIssuePublishV1InputSchema.shape.confirmation
+  })
+  .strict();
+export type ExternalIssuePublishV2Input = z.output<typeof externalIssuePublishV2InputSchema>;
+
 export const externalIssueOperationV1InputSchema = z
   .object({
     provider: z.literal("linear"),
@@ -141,7 +152,17 @@ export function externalIssueRequestDigestV1(input: ExternalIssuePublishV1Input)
     .update(JSON.stringify(["uredan-external-issue-request-v1", intent]))
     .digest("hex");
 }
+export function externalIssueRequestDigestV2(input: ExternalIssuePublishV2Input) {
+  const { reviewHandle: _handle, ...intent } = externalIssuePublishV2InputSchema.parse(input);
+  return createHash("sha256")
+    .update(JSON.stringify(["uredan-external-issue-request-v2", intent]))
+    .digest("hex");
+}
 export const externalIssueCapabilitySchemasById = {
+  "external_issues.publish_v2": {
+    input: externalIssuePublishV2InputSchema,
+    output: externalIssueOperationV1OutputSchema
+  },
   "external_issues.pending_read_v1": {
     input: externalIssuePendingReadV1InputSchema,
     output: externalIssuePendingReadV1OutputSchema

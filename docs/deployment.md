@@ -988,13 +988,39 @@ the second isolated workspace/user becomes available. The
 then permits only identified synthetic owners to validate the exact deployed
 version, with read/create independently gated and separate production OAuth
 credentials. Independent-identity evidence is deferred, not passed or waived;
-complete it before expansion beyond that synthetic cohort. The current unavailable
-publication runtime still requires an installed exact dispatcher/resolver before
-any synthetic create smoke. Task details now uses the separately versioned
+complete it before expansion beyond that synthetic cohort. The separately versioned
+`external_issues.publish_v2` browser route and `external_issue_publish_v2` MCP tool
+install a fixed minimal dispatcher and reserved-UUID resolver with current
+authority checks and the existing durable receipt coordinator. Frozen v1
+publication remains unavailable. Preparation metadata remains uncertified;
+the installed protocol relies on the bounded dated targeted-scope/default/exact
+recovery evidence and the accepted synthetic-cohort sequence, not a digest or
+flag alone. Task details now uses the separately versioned
 `external_issue_reviews.prepare_v2` and `external_issue_review_prepare_v2` contract
 to bind/disclose the configured team default or Triage. Frozen v1 remains exact;
 preparation and metadata retain false publication/evidence flags, the Create
 control remains unavailable, and all production rollout gates remain default-off.
+
+V2 mutation fields are exactly the reserved UUID v4, team, optional project,
+edited title and reviewed description including the Uredan backlink. There is
+one create attempt, no automatic provider retry or attachment call. Current
+browser/MCP principal, owner/write entitlement, account deletion, selected
+team/project, immutable viewer/workspace, grant/scope revisions, policy and exact
+configured-default review are checked before dispatch. Provider identity is read
+before the mutation. Persist acknowledgement before local linking; any possible
+mutation with an unconfirmed result retains Checking creation. Competing metadata
+leases can stop a durable winner before mutation and return the authoritative
+not-created result, requiring a fresh explicit review rather than a hidden retry.
+Exact recovery reads only the stored reserved UUID through the original currently
+authorized identity and recognized installed protocol fingerprint. New-create
+disable permits that read; read-disable, missing access, changed tuple or unknown
+fingerprint retains the hold. Acknowledged local linking requires only current
+owner/write/deletion authority and survives both gates/disconnect. No migration
+or environment variable is added; the existing additive content-free receipt
+schema serves both versions. Rollback disables prospective gates, preserves
+canonical tasks/links/receipts, and never repeats a provider mutation. Future
+protocol changes must explicitly retain known resolver fingerprints rather than
+interpreting an arbitrary persisted digest as certification.
 
 The reserved configuration uses `UREDAN_WORK_SOURCES_ENABLED`,
 `UREDAN_LINEAR_MODE=live`, an explicit environment-specific

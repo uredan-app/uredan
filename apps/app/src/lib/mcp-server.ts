@@ -688,6 +688,29 @@ export async function handleMcpPost(request: Request): Promise<Response> {
             }
           }
         }).application,
+      externalIssueApplicationV2For: async (principal: ApplicationPrincipal) =>
+        createExternalIssueApplicationRuntime({
+          ownerId: principal.ownerId,
+          async assertPrincipalCurrent(currentPrincipal) {
+            const token = request.headers.get("authorization")?.match(/^Bearer\s+(.+)$/i)?.[1];
+            const current = await verifyBearer(request, token);
+            if (
+              !current ||
+              current.clientId !== currentPrincipal.clientId ||
+              current.extra?.ownerId !== currentPrincipal.ownerId ||
+              !currentPrincipal.scopes.every((scope) => current.scopes.includes(scope))
+            )
+              throw new ApplicationError("PERMISSION_DENIED", "The client authorization changed.");
+          },
+          entitlements: {
+            async canWrite(ownerId, now) {
+              return (
+                ownerId === principal.ownerId &&
+                (await runtime.ports.accounts.getAccess(ownerId, now)).canWrite
+              );
+            }
+          }
+        }).applicationV2,
       externalIssueMutationLimiter: (principal) =>
         enforceCanonicalTaskMutationLimit(request, principal),
       workSourceApplicationFor: async () => createWorkSourceApplicationRuntime().application,
