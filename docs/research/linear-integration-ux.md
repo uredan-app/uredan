@@ -3031,3 +3031,65 @@ evidence. Run the relevant root, package boundary, MCP, database and build gates
 Subsequent UI confirm work must verify the full desktop/375 px keyboard/touch
 journey and shared stories before composition. The existing postdeployment plan
 retains hosted and independent-identity checks before broader rollout.
+
+# Exact project selected-scope loss UX impact (2026-10-11)
+
+**Outcome and existing journey.** A linked project that loses its last selected
+team becomes unavailable for that account without degrading other resources or
+changing its Uredan task. The exact live read in the accepted identity research
+returned a complete empty filtered team connection in the
+[dated identity follow-up](./linear-identity-conformance-2026-10-11.md). The current adapter rejects
+that projection as invalid, so scheduled reconciliation degrades the whole
+connection. Trace the fixed exact query, strict response/identity parsing,
+connection-scoped stale observations, retained-source projection and existing
+unavailable-source stories/native flows before changing this classification.
+This extends the accepted source-loss pattern, not a new workflow. Brand/UI
+guidance, Stone/Figtree/Base UI, tokens, assets and shared primitives remain
+appropriate; no component, control, destination or standard planning step changes.
+
+**Options and decision.** Keep partial, malformed, foreign or ambiguous metadata
+as a conservative failed refresh. For an exact project UUID read with validated
+viewer/workspace, project URL/kind and complete nested team/member responses,
+classify an empty selected-team join as this account's out-of-scope resource.
+Do not broaden the query to unselected teams, fabricate a team, delete the
+resource, infer provider deletion or alter any publication recovery proof.
+The current fixed query and operation/field allowlist remain exact. List/catalog
+rows without a selected team remain invalid; only the named exact read supplies
+the narrow scope-loss evidence. The same adapter serves browser/MCP observation
+and scheduled reconciliation.
+
+**States and regression surface.** Available work excludes the stale observation;
+retained Task details keeps minimal provenance and its existing Source link
+unavailable presentation until a currently authorized account confirms access.
+An independently authorized account may still supply that access. Incomplete
+pagination, wrong viewer/workspace/UUID/URL, GraphQL errors and malformed content
+do not become authoritative absence or scope loss. Completion, cancellation,
+archive, rename/move and project membership updates alter source context only;
+task title, notes, placement, priority, due and completion remain canonical.
+Offline/read-only/Trash, keyboard/touch/375 px/focus, loading/error and reduced
+motion retain the existing source component states; no new interaction needs a
+shared primitive or story. Rollback returns to conservative connection degradation
+and preserves identities/tasks/links. No destructive action or remote mutation
+is introduced.
+
+**Whole-journey verification.** Exercise strict exact-read scope classification
+and all adversarial partial/identity/URL cases, plus list/catalog rejection. Use
+the scheduled route/application/fixed-provider/PostgreSQL path to prove only
+this account's observation becomes stale, other resources remain healthy, source
+Open becomes unavailable without task/link mutation, and a later exact valid
+project read restores availability. Cover provider completion/cancellation,
+archive and mutable identifiers/URLs with fixed UUIDs and independent local
+task states. Run root/MCP/boundary/schema checks, affected unit/database suites,
+builds and protected exact-merge CI. Existing unavailable-source native flows
+provide presentation regression coverage. Hosted independent-access and lifecycle
+evidence remains deferred to the staged production cohort.
+
+**Focused local evidence.** All 42 provider cases and 26 actual scheduled
+route/application/provider/PostgreSQL cases pass. Thirteen new provider cases
+cover the exact positive classification and malformed/partial/foreign metadata,
+UUID/URL substitution, GraphQL errors and continued list/catalog rejection.
+Three new PostgreSQL cases prove scope loss and later restoration for active,
+completed and Trash tasks: the named source loses only its active backlink,
+the connection/other issue remain healthy, canonical task rows and the exact
+link remain unchanged. These synthetic responses reproduce the dated live
+empty-join shape; they do not add live identity, hosted or deletion evidence.

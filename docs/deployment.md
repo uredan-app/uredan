@@ -1286,6 +1286,15 @@ application ignores that additive state. Forward-fix scheduled work without
 renaming or dropping deployed columns. Optional webhooks and outbound
 publication remain separately gated.
 
+Exact project refetch keeps the fixed selected-team join. A complete empty join
+with validated viewer/workspace, named UUID, project URL/kind and complete
+team/member responses marks only that account's observation stale. It supplies
+no replacement projection or provider-deletion claim and does not degrade other
+confirmed resources. A later valid exact projection restores its availability.
+Malformed, partial or foreign responses still fail the bounded refresh. Retained
+tasks/links and prospective publication recovery authority are unchanged. See the
+[scope-loss impact brief](./research/linear-integration-ux.md#exact-project-selected-scope-loss-ux-impact-2026-10-11).
+
 ### Linear scheduled retention
 
 Vercel invokes `GET /api/cron/purge-linear-retention` every five minutes. It

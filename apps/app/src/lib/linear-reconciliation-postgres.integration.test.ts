@@ -6,6 +6,7 @@ import {
   createLinearConnectionRepository,
   createLinearObservationRepository,
   createLinearReconciliationRepository,
+  createLinearTaskSourceRepository,
   createProfileRepository,
   createTaskRepository
 } from "@uredan/db";
@@ -312,6 +313,97 @@ describePostgres("scheduled route → application → Linear read adapter → Po
       ])
     ).toEqual([{ state: "active" }]);
   });
+  it.each(["active", "completed", "trash"] as const)(
+    "isolates exact project scope loss and recovery while preserving the %s task",
+    async (state) => {
+      const t = fixture();
+      const before = await link("project", state);
+      const taskId = String(before[0]!.id);
+      const sources = createLinearTaskSourceRepository(harness.database);
+      await run();
+      const [originalSource] = await sources.listForTask(f.ownerId, taskId);
+      expect(originalSource).toMatchObject({
+        sourceState: "available",
+        connectionState: "connected"
+      });
+      const originalTeams = t.wire.project.teams;
+      t.wire.project.teams = { nodes: [], pageInfo: t.wire.pageInfo };
+      t.fetch.mockImplementation(async (_url, init) => {
+        const { query, variables } = JSON.parse(init!.body as string);
+        if (query === linearWorkQueries.project) {
+          expect(variables).toEqual({ id: f.projectId, teamIds: [f.teamId], viewerId: f.viewerId });
+          return Response.json({ data: { viewer: t.wire.viewer, project: t.wire.project } });
+        }
+        return Response.json({
+          data: {
+            viewer: t.wire.viewer,
+            [query === linearWorkQueries.issues ? "issues" : "projects"]: {
+              nodes:
+                query === linearWorkQueries.issues
+                  ? [t.wire.issue]
+                  : t.wire.project.teams.nodes.length
+                    ? [t.wire.project]
+                    : [],
+              pageInfo: t.wire.pageInfo
+            }
+          }
+        });
+      });
+      await due();
+      expect(await (await run()).json()).toMatchObject({ confirmed: 1, failed: 0, healthy: true });
+      const rows = await observed();
+      expect(rows.filter((row) => row.stale)).toHaveLength(1);
+      expect(rows.find((row) => row.stale)?.projection).toMatchObject({
+        identity: { immutableResourceId: f.projectId }
+      });
+      expect(
+        await harness.queryRows(
+          "select health,state from integration_connections where owner_id=$1",
+          [f.ownerId]
+        )
+      ).toEqual([{ health: "healthy", state: null }]);
+      expect((await sources.listForTask(f.ownerId, taskId))[0]).toMatchObject({
+        linkId: originalSource!.linkId,
+        title: originalSource!.title,
+        sourceState: "unavailable",
+        connectionState: "connected",
+        externalHref: null
+      });
+      expect(
+        await harness.queryRows("select * from tasks where owner_id=$1 order by id", [f.ownerId])
+      ).toEqual(before);
+      expect(
+        await harness.queryRows(
+          "select state from task_integration_source_links where owner_id=$1",
+          [f.ownerId]
+        )
+      ).toEqual([{ state: "active" }]);
+      const available = await createLinearAvailableWorkService({
+        environment: t.environment,
+        registry: t.registry
+      }).list(f.ownerId, {
+        provider: "linear",
+        pageSize: 50,
+        state: "active",
+        includeArchived: false,
+        subIssues: "all",
+        unprojectedOnly: false
+      });
+      expect(available.items.map((item) => item.itemKind)).toEqual(["issue"]);
+      t.wire.project.teams = originalTeams;
+      t.wire.project.updatedAt = new Date(Date.now() - 1000).toISOString();
+      await due();
+      expect(await (await run()).json()).toMatchObject({ confirmed: 1, failed: 0, healthy: true });
+      expect((await sources.listForTask(f.ownerId, taskId))[0]).toMatchObject({
+        linkId: originalSource!.linkId,
+        sourceState: "available",
+        externalHref: originalSource!.externalHref
+      });
+      expect(
+        await harness.queryRows("select * from tasks where owner_id=$1 order by id", [f.ownerId])
+      ).toEqual(before);
+    }
+  );
   it("does not advance progress or any projection after partial HTTP-200 GraphQL errors", async () => {
     const t = fixture();
     await run();
