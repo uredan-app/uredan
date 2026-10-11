@@ -6646,8 +6646,10 @@ export function PlannerClient({
         ...(defaults.includes(KeyboardSensor) ? [] : [KeyboardSensor])
       ]}
       onDragStart={handleDragStart}
-      onDragOver={handleDragOver}
-      onDragEnd={handleDragEnd}
+      // The drag adapter wraps these callbacks in a transition. Keep interactive
+      // feedback and placement updates outside that deferred rendering scope.
+      onDragOver={(event) => queueMicrotask(() => handleDragOver(event))}
+      onDragEnd={(event) => queueMicrotask(() => handleDragEnd(event))}
     >
       <div
         {...workSourceFocus}

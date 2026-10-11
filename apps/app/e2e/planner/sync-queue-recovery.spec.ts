@@ -1,9 +1,11 @@
 import { expect, test } from "@playwright/test";
 import type { PlannerSyncRequest, SyncTask } from "../../src/lib/planner-sync-protocol";
+import { WEEKLY_REVIEW_MOCK_COOKIE_NAME } from "../../src/lib/weekly-review";
 import {
+  APP_URL,
   expectNoAxeViolations,
   expectNoDocumentOverflow,
-  gotoPlanner,
+  PLANNER_PATH,
   plannerComposer
 } from "../helpers";
 
@@ -31,8 +33,10 @@ test("reviews a failing queue, sets it aside, syncs unrelated work, and restores
   );
   const saved = new Map<string, SyncTask>();
   let revision = 0;
+  let initialPulls = 0;
   await page.route("**/api/sync", async (route) => {
     const request = route.request().postDataJSON() as PlannerSyncRequest;
+    if (request.mutations.length === 0) initialPulls += 1;
     const failing = request.mutations.find(
       (item) => item.kind === "create" && item.task.title === "Cannot sync this task"
     );
@@ -88,7 +92,15 @@ test("reviews a failing queue, sets it aside, syncs unrelated work, and restores
       }
     });
   });
-  await gotoPlanner(page);
+  await page
+    .context()
+    .addCookies([{ name: WEEKLY_REVIEW_MOCK_COOKIE_NAME, value: "2026-07-27", url: APP_URL }]);
+  await page.goto(`${APP_URL}${PLANNER_PATH}`);
+  await expect(page.locator('[data-planner-ready="true"]')).toBeVisible();
+  // Both replica adapters finish their successful initial pull before this
+  // fixture introduces a failing mutation. The live projection has no demos.
+  await expect.poll(() => initialPulls).toBeGreaterThanOrEqual(2);
+  await expect(page.getByRole("button", { name: "Sync details", exact: true })).toBeVisible();
   const composer = plannerComposer(page, "2026-07-27").getByRole("textbox", {
     name: "Add task to Monday, July 27, 2026"
   });
@@ -138,6 +150,7 @@ test("reviews a failing queue, sets it aside, syncs unrelated work, and restores
   await expect(dialog.locator("[data-sync-failed]")).toContainText("Cannot sync this task");
   await expect(dialog.getByRole("region", { name: "Set aside" })).toHaveCount(0);
   await page.emulateMedia({ reducedMotion: "reduce", colorScheme: "dark" });
+  await expect(page.locator("html")).toHaveAttribute("data-resolved-color-mode", "dark");
   await expectNoDocumentOverflow(page);
   await expectNoAxeViolations(page);
   await page.context().setOffline(true);

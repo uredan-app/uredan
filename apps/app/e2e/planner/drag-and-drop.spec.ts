@@ -69,6 +69,7 @@ test("reorders a day with the keyboard and announces the final position", async 
     "true"
   );
   await page.keyboard.press("ArrowDown");
+  await expect(plannerDragStatus(page)).toContainText("position 2 of 2");
   await page.keyboard.press("Space");
 
   const todayTasks = page.locator(
@@ -110,7 +111,12 @@ test("rolls back a failed reorder and reports it as one notification", async ({
   await moveControl.focus();
   await moveControl.press("Space");
   await expect(plannerDragStatus(page)).toContainText("Shape the day before it shapes you");
+  await expect(plannerTask(page, "demo-focus", "2026-07-27")).toHaveAttribute(
+    "data-task-dragging",
+    "true"
+  );
   await page.keyboard.press("ArrowDown");
+  await expect(plannerDragStatus(page)).toContainText("position 2 of 2");
   await page.keyboard.press("Space");
 
   const todayTasks = page.locator(
@@ -283,8 +289,8 @@ test("keeps dense-list pointer dragging free of catastrophic main-thread stalls"
   // Capture deferred React and sensor work, not only the activation event.
   await page.waitForTimeout(1_500);
   await page.keyboard.press("Escape");
-  await page.mouse.up();
   await expect(plannerDragStatus(page)).toHaveText("Move cancelled.");
+  await page.mouse.up();
 
   const longestTaskMs = await page.evaluate(() => {
     const marker = document.querySelector<HTMLElement>("#uredan-drag-long-task-probe");
@@ -838,9 +844,8 @@ test("activates touch dragging only after the card hold delay", async ({ page },
     type: "touchMove",
     touchPoints: [{ x: start.x + 1, y: start.y + 1, id: 1 }]
   });
-  await expect(plannerDragStatus(page)).toHaveText(
-    /^(?:Picked up )?Shape the day before it shapes you(?:\.|, Monday, July 27, 2026, position 1 of 2\.)$/
-  );
+  await expect(source).toHaveAttribute("data-task-dragging", "true");
+  await expect(plannerDragStatus(page)).toContainText("Shape the day before it shapes you");
   await cdp.send("Input.dispatchTouchEvent", {
     type: "touchMove",
     touchPoints: [{ ...end, id: 1 }]

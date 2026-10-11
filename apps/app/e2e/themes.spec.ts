@@ -114,6 +114,9 @@ test("settings navigation opens one canonical section page at a time", async ({
   await page.goto(`${APP_URL}/settings`);
   await expect(page).toHaveURL(/\/settings\/profile$/);
   const settingsLayout = page.locator("[data-settings-layout]");
+  // A streamed redirect can briefly retain the incoming server layout while
+  // the destination hydrates. Assert one settled layout before strict reads.
+  await expect(settingsLayout).toHaveCount(1);
   await expect(settingsLayout).toHaveAttribute("data-settings-section", "profile");
   await expect(settingsLayout).toHaveAttribute("data-settings-ready", "true");
   const settingsLayoutHandle = await settingsLayout.elementHandle();
@@ -756,8 +759,15 @@ test("appearance changes stop transitioning when reduced motion is requested", a
   // Sign out moved to the Account section when Settings split into section routes.
   await page.goto(`${APP_URL}/settings/account`);
   await expectReducedTransition(page.getByRole("button", { name: "Sign out" }));
+  await expectReducedTransition(page.getByRole("button", { name: "New task", exact: false }));
 
   await gotoPlanner(page);
+  await expectReducedTransition(
+    page.getByRole("navigation", { name: "Primary navigation", exact: true }).getByRole("link", {
+      name: "Planner",
+      exact: true
+    })
+  );
   await expectReducedTransition(
     page.getByRole("button", {
       name: "Complete: Shape the day before it shapes you"

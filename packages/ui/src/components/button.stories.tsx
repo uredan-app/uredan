@@ -17,6 +17,10 @@ type Story = StoryObj<typeof meta>;
 export const Default: Story = {};
 export const Secondary: Story = { args: { variant: "secondary" } };
 export const Outline: Story = { args: { variant: "outline" } };
+export const ReducedMotion: Story = {
+  args: { variant: "outline" },
+  parameters: { reducedMotion: "reduce" }
+};
 export const Ghost: Story = { args: { variant: "ghost" } };
 export const Disabled: Story = { args: { disabled: true } };
 export const WithIcon: Story = {

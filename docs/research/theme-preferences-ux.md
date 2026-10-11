@@ -424,3 +424,65 @@ modal, route, navigation item, data field, or MCP capability is added.
 - Re-run format, architecture, MCP registry, lint, typecheck, focused unit
   tests, Storybook, browser accessibility, responsive layout, and production
   builds.
+
+## Shared button reduced-motion correction (2026-10-11)
+
+### Outcome, existing journey, and evidence
+
+With reduced motion requested, switching the device appearance while reviewing
+an offline sync queue must immediately preserve readable controls. The full
+single-worker browser run found intermediate button foreground/background
+colors with a 3.06:1 contrast ratio during the light-to-dark transition. The
+shared `buttonVariants` also styles the desktop Planner navigation link. The
+queue dialog and header retained their correct final colors; the shared button
+was missing the reduced-motion override already used by the mobile navigation.
+
+ADR 0011, this brief, and the product UI guide already require immediate
+appearance changes under reduced motion. The local production-mode mock
+Planner, failure screenshots, browser traces, Button stories, and theme runtime
+confirm that this is a narrow correction of that accepted pattern. No new
+workflow or external-product research is needed. Brand, logo, Figtree, semantic
+colors, tokens, and Base UI primitives remain appropriate.
+
+### Options and recommended integration
+
+Honor reduced motion in the existing shared button styles. Keep the normal
+transition for users who have not requested reduced motion. Changing the color
+palette or suppressing the contrast rule would not fix the missing motion
+preference. No journey gains a step, control, modal, or destination.
+
+### State and verification contract
+
+The same rule covers desktop links, keyboard focus, touch buttons, dialogs,
+loading and disabled controls. There is no new data, empty, error, read-only,
+rollback, destructive, server, or MCP behavior. Existing controls and focus
+return remain unchanged. Verify the real computed transition styles under
+reduced motion, then switch the device to dark mode and check the complete queue
+recovery journey for accessibility at 375 px and desktop in Chromium and WebKit.
+Keep the focused Button Storybook states and full browser regression matrix.
+
+The initial full run also exposed test readiness races. Settings assertions
+wait for the streamed `/settings` redirect to leave one layout before checking
+its identity. The paused-recurrence test holds the guard response and checks
+retained keyboard focus both while pending and after rejection. The live queue
+fixture waits for both successful initial pulls before introducing failure;
+it does not require mock demo tasks that its empty canonical projection may
+already have removed. These handshakes preserve the original single-layout,
+retained-focus, and recovery assertions described in the Settings and
+recurrence research; they do not change product behavior.
+
+The compact-property fixture also waits for the Due date popover to detach
+before opening Labels. Its selected date is already saved while the closing
+backdrop still absorbs input; checking the completed handoff preserves both
+property assertions without sending a click through that backdrop.
+
+CI also exposed a sound-gallery story polling for a status visible for only
+25 ms. Its interaction fixture now verifies every played patch in order and
+the stable completed state, with a longer synthetic interval for checking
+pending and stop controls. Production recipes, timing, preferences, and the
+gallery implementation are unchanged.
+
+The child-task fixture applies the same completed-popover handoff before
+planning a labelled child. The separately investigated Planner drag feedback
+repair and its regression plan are recorded in
+[the keyboard accessibility brief](./planner-keyboard-accessibility-ux.md#2026-10-11-drag-feedback-scheduling-correction).

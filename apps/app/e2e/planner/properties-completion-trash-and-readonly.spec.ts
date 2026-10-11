@@ -445,6 +445,7 @@ test("edits compact task properties without badges or task details", async ({ pa
   });
   await expect(due).toHaveText("Jul 28");
 
+  await expect(page.getByRole("dialog", { name: "Due date", exact: true })).toHaveCount(0);
   const labels = task.getByRole("button", { name: `Labels for ${title}: No labels` });
   await labels.click();
   await expect(page.getByText("No active labels are available.")).toBeVisible();
@@ -751,6 +752,10 @@ test("explains paused recurring Trash and recovers after stopping the repeat", a
   let recurrenceReads = 0;
   let recurrenceMutations = 0;
   let trashMutations = 0;
+  let releaseRecurrenceRead!: () => void;
+  const recurrenceReadReady = new Promise<void>((resolve) => {
+    releaseRecurrenceRead = resolve;
+  });
   page.on("request", (request) => {
     if (request.method() === "PATCH" && request.url().includes("/api/task-system/recurrence/")) {
       recurrenceMutations += 1;
@@ -758,6 +763,7 @@ test("explains paused recurring Trash and recovers after stopping the repeat", a
   });
   await page.route("**/api/task-system/recurrence?*", async (route) => {
     recurrenceReads += 1;
+    await recurrenceReadReady;
     await route.fulfill({
       json: {
         series: {
@@ -812,12 +818,20 @@ test("explains paused recurring Trash and recovers after stopping the repeat", a
   } else {
     await trash.focus();
     await trash.press("Enter");
-    await expect(trash).toBeFocused();
+  }
+  // Assert the pending and rejected states separately instead of racing the
+  // asynchronous recurrence guard with an immediate focus assertion.
+  try {
+    await expect.poll(() => recurrenceReads).toBe(1);
+    if (!isCompactLayout(page)) await expect(trash).toBeFocused();
+  } finally {
+    releaseRecurrenceRead();
   }
   await expect(inspector.getByRole("alert")).toHaveText(
     "This repeating task is paused and cannot be moved to Trash. Open Edit repeat and choose Stop repeating, or Resume if you want the next occurrence to be created."
   );
   await expect(inspector).toBeVisible();
+  if (!isCompactLayout(page)) await expect(trash).toBeFocused();
   await expect(notes).toContainText("Choose the one outcome that would make today feel complete.");
   await expect(plannerTask(page, "demo-focus", "2026-07-27")).toHaveCount(1);
   await expect(trash).toBeEnabled();
