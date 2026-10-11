@@ -25,6 +25,19 @@ const reviewInput = z
       .strict()
   })
   .strict();
+const publishInput = reviewInput
+  .extend({
+    operationId: z.uuid(),
+    reviewHandle: z.string().min(32).max(4096),
+    confirmation: z
+      .object({
+        reviewDigest: z.string().regex(/^[a-f0-9]{64}$/),
+        contentDigest: z.string().regex(/^[a-f0-9]{64}$/),
+        effect: z.literal("creates_visible_issue_may_notify")
+      })
+      .strict()
+  })
+  .strict();
 
 async function reviewFixture(page: Page) {
   const base = await setup(page);
@@ -77,7 +90,14 @@ async function reviewFixture(page: Page) {
       return route.fulfill(
         state.error
           ? { status: 409, json: { error: "Private synthetic provider error" } }
-          : { json: linearPreparedReview(input) }
+          : {
+              json: {
+                ...linearPreparedReview(input),
+                creationPermission: accounts.accounts[0]!.issueCreateGranted
+                  ? "granted"
+                  : "required"
+              }
+            }
       );
     }
     return route.fallback();
@@ -180,6 +200,255 @@ async function resultFixture(page: Page) {
     return route.fallback();
   });
   return { ...fixture, resultState: state, source };
+}
+
+async function publicationFixture(page: Page) {
+  const fixture = await reviewFixture(page);
+  fixture.accounts.accounts[0]!.issueCreateGranted = true;
+  const source = { ...linearTaskSourceFixture(), relationshipMode: "attached" as const };
+  const publications: z.output<typeof publishInput>[] = [];
+  const state = {
+    outcome: "linked" as "linked" | "lost" | "not_sent",
+    operation: null as LinearIssueOperation | null,
+    nullPending: false,
+    exactError: false,
+    linked: false,
+    hold: false,
+    exactReads: 0,
+    recoveries: [] as string[],
+    release: () => {}
+  };
+  await page.route("**/api/**", async (route) => {
+    const request = route.request(),
+      path = new URL(request.url()).pathname;
+    if (path === `/api/task-system/tasks/${f.task}/external-issues-v2`) {
+      expect(request.method()).toBe("POST");
+      const input = publishInput.parse(request.postDataJSON());
+      publications.push(input);
+      const retained = await page.evaluate(() =>
+        Object.entries(sessionStorage).filter(([key]) => key.startsWith("uredan:linear-issue:v2:"))
+      );
+      expect(retained).toEqual([
+        [`uredan:linear-issue:v2:b0000000-0000-4000-8000-000000000001:${f.task}`, input.operationId]
+      ]);
+      state.operation = {
+        provider: "linear",
+        taskId: f.task,
+        operationId: input.operationId,
+        status: "checking_creation",
+        issue: null,
+        linkedSourceId: null,
+        recordedAt: new Date().toISOString()
+      };
+      if (state.hold)
+        await new Promise<void>((resolve) => {
+          state.release = resolve;
+        });
+      if (state.outcome === "lost") return route.abort("failed");
+      if (state.outcome === "not_sent") {
+        state.operation = null;
+        return route.fulfill({
+          status: 409,
+          json: {
+            error: "Changed",
+            code: "task_conflict",
+            publicationRequest: {
+              version: 2,
+              taskId: f.task,
+              operationId: input.operationId,
+              disposition: "not_dispatched"
+            }
+          }
+        });
+      }
+      state.linked = true;
+      state.operation = {
+        ...state.operation,
+        status: "linked",
+        linkedSourceId: source.linkId,
+        issue: {
+          issueId: f.issue,
+          workspaceId: f.workspace,
+          teamId: f.team,
+          projectId: input.projectId,
+          issueIdentifier: source.identifier!,
+          issueUrl: source.externalHref!
+        }
+      };
+      return route.fulfill({ json: state.operation });
+    }
+    if (path === `/api/task-system/tasks/${f.task}/external-issues/pending`)
+      return route.fulfill({
+        json: {
+          provider: "linear",
+          taskId: f.task,
+          operation: state.nullPending || state.linked ? null : state.operation
+        }
+      });
+    const exact = state.operation
+      ? `/api/task-system/tasks/${f.task}/external-issues/operations/${state.operation.operationId}`
+      : "";
+    if (exact && path === exact) {
+      state.exactReads++;
+      return route.fulfill({
+        status: state.exactError ? 503 : 200,
+        json: state.exactError ? {} : state.operation
+      });
+    }
+    if (exact && path === `${exact}/recover`) {
+      expect(request.method()).toBe("POST");
+      expect(request.postDataJSON()).toEqual({});
+      state.recoveries.push(path);
+      if (state.exactError) return route.fulfill({ status: 503, json: {} });
+      if (state.operation!.status === "checking_creation") {
+        state.operation = {
+          ...state.operation!,
+          status: "link_pending",
+          issue: {
+            issueId: f.issue,
+            workspaceId: f.workspace,
+            teamId: f.team,
+            projectId: publications[0]!.projectId,
+            issueIdentifier: source.identifier!,
+            issueUrl: source.externalHref!
+          }
+        };
+      } else {
+        state.linked = true;
+        state.operation = { ...state.operation!, status: "linked", linkedSourceId: source.linkId };
+      }
+      return route.fulfill({ json: state.operation });
+    }
+    if (path === `/api/task-system/tasks/${f.task}/external-source/v2` && state.linked)
+      return route.fulfill({ json: { taskId: f.task, sources: [source] } });
+    return route.fallback();
+  });
+  return { ...fixture, publicationState: state, publications, source };
+}
+
+for (const host of ["planner", "tasks"] as const) {
+  test(`${host}: confirms one exact visible issue and returns to its retained source`, async ({
+    page
+  }, testInfo) => {
+    const fixture = await publicationFixture(page);
+    await page.emulateMedia({ reducedMotion: "reduce", colorScheme: "dark" });
+    const { details } = await openTask(page, host, "&appearance=dark");
+    await details.getByRole("button", { name: "Prepare Linear issue", exact: true }).click();
+    const review = details.getByRole("region", { name: "Review Linear issue", exact: true });
+    await review.getByRole("textbox", { name: "Issue title" }).fill("Exact reviewed publication");
+    await review
+      .getByRole("textbox", { name: "Issue description" })
+      .fill("Selected public context");
+    await review.getByRole("combobox", { name: "Project (optional)" }).click();
+    await page.getByRole("option", { name: "Planner improvements", exact: true }).click();
+    await review.getByRole("button", { name: "Review issue", exact: true }).click();
+    await expect(review).toContainText("Todo (Linear default)");
+    await expect(review).toContainText("creates one real issue");
+    await expect(review).toContainText("Selected public context");
+    await expect(review).not.toContainText("Private synthetic task notes");
+    if (!testInfo.project.name.includes("touch")) {
+      await page.evaluate(() => {
+        document.documentElement.style.zoom = "2";
+      });
+      expect(await review.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(
+        true
+      );
+    }
+    const create = review.getByRole("button", { name: "Create Linear issue", exact: true });
+    await expect(create).toBeEnabled();
+    await create.focus();
+    await page.keyboard.press("Enter");
+    await expect(review).toHaveCount(0);
+    const result = details.getByRole("region", { name: "Linear issue result", exact: true });
+    await expect(result).toContainText("Issue linked");
+    await expect(details.locator(`a[href="${fixture.source.externalHref}"]`)).toHaveCount(1);
+    await expect(details.locator("[data-task-inspector-close]")).toBeFocused();
+    expect(fixture.publications).toHaveLength(1);
+    expect(fixture.publications[0]!.fields).toEqual({
+      title: "Exact reviewed publication",
+      description: "Selected public context"
+    });
+    expect(fixture.publications[0]!.projectId).toBe(f.project);
+    expect(fixture.publications[0]!.confirmation.effect).toBe("creates_visible_issue_may_notify");
+    await expect(details.getByRole("textbox", { name: "Task", exact: true })).toHaveValue(
+      "Existing synthetic task"
+    );
+    await expect(details.getByRole("textbox", { name: "Notes", exact: true })).toContainText(
+      "Private synthetic task notes"
+    );
+    expect(
+      await page.evaluate(() =>
+        Object.keys(sessionStorage).filter((key) => key.startsWith("uredan:linear-issue:v2:"))
+      )
+    ).toEqual([]);
+    expect(fixture.updates).toEqual([]);
+    expect(fixture.captures).toEqual([]);
+    expect(fixture.unexpected).toEqual([]);
+    const audit = await new AxeBuilder({ page }).include("[data-task-details-dialog]").analyze();
+    expect(audit.violations).toEqual([]);
+    await page.screenshot({
+      path: testInfo.outputPath(`linear-confirmed-${host}-${testInfo.project.name}.png`)
+    });
+  });
+
+  test(`${host}: closes a sending review, reloads the named hold and recovers without another create`, async ({
+    page
+  }, testInfo) => {
+    const fixture = await publicationFixture(page);
+    fixture.publicationState.outcome = "lost";
+    fixture.publicationState.hold = true;
+    const { details } = await openTask(page, host);
+    await details.getByRole("button", { name: "Prepare Linear issue", exact: true }).click();
+    const review = details.getByRole("region", { name: "Review Linear issue", exact: true });
+    await review.getByRole("button", { name: "Review issue", exact: true }).click();
+    await review.getByRole("button", { name: "Create Linear issue", exact: true }).dblclick();
+    await expect(review.getByRole("textbox", { name: "Issue title" })).toBeDisabled();
+    await expect(review.getByRole("button", { name: "Sending Linear issue…" })).toBeDisabled();
+    expect(fixture.publications).toHaveLength(1);
+    const close = review.getByRole("button", { name: "Close review", exact: true });
+    await close.focus();
+    await page.keyboard.press("Escape");
+    await expect(review).toHaveCount(0);
+    fixture.publicationState.release();
+    await expect(details).toContainText("could not be confirmed");
+    fixture.publicationState.nullPending = true;
+    fixture.publicationState.exactError = true;
+    await page.reload();
+    const reopened = await openTask(page, host);
+    const result = reopened.details.getByRole("region", {
+      name: "Linear issue result",
+      exact: true
+    });
+    await expect(result).toContainText("Checking creation");
+    await expect(result).toContainText("previous result is preserved");
+    await page.context().setOffline(true);
+    await expect(result).toContainText("Offline · retained result");
+    await expect(
+      result.getByRole("button", { name: "Check creation", exact: true })
+    ).toBeDisabled();
+    await page.context().setOffline(false);
+    fixture.publicationState.exactError = false;
+    await result.getByRole("button", { name: "Check creation", exact: true }).click();
+    await expect(result).toContainText("linking pending");
+    await result.getByRole("button", { name: "Finish linking", exact: true }).click();
+    await expect(result).toContainText("Issue linked");
+    await expect(reopened.details.locator(`a[href="${fixture.source.externalHref}"]`)).toHaveCount(
+      1
+    );
+    expect(fixture.publicationState.recoveries).toHaveLength(2);
+    expect(fixture.publications).toHaveLength(1);
+    expect(fixture.updates).toEqual([]);
+    expect(fixture.captures).toEqual([]);
+    expect(fixture.unexpected).toEqual([]);
+    expect(
+      await page.evaluate(() =>
+        Object.keys(sessionStorage).filter((key) => key.startsWith("uredan:linear-issue:v2:"))
+      )
+    ).toEqual([]);
+    await page.screenshot({
+      path: testInfo.outputPath(`linear-recovered-${host}-${testInfo.project.name}.png`)
+    });
+  });
 }
 
 for (const host of ["planner", "tasks"] as const) {
@@ -287,7 +556,7 @@ for (const host of ["planner", "tasks"] as const) {
     await page.getByRole("option", { name: "Planner improvements", exact: true }).click();
     await review.getByRole("button", { name: "Review issue", exact: true }).click();
     await expect(review).toContainText("Complete issue export");
-    await expect(review).toContainText("Todo (not yet verified)");
+    await expect(review).toContainText("Todo (Linear default)");
     await expect(review).toContainText(
       `[Open in Uredan](https://app.uredan.example/planner?task=${f.task})`
     );
@@ -426,5 +695,34 @@ test("fails closed when source eligibility is unknown while ordinary task detail
   ).toBeEnabled();
   expect(fixture.accountReads).toHaveLength(1);
   expect(fixture.preparations).toEqual([]);
+  expect(fixture.unexpected).toEqual([]);
+});
+
+test("canonical no-send preserves the edited export and requires a fresh review and UUID", async ({
+  page
+}) => {
+  const fixture = await publicationFixture(page);
+  fixture.publicationState.outcome = "not_sent";
+  const { details } = await openTask(page, "tasks");
+  await details.getByRole("button", { name: "Prepare Linear issue", exact: true }).click();
+  const review = details.getByRole("region", { name: "Review Linear issue", exact: true });
+  const description = review.getByRole("textbox", { name: "Issue description" });
+  await description.fill("Keep this exact deliberate export");
+  await review.getByRole("button", { name: "Review issue", exact: true }).click();
+  await review.getByRole("button", { name: "Create Linear issue", exact: true }).click();
+  await expect(review).toContainText("request was not sent");
+  await expect(description).toHaveValue("Keep this exact deliberate export");
+  await expect(
+    review.getByRole("button", { name: "Create Linear issue", exact: true })
+  ).toBeDisabled();
+  const first = fixture.publications[0]!.operationId;
+  fixture.publicationState.outcome = "linked";
+  await review.getByRole("button", { name: "Review issue", exact: true }).click();
+  await review.getByRole("button", { name: "Create Linear issue", exact: true }).click();
+  await expect(details).toContainText("Issue linked");
+  expect(fixture.publications).toHaveLength(2);
+  expect(fixture.publications[1]!.operationId).not.toBe(first);
+  expect(fixture.publications[1]!.fields.description).toBe("Keep this exact deliberate export");
+  expect(fixture.updates).toEqual([]);
   expect(fixture.unexpected).toEqual([]);
 });

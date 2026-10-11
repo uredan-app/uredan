@@ -10,7 +10,11 @@ import {
   reviewIds as f
 } from "../../test-fixtures/linear-issue-review";
 import { LinearTaskIssueAction } from "./linear-task-issue-action";
-import type { LinearIssueOperation } from "@/lib/linear-issue-publication-client";
+import {
+  linearIssueReservation,
+  linearIssueReservationKey,
+  type LinearIssueOperation
+} from "@/lib/linear-issue-publication-client";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 const props: ComponentProps<typeof LinearTaskIssueAction> = {
@@ -34,6 +38,10 @@ let catalog: ReturnType<typeof linearReviewCatalog>;
 let storedResult: LinearIssueOperation | null;
 let recoveryResult: LinearIssueOperation | null;
 let resultError: boolean;
+let publicationResponse: (input: {
+  operationId: string;
+  [key: string]: unknown;
+}) => Promise<Response> | Response;
 const uncertain = (): LinearIssueOperation => ({
   provider: "linear",
   taskId: f.task,
@@ -117,6 +125,7 @@ function deferred() {
 }
 const posts = () => fetcher.mock.calls.filter(([, init]) => init?.method === "POST");
 beforeEach(() => {
+  sessionStorage.clear();
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
@@ -126,24 +135,36 @@ beforeEach(() => {
   storedResult = null;
   recoveryResult = null;
   resultError = false;
+  publicationResponse = () => {
+    throw new Error("Unexpected publication");
+  };
   fetcher = vi.fn<typeof fetch>(async (url, init) => {
     const path = String(url);
+    if (path.endsWith("/external-issues-v2"))
+      return publicationResponse(JSON.parse(String(init?.body)));
     if (path.endsWith("/external-issues/pending"))
       return resultError
         ? Response.json({}, { status: 503 })
         : Response.json({ provider: "linear", taskId: f.task, operation: storedResult });
-    if (path.endsWith(`/external-issues/operations/${f.project}/recover`)) {
+    if (/\/external-issues\/operations\/[^/]+\/recover$/.test(path)) {
       if (resultError) return Response.json({}, { status: 503 });
       storedResult = recoveryResult ?? storedResult;
       return Response.json(storedResult);
     }
-    if (path.endsWith(`/external-issues/operations/${f.project}`))
-      return resultError ? Response.json({}, { status: 503 }) : Response.json(recoveryResult);
+    if (/\/external-issues\/operations\/[^/]+$/.test(path))
+      return resultError
+        ? Response.json({}, { status: 503 })
+        : recoveryResult
+          ? Response.json(recoveryResult)
+          : Response.json({ code: "not_found", error: "Not found" }, { status: 404 });
     if (path.endsWith("/accounts")) return Response.json(accounts);
     if (path.endsWith("/scope")) return Response.json(scope);
     if (path.includes("/catalog")) return Response.json(catalog);
     if (path.endsWith("/external-issue-review-v2"))
-      return Response.json(linearPreparedReview(JSON.parse(String(init?.body))));
+      return Response.json({
+        ...linearPreparedReview(JSON.parse(String(init?.body))),
+        creationPermission: accounts.accounts[0]?.issueCreateGranted ? "granted" : "required"
+      });
     throw new Error(`Unexpected ${path}`);
   });
   vi.stubGlobal("fetch", fetcher);
@@ -158,6 +179,259 @@ afterEach(async () => {
 });
 
 describe("inline Linear issue preparation", () => {
+  async function readyToPublish() {
+    accounts.accounts[0]!.issueCreateGranted = true;
+    await render();
+    await click("Prepare Linear issue");
+    await edit("Issue title", "Exact reviewed title");
+    await edit("Issue description", "Explicit exported context");
+    await click("Review issue");
+    expect(button("Create Linear issue").disabled).toBe(false);
+  }
+  const publications = () => posts().filter(([url]) => String(url).endsWith("/external-issues-v2"));
+  const resultFor = (
+    operationId: string,
+    status: LinearIssueOperation["status"] = "checking_creation"
+  ): LinearIssueOperation => ({ ...uncertain(), operationId, status });
+
+  it("retains the exact UUID before a single confirmation, freezes fields, and closes without aborting", async () => {
+    const response = deferred();
+    let operationId = "";
+    publicationResponse = (input) => {
+      operationId = input.operationId;
+      expect(linearIssueReservation.read(f.viewer, f.task)).toBe(operationId);
+      return response.promise;
+    };
+    await readyToPublish();
+    const create = button("Create Linear issue");
+    await act(async () => {
+      create.click();
+      create.click();
+    });
+    expect(publications()).toHaveLength(1);
+    const input = JSON.parse(String(publications()[0]![1]?.body));
+    expect(input).toMatchObject({
+      taskId: f.task,
+      taskVersion: 1,
+      connectionId: f.account,
+      teamId: f.team,
+      projectId: null,
+      fields: { title: "Exact reviewed title", description: "Explicit exported context" },
+      confirmation: { effect: "creates_visible_issue_may_notify" }
+    });
+    expect(input.fields.description).not.toContain(props.taskNotes);
+    expect(field("Issue title").disabled).toBe(true);
+    expect(field("Issue description").disabled).toBe(true);
+    expect(container.textContent).not.toContain("cancelling this review creates no issue");
+    await click("Close review");
+    expect(button("Prepare Linear issue").disabled).toBe(true);
+    expect(linearIssueReservation.read(f.viewer, f.task)).toBe(operationId);
+    const signal = publications()[0]![1]?.signal;
+    expect(signal).toBeInstanceOf(AbortSignal);
+    expect(signal?.aborted).toBe(false);
+    await act(async () => response.resolve(Response.json(resultFor(operationId))));
+    expect(container.textContent).toContain("Checking creation");
+    expect(publications()).toHaveLength(1);
+  });
+
+  it("keeps an uncertain UUID across task-details remount and null/404 status responses", async () => {
+    let operationId = "";
+    publicationResponse = (input) => {
+      operationId = input.operationId;
+      throw new Error("Lost response");
+    };
+    await readyToPublish();
+    await click("Create Linear issue");
+    expect(container.textContent).toContain("could not be confirmed");
+    await act(async () => root.render(null));
+    await render({ trashed: true });
+    expect(container.textContent).toContain("Checking creation");
+    expect(container.textContent).toContain("previous result is preserved");
+    expect(linearIssueReservation.read(f.viewer, f.task)).toBe(operationId);
+    expect(publications()).toHaveLength(1);
+    await render({ online: false });
+    expect(container.textContent).toContain("Offline · retained result");
+    expect(linearIssueReservation.read(f.viewer, f.task)).toBe(operationId);
+  });
+  it("attaches the exact acknowledged result once and preserves focus on background success", async () => {
+    const response = deferred();
+    let operationId = "";
+    publicationResponse = (input) => {
+      operationId = input.operationId;
+      return response.promise;
+    };
+    const onLinked = vi.fn();
+    await readyToPublish();
+    await render({ onLinked });
+    await click("Create Linear issue");
+    const otherControl = document.createElement("button");
+    document.body.append(otherControl);
+    otherControl.focus();
+    await act(async () =>
+      response.resolve(
+        Response.json({
+          ...acknowledged(),
+          operationId,
+          status: "linked",
+          linkedSourceId: f.project
+        })
+      )
+    );
+    expect(onLinked).toHaveBeenCalledOnce();
+    expect(document.activeElement).toBe(otherControl);
+    expect(container.textContent).toContain("Issue linked");
+    expect(container.querySelector("[data-linear-issue-review]")).toBeNull();
+    expect(linearIssueReservation.read(f.viewer, f.task)).toBeNull();
+    expect(publications()).toHaveLength(1);
+    otherControl.remove();
+  });
+
+  it("releases only a correlated canonical no-send response and preserves edits for a fresh review", async () => {
+    publicationResponse = (input) =>
+      Response.json(
+        {
+          error: "Changed",
+          code: "task_conflict",
+          publicationRequest: {
+            version: 2,
+            taskId: f.task,
+            operationId: input.operationId,
+            disposition: "not_dispatched"
+          }
+        },
+        { status: 409 }
+      );
+    await readyToPublish();
+    await click("Create Linear issue");
+    expect(linearIssueReservation.read(f.viewer, f.task)).toBeNull();
+    expect(field("Issue description").value).toBe("Explicit exported context");
+    expect(container.textContent).toContain("request was not sent");
+    expect(button("Create Linear issue").disabled).toBe(true);
+    const original = JSON.parse(String(publications()[0]![1]?.body)).operationId;
+    publicationResponse = (input) => Response.json(resultFor(input.operationId, "not_created"));
+    await click("Review issue");
+    await click("Create Linear issue");
+    expect(publications()).toHaveLength(2);
+    expect(JSON.parse(String(publications()[1]![1]?.body)).operationId).not.toBe(original);
+    expect(linearIssueReservation.read(f.viewer, f.task)).toBeNull();
+  });
+
+  it.each(["unmarked denial", "wrong operation", "server failure", "partial result"])(
+    "retains the hold after %s rather than offering duplicate confirmation",
+    async (kind) => {
+      publicationResponse = (input) => {
+        if (kind === "partial result")
+          return Response.json({ ...resultFor(input.operationId), issue: {} });
+        const proof = {
+          version: 2,
+          taskId: f.task,
+          operationId: kind === "wrong operation" ? f.project : input.operationId,
+          disposition: "not_dispatched"
+        };
+        return Response.json(
+          {
+            error: "Private raw provider error",
+            code: "task_conflict",
+            ...(kind === "unmarked denial" ? {} : { publicationRequest: proof })
+          },
+          { status: kind === "server failure" ? 503 : 409 }
+        );
+      };
+      await readyToPublish();
+      await click("Create Linear issue");
+      expect(container.textContent).toContain("Checking creation");
+      expect(container.textContent).not.toContain("Private raw provider error");
+      expect(linearIssueReservation.read(f.viewer, f.task)).not.toBeNull();
+      expect(button("Create Linear issue").disabled).toBe(true);
+      expect(publications()).toHaveLength(1);
+    }
+  );
+  it("adopts another tab's durable winner after its own canonical pre-send rejection", async () => {
+    publicationResponse = (input) => {
+      storedResult = uncertain();
+      return Response.json(
+        {
+          error: "Changed",
+          code: "task_conflict",
+          publicationRequest: {
+            version: 2,
+            taskId: f.task,
+            operationId: input.operationId,
+            disposition: "not_dispatched"
+          }
+        },
+        { status: 409 }
+      );
+    };
+    await readyToPublish();
+    await click("Create Linear issue");
+    expect(container.textContent).toContain("Checking creation");
+    expect(linearIssueReservation.read(f.viewer, f.task)).toBe(f.project);
+    expect(button("Create Linear issue").disabled).toBe(true);
+    expect(publications()).toHaveLength(1);
+  });
+
+  it("refuses to send when its recovery identity cannot be retained", async () => {
+    await readyToPublish();
+    vi.spyOn(linearIssueReservation, "retain").mockImplementation(() => {
+      throw new Error("Storage unavailable");
+    });
+    await click("Create Linear issue");
+    expect(publications()).toEqual([]);
+    expect(container.textContent).toContain("No request was sent");
+    expect(field("Issue description").value).toBe("Explicit exported context");
+  });
+
+  it("does not replace a known UUID with another pending operation", async () => {
+    publicationResponse = (input) => {
+      recoveryResult = resultFor(input.operationId);
+      throw new Error("Lost response");
+    };
+    await readyToPublish();
+    await click("Create Linear issue");
+    const original = recoveryResult!.operationId;
+    storedResult = uncertain();
+    await render({ readOnly: true });
+    expect(linearIssueReservation.read(f.viewer, f.task)).toBe(original);
+    expect(container.textContent).toContain("Checking creation");
+    expect(publications()).toHaveLength(1);
+  });
+
+  it("fences a late publication across owner changes while preserving the original recovery identity", async () => {
+    const response = deferred();
+    let operationId = "";
+    publicationResponse = (input) => {
+      operationId = input.operationId;
+      return response.promise;
+    };
+    const onLinked = vi.fn();
+    await readyToPublish();
+    await click("Create Linear issue");
+    await render({ ownerId: f.project, onLinked });
+    await act(async () => response.resolve(Response.json(resultFor(operationId))));
+    expect(onLinked).not.toHaveBeenCalled();
+    expect(container.textContent).not.toContain("Checking creation");
+    expect(linearIssueReservation.read(f.viewer, f.task)).toBe(operationId);
+    expect(linearIssueReservation.read(f.project, f.task)).toBeNull();
+  });
+
+  it("keeps corrupted retained identity blocked rather than replacing it after absence", async () => {
+    sessionStorage.setItem(linearIssueReservationKey(f.viewer, f.task), "invalid");
+    await render();
+    expect(container.textContent).toContain("could not be read on this device");
+    expect(button("Prepare Linear issue").disabled).toBe(true);
+    expect(publications()).toEqual([]);
+  });
+
+  it("blocks new publication from completed tasks while retaining an existing receipt", async () => {
+    await render({ completed: true });
+    expect(container.textContent).toBe("");
+    storedResult = uncertain();
+    await render({ completed: true, online: false });
+    await render({ completed: true });
+    expect(container.textContent).toContain("Checking creation");
+    expect(publications()).toEqual([]);
+  });
   it("discovers an unknown receipt with creation disabled and blocks preparation", async () => {
     storedResult = uncertain();
     accounts.issueCreateAvailable = false;
@@ -310,7 +584,7 @@ describe("inline Linear issue preparation", () => {
     expect(container.textContent).toBe("");
     expect(fetcher).toHaveBeenCalledTimes(2);
   });
-  it("prepares an exact export with notes included only by explicit action and never publishes", async () => {
+  it("prepares an exact export with explicit notes and waits for confirmation", async () => {
     await render();
     await click("Prepare Linear issue");
     expect(field("Issue title").value).toBe(props.suggestedTitle);
@@ -334,12 +608,11 @@ describe("inline Linear issue preparation", () => {
       fields: { title: "Reviewed title", description: "Selected context\n\nPrivate task notes" }
     });
     expect(container.textContent).toContain("Complete issue export");
-    expect(container.textContent).toContain("Todo (not yet verified)");
+    expect(container.textContent).toContain("Todo (Linear default)");
     expect(container.textContent).toContain(
       `[Open in Uredan](https://app.uredan.example/planner?task=${f.task})`
     );
     expect(button("Create Linear issue").disabled).toBe(true);
-    await click("Create Linear issue");
     expect(posts()).toHaveLength(1);
   });
   it("requires a permitted project when selected scope excludes unprojected issues", async () => {

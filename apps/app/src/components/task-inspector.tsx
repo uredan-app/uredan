@@ -1775,6 +1775,7 @@ function TaskInspector({
             online={online}
             readOnly={readOnly}
             trashed={Boolean(task.trashed)}
+            completed={Boolean(task.completed)}
             hasLinearSource={hasLinearSource}
             fallbackFocusRef={closeButtonRef}
             onLinked={onLinearIssueLinked}

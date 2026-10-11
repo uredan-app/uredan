@@ -73,6 +73,10 @@ function Controlled(props: ExternalIssueReviewProps) {
             props.onCancel();
             setOpen(false);
           }}
+          onCreate={() => {
+            props.onCreate?.();
+            setStatus("publishing");
+          }}
         />
       ) : null}
     </div>
@@ -308,5 +312,112 @@ export const VerifiedButPermissionRequired: Story = {
       within(canvasElement).getByRole("button", { name: "Create Linear issue" })
     ).toBeDisabled();
     await expect(args.onCreate).not.toHaveBeenCalled();
+  }
+};
+
+export const ConfiguredDefaultReady: Story = {
+  args: {
+    review: { ...snapshot, defaultStatus: "Todo" },
+    status: "prepared",
+    canCreate: true,
+    defaultStatusPolicy: "configured",
+    creationBlockedReason: undefined
+  },
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByText("Todo (Linear default)")).toBeVisible();
+    await expect(canvas.queryByText(/not yet verified/)).not.toBeInTheDocument();
+    await userEvent.click(canvas.getByRole("button", { name: "Create Linear issue" }));
+    await expect(args.onCreate).toHaveBeenCalledTimes(1);
+    await expect(canvas.getByLabelText("Issue title")).toBeDisabled();
+    await expect(canvas.getByLabelText("Issue description")).toBeDisabled();
+    await expect(canvas.getByRole("button", { name: "Sending Linear issue…" })).toBeDisabled();
+    await expect(canvas.getByRole("button", { name: "Close review" })).toBeEnabled();
+    await expect(canvas.getByText(/Closing this review keeps its result/)).toBeVisible();
+  }
+};
+
+export const ConfiguredDefaultWithoutPublisher: Story = {
+  args: {
+    review: snapshot,
+    status: "prepared",
+    defaultStatusPolicy: "configured",
+    canCreate: false
+  },
+  play: async ({ canvasElement, args }) => {
+    await expect(
+      within(canvasElement).getByRole("button", { name: "Create Linear issue" })
+    ).toBeDisabled();
+    await expect(args.onCreate).not.toHaveBeenCalled();
+  }
+};
+
+export const Publishing: Story = {
+  args: {
+    review: snapshot,
+    status: "publishing",
+    defaultStatusPolicy: "configured",
+    publicationStarted: true,
+    creationBlockedReason: undefined
+  },
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByLabelText("Issue title")).toBeDisabled();
+    await expect(canvas.getByRole("combobox", { name: "Account" })).toBeDisabled();
+    await expect(canvas.getByRole("button", { name: "Include task notes" })).toBeDisabled();
+    await expect(canvas.getByRole("button", { name: "Review issue" })).toBeDisabled();
+    await userEvent.click(canvas.getByRole("button", { name: "Close review" }));
+    await expect(args.onCancel).toHaveBeenCalledTimes(1);
+    await expect(args.onCreate).not.toHaveBeenCalled();
+    await waitFor(() =>
+      expect(canvas.getByRole("button", { name: "Prepare Linear issue" })).toHaveFocus()
+    );
+  }
+};
+
+export const UncertainCloseWithKeyboard: Story = {
+  args: {
+    review: snapshot,
+    status: "prepared",
+    defaultStatusPolicy: "configured",
+    publicationStarted: true,
+    disabled: true,
+    disabledReason: "Checking the task's issue creation result.",
+    creationBlockedReason: undefined
+  },
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    canvas.getByRole("button", { name: "Close review" }).focus();
+    await userEvent.keyboard("{Escape}");
+    await expect(args.onCreate).not.toHaveBeenCalled();
+    await expect(args.onCancel).toHaveBeenCalledTimes(1);
+    await waitFor(() =>
+      expect(canvas.getByRole("button", { name: "Prepare Linear issue" })).toHaveFocus()
+    );
+  }
+};
+
+export const ConfiguredDefaultPermissionRequired: Story = {
+  ...ConfiguredDefaultReady,
+  args: { ...ConfiguredDefaultReady.args, permissionRequired: true },
+  play: async ({ canvasElement, args }) => {
+    await expect(
+      within(canvasElement).getByRole("button", { name: "Create Linear issue" })
+    ).toBeDisabled();
+    await expect(args.onCreate).not.toHaveBeenCalled();
+  }
+};
+
+export const NarrowPublishing: Story = {
+  ...Narrow,
+  args: { ...Publishing.args },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const review = canvas.getByRole("region", { name: "Review Linear issue" });
+    await expect(review.scrollWidth).toBeLessThanOrEqual(review.clientWidth);
+    await expect(
+      canvas.getByRole("button", { name: "Close review" }).getBoundingClientRect().height
+    ).toBeGreaterThanOrEqual(44);
+    await expect(canvas.getByRole("button", { name: "Sending Linear issue…" })).toBeDisabled();
   }
 };

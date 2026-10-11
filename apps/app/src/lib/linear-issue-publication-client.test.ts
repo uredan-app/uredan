@@ -1,13 +1,17 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   externalIssueOperationV1OutputSchema,
-  externalIssuePendingReadV1OutputSchema
+  externalIssuePendingReadV1OutputSchema,
+  externalIssuePublishV2InputSchema
 } from "@uredan/application";
 import {
   linearIssueOperationClientSchema,
   linearIssuePendingClientSchema,
-  linearIssuePublicationClient
+  linearIssuePublicationClient,
+  linearIssuePublishInput,
+  LinearIssueRequestNotSentError
 } from "./linear-issue-publication-client";
+import { linearPreparedReviewV2 } from "../../test-fixtures/linear-issue-review";
 const id = "11111111-1111-4111-8111-111111111111",
   other = "22222222-2222-4222-8222-222222222222";
 const operation = {
@@ -21,6 +25,123 @@ const operation = {
 };
 afterEach(() => vi.unstubAllGlobals());
 describe("Linear receipt presentation client", () => {
+  it("sends only the exact configured-default v2 review and explicit confirmation", async () => {
+    const review = linearPreparedReviewV2();
+    const input = linearIssuePublishInput(review, other);
+    expect(externalIssuePublishV2InputSchema.parse(input)).toEqual(input);
+    expect(review.destination.liveVerified).toBe(false);
+    expect(review.publicationAuthorized).toBe(false);
+    const receipt = { ...operation, taskId: review.taskId };
+    const fetcher = vi.fn(async () => Response.json(receipt));
+    vi.stubGlobal("fetch", fetcher);
+    expect(await linearIssuePublicationClient.publish(input)).toEqual(receipt);
+    const [url, options] = fetcher.mock.calls[0]! as unknown as [string, RequestInit];
+    expect(url).toBe(`/api/task-system/tasks/${review.taskId}/external-issues-v2`);
+    expect(options).toMatchObject({
+      method: "POST",
+      cache: "no-store",
+      credentials: "same-origin"
+    });
+    expect(JSON.parse(String(options.body))).toEqual(input);
+    expect(input.fields).toEqual(review.fields);
+    expect(input.confirmation).toEqual({
+      reviewDigest: review.reviewDigest,
+      contentDigest: review.contentDigest,
+      effect: review.effect
+    });
+    expect(fetcher).toHaveBeenCalledOnce();
+  });
+  it("recognizes only a strict correlated canonical no-dispatch error", async () => {
+    const review = linearPreparedReviewV2(),
+      input = linearIssuePublishInput(review, other);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        Response.json(
+          {
+            error: "Changed",
+            code: "task_conflict",
+            publicationRequest: {
+              version: 2,
+              taskId: review.taskId,
+              operationId: other,
+              disposition: "not_dispatched"
+            }
+          },
+          { status: 409 }
+        )
+      )
+    );
+    await expect(linearIssuePublicationClient.publish(input)).rejects.toBeInstanceOf(
+      LinearIssueRequestNotSentError
+    );
+  });
+  it.each([
+    "missing proof",
+    "wrong task",
+    "wrong operation",
+    "expanded proof",
+    "wrong status",
+    "5xx"
+  ])("keeps %s ambiguous", async (kind) => {
+    const review = linearPreparedReviewV2(),
+      input = linearIssuePublishInput(review, other);
+    const publicationRequest = {
+      version: 2,
+      taskId: kind === "wrong task" ? id : review.taskId,
+      operationId: kind === "wrong operation" ? id : other,
+      disposition: "not_dispatched",
+      ...(kind === "expanded proof" ? { trusted: true } : {})
+    };
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        Response.json(
+          {
+            error: "Changed",
+            code: "task_conflict",
+            ...(kind === "missing proof" ? {} : { publicationRequest })
+          },
+          { status: kind === "5xx" ? 503 : kind === "wrong status" ? 403 : 409 }
+        )
+      )
+    );
+    const error = await linearIssuePublicationClient.publish(input).then(
+      () => null,
+      (failure: unknown) => failure
+    );
+    expect(error).toBeInstanceOf(Error);
+    expect(error).not.toBeInstanceOf(LinearIssueRequestNotSentError);
+  });
+  it.each(["wrong operation", "expanded result", "invalid JSON"])(
+    "rejects %s after publish",
+    async (kind) => {
+      const review = linearPreparedReviewV2(),
+        input = linearIssuePublishInput(review, other);
+      const value = {
+        ...operation,
+        taskId: review.taskId,
+        ...(kind === "wrong operation" ? { operationId: id } : {}),
+        ...(kind === "expanded result" ? { token: "private" } : {})
+      };
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async () =>
+          kind === "invalid JSON" ? new Response("invalid") : Response.json(value)
+        )
+      );
+      await expect(linearIssuePublicationClient.publish(input)).rejects.toThrow();
+    }
+  );
+  it("rejects expanded input before fetch", async () => {
+    const fetcher = vi.fn();
+    vi.stubGlobal("fetch", fetcher);
+    const input = linearIssuePublishInput(linearPreparedReviewV2(), other);
+    await expect(
+      linearIssuePublicationClient.publish({ ...input, ownerId: id } as never)
+    ).rejects.toThrow();
+    expect(fetcher).not.toHaveBeenCalled();
+  });
   it.each([operation, { ...operation, status: "not_created" }])(
     "mirrors the versioned minimal result",
     (value) => {
