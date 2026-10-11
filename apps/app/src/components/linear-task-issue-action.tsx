@@ -33,6 +33,11 @@ import {
   type LinearIssueReviewV2 as LinearIssueReview
 } from "@/lib/linear-issue-review-v2-client";
 import { TaskSystemRequestError } from "@/lib/task-system-request";
+import {
+  linearIssuePublicationClient,
+  linearIssuePublishInput,
+  LinearIssueRequestNotSentError
+} from "@/lib/linear-issue-publication-client";
 import { useLinearIssueResult } from "./use-linear-issue-result";
 
 type Props = {
@@ -45,6 +50,7 @@ type Props = {
   online: boolean;
   readOnly: boolean;
   trashed: boolean;
+  completed?: boolean;
   hasLinearSource: boolean | null;
   fallbackFocusRef?: RefObject<HTMLButtonElement | null>;
   onLinked?: () => void;
@@ -67,22 +73,30 @@ const message = (error: unknown) => {
 
 export function LinearTaskIssueAction(props: Props) {
   if (props.mode !== "live" || !props.ownerId) return null;
-  return <ScopedLinearTaskIssueAction key={`${props.ownerId}:${props.taskId}`} {...props} />;
+  return (
+    <ScopedLinearTaskIssueAction
+      key={`${props.ownerId}:${props.taskId}`}
+      {...props}
+      ownerId={props.ownerId}
+    />
+  );
 }
 
 function ScopedLinearTaskIssueAction({
   taskId,
   taskVersion,
+  ownerId,
   suggestedTitle,
   taskNotes,
   online,
   readOnly,
   trashed,
+  completed = false,
   hasLinearSource,
   fallbackFocusRef,
   onLinked
-}: Props) {
-  const result = useLinearIssueResult({ taskId, online, readOnly, onLinked });
+}: Props & { ownerId: string }) {
+  const result = useLinearIssueResult({ ownerId, taskId, online, readOnly, onLinked });
   const [accounts, setAccounts] = useState<LinearClientAccounts | null>(null);
   const [accountLoading, setAccountLoading] = useState(true);
   const [scope, setScope] = useState<LinearClientScope | null>(null);
@@ -100,6 +114,14 @@ function ScopedLinearTaskIssueAction({
   const reviewRef = useRef<LinearIssueReview | null>(null);
   const [choicesLoading, setChoicesLoading] = useState(false);
   const [preparing, setPreparing] = useState(false);
+  const [publishing, setPublishing] = useState(false);
+  const [publicationStarted, setPublicationStarted] = useState(false);
+  const publicationInFlight = useRef(false);
+  const retainedDraft = useRef(false);
+  const restoreOnClose = useRef(true);
+  const publicationSucceeded = useRef(false);
+  const publicationFocus = useRef<HTMLElement | null>(null);
+  const publicationFocusMoved = useRef(false);
   const [stale, setStale] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [projectSearch, setProjectSearch] = useState("");
@@ -116,7 +138,7 @@ function ScopedLinearTaskIssueAction({
   const accessSequence = useRef(0);
   const expandedRef = useRef(false);
   const wasExpanded = useRef(false);
-  const authority = useRef({ taskVersion, online, readOnly, trashed, hasLinearSource });
+  const authority = useRef({ taskVersion, online, readOnly, trashed, completed, hasLinearSource });
 
   useLayoutEffect(() => {
     const previous = resultRetryFocus.current;
@@ -149,15 +171,20 @@ function ScopedLinearTaskIssueAction({
   useLayoutEffect(() => {
     // Restore within the commit that removes the focused editor, before the
     // surrounding task dialog restores focus to its container.
-    if (wasExpanded.current && !expanded) {
+    if (wasExpanded.current && !expanded && restoreOnClose.current) {
       const target =
-        trigger.current && !trigger.current.disabled ? trigger.current : fallbackFocusRef?.current;
+        publicationSucceeded.current && fallbackFocusRef?.current
+          ? fallbackFocusRef.current
+          : trigger.current && !trigger.current.disabled
+            ? trigger.current
+            : fallbackFocusRef?.current;
       target?.focus();
     }
+    publicationSucceeded.current = false;
     wasExpanded.current = expanded;
   }, [expanded, fallbackFocusRef]);
   useLayoutEffect(() => {
-    authority.current = { taskVersion, online, readOnly, trashed, hasLinearSource };
+    authority.current = { taskVersion, online, readOnly, trashed, completed, hasLinearSource };
     invalidate();
     choiceSequence.current++;
     choiceAbort.current?.abort();
@@ -167,7 +194,7 @@ function ScopedLinearTaskIssueAction({
       setAccountLoading(false);
     }
     setChoicesLoading(false);
-  }, [taskVersion, online, readOnly, trashed, hasLinearSource, invalidate]);
+  }, [taskVersion, online, readOnly, trashed, completed, hasLinearSource, invalidate]);
   useEffect(() => {
     mounted.current = true;
     return () => {
@@ -179,6 +206,31 @@ function ScopedLinearTaskIssueAction({
       accessSequence.current++;
       accessAbort.current?.abort();
       expandedRef.current = false;
+    };
+  }, []);
+  useEffect(() => {
+    const moved = (event: Event) => {
+      if (
+        !publicationInFlight.current ||
+        !expandedRef.current ||
+        !(event.target instanceof Element)
+      )
+        return;
+      if (event.target.closest("[data-linear-issue-review]")) return;
+      // Disabling the focused Create button can move browser focus to the
+      // body/dialog. A deliberate outside interaction cancels focus return.
+      if (
+        event.type === "focusin" &&
+        (event.target === document.body || event.target.matches("[data-task-details-dialog]"))
+      )
+        return;
+      publicationFocusMoved.current = true;
+    };
+    document.addEventListener("focusin", moved);
+    document.addEventListener("pointerdown", moved);
+    return () => {
+      document.removeEventListener("focusin", moved);
+      document.removeEventListener("pointerdown", moved);
     };
   }, []);
   // biome-ignore lint/correctness/useExhaustiveDependencies: The explicit retry revision starts a fresh bounded account read.
@@ -368,42 +420,54 @@ function ScopedLinearTaskIssueAction({
       ? "Your planner is read-only. Your edited fields are preserved."
       : trashed
         ? "Tasks in Trash cannot prepare an issue. Your edited fields are preserved."
-        : !online
-          ? "Reconnect to prepare this review. Your edited fields are preserved."
-          : hasLinearSource === true
-            ? "This task is already linked to Linear. Use its existing source action. Your edits are preserved."
-            : hasLinearSource === null
-              ? "Checking the task's source links. Your edited fields are preserved."
-              : result.blocked
-                ? "Checking the task's issue creation result. Your edited fields are preserved."
-                : !accounts?.issueCreateAvailable
-                  ? "Linear issue preparation is unavailable. Your edited fields are preserved."
-                  : undefined;
+        : completed
+          ? "Completed tasks cannot create an issue. Your edited fields are preserved."
+          : !online
+            ? "Reconnect to prepare this review. Your edited fields are preserved."
+            : hasLinearSource === true
+              ? "This task is already linked to Linear. Use its existing source action. Your edits are preserved."
+              : hasLinearSource === null
+                ? "Checking the task's source links. Your edited fields are preserved."
+                : result.blocked
+                  ? "Checking the task's issue creation result. Your edited fields are preserved."
+                  : !accounts?.issueCreateAvailable
+                    ? "Linear issue preparation is unavailable. Your edited fields are preserved."
+                    : undefined;
   const disabled = Boolean(disabledReason);
   const canPrepare =
     !disabled && Boolean(account && ready(account) && scope?.available && !scope.paused && catalog);
 
   function begin() {
     if (disabled || accountLoading) return;
-    const chosen = connected.length === 1 ? connected[0]!.id : "";
-    writeValue({
-      connectionId: chosen,
-      teamId: "",
-      projectId: null,
-      title: suggestedTitle,
-      description: ""
-    });
+    const chosen = retainedDraft.current
+      ? valueRef.current.connectionId
+      : connected.length === 1
+        ? connected[0]!.id
+        : "";
+    const initial = retainedDraft.current
+      ? valueRef.current
+      : {
+          connectionId: chosen,
+          teamId: "",
+          projectId: null,
+          title: suggestedTitle,
+          description: ""
+        };
+    writeValue(initial);
     invalidate(false);
     setExpanded(true);
+    restoreOnClose.current = true;
+    setPublicationStarted(false);
     expandedRef.current = true;
     setScope(null);
     setCatalog(null);
     setStale(false);
     setProjectSearch("");
     setError(null);
-    if (chosen) void loadChoices(chosen, "");
+    if (chosen) void loadChoices(chosen, initial.teamId);
   }
   function change(next: ExternalIssueReviewValue) {
+    if (publicationInFlight.current || result.blocked) return;
     const previous = valueRef.current;
     invalidate();
     setError(null);
@@ -453,7 +517,101 @@ function ScopedLinearTaskIssueAction({
       if (mounted.current && sequence === prepareSequence.current) setPreparing(false);
     }
   }
+  async function publish() {
+    const prepared = reviewRef.current;
+    const current = authority.current;
+    if (
+      publicationInFlight.current ||
+      !prepared ||
+      disabled ||
+      !canPrepare ||
+      preparing ||
+      accountLoading ||
+      choicesLoading ||
+      !current.online ||
+      current.readOnly ||
+      current.trashed ||
+      current.completed ||
+      current.hasLinearSource !== false ||
+      prepared.creationPermission !== "granted" ||
+      Date.parse(prepared.expiresAt) <= Date.now()
+    )
+      return;
+    let input: ReturnType<typeof linearIssuePublishInput>;
+    try {
+      input = linearIssuePublishInput(prepared, crypto.randomUUID());
+      const fields = linearIssueReviewInput(taskId, current.taskVersion, valueRef.current);
+      const {
+        operationId: _operation,
+        reviewHandle: _handle,
+        confirmation: _confirmation,
+        ...reviewedFields
+      } = input;
+      if (JSON.stringify(fields) !== JSON.stringify(reviewedFields)) throw new Error();
+    } catch {
+      invalidate();
+      setError(
+        "This review changed. Your edits are preserved. Review it again before creating an issue."
+      );
+      return;
+    }
+    publicationFocus.current =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    publicationFocusMoved.current = false;
+    if (!result.reserve(input.operationId)) return;
+    publicationInFlight.current = true;
+    retainedDraft.current = true;
+    setPublishing(true);
+    setPublicationStarted(true);
+    setError(null);
+    try {
+      const operation = await linearIssuePublicationClient.publish(input);
+      result.accept(operation);
+      if (!mounted.current) return;
+      if (operation.status === "not_created") {
+        setPublicationStarted(false);
+        invalidate();
+        setError(
+          "The issue request was not sent. Your edits are preserved. Review again before creating an issue."
+        );
+      } else if (operation.status === "linked") {
+        // Collapse the completed review, returning focus only if the person
+        // is still working inside it. Background success never steals focus.
+        restoreOnClose.current =
+          expandedRef.current &&
+          !publicationFocusMoved.current &&
+          Boolean(
+            publicationFocus.current?.isConnected &&
+            publicationFocus.current.closest("[data-linear-issue-review]")
+          );
+        publicationSucceeded.current = true;
+        invalidate(false);
+        setExpanded(false);
+        expandedRef.current = false;
+      }
+    } catch (caught) {
+      if (
+        caught instanceof LinearIssueRequestNotSentError &&
+        result.requestNotSent(input.operationId)
+      ) {
+        if (mounted.current) {
+          setPublicationStarted(false);
+          invalidate();
+          setError(`${message(caught)} The issue request was not sent.`);
+        }
+      } else result.uncertain(input.operationId);
+    } finally {
+      publicationInFlight.current = false;
+      if (mounted.current) setPublishing(false);
+    }
+  }
   function cancel() {
+    publicationSucceeded.current = false;
+    const keepDraft =
+      publicationInFlight.current ||
+      publicationStarted ||
+      result.operation?.status === "checking_creation" ||
+      result.operation?.status === "link_pending";
     invalidate(false);
     choiceSequence.current++;
     choiceAbort.current?.abort();
@@ -462,8 +620,11 @@ function ScopedLinearTaskIssueAction({
     accessAbort.current = null;
     setAccountLoading(false);
     setExpanded(false);
+    restoreOnClose.current = true;
     expandedRef.current = false;
-    writeValue({ connectionId: "", teamId: "", projectId: null, title: "", description: "" });
+    retainedDraft.current = keepDraft;
+    if (!keepDraft)
+      writeValue({ connectionId: "", teamId: "", projectId: null, title: "", description: "" });
     setScope(null);
     setCatalog(null);
     setChoicesLoading(false);
@@ -511,7 +672,8 @@ function ScopedLinearTaskIssueAction({
       !accounts.available ||
       !accounts.issueCreateAvailable ||
       hasLinearSource !== false ||
-      trashed)
+      trashed ||
+      completed)
   )
     return receipt ? (
       <section className="space-y-3 border-t border-border pt-4" aria-label="Linear issue creation">
@@ -577,69 +739,80 @@ function ScopedLinearTaskIssueAction({
         </div>
       ) : null}
       {expanded ? (
-        <ExternalIssueReview
-          providerName="Linear"
-          accounts={connected.map(({ id, label, workspaceName }) => ({
-            id,
-            label: `${label} · ${workspaceName}`
-          }))}
-          teams={teams}
-          projects={projects}
-          value={value}
-          workspaceName={account?.workspaceName}
-          allowNoProject={selectedTeam?.includeUnprojected ?? true}
-          review={
-            review
-              ? {
-                  accountLabel: review.accountLabel,
-                  workspaceName: review.destination.workspace.name,
-                  teamName: `${review.destination.team.name} (${review.destination.team.key})`,
-                  projectName: review.project?.name ?? null,
-                  title: review.fields.title,
-                  exportedDescription: review.exportedDescription,
-                  taskBacklink: review.taskBacklink,
-                  defaultStatus: review.destination.effectiveDefaultCandidate.name,
-                  defaultVerified: review.destination.liveVerified
-                }
-              : null
-          }
-          status={
-            choicesLoading || accountLoading || preparing
-              ? "loading"
-              : error
-                ? "error"
-                : review
-                  ? "prepared"
-                  : stale
-                    ? "stale"
-                    : "editing"
-          }
-          loadingMessage={preparing ? "Preparing issue review…" : "Loading destination choices…"}
-          canPrepare={canPrepare && !accountLoading}
-          canCreate={false}
-          disabled={disabled}
-          disabledReason={disabledReason}
-          errorMessage={error}
-          creationBlockedReason="Creating Linear issues is not available yet. You can prepare and edit this review."
-          permissionRequired={Boolean(
-            account &&
-            ready(account) &&
-            (review ? review.creationPermission === "required" : !account.issueCreateGranted)
-          )}
-          canIncludeNotes={Boolean(taskNotes.trim())}
-          onIncludeNotes={includeNotes}
-          projectSearch={projectSearch}
-          projectHasMore={catalog?.projectHasMore}
-          onProjectSearchChange={setProjectSearch}
-          onSearchProjects={() => void loadChoices(value.connectionId, value.teamId, projectSearch)}
-          returnFocusRef={trigger}
-          onChange={change}
-          onPrepare={() => void prepare()}
-          onCancel={cancel}
-          onEnablePermission={enablePermission}
-          onReloadAccess={() => void reloadAccess()}
-          onSettings={settings}
-        />
+        <div data-linear-issue-review>
+          <ExternalIssueReview
+            providerName="Linear"
+            accounts={connected.map(({ id, label, workspaceName }) => ({
+              id,
+              label: `${label} · ${workspaceName}`
+            }))}
+            teams={teams}
+            projects={projects}
+            value={value}
+            workspaceName={account?.workspaceName}
+            allowNoProject={selectedTeam?.includeUnprojected ?? true}
+            review={
+              review
+                ? {
+                    accountLabel: review.accountLabel,
+                    workspaceName: review.destination.workspace.name,
+                    teamName: `${review.destination.team.name} (${review.destination.team.key})`,
+                    projectName: review.project?.name ?? null,
+                    title: review.fields.title,
+                    exportedDescription: review.exportedDescription,
+                    taskBacklink: review.taskBacklink,
+                    defaultStatus: review.destination.effectiveDefaultCandidate.name,
+                    defaultVerified: review.destination.liveVerified
+                  }
+                : null
+            }
+            status={
+              publishing
+                ? "publishing"
+                : choicesLoading || accountLoading || preparing
+                  ? "loading"
+                  : error
+                    ? "error"
+                    : review
+                      ? "prepared"
+                      : stale
+                        ? "stale"
+                        : "editing"
+            }
+            loadingMessage={preparing ? "Preparing issue review…" : "Loading destination choices…"}
+            canPrepare={canPrepare && !accountLoading}
+            canCreate={canPrepare && Boolean(review?.creationPermission === "granted")}
+            defaultStatusPolicy="configured"
+            publicationStarted={publicationStarted}
+            disabled={disabled}
+            disabledReason={disabledReason}
+            errorMessage={error}
+            creationBlockedReason={
+              result.blocked ? "Check this creation before creating another issue." : undefined
+            }
+            permissionRequired={Boolean(
+              account &&
+              ready(account) &&
+              (review ? review.creationPermission === "required" : !account.issueCreateGranted)
+            )}
+            canIncludeNotes={Boolean(taskNotes.trim())}
+            onIncludeNotes={includeNotes}
+            projectSearch={projectSearch}
+            projectHasMore={catalog?.projectHasMore}
+            onProjectSearchChange={setProjectSearch}
+            onSearchProjects={() =>
+              void loadChoices(value.connectionId, value.teamId, projectSearch)
+            }
+            returnFocusRef={trigger}
+            onChange={change}
+            onPrepare={() => void prepare()}
+            onCreate={() => void publish()}
+            onCancel={cancel}
+            onEnablePermission={enablePermission}
+            onReloadAccess={() => void reloadAccess()}
+            onSettings={settings}
+          />
+        </div>
       ) : null}
     </section>
   );

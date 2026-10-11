@@ -345,3 +345,36 @@ availability or epic completion. No field, scope, persistent schema, ordinary
 planning step or provider lifecycle authority expands. The
 [publication v2 impact brief](../research/linear-integration-ux.md#installed-reviewed-publication-v2-ux-impact-2026-10-11)
 records the contract and complete verification plan.
+
+## Inline confirmation and retained result, 2026-10-11
+
+Task details composes the installed v2 publication contract into the existing
+editable review. Configured-default presentation does not change preparation's
+literal false certification and publication-authority flags. Create requires
+the current complete review and targeted consent, freezes the exact export and
+reserves a fresh operation UUID before one browser request. It never retries a
+possibly sent operation. Close review after sending preserves the result and
+does not offer Undo for a real provider issue.
+
+A minimal owner/task-scoped operation UUID retained in session storage keeps a
+known hold across navigation and reload without retaining exported content,
+review handles or credentials. Null pending discovery, failed exact reads and
+unmarked transport errors retain Checking creation. Only a canonical correlated
+preflight rejection proves that this invocation was not dispatched; releasing
+that reservation rechecks pending state before a new review. This proof never
+means absence or permits replaying a possibly sent UUID. Acknowledged recovery
+uses the existing exact operation and local-link capabilities. Successful linking
+refreshes provenance and preserves canonical task lifecycle; keyboard focus
+returns to Task details when the user has stayed in the review.
+
+The installed dispatcher requires an active task. Task details therefore hides
+new creation for completed tasks, while the frozen preparation capability may
+still prepare their content. Completed, Trash and read-only task states retain
+their exact operation read according to its separate authority.
+
+The [confirmation impact brief](../research/linear-integration-ux.md#reviewed-linear-confirmation-and-retained-result-ux-impact-2026-10-11)
+records browser, shared-component, transport and retained-result verification.
+Both production gates remain default-off. Identified synthetic production smoke
+and the deferred independent-user/workspace matrix remain required before wider
+availability or epic completion. No ordinary planning step, scope, migration,
+provider field or lifecycle authority expands.

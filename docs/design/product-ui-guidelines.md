@@ -3832,7 +3832,12 @@ These are implementation requirements; acceptance does not enable the provider.
   and optional project. Include notes only when explicitly selected. Explain
   that confirm creates a visible real issue and may cause Linear notifications;
   do not describe Backlog/Triage as an unsent draft.
-- Cancel has no external effect. A stale task/grant/destination requires renewed
+- Cancel before sending has no external effect. During sending, freeze the
+  reviewed fields and show Close review; closing preserves the named result
+  without promising a provider Undo. Retain only an owner/task-scoped operation
+  UUID before transport so closing, navigation or reload can check that exact
+  creation. Show Linear's configured default separately from live conformance
+  evidence or publication authority. A stale task/grant/destination requires renewed
   review. Unknown outcome says Checking creation and prevents repeated confirm;
   acknowledged publication exposes Open in Linear. Unlink never implies remote
   deletion or a publication Undo.

@@ -93,6 +93,38 @@ describe.each([1, 2] as const)("browser issue publication v%s routes", (currentV
     );
     expect(mocks.limit).toHaveBeenCalledWith(expect.objectContaining({ ownerId: owner }));
   });
+  it.each([
+    ["READ_ONLY", 403],
+    ["CONFLICT", 409],
+    ["NOT_FOUND", 404],
+    ["RATE_LIMITED", 429],
+    ["PERMISSION_DENIED", 403],
+    ["INVALID_INPUT", 400]
+  ] as const)("correlates canonical pre-dispatch %s only for v2", async (code, status) => {
+    const f = fixture();
+    f.execute.mockRejectedValue(new ApplicationError(code, "Private synthetic error"));
+    const response = await POST(request("POST", input), context());
+    expect(response.status).toBe(status);
+    const body = await response.json();
+    expect(body.publicationRequest).toEqual(
+      version === 2
+        ? {
+            version: 2,
+            taskId,
+            operationId,
+            disposition: "not_dispatched"
+          }
+        : undefined
+    );
+    expect(JSON.stringify(body)).not.toContain("Private synthetic error");
+  });
+  it("never marks an unavailable or malformed output as a no-send verdict", async () => {
+    const f = fixture();
+    f.execute.mockRejectedValue(new ApplicationError("UNAVAILABLE", "Unavailable"));
+    const response = await POST(request("POST", input), context());
+    expect(response.status).toBe(503);
+    expect((await response.json()).publicationRequest).toBeUndefined();
+  });
   it.each(["publish", "recover"])(
     "checks same origin before authenticated %s work",
     async (method) => {

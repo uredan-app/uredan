@@ -67,9 +67,9 @@ unverified documented default candidate and create-permission state. Its
 opaque owner-bound handle contains only IDs, revisions and digests, expires in
 ten minutes, and becomes invalid after task/content/authority/catalog changes.
 It cannot be used through Gmail `external_draft_create_v1`; issue publication
-requires its own later capability and durable duplicate-safe recovery. Linear
-remains absent from the runtime registry and no deployed preparation access is
-claimed. Existing role grants are not expanded: the new client permission
+requires its separate versioned capability and durable duplicate-safe recovery.
+Linear's exact manifest is registered behind default-off gates and its protected
+owner cohort. Existing role grants are not expanded: the new client permission
 requires separately reviewed assignment/consent before a live client can use it.
 
 Task dates and Weekly Backlog keys are explicit `YYYY-MM-DD` values; backlog
@@ -172,8 +172,12 @@ current individually authorized read access to the original immutable identity;
 null, inaccessible or changed results retain the no-redispatch hold. Local
 acknowledged linking survives disconnect and both provider gates being off.
 Flags, review handles and fingerprints are never publication authority alone.
-The browser editor remains preparation-only until its confirm/result composition
-ships. Both gates stay off in production outside the separately recorded
+The browser editor confirms the same exact v2 request and uses the shared pending,
+read and recovery capabilities for its retained result. It reserves a minimal
+owner/task-scoped operation UUID before its single request and never retries a
+possibly sent UUID. A strict correlated browser preflight rejection proves only
+that one invocation was not dispatched; null pending discovery and generic
+errors do not clear a known hold. Both gates stay off in production outside the separately recorded
 synthetic validation cohort. Deferred independent-identity and hosted evidence
 remain gates before wider availability under the accepted validation plan.
 

@@ -36,7 +36,19 @@ export async function externalIssueRoute(
   request: Request,
   context: Context
 ) {
+  let publicationInput: z.output<typeof externalIssuePublishV2InputSchema> | undefined;
   try {
+    // Correlate a canonical no-send error to this one v2 invocation, including
+    // authentication/limiting failures. Parsing is bounded and performs no I/O.
+    if (id === "external_issues.publish_v2") {
+      assertSameOrigin(request);
+      const params = await context.params;
+      const body = await readExternalIssueRequest(request);
+      publicationInput = externalIssuePublishV2InputSchema.parse({
+        ...(body && typeof body === "object" && !Array.isArray(body) ? body : {}),
+        taskId: z.uuid().parse(params.taskId)
+      });
+    }
     const publishing = id === "external_issues.publish_v1" || id === "external_issues.publish_v2";
     const mutation = publishing || id === "external_issues.recover_v1";
     if (mutation) assertSameOrigin(request);
@@ -52,15 +64,14 @@ export async function externalIssueRoute(
     const params = await context.params;
     let input: unknown;
     if (publishing) {
-      const body = await readExternalIssueRequest(request);
-      input = (
-        id === "external_issues.publish_v2"
-          ? externalIssuePublishV2InputSchema
-          : externalIssuePublishV1InputSchema
-      ).parse({
-        ...(body && typeof body === "object" && !Array.isArray(body) ? body : {}),
-        taskId: z.uuid().parse(params.taskId)
-      });
+      if (publicationInput) input = publicationInput;
+      else {
+        const body = await readExternalIssueRequest(request);
+        input = externalIssuePublishV1InputSchema.parse({
+          ...(body && typeof body === "object" && !Array.isArray(body) ? body : {}),
+          taskId: z.uuid().parse(params.taskId)
+        });
+      }
     } else if (id === "external_issues.pending_read_v1") {
       input = externalIssuePendingReadV1InputSchema.parse({
         provider: "linear",
@@ -92,6 +103,25 @@ export async function externalIssueRoute(
       throw new ApplicationError("UNAVAILABLE", "Issue publication is temporarily unavailable.");
     return Response.json(output.data, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
-    return externalDraftRouteError(error);
+    const response = externalDraftRouteError(error);
+    // The coordinator contains every provider attempt and returns its durable
+    // receipt, including ambiguity. These canonical 4xx failures precede any
+    // attempt by this invocation. This is never an absence/404 recovery proof
+    // or permission to resend an already submitted operation UUID.
+    if (publicationInput && [400, 401, 403, 404, 409, 429].includes(response.status)) {
+      return Response.json(
+        {
+          ...(await response.json()),
+          publicationRequest: {
+            version: 2,
+            taskId: publicationInput.taskId,
+            operationId: publicationInput.operationId,
+            disposition: "not_dispatched"
+          }
+        },
+        { status: response.status, headers: response.headers }
+      );
+    }
+    return response;
   }
 }

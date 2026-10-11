@@ -998,8 +998,9 @@ recovery evidence and the accepted synthetic-cohort sequence, not a digest or
 flag alone. Task details now uses the separately versioned
 `external_issue_reviews.prepare_v2` and `external_issue_review_prepare_v2` contract
 to bind/disclose the configured team default or Triage. Frozen v1 remains exact;
-preparation and metadata retain false publication/evidence flags, the Create
-control remains unavailable, and all production rollout gates remain default-off.
+preparation and metadata retain false publication/evidence flags. Task details
+composes explicit Create and retained-result recovery through the installed v2
+publisher; all production rollout gates remain default-off.
 
 V2 mutation fields are exactly the reserved UUID v4, team, optional project,
 edited title and reviewed description including the Uredan backlink. There is
@@ -1021,6 +1022,21 @@ schema serves both versions. Rollback disables prospective gates, preserves
 canonical tasks/links/receipts, and never repeats a provider mutation. Future
 protocol changes must explicitly retain known resolver fingerprints rather than
 interpreting an arbitrary persisted digest as certification.
+
+The browser retains only the owner/task-scoped operation UUID in session storage
+before sending one exact confirmed request. Closing the review, navigation or
+reload never clears an uncertain result or triggers a second create. Null pending
+discovery and failed exact reads do not prove noncreation. A canonical v2
+preflight error may carry a strict task/operation-correlated `not_dispatched`
+proof for that invocation only; after releasing that fresh reservation the client
+rechecks pending state for a concurrent winner. Unmarked errors, malformed
+responses and 5xx responses preserve the hold. Definitive noncreation requires a
+fresh explicit review and UUID. The browser stores no review content, credential
+or handle, and linking refreshes the task's retained source without changing its
+title, notes, completion or placement. The
+[confirmation impact brief](./research/linear-integration-ux.md#reviewed-linear-confirmation-and-retained-result-ux-impact-2026-10-11)
+records the complete UI and recovery regression plan. Hosted synthetic smoke and
+the deferred identity matrix remain outstanding rollout evidence.
 
 The reserved configuration uses `UREDAN_WORK_SOURCES_ENABLED`,
 `UREDAN_LINEAR_MODE=live`, an explicit environment-specific

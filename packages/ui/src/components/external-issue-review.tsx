@@ -35,9 +35,12 @@ export type ExternalIssueReviewProps = {
   projects: readonly ExternalIssueReviewChoice[];
   value: ExternalIssueReviewValue;
   review: ExternalIssueReviewSnapshot | null;
-  status: "editing" | "loading" | "prepared" | "stale" | "error";
+  status: "editing" | "loading" | "prepared" | "publishing" | "stale" | "error";
   canPrepare: boolean;
   canCreate?: boolean;
+  /** Explicit configured-default presentation; it grants no publication authority. */
+  defaultStatusPolicy?: "verified" | "configured";
+  publicationStarted?: boolean;
   allowNoProject?: boolean;
   disabled?: boolean;
   disabledReason?: string;
@@ -119,6 +122,8 @@ export function ExternalIssueReview({
   status,
   canPrepare,
   canCreate = false,
+  defaultStatusPolicy = "verified",
+  publicationStarted = false,
   allowNoProject = true,
   disabled = false,
   disabledReason,
@@ -147,7 +152,9 @@ export function ExternalIssueReview({
   const accountRef = useRef<HTMLButtonElement>(null);
   const titleRef = useRef<HTMLInputElement>(null);
   const initialConnection = useRef(value.connectionId);
-  const busy = status === "loading";
+  const publishing = status === "publishing";
+  const busy = status === "loading" || publishing;
+  const fieldsDisabled = disabled || publishing;
   useEffect(() => {
     if (!autoFocus) return;
     if (!accountRef.current?.disabled && !initialConnection.current) accountRef.current?.focus();
@@ -189,7 +196,12 @@ export function ExternalIssueReview({
     status === "prepared" &&
     destinationValid &&
     !permissionRequired &&
-    Boolean(review?.defaultVerified && canCreate && onCreate);
+    Boolean(
+      review &&
+      (review.defaultVerified || defaultStatusPolicy === "configured") &&
+      canCreate &&
+      onCreate
+    );
   return (
     <section
       className="min-w-0 space-y-4 rounded-lg border bg-background/65 p-4"
@@ -201,8 +213,9 @@ export function ExternalIssueReview({
           Review {providerName} issue
         </h3>
         <p className="mt-1 text-sm leading-6 text-muted-foreground">
-          Review the destination and complete export. Preparing or cancelling this review creates no
-          issue.
+          {publicationStarted || publishing
+            ? "The creation request is being checked. Closing this review keeps its result with the task."
+            : "Review the destination and complete export. Preparing or cancelling this review creates no issue."}
         </p>
       </div>
       {disabledReason ? (
@@ -301,7 +314,7 @@ export function ExternalIssueReview({
           value={value.title}
           aria-required="true"
           maxLength={TASK_TITLE_MAX_LENGTH}
-          disabled={disabled}
+          disabled={fieldsDisabled}
           className="min-h-11"
           onChange={(event) => onChange({ ...value, title: event.currentTarget.value })}
         />
@@ -314,7 +327,7 @@ export function ExternalIssueReview({
           id={`${id}-description`}
           value={value.description}
           maxLength={TASK_NOTES_MAX_LENGTH}
-          disabled={disabled}
+          disabled={fieldsDisabled}
           rows={5}
           aria-describedby={`${id}-description-help`}
           onChange={(event) => onChange({ ...value, description: event.currentTarget.value })}
@@ -328,7 +341,7 @@ export function ExternalIssueReview({
             type="button"
             variant="outline"
             className="min-h-11"
-            disabled={disabled}
+            disabled={fieldsDisabled}
             onClick={onIncludeNotes}
           >
             Include task notes
@@ -370,6 +383,11 @@ export function ExternalIssueReview({
           {loadingMessage}
         </p>
       ) : null}
+      {publishing ? (
+        <p role="status" className="text-sm text-muted-foreground">
+          Sending the reviewed issue request…
+        </p>
+      ) : null}
       {status === "stale" ? (
         <p role="status" className="text-sm leading-6 text-muted-foreground">
           This review changed or expired. Your edits are preserved. Review it again before creating
@@ -404,10 +422,19 @@ export function ExternalIssueReview({
               <dt className="inline font-medium">Status: </dt>
               <dd className="inline">
                 {review.defaultStatus}
-                {review.defaultVerified ? "" : " (not yet verified)"}
+                {defaultStatusPolicy === "configured"
+                  ? ` (${providerName} default)`
+                  : review.defaultVerified
+                    ? ""
+                    : " (not yet verified)"}
               </dd>
             </div>
           </dl>
+          {defaultStatusPolicy === "configured" ? (
+            <p className="text-xs leading-5 text-muted-foreground">
+              {providerName} chooses this status from the team's current configuration.
+            </p>
+          ) : null}
           <p className="break-words text-sm font-medium">{review.title}</p>
           <pre className="whitespace-pre-wrap break-words font-sans text-sm leading-6 [overflow-wrap:anywhere]">
             {review.exportedDescription}
@@ -437,7 +464,7 @@ export function ExternalIssueReview({
           disabled={disabled || busy || !canPrepare || !destinationValid || !value.title.trim()}
           onClick={onPrepare}
         >
-          {busy ? "Preparing review…" : "Review issue"}
+          {publishing ? "Review issue" : busy ? "Preparing review…" : "Review issue"}
         </Button>
         <Button
           type="button"
@@ -446,7 +473,7 @@ export function ExternalIssueReview({
           aria-describedby={creationBlockedReason ? `${id}-creation-blocked` : undefined}
           onClick={() => createEnabled && onCreate?.()}
         >
-          Create {providerName} issue
+          {publishing ? `Sending ${providerName} issue…` : `Create ${providerName} issue`}
         </Button>
         <Button
           type="button"
@@ -454,7 +481,7 @@ export function ExternalIssueReview({
           className="min-h-11 w-full sm:w-auto"
           onClick={cancel}
         >
-          Cancel
+          {publicationStarted || publishing ? "Close review" : "Cancel"}
         </Button>
       </div>
     </section>

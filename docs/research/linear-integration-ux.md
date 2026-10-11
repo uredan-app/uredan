@@ -1,3 +1,146 @@
+# Reviewed Linear confirmation and retained result UX impact (2026-10-11)
+
+## User outcome and frequency
+
+An owner occasionally creates one real Linear issue from an active Uredan task
+after reviewing its exact account, workspace, team, optional project, edited
+title and selected description. A successful publication attaches its source;
+an uncertain result stays recoverable without a duplicate confirmation. Notes
+remain private unless deliberately included. Production remains default-off;
+the independent-identity matrix follows the accepted postdeployment sequence.
+
+## Existing journey and regression surface
+
+The existing Task Details secondary action opens an inline editor, obtains
+bounded selected destination choices and prepares a configured-default v2
+review. Cancel returns focus to the initiating control. Exact receipt reads,
+Checking creation, Finish linking and retained-source Open already exist. The
+installed v2 publisher now shares browser/MCP authority, durable intent, one
+fixed mutation, acknowledgement-before-link and exact recovery. The current
+editor still disables Create and knows an operation only after a server read.
+
+Revalidate the accepted Linear/Gmail pattern, shared stories, action/client
+tests, real route/application/PostgreSQL publisher coverage and the native
+Task Details desktop, WebKit and 375 px touch journey from PR #719. Adjacent
+regressions are ordinary task editing/completion, source opening/Unlink,
+Add/Add to.../drag, notes privacy, Trash, read-only/offline, owner switching,
+account consent/reload, stale destination/default, loading and focus return.
+The prior rendered baseline is evidence for the insertion point, not a fresh
+certificate for the enabled confirmation.
+
+## Current pattern evidence
+
+ADR 0052, this research's original competitor comparison and the product UI
+guide already accept the exact inline editable review and durable uncertain
+result pattern. PR #719 verified its current cancellation/focus, permission,
+responsive and source regressions. PR #720 verifies the installed fixed
+publisher using real durable storage and synthetic provider responses. Linear's
+dated targeted-scope/default/exact-result evidence remains bounded to the
+identified synthetic workspace and does not certify a second live identity.
+Additional external workflow research would not change this same insertion
+point. Stone paired light/dark surfaces, Figtree, Base UI, current icons,
+spacing, radii, tokens and logo assets remain appropriate.
+
+## Options and rejected alternatives
+
+Choose the existing inline review and receipt with an explicit confirm action.
+Reject a new modal, destination, wizard, automatic publication, private-notes
+export, optimistic source link, blind retry or provider Undo. Reject changing
+the literal metadata liveVerified/publicationAuthorized flags to enable a UI:
+configured-default display and publisher readiness are separate presentation
+inputs, and the server repeats all current authority checks. Reject retaining
+reviewed content or grants in browser storage. Retain only a minimal owner/task
+scoped operation UUID before the sole request instead.
+
+## Recommended integration and before/after steps
+
+Keep entry -> edit/select -> Review issue -> explicit Create. Standard Planner,
+task capture, editing and completion gain zero steps. Show the exact configured
+status as Linear's current default; Linear selects that status, rather than a
+hidden client override. Confirm exports only the exact reviewed title and
+description/backlink. Permission consent remains a separate explicit handoff.
+
+Reserve and persist one operation UUID synchronously before transport. Freeze
+fields, destination/permission controls and repeated confirmation while sending.
+Cancel/Escape before sending closes without external effect. After sending,
+Close review/Escape preserves the named result and does not abort or undo the
+provider request. Closing Task Details or navigation retains the same identity
+for a later exact status check. Successful linking reloads current provenance;
+Open uses the current source projection, never an unverified receipt URL.
+
+## State, responsive, accessibility, and data contract
+
+- Desktop and 375 px use the existing inline shared surface, wrapping controls
+  and 44 px touch targets. Keyboard/combobox Escape behavior and focus rings
+  remain complete; reduced motion adds no animation. Close returns focus to the
+  existing task action or details fallback. Background status changes never
+  take focus.
+- Loading, empty/partial choices, errors, permission denial, expired/stale task,
+  default, grant or catalog preserve edited fields. Read-only, offline, Trash,
+  completed and existing-source states block new confirmation; retained receipts
+  still render and refresh under their separate current authority.
+- Unknown response, abort, malformed/partial/mismatched result, unmarked error,
+  5xx or unavailable exact read keeps Checking creation and prevents another
+  publish. Null pending/404/absence never proves noncreation. A known UUID cannot
+  be overwritten by a late read or another operation; the server single-pending
+  task lease also fences other tabs.
+- Only an exact terminal receipt or the canonical v2 error proof that this
+  single named request was not dispatched releases its local reservation. Such
+  a no-send response preserves fields and refreshes server pending state before
+  a fresh review, discovering any other tab's durable winner. UUIDs are never
+  resent after ambiguity. Browser storage failure prevents dispatch.
+- Storage contains no title, description, notes, handle, token or issue URL.
+  Server-validated owner/task/entitlement/deletion/account/workspace/viewer,
+  selected destination and grant/catalog/policy fences remain authoritative.
+  Local task title, notes, planning and completion remain independent; source
+  attachment may advance the canonical task revision. No remote deletion,
+  attachment or lifecycle coupling is added.
+- Rollback disables new read/create gates; exact retained receipt/local linking
+  behavior remains available according to current authority. Neither accepted
+  design nor synthetic fixtures assert deployed provider conformance.
+
+## Verification plan
+
+First extend the shared review and colocated interactive/a11y stories for
+configured-default versus legacy verified mode, prepared/permission/stale,
+publishing frozen fields, Close/Escape, narrow/touch and reduced motion. Then
+compose the product action with strict publish/result/error correlation,
+synchronous duplicate prevention, owner/task persistence, late-result fencing,
+close/reload/navigation recovery and explicit notes privacy. Cover pre-send
+canonical denial separately from ambiguous transport errors.
+
+Exercise complete review-confirm-link-source and lost-response-check/local-link
+journeys on desktop Chromium/WebKit and 375 px touch, keyboard, dark/light,
+200% zoom, reduced motion and accessibility. Inspect rendered screenshots.
+Retain the existing ordinary task edit/close, capture/drag/Unlink regressions.
+Run root formatting, lint/types, architecture/environment/MCP/recovery, relevant
+unit and database coverage, Storybook interactions/a11y, builds and protected
+exact tested-merge CI. Hosted identified-cohort smoke and the independent live
+identity matrix remain explicitly pending before wider enablement/epic closure.
+
+## Local verification evidence
+
+The final native run passes all 151 cases with one worker and no retries across
+desktop Chromium, desktop WebKit and 375 px Chromium touch. It exercises both
+Planner and Tasks hosts, exact confirm/link/source, closing during dispatch,
+lost response and reload, null discovery and failed exact read, offline holds,
+acknowledged local recovery, canonical no-send with fresh review/UUID, keyboard
+focus, dark reduced motion and desktop 200% CSS scale. Inspected success and
+retained-result screenshots preserve the existing paired surfaces, readable
+wrapping, focus ring and scrolling source section. This is browser-emulated
+touch/CSS scale evidence, not physical-device verification.
+
+All 617 shared Storybook interaction/accessibility cases pass, including all 25
+review cases. An earlier full run exposed one transient unchanged Markdown link
+story; its isolated eight cases and the final complete run pass. Actual local
+PostgreSQL coverage passes all 173 app cases against the 55-migration synthetic
+database, including the installed publisher's 33 cases. The synthetic native
+host still emits its known offline-session activation warning when deliberately
+offline; it does not supply a real activated production replica session. No
+live Linear issue or credential was created or changed for these UI checks.
+Protected CI, hosted synthetic smoke and independent identity evidence remain
+separate from these local results.
+
 # Linear integration UX impact
 
 ## Configured-default browser and MCP review v2 impact (2026-10-11)
