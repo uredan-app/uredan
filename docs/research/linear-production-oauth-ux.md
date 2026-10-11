@@ -9,7 +9,11 @@ This prepares public configuration only; it creates no app, credential, grant,
 deployment or enabled cohort.
 
 The existing manifest CLI and Linear administration handoff are the insertion
-point. Revalidate the [official manifest documentation](https://linear.app/developers/oauth-app-manifests)
+point. Revalidate the accepted
+[isolated setup pattern](./linear-integration-ux.md#isolated-oauth-application-setup-impact-2026-10-10)
+against the current renderer/tests and the
+[postdeployment sequence](./linear-production-validation-2026-10-11.md).
+Revalidate the [official manifest documentation](https://linear.app/developers/oauth-app-manifests)
 and published schema on 2026-10-11: schema version 1.0.0, private/public
 distribution, an authorization-code grant and an exact registered callback.
 Use `Uredan Production Validation` as the distinct app name, the HTTPS Uredan
@@ -42,3 +46,12 @@ schema, run root/environment/MCP/boundary/schema checks and builds, then protect
 CI. An identified synthetic Uredan owner, a production-only secret/keyring store,
 app creation/individual consent and exact deployed smoke remain external setup
 and validation prerequisites. No second identity is claimed by this preparation.
+
+All 68 helper cases and 313 root script cases pass. The generated private
+production JSON validates against the current official draft-2020-12 schema,
+and the matching setup URL decodes to exactly that public configuration. Root
+package checks reuse the unchanged tested suites, including 2,478 app cases
+after rebasing onto the protected confirmation UI merge. The fresh database
+check verifies the same 55 expand-only migrations/schema; builds pass with
+unchanged caches. No live app, grant, credential, provider resource or runtime
+gate was created or changed by these checks.
