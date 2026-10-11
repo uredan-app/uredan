@@ -13,12 +13,14 @@ import {
 
 const script = fileURLToPath(new URL("./render-linear-oauth-app-manifest.mjs", import.meta.url));
 const preview = { environment: "preview", origin: "https://synthetic-preview.example" };
+const production = { environment: "production", origin: "https://app.uredan.com" };
 
 describe("isolated Linear OAuth application setup", () => {
   it.each([
     ["development", "http://localhost:3000", "Uredan Development"],
     ["development", "https://synthetic-development.example", "Uredan Development"],
-    ["preview", preview.origin, "Uredan Preview"]
+    ["preview", preview.origin, "Uredan Preview"],
+    ["production", production.origin, "Uredan Production Validation"]
   ])(
     "registers one exact %s callback with private user authorization",
     (environment, origin, name) => {
@@ -118,13 +120,66 @@ describe("isolated Linear OAuth application setup", () => {
   });
 
   it.each([
-    { environment: "production" },
+    { environment: "unknown" },
     { environment: undefined },
     { distribution: "everyone" },
     { distribution: null }
   ])("rejects unsupported environment/distribution: %j", (changes) => {
     expect(() => renderLinearOAuthAppManifest({ ...preview, ...changes })).toThrow(
-      "Choose a development/preview environment and private/public distribution."
+      "Choose a development/preview/production environment and private/public distribution."
+    );
+  });
+
+  it.each([
+    "http://app.uredan.com",
+    "https://app.uredan.com:3000",
+    "https://app.uredan.com:443",
+    "https://app.uredan.com.",
+    "https://APP.uredan.com",
+    "https://app.uredan.com/",
+    "https://app.uredan.com/api/integrations/linear/callback",
+    "https://app.uredan.com?token=private-secret",
+    "https://app.uredan.com#private-secret",
+    "https://user:private-secret@app.uredan.com",
+    "https://uredan.com",
+    preview.origin,
+    "http://localhost:3000",
+    "https://localhost:3000",
+    " https://app.uredan.com",
+    "https://app.uredan.com\n",
+    null,
+    undefined
+  ])(
+    "rejects every noncanonical or foreign production origin without echoing inputs: %s",
+    (origin) => {
+      expect(() => renderLinearOAuthAppManifest({ ...production, origin })).toThrow(
+        /^Use the exact pinned production application origin\.$/
+      );
+    }
+  );
+
+  it("keeps production configuration public and private by default with separate explicit distribution", () => {
+    const manifest = renderLinearOAuthAppManifest(production);
+    const url = new URL(renderLinearOAuthAppSetupUrl(production));
+    expect(JSON.parse(url.searchParams.get("manifest"))).toEqual(manifest);
+    expect(manifest.distribution).toBe("private");
+    expect(
+      renderLinearOAuthAppManifest({ ...production, distribution: "public" }).distribution
+    ).toBe("public");
+    for (const field of [
+      "client_secret",
+      "scope",
+      "webhook",
+      "grant_types",
+      "ownerId",
+      "rollout",
+      "redirect_uris"
+    ])
+      expect(() =>
+        renderLinearOAuthAppManifest({ ...production, [field]: "private-secret" })
+      ).toThrow(/^Only environment, origin and distribution configure the OAuth application\.$/);
+    expect(JSON.stringify(manifest)).not.toMatch(
+      /private-secret|localhost|client_credentials|enabled|ownerId/
     );
   });
 

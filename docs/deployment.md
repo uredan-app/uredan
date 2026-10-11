@@ -1056,10 +1056,31 @@ pnpm linear:oauth:manifest --environment development --origin http://localhost:3
 For a dedicated hosted Preview, pass its exact `NEXT_PUBLIC_APP_URL` with
 `--environment preview`. Confirm that the hostname belongs to an isolated
 nonproduction deployment; the helper's environment argument does not certify
-that. The helper rejects Uredan's canonical production hostnames and registers
+that. Development/Preview modes reject Uredan's canonical production hostnames and register
 only `/api/integrations/linear/callback` on the selected origin. Use a separate
 OAuth application for each environment. Existing output files are never
 overwritten.
+
+For the accepted identified synthetic production cohort, prepare a separate
+production application's public configuration:
+
+```sh
+pnpm linear:oauth:manifest --environment production --origin https://app.uredan.com --output /tmp/uredan-production-validation-oauth.json
+```
+
+Production mode accepts only the exact pinned app origin and registers only its
+HTTPS callback. It names the app `Uredan Production Validation`, uses private
+distribution by default and adds no client-credentials grant, webhook or scope.
+Development/Preview output remains separate. Generation creates only a new
+public file; it creates no application, production credential, consent,
+deployment or rollout. Identify the synthetic Uredan owner and isolated Linear
+target, review app creation, and keep all credentials/keyrings production-only
+before enabling the staged cohort. A private app cannot be installed in another
+workspace; explicit public distribution is a distinct administrator choice for
+the deferred multi-workspace tests and never broadens the Uredan owner cohort.
+Both runtime gates remain off until the recorded smoke sequence. The
+[production setup impact brief](./research/linear-production-oauth-ux.md)
+records the origin isolation and verification plan.
 
 The developer homepage (`oauth.client_uri`) is always `https://uredan.com`.
 Linear's live form rejects the HTTP localhost origin in that field, while
@@ -1074,7 +1095,7 @@ Integration Directory listing or a user permission grant. Generate the matching
 prefilled Linear administration URL by adding `--format setup-url` and choosing
 a new output file. Open it only after checking the current synthetic workspace
 and configuration; a maintainer completes login and reviews creation in Linear.
-The generated app names are `Uredan Development` or `Uredan Preview`, because
+The generated app names are `Uredan Development`, `Uredan Preview` or `Uredan Production Validation`, because
 Linear disallows its own name in OAuth application names.
 
 The configuration includes only `authorization_code`; it contains no app actor,
