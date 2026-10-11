@@ -475,3 +475,9 @@ The compact-property fixture also waits for the Due date popover to detach
 before opening Labels. Its selected date is already saved while the closing
 backdrop still absorbs input; checking the completed handoff preserves both
 property assertions without sending a click through that backdrop.
+
+CI also exposed a sound-gallery story polling for a status visible for only
+25 ms. Its interaction fixture now verifies every played patch in order and
+the stable completed state, with a longer synthetic interval for checking
+pending and stop controls. Production recipes, timing, preferences, and the
+gallery implementation are unchanged.

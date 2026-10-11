@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { Bell, CircleAlert, CircleCheck, Square, TriangleAlert, Volume2 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { expect, userEvent, waitFor, within } from "storybook/test";
+import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 
 import { Button } from "../components/button";
 import {
@@ -227,8 +227,8 @@ type Story = StoryObj<typeof meta>;
 export const AllSounds: Story = {};
 
 export const InteractionStates: Story = {
-  render: () => <FeedbackSoundGallery player={() => true} sequenceIntervalMs={25} />,
-  play: async ({ canvasElement }) => {
+  args: { player: fn(() => true), sequenceIntervalMs: 100 },
+  play: async ({ args, canvasElement }) => {
     const canvas = within(canvasElement);
     const status = canvasElement.querySelector<HTMLElement>("[data-feedback-sound-status]")!;
     const playAll = canvas.getByRole("button", { name: "Play all sounds" });
@@ -241,19 +241,21 @@ export const InteractionStates: Story = {
     await expect(playAll).toBeDisabled();
     await expect(stop).toBeEnabled();
     await expect(canvas.getByRole("button", { name: "Play warning" })).toBeDisabled();
-    await waitFor(() => expect(status).toHaveTextContent("Playing 4 of 4: Task completed."), {
-      timeout: 500
-    });
     await waitFor(() => expect(status).toHaveTextContent("Sequence complete."), {
-      timeout: 500
+      timeout: 2_000
     });
+    await expect(args.player).toHaveBeenCalledTimes(feedbackSounds.length + 1);
+    await expect(args.player).toHaveBeenNthCalledWith(1, feedbackSounds[0].patch);
+    for (const [index, sound] of feedbackSounds.entries()) {
+      await expect(args.player).toHaveBeenNthCalledWith(index + 2, sound.patch);
+    }
     await expect(playAll).toBeEnabled();
     await expect(stop).toBeDisabled();
   }
 };
 
 export const StoppedSequence: Story = {
-  render: () => <FeedbackSoundGallery player={() => true} sequenceIntervalMs={25} />,
+  render: () => <FeedbackSoundGallery player={() => true} sequenceIntervalMs={100} />,
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await userEvent.click(canvas.getByRole("button", { name: "Play all sounds" }));
