@@ -41,6 +41,15 @@ and adjacent pointer/touch insertion and quick-link journeys. Remove all browser
 instrumentation before collecting final evidence; provider OAuth certification
 remains a separate final phase.
 
+The full runtime rerun also exposes a touch-fixture intermediate-state race:
+after the hold delay and initial touch move, live feedback may already report
+the hovered insertion position rather than pickup/position one. Check the
+source's actual dragging state and its title announcement at activation. Retain
+the pre-delay empty announcement, then the exact position-two announcement
+after the deliberate destination move and the authoritative saved order. This
+strengthens activation evidence without changing timing, geometry or product
+behavior.
+
 ## 2026-10-05 keyboard drag geometry follow-up
 
 The #34 full browser gate and an isolated production-build probe reproduce

@@ -844,9 +844,8 @@ test("activates touch dragging only after the card hold delay", async ({ page },
     type: "touchMove",
     touchPoints: [{ x: start.x + 1, y: start.y + 1, id: 1 }]
   });
-  await expect(plannerDragStatus(page)).toHaveText(
-    /^(?:Picked up )?Shape the day before it shapes you(?:\.|, Monday, July 27, 2026, position 1 of 2\.)$/
-  );
+  await expect(source).toHaveAttribute("data-task-dragging", "true");
+  await expect(plannerDragStatus(page)).toContainText("Shape the day before it shapes you");
   await cdp.send("Input.dispatchTouchEvent", {
     type: "touchMove",
     touchPoints: [{ ...end, id: 1 }]
