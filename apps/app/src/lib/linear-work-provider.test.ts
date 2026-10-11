@@ -5,6 +5,7 @@ import {
   createLinearWorkProvider,
   linearWorkQueries,
   linearWorkRetryAt,
+  LinearWorkResourceOutOfScopeError,
   type LinearProviderContinuation
 } from "./linear-work-provider";
 
@@ -74,6 +75,111 @@ const provider = (fetch: typeof globalThis.fetch, clock = () => now) =>
   createLinearWorkProvider({ accessToken: "synthetic-access", context, fetch, now: clock });
 
 describe("bounded Linear work provider", () => {
+  it("classifies only a complete named project read with an empty selected-team join as out of scope", async () => {
+    const fetch = vi
+      .fn<typeof globalThis.fetch>()
+      .mockResolvedValue(
+        json({ data: { viewer, project: { ...project, teams: { nodes: [], pageInfo } } } })
+      );
+    await expect(
+      provider(fetch).getResource({ kind: "project", resourceId: projectId, scope })
+    ).rejects.toBeInstanceOf(LinearWorkResourceOutOfScopeError);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(fetch.mock.calls[0]![1]!.body as string)).toEqual({
+      query: linearWorkQueries.project,
+      variables: { id: projectId, teamIds: [teamId], viewerId }
+    });
+  });
+
+  it.each([
+    [
+      "partial teams",
+      { teams: { nodes: [], pageInfo: { hasNextPage: true, endCursor: "next" } } },
+      "invalid_response"
+    ],
+    [
+      "partial members",
+      { members: { nodes: [], pageInfo: { hasNextPage: true, endCursor: "next" } } },
+      "invalid_response"
+    ],
+    [
+      "foreign member",
+      { members: { nodes: [{ id: secondTeamId }], pageInfo } },
+      "invalid_response"
+    ],
+    ["substituted UUID", { id: parentId }, "identity_mismatch"],
+    [
+      "foreign workspace URL",
+      { url: "https://linear.app/other/project/project-abc123" },
+      "identity_mismatch"
+    ],
+    ["issue URL", { url: "https://linear.app/synthetic/issue/SYN-1" }, "invalid_response"],
+    [
+      "unsafe URL",
+      { url: "https://linear.app.evil.test/synthetic/project/project-abc123" },
+      "invalid_response"
+    ],
+    ["unexpected content", { description: "private content" }, "invalid_response"],
+    ["malformed status", { status: null }, "invalid_response"]
+  ])("does not turn %s into project scope-loss evidence", async (_name, changes, code) => {
+    const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValue(
+      json({
+        data: { viewer, project: { ...project, teams: { nodes: [], pageInfo }, ...changes } }
+      })
+    );
+    await expect(
+      provider(fetch).getResource({ kind: "project", resourceId: projectId, scope })
+    ).rejects.toMatchObject({ code });
+  });
+
+  it.each([
+    ["foreign viewer", { ...viewer, id: secondTeamId }],
+    ["foreign workspace", { ...viewer, organization: { ...viewer.organization, id: secondTeamId } }]
+  ])("rejects %s before classifying the empty project join", async (_name, otherViewer) => {
+    const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValue(
+      json({
+        data: { viewer: otherViewer, project: { ...project, teams: { nodes: [], pageInfo } } }
+      })
+    );
+    await expect(
+      provider(fetch).getResource({ kind: "project", resourceId: projectId, scope })
+    ).rejects.toMatchObject({ code: "identity_mismatch" });
+  });
+
+  it("rejects partial GraphQL success and empty list/catalog rows without classifying exact scope loss", async () => {
+    const empty = { ...project, teams: { nodes: [], pageInfo } };
+    await expect(
+      provider(
+        vi.fn<typeof globalThis.fetch>().mockResolvedValue(
+          json({
+            data: { viewer, project: empty },
+            errors: [{ message: "Synthetic partial result" }]
+          })
+        )
+      ).getResource({ kind: "project", resourceId: projectId, scope })
+    ).rejects.toMatchObject({ code: "invalid_response" });
+    await expect(
+      provider(
+        vi.fn<typeof globalThis.fetch>().mockResolvedValue(json(projectPage([empty])))
+      ).listProjects({ scope })
+    ).rejects.toMatchObject({ code: "invalid_response" });
+    await expect(
+      provider(
+        vi.fn<typeof globalThis.fetch>().mockResolvedValue(
+          json({
+            data: {
+              viewer,
+              projects: {
+                nodes: [{ id: projectId, name: project.name, teams: { nodes: [], pageInfo } }],
+                pageInfo
+              }
+            }
+          })
+        )
+      ).listProjectCatalog({ teamIds: [teamId] })
+    ).rejects.toMatchObject({ code: "invalid_response" });
+  });
+
   it("requests fixed metadata-only queries and explicit team/project restrictions without an assignment default", async () => {
     for (const query of Object.values(linearWorkQueries)) {
       expect(query).not.toMatch(

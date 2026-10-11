@@ -473,15 +473,14 @@ export function createLinearWorkProvider(input: {
       return team;
     });
   }
-  function projection(
+  function validateResourceContext(
     raw: RawIssue | RawProject,
     kind: "issue" | "project",
-    org: Organization,
-    confirmedAt: Date
+    org: Organization
   ) {
-    if (new URL(raw.url).pathname.split("/")[1] !== org.urlKey)
-      throw new LinearWorkProviderError("identity_mismatch");
-    const issue = kind === "issue" ? (raw as RawIssue) : null;
+    const path = new URL(raw.url).pathname.split("/");
+    if (path[1] !== org.urlKey) throw new LinearWorkProviderError("identity_mismatch");
+    if (path[2] !== kind) throw new LinearWorkProviderError("invalid_response");
     const project = kind === "project" ? (raw as RawProject) : null;
     if (
       project &&
@@ -490,6 +489,16 @@ export function createLinearWorkProvider(input: {
         project.members.nodes.some(({ id }) => id !== context.viewerId))
     )
       throw new LinearWorkProviderError("invalid_response");
+  }
+  function projection(
+    raw: RawIssue | RawProject,
+    kind: "issue" | "project",
+    org: Organization,
+    confirmedAt: Date
+  ) {
+    validateResourceContext(raw, kind, org);
+    const issue = kind === "issue" ? (raw as RawIssue) : null;
+    const project = kind === "project" ? (raw as RawProject) : null;
     const state = issue?.state ?? project!.status;
     const knownTypes = issue
       ? ["triage", "backlog", "unstarted", "started", "completed", "canceled"]
@@ -906,6 +915,12 @@ export function createLinearWorkProvider(input: {
       const raw = "issue" in data ? data.issue : data.project;
       if (!raw) throw new LinearWorkProviderError("resource_unavailable");
       if (raw.id !== id) throw new LinearWorkProviderError("identity_mismatch");
+      if (kind === "project" && !(raw as RawProject).teams.nodes.length) {
+        // Only a named exact read has authority to classify this complete
+        // filtered join. It supplies no projection and proves no deletion.
+        validateResourceContext(raw, kind, org);
+        throw new LinearWorkResourceOutOfScopeError();
+      }
       const resource = projection(raw, kind, org, confirmedAt);
       if (
         !linearResourceInSelectedScopeV1(resource, scope) ||
