@@ -445,6 +445,7 @@ test("edits compact task properties without badges or task details", async ({ pa
   });
   await expect(due).toHaveText("Jul 28");
 
+  await expect(page.getByRole("dialog", { name: "Due date", exact: true })).toHaveCount(0);
   const labels = task.getByRole("button", { name: `Labels for ${title}: No labels` });
   await labels.click();
   await expect(page.getByText("No active labels are available.")).toBeVisible();

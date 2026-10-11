@@ -470,3 +470,8 @@ it does not require mock demo tasks that its empty canonical projection may
 already have removed. These handshakes preserve the original single-layout,
 retained-focus, and recovery assertions described in the Settings and
 recurrence research; they do not change product behavior.
+
+The compact-property fixture also waits for the Due date popover to detach
+before opening Labels. Its selected date is already saved while the closing
+backdrop still absorbs input; checking the completed handoff preserves both
+property assertions without sending a click through that backdrop.
