@@ -20,7 +20,10 @@ vi.mock("@/lib/route-telemetry", () => ({
 }));
 import { UnsafeRequestError } from "@/lib/http";
 import { RateLimitExceededError } from "@/lib/rate-limit";
-import { POST } from "./route";
+import { POST as publishV1 } from "./route";
+import { POST as publishV2 } from "../external-issues-v2/route";
+let POST = publishV1;
+let version: 1 | 2 = 1;
 import { GET } from "./operations/[operationId]/route";
 import { GET as pending } from "./pending/route";
 import { POST as recover } from "./operations/[operationId]/recover/route";
@@ -62,18 +65,32 @@ function fixture() {
     },
     execute = vi.fn(async () => result),
     principal = createTrustedBrowserPrincipal(owner);
-  mocks.runtime.mockResolvedValue({ ownerId: owner, principal, application: { execute } });
+  const other = vi.fn(async () => result);
+  mocks.runtime.mockResolvedValue({
+    ownerId: owner,
+    principal,
+    application: { execute },
+    applicationV2: { execute: version === 2 ? execute : other }
+  });
   return { result, execute, principal };
 }
-describe("browser versioned issue publication routes", () => {
-  beforeEach(() => vi.resetAllMocks());
+describe.each([1, 2] as const)("browser issue publication v%s routes", (currentVersion) => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+    version = currentVersion;
+    POST = version === 1 ? publishV1 : publishV2;
+  });
   it("binds the URI task, validates exact confirmation and returns no-store shared application output", async () => {
     const f = fixture();
     const response = await POST(request("POST", { ...input, taskId: owner }), context());
     expect(response.status).toBe(200);
     expect(response.headers.get("cache-control")).toBe("no-store");
     expect(await response.json()).toEqual(f.result);
-    expect(f.execute).toHaveBeenCalledWith("external_issues.publish_v1", f.principal, input);
+    expect(f.execute).toHaveBeenCalledWith(
+      `external_issues.publish_v${version}`,
+      f.principal,
+      input
+    );
     expect(mocks.limit).toHaveBeenCalledWith(expect.objectContaining({ ownerId: owner }));
   });
   it.each(["publish", "recover"])(

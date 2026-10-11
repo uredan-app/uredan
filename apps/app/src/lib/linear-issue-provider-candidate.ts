@@ -21,8 +21,8 @@ const ISSUE = `id identifier url creator { id }
   team { id organization { id urlKey } } project { id }
   state { id name type }`;
 
-/** Investigation candidate only. Neither operation is installed in a runtime
- * protocol. Schema presence is not targeted-scope or recovery certification. */
+/** Fixed investigated operations used by the gated v2 protocol. Schema presence
+ * alone is never targeted-scope, recovery or independent-identity certification. */
 export const linearIssueCandidateOperations = Object.freeze({
   create: `mutation UredanLinearIssueCreateCandidate($input: IssueCreateInput!) {
     issueCreate(input: $input) { success issue { ${ISSUE} } }
@@ -163,9 +163,9 @@ async function json(response: Response, signal: AbortSignal): Promise<unknown> {
   }
 }
 
-/** Private fixed transport for protocol investigation, never publication
- * authority. A future certified protocol must supply current trusted grant,
- * principal/review/entitlement/connection checks and the durable dispatch fence.
+/** Private fixed transport, never publication authority. The installed v2
+ * protocol and coordinator supply current trusted grant, principal/review/
+ * entitlement/connection checks and the durable dispatch fence.
  * This instance has one create invocation, two total requests and no retries.
  * Every post-dispatch error remains unknown to the publication coordinator. */
 export function createLinearIssueProviderCandidate(input: {

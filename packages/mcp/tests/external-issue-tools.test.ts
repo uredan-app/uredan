@@ -1,6 +1,7 @@
 import {
   ApplicationError,
   type ExternalIssueApplication,
+  type ExternalIssueApplicationV2,
   type UredanApplicationService
 } from "@uredan/application";
 import type { AuthInfo } from "@modelcontextprotocol/sdk/server/auth/types.js";
@@ -34,7 +35,7 @@ const scopes = [
   "tasks:write",
   "external-issue-reviews:read"
 ];
-function fixture() {
+function fixture(version: 1 | 2 = 1) {
   const result = {
     provider: "linear",
     taskId,
@@ -67,7 +68,13 @@ function fixture() {
   } as unknown as McpServer;
   const dependencies = {
     application: {} as UredanApplicationService,
-    externalIssueApplicationFor: factory,
+    ...(version === 1
+      ? { externalIssueApplicationFor: factory }
+      : {
+          externalIssueApplicationV2For:
+            factory as unknown as () => Promise<ExternalIssueApplicationV2>,
+          externalIssueApplicationFor: factory
+        }),
     externalIssueMutationLimiter: mutation,
     audit,
     rateLimiter
@@ -278,5 +285,39 @@ describe("MCP external issue publication contracts", () => {
       (await f.callbacks.get("external_issue_publish_v1")!(input, { authInfo: f.authInfo }))
         .structuredContent
     ).toEqual(f.result);
+  });
+});
+
+describe("MCP publication v2 separation", () => {
+  it("registers and invokes v2 without falling back to v1", async () => {
+    const f = fixture(2);
+    const result = await f.callbacks.get("external_issue_publish_v2")!(input, {
+      authInfo: f.authInfo
+    });
+    expect(result.isError).not.toBe(true);
+    expect(f.execute).toHaveBeenCalledWith(
+      "external_issues.publish_v2",
+      expect.objectContaining({ transport: "mcp", ownerId: owner }),
+      input
+    );
+    expect(f.configs.get("external_issue_publish_v2")).toMatchObject({
+      annotations: { readOnlyHint: false, idempotentHint: true },
+      _meta: { "uredan/requiredScopes": scopes }
+    });
+    expect(f.audit.start).toHaveBeenCalledWith(
+      expect.objectContaining({ tool: "external_issue_publish_v2", category: "write" })
+    );
+    expect(f.mutation).toHaveBeenCalledOnce();
+  });
+  it.each(scopes)("rejects absent %s before constructing v2", async (missing) => {
+    const f = fixture(2);
+    const result = await f.callbacks.get("external_issue_publish_v2")!(input, {
+      authInfo: { ...f.authInfo, scopes: scopes.filter((s) => s !== missing) }
+    });
+    expect(result.isError).toBe(true);
+    expect(f.factory).not.toHaveBeenCalled();
+  });
+  it("does not register v2 with only a v1 factory", () => {
+    expect(fixture().callbacks.has("external_issue_publish_v2")).toBe(false);
   });
 });

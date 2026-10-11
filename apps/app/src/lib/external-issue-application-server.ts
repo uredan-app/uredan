@@ -1,16 +1,18 @@
 import {
   ApplicationError,
   createExternalIssueApplication,
+  createExternalIssueApplicationV2,
+  type ExternalIssueApplicationV2Ports,
   createTrustedBrowserPrincipal,
   type ExternalIssueApplicationPorts
 } from "@uredan/application";
 import { createLinearIssuePublicationRepository, LinearIssuePublicationError } from "@uredan/db";
 
 import { createIssueReviewApplicationRuntime } from "./issue-review-application-server";
+import { createLinearIssuePublicationProtocol } from "./linear-issue-publication-protocol";
 import { getReadablePlannerContext } from "./planner-server";
 
-/** There is no accepted LIN-08 live verdict/protocol. Flags, a persisted digest,
- * mock acknowledgements and a valid review never install a production adapter. */
+/** Frozen v1 preparation cannot authorize a configured-default v2 publication. */
 const uncertifiedProtocol: ExternalIssueApplicationPorts["protocol"] = {
   async prepare() {
     throw new ApplicationError(
@@ -31,6 +33,9 @@ export function createExternalIssueApplicationRuntime(
   dependencies: {
     operations?: ExternalIssueApplicationPorts["operations"];
     reviews?: ExternalIssueApplicationPorts["reviews"];
+    reviewsV2?: ExternalIssueApplicationV2Ports["reviews"];
+    linear?: Parameters<typeof createLinearIssuePublicationProtocol>[1];
+    reviewDependencies?: Parameters<typeof createIssueReviewApplicationRuntime>[1];
     now?: () => Date;
   } = {}
 ) {
@@ -69,30 +74,62 @@ export function createExternalIssueApplicationRuntime(
       "Linear issue creation awaits provider verification."
     );
   };
+  const entitlements = {
+    async canWrite(owner: string, now: Date) {
+      return owner === input.ownerId && (await input.entitlements.canWrite(owner, now));
+    }
+  };
+  const installed = createLinearIssuePublicationProtocol(
+    { ownerId: input.ownerId, entitlements },
+    { ...dependencies.linear, now: dependencies.now ?? dependencies.linear?.now }
+  );
+  function reviewRuntime() {
+    return createIssueReviewApplicationRuntime(
+      { ownerId: input.ownerId, canWrite: true },
+      {
+        environment: dependencies.linear?.environment,
+        ...dependencies.reviewDependencies,
+        entitlements,
+        now: dependencies.now
+      }
+    );
+  }
+  function reviewOwner(
+    principal: Parameters<ExternalIssueApplicationPorts["reviews"]["validateReview"]>[0]
+  ) {
+    if (principal.ownerId !== input.ownerId)
+      throw new ApplicationError("PERMISSION_DENIED", "Issue account authority is required.");
+  }
+  const common = {
+    clock: dependencies.now,
+    assertPrincipalCurrent: input.assertPrincipalCurrent,
+    entitlements,
+    operations
+  };
   return {
     application: createExternalIssueApplication({
-      clock: dependencies.now,
-      assertPrincipalCurrent: input.assertPrincipalCurrent,
-      entitlements: {
-        async canWrite(owner, now) {
-          return owner === input.ownerId && (await input.entitlements.canWrite(owner, now));
-        }
-      },
+      ...common,
       reviews: dependencies.reviews ?? {
         async validateReview(principal, value, handle) {
-          if (principal.ownerId !== input.ownerId)
-            throw new ApplicationError("PERMISSION_DENIED", "Issue account authority is required.");
-          return createIssueReviewApplicationRuntime(
-            { ownerId: input.ownerId, canWrite: true },
-            { entitlements: input.entitlements, now: dependencies.now }
-          ).application.validateReview(principal, value, handle);
+          reviewOwner(principal);
+          return reviewRuntime().application.validateReview(principal, value, handle);
         }
       },
-      operations,
-      // Local acknowledged recovery/read bypass this new-dispatch gate, including
-      // rollback/disconnect. DB ownership and deletion fences remain authoritative.
+      // Frozen new publication; shared retained read/local/exact recovery may
+      // reconcile recognized v2 receipts without permitting a v1 create.
       assertAvailable: unavailable,
-      protocol: uncertifiedProtocol
+      protocol: { ...uncertifiedProtocol, resolve: installed.protocol.resolve }
+    }),
+    applicationV2: createExternalIssueApplicationV2({
+      ...common,
+      reviews: dependencies.reviewsV2 ?? {
+        async validateReview(principal, value, handle) {
+          reviewOwner(principal);
+          return reviewRuntime().applicationV2.validateReview(principal, value, handle);
+        }
+      },
+      assertAvailable: installed.assertAvailable,
+      protocol: installed.protocol
     })
   };
 }

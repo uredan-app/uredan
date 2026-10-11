@@ -661,8 +661,15 @@ export {
   createExternalIssueApplication,
   type ExternalIssueApplication
 } from "./external-issues/service";
+export {
+  createExternalIssueApplicationV2,
+  type ExternalIssueApplicationV2
+} from "./external-issues/service-v2";
 export type {
   ExternalIssueApplicationPorts,
+  ExternalIssueApplicationV2Ports,
+  ExternalIssueProtocolV2Port,
+  ValidatedIssueReviewV2,
   ExternalIssueProtocolPort,
   ExternalIssueDispatchKey,
   ValidatedIssueReview
@@ -670,6 +677,9 @@ export type {
 export {
   externalIssueCapabilitySchemasById,
   externalIssuePublishV1InputSchema,
+  externalIssuePublishV2InputSchema,
+  externalIssueRequestDigestV2,
+  type ExternalIssuePublishV2Input,
   externalIssueOperationV1InputSchema,
   externalIssueOperationV1OutputSchema,
   externalIssuePendingReadV1InputSchema,

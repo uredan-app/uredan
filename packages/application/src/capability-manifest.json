@@ -3125,6 +3125,27 @@
         "additionalScopes": ["tasks:read", "tasks:write"]
       },
       "exemption": null
+    },
+    {
+      "id": "external_issues.publish_v2",
+      "description": "Publish one exactly confirmed configured-default Linear review v2 through the gated single-dispatch protocol; recover only the reserved issue identity.",
+      "application": "external_issues.publish_v2",
+      "authentication": "required",
+      "data": "user",
+      "mode": "write",
+      "inputSchema": "external_issues.publish_v2.input.v2",
+      "outputSchema": "external_issues.publish_v2.output.v1",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/task-system/tasks/[taskId]/external-issues-v2/route.ts",
+        "operation": "POST"
+      },
+      "mcp": {
+        "tool": "external_issue_publish_v2",
+        "scope": "external-issues:write",
+        "additionalScopes": ["tasks:read", "tasks:write", "external-issue-reviews:read"]
+      },
+      "exemption": null
     }
   ]
 }

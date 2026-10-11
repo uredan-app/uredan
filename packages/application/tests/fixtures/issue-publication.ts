@@ -3,6 +3,11 @@ import { vi } from "vitest";
 import {
   ApplicationError,
   createExternalIssueApplication,
+  createExternalIssueApplicationV2,
+  createIssueReviewApplicationV2,
+  resolveLinearIssueDestinationContextV2,
+  type IssueReviewBindingV2,
+  type ExternalIssueApplicationV2Ports,
   createIssueReviewApplication,
   createTrustedBrowserPrincipal,
   externalIssueRecordV1Schema,
@@ -132,10 +137,51 @@ export const publicationIds = {
   subject,
   projectId
 };
-export async function publicationFixture() {
+export async function publicationFixture(version: 1 | 2 = 1) {
   const f = reviewFixture();
   f.connection.grantedScopes.push("issues:create");
-  const prepared = await f.application.prepare(f.principal, input);
+  const bindingsV2 = new Map<string, IssueReviewBindingV2>();
+  const todo = {
+    id: stateId,
+    name: "Todo",
+    type: "unstarted",
+    position: 2,
+    updatedAt: time.toISOString(),
+    teamId
+  };
+  const destinationV2 = resolveLinearIssueDestinationContextV2({
+    workspace: f.destination.workspace,
+    viewerId: viewer,
+    team: f.destination.team,
+    teamUpdatedAt: time.toISOString(),
+    selectedTeam: f.destination.selectedTeam,
+    triageEnabled: false,
+    triageState: null,
+    defaultState: todo,
+    states: [todo],
+    lastConfirmedAt: time.toISOString()
+  });
+  const applicationV2 = createIssueReviewApplicationV2({
+    ...f.ports,
+    destinations: { read: async () => ({ destination: destinationV2, project: null }) },
+    handles: {
+      async seal(requestedOwner, value) {
+        if (requestedOwner !== owner) throw new Error();
+        const handle = `v2_${randomUUID()}`;
+        bindingsV2.set(handle, value);
+        return handle;
+      },
+      async open(requestedOwner, handle) {
+        const binding = bindingsV2.get(handle);
+        if (requestedOwner !== owner || !binding) throw new Error();
+        return binding;
+      }
+    }
+  });
+  const prepared = await (version === 1 ? f.application : applicationV2).prepare(
+    f.principal,
+    input
+  );
   const operationId = randomUUID();
   const publicationInput = {
     ...input,
@@ -291,8 +337,26 @@ export async function publicationFixture() {
       }))
     }
   };
+  const portsV2: ExternalIssueApplicationV2Ports = {
+    ...ports,
+    reviews: applicationV2,
+    protocol: {
+      prepare: vi.fn(async () => ({
+        conformanceDigest: "b".repeat(64),
+        workspaceUrlKey: "synthetic",
+        recoveryIssueId: ack.issueId,
+        assertReady,
+        create
+      })),
+      resolve: ports.protocol.resolve
+    }
+  };
   return {
     ...f,
+    prepared,
+    destinationV2,
+    applicationV2: createExternalIssueApplicationV2(portsV2),
+    portsV2,
     reviewPorts: f.ports,
     reviewApplication: f.application,
     ports,

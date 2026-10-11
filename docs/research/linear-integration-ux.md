@@ -2800,3 +2800,91 @@ actual-registry case checks owner isolation. The successful full root run passes
 2,357 app cases; relevant application/MCP tests, schema/root checks and builds
 also pass. The disposable database was removed. These are synthetic transport
 and storage checks, not a hosted Linear or independent-identity certificate.
+
+# Installed reviewed publication v2 UX impact (2026-10-11)
+
+## User outcome and frequency
+
+An owner occasionally turns one active Uredan task into one real Linear issue
+after reviewing the exact destination, edited title and explicitly included
+description. This increment installs the server publisher and exact-result
+recovery for that accepted journey. The browser editor remains preparation-only
+until its separately verified confirm/result composition ships.
+
+## Existing journey and regression surface
+
+The existing Task Details secondary action opens the inline editable review;
+account/team/project selection, optional notes, Review issue, expiry, permission
+handoff and Cancel already preserve the original task and focus. Review v2 binds
+the actual configured team default or Triage context. Existing publication
+receipts expose Checking creation, Finish linking and retained-source Open.
+Read/pending/local recovery remain usable with provider gates off. Frozen review
+and publication v1 must never acquire v2 publication authority.
+
+## Current pattern evidence
+
+Revalidated ADR 0052, the original research below, the exact Linear/Gmail review
+pattern in the product UI guide, current shared review stories, browser/MCP
+routes, database receipt tests and the native Task Details journey verified in
+PR #719 (desktop, WebKit and 375 px touch). Brand, logo, Stone light/dark tokens,
+Figtree, Base UI and existing primitives remain applicable. Linear's current
+[OAuth documentation](https://linear.app/developers/oauth-2-0-authentication)
+still distinguishes individual user consent and targeted `issues:create`
+(including attachment authority); the fixed adapter creates no attachment.
+Its [GraphQL guide](https://linear.app/developers/graphql) and the dated live
+targeted-scope/default/recovery records support real issue publication, rather
+than an unsent provider draft. This exact accepted pattern needs no new surface
+or additional competitor workflow research.
+
+## Options and rejected alternatives
+
+Choose a separately versioned publish request sharing the existing durable
+single-dispatch coordinator and receipt storage. Reject enabling the frozen
+Backlog-based v1 protocol, translating a v2 handle into v1 authority, client
+supplied results, retrying ambiguous creates, a new integration destination,
+attachment mutations, broader write/admin scopes and implicit task sync.
+
+## Recommended integration and before/after steps
+
+The new browser route and matching MCP tool accept the exact v2 review and
+explicit visibility/notification confirmation. Reserve one UUID before durable
+intent, repeat current principal/owner/write/deletion/grant/scope/catalog/policy
+checks, then permit one fixed provider mutation. Persist acknowledgement before
+atomic local linking. Standard Planner/capture/edit/completion step delta is zero;
+this backend increment adds no UI step, focus transition, modal or shared export.
+Both provider gates remain off in the protected production deployment. Only an
+identified synthetic cohort may later exercise publication under the accepted
+postdeployment validation plan; missing independent identities are not certified.
+
+## State, responsive, accessibility, and data contract
+
+Preparation and cancel have no external effect. Stale review, missing targeted
+permission, read-only/expired entitlement, deleted/finished/linked task, replaced
+grant, excluded account/resource or rollout stop block new dispatch. Once any
+provider attempt is possible, network/error/timeout/partial response retains
+Checking creation; absence never means noncreation. Exact read recovery uses only
+the reserved issue and a current individually authorized reader in the original
+immutable workspace/viewer. Unsupported protocol fingerprints and changed or
+inaccessible tuples retain the hold. Local acknowledged linking bypasses new
+provider gates/disconnect while retaining owner/write/deletion authority.
+Replay never issues a new create. No public response or telemetry exposes
+credentials, reviewed descriptions, dispatch tokens or private receipt digests.
+Desktop, narrow/touch, keyboard/focus, reduced motion, loading/empty/offline/error,
+permission, disabled and cancellation presentation retain the existing review
+and result contract; no visual/layout change is made in this increment. There is
+no destructive action, remote Undo or optimistic task mutation.
+
+## Verification plan
+
+Cover v1/v2 digest and handle separation; strict browser URI/input/output,
+same-origin/limiting and MCP scope/audit parity; real fixed transport authority
+checks and exact identity validation; durable concurrent dispatch, response loss,
+acknowledgement-before-link, local/remote recovery under each kill switch,
+changed review/default/grant/task/project, wrong owner/viewer/workspace,
+read-only/deletion and unavailable exact reads. Use disposable PostgreSQL and
+synthetic authenticated adapters for the full route/application/provider/receipt
+flow; deterministic provider responses are not hosted or second-identity live
+evidence. Run the relevant root, package boundary, MCP, database and build gates.
+Subsequent UI confirm work must verify the full desktop/375 px keyboard/touch
+journey and shared stories before composition. The existing postdeployment plan
+retains hosted and independent-identity checks before broader rollout.

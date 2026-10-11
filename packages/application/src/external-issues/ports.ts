@@ -1,4 +1,5 @@
 import type { ApplicationPrincipal } from "../principal";
+import type { IssueReviewApplicationV2 } from "../issue-reviews/service-v2";
 import type { IssueReviewApplication } from "../issue-reviews/service";
 import type {
   ExternalIssueAcknowledgementV1,
@@ -13,21 +14,27 @@ export type ExternalIssueDispatchKey = {
   dispatchToken: string;
 };
 export type ValidatedIssueReview = Awaited<ReturnType<IssueReviewApplication["validateReview"]>>;
-/** Trusted, independently certified provider port, not a client flag or digest.
+export type ValidatedIssueReviewV2 = Awaited<
+  ReturnType<IssueReviewApplicationV2["validateReview"]>
+>;
+/** Trusted provider port, not a client flag or digest.
  * prepare/assertReady perform no mutation and spawn no deferred mutation.
  * create makes at most one provider attempt; any exception is an unknown result.
  * resolve reads only the reserved exact identity; absence is never noncreation.
- * Implementations require LIN-08 live evidence before production registration. */
-export interface ExternalIssueProtocolPort {
+ * Implementation and cohort rollout require the accepted ADR 0052 live prerequisites;
+ * the deferred isolation matrix remains a gate before wider availability. */
+export interface ExternalIssueProtocolCorePort<
+  R extends ValidatedIssueReview | ValidatedIssueReviewV2
+> {
   prepare(
     ownerId: string,
-    review: ValidatedIssueReview
+    review: R
   ): Promise<{
     conformanceDigest: string;
     workspaceUrlKey: string;
     recoveryIssueId: string | null;
-    assertReady(ownerId: string, review: ValidatedIssueReview): Promise<void>;
-    create(): Promise<unknown>;
+    assertReady(ownerId: string, review: R): Promise<void>;
+    create(dispatchFence?: () => Promise<void>): Promise<unknown>;
   }>;
   resolve(
     ownerId: string,
@@ -37,12 +44,18 @@ export interface ExternalIssueProtocolPort {
     acknowledgement: unknown;
   } | null>;
 }
-export interface ExternalIssueApplicationPorts {
+export interface ExternalIssueCorePorts<R extends ValidatedIssueReview | ValidatedIssueReviewV2> {
   assertPrincipalCurrent(principal: ApplicationPrincipal, now: Date): Promise<void>;
   entitlements: { canWrite(ownerId: string, now: Date): Promise<boolean> };
-  reviews: Pick<IssueReviewApplication, "validateReview">;
+  reviews: {
+    validateReview(
+      principal: ApplicationPrincipal,
+      input: Parameters<IssueReviewApplication["validateReview"]>[1],
+      handle: string
+    ): Promise<R>;
+  };
   assertAvailable(ownerId: string): Promise<void>;
-  protocol: ExternalIssueProtocolPort;
+  protocol: ExternalIssueProtocolCorePort<R>;
   operations: {
     findPendingForTask(ownerId: string, taskId: string): Promise<ExternalIssueRecordV1 | null>;
     getForTask(
@@ -70,3 +83,8 @@ export interface ExternalIssueApplicationPorts {
   };
   clock?: () => Date;
 }
+
+export type ExternalIssueProtocolPort = ExternalIssueProtocolCorePort<ValidatedIssueReview>;
+export type ExternalIssueProtocolV2Port = ExternalIssueProtocolCorePort<ValidatedIssueReviewV2>;
+export type ExternalIssueApplicationPorts = ExternalIssueCorePorts<ValidatedIssueReview>;
+export type ExternalIssueApplicationV2Ports = ExternalIssueCorePorts<ValidatedIssueReviewV2>;
