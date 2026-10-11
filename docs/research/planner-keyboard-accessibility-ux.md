@@ -1,5 +1,46 @@
 # Planner keyboard accessibility UX impact
 
+## 2026-10-11 drag feedback scheduling correction
+
+The final single-worker browser matrix and repeated isolated Chromium runs
+reproduce a stalled destination announcement during keyboard reorder and a
+stalled cancellation announcement during dense pointer drag. Instrumentation
+of the running production build confirms the drag provider receives both
+destination and cancelled end events. Its React adapter invokes these callbacks
+inside `startTransition`; the Planner retains its pickup announcement. A
+temporary browser probe that delivers the same callbacks in a microtask passes
+the unchanged destination, cancellation and dense-list performance assertions.
+That probe is diagnostic evidence, not final implementation validation.
+
+Keep the accepted Space -> arrow -> Space and pointer -> Escape journeys,
+including their existing focus, insertion geometry and zero added steps.
+Deliver Planner drag-over and drag-end application updates in a microtask after
+the library's transition callback. Event order is retained before the next
+browser input; React can batch the application updates as ordinary interactive
+work. [React's transition contract](https://react.dev/reference/react/startTransition)
+confirms synchronous callback updates receive transition priority. Reject
+arbitrary sleeps, repeated arrows and relaxed assertions. Also reject forcing
+every collision render with `flushSync`: its
+[documented performance and lifecycle limits](https://react.dev/reference/react-dom/flushSync)
+are unnecessary when ordinary scheduling fixes the observed case.
+
+This is a repair of the existing interaction covered below and by the 2026-10-05
+geometry follow-up, rather than a new workflow. Current local product traces,
+controller coverage and the accepted task-insertion research revalidate that
+pattern. Brand, tokens, Figtree, icons, surfaces and shared primitives remain
+applicable. No navigation, modal, permission, storage or capability is added.
+
+Keyboard and pointer destination feedback, Escape cancellation, focus retention,
+optimistic persistence and failed-save rollback must remain complete. Mobile
+touch activation, empty destinations, Braindump and cross-day placement,
+read-only/loading guards, reduced motion and dense-list responsiveness retain
+their contracts. There is no destructive action. Verify the original keyboard
+activation/cancellation and reorder tests on the reference browser/form-factor
+matrix, repeated failed-save rollback and dense pointer performance on desktop,
+and adjacent pointer/touch insertion and quick-link journeys. Remove all browser
+instrumentation before collecting final evidence; provider OAuth certification
+remains a separate final phase.
+
 ## 2026-10-05 keyboard drag geometry follow-up
 
 The #34 full browser gate and an isolated production-build probe reproduce

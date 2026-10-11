@@ -1511,6 +1511,7 @@ test("manages checklist, labels, recurrence, and reminder from task details", as
   await childLabel.check();
   await expect(childLabel).toBeChecked();
   await page.keyboard.press("Escape");
+  await expect(page.locator('[data-slot="popover-content"]')).toHaveCount(0);
   await expect(
     shareOutlineItem.getByRole("button", { name: "Labels for Share outline: Deep work" })
   ).toBeVisible();

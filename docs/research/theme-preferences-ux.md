@@ -481,3 +481,8 @@ CI also exposed a sound-gallery story polling for a status visible for only
 the stable completed state, with a longer synthetic interval for checking
 pending and stop controls. Production recipes, timing, preferences, and the
 gallery implementation are unchanged.
+
+The child-task fixture applies the same completed-popover handoff before
+planning a labelled child. The separately investigated Planner drag feedback
+repair and its regression plan are recorded in
+[the keyboard accessibility brief](./planner-keyboard-accessibility-ux.md#2026-10-11-drag-feedback-scheduling-correction).
