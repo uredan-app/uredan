@@ -974,8 +974,10 @@ the publisher or establish full live certification. The OAuth adapter,
 credential envelope, refresh repository and authenticated account coordinator
 do not prove live provider conformance. Settings, the Available work panel,
 desktop drag placement and versioned browser/MCP capture adapters are present;
-configured-host synthetic verification is complete. Live provider conformance
-and enabled reviewed issue creation remain incomplete. Keep
+configured-host synthetic verification is complete. The configured-default v2
+review, minimal publisher and inline confirmation/retained-result composition
+are implemented. Complete live provider and deployed connector certification
+remain pending. Keep
 `UREDAN_LINEAR_ENABLED=false` and `UREDAN_LINEAR_ISSUE_CREATE_ENABLED=false`
 outside a recorded synthetic validation cohort until the complete live rollout
 evidence passes. Do not enable these gates merely because registration, a
@@ -1001,6 +1003,19 @@ to bind/disclose the configured team default or Triage. Frozen v1 remains exact;
 preparation and metadata retain false publication/evidence flags. Task details
 composes explicit Create and retained-result recovery through the installed v2
 publisher; all production rollout gates remain default-off.
+
+The owner's [final live-validation clarification](./adr/0052-linear-work-sources-and-reviewed-issue-creation.md#final-live-validation-sequencing-clarification-2026-10-11)
+places remaining live tests and production setup after implementation. A test
+owner is an ordinary authenticated Uredan account selected for the protected
+allowlist and labeled test tasks; no new account type is required. Choose an
+existing suitable account at that phase, with a disposable account for
+account-deletion scenarios. Production account selection, OAuth app approval
+and the deferred second Linear identity do not block code work, required PR
+checks or default-off protected deployment. The
+[implementation audit](./research/linear-production-validation-2026-10-11.md#implementation-readiness-audit-2026-10-11)
+separates merged mechanisms from outstanding final evidence. Separate production
+credentials/keys and individual consent remain required before the first live
+cohort test; the current disabled deployment does not supply them.
 
 V2 mutation fields are exactly the reserved UUID v4, team, optional project,
 edited title and reviewed description including the Uredan backlink. There is

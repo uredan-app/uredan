@@ -292,6 +292,30 @@ identity. Preserve each pending verdict in LIN-08/LIN-12, the exact release SHA,
 cohort/gate state and rollback evidence. General availability and epic closure
 still require both requested directions and the complete remaining evidence.
 
+### Final live validation sequencing clarification, 2026-10-11
+
+The owner clarified that all remaining live testing should happen after the
+implementation work. Continue code, review, required automated checks, protected
+merges and default-off deployment without waiting for production test-account
+selection, OAuth setup approval or the second Linear identity. Those setup steps
+belong to the final live-validation phase. This does not waive required PR checks
+or turn an untested provider combination into a passing verdict.
+
+A validation owner means an ordinary authenticated Uredan account explicitly
+named in the rollout allowlist and used for labeled test tasks. It is not a new
+account type and does not require creating another account for ordinary
+read/create smoke. An existing suitable account can be used; account-deletion
+tests require a disposable account. Select the actual account and individually
+consenting Linear identity when the final phase begins. Separate production
+OAuth credentials and independent production keyrings remain required then.
+
+Record merged implementation and outstanding live certification separately in
+LIN-02/LIN-03/LIN-08/LIN-11/LIN-12. Leave unfinished acceptance criteria open;
+neither moving the tests later nor completing a code audit closes the epic or
+authorizes broader availability. The
+[implementation-readiness audit](../research/linear-production-validation-2026-10-11.md#implementation-readiness-audit-2026-10-11)
+maps the current merged code and existing checks to the final-phase requirements.
+
 ## Disabled manifest registration, 2026-10-11
 
 Register the existing reviewed Linear v1 manifest and append canonical SHA-256
