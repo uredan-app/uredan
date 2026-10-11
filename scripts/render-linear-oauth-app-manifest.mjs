@@ -7,7 +7,7 @@ import { PRODUCTION_APP_ORIGIN, PRODUCTION_WEB_ORIGIN } from "./check-environmen
 const schemaUrl = "https://linear.app/.well-known/oauth-app-manifest.schema.json";
 const setupUrl = "https://linear.app/settings/api/applications/new";
 const callbackPath = "/api/integrations/linear/callback";
-const environments = ["development", "preview"];
+const environments = ["development", "preview", "production"];
 
 export function renderLinearOAuthAppManifest(input) {
   if (
@@ -20,16 +20,22 @@ export function renderLinearOAuthAppManifest(input) {
   }
   const { environment, origin, distribution = "private" } = input;
   if (!environments.includes(environment) || !["private", "public"].includes(distribution)) {
-    throw new Error("Choose a development/preview environment and private/public distribution.");
+    throw new Error(
+      "Choose a development/preview/production environment and private/public distribution."
+    );
   }
+  const originError =
+    environment === "production"
+      ? "Use the exact pinned production application origin."
+      : "Use an exact nonproduction application origin.";
   if (typeof origin !== "string") {
-    throw new Error("Use an exact nonproduction application origin.");
+    throw new Error(originError);
   }
   let appUrl;
   try {
     appUrl = new URL(origin);
   } catch {
-    throw new Error("Use an exact nonproduction application origin.");
+    throw new Error(originError);
   }
   const localHttp =
     environment === "development" && appUrl.protocol === "http:" && appUrl.hostname === "localhost";
@@ -39,12 +45,14 @@ export function renderLinearOAuthAppManifest(input) {
     appUrl.username ||
     appUrl.password ||
     (appUrl.protocol !== "https:" && !localHttp) ||
-    [new URL(PRODUCTION_APP_ORIGIN).hostname, new URL(PRODUCTION_WEB_ORIGIN).hostname].includes(
-      appUrl.hostname
-    ) ||
+    (environment === "production"
+      ? origin !== PRODUCTION_APP_ORIGIN
+      : [new URL(PRODUCTION_APP_ORIGIN).hostname, new URL(PRODUCTION_WEB_ORIGIN).hostname].includes(
+          appUrl.hostname
+        )) ||
     (environment === "preview" && appUrl.hostname === "localhost")
   ) {
-    throw new Error("Use an exact nonproduction application origin.");
+    throw new Error(originError);
   }
   return {
     $schema: schemaUrl,
@@ -52,7 +60,12 @@ export function renderLinearOAuthAppManifest(input) {
     distribution,
     developer: { name: "Uredan" },
     oauth: {
-      client_name: environment === "development" ? "Uredan Development" : "Uredan Preview",
+      client_name:
+        environment === "development"
+          ? "Uredan Development"
+          : environment === "preview"
+            ? "Uredan Preview"
+            : "Uredan Production Validation",
       client_uri: PRODUCTION_WEB_ORIGIN,
       redirect_uris: [new URL(callbackPath, origin).toString()],
       grant_types: ["authorization_code"]
@@ -85,7 +98,7 @@ function optionsFromArguments(args) {
   }
   if (!options.environment || !options.origin || !options.output) {
     throw new Error(
-      "Usage: pnpm linear:oauth:manifest --environment development|preview --origin <exact-origin> --output <new-file> [--distribution private|public] [--format json|setup-url]"
+      "Usage: pnpm linear:oauth:manifest --environment development|preview|production --origin <exact-origin> --output <new-file> [--distribution private|public] [--format json|setup-url]"
     );
   }
   if (options.format && !["json", "setup-url"].includes(options.format)) {
