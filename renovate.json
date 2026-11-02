@@ -1,0 +1,45 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["config:recommended", "helpers:pinGitHubActionDigests"],
+  "dependencyDashboard": true,
+  "baseBranchPatterns": ["main"],
+  "minimumReleaseAge": "1 day",
+  "internalChecksFilter": "strict",
+  "prHourlyLimit": 6,
+  "platformAutomerge": true,
+  "platformCommit": "enabled",
+  "automerge": false,
+  "packageRules": [
+    {
+      "description": "Pin exact npm dependency versions, including pnpm catalog entries",
+      "matchManagers": ["npm"],
+      "matchPackageNames": ["*"],
+      "rangeStrategy": "pin"
+    },
+    {
+      "description": "Keep ranges for engines and peer dependencies",
+      "matchManagers": ["npm"],
+      "matchDepTypes": ["engines", "peerDependencies"],
+      "rangeStrategy": "auto"
+    },
+    {
+      "description": "Only type declarations and browser-test tools may automerge; wait at least three days",
+      "matchManagers": ["npm"],
+      "matchPackageNames": ["@types/*", "@playwright/test", "@axe-core/playwright"],
+      "matchDepTypes": ["devDependencies"],
+      "matchUpdateTypes": ["minor", "patch", "pin", "digest"],
+      "minimumReleaseAge": "3 days",
+      "automerge": true
+    },
+    {
+      "description": "Maintainers merge every GitHub Actions update, including digest updates",
+      "matchManagers": ["github-actions"],
+      "automerge": false
+    },
+    {
+      "description": "Keep Node.js and its declarations on the Node.js 22 runtime used by CI and production; upgrade the runtime together by hand",
+      "matchPackageNames": ["node", "@types/node"],
+      "allowedVersions": "22.x"
+    }
+  ]
+}
