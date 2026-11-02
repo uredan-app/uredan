@@ -6178,7 +6178,7 @@ export function PlannerClient({
     if (!expanded) {
       return cn(
         primaryBacklog && showWeeklyBacklog ? "block min-h-0 w-full max-w-full" : "hidden",
-        "shrink-0 md:flex md:h-full md:w-[5.25rem] md:max-w-none md:items-start md:border-l md:border-border md:pl-2 md:snap-start"
+        "shrink-0 md:flex md:h-full md:w-[5.25rem] md:max-w-none md:items-start md:border-l md:border-border md:pl-2 md:snap-start md:first:border-l-0"
       );
     }
     return cn(
