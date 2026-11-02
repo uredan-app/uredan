@@ -82,4 +82,5 @@ credentials are needed:
 - [Integrations](./docs/integrations.md) and [MCP access](./docs/mcp.md)
 - [Deployment](./docs/deployment.md) and [recovery](./docs/recovery.md)
 - [Testing](./docs/testing.md)
+- [Dependency updates](./docs/dependency-updates.md)
 - [Security policy](./SECURITY.md)
