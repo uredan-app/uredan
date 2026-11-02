@@ -18,6 +18,9 @@ the UIER and Gredice setup with UIER's narrower auto-merge policy:
 The hosted Renovate GitHub App must be installed with access to
 `uredan-app/uredan` before updates and the bot-managed dashboard appear. Keep
 the required `Validate monorepo` check enforced on `main` for platform auto-merge.
+Metadata-only PR edits wait for successful CI proof for the same head, merge
+base, and tree. They retain the stable required-check name without repeating the
+expensive validation lanes or accepting a skipped run as success.
 Validate configuration changes with Renovate's standalone validator:
 
 ```sh

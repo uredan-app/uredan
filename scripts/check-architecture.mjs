@@ -505,6 +505,9 @@ try {
     "name: PostgreSQL and migration integration",
     "name: Browser and product validation",
     "name: Validate monorepo",
+    "node scripts/verify-pr-metadata-ci.mjs",
+    "needs.classify.result == 'skipped'",
+    "needs.classify.result != 'skipped'",
     "needs: [classify, quality, database, product]",
     "pnpm format:changed",
     "node scripts/ci-impact.mjs",
@@ -521,24 +524,37 @@ try {
       );
     }
   }
-  // The classifier and aggregator only run git and node, so they use the cheaper single-CPU runner.
+  const aggregateCondition = workflow
+    .split("\n  validate:\n")[1]
+    ?.match(/^ {4}if: >-\n((?: {6}.+\n)+)/m)?.[1]
+    ?.replace(/\s+/g, " ")
+    .trim();
+  if (
+    aggregateCondition !==
+    "always() && (github.event_name != 'pull_request' || github.event.pull_request.draft == false)"
+  ) {
+    violations.push(
+      `${pullRequestWorkflowPath}: metadata-only edits must run the required aggregator and verify existing CI proof instead of skipping it.`
+    );
+  }
+  // Normal lightweight jobs use the cheaper runner; metadata waits may exceed its 15-minute limit.
   const expectedRunners = {
     classify: "ubuntu-slim",
     quality: "ubuntu-latest",
     database: "ubuntu-latest",
     product: "ubuntu-latest",
-    validate: "ubuntu-slim"
+    validate: "${{ needs.classify.result == 'skipped' && 'ubuntu-latest' || 'ubuntu-slim' }}"
   };
   const actualRunners = Object.fromEntries(
     workflow
       .slice(workflow.indexOf("\njobs:\n"))
       .split(/^ {2}(?=[a-z][a-z0-9_-]*:\s*$)/m)
       .slice(1)
-      .map((job) => [job.slice(0, job.indexOf(":")), job.match(/^ {4}runs-on:\s+(\S+)\s*$/m)?.[1]])
+      .map((job) => [job.slice(0, job.indexOf(":")), job.match(/^ {4}runs-on:\s+(.+?)\s*$/m)?.[1]])
   );
   if (JSON.stringify(actualRunners) !== JSON.stringify(expectedRunners)) {
     violations.push(
-      `${pullRequestWorkflowPath}: pull-request validation must retain one ubuntu-slim classifier, three standard-runner macro-lanes, and one ubuntu-slim required aggregator.`
+      `${pullRequestWorkflowPath}: pull-request validation must retain one ubuntu-slim classifier, three standard-runner macro-lanes, and one required aggregator using ubuntu-slim normally and ubuntu-latest for bounded metadata waits.`
     );
   }
   if (workflow.match(/^\s*runs-on:\s+.+$/gm)?.length !== 5) {

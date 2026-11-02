@@ -423,16 +423,12 @@ jobs:
     needs: [classify, quality, database, product]
     if: >-
       always() &&
-      (
-        github.event_name != 'pull_request' ||
-        (
-          github.event.pull_request.draft == false &&
-          (github.event.action != 'edited' || github.event.changes.base != null)
-        )
-      )
-    runs-on: ubuntu-slim
-    timeout-minutes: 3
+      (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
+    runs-on: ${{ needs.classify.result == 'skipped' && 'ubuntu-latest' || 'ubuntu-slim' }}
+    # Metadata-only edits may wait for the existing 20-minute validation lanes.
+    timeout-minutes: 25
     permissions:
+      actions: read
       contents: read
       statuses: write
     steps:
@@ -440,9 +436,16 @@ jobs:
         if: github.event_name == 'pull_request'
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          ref: ${{ needs.classify.outputs.merge_sha }}
+          ref: ${{ needs.classify.outputs.merge_sha || github.sha }}
+
+      - name: Reuse verified CI for metadata-only edits
+        if: needs.classify.result == 'skipped'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node scripts/verify-pr-metadata-ci.mjs
 
       - name: Require every affected macro-lane to pass
+        if: needs.classify.result != 'skipped'
         env:
           APP_REQUIRED: ${{ needs.classify.outputs.app }}
           BROWSER_REQUIRED: ${{ needs.classify.outputs.browser }}
@@ -477,7 +480,7 @@ jobs:
           echo "All affected CI macro-lanes passed."
 
       - name: Record the successful tested merge
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'pull_request' && needs.classify.result != 'skipped'
         env:
           CI_PULL_REQUEST_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           CI_PULL_REQUEST_MERGE_SHA: ${{ needs.classify.outputs.merge_sha }}
