@@ -34,7 +34,7 @@ jobs:
           github.event.context == 'Vercel – uredan-web'
         )
       )
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-slim
     timeout-minutes: 3
     outputs:
       current: ${{ steps.impact.outputs.current }}

@@ -521,9 +521,24 @@ try {
       );
     }
   }
-  if (workflow.match(/^\s*runs-on:\s+ubuntu-latest\s*$/gm)?.length !== 5) {
+  // The classifier and aggregator only run git and node, so they use the cheaper single-CPU runner.
+  const expectedRunners = {
+    classify: "ubuntu-slim",
+    quality: "ubuntu-latest",
+    database: "ubuntu-latest",
+    product: "ubuntu-latest",
+    validate: "ubuntu-slim"
+  };
+  const actualRunners = Object.fromEntries(
+    workflow
+      .slice(workflow.indexOf("\njobs:\n"))
+      .split(/^ {2}(?=[a-z][a-z0-9_-]*:\s*$)/m)
+      .slice(1)
+      .map((job) => [job.slice(0, job.indexOf(":")), job.match(/^ {4}runs-on:\s+(\S+)\s*$/m)?.[1]])
+  );
+  if (JSON.stringify(actualRunners) !== JSON.stringify(expectedRunners)) {
     violations.push(
-      `${pullRequestWorkflowPath}: pull-request validation must retain one classifier, three macro-lanes, one required aggregator, and standard runners.`
+      `${pullRequestWorkflowPath}: pull-request validation must retain one ubuntu-slim classifier, three standard-runner macro-lanes, and one ubuntu-slim required aggregator.`
     );
   }
   if (workflow.match(/^\s*runs-on:\s+.+$/gm)?.length !== 5) {
