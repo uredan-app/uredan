@@ -391,6 +391,149 @@ describe("additive provider-specific Available work v3", () => {
   });
 });
 
+describe("additive Azure DevOps Available work v4", () => {
+  const azureItem = {
+    id: itemId,
+    provider: "azure_devops" as const,
+    itemKind: "pull_request" as const,
+    title: "Ship sign-in",
+    number: 41,
+    typeLabel: "Pull request",
+    state: { label: "active", category: "active" as const },
+    draft: true,
+    relationship: "review_requested" as const,
+    organization: { id: taskId, name: "Contoso" },
+    project: { id: linkId, name: "Planner" },
+    repository: { id: idempotencyKey, name: "web" },
+    accountLabels: ["Work"],
+    externalUrl: "https://dev.azure.com/contoso/Planner/_git/web/pullrequest/41",
+    providerUpdatedAt: null,
+    lastConfirmedAt: "2026-11-03T10:00:00.000Z",
+    stale: false
+  };
+  const output = {
+    provider: "azure_devops" as const,
+    items: [azureItem],
+    nextCursor: null,
+    sourcesConfigured: true,
+    facets: {
+      accounts: [],
+      organizations: [],
+      projects: [],
+      repositories: [],
+      workItemTypes: [],
+      itemKinds: ["pull_request" as const]
+    }
+  };
+
+  it("uses one owner-scoped projection for browser and MCP with source-read authority only", async () => {
+    const p = ports();
+    const listAvailableV4 = vi.fn(async () => output);
+    p.projections.listAvailableV4 = listAvailableV4;
+    const application = createWorkSourceApplication(p);
+    const input = { provider: "azure_devops" as const, state: "active" as const, pageSize: 50 };
+    expect(
+      await application.listAvailableV4(createTrustedBrowserPrincipal(ownerId), input)
+    ).toEqual(await application.listAvailableV4(principal(["work-sources:read"]), input));
+    expect(listAvailableV4).toHaveBeenCalledWith(ownerId, input);
+    await expect(
+      application.listAvailableV4(principal(["tasks:read", "tasks:write"]), input)
+    ).rejects.toMatchObject({ code: "PERMISSION_DENIED" });
+  });
+
+  it("rejects provider authority, raw queries, and kind-incompatible refinements", async () => {
+    const { workSourceAvailableListV3InputSchema, workSourceAvailableListV4InputSchema } =
+      await import("../src");
+    expect(
+      workSourceAvailableListV3InputSchema.safeParse({ provider: "azure_devops" }).success
+    ).toBe(false);
+    for (const input of [
+      { provider: "azure_devops", ownerId },
+      { provider: "azure_devops", organizationId: "contoso" },
+      { provider: "azure_devops", wiql: "select [System.Id] from WorkItems" },
+      { provider: "azure_devops", projectUrl: "https://dev.azure.com/contoso/Planner" },
+      { provider: "azure_devops", itemKind: "work_item", repositoryId: itemId },
+      { provider: "azure_devops", itemKind: "work_item", relationship: "review_requested" },
+      { provider: "azure_devops", itemKind: "pull_request", workItemType: "Bug" },
+      { provider: "azure_devops", itemKind: "pull_request", state: "proposed" },
+      { provider: "azure_devops", pageSize: 101 }
+    ])
+      expect(workSourceAvailableListV4InputSchema.safeParse(input).success).toBe(false);
+  });
+
+  it("fails closed on a mismatched provider, unsafe link, or inconsistent row", async () => {
+    const p = ports();
+    const application = createWorkSourceApplication(p);
+    const input = { provider: "azure_devops" as const, state: "active" as const, pageSize: 50 };
+    await expect(
+      application.listAvailableV4(principal(["work-sources:read"]), input)
+    ).rejects.toMatchObject({ code: "UNAVAILABLE" });
+    for (const item of [
+      { ...azureItem, externalUrl: "https://evil.example/_git/web/pullrequest/41" },
+      { ...azureItem, externalUrl: `${azureItem.externalUrl}?token=secret` },
+      { ...azureItem, number: 42 },
+      { ...azureItem, repository: null },
+      { ...azureItem, itemKind: "work_item" as const }
+    ]) {
+      p.projections.listAvailableV4 = vi.fn(async () => ({ ...output, items: [item] }));
+      await expect(
+        application.listAvailableV4(principal(["work-sources:read"]), input)
+      ).rejects.toThrow();
+    }
+    p.projections.listAvailableV4 = vi.fn(async () => ({
+      provider: "github" as const,
+      items: [],
+      nextCursor: null,
+      sourcesConfigured: false,
+      facets: { organizations: [], repositories: [] }
+    }));
+    await expect(
+      application.listAvailableV4(principal(["work-sources:read"]), input)
+    ).rejects.toMatchObject({ code: "UNAVAILABLE" });
+  });
+});
+
+describe("scheduled Azure DevOps work sync capability", () => {
+  it("accepts only the trusted scheduler and reports bounded aggregate counts", async () => {
+    const { createAzureDevOpsWorkSyncApplication, createTrustedAzureDevOpsWorkSyncPrincipal } =
+      await import("../src");
+    const sync = vi.fn(async (_owner: string, connectionId: string) => ({
+      accountId: connectionId,
+      status: "deferred" as const,
+      items: 0
+    }));
+    const application = createAzureDevOpsWorkSyncApplication({
+      configured: () => true,
+      dueTargets: async () => [{ ownerId, connectionId: itemId }],
+      sync
+    });
+    await expect(application.run(principal(["work-sources:read"]) as never)).rejects.toMatchObject({
+      code: "AUTHENTICATION_REQUIRED"
+    });
+    await expect(application.run(createTrustedAzureDevOpsWorkSyncPrincipal(), {})).resolves.toEqual(
+      {
+        configured: true,
+        attempted: 1,
+        confirmed: 0,
+        partial: 0,
+        deferred: 1,
+        failed: 0,
+        items: 0,
+        healthy: true
+      }
+    );
+    const duplicateOwner = createAzureDevOpsWorkSyncApplication({
+      configured: () => true,
+      dueTargets: async () => [
+        { ownerId, connectionId: itemId },
+        { ownerId, connectionId: taskId }
+      ],
+      sync
+    });
+    await expect(duplicateOwner.run(createTrustedAzureDevOpsWorkSyncPrincipal())).rejects.toThrow();
+  });
+});
+
 type CaptureV2 = NonNullable<NonNullable<WorkSourceApplicationPorts["mutations"]>["createTaskV2"]>;
 
 describe("versioned provider-neutral task capture", () => {

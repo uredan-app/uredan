@@ -212,6 +212,18 @@ export {
   workSourceAvailableListV2OutputSchema,
   workSourceAvailableListV3InputSchema,
   workSourceAvailableListV3OutputSchema,
+  workSourceAvailableListV4InputSchema,
+  workSourceAvailableListV4OutputSchema,
+  azureDevOpsAvailableWorkItemV1Schema,
+  azureDevOpsAvailableListV1InputSchema,
+  azureDevOpsAvailableListV1OutputSchema,
+  azureDevOpsAvailableFacetsV1Schema,
+  azureDevOpsExternalUrlSchema,
+  type AzureDevOpsAvailableWorkItemV1,
+  type AzureDevOpsAvailableListV1Input,
+  type AzureDevOpsAvailableListV1Output,
+  type WorkSourceAvailableListV4Input,
+  type WorkSourceAvailableListV4Output,
   linearAvailableWorkItemV3Schema,
   linearAvailableListV3InputSchema,
   linearAvailableFacetsV3Schema,
@@ -666,6 +678,7 @@ export * as taskAdvancedShared from "./tasks/advanced/shared";
 export * from "./integrations/linear/retention-v1";
 
 export * from "./integrations/linear/reconciliation-v1";
+export * from "./integrations/azure-devops/work-sync-v1";
 
 export * from "./issue-reviews/schemas";
 export * from "./issue-reviews/schemas-v2";

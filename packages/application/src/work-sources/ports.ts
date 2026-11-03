@@ -12,10 +12,16 @@ import type {
   WorkSourceAvailableListV2Input,
   WorkSourceAvailableListV2Output,
   WorkSourceAvailableListV3Input,
-  WorkSourceAvailableListV3Output
+  WorkSourceAvailableListV3Output,
+  WorkSourceAvailableListV4Input,
+  WorkSourceAvailableListV4Output
 } from "./schemas";
 
 export interface WorkSourceProjectionPort {
+  listAvailableV4?(
+    ownerId: string,
+    input: WorkSourceAvailableListV4Input
+  ): Promise<WorkSourceAvailableListV4Output>;
   listAvailableV3?(
     ownerId: string,
     input: WorkSourceAvailableListV3Input

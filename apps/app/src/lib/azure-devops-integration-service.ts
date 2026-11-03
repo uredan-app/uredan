@@ -7,13 +7,17 @@ import {
   type AzureDevOpsReadPortV1
 } from "@uredan/application";
 import {
+  createAzureDevOpsWorkRepository,
   createIntegrationConnectionRepository,
+  createIntegrationItemRepository,
   createIntegrationResourceRepository,
   IntegrationConnectionError,
   IntegrationResourceError,
   type IntegrationConnectionProjection,
   type IntegrationConnectionDiscoveryClaim,
+  type AzureDevOpsWorkRepository,
   type IntegrationConnectionRepository,
+  type IntegrationItemRepository,
   type IntegrationResourceRepository,
   type IntegrationResourceDiscoveryOmissionProjection,
   type IntegrationResourceObservationProjection,
@@ -39,6 +43,11 @@ import {
   createAzureDevOpsReadProvider,
   AzureDevOpsReadProviderError
 } from "./azure-devops-read-provider";
+import {
+  synchronizeAzureDevOpsScopes,
+  type AzureDevOpsSyncReadPort,
+  type AzureDevOpsSyncScope
+} from "./azure-devops-work-sync";
 import { annotateRouteTelemetry } from "./route-telemetry";
 import {
   decryptWorkSourceSecret,
@@ -52,6 +61,9 @@ const OAUTH_TTL_MILLISECONDS = 15 * 60_000;
 const ACCESS_TOKEN_REFRESH_WINDOW_MILLISECONDS = 60_000;
 const MAXIMUM_RESOURCES_PER_CONNECTION = 500;
 const MAXIMUM_PROJECT_PAGES_PER_ORGANIZATION = 10;
+const WORK_SYNC_LEASE_MILLISECONDS = 5 * 60_000;
+const WORK_SYNC_BASE_BACKOFF_MILLISECONDS = 5 * 60_000;
+const WORK_SYNC_MAXIMUM_BACKOFF_MILLISECONDS = 60 * 60_000;
 
 const oauthPayloadSchema = z
   .object({
@@ -92,7 +104,8 @@ const resourceSelectionSchema = z
 type AzureDevOpsSettingsReadPort = Pick<
   AzureDevOpsReadPortV1,
   "getProfile" | "listAccounts" | "resolveResourceArea" | "listProjectsPage" | "listRepositories"
->;
+> &
+  Partial<AzureDevOpsSyncReadPort>;
 
 type StoredGrant = z.output<typeof storedGrantSchema>;
 
@@ -178,6 +191,12 @@ class AzureDevOpsSemanticIdentityError extends Error {
 type Dependencies = Readonly<{
   connections?: IntegrationConnectionRepository;
   resources?: IntegrationResourceRepository;
+  items?: Pick<IntegrationItemRepository, "replaceItems">;
+  work?: Pick<
+    AzureDevOpsWorkRepository,
+    "collectionConfirmations" | "recordSyncOutcome" | "syncState"
+  >;
+  random?: () => number;
   environment?: AzureDevOpsIntegrationEnvironment;
   fetchProvider?: typeof fetch;
   now?: () => Date;
@@ -410,6 +429,18 @@ function resourceDirectionAvailability(input: {
   };
 }
 
+function isSyncReadPort(
+  port: AzureDevOpsSettingsReadPort
+): port is AzureDevOpsSettingsReadPort & AzureDevOpsSyncReadPort {
+  return (
+    typeof port.listWorkItemTypes === "function" &&
+    typeof port.listWorkItemStates === "function" &&
+    typeof port.queryActiveWorkItemIds === "function" &&
+    typeof port.readWorkItemsBatch === "function" &&
+    typeof port.listPullRequestsPage === "function"
+  );
+}
+
 function localPersistenceConflict(error: unknown): boolean {
   return (
     error instanceof IntegrationConnectionError ||
@@ -421,6 +452,9 @@ function localPersistenceConflict(error: unknown): boolean {
 export function createAzureDevOpsIntegrationService(dependencies: Dependencies = {}) {
   const connections = dependencies.connections ?? createIntegrationConnectionRepository();
   const resources = dependencies.resources ?? createIntegrationResourceRepository();
+  let items = dependencies.items;
+  let work = dependencies.work;
+  const random = dependencies.random ?? Math.random;
   const environment = dependencies.environment ?? process.env;
   const fetchProvider = dependencies.fetchProvider ?? fetch;
   const now = dependencies.now ?? (() => new Date());
@@ -1395,6 +1429,356 @@ export function createAzureDevOpsIntegrationService(dependencies: Dependencies =
         return { selected: selectedResource.selected, version: selectedResource.version };
       } catch (error) {
         throw serviceError(error);
+      }
+    },
+
+    /**
+     * Scheduled Boards/Repos observation refresh for one connection. It holds
+     * the connection's discovery lease, so it never overlaps a Settings refresh,
+     * and only replaces bounded item projections; tasks and links are untouched.
+     */
+    async syncWork(
+      ownerId: string,
+      connectionIdValue: string
+    ): Promise<{
+      accountId: string;
+      status: "confirmed" | "partial" | "coalesced" | "deferred" | "failed";
+      items: number;
+    }> {
+      const connectionId = z.uuid().parse(connectionIdValue);
+      const resolved = config();
+      if (
+        !resolveAzureDevOpsRolloutState(environment, ownerId).available ||
+        !resolved.oauth ||
+        (!resolved.boardsEnabled && !resolved.reposEnabled)
+      ) {
+        return { accountId: connectionId, status: "deferred", items: 0 };
+      }
+      items ??= createIntegrationItemRepository();
+      work ??= createAzureDevOpsWorkRepository();
+      const itemRepository = items;
+      const workRepository = work;
+      const connection = await connections.getConnection(ownerId, connectionId);
+      if (!connection) {
+        throw new AzureDevOpsIntegrationServiceError(
+          "not_found",
+          "Azure DevOps account not found."
+        );
+      }
+      const attemptedAt = now();
+      const previousFailures = (await workRepository.syncState(ownerId, connectionId))
+        ?.consecutiveFailures;
+
+      function backoff(failures: number, floor: Date | null): Date {
+        const exponent = Math.min(Math.max(failures - 1, 0), 10);
+        const base = Math.min(
+          WORK_SYNC_MAXIMUM_BACKOFF_MILLISECONDS,
+          WORK_SYNC_BASE_BACKOFF_MILLISECONDS * 2 ** exponent
+        );
+        const next = new Date(attemptedAt.getTime() + Math.round(base * (0.8 + random() * 0.4)));
+        const ceiling = new Date(attemptedAt.getTime() + 86_400_000);
+        const deferred = floor && floor > next ? floor : next;
+        return deferred > ceiling ? ceiling : deferred;
+      }
+
+      async function recordOutcome(input: {
+        outcome: "confirmed" | "partial" | "deferred" | "failed";
+        statusReason: string | null;
+        failedScopes: number;
+        retryAt?: Date | null;
+      }) {
+        const failed = input.outcome !== "confirmed";
+        const consecutiveFailures = failed ? Math.min((previousFailures ?? 0) + 1, 1_000) : 0;
+        await workRepository.recordSyncOutcome(ownerId, connectionId, {
+          expectedGrantRevision: connection!.grantRevision,
+          outcome: input.outcome,
+          statusReason: input.statusReason,
+          failedScopes: Math.min(input.failedScopes, 1_000),
+          consecutiveFailures,
+          nextSyncAt: failed ? backoff(consecutiveFailures, input.retryAt ?? null) : attemptedAt,
+          attemptedAt
+        });
+      }
+
+      let activeClaim: IntegrationConnectionDiscoveryClaim | null = null;
+      let claimSettled = false;
+      try {
+        const claimResult = await connections.claimConnectionDiscovery(ownerId, connection.id, {
+          expectedGrantRevision: connection.grantRevision,
+          now: attemptedAt,
+          leaseMilliseconds: WORK_SYNC_LEASE_MILLISECONDS
+        });
+        if (claimResult.kind === "coalesced") {
+          return { accountId: connectionId, status: "coalesced", items: 0 };
+        }
+        if (claimResult.kind === "deferred") {
+          await recordOutcome({
+            outcome: "deferred",
+            statusReason: "rate_limited",
+            failedScopes: 0,
+            retryAt: claimResult.retryAt
+          });
+          return { accountId: connectionId, status: "deferred", items: 0 };
+        }
+        activeClaim = claimResult.claim;
+        const claimToken = activeClaim.claimToken;
+        const usable = await usableGrant(ownerId, activeClaim.connection, resolved, claimToken);
+        activeClaim = { ...activeClaim, connection: usable.connection };
+        const current = usable.connection;
+        const provider = readProviderFactory({
+          accessToken: usable.stored.accessToken,
+          fetch: fetchProvider
+        });
+        if (!isSyncReadPort(provider)) {
+          throw new AzureDevOpsIntegrationServiceError(
+            "unavailable",
+            "Azure DevOps work discovery is unavailable."
+          );
+        }
+        await renewDiscoveryClaim(ownerId, current, claimToken);
+        const profile = honorRetryHint(await provider.getProfile(), "profile_get");
+        if (profile.value.id !== usable.stored.profileId) {
+          throw new AzureDevOpsSemanticIdentityError("identity_mismatch");
+        }
+
+        const resourceRows = await resources.listResources(ownerId, current.id);
+        const omissionRows = await resources.listResourceOmissions(ownerId, current.id);
+        const confirmations = await workRepository.collectionConfirmations(ownerId, current.id);
+        const byId = new Map(resourceRows.map((resource) => [resource.resourceId, resource]));
+        const omitted = new Set(
+          omissionRows
+            .filter((omission) => omission.confirmedGrantRevision === current.grantRevision)
+            .map((omission) => omission.parentResourceId)
+        );
+        const usableResource = (
+          resource: IntegrationResourceObservationProjection | undefined,
+          type: "organization" | "project" | "repository"
+        ): resource is IntegrationResourceObservationProjection =>
+          Boolean(
+            resource &&
+            resource.resourceType === type &&
+            resource.selected &&
+            resource.providerAvailable &&
+            resource.lifecycleState === "available" &&
+            resource.confirmedGrantRevision === current.grantRevision
+          );
+        const planned: Array<{
+          resourceId: string;
+          scope: AzureDevOpsSyncScope;
+          versions: { scope: number; parent: number; root: number | null };
+        }> = [];
+        for (const resource of resourceRows) {
+          if (resource.resourceType === "project" && resolved.boardsEnabled) {
+            const organization = byId.get(resource.parentResourceId ?? "");
+            if (
+              !usableResource(resource, "project") ||
+              !usableResource(organization, "organization")
+            )
+              continue;
+            planned.push({
+              resourceId: resource.resourceId,
+              versions: { scope: resource.version, parent: organization.version, root: null },
+              scope: {
+                kind: "project",
+                organization: {
+                  azureId: organization.immutableResourceId,
+                  label: organization.label
+                },
+                project: { azureId: resource.immutableResourceId, label: resource.label },
+                repository: null
+              }
+            });
+          }
+          if (resource.resourceType === "repository" && resolved.reposEnabled) {
+            const project = byId.get(resource.parentResourceId ?? "");
+            const organization = project ? byId.get(project.parentResourceId ?? "") : undefined;
+            if (
+              !usableResource(resource, "repository") ||
+              !usableResource(project, "project") ||
+              !usableResource(organization, "organization") ||
+              omitted.has(project.resourceId) ||
+              omitted.has(organization.resourceId)
+            )
+              continue;
+            planned.push({
+              resourceId: resource.resourceId,
+              versions: {
+                scope: resource.version,
+                parent: project.version,
+                root: organization.version
+              },
+              scope: {
+                kind: "repository",
+                organization: {
+                  azureId: organization.immutableResourceId,
+                  label: organization.label
+                },
+                project: { azureId: project.immutableResourceId, label: project.label },
+                repository: { azureId: resource.immutableResourceId, label: resource.label }
+              }
+            });
+          }
+        }
+        planned.sort(
+          (left, right) =>
+            (confirmations.get(left.resourceId)?.getTime() ?? Number.NEGATIVE_INFINITY) -
+              (confirmations.get(right.resourceId)?.getTime() ?? Number.NEGATIVE_INFINITY) ||
+            left.resourceId.localeCompare(right.resourceId)
+        );
+        const plannedByScope = new Map(planned.map((entry) => [entry.scope, entry]));
+
+        const result = await synchronizeAzureDevOpsScopes({
+          port: provider,
+          scopes: planned.map(({ scope }) => scope),
+          verifiedProfileId: profile.value.id,
+          now,
+          renew: () => renewDiscoveryClaim(ownerId, current, claimToken),
+          async persist(scope, observed, confirmedAt) {
+            const entry = plannedByScope.get(scope)!;
+            await itemRepository.replaceItems(ownerId, current.id, {
+              expectedProviderSubjectId: current.providerSubjectId,
+              expectedGrantRevision: current.grantRevision,
+              expectedScopeObservationVersions: entry.versions,
+              scope: {
+                providerInstanceId: scope.organization.azureId,
+                resourceType: scope.kind,
+                immutableResourceId: (scope.repository ?? scope.project).azureId
+              },
+              itemKind: scope.kind === "project" ? "work_item" : "pull_request",
+              items: observed.map((item) => ({
+                identity: {
+                  provider: "azure_devops" as const,
+                  providerInstanceId: item.identity.providerInstanceId,
+                  resourceType: item.itemKind === "pull_request" ? "pull_request" : "work_item",
+                  immutableResourceId: item.identity.immutableResourceId,
+                  sourceIdentityDigest: createIntegrationSourceIdentityDigestV1({
+                    ownerId,
+                    identity: item.identity
+                  })
+                },
+                itemKind: item.itemKind === "pull_request" ? "pull_request" : "work_item",
+                sourceNumber: item.sourceNumber,
+                title: item.title,
+                providerTypeLabel: item.providerTypeLabel,
+                providerState: item.providerState,
+                lifecycleState: item.lifecycleState,
+                relationship: item.relationship,
+                containers: item.containers,
+                externalUrl: item.externalUrl,
+                revision: item.revision,
+                projectionDigest: item.projectionDigest,
+                providerCreatedAt: item.providerCreatedAt ? new Date(item.providerCreatedAt) : null,
+                providerUpdatedAt: item.providerUpdatedAt ? new Date(item.providerUpdatedAt) : null,
+                providerClosedAt: item.providerClosedAt ? new Date(item.providerClosedAt) : null,
+                availableForCapture: item.availableForCapture
+              })),
+              confirmedAt
+            });
+          }
+        });
+
+        if (result.stop?.reason === "reconnect_required") {
+          throw new AzureDevOpsReadProviderError("reconnect_required", "profile_get");
+        }
+        if (
+          result.stop?.reason === "rate_limited" ||
+          result.stop?.reason === "provider_unavailable"
+        ) {
+          throw new AzureDevOpsReadProviderError(
+            result.stop.reason,
+            "profile_get",
+            result.stop.retryAt
+          );
+        }
+        const outcome = result.failures.length > 0 ? "partial" : ("confirmed" as const);
+        await recordOutcome({
+          outcome,
+          statusReason:
+            result.failures[0]?.reason ??
+            (result.stop?.reason === "item_quota" ? "item_quota" : null),
+          failedScopes: result.failures.length
+        });
+        return { accountId: connectionId, status: outcome, items: result.items };
+      } catch (error) {
+        recordIntegrationFailure("work_sync", providerFailureReason(error));
+        const permissionFailure =
+          error instanceof AzureDevOpsSemanticIdentityError ||
+          (error instanceof AzureDevOpsEntraProviderError &&
+            ["invalid_grant", "reconnect_required"].includes(error.code)) ||
+          (error instanceof AzureDevOpsReadProviderError &&
+            ["permission_required", "reconnect_required"].includes(error.code));
+        const retryAt =
+          error instanceof AzureDevOpsReadProviderError &&
+          error.code === "rate_limited" &&
+          error.retryAt &&
+          error.retryAt > now()
+            ? error.retryAt
+            : null;
+        if (activeClaim && !localPersistenceConflict(error)) {
+          try {
+            if (permissionFailure) {
+              await recordDiscoveryFailure(
+                ownerId,
+                activeClaim.connection,
+                activeClaim.claimToken,
+                error
+              );
+              claimSettled = true;
+            } else if (retryAt) {
+              // Provider throttling applies to every request from this
+              // connection, including a later Settings refresh.
+              const settled = await connections.completeConnectionDiscoveryClaim(
+                ownerId,
+                activeClaim.connection.id,
+                {
+                  claimToken: activeClaim.claimToken,
+                  expectedGrantRevision: activeClaim.connection.grantRevision,
+                  health: activeClaim.connection.health,
+                  state: activeClaim.connection.state,
+                  statusReason: activeClaim.connection.statusReason,
+                  consecutiveFailures: activeClaim.connection.consecutiveFailures,
+                  retryNotBefore: retryAt,
+                  now: now()
+                }
+              );
+              claimSettled = Boolean(settled);
+            }
+          } catch (healthError) {
+            recordIntegrationFailure("health_persistence", providerFailureReason(healthError));
+          }
+        }
+        try {
+          await recordOutcome({
+            outcome: retryAt ? "deferred" : "failed",
+            statusReason: retryAt
+              ? "rate_limited"
+              : permissionFailure
+                ? "permission_required"
+                : localPersistenceConflict(error)
+                  ? "conflict"
+                  : "provider_unavailable",
+            failedScopes: 0,
+            retryAt
+          });
+        } catch (stateError) {
+          recordIntegrationFailure("sync_state_persistence", providerFailureReason(stateError));
+        }
+        return {
+          accountId: connectionId,
+          status: retryAt ? "deferred" : "failed",
+          items: 0
+        };
+      } finally {
+        if (activeClaim && !claimSettled) {
+          try {
+            await connections.releaseConnectionDiscoveryClaim(ownerId, activeClaim.connection.id, {
+              claimToken: activeClaim.claimToken,
+              now: now()
+            });
+          } catch (releaseError) {
+            recordIntegrationFailure("claim_release", providerFailureReason(releaseError));
+          }
+        }
       }
     },
 
