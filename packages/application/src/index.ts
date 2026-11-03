@@ -403,6 +403,12 @@ export {
   gmailGateNamesV1,
   gmailProviderManifestV1
 } from "./integrations/provider-manifests/gmail-v1";
+export { slackProviderManifestV1 } from "./integrations/provider-manifests/slack-v1";
+export * from "./integrations/slack/contract-v1";
+export * from "./integrations/slack/request-verification-v1";
+export * from "./integrations/slack/installation-v1";
+export * from "./integrations/slack/oauth-v1";
+export * from "./integrations/slack/lifecycle-event-v1";
 export {
   containsUnsafeGmailTextCodePointV1,
   gmailAddOnCaptureScopesV1,

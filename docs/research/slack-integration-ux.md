@@ -215,6 +215,35 @@ provider-owned handoff and account-administration exemption accepted by ADR 0012
 or failure returns to the exact initiating action. A duplicate binding focuses
 the existing section.
 
+#### Installation and binding foundation (SLACK-02)
+
+The first implementation slice for
+[#406](https://github.com/uredan-app/uredan/issues/406) is an inert,
+deterministic foundation with no user-visible change, so this brief remains the
+UX gate for the later Settings slice. It records three binding decisions that
+the Settings and shortcut slices must reuse:
+
+- **Installer binding.** Settings **Connect Slack** runs `oauth.v2.access` with
+  bot scopes only. Slack's authorizing user is bound to the Uredan owner whose
+  validated session created the expiring OAuth state. No user token is issued
+  or stored.
+- **Coworker binding.** An unbound member's private **Connect Uredan** path
+  opens Settings with no Slack identifier in the URL. The member signs in to
+  Uredan and then proves their Slack user through Sign in with Slack requesting
+  only `openid`. Both proofs belong to one session-bound OAuth transaction, so
+  a forwarded link cannot bind someone else's Slack user. The identity token is
+  used once for user, workspace, and Enterprise IDs and then discarded.
+- **One owner per Slack user.** Each installation-and-user pair binds to at
+  most one Uredan owner. A second owner sees a generic
+  **Already connected to another Uredan account** outcome that does not
+  identify the other owner, and must disconnect the first binding before
+  moving it.
+
+A Slack Connect member whose home workspace differs from a workspace-level
+installation is never offered a binding through that installation. Uninstall
+revokes the shared credential and every dependent binding; each member
+reconnects individually after a reinstall.
+
 ### Selected-message capture
 
 The message shortcut handler verifies Slack's signature against the untouched
