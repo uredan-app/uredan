@@ -32,6 +32,21 @@ online/read-only behavior, owner/date state, and browser/MCP authority follow
 [ADR 0041](../adr/0041-daily-capacity-and-guided-planning.md) and the complete
 [UX impact brief](../research/daily-capacity-planning-ritual-ux.md).
 
+## Repeated-rollover coaching
+
+Rollover stays automatic and silent. Saved-local Today's column may show one
+quiet `RolloverCoachingNotice` region per local day. It sits below the composer,
+for the visible, incomplete task with the most carry-overs, once that task has
+carried forward at least three times. The notice offers **Keep today**,
+**Reschedule**, **Complete**, and **Move to Braindump**. Each choice uses the
+existing day picker, completion, or move path, and the notice never changes a
+task by itself. Do not show a count, warning color, streak, or words such as
+"overdue", "late", or "again". Do not show it while access is read-only.
+Acknowledgement is device-local presentation state: the same task returns only
+after three more carry-overs. Threshold, focus return, failure, and responsive
+rules are recorded in the
+[UX impact brief](../research/repeated-rollover-coaching-ux.md).
+
 ## Task capture, detail actions, and Today recovery UX impact
 
 ### User outcome and frequency

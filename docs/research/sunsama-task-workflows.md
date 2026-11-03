@@ -56,6 +56,7 @@ but are not necessary to test Uredan’s core promise.
 | Planned-time workload               | Each day header sums remaining planned minutes                          |
 | Unfinished-task review              | Incomplete past tasks roll to the local current day                     |
 | Rollover awareness                  | Task rows show a neutral rollover count                                 |
+| Repeated-rollover backlog advice    | One optional Today notice offers keep, reschedule, complete, Braindump  |
 | Task ordering                       | Pointer, touch-hold, and keyboard reordering                            |
 | Overload reduction                  | Weekly Backlog holds rough intent; no placement removes intent          |
 | Projects or channels                | One-level Lists live in Tasks and do not compete with daily planning    |

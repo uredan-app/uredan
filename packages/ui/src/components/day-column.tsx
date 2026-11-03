@@ -40,6 +40,8 @@ export type DayColumnProps = {
   plannedRepeatDismissDisabledReason?: string;
   plannedRepeatPendingKeys?: ReadonlySet<string>;
   calendarEvents?: ReactNode;
+  /** One quiet, optional notice shown above the day's events and tasks. */
+  notice?: ReactNode;
   children?: ReactNode;
   onAddTask?: TaskComposerProps["onSubmit"];
   composerDueOptions?: TaskDayOption[];
@@ -103,6 +105,7 @@ function DayColumn({
   plannedRepeatDismissDisabledReason,
   plannedRepeatPendingKeys,
   calendarEvents,
+  notice,
   children,
   onAddTask,
   composerDueOptions,
@@ -324,6 +327,8 @@ function DayColumn({
             )}
           />
         ) : null}
+
+        {notice ? <div data-slot="day-column-notice">{notice}</div> : null}
 
         {calendarEvents ? (
           <div data-slot="calendar-event-cards" className="grid gap-1.5">

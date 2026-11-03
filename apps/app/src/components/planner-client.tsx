@@ -61,6 +61,7 @@ import {
 import { completedTaskIds, restackCompletedPlanTiming } from "@/lib/completed-plan-order";
 import { tomorrowTaskInsertionIndex } from "@/lib/tomorrow-task-order";
 import { instantForLocalDateMinutes } from "@/lib/zoned-date";
+import { selectRolloverCoachingTask, useRolloverCoaching } from "@/lib/rollover-coaching";
 import {
   recoverPlannerReplicaSession,
   type PlannerReplica,
@@ -197,6 +198,7 @@ import {
   OfflineCaptureStatus,
   QuickAddPanel,
   QuickAddPopup,
+  RolloverCoachingNotice,
   Select,
   SelectContent,
   SelectItem,
@@ -5428,6 +5430,58 @@ export function PlannerClient({
     ) as PlannerTaskGroups;
   }, [groups, plannerQuickLinkFilter, today]);
   const displayedBraindumpTasks = displayedPlannerGroups[BRAINDUMP_GROUP] ?? [];
+  const [rolloverCoachingState, acknowledgeRolloverCoachingTask] = useRolloverCoaching(
+    user.id ?? user.email
+  );
+  const rolloverCoachingTask = useMemo(
+    () =>
+      selectRolloverCoachingTask(displayedPlannerGroups[today] ?? [], {
+        today,
+        readOnly,
+        state: rolloverCoachingState
+      }),
+    [displayedPlannerGroups, readOnly, rolloverCoachingState, today]
+  );
+
+  function renderRolloverCoachingNotice(date: string) {
+    if (date !== today || !rolloverCoachingTask) return undefined;
+    const task = rolloverCoachingTask;
+    const acknowledge = () => acknowledgeRolloverCoachingTask(task, today);
+    // Every choice reuses an authoritative mutation path; the notice never changes a task itself.
+    return (
+      <RolloverCoachingNotice
+        key={task.id}
+        taskTitle={task.title}
+        currentDate={today}
+        rescheduleOptions={taskDayOptions}
+        disabled={placementControlsDisabled}
+        disabledReason={
+          placementControlsDisabled
+            ? "Task planning actions are temporarily unavailable."
+            : undefined
+        }
+        onKeep={() => {
+          acknowledge();
+          setActionAnnouncement(`Kept ${task.title} on Today.`);
+          focusTask(task.id, today);
+        }}
+        onReschedule={async (destination) => {
+          await moveTaskToGroup(task, destination);
+          acknowledge();
+        }}
+        onComplete={async () => {
+          const completed = await toggleTask(task, { notifyFailure: false, focusFailure: false });
+          if (!completed) throw new Error("The task was not completed.");
+          acknowledge();
+          focusTask(task.id, today);
+        }}
+        onReturnToBraindump={async () => {
+          await moveTaskToGroup(task, null);
+          acknowledge();
+        }}
+      />
+    );
+  }
   const activeBraindumpTasks = braindumpTasks.filter((task) => !task.completed);
   const displayedActiveBraindumpTasks = displayedBraindumpTasks.filter((task) => !task.completed);
   const displayedCompletedBraindumpTasks =
@@ -7180,6 +7234,7 @@ export function PlannerClient({
                                 dateAccessibleLabel={dateLabels[date] ?? date}
                                 tasks={dayTasks}
                                 calendarEvents={calendarEventContent}
+                                notice={dateLoaded ? renderRolloverCoachingNotice(date) : undefined}
                                 plannedRepeatPreviews={
                                   dateLoaded ? plannedRepeatPreviewsByDate[date] : undefined
                                 }

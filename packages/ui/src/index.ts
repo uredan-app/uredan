@@ -38,6 +38,7 @@ export * from "./components/popover";
 export * from "./components/pricing-card";
 export * from "./components/quick-add-panel";
 export * from "./components/quick-add-popup";
+export * from "./components/rollover-coaching-notice";
 export * from "./components/select";
 export * from "./components/separator";
 export * from "./components/sheet";
