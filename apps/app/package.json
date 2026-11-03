@@ -38,7 +38,7 @@
     "dexie": "^4.4.4",
     "drizzle-orm": "^0.45.2",
     "fractional-indexing": "^4.0.0",
-    "jose": "6.2.8",
+    "jose": "6.2.15",
     "lucide-react": "^1.30.0",
     "next": "catalog:",
     "react": "catalog:",
