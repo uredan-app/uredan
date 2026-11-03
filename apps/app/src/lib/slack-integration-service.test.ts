@@ -625,6 +625,37 @@ describe("Slack integration service", () => {
     }
   });
 
+  it("replaces a revoked binding when the same Slack user links again after reinstall", async () => {
+    const { slack } = service();
+    await authorize(slack, { ownerId: installerOwner, intent: "install" });
+    await authorize(slack, { ownerId: coworkerOwner, intent: "link" });
+    const body = JSON.stringify({
+      type: "event_callback",
+      api_app_id: appId,
+      team_id: teamId,
+      is_enterprise_install: false,
+      event_id: "Ev0UNINSTALL2",
+      event: { type: "app_uninstalled" }
+    });
+    const timestamp = String(Math.floor(now.getTime() / 1000));
+    await slack.handleProviderEvent({
+      rawBody: new TextEncoder().encode(body),
+      headers: new Headers({
+        "X-Slack-Request-Timestamp": timestamp,
+        "X-Slack-Signature": `v0=${createHmac("sha256", environment.SLACK_SIGNING_SECRET!)
+          .update(`v0:${timestamp}:${body}`)
+          .digest("hex")}`
+      })
+    });
+    await authorize(slack, { ownerId: installerOwner, intent: "install" });
+    const relinked = await authorize(slack, { ownerId: coworkerOwner, intent: "link" });
+    expect(relinked.outcome.kind).toBe("connected");
+    const { workspaces } = await slack.accounts(coworkerOwner, false);
+    expect(workspaces).toEqual([
+      expect.objectContaining({ id: relinked.outcome.bindingId, linkState: "linked" })
+    ]);
+  });
+
   it("rejects an unsigned or tampered provider event", async () => {
     const { slack } = service();
     await expect(

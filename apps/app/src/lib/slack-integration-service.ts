@@ -395,9 +395,17 @@ export function createSlackIntegrationService(dependencies: Dependencies = {}) {
         bindingId: decision.bindingId
       };
     }
-    // A reconnect after uninstall replaces the owner's revoked binding.
-    if (input.expectedBinding?.revokedAt) {
-      await repository.deleteOwnerBinding(input.ownerId, input.expectedBinding.id);
+    // A new link after an uninstall replaces this owner's revoked binding for
+    // the same Slack user instead of leaving a stale duplicate in Settings.
+    const hashes = new Set(userCandidates.map(({ hash }) => hash));
+    for (const { binding } of await repository.listOwnerBindings(input.ownerId)) {
+      if (
+        binding.revokedAt &&
+        binding.installationId === input.installation.id &&
+        hashes.has(binding.slackUserHash)
+      ) {
+        await repository.deleteOwnerBinding(input.ownerId, binding.id);
+      }
     }
     const created = await repository.createBinding({
       ownerId: input.ownerId,
