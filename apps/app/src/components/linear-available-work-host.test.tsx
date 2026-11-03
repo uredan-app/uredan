@@ -789,7 +789,7 @@ describe.each<Host>(["planner", "tasks"])("Linear Available work in %s", (host) 
     await mount(host);
     expect(add(host).disabled).toBe(true);
     const destinationButton = panel(host).querySelector<HTMLButtonElement>(
-      'button[aria-label$="to another destination"]'
+      'button[aria-label^="Add to another destination for "]'
     );
     expect(destinationButton?.disabled).toBe(true);
     await act(async () => add(host).click());
@@ -869,14 +869,15 @@ it("requires an explicit destination in an ambiguous Tasks view without a Braind
   expect(add("tasks").disabled).toBe(true);
   expect(panel("tasks").textContent).toContain("Choose Add to… to select a destination");
   expect(
-    panel("tasks").querySelector<HTMLButtonElement>('button[aria-label$="to another destination"]')
-      ?.disabled
+    panel("tasks").querySelector<HTMLButtonElement>(
+      'button[aria-label^="Add to another destination for "]'
+    )?.disabled
   ).toBe(false);
   await act(async () => add("tasks").click());
   expect(captures).toEqual([]);
   await act(async () =>
     panel("tasks")
-      .querySelector<HTMLButtonElement>('button[aria-label$="to another destination"]')!
+      .querySelector<HTMLButtonElement>('button[aria-label^="Add to another destination for "]')!
       .click()
   );
   await settle(() =>

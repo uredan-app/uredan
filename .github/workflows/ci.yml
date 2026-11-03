@@ -119,7 +119,7 @@ jobs:
           ref: ${{ needs.classify.outputs.merge_sha }}
 
       - name: Install pnpm
-        uses: pnpm/action-setup@f40ffcd9367d9f12939873eb1018b921a783ffaa # v4
+        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
 
       - name: Set up Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
@@ -205,7 +205,7 @@ jobs:
       postgres:
         # Docker's official mirror avoids shared-runner Docker Hub pull limits.
         # Pin the same PostgreSQL 17 image validated by the migration suite.
-        image: public.ecr.aws/docker/library/postgres:17-alpine@sha256:b0f9560a2de083e2cc7382e75f808c7381a32852a7ec49117deedb300e552b24
+        image: public.ecr.aws/docker/library/postgres:17-alpine@sha256:266d3c257594e195b309ae9d1805e54c788f1d7b375f56bf6c367aac6c917e7b
         env:
           POSTGRES_DB: uredan_test
           POSTGRES_PASSWORD: postgres
@@ -229,7 +229,7 @@ jobs:
           ref: ${{ needs.classify.outputs.merge_sha }}
 
       - name: Install pnpm
-        uses: pnpm/action-setup@f40ffcd9367d9f12939873eb1018b921a783ffaa # v4
+        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
 
       - name: Set up Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
@@ -324,7 +324,7 @@ jobs:
           ref: ${{ needs.classify.outputs.merge_sha }}
 
       - name: Install pnpm
-        uses: pnpm/action-setup@f40ffcd9367d9f12939873eb1018b921a783ffaa # v4
+        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
 
       - name: Set up Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
@@ -423,16 +423,12 @@ jobs:
     needs: [classify, quality, database, product]
     if: >-
       always() &&
-      (
-        github.event_name != 'pull_request' ||
-        (
-          github.event.pull_request.draft == false &&
-          (github.event.action != 'edited' || github.event.changes.base != null)
-        )
-      )
-    runs-on: ubuntu-slim
-    timeout-minutes: 3
+      (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
+    runs-on: ${{ needs.classify.result == 'skipped' && 'ubuntu-latest' || 'ubuntu-slim' }}
+    # Metadata-only edits may wait for the existing 20-minute validation lanes.
+    timeout-minutes: 25
     permissions:
+      actions: read
       contents: read
       statuses: write
     steps:
@@ -440,9 +436,16 @@ jobs:
         if: github.event_name == 'pull_request'
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          ref: ${{ needs.classify.outputs.merge_sha }}
+          ref: ${{ needs.classify.outputs.merge_sha || github.sha }}
+
+      - name: Reuse verified CI for metadata-only edits
+        if: needs.classify.result == 'skipped'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node scripts/verify-pr-metadata-ci.mjs
 
       - name: Require every affected macro-lane to pass
+        if: needs.classify.result != 'skipped'
         env:
           APP_REQUIRED: ${{ needs.classify.outputs.app }}
           BROWSER_REQUIRED: ${{ needs.classify.outputs.browser }}
@@ -477,7 +480,7 @@ jobs:
           echo "All affected CI macro-lanes passed."
 
       - name: Record the successful tested merge
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'pull_request' && needs.classify.result != 'skipped'
         env:
           CI_PULL_REQUEST_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           CI_PULL_REQUEST_MERGE_SHA: ${{ needs.classify.outputs.merge_sha }}
