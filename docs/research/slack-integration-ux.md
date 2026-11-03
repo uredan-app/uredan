@@ -244,6 +244,44 @@ installation is never offered a binding through that installation. Uninstall
 revokes the shared credential and every dependent binding; each member
 reconnects individually after a reinstall.
 
+#### Settings connection (SLACK-02)
+
+The Settings slice extends the accepted journey without a new destination,
+step, or modal beyond the existing destructive confirmation:
+
+- **Placement.** Slack renders directly after Gmail in Settings ->
+  Integrations, as the second Capture provider, with one Slack mark beside the
+  visible name. Calendar, GitHub, and Linear order is unchanged.
+- **Entry.** The empty state and populated state both offer **Connect Slack**
+  (or **Add another workspace**) and **Link my Slack account**. Linking is the
+  coworker path when Uredan is already installed in their workspace. Both use
+  the existing native-form POST to a provider handoff, so the browser leaves
+  for Slack exactly as Gmail and Linear do.
+- **Workspace sections.** Bindings stack as a list of sections, one per
+  workspace, rather than Gmail's account selector. A person usually has one or
+  two workspaces, and stacking keeps every health state visible at 375 px
+  without a hidden selection. Each section shows the workspace label,
+  installation type, connection health with text (not only color), link state,
+  granted capabilities, any retained additive Slack scope, and the last
+  successful action with its time.
+- **Recovery.** **Reconnect** appears only for a non-healthy workspace and
+  reinstalls the same workspace. A different workspace or a different Slack
+  user returns **wrong workspace** or **wrong account** without changing the
+  binding. A revoked binding offers **Remove** instead of **Disconnect**.
+- **Focus.** A successful callback focuses the matching workspace heading.
+  Cancellation, wrong-workspace, wrong-account, already-bound-elsewhere, and
+  failure return focus to **Connect Slack**. Disconnect follows Gmail's dialog
+  focus contract.
+- **Read-only.** Connect, link, and reconnect are disabled with an explanation,
+  and Disconnect stays available.
+- **Disconnect copy** states that coworkers keep Uredan in the workspace and
+  that tasks, Slack links, and Slack messages are unchanged.
+
+Not covered here: the Slack app's admin-approval screens, a live install, and
+a physical 375 px or screen-reader pass. These remain for the live conformance
+slice. Unit and interaction tests cover the empty, loading, error, read-only,
+degraded, reauthorization, revoked, and disconnect states.
+
 ### Selected-message capture
 
 The message shortcut handler verifies Slack's signature against the untouched

@@ -143,6 +143,26 @@ export const rateLimitPolicies = {
     limit: 60,
     windowMs: 60_000
   },
+  slackAuthorization: {
+    scope: "slack-authorization",
+    limit: 10,
+    windowMs: 10 * 60_000
+  },
+  slackRead: {
+    scope: "slack-read",
+    limit: 120,
+    windowMs: 60_000
+  },
+  slackMutation: {
+    scope: "slack-mutation",
+    limit: 30,
+    windowMs: 10 * 60_000
+  },
+  slackProviderIngress: {
+    scope: "slack-provider-ingress",
+    limit: 120,
+    windowMs: 60_000
+  },
   calendarAuthorization: {
     scope: "calendar-authorization",
     limit: 10,

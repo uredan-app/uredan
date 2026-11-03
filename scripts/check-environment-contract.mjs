@@ -260,6 +260,59 @@ const APP_VARIABLES = Object.freeze([
     activeKeyName: "UREDAN_GMAIL_IDENTITY_ACTIVE_KEY",
     secret: true
   }),
+  variable("UREDAN_SLACK_PLATFORM_ENABLED", { format: "flag" }),
+  variable("UREDAN_SLACK_ENABLED", { format: "flag" }),
+  variable("UREDAN_SLACK_ROLLOUT_OWNER_IDS", {
+    isolation: "environment-specific",
+    format: "owner-ids",
+    secret: true
+  }),
+  variable("SLACK_APP_ID", {
+    isolation: "environment-specific",
+    minimumLength: 3,
+    maximumLength: 32,
+    forbidWhitespace: true
+  }),
+  variable("SLACK_CLIENT_ID", {
+    isolation: "environment-specific",
+    minimumLength: 13,
+    maximumLength: 41,
+    forbidWhitespace: true
+  }),
+  variable("SLACK_CLIENT_SECRET", {
+    isolation: "environment-specific",
+    minimumLength: 16,
+    maximumLength: 128,
+    forbidWhitespace: true,
+    secret: true
+  }),
+  variable("SLACK_SIGNING_SECRET", {
+    isolation: "environment-specific",
+    minimumLength: 16,
+    maximumLength: 128,
+    forbidWhitespace: true,
+    secret: true
+  }),
+  variable("UREDAN_SLACK_CREDENTIAL_ACTIVE_KEY", {
+    isolation: "environment-specific",
+    format: "key-id"
+  }),
+  variable("UREDAN_SLACK_CREDENTIAL_KEYS", {
+    isolation: "environment-specific",
+    format: "keyring",
+    activeKeyName: "UREDAN_SLACK_CREDENTIAL_ACTIVE_KEY",
+    secret: true
+  }),
+  variable("UREDAN_SLACK_IDENTITY_ACTIVE_KEY", {
+    isolation: "environment-specific",
+    format: "key-id"
+  }),
+  variable("UREDAN_SLACK_IDENTITY_KEYS", {
+    isolation: "environment-specific",
+    format: "keyring",
+    activeKeyName: "UREDAN_SLACK_IDENTITY_ACTIVE_KEY",
+    secret: true
+  }),
   variable("UREDAN_WORK_SOURCES_ENABLED", { format: "flag" }),
   variable("UREDAN_LINEAR_ENABLED", { format: "flag" }),
   variable("UREDAN_LINEAR_ISSUE_CREATE_ENABLED", { format: "flag" }),
@@ -770,6 +823,34 @@ const CROSS_RULES = Object.freeze([
     const identity = get("UREDAN_LINEAR_IDENTITY_ACTIVE_KEY");
     if (credential.available && identity.available && credential.value === identity.value) {
       report(`Linear credential and identity keys must be separate in ${target}.`);
+    }
+  },
+  function slackRollout(target, get, report) {
+    const platform = get("UREDAN_SLACK_PLATFORM_ENABLED");
+    const provider = get("UREDAN_SLACK_ENABLED");
+    if (!provider.available || provider.value !== "true") return;
+    if (!platform.available || platform.value !== "true") {
+      report(
+        `UREDAN_SLACK_PLATFORM_ENABLED must be true in ${target} while UREDAN_SLACK_ENABLED is true.`
+      );
+    }
+    for (const name of [
+      "UREDAN_SLACK_ROLLOUT_OWNER_IDS",
+      "SLACK_APP_ID",
+      "SLACK_CLIENT_ID",
+      "SLACK_CLIENT_SECRET",
+      "SLACK_SIGNING_SECRET",
+      "UREDAN_SLACK_CREDENTIAL_ACTIVE_KEY",
+      "UREDAN_SLACK_CREDENTIAL_KEYS",
+      "UREDAN_SLACK_IDENTITY_ACTIVE_KEY",
+      "UREDAN_SLACK_IDENTITY_KEYS"
+    ]) {
+      if (!get(name).present) report(`${name} is required in ${target} while Slack is enabled.`);
+    }
+    const credential = get("UREDAN_SLACK_CREDENTIAL_ACTIVE_KEY");
+    const identity = get("UREDAN_SLACK_IDENTITY_ACTIVE_KEY");
+    if (credential.available && identity.available && credential.value === identity.value) {
+      report(`Slack credential and identity keys must be separate in ${target}.`);
     }
   },
   function gmailRollout(target, get, report) {

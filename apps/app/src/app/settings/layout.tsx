@@ -12,6 +12,7 @@ import { resolveGmailRolloutState } from "@/lib/gmail-integration-config";
 import { getViewerSession, isMockAuthMode } from "@/lib/runtime";
 import { resolveLinearRolloutState } from "@/lib/linear-integration-config";
 import { createLinearIntegrationService } from "@/lib/linear-integration-service";
+import { resolveSlackRolloutState } from "@/lib/slack-integration-config";
 
 import { SettingsLayout } from "./settings-layout";
 import SettingsLoading from "./loading";
@@ -21,7 +22,8 @@ export default function SettingsRouteLayout({ children }: { children: ReactNode 
     resolveCalendarIntegrationRolloutState().enabled ||
     resolveGmailRolloutState().enabled ||
     resolveWorkSourceRolloutState().enabled ||
-    resolveLinearRolloutState().enabled;
+    resolveLinearRolloutState().enabled ||
+    resolveSlackRolloutState().enabled;
   return (
     <Suspense
       fallback={
@@ -41,8 +43,13 @@ async function SettingsRouteLayoutContent({ children }: { children: ReactNode })
   const gmailAccess = resolveGmailRolloutState();
   const githubAccess = resolveWorkSourceRolloutState();
   const linearAccess = resolveLinearRolloutState();
+  const slackAccess = resolveSlackRolloutState();
   let hasIntegrationAccess =
-    calendarAccess.enabled || gmailAccess.enabled || githubAccess.enabled || linearAccess.enabled;
+    calendarAccess.enabled ||
+    gmailAccess.enabled ||
+    githubAccess.enabled ||
+    linearAccess.enabled ||
+    slackAccess.enabled;
   if (!hasIntegrationAccess && !isMockAuthMode()) {
     try {
       const session = await getViewerSession(await headers());
