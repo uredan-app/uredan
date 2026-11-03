@@ -535,6 +535,7 @@ export function TasksClient({
   workSourcesEnabled = false,
   linearWorkSourcesEnabled = false,
   azureDevOpsWorkSourcesEnabled = false,
+  azureDevOpsTaskSourcesEnabled = false,
   initialView,
   initialQuery = "",
   initialPriorities = [],
@@ -10490,6 +10491,7 @@ export function TasksClient({
               mode={mode}
               online={mode === "mock" || offlineQuickAdd.online}
               ownerId={mode === "live" ? (offlineReplicaOwnerId ?? null) : null}
+              azureDevOpsSourcesEnabled={azureDevOpsTaskSourcesEnabled && mode === "live"}
               dayOptions={planningOptions}
               dueDayOptions={dueOptions}
               listOptions={activeLists.map(({ id, name, icon, colorToken, customIconUrl }) => ({

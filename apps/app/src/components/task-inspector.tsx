@@ -106,6 +106,8 @@ type TaskInspectorProps = {
   mode: "mock" | "live";
   online: boolean;
   ownerId?: string | null;
+  /** Owners outside the Azure DevOps rollout without a retained link skip its source read. */
+  azureDevOpsSourcesEnabled?: boolean;
   dispatchSourceUnlink?: (
     intent: TaskIntegrationSourceDetachV2Intent
   ) => Promise<TaskIntegrationSourceDetachV2Result>;
@@ -235,6 +237,7 @@ function TaskInspector({
   mode,
   online,
   ownerId = null,
+  azureDevOpsSourcesEnabled = false,
   dispatchSourceUnlink,
   dayOptions,
   dueDayOptions,
@@ -1797,16 +1800,18 @@ function TaskInspector({
           dispatchUnlink={dispatchSourceUnlink}
         />
 
-        <AzureDevOpsTaskSources
-          taskId={task.id}
-          taskTitle={task.title}
-          ownerId={ownerId}
-          mode={mode}
-          online={online}
-          readOnly={readOnly || Boolean(task.trashed)}
-          completionFocusTarget={completionButtonRef}
-          refreshRevision={linearSourceRevision}
-        />
+        {azureDevOpsSourcesEnabled ? (
+          <AzureDevOpsTaskSources
+            taskId={task.id}
+            taskTitle={task.title}
+            ownerId={ownerId}
+            mode={mode}
+            online={online}
+            readOnly={readOnly || Boolean(task.trashed)}
+            completionFocusTarget={completionButtonRef}
+            refreshRevision={linearSourceRevision}
+          />
+        ) : null}
 
         {task.origin ? (
           <section

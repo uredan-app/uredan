@@ -361,6 +361,8 @@ export type TasksClientProps = {
   /** Enables Linear reads only for the exact registered manifest and protected owner. */
   linearWorkSourcesEnabled?: boolean;
   azureDevOpsWorkSourcesEnabled?: boolean;
+  /** Reads retained Azure DevOps provenance in task details for eligible owners only. */
+  azureDevOpsTaskSourcesEnabled?: boolean;
   initialView: TaskLibraryView;
   initialQuery?: string;
   initialPriorities?: TaskLibraryPriority[];

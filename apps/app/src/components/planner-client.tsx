@@ -467,6 +467,7 @@ export function PlannerClient({
   workSourcesEnabled = false,
   linearWorkSourcesEnabled = false,
   azureDevOpsWorkSourcesEnabled = false,
+  azureDevOpsTaskSourcesEnabled = false,
   initialNextCursor = null,
   initialStartDate,
   initialToday,
@@ -7604,6 +7605,7 @@ export function PlannerClient({
               mode={mode}
               online={mode === "mock" || offlineQuickAdd.online}
               ownerId={mode === "live" ? (user.id ?? null) : null}
+              azureDevOpsSourcesEnabled={azureDevOpsTaskSourcesEnabled && mode === "live"}
               dayOptions={taskDayOptions}
               dueDayOptions={quickAddDueOptions}
               listOptions={quickAddLists}

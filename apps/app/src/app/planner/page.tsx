@@ -1,4 +1,7 @@
-import { azureDevOpsWorkSourceAvailableForOwner } from "@/lib/azure-devops-work-source-presentation-server";
+import {
+  azureDevOpsTaskSourcesVisibleForOwner,
+  azureDevOpsWorkSourceAvailableForOwner
+} from "@/lib/azure-devops-work-source-presentation-server";
 import { dateOnlySchema } from "@uredan/db";
 import type { Metadata } from "next";
 import { headers } from "next/headers";
@@ -126,6 +129,9 @@ async function PlannerPageContent({ searchParams }: PlannerPageProps) {
       }
       azureDevOpsWorkSourcesEnabled={
         payload.mode === "live" && azureDevOpsWorkSourceAvailableForOwner(payload.user.id)
+      }
+      azureDevOpsTaskSourcesEnabled={
+        payload.mode === "live" && (await azureDevOpsTaskSourcesVisibleForOwner(payload.user.id))
       }
       initialNextCursor={payload.nextCursor}
       initialStartDate={payload.startDate}

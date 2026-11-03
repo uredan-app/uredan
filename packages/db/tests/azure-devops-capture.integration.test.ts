@@ -110,6 +110,7 @@ describePostgres("Azure DevOps task capture and provenance", () => {
   it("commits task, placement, link, snapshot and receipt together and replays idempotently", async () => {
     const resourceId = await itemId(7);
     const input = capture(resourceId, { plannedDate: "2026-11-04" });
+    expect(await sources().ownerHasActiveSources(f.owner)).toBe(false);
     const result = await tasks().createFromAzureDevOpsWorkItem(f.owner, input);
     expect(result).toMatchObject({ resourceId, result: "created" });
     const task = await tasks().getById(f.owner, result.taskId);
@@ -144,6 +145,8 @@ describePostgres("Azure DevOps task capture and provenance", () => {
       })
     ]);
     await expect(sources().listForTask(f.otherOwner, result.taskId)).rejects.toThrow();
+    expect(await sources().ownerHasActiveSources(f.owner)).toBe(true);
+    expect(await sources().ownerHasActiveSources(f.otherOwner)).toBe(false);
   });
 
   it("returns the existing task for concurrent captures of the same exact item", async () => {
@@ -250,6 +253,7 @@ describePostgres("Azure DevOps task capture and provenance", () => {
       tasks().detachIntegrationSourceV3(f.owner, { ...detach, idempotencyKey: randomUUID() })
     ).resolves.toMatchObject({ detached: true });
     expect(await sources().listForTask(f.owner, first.taskId)).toEqual([]);
+    expect(await sources().ownerHasActiveSources(f.owner)).toBe(false);
     expect(await available()).toContain(7);
     expect(await tasks().getById(f.owner, first.taskId)).not.toBeNull();
 

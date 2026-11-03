@@ -266,6 +266,19 @@ export type AzureDevOpsTaskSourceProjection = Readonly<{
  * discovery rollout. It never contacts Azure DevOps or changes link authority. */
 export function createAzureDevOpsTaskSourceRepository(database: Database = getDb()) {
   return {
+    /** Whether any task still carries an active Azure DevOps source link. */
+    async ownerHasActiveSources(ownerValue: string): Promise<boolean> {
+      const ownerId = uuid.parse(ownerValue);
+      const [found] = rows<{ found: boolean }>(
+        await database.execute(sql`
+          select exists (
+            select 1 from task_integration_source_links
+             where owner_id = ${ownerId}::uuid and provider = 'azure_devops' and state = 'active'
+          ) as found
+        `)
+      );
+      return found?.found === true;
+    },
     async listForTask(
       ownerValue: string,
       taskValue: string
