@@ -12,14 +12,14 @@ overrides:
   "@hono/node-server": 2.0.10
 
 catalog:
-  "@types/node": ^22.20.1
+  "@types/node": 22.20.1
   "@types/react": ^19.2.18
   "@types/react-dom": ^19.2.4
-  "next": ^16.3.0
-  "react": ^19.2.8
-  "react-dom": ^19.2.8
-  "typescript": ^7.0.2
-  "zod": ^4.4.3
+  "next": 16.3.0
+  "react": 19.2.8
+  "react-dom": 19.2.8
+  "typescript": 7.0.2
+  "zod": 4.4.3
 
 minimumReleaseAge: 1440
 minimumReleaseAgeStrict: true

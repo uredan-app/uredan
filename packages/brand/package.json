@@ -24,10 +24,10 @@
     "react": ">=18.3.0"
   },
   "devDependencies": {
-    "@storybook/react-vite": "^10.5.7",
+    "@storybook/react-vite": "10.5.7",
     "@types/react": "catalog:",
-    "storybook": "^10.5.7",
+    "storybook": "10.5.7",
     "typescript": "catalog:",
-    "vitest": "^4.1.10"
+    "vitest": "4.1.10"
   }
 }
