@@ -2,6 +2,7 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, fireEvent, fn, userEvent, waitFor, within } from "storybook/test";
 
 import { DayColumn } from "./day-column";
+import { RolloverCoachingNotice } from "./rollover-coaching-notice";
 
 const tasks = [
   {
@@ -375,5 +376,39 @@ export const ContextualPlanAction: Story = {
     button.focus();
     await waitFor(() => expect(getComputedStyle(action!).opacity).toBe("1"));
     await expect(canvas.getByLabelText("45 minutes remaining planned time")).toBeVisible();
+  }
+};
+
+export const WithRolloverCoachingNotice: Story = {
+  args: {
+    isToday: true,
+    onAddTask: fn(),
+    notice: (
+      <RolloverCoachingNotice
+        taskTitle="Prepare weekly review"
+        currentDate="2026-07-27"
+        rescheduleOptions={[{ value: "2026-07-28", label: "Tomorrow" }]}
+        onKeep={fn()}
+        onReschedule={fn()}
+        onComplete={fn()}
+        onReturnToBraindump={fn()}
+      />
+    )
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const notice = canvas.getByRole("region", { name: "Still a fit for today?" });
+    const composer = canvasElement.querySelector('[data-slot="task-composer"]');
+    const firstTask = canvasElement.querySelector('[data-slot="task-card"]');
+    await expect(notice).toBeVisible();
+    await expect(firstTask).not.toBeNull();
+    if (composer) {
+      await expect(
+        Boolean(composer.compareDocumentPosition(notice) & Node.DOCUMENT_POSITION_FOLLOWING)
+      ).toBe(true);
+    }
+    await expect(
+      Boolean(notice.compareDocumentPosition(firstTask!) & Node.DOCUMENT_POSITION_FOLLOWING)
+    ).toBe(true);
   }
 };
