@@ -154,7 +154,7 @@ export const Default: Story = {
     await userEvent.click(canvas.getByRole("tab", { name: "Issues" }));
     await expect(onItemKindChange).toHaveBeenCalledWith("issue");
     const addTo = canvas.getByRole("button", {
-      name: `Add ${item.title} to another destination`
+      name: `Add to another destination for ${item.title}`
     });
     const add = canvas.getByRole("button", { name: `Add ${item.title} to Today` });
     await expect(
@@ -203,7 +203,7 @@ export const PlanningPicker: Story = {
     const canvas = within(canvasElement);
     const documentBody = within(canvasElement.ownerDocument.body);
     const addTo = canvas.getByRole("button", {
-      name: `Add ${item.title} to another destination`
+      name: `Add to another destination for ${item.title}`
     });
 
     await userEvent.click(addTo);
@@ -555,7 +555,7 @@ export const LinearUnavailableSource: Story = {
       canvas.getByRole("button", { name: `Add ${linearIssue.title} to Today` })
     ).toBeDisabled();
     await expect(
-      canvas.getByRole("button", { name: `Add ${linearIssue.title} to another destination` })
+      canvas.getByRole("button", { name: `Add to another destination for ${linearIssue.title}` })
     ).toBeDisabled();
     await expect(canvasElement.querySelector("[data-available-work-item]")).toHaveAttribute(
       "draggable",
@@ -769,7 +769,7 @@ export const LinearKeyboardAddTo: Story = {
     const canvas = within(canvasElement);
     const body = within(canvasElement.ownerDocument.body);
     const trigger = canvas.getByRole("button", {
-      name: `Add ${linearProject.title} to another destination`
+      name: `Add to another destination for ${linearProject.title}`
     });
     trigger.focus();
     await userEvent.keyboard("{Enter}");
@@ -829,7 +829,7 @@ export const LinearFocusAfterPickerCapture: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await userEvent.click(
-      canvas.getByRole("button", { name: `Add ${linearIssue.title} to another destination` })
+      canvas.getByRole("button", { name: `Add to another destination for ${linearIssue.title}` })
     );
     const picker = await within(canvasElement.ownerDocument.body).findByRole("dialog", {
       name: "Add to"
@@ -956,7 +956,7 @@ export const LinearOriginalCaptureRetry: Story = {
     await waitFor(() => expect(retry).toBeVisible());
     await expect(canvas.getByText("Original destination: Friday, Oct 9.")).toBeVisible();
     await expect(
-      canvas.getByRole("button", { name: `Add ${linearIssue.title} to another destination` })
+      canvas.getByRole("button", { name: `Add to another destination for ${linearIssue.title}` })
     ).toBeDisabled();
     await expect(
       canvas.queryByRole("button", { name: `Add ${linearIssue.title} to Tomorrow` })
@@ -989,7 +989,7 @@ export const LinearOriginalRetryAfterSourceLoss: Story = {
     );
     await expect(canvas.queryByRole("link", { name: /in Linear/ })).not.toBeInTheDocument();
     await expect(
-      canvas.getByRole("button", { name: `Add ${linearIssue.title} to another destination` })
+      canvas.getByRole("button", { name: `Add to another destination for ${linearIssue.title}` })
     ).toBeDisabled();
   }
 };
@@ -1109,7 +1109,7 @@ export const LinearExplicitDestinationRequired: Story = {
       canvas.getByRole("button", { name: `Add ${linearIssue.title} to Today` })
     ).toBeDisabled();
     const choose = canvas.getByRole("button", {
-      name: `Add ${linearIssue.title} to another destination`
+      name: `Add to another destination for ${linearIssue.title}`
     });
     await expect(choose).toBeEnabled();
     await waitFor(() =>

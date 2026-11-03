@@ -1,3 +1,68 @@
+# Available work Add to accessible-name correction (2026-11-03)
+
+## User outcome and frequency
+
+People using speech input or a screen reader can identify the existing **Add
+to…** action by its visible label and the work item's title. This occasional
+alternative-destination action remains in each GitHub or Linear Available work
+row in Planner and Tasks.
+
+## Existing journey and regression surface
+
+The shared AvailableWorkPanel renders TaskDayPicker with visible **Add to…**
+text but the accessible name `Add <item title> to another destination`. The
+updated axe checker flags the missing contiguous visible label in the real
+Planner desktop, Tasks desktop, and 375 px touch panel tests. The current
+journey is row -> Add to… -> choose destination -> canonical capture. Adjacent
+regressions are direct Add, filters and nested Escape, row-removal focus,
+read-only/offline states, uncertain capture recovery, and desktop drag.
+
+## Current pattern evidence
+
+ADR 0052 and this document's accepted Add/Add to… research still describe the
+same row action, shared picker, and explicit capture authority. Existing code,
+stories, and native host tests revalidate that insertion point; no new workflow
+or competitor comparison is needed. [WCAG Label in Name](https://www.w3.org/WAI/WCAG22/Understanding/label-in-name.html),
+reviewed 2026-11-03, requires the visible wording in the accessible name and
+permits punctuation differences. Current Stone surfaces, Figtree, Base UI,
+tokens, icons, radii, and logo assets remain suitable.
+
+## Options and rejected alternatives
+
+Keep the visible label at the start of the contextual accessible name: `Add to
+another destination for <item title>`. Reject removing item context, which
+would leave repeated controls indistinguishable; changing visible copy or
+placement, which adds unnecessary visual churn; and suppressing the axe rule,
+which leaves speech activation inconsistent with the visible control.
+
+## Recommended integration and before/after steps
+
+Correct only TaskDayPicker's accessible trigger label in the shared panel and
+update existing interaction selectors to that name. Row -> picker ->
+destination -> capture is unchanged, with zero additional steps. Entry,
+cancellation, Escape, focus return, and destination selection retain their
+current shared implementation.
+
+## State, responsive, accessibility, and data contract
+
+Desktop, 375 px, keyboard, pointer, and touch keep the same control, hit target,
+focus ring, and wrapping. Reduced motion and light/dark styling are unchanged.
+Loading, empty, error, disabled/read-only, unknown-result, rollback, and
+destructive behavior keep their existing gates; the label remains contextual
+where the control is rendered. No data, ownership, provider permissions,
+capability contract, or MCP semantics change. This is a presentation correction
+under the accepted application boundary.
+
+## Verification plan
+
+Reproduce the three axe failures in the real isolated Planner/Tasks hosts, then
+rerun those complete desktop/touch journeys with the corrected label. Preserve
+the existing filters, keyboard Escape/focus, capture, overflow, and screenshot
+assertions. Run the shared panel stories, host unit tests, root gates, relevant
+builds, and the complete protected PR browser suite. Visual hierarchy and
+layout are unchanged, so the existing journey screenshots establish layout
+regressions without introducing a new visual baseline.
+
 # Reviewed Linear confirmation and retained result UX impact (2026-10-11)
 
 ## User outcome and frequency

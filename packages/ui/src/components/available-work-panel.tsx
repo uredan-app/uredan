@@ -840,7 +840,7 @@ export function AvailableWorkPanel<T extends AvailableWorkSourceItem = GithubAva
                         }}
                         trigger="icon"
                         triggerText="Add to…"
-                        triggerLabel={`Add ${item.title} to another destination`}
+                        triggerLabel={`Add to another destination for ${item.title}`}
                         title="Add to"
                         description={item.title}
                         customDateLabel="Choose a planned date"
