@@ -227,7 +227,10 @@ export const KeyboardAndFocusReturn: Story = {
     await userEvent.click(title);
     await userEvent.keyboard("{Escape}");
     await expect(args.onCancel).toHaveBeenCalledTimes(1);
-    await expect(canvas.getByRole("button", { name: "Prepare Linear issue" })).toHaveFocus();
+    // Cancel returns focus on the next animation frame, after the review unmounts.
+    await waitFor(() =>
+      expect(canvas.getByRole("button", { name: "Prepare Linear issue" })).toHaveFocus()
+    );
   }
 };
 export const ProjectSearch: Story = {
