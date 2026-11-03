@@ -123,21 +123,33 @@ absolute image URLs.
 
 The plugin repositories are generated from this repository by
 `scripts/build-public-plugin-distribution.mjs`, from the templates in
-`scripts/templates/public-plugins/`. To place a banner, add the light and dark SVG files to that
-target's file list (for example `assets/uredan-banner-claude-light.svg`) and put the snippet at
-the top of the template, above the `# Uredan for Claude` heading. Use SVG: the distribution accepts
-text files only and rejects binary content such as PNG. Keep the install steps, workflow list, and
-review status as live text.
+`scripts/templates/public-plugins/`. The builder includes both light and dark SVG banners in
+each target's closed file list, and the templates place the banner above their heading. Claude's
+banners live in `plugins/uredan/assets` so the installed plugin README can use them too; Cursor's
+live in its root `assets` directory. The distribution accepts text files only and rejects binary
+content such as PNG. Keep the install steps, workflow list, and review status as live text.
 
 ```html
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="assets/uredan-banner-claude-dark.svg" />
-  <source media="(prefers-color-scheme: light)" srcset="assets/uredan-banner-claude-light.svg" />
-  <img src="assets/uredan-banner-claude-light.svg" alt="Uredan for Claude" width="800" />
+  <source
+    media="(prefers-color-scheme: dark)"
+    srcset="plugins/uredan/assets/uredan-banner-claude-dark.svg"
+  />
+  <source
+    media="(prefers-color-scheme: light)"
+    srcset="plugins/uredan/assets/uredan-banner-claude-light.svg"
+  />
+  <img
+    src="plugins/uredan/assets/uredan-banner-claude-light.svg"
+    alt="Uredan for Claude"
+    width="800"
+    height="200"
+  />
 </picture>
 ```
 
-For Cursor, use `uredan-banner-cursor-*.svg` with `alt="Uredan for Cursor"`.
+The bundled Claude README uses `assets/uredan-banner-claude-*.svg` relative to its own directory.
+Cursor uses `assets/uredan-banner-cursor-*.svg` with `alt="Uredan for Cursor"`.
 
 ## Suggested alt text
 

@@ -1,3 +1,9 @@
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/uredan-banner-cursor-dark.svg" />
+  <source media="(prefers-color-scheme: light)" srcset="assets/uredan-banner-cursor-light.svg" />
+  <img src="assets/uredan-banner-cursor-light.svg" alt="Uredan for Cursor" width="800" />
+</picture>
+
 # Uredan for Cursor
 
 This is the public, generated source for the portable Uredan Agent Plugin,

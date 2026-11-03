@@ -1,3 +1,9 @@
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/uredan-banner-claude-dark.svg" />
+  <source media="(prefers-color-scheme: light)" srcset="assets/uredan-banner-claude-light.svg" />
+  <img src="assets/uredan-banner-claude-light.svg" alt="Uredan for Claude" width="800" />
+</picture>
+
 # Uredan Claude plugin
 
 Version `{{VERSION}}` connects Claude to the remote, OAuth-protected Uredan MCP

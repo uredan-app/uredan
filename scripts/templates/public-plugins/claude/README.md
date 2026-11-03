@@ -1,3 +1,9 @@
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="plugins/uredan/assets/uredan-banner-claude-dark.svg" />
+  <source media="(prefers-color-scheme: light)" srcset="plugins/uredan/assets/uredan-banner-claude-light.svg" />
+  <img src="plugins/uredan/assets/uredan-banner-claude-light.svg" alt="Uredan for Claude" width="800" />
+</picture>
+
 # Uredan for Claude
 
 This is the public, generated source for the Uredan Claude plugin, version
