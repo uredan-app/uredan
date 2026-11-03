@@ -845,7 +845,7 @@ export const GoogleCalendarOrigin: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const link = canvas.getByRole("link", {
-      name: `Open source event for ${task.title} in Google Calendar`
+      name: `Open Google Calendar event for ${task.title}. From Google Calendar.`
     });
     const label = canvas.getByText("Google Calendar");
     await expect(link).toBeVisible();
@@ -880,10 +880,48 @@ export const GmailOrigin: Story = {
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    const link = canvas.getByRole("link", { name: /Open Gmail source for Prepare weekly review/ });
+    const link = canvas.getByRole("link", {
+      name: `Open Gmail message for ${task.title}. From Gmail.`
+    });
     await expect(link).toBeVisible();
-    await expect(canvas.getByText("Gmail", { exact: true })).toBeVisible();
+    // ADR 0047: source marks are icon-only on cards; the name carries the provider.
+    await expect(canvas.getByText("Gmail", { exact: true })).not.toBeVisible();
     await expect(link.getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
+    await expect(canvasElement.scrollWidth).toBeLessThanOrEqual(canvasElement.clientWidth);
+  }
+};
+
+export const SourceNeedsAttention: Story = {
+  globals: { viewport: { value: "mobile2", isRotated: false } },
+  args: {
+    task: {
+      ...task,
+      origin: {
+        kind: "gmail",
+        linkId: "00000000-0000-4000-8000-000000000398",
+        externalHref: null,
+        accountLabel: "work@example.com",
+        connectionState: "disconnected",
+        sourceState: "unavailable",
+        draftThreadAvailable: false,
+        capturedAt: "2026-09-02T08:15:00.000Z",
+        lastConfirmedAt: "2026-09-02T08:15:00.000Z",
+        linkVersion: 2
+      }
+    }
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.queryByRole("link", { name: /Gmail/ })).not.toBeInTheDocument();
+    const mark = canvas.getByRole("img", {
+      name: `Gmail message, disconnected for ${task.title}. From Gmail.`
+    });
+    await expect(
+      mark.querySelector('[data-task-source-state-glyph="disconnected"]')
+    ).not.toBeNull();
+    // The state glyph sits inside the existing target and never widens the row.
+    await expect(mark.getBoundingClientRect().width).toBeGreaterThanOrEqual(44);
+    await expect(mark.getBoundingClientRect().width).toBeLessThanOrEqual(48);
     await expect(canvasElement.scrollWidth).toBeLessThanOrEqual(canvasElement.clientWidth);
   }
 };

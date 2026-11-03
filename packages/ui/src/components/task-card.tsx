@@ -24,7 +24,11 @@ import {
   type TaskLabelIconName
 } from "./task-label-picker";
 import { TaskListIcon, type TaskListColorToken, type TaskListIconName } from "./task-list-icon";
-import { TaskOriginLink, type TaskOrigin } from "./task-origin-link";
+import {
+  TaskSourceIndicator,
+  taskSourceFromOrigin,
+  type TaskOrigin
+} from "./task-source-indicator";
 import { formatPlannedDuration, TaskPriorityIndicator } from "./task-property-controls";
 import { TaskStatusIndicator, type TaskStatusOption } from "./task-status-picker";
 import { TaskWorkSessions, type TaskWorkSessionSummary } from "./task-work-sessions";
@@ -897,7 +901,12 @@ function TaskCard({
                 </span>
               </span>
             ) : null}
-            {task.origin ? <TaskOriginLink origin={task.origin} taskTitle={task.title} /> : null}
+            {task.origin ? (
+              <TaskSourceIndicator
+                sources={[taskSourceFromOrigin(task.origin)]}
+                taskTitle={task.title}
+              />
+            ) : null}
             {!labelControl
               ? task.labels?.slice(0, 2).map((label, index) => (
                   <span

@@ -8,6 +8,10 @@ Minimum-step setup, account-management, state, accessibility, and tested
 prototype details are specified in
 [Minimum-step Integrations setup flow](./integrations-setup-flow-ux.md).
 
+The shared task source indicator, including its state matrix, accessible-name
+grammar, and compact and detail presentations, is specified in
+[Task source indicators UX impact](./task-source-indicators-ux.md).
+
 The accepted Gmail-specific current-message capture, reviewed draft, privacy,
 permission, and provider-presentation contract is specified in
 [Gmail explicit message capture and reviewed draft handoff](./gmail-integration-ux.md).

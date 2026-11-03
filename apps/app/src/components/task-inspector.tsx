@@ -47,11 +47,13 @@ import {
   TaskDayPicker,
   TaskDurationPicker,
   TaskListIcon,
-  TaskOriginLink,
+  TaskSourceIndicator,
   TaskPriorityPicker,
   TaskStatusPicker,
   TaskWorkSessions,
   Textarea,
+  taskSourceFromOrigin,
+  taskSourceProviderLabel,
   type TaskAttachmentDraft,
   type TaskCompletionOrigin,
   type TaskDayOption,
@@ -1797,16 +1799,15 @@ function TaskInspector({
 
         {task.origin ? (
           <section
-            aria-label={`${
-              task.origin.kind === "github"
-                ? "GitHub"
-                : task.origin.kind === "gmail"
-                  ? "Gmail"
-                  : "Google Calendar"
-            } source`}
-            className="flex min-h-11 flex-wrap items-center justify-between gap-2 border-t border-border pt-4 sm:min-h-8"
+            aria-label={`${taskSourceProviderLabel(task.origin.kind)} source`}
+            className="flex min-h-11 flex-wrap items-start justify-between gap-2 border-t border-border pt-4 sm:min-h-8"
           >
-            <TaskOriginLink origin={task.origin} taskTitle={task.title} presentation="detail" />
+            <TaskSourceIndicator
+              sources={[taskSourceFromOrigin(task.origin)]}
+              taskTitle={task.title}
+              presentation="detail"
+              className="flex-1"
+            />
             <Dialog
               open={unlinkOpen}
               dismissible={!unlinkPending}
@@ -1832,13 +1833,7 @@ function TaskInspector({
               <DialogContent role="alertdialog" closeButtonDisabled={unlinkPending}>
                 <DialogHeader>
                   <DialogTitle>
-                    Unlink this task from{" "}
-                    {task.origin.kind === "github"
-                      ? "GitHub"
-                      : task.origin.kind === "gmail"
-                        ? "Gmail"
-                        : "Google Calendar"}
-                    ?
+                    Unlink this task from {taskSourceProviderLabel(task.origin.kind)}?
                   </DialogTitle>
                   <DialogDescription>
                     {task.origin.kind === "github"

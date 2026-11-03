@@ -20,8 +20,9 @@ import {
   DialogHeader,
   DialogTitle,
   InlineError,
-  LinearTaskSourceLink,
-  buttonVariants
+  TaskSourceIndicator,
+  buttonVariants,
+  taskSourceFromLinear
 } from "@uredan/ui";
 import { Link2OffIcon } from "lucide-react";
 import {
@@ -268,9 +269,10 @@ function ScopedLinearTaskSources({
             const operation = sourceOperation(source.linkId);
             return (
               <div key={source.linkId} className="grid min-w-0 justify-items-start gap-2">
-                <LinearTaskSourceLink
-                  source={source}
+                <TaskSourceIndicator
+                  sources={[taskSourceFromLinear(source)]}
                   taskTitle={taskTitle}
+                  presentation="detail"
                   linkDisabledReason={
                     operation?.phase === "unknown"
                       ? "Check the unlink result before opening this source."
