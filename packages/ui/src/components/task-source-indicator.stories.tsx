@@ -3,6 +3,7 @@ import { expect, userEvent, within } from "storybook/test";
 
 import {
   TaskSourceIndicator,
+  taskSourceFromAzureDevOps,
   taskSourceFromLinear,
   taskSourceFromOrigin,
   taskSourceStates,
@@ -196,6 +197,73 @@ export const LinearDetail: Story = {
     await expect(link).toHaveTextContent("Open in Linear");
     await userEvent.tab();
     await expect(link).toHaveFocus();
+  }
+};
+
+export const AzureDevOpsDetail: Story = {
+  args: {
+    sources: [
+      taskSourceFromAzureDevOps({
+        itemKind: "work_item",
+        number: 4182,
+        title: "Fix sign-in redirect",
+        typeLabel: "Bug",
+        stateLabel: "Committed",
+        organizationName: "Contoso",
+        projectName: "Planner",
+        repositoryName: null,
+        accountLabels: ["Contoso work account"],
+        externalHref: "https://dev.azure.com/contoso/Planner/_workitems/edit/4182",
+        connectionState: "connected",
+        sourceState: "available",
+        relationshipMode: "created_from",
+        capturedAt: "2026-11-03T09:00:00.000Z",
+        lastConfirmedAt: "2026-11-03T10:00:00.000Z"
+      })
+    ],
+    presentation: "detail"
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByText("From Azure DevOps · Work item")).toBeVisible();
+    await expect(canvas.getByText(/Bug #4182 · Fix sign-in redirect/)).toBeVisible();
+    const link = canvas.getByRole("link", {
+      name: /^Open in Azure DevOps, Azure DevOps work item/
+    });
+    await expect(link).toHaveAttribute(
+      "href",
+      "https://dev.azure.com/contoso/Planner/_workitems/edit/4182"
+    );
+  }
+};
+
+export const AzureDevOpsDisconnectedDetail: Story = {
+  args: {
+    sources: [
+      taskSourceFromAzureDevOps({
+        itemKind: "pull_request",
+        number: 77,
+        title: "Route expired sessions",
+        typeLabel: "Pull request",
+        stateLabel: "completed",
+        organizationName: "Contoso",
+        projectName: "Planner",
+        repositoryName: "web",
+        accountLabels: [],
+        externalHref: null,
+        connectionState: "disconnected",
+        sourceState: "unavailable",
+        relationshipMode: "created_from",
+        capturedAt: "2026-11-01T09:00:00.000Z",
+        lastConfirmedAt: "2026-11-02T10:00:00.000Z"
+      })
+    ],
+    presentation: "detail"
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.queryByRole("link")).not.toBeInTheDocument();
+    await expect(canvas.getByText(/Disconnected/)).toBeVisible();
   }
 };
 

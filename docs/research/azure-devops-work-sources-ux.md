@@ -455,6 +455,105 @@ for expired unlinked observations, optional service-hook hints, bulk item
 writes before raising the 500-per-scope limit, and live Entra/Azure
 conformance in a real tenant (#380).
 
+### AZDO-06 capture, provenance, and unlink revalidation
+
+Reviewed: 2026-11-03.
+
+This slice adds the owner-visible part of the accepted journey: an **Azure
+DevOps** source tab in the existing Available work rail of Planner and Tasks,
+explicit capture, retained provenance in task details, and local unlink with
+Undo. It adds no destination, inbox, Planner-header action, onboarding step, or
+recurring step. The tab appears only when the provider, cohort, and at least
+one of Boards or Repos are enabled and the owner has a usable selected scope
+(or a capture still awaiting confirmation), exactly like Linear.
+
+Journey and step delta: an owner who already opens Available work selects the
+Azure DevOps tab and then uses **Add** (one step, to the current default
+destination), **Add to...** (one picker), or a completed desktop drag onto a
+valid Planner/Tasks destination. Everything else, including creating, planning,
+completing, and trashing tasks, keeps its current step count. Task details
+gain a read-only Azure DevOps provenance block with **Unlink** only for linked
+tasks.
+
+Current-pattern evidence is the shipped Uredan GitHub and Linear Available work
+journeys (ADR 0038 and ADR 0052) rather than a new workflow. The panel, filter
+popover, capture status, focus return after removal, drag controller, task
+source indicator, unlink dialog, and Undo toast are the same reviewed
+components with an Azure DevOps variant; no new interaction primitive is
+introduced.
+
+Options considered:
+
+- **A separate Azure DevOps panel or destination** was rejected as a new
+  surface for an existing journey.
+- **Refetching the item from Azure DevOps at capture time** (the Linear signed
+  handle pattern) was rejected for this slice. Capture instead commits only
+  from an observation confirmed within the last 30 minutes, under the same
+  scope-chain, connection-health, retention, and kill-switch fences as
+  Available work, inside the task transaction. This keeps capture available
+  while provider throttling only ages rows into the stale, capture-disabled
+  state the state matrix already defines, and it makes no provider request.
+- **Retaining provenance only on connection-scoped observations** was rejected
+  because disconnect cascades them. A bounded per-item snapshot (kind, number,
+  title, type, state, organization/project/repository labels, validated URL,
+  last confirmation) keeps a linked task understandable after disconnect.
+- **A second drag controller** was rejected; the existing native drag
+  controller now serves whichever provider rail is active, so drop targets,
+  Escape, and announcements are unchanged.
+
+Chosen behavior and states:
+
+- Rows show provider, kind, organization/project/repository, `Type #ID` or
+  `Pull request #ID`, state label, Draft, and relationship in text. Stale rows
+  say "Last confirmed data" and disable Add, Add to..., and drag.
+- **Add**, **Add to...**, and a valid drop call
+  `work_sources.items.create_task_v3`. The server locks the canonical item,
+  replays a receipt for the same idempotency key, returns `already_linked`
+  with the existing task for a concurrent or repeated capture, and otherwise
+  commits task, deterministic placement and order, link, provenance snapshot,
+  and receipt in one transaction. An omitted title uses the confirmed source
+  title.
+- A network or 5xx result keeps the row as "capture result unknown" with
+  **Retry capture**, which resends the exact original intent. A 409 keeps the
+  row with reload guidance. Success removes the row, announces the destination,
+  and offers View task through the existing capture feedback.
+- Task details read `tasks.integration_sources.list_v3`. An Azure DevOps source
+  shows its retained identity and state through completion and recoverable
+  Trash. After disconnect it shows Disconnected with no link. Unlink opens the
+  existing confirmation, queues
+  `tasks.integration_sources.detach_v3` behind the 5.5-second Undo toast
+  ("Removed the Azure DevOps link"), and never contacts Azure DevOps. Trash and
+  read-only entitlement disable Unlink. Permanent deletion releases the item.
+- At 375 px the rail is the existing full-width surface: Add and Add to...
+  remain, and pointer drag is never offered to touch or narrow layouts.
+  Keyboard order, Escape (drag, then menu, then panel), focus after row
+  removal, high contrast, and reduced motion are inherited unchanged. Offline
+  disables discovery, capture, source links, and unlink, with the existing
+  reasons.
+
+Verification completed for this slice:
+
+- PostgreSQL tests for atomic capture with placement, receipt replay and digest
+  conflict, concurrent capture returning one task, stale/omitted/kill-switched
+  or foreign items creating no task, provenance through source removal,
+  completion, Trash, and disconnect, and release through v3 unlink or permanent
+  deletion while v2 refuses Azure links;
+- application, browser-route, and MCP tests for one capture/list/detach use
+  case each, least-privilege scopes, writable entitlement, and rejection of
+  caller-supplied URLs, owner IDs, or capture handles;
+- client, hook, and component tests for safe row parsing, exact-intent retry,
+  conflict copy, provenance, quiet empty state, read-only and offline states,
+  and v3 unlink with Undo;
+- Storybook interaction stories for mixed kinds, filters, stale rows with
+  Repos off, 375 px read-only, Azure filters, and Azure provenance detail and
+  disconnected states, with existing GitHub and Linear stories unchanged.
+
+Remaining before rollout: Playwright journeys against a seeded Azure fixture,
+retention purge of expired snapshots and unlinked observations, linked-item
+refetch after a source leaves its active set, consolidating the Linear and
+Azure DevOps Available work hooks, and live tenant conformance (#380). The
+prefilled Boards handoff (#378) remains out of scope.
+
 ## User outcome and frequency
 
 A signed-in Uredan owner who works in Azure Boards or Azure Repos can review

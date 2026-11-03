@@ -9,7 +9,7 @@ export const taskSourceUnlinks = createTaskSourceUnlinkCoordinator({
   notify(notice) {
     const id = `linear-source-unlink:${notice.ownerId}:${notice.taskId}:${notice.linkId}`;
     if (notice.kind === "undo") {
-      notifications.action("Removed the Linear link", {
+      notifications.action(`Removed the ${notice.sourceLabel} link`, {
         id,
         duration: 5_000,
         action: {
@@ -25,17 +25,17 @@ export const taskSourceUnlinks = createTaskSourceUnlinkCoordinator({
       notifications.dismiss(`${id}:rejected`);
       notifications.dismiss(`${id}:unknown`);
     } else if (notice.kind === "offline_cancel") {
-      notifications.info("Linear unlink was canceled while offline", {
+      notifications.info(`${notice.sourceLabel} unlink was canceled while offline`, {
         id: `${id}:offline`,
         description: "The source link was kept."
       });
     } else if (notice.kind === "rejected") {
-      notifications.error("Linear link wasn’t removed", {
+      notifications.error(`${notice.sourceLabel} link wasn’t removed`, {
         id: `${id}:rejected`,
         description: "Review the source link in task details before trying again."
       });
     } else {
-      notifications.warning("Linear unlink result not confirmed", {
+      notifications.warning(`${notice.sourceLabel} unlink result not confirmed`, {
         id: `${id}:unknown`,
         description: "Open task details to check the original unlink."
       });

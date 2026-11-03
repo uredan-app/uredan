@@ -608,6 +608,42 @@ const linearWorkItemCreateTaskV2InputSchema = z
     ({ destination, taskDraft }) => destination.kind !== "quick_add" || Boolean(taskDraft?.title),
     "Quick Add requires an explicit task draft."
   );
+function refineCaptureDraft(
+  {
+    destination,
+    taskDraft
+  }: {
+    destination: z.output<typeof workItemTaskDestinationSchema>;
+    taskDraft?: z.output<typeof explicitTaskDraftSchema>;
+  },
+  context: z.RefinementCtx
+) {
+  if (
+    destination.kind !== "quick_add" &&
+    taskDraft &&
+    [
+      "plannedDate",
+      "backlogWeekStart",
+      "priority",
+      "listId",
+      "dueDate",
+      "dueTime",
+      "labelIds"
+    ].some((key) => key in taskDraft)
+  )
+    context.addIssue({
+      code: "custom",
+      message: "Destination properties require an explicit Quick Add draft.",
+      path: ["taskDraft"]
+    });
+  if (taskDraft?.labelIds && new Set(taskDraft.labelIds).size !== taskDraft.labelIds.length)
+    context.addIssue({
+      code: "custom",
+      message: "Label IDs must be unique.",
+      path: ["taskDraft", "labelIds"]
+    });
+}
+
 export const workItemCreateTaskV2InputSchema = z
   .discriminatedUnion("provider", [
     githubWorkItemCreateTaskV2InputSchema,
@@ -648,6 +684,30 @@ export const workItemCreateTaskV2OutputSchema = z
     result: z.enum(["created", "already_linked"]),
     requestedDestination: workItemTaskDestinationSchema
   })
+  .strict();
+
+const azureDevOpsWorkItemCreateTaskV1InputSchema = z
+  .object({
+    provider: z.literal("azure_devops"),
+    itemId: localIdSchema,
+    destination: workItemTaskDestinationSchema,
+    taskDraft: explicitTaskDraftSchema.optional(),
+    idempotencyKey: localIdSchema
+  })
+  .strict()
+  .refine(
+    ({ destination, taskDraft }) => destination.kind !== "quick_add" || Boolean(taskDraft?.title),
+    "Quick Add requires an explicit task draft."
+  );
+export const workItemCreateTaskV3InputSchema = z
+  .discriminatedUnion("provider", [
+    githubWorkItemCreateTaskV2InputSchema,
+    linearWorkItemCreateTaskV2InputSchema,
+    azureDevOpsWorkItemCreateTaskV1InputSchema
+  ])
+  .superRefine(refineCaptureDraft);
+export const workItemCreateTaskV3OutputSchema = workItemCreateTaskV2OutputSchema
+  .extend({ provider: z.enum(["github", "linear", "azure_devops"]) })
   .strict();
 
 export const taskExternalSourceUnlinkInputSchema = z
@@ -732,6 +792,48 @@ export const taskIntegrationSourcesListV2OutputSchema = z
   .object({ taskId: localIdSchema, sources: z.array(taskIntegrationSourceV2Schema).max(100) })
   .strict();
 
+export const azureDevOpsTaskIntegrationSourceSchema = z
+  .object({
+    kind: z.literal("azure_devops"),
+    linkId: localIdSchema,
+    itemKind: z.enum(["work_item", "pull_request"]),
+    number: z.number().int().positive().max(2_147_483_647),
+    title: boundedText(TASK_TITLE_MAX_LENGTH),
+    typeLabel: boundedText(128),
+    stateLabel: boundedText(128),
+    organizationName: boundedText(220),
+    projectName: boundedText(220),
+    repositoryName: boundedText(220).nullable(),
+    externalHref: azureDevOpsExternalUrlSchema.nullable(),
+    accountLabels: z.array(boundedText(100)).max(25),
+    connectionState: z.enum(["connected", "disconnected"]),
+    sourceState: z.enum(["available", "unavailable"]),
+    relationshipMode: z.enum(["created_from", "attached"]),
+    capturedAt: z.iso.datetime({ offset: true }),
+    lastConfirmedAt: z.iso.datetime({ offset: true }),
+    linkVersion: z.number().int().positive().max(2_147_483_647)
+  })
+  .strict()
+  .superRefine((source, context) => {
+    if (
+      (source.itemKind === "work_item") !== (source.repositoryName === null) ||
+      (source.sourceState === "available" &&
+        (!source.externalHref || source.connectionState !== "connected")) ||
+      (source.sourceState === "unavailable" && source.externalHref !== null) ||
+      (source.externalHref && !source.externalHref.endsWith(`/${source.number}`))
+    )
+      context.addIssue({ code: "custom", message: "Source availability and identity must agree." });
+  });
+
+export const taskIntegrationSourceV3Schema = z.discriminatedUnion("kind", [
+  gmailTaskIntegrationSourceSchema,
+  linearTaskIntegrationSourceSchema,
+  azureDevOpsTaskIntegrationSourceSchema
+]);
+export const taskIntegrationSourcesListV3OutputSchema = z
+  .object({ taskId: localIdSchema, sources: z.array(taskIntegrationSourceV3Schema).max(100) })
+  .strict();
+
 export const taskIntegrationSourceDetachInputSchema = z
   .object({
     taskId: localIdSchema,
@@ -754,6 +856,18 @@ export const taskIntegrationSourceDetachV2InputSchema = taskIntegrationSourceDet
   .strict();
 
 export const workSourceCapabilitySchemasById = {
+  "work_sources.items.create_task_v3": {
+    input: workItemCreateTaskV3InputSchema,
+    output: workItemCreateTaskV3OutputSchema
+  },
+  "tasks.integration_sources.list_v3": {
+    input: taskIntegrationSourcesListInputSchema,
+    output: taskIntegrationSourcesListV3OutputSchema
+  },
+  "tasks.integration_sources.detach_v3": {
+    input: taskIntegrationSourceDetachV2InputSchema,
+    output: taskIntegrationSourceDetachOutputSchema
+  },
   "work_sources.available.list_v4": {
     input: workSourceAvailableListV4InputSchema,
     output: workSourceAvailableListV4OutputSchema
@@ -851,4 +965,13 @@ export type TaskIntegrationSourceDetachOutput = z.output<
 export type WorkSourceCapabilityId = keyof typeof workSourceCapabilitySchemasById;
 
 export type WorkItemCreateTaskV2Input = z.output<typeof workItemCreateTaskV2InputSchema>;
+export type WorkItemCreateTaskV3Input = z.output<typeof workItemCreateTaskV3InputSchema>;
+export type WorkItemCreateTaskV3Output = z.output<typeof workItemCreateTaskV3OutputSchema>;
+export type AzureDevOpsTaskIntegrationSource = z.output<
+  typeof azureDevOpsTaskIntegrationSourceSchema
+>;
+export type TaskIntegrationSourceV3 = z.output<typeof taskIntegrationSourceV3Schema>;
+export type TaskIntegrationSourcesListV3Output = z.output<
+  typeof taskIntegrationSourcesListV3OutputSchema
+>;
 export type WorkItemCreateTaskV2Output = z.output<typeof workItemCreateTaskV2OutputSchema>;

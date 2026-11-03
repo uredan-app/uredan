@@ -23,11 +23,13 @@ import { useActivePageRevalidation } from "@/hooks/use-active-page-revalidation"
 import { useAvailableWork, type AvailableWorkDestinationInput } from "@/hooks/use-available-work";
 import { useTaskSourceUnlinkRevalidation } from "@/hooks/use-task-source-unlink-revalidation";
 import { useLinearAvailableWork } from "@/hooks/use-linear-available-work";
+import { useAzureDevOpsAvailableWork } from "@/hooks/use-azure-devops-available-work";
 import { useLinearWorkDrag } from "@/hooks/use-linear-work-drag";
 import { linearTasksDropDestination } from "@/lib/linear-work-drop-destination";
 import { useLinearCaptureFeedback } from "@/hooks/use-linear-capture-feedback";
 import { useWorkSourceRailFocus } from "@/hooks/use-work-source-rail-focus";
 import { linearAvailableWorkPanelProps } from "@/lib/linear-available-work-panel-props";
+import { azureDevOpsAvailableWorkPanelProps } from "@/lib/azure-devops-available-work-panel-props";
 import { useDesktopFinePointer } from "@/hooks/use-desktop-fine-pointer";
 import { useOfflineQuickAdd } from "@/hooks/use-offline-quick-add";
 import { useResourceLifetime } from "@/hooks/use-resource-lifetime";
@@ -200,6 +202,7 @@ import {
   CalendarMinusIcon,
   InboxIcon,
   LayersIcon,
+  ClipboardListIcon,
   ArchiveIcon,
   ArrowDownIcon,
   ArrowUpIcon,
@@ -531,6 +534,8 @@ export function TasksClient({
   automaticDurationEnabled = true,
   workSourcesEnabled = false,
   linearWorkSourcesEnabled = false,
+  azureDevOpsWorkSourcesEnabled = false,
+  azureDevOpsTaskSourcesEnabled = false,
   initialView,
   initialQuery = "",
   initialPriorities = [],
@@ -833,7 +838,9 @@ export function TasksClient({
   } | null>(null);
   const [trashUndo, setTrashUndo] = useState<PlannerTask | null>(null);
   const pendingGithubUnlinksRef = useRef(new Map<string, ScheduledGithubExternalSourceUnlink>());
-  const [workRailMode, setWorkRailMode] = useState<"braindump" | "github" | "linear">("braindump");
+  const [workRailMode, setWorkRailMode] = useState<
+    "braindump" | "github" | "linear" | "azure_devops"
+  >("braindump");
   const [hiddenSmartViews, setHiddenSmartViews] = useState<Set<PredefinedSmartViewId>>(
     () => new Set()
   );
@@ -2764,7 +2771,10 @@ export function TasksClient({
   });
   const linearCaptureFeedback = useLinearCaptureFeedback({
     host: "tasks",
-    enabled: linearWorkSourcesEnabled && mode === "live" && !offlineRestore,
+    enabled:
+      (linearWorkSourcesEnabled || azureDevOpsWorkSourcesEnabled) &&
+      mode === "live" &&
+      !offlineRestore,
     ownerId: user.id ?? null,
     onTaskLoaded: (task) => {
       mergeTaskLocally(task);
@@ -2784,11 +2794,19 @@ export function TasksClient({
     destinations: availableWorkDestinations,
     onCaptureResult: linearCaptureFeedback
   });
+  const azureDevOpsAvailableWork = useAzureDevOpsAvailableWork({
+    enabled: azureDevOpsWorkSourcesEnabled && mode === "live" && !offlineRestore,
+    ownerId: user.id ?? null,
+    defaultDestination: currentAvailableWorkDestination,
+    destinations: availableWorkDestinations,
+    onCaptureResult: linearCaptureFeedback
+  });
   useTaskSourceUnlinkRevalidation({
     mode,
     ownerId: offlineReplicaOwnerId ?? null,
     onConfirmed: async (taskId, linkId) => {
       linearAvailableWork.releaseCapturedLink(taskId, linkId);
+      azureDevOpsAvailableWork.releaseCapturedLink(taskId, linkId);
       try {
         if (offlineCaptureEnabled) await quickAddReplica.sync();
       } finally {
@@ -2800,35 +2818,45 @@ export function TasksClient({
   const linearAvailable =
     linearWorkSourcesEnabled &&
     (linearAvailableWork.sourcesConfigured || linearAvailableWork.hasPendingCaptures);
+  const azureDevOpsAvailable =
+    azureDevOpsWorkSourcesEnabled &&
+    (azureDevOpsAvailableWork.sourcesConfigured || azureDevOpsAvailableWork.hasPendingCaptures);
   const activeWorkRailMode =
-    (workRailMode === "github" && githubAvailable) || (workRailMode === "linear" && linearAvailable)
+    (workRailMode === "github" && githubAvailable) ||
+    (workRailMode === "linear" && linearAvailable) ||
+    (workRailMode === "azure_devops" && azureDevOpsAvailable)
       ? workRailMode
       : "braindump";
   const workSourceFocus = useWorkSourceRailFocus("tasks", activeWorkRailMode);
+  // One native drag controller serves whichever provider rail is active.
+  const azureRailActive = activeWorkRailMode === "azure_devops";
+  const dragSource = azureRailActive ? azureDevOpsAvailableWork : linearAvailableWork;
   const linearWorkDragEnabled =
-    linearWorkSourcesEnabled &&
+    (azureRailActive ? azureDevOpsWorkSourcesEnabled : linearWorkSourcesEnabled) &&
     mode === "live" &&
     !offlineRestore &&
     !taskViewReadOnly &&
     !quickAddOffline &&
     desktopFinePointer &&
-    activeWorkRailMode === "linear" &&
-    linearAvailableWork.loaded &&
-    !linearAvailableWork.loading &&
-    !linearAvailableWork.error;
+    (activeWorkRailMode === "linear" || azureRailActive) &&
+    dragSource.loaded &&
+    !dragSource.loading &&
+    !dragSource.error;
   const linearWorkDrag = useLinearWorkDrag({
     host: "tasks",
+    panelId: azureRailActive ? "tasks-azure-devops-available-work" : undefined,
     ownerId: user.id ?? null,
     scopeKey: JSON.stringify([
-      linearAvailableWork.filters,
+      activeWorkRailMode,
+      dragSource.filters,
       selectedView,
       taskQueryIdentity,
       currentAvailableWorkDestination
     ]),
     enabled: linearWorkDragEnabled,
     root: taskSelectionScopeRef,
-    items: linearAvailableWork.items,
-    blockedItemIds: Object.keys(linearAvailableWork.captureStates),
+    items: dragSource.items,
+    blockedItemIds: Object.keys(dragSource.captureStates),
     resolveDestination: (target) => {
       const root = taskSelectionScopeRef.current;
       return root
@@ -2841,7 +2869,10 @@ export function TasksClient({
           })
         : null;
     },
-    capture: linearAvailableWork.createTask,
+    capture: (item, destination) =>
+      item.provider === "azure_devops"
+        ? azureDevOpsAvailableWork.createTask(item, destination)
+        : linearAvailableWork.createTask(item, destination),
     announce: setStatusMessage
   });
   const workSourceNavigation = (
@@ -2877,13 +2908,25 @@ export function TasksClient({
                 hasNewItems: linearAvailableWork.hasUnseenItems
               }
             ]
+          : []),
+        ...(azureDevOpsAvailable
+          ? [
+              {
+                id: "azure_devops",
+                label: "Azure DevOps",
+                icon: <ClipboardListIcon />,
+                panelId: "tasks-azure-devops-available-work-content",
+                hasNewItems: azureDevOpsAvailableWork.hasUnseenItems
+              }
+            ]
           : [])
       ]}
       onValueChange={(value) => {
         if (
           value === "braindump" ||
           (value === "github" && githubAvailable) ||
-          (value === "linear" && linearAvailable)
+          (value === "linear" && linearAvailable) ||
+          (value === "azure_devops" && azureDevOpsAvailable)
         ) {
           setWorkRailMode(value);
           requestAnimationFrame(() => {
@@ -2929,6 +2972,28 @@ export function TasksClient({
     linearAvailableWork.loaded,
     linearAvailableWork.loading,
     linearAvailableWork.markRenderedItemsSeen
+  ]);
+
+  useEffect(() => {
+    if (activeWorkRailMode !== "azure_devops") {
+      azureDevOpsAvailableWork.clearNewItemIndicators();
+      return;
+    }
+    if (
+      !azureDevOpsAvailableWork.loaded ||
+      azureDevOpsAvailableWork.loading ||
+      azureDevOpsAvailableWork.error
+    )
+      return;
+    azureDevOpsAvailableWork.markRenderedItemsSeen(azureDevOpsAvailableWork.items);
+  }, [
+    activeWorkRailMode,
+    azureDevOpsAvailableWork.clearNewItemIndicators,
+    azureDevOpsAvailableWork.error,
+    azureDevOpsAvailableWork.items,
+    azureDevOpsAvailableWork.loaded,
+    azureDevOpsAvailableWork.loading,
+    azureDevOpsAvailableWork.markRenderedItemsSeen
   ]);
 
   useEffect(() => {
@@ -9086,6 +9151,27 @@ export function TasksClient({
                   collapseDesktopBraindump();
                 }}
               />
+            ) : activeWorkRailMode === "azure_devops" ? (
+              <AvailableWorkPanel
+                {...azureDevOpsAvailableWorkPanelProps(azureDevOpsAvailableWork)}
+                onItemDragStart={linearWorkDragEnabled ? linearWorkDrag.start : undefined}
+                id="tasks-azure-devops-available-work"
+                className="h-full min-h-0"
+                sourceNavigation={workSourceNavigation}
+                destinations={availableWorkAdditionalDestinations}
+                planningOptions={availableWorkPlanningOptions}
+                defaultDestinationAvailable={Boolean(currentAvailableWorkDestination)}
+                defaultDestinationLabel={
+                  currentAvailableWorkDestination
+                    ? availableWorkDefaultDestinationLabel
+                    : "selected destination"
+                }
+                readOnly={quickAddReadOnly || taskViewReadOnly}
+                onClose={() => {
+                  setWorkRailMode("braindump");
+                  collapseDesktopBraindump();
+                }}
+              />
             ) : (
               <BraindumpPanel
                 id="tasks-desktop-braindump"
@@ -10405,6 +10491,7 @@ export function TasksClient({
               mode={mode}
               online={mode === "mock" || offlineQuickAdd.online}
               ownerId={mode === "live" ? (offlineReplicaOwnerId ?? null) : null}
+              azureDevOpsSourcesEnabled={azureDevOpsTaskSourcesEnabled && mode === "live"}
               dayOptions={planningOptions}
               dueDayOptions={dueOptions}
               listOptions={activeLists.map(({ id, name, icon, colorToken, customIconUrl }) => ({

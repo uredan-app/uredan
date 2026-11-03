@@ -493,6 +493,101 @@ describe("additive Azure DevOps Available work v4", () => {
   });
 });
 
+describe("Azure DevOps capture and retained provenance v3", () => {
+  const azureSource = {
+    kind: "azure_devops" as const,
+    linkId,
+    itemKind: "work_item" as const,
+    number: 7,
+    title: "Fix sign-in",
+    typeLabel: "Bug",
+    stateLabel: "Active",
+    organizationName: "Contoso",
+    projectName: "Planner",
+    repositoryName: null,
+    externalHref: "https://dev.azure.com/contoso/Planner/_workitems/edit/7",
+    accountLabels: ["Work"],
+    connectionState: "connected" as const,
+    sourceState: "available" as const,
+    relationshipMode: "created_from" as const,
+    capturedAt: "2026-11-03T10:00:00.000Z",
+    lastConfirmedAt: "2026-11-03T10:00:00.000Z",
+    linkVersion: 1
+  };
+
+  it("captures through one use case requiring source-read, task-write and writable access", async () => {
+    const p = ports();
+    const createTaskV3 = vi.fn(async (_owner: string, input: { destination: unknown }) => ({
+      provider: "azure_devops" as const,
+      itemId,
+      taskId,
+      linkId,
+      result: "created" as const,
+      requestedDestination: input.destination as never
+    }));
+    p.mutations!.createTaskV3 = createTaskV3 as never;
+    const application = createWorkSourceApplication(p);
+    const input = {
+      provider: "azure_devops" as const,
+      itemId,
+      destination: { kind: "braindump" as const },
+      idempotencyKey
+    };
+    await expect(
+      application.createTaskV3(createTrustedBrowserPrincipal(ownerId), input)
+    ).resolves.toMatchObject({ provider: "azure_devops", result: "created" });
+    await expect(application.createTaskV3(principal(["tasks:write"]), input)).rejects.toMatchObject(
+      { code: "PERMISSION_DENIED" }
+    );
+    vi.mocked(p.entitlements!.canWrite).mockResolvedValue(false);
+    await expect(
+      application.createTaskV3(principal(["tasks:write", "work-sources:read"]), input)
+    ).rejects.toMatchObject({ code: "READ_ONLY" });
+    expect(createTaskV3).toHaveBeenCalledTimes(1);
+
+    const { workItemCreateTaskV3InputSchema } = await import("../src");
+    for (const invalid of [
+      { ...input, captureHandle: "token" },
+      { ...input, ownerId },
+      { ...input, externalUrl: azureSource.externalHref },
+      { ...input, taskDraft: { title: "x", plannedDate: "2026-11-04" } }
+    ])
+      expect(workItemCreateTaskV3InputSchema.safeParse(invalid).success).toBe(false);
+  });
+
+  it("lists Azure provenance with Gmail/Linear and detaches through version-checked v3", async () => {
+    const p = ports();
+    p.projections.listTaskSourcesV3 = vi.fn(async () => ({ taskId, sources: [azureSource] }));
+    p.mutations!.detachTaskSourceV3 = vi.fn(async (_owner, detach) => ({
+      taskId: detach.taskId,
+      linkId: detach.linkId,
+      detached: true as const
+    }));
+    const application = createWorkSourceApplication(p);
+    await expect(
+      application.listTaskSourcesV3(principal(["tasks:read"]), { taskId })
+    ).resolves.toEqual({ taskId, sources: [azureSource] });
+    await expect(
+      application.listTaskSourcesV3(principal(["work-sources:read"]), { taskId })
+    ).rejects.toMatchObject({ code: "PERMISSION_DENIED" });
+    const detach = { taskId, linkId, expectedLinkVersion: 1, idempotencyKey };
+    await expect(
+      application.detachTaskSourceV3(principal(["tasks:write"]), detach)
+    ).resolves.toEqual({ taskId, linkId, detached: true });
+    for (const source of [
+      { ...azureSource, externalHref: null },
+      { ...azureSource, repositoryName: "web" },
+      { ...azureSource, connectionState: "disconnected" as const },
+      { ...azureSource, externalHref: `${azureSource.externalHref}?x=1` }
+    ]) {
+      p.projections.listTaskSourcesV3 = vi.fn(async () => ({ taskId, sources: [source] }));
+      await expect(
+        application.listTaskSourcesV3(principal(["tasks:read"]), { taskId })
+      ).rejects.toThrow();
+    }
+  });
+});
+
 describe("scheduled Azure DevOps work sync capability", () => {
   it("accepts only the trusted scheduler and reports bounded aggregate counts", async () => {
     const { createAzureDevOpsWorkSyncApplication, createTrustedAzureDevOpsWorkSyncPrincipal } =

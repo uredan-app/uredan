@@ -927,9 +927,14 @@ account/resource readback, reconnect, manual resource refresh, versioned
 resource selection, and local disconnect) plus default-off scheduled Boards and
 Repos observation and the read-only `work_sources.available.list_v4` browser
 route and MCP tool. Azure remains absent from the production provider registry,
-the Planner/Tasks Available work panel, and task capture/linking. Keep Boards
-and Repos `false` outside an explicitly reviewed cohort; Prepare is rejected by
-the environment contract even if configured `true`.
+while capture is explicit and local. With Boards or Repos on for an owner, the
+Planner and Tasks Available work rail shows an Azure DevOps tab, capture uses
+`work_sources.items.create_task_v3`, and task details read and unlink
+provenance through the v3 source capabilities (migration 0056, additive).
+Azure remains absent from the production provider registry. Keep Boards and
+Repos `false` outside an explicitly reviewed cohort; Prepare is rejected by the
+environment contract even if configured `true`. Turning a gate off hides the
+tab and blocks new capture but keeps linked-task provenance and unlink.
 
 Before an isolated Settings smoke, provide all of the following:
 

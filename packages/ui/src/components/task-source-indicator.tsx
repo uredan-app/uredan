@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  ClipboardListIcon,
   ClockIcon,
   ExternalLinkIcon,
   LayersIcon,
@@ -64,9 +65,28 @@ export type LinearTaskSourceDisplay = Readonly<{
   lastConfirmedAt: string;
 }>;
 
-export type TaskSourceProvider = "google_calendar" | "github" | "gmail" | "linear";
+/** Retained Azure DevOps source read from the versioned generic source-link projection. */
+export type AzureDevOpsTaskSourceDisplay = Readonly<{
+  itemKind: "work_item" | "pull_request";
+  number: number;
+  title: string;
+  typeLabel: string;
+  stateLabel: string;
+  organizationName: string;
+  projectName: string;
+  repositoryName: string | null;
+  accountLabels: readonly string[];
+  externalHref: string | null;
+  connectionState: "connected" | "disconnected";
+  sourceState: "available" | "unavailable";
+  relationshipMode: "created_from" | "attached";
+  capturedAt: string;
+  lastConfirmedAt: string;
+}>;
+
+export type TaskSourceProvider = "google_calendar" | "github" | "gmail" | "linear" | "azure_devops";
 export type TaskSourceItemKind =
-  "event" | "issue" | "pull_request" | "discussion" | "message" | "project";
+  "event" | "issue" | "pull_request" | "discussion" | "message" | "project" | "work_item";
 
 export const taskSourceStates = [
   "healthy",
@@ -112,7 +132,8 @@ const providerLabels: Record<TaskSourceProvider, string> = {
   google_calendar: "Google Calendar",
   github: "GitHub",
   gmail: "Gmail",
-  linear: "Linear"
+  linear: "Linear",
+  azure_devops: "Azure DevOps"
 };
 
 const itemLabels: Record<TaskSourceItemKind, string> = {
@@ -121,7 +142,8 @@ const itemLabels: Record<TaskSourceItemKind, string> = {
   pull_request: "pull request",
   discussion: "discussion",
   message: "message",
-  project: "project"
+  project: "project",
+  work_item: "work item"
 };
 
 const stateLabels: Record<TaskSourceState, string | null> = {
@@ -325,6 +347,38 @@ function safeLinearHref(source: LinearTaskSourceDisplay): string | null {
   }
 }
 
+function safeAzureDevOpsHref(source: AzureDevOpsTaskSourceDisplay): string | null {
+  if (
+    source.connectionState !== "connected" ||
+    source.sourceState !== "available" ||
+    !source.externalHref
+  )
+    return null;
+  try {
+    const value = source.externalHref;
+    const url = new URL(value);
+    const host = url.hostname.toLowerCase();
+    const suffix =
+      source.itemKind === "work_item"
+        ? /\/_workitems\/edit\/([1-9]\d*)$/
+        : /\/_git\/[^/]+\/pullrequest\/([1-9]\d*)$/;
+    return value.length <= 2048 &&
+      url.protocol === "https:" &&
+      (host === "dev.azure.com" ||
+        /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.visualstudio\.com$/.test(host)) &&
+      !url.username &&
+      !url.password &&
+      !url.port &&
+      !url.search &&
+      !url.hash &&
+      suffix.exec(url.pathname)?.[1] === String(source.number)
+      ? url.toString()
+      : null;
+  } catch {
+    return null;
+  }
+}
+
 const githubLifecycleLabels = {
   open: "Open",
   draft: "Draft",
@@ -417,6 +471,28 @@ export function taskSourceFromLinear(source: LinearTaskSourceDisplay): TaskSourc
   };
 }
 
+/** Maps a retained Azure DevOps source from the generic v3 read onto the shared contract. */
+export function taskSourceFromAzureDevOps(source: AzureDevOpsTaskSourceDisplay): TaskSourceDisplay {
+  const href = safeAzureDevOpsHref(source);
+  const location = [source.organizationName, source.projectName, source.repositoryName]
+    .filter(Boolean)
+    .join(" / ");
+  return {
+    provider: "azure_devops",
+    itemKind: source.itemKind,
+    relationship: source.relationshipMode === "created_from" ? "origin" : "linked",
+    state:
+      source.connectionState === "disconnected" ? "disconnected" : href ? "healthy" : "unavailable",
+    identity: `${source.itemKind === "pull_request" ? "PR" : source.typeLabel} #${source.number} · ${source.title}`,
+    summary: source.stateLabel,
+    scope: [location, ...source.accountLabels].filter(Boolean).join(" · ") || null,
+    href,
+    capturedAt: source.capturedAt,
+    lastConfirmedAt: source.lastConfirmedAt,
+    confirmation: "live"
+  };
+}
+
 function formatInstant(value: string): string {
   const date = new Date(value);
   if (!Number.isFinite(date.valueOf())) return "time unavailable";
@@ -440,6 +516,8 @@ function ProviderMark({ provider }: { provider: TaskSourceProvider }) {
   if (provider === "github") return <GitHubIcon className="size-4 shrink-0" />;
   if (provider === "gmail") return <GmailIcon />;
   if (provider === "linear") return <LayersIcon aria-hidden="true" className="size-4 shrink-0" />;
+  if (provider === "azure_devops")
+    return <ClipboardListIcon aria-hidden="true" className="size-4 shrink-0" />;
   return <GoogleCalendarIcon />;
 }
 

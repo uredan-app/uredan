@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 
-import { act } from "react";
+import { act, cloneElement } from "react";
 import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
@@ -132,6 +132,49 @@ describe("TaskInspector AI suggestions", () => {
     expect(mockHtml).not.toContain("data-gmail-task-draft-state");
     expect(liveHtml).not.toContain("data-gmail-task-draft-state");
     expect(liveHtml).not.toContain("Checking Gmail draft availability");
+  });
+
+  it("reads Azure DevOps provenance only for owners the server marks eligible", async () => {
+    const owner = "33333333-3333-4333-8333-333333333333";
+    const fetcher = vi.fn<typeof fetch>(async (url) =>
+      /\/external-source\/v[23]$/.test(String(url))
+        ? Response.json({ taskId: task.id, sources: [] })
+        : Response.json({ error: "not_found" }, { status: 404 })
+    );
+    vi.stubGlobal("fetch", fetcher);
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    const live = (azureDevOpsSourcesEnabled?: boolean) =>
+      cloneElement(
+        inspectorElement(
+          false,
+          task,
+          false,
+          vi.fn(async () => undefined),
+          true,
+          vi.fn(async () => undefined),
+          undefined,
+          vi.fn(),
+          "live"
+        ),
+        { ownerId: owner, azureDevOpsSourcesEnabled }
+      );
+    const azureReads = () =>
+      fetcher.mock.calls.filter(([url]) => String(url).endsWith("/external-source/v3"));
+
+    try {
+      await act(async () => root.render(live()));
+      await act(async () => undefined);
+      expect(azureReads()).toEqual([]);
+      await act(async () => root.render(live(true)));
+      await act(async () => undefined);
+      expect(azureReads()).toHaveLength(1);
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+      vi.unstubAllGlobals();
+    }
   });
 
   it("exposes duration and label suggestions only when their callbacks are available", () => {

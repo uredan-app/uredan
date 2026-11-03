@@ -7,6 +7,7 @@ import {
   CalendarDaysIcon,
   ChevronRightIcon,
   CircleDotIcon,
+  ClipboardListIcon,
   FolderIcon,
   GitPullRequestIcon,
   ListFilterIcon,
@@ -17,6 +18,7 @@ import { useEffect, useRef, type DragEvent, type ReactNode } from "react";
 
 import { cn } from "../lib/utils";
 import { Button, buttonVariants } from "./button";
+import { AzureDevOpsWorkFilters } from "./available-work-azure-devops-filters";
 import { LinearWorkFilters } from "./available-work-linear-filters";
 import {
   DropdownMenu,
@@ -81,7 +83,52 @@ export type LinearAvailableWorkItem = Readonly<{
   stale: boolean;
   captureHandle: string | null;
 }>;
-export type AvailableWorkSourceItem = GithubAvailableWorkItem | LinearAvailableWorkItem;
+export type AzureDevOpsAvailableWorkItem = Readonly<{
+  id: string;
+  provider: "azure_devops";
+  title: string;
+  itemKind: "work_item" | "pull_request";
+  number: number;
+  typeLabel: string;
+  state: Readonly<{
+    label: string;
+    category:
+      "proposed" | "in_progress" | "resolved" | "active" | "completed" | "removed" | "abandoned";
+  }>;
+  draft: boolean;
+  relationship: "none" | "assigned" | "author" | "review_requested";
+  organization: Readonly<{ id: string; name: string }>;
+  project: Readonly<{ id: string; name: string }>;
+  repository: Readonly<{ id: string; name: string }> | null;
+  accountLabels: readonly string[];
+  externalUrl: string;
+  stale: boolean;
+}>;
+export type AvailableWorkSourceItem =
+  GithubAvailableWorkItem | LinearAvailableWorkItem | AzureDevOpsAvailableWorkItem;
+export type AzureDevOpsAvailableWorkFilters = Readonly<{
+  itemKind: "all" | "work_item" | "pull_request";
+  connectionId: string;
+  organizationId: string;
+  projectId: string;
+  repositoryId: string;
+  workItemType: string;
+  state: "active" | "proposed" | "in_progress" | "resolved" | "draft";
+  relationship: "all" | "none" | "assigned" | "author" | "review_requested";
+  updated: "any" | "day" | "week" | "month";
+}>;
+export type AzureDevOpsAvailableWorkRefinements = Readonly<{
+  filters: AzureDevOpsAvailableWorkFilters;
+  accounts: readonly { connectionId: string; label: string; state: "healthy" | "degraded" }[];
+  organizations: readonly { id: string; name: string }[];
+  projects: readonly { id: string; organizationId: string; name: string }[];
+  repositories: readonly { id: string; projectId: string; name: string }[];
+  workItemTypes: readonly string[];
+  /** Directions enabled by the Boards and Repos switches. */
+  itemKinds: readonly ("work_item" | "pull_request")[];
+  loading?: boolean;
+  onChange: (patch: Partial<AzureDevOpsAvailableWorkFilters>) => void;
+}>;
 export type LinearAvailableWorkFilters = Readonly<{
   itemKind: "all" | "issue" | "project";
   workspaceId: string;
@@ -141,6 +188,7 @@ export type AvailableWorkPanelProps<T extends AvailableWorkSourceItem = GithubAv
   provider?: T["provider"];
   items: readonly T[];
   linear?: LinearAvailableWorkRefinements;
+  azureDevOps?: AzureDevOpsAvailableWorkRefinements;
   newItemIds?: readonly string[];
   destinations: readonly AvailableWorkDestination[];
   planningOptions: readonly TaskDayOption[];
@@ -216,7 +264,39 @@ function relationshipLabel(value: AvailableWorkItem["relationship"]): string {
   }[value];
 }
 
+const azureRelationshipLabels = {
+  none: null,
+  assigned: "Assigned to me",
+  author: "Created by me",
+  review_requested: "Review requested"
+} as const;
+
 function WorkItemContext({ item }: { item: AvailableWorkSourceItem }) {
+  if (item.provider === "azure_devops") {
+    const location = [item.organization.name, item.project.name, item.repository?.name]
+      .filter(Boolean)
+      .join(" · ");
+    const relationship =
+      item.itemKind === "pull_request" && item.relationship === "author"
+        ? "Authored"
+        : azureRelationshipLabels[item.relationship];
+    return (
+      <div className="mt-1 space-y-1 text-[0.6875rem] leading-4 text-muted-foreground">
+        <p className="truncate" title={location}>
+          {location}
+        </p>
+        <p>
+          {item.itemKind === "pull_request"
+            ? `Pull request #${item.number}`
+            : `${item.typeLabel} #${item.number}`}{" "}
+          · {item.state.label}
+          {item.draft ? " · Draft" : ""}
+          {relationship ? ` · ${relationship}` : ""}
+          {item.stale ? " · Last confirmed data" : ""}
+        </p>
+      </div>
+    );
+  }
   if (item.provider === "github")
     return (
       <p className="mt-1 text-[0.6875rem] leading-4 text-muted-foreground">
@@ -322,6 +402,7 @@ export function AvailableWorkPanel<T extends AvailableWorkSourceItem = GithubAva
   provider = "github",
   items,
   linear,
+  azureDevOps,
   newItemIds = [],
   destinations,
   planningOptions,
@@ -364,7 +445,8 @@ export function AvailableWorkPanel<T extends AvailableWorkSourceItem = GithubAva
   onClose,
   footer
 }: AvailableWorkPanelProps<T>) {
-  const providerLabel = provider === "linear" ? "Linear" : "GitHub";
+  const providerLabel =
+    provider === "linear" ? "Linear" : provider === "azure_devops" ? "Azure DevOps" : "GitHub";
   const itemIds = new Set(items.map(({ id }) => id));
   const hiddenCaptures = Object.entries(captureStates).filter(([id]) => !itemIds.has(id));
   const searchRef = useRef<HTMLInputElement>(null);
@@ -420,21 +502,37 @@ export function AvailableWorkPanel<T extends AvailableWorkSourceItem = GithubAva
     updated !== "any"
   ].filter(Boolean).length;
   const activeFilterCount =
-    provider === "linear" && linear
+    provider === "azure_devops" && azureDevOps
       ? [
-          linear.filters.workspaceId !== "all",
-          linear.filters.connectionId !== "all",
-          linear.filters.teamId !== "all",
-          linear.filters.projectId !== "all",
-          linear.filters.unprojectedOnly,
-          linear.filters.state !== "active",
-          linear.filters.relationship !== "all",
-          linear.filters.subIssues !== "all",
-          linear.filters.includeArchived,
-          linear.filters.updated !== "any"
+          azureDevOps.filters.connectionId !== "all",
+          azureDevOps.filters.organizationId !== "all",
+          azureDevOps.filters.projectId !== "all",
+          azureDevOps.filters.repositoryId !== "all",
+          azureDevOps.filters.workItemType !== "all",
+          azureDevOps.filters.state !== "active",
+          azureDevOps.filters.relationship !== "all",
+          azureDevOps.filters.updated !== "any"
         ].filter(Boolean).length
-      : githubFilterCount;
-  const displayedKind = provider === "linear" ? (linear?.filters.itemKind ?? "all") : itemKind;
+      : provider === "linear" && linear
+        ? [
+            linear.filters.workspaceId !== "all",
+            linear.filters.connectionId !== "all",
+            linear.filters.teamId !== "all",
+            linear.filters.projectId !== "all",
+            linear.filters.unprojectedOnly,
+            linear.filters.state !== "active",
+            linear.filters.relationship !== "all",
+            linear.filters.subIssues !== "all",
+            linear.filters.includeArchived,
+            linear.filters.updated !== "any"
+          ].filter(Boolean).length
+        : githubFilterCount;
+  const displayedKind =
+    provider === "linear"
+      ? (linear?.filters.itemKind ?? "all")
+      : provider === "azure_devops"
+        ? (azureDevOps?.filters.itemKind ?? "all")
+        : itemKind;
   const newItemIdSet = new Set(newItemIds);
   const filterTrigger = (
     <Button
@@ -445,11 +543,13 @@ export function AvailableWorkPanel<T extends AvailableWorkSourceItem = GithubAva
       disabled={
         provider === "linear"
           ? !linear
-          : !onRelationshipChange &&
-            !onOrganizationChange &&
-            !onRepositoryChange &&
-            !onLifecycleChange &&
-            !onUpdatedChange
+          : provider === "azure_devops"
+            ? !azureDevOps
+            : !onRelationshipChange &&
+              !onOrganizationChange &&
+              !onRepositoryChange &&
+              !onLifecycleChange &&
+              !onUpdatedChange
       }
       aria-label={`Filter ${providerLabel} work, ${activeFilterCount === 0 ? "no additional filters" : `${activeFilterCount} active ${activeFilterCount === 1 ? "filter" : "filters"}`}`}
       aria-pressed={activeFilterCount > 0}
@@ -479,6 +579,8 @@ export function AvailableWorkPanel<T extends AvailableWorkSourceItem = GithubAva
       headerAction={
         provider === "linear" ? (
           <LinearWorkFilters refinements={linear} trigger={filterTrigger} />
+        ) : provider === "azure_devops" ? (
+          <AzureDevOpsWorkFilters refinements={azureDevOps} trigger={filterTrigger} />
         ) : (
           <DropdownMenu>
             <DropdownMenuTrigger render={filterTrigger} />
@@ -612,12 +714,14 @@ export function AvailableWorkPanel<T extends AvailableWorkSourceItem = GithubAva
           <Input
             ref={searchRef}
             type="search"
-            maxLength={provider === "linear" ? 200 : undefined}
+            maxLength={provider === "github" ? undefined : 200}
             value={query}
             placeholder={
               provider === "linear"
                 ? "Search title or identifier"
-                : "Search title, repository, or number"
+                : provider === "azure_devops"
+                  ? "Search title or number"
+                  : "Search title, repository, or number"
             }
             disabled={!onQueryChange}
             onChange={(event) => onQueryChange?.(event.currentTarget.value)}
@@ -626,6 +730,36 @@ export function AvailableWorkPanel<T extends AvailableWorkSourceItem = GithubAva
         <Tabs.Root
           value={displayedKind}
           onValueChange={(value) => {
+            if (provider === "azure_devops") {
+              if (value === "all" || value === "work_item" || value === "pull_request")
+                azureDevOps?.onChange({
+                  itemKind: value,
+                  ...(value === "pull_request"
+                    ? {
+                        workItemType: "all",
+                        ...(["proposed", "in_progress", "resolved"].includes(
+                          azureDevOps.filters.state
+                        )
+                          ? { state: "active" as const }
+                          : {}),
+                        ...(azureDevOps.filters.relationship === "assigned"
+                          ? { relationship: "all" as const }
+                          : {})
+                      }
+                    : value === "work_item"
+                      ? {
+                          repositoryId: "all",
+                          ...(azureDevOps.filters.state === "draft"
+                            ? { state: "active" as const }
+                            : {}),
+                          ...(azureDevOps.filters.relationship === "review_requested"
+                            ? { relationship: "all" as const }
+                            : {})
+                        }
+                      : {})
+                });
+              return;
+            }
             if (provider === "linear") {
               if (value === "all" || value === "issue" || value === "project")
                 linear?.onChange({
@@ -672,21 +806,51 @@ export function AvailableWorkPanel<T extends AvailableWorkSourceItem = GithubAva
           >
             <Tabs.Tab
               value="all"
-              disabled={provider === "linear" ? !linear : !onItemKindChange}
+              disabled={
+                provider === "linear"
+                  ? !linear
+                  : provider === "azure_devops"
+                    ? !azureDevOps
+                    : !onItemKindChange
+              }
               className={githubKindTabClassName}
             >
               <span className="truncate">All</span>
             </Tabs.Tab>
-            <Tabs.Tab
-              value="issue"
-              aria-label="Issues"
-              disabled={provider === "linear" ? !linear : !onItemKindChange}
-              className={githubKindTabClassName}
-            >
-              <CircleDotIcon data-work-kind-icon="issue" aria-hidden="true" />
-              <span className="truncate">Issues</span>
-            </Tabs.Tab>
-            {provider === "linear" ? (
+            {provider === "azure_devops" ? (
+              <>
+                <Tabs.Tab
+                  value="work_item"
+                  aria-label="Work items"
+                  disabled={!azureDevOps?.itemKinds.includes("work_item")}
+                  className={githubKindTabClassName}
+                >
+                  <ClipboardListIcon data-work-kind-icon="work-item" aria-hidden="true" />
+                  <span className="truncate">Items</span>
+                </Tabs.Tab>
+                <Tabs.Tab
+                  value="pull_request"
+                  aria-label="Pull requests"
+                  disabled={!azureDevOps?.itemKinds.includes("pull_request")}
+                  className={githubKindTabClassName}
+                >
+                  <GitPullRequestIcon data-work-kind-icon="pull-request" aria-hidden="true" />
+                  <span className="truncate">PRs</span>
+                </Tabs.Tab>
+              </>
+            ) : null}
+            {provider === "azure_devops" ? null : (
+              <Tabs.Tab
+                value="issue"
+                aria-label="Issues"
+                disabled={provider === "linear" ? !linear : !onItemKindChange}
+                className={githubKindTabClassName}
+              >
+                <CircleDotIcon data-work-kind-icon="issue" aria-hidden="true" />
+                <span className="truncate">Issues</span>
+              </Tabs.Tab>
+            )}
+            {provider === "azure_devops" ? null : provider === "linear" ? (
               <Tabs.Tab
                 value="project"
                 aria-label="Projects"
@@ -757,7 +921,7 @@ export function AvailableWorkPanel<T extends AvailableWorkSourceItem = GithubAva
               const isNew = newItemIdSet.has(item.id);
               const capturable =
                 !item.stale &&
-                (item.provider === "github" ||
+                (item.provider !== "linear" ||
                   (Boolean(item.captureHandle) && item.providerState.type !== "unknown"));
               return (
                 <li key={item.id}>
@@ -783,6 +947,18 @@ export function AvailableWorkPanel<T extends AvailableWorkSourceItem = GithubAva
                     <div className="flex min-w-0 items-start gap-2">
                       {item.provider === "github" ? (
                         <GithubWorkKindIcon itemKind={item.itemKind} />
+                      ) : item.provider === "azure_devops" ? (
+                        item.itemKind === "pull_request" ? (
+                          <GitPullRequestIcon
+                            className="mt-0.5 size-4 shrink-0 text-muted-foreground"
+                            aria-hidden="true"
+                          />
+                        ) : (
+                          <ClipboardListIcon
+                            className="mt-0.5 size-4 shrink-0 text-muted-foreground"
+                            aria-hidden="true"
+                          />
+                        )
                       ) : item.itemKind === "project" ? (
                         <FolderIcon
                           className="mt-0.5 size-4 shrink-0 text-muted-foreground"
@@ -799,9 +975,9 @@ export function AvailableWorkPanel<T extends AvailableWorkSourceItem = GithubAva
                           <a
                             href={item.externalUrl}
                             aria-label={
-                              item.provider === "linear"
-                                ? `${isNew ? "New item: " : ""}Open ${item.title} in Linear`
-                                : undefined
+                              item.provider === "github"
+                                ? undefined
+                                : `${isNew ? "New item: " : ""}Open ${item.title} in ${providerLabel}`
                             }
                             target="_blank"
                             rel="noreferrer"
@@ -844,7 +1020,7 @@ export function AvailableWorkPanel<T extends AvailableWorkSourceItem = GithubAva
                         title="Add to"
                         description={item.title}
                         customDateLabel="Choose a planned date"
-                        selectionErrorMessage={`The ${item.provider === "linear" ? "Linear" : "GitHub"} item could not be added. Try again.`}
+                        selectionErrorMessage={`The ${providerLabel} item could not be added. Try again.`}
                         disabled={
                           readOnly ||
                           busy ||

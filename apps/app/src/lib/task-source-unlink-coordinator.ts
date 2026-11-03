@@ -21,6 +21,8 @@ export type TaskSourceUnlinkNotice = Readonly<{
   ownerId: string;
   taskId: string;
   linkId: string;
+  /** Provider name for presentation only; never part of mutation authority. */
+  sourceLabel: string;
 }> &
   (
     | { kind: "undo"; undo(): boolean }
@@ -37,6 +39,7 @@ type Record = {
   ownerId: string;
   operation: TaskSourceUnlinkOperation;
   dispatch: Dispatch;
+  sourceLabel: string;
   timer: ReturnType<typeof setTimeout> | null;
   request: Promise<void> | null;
 };
@@ -107,6 +110,7 @@ export function createTaskSourceUnlinkCoordinator(
       ownerId: record.ownerId,
       taskId: record.operation.intent.taskId,
       linkId: record.operation.intent.linkId,
+      sourceLabel: record.sourceLabel,
       kind
     });
   }
@@ -264,7 +268,8 @@ export function createTaskSourceUnlinkCoordinator(
     start(
       ownerId: string,
       input: TaskIntegrationSourceDetachV2Intent,
-      operationDispatch?: Dispatch
+      operationDispatch?: Dispatch,
+      sourceLabel = "Linear"
     ): "queued" | "existing" | "limit" | "inactive" {
       const owner = ownerSchema.parse(ownerId);
       if (owner !== activeOwner) return "inactive";
@@ -279,6 +284,7 @@ export function createTaskSourceUnlinkCoordinator(
         ownerId: owner,
         operation: Object.freeze({ intent, phase: "queued", hadUnknownResult: false, error: null }),
         dispatch: operationDispatch ?? dispatch,
+        sourceLabel,
         timer: null,
         request: null
       };
@@ -291,6 +297,7 @@ export function createTaskSourceUnlinkCoordinator(
         ownerId: owner,
         taskId: intent.taskId,
         linkId: intent.linkId,
+        sourceLabel,
         kind: "undo",
         undo: () => undo(record)
       });
