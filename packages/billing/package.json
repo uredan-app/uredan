@@ -6,7 +6,8 @@
   "exports": {
     ".": "./src/index.ts",
     "./plans": "./src/plans.ts",
-    "./server": "./src/server.ts"
+    "./server": "./src/server.ts",
+    "./testing": "./src/testing.ts"
   },
   "scripts": {
     "lint": "biome lint src tests",

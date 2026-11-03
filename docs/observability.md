@@ -71,6 +71,12 @@ Stable error codes are the alert vocabulary: `auth_required`,
 Scheduled routes add `job`, so an absent record is itself the signal for a
 missed run. Health routes add `database`, `auth`, and `healthy`.
 
+The Stripe webhook adds `provider: stripe` and a `reason`: `processed` or
+`duplicate` on success, `invalid_signature` for a rejected 400 delivery, and
+`owner_unresolved` or `plan_unresolved` for a 500 that Stripe will retry. A
+rejected signature never carries the body or signature header, and the event
+ledger stores only the event ID, type, state, and a bounded error message.
+
 Instrumented today: both health routes and liveness, the configured Vercel Cron Jobs,
 the Stripe webhook, the GitHub webhook, the Google Calendar notification
 receiver, and the Neon Auth proxy. Every other route still returns a stable

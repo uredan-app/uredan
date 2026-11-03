@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-07-27
-- Amended: 2026-08-29
+- Amended: 2026-08-29, 2026-11-03
 - Superseded in part by:
   [ADR 0015](./0015-unlimited-alpha-access.md)
 
@@ -60,6 +60,25 @@ available one millisecond before the recorded end, and unavailable exactly at
 the end. Checkout success/cancel query parameters, cookies, and client state do
 not alter any row in this matrix. Only persisted state produced by a verified
 provider event can grant paid access.
+
+Each verified event is projected onto the owner's subscription record under an
+owner lock, so concurrent deliveries read the record they replace. The
+projection is deliberately conservative:
+
+- Checkout completion records the customer, subscription, and plan but keeps
+  the existing provider state, so it can never grant access by itself.
+- An event older than the stored record is acknowledged and not applied.
+- The past-due grace starts at the first failed payment or past-due update and
+  is never extended by Stripe's later payment retries. A failed payment for a
+  subscription that was never paid does not open a grace window.
+- A `canceled` or `incomplete_expired` subscription is terminal and is not
+  revived by a later invoice.
+- An event for a different subscription replaces a live record only when it
+  reports `active` or `trialing`, so a late event for an abandoned subscription
+  cannot revoke a newer paid one.
+- A paid state that resolves to no Uredan plan, and an event that resolves to
+  no owner, fail and remain retryable rather than granting access.
+- An invalid signature is rejected with 400 before the event ledger is touched.
 
 Production can temporarily use `UREDAN_BILLING_MODE=disabled` while Managed
 Payments is being provisioned. Disabled mode does not initialize Stripe,
