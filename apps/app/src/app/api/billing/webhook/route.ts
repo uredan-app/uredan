@@ -1,12 +1,15 @@
 import {
   constructStripeEvent,
+  InvalidWebhookSignatureError,
   normalizeStripeEvent,
-  processWebhookEventOnce
+  processWebhookEventOnce,
+  projectSubscriptionEvent,
+  UnrecognizedSubscriptionPlanError
 } from "@uredan/billing";
 import {
   createBillingEventRepository,
   createSubscriptionRepository,
-  type Subscription
+  SubscriptionOwnerUnresolvedError
 } from "@uredan/db";
 
 import { BillingUnavailableError } from "@/lib/http";
@@ -31,57 +34,39 @@ export const POST = withRouteTelemetry(
       return Response.json({ error: "Missing Stripe signature." }, { status: 400 });
     }
 
-    const event = constructStripeEvent(await request.text(), signature);
+    let event: ReturnType<typeof constructStripeEvent>;
+    try {
+      event = constructStripeEvent(await request.text(), signature);
+    } catch (error) {
+      if (!(error instanceof InvalidWebhookSignatureError)) throw error;
+      annotateRouteTelemetry({ provider: "stripe", reason: "invalid_signature" });
+      return Response.json({ error: "Invalid Stripe signature." }, { status: 400 });
+    }
     const normalized = normalizeStripeEvent(event);
     const eventStore = createBillingEventRepository();
     const subscriptions = createSubscriptionRepository();
 
-    const outcome = await processWebhookEventOnce(normalized, eventStore, async (billingEvent) => {
-      if (billingEvent.kind === "ignored") return;
+    let outcome: "processed" | "duplicate";
+    try {
+      outcome = await processWebhookEventOnce(normalized, eventStore, async (billingEvent) => {
+        if (billingEvent.kind === "ignored") return;
 
-      const existing = await findSubscription(
-        subscriptions,
-        billingEvent.stripeCustomerId,
-        billingEvent.stripeSubscriptionId
-      );
-      const ownerId = billingEvent.ownerId ?? existing?.ownerId;
-      if (!ownerId) {
-        throw new Error(`Unable to resolve the owner for Stripe event ${billingEvent.eventId}.`);
-      }
-
-      const providerStatus =
-        billingEvent.kind === "checkout_completed"
-          ? (existing?.providerStatus ?? "none")
-          : (billingEvent.providerStatus ?? existing?.providerStatus ?? "none");
-
-      await subscriptions.upsertForOwner(ownerId, {
-        stripeCustomerId: billingEvent.stripeCustomerId ?? existing?.stripeCustomerId,
-        stripeSubscriptionId: billingEvent.stripeSubscriptionId ?? existing?.stripeSubscriptionId,
-        plan: billingEvent.plan ?? existing?.plan,
-        providerStatus,
-        currentPeriodEnd: billingEvent.currentPeriodEnd ?? existing?.currentPeriodEnd,
-        cancelAtPeriodEnd: billingEvent.cancelAtPeriodEnd ?? existing?.cancelAtPeriodEnd ?? false,
-        pastDueSince:
-          providerStatus === "past_due"
-            ? (billingEvent.pastDueSince ?? existing?.pastDueSince)
-            : null,
-        occurredAt: billingEvent.occurredAt
+        // Only this verified event, projected onto the owner's locked record,
+        // can change a paid entitlement.
+        await subscriptions.applyProviderEvent(billingEvent, (existing) =>
+          projectSubscriptionEvent(billingEvent, existing)
+        );
       });
-    });
+    } catch (error) {
+      if (error instanceof SubscriptionOwnerUnresolvedError) {
+        annotateRouteTelemetry({ provider: "stripe", reason: "owner_unresolved" });
+      } else if (error instanceof UnrecognizedSubscriptionPlanError) {
+        annotateRouteTelemetry({ provider: "stripe", reason: "plan_unresolved" });
+      }
+      throw error;
+    }
 
     annotateRouteTelemetry({ provider: "stripe", reason: outcome });
     return Response.json({ received: true, outcome });
   }
 );
-
-async function findSubscription(
-  repository: ReturnType<typeof createSubscriptionRepository>,
-  customerId: string | null,
-  subscriptionId: string | null
-): Promise<Subscription | null> {
-  if (subscriptionId) {
-    const subscription = await repository.getByStripeSubscriptionId(subscriptionId);
-    if (subscription) return subscription;
-  }
-  return customerId ? repository.getByStripeCustomerId(customerId) : null;
-}
