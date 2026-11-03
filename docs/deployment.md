@@ -904,9 +904,17 @@ Event requests are verified with the signing secret over the raw body and a
 five-minute replay window before parsing. Bot tokens are stored only in the
 AES-GCM credential envelope of the shared installation; installation and Slack
 user identities are stored only as keyed hashes. OAuth handshakes expire after
-15 minutes and are consumed once; expired handshakes are deleted when the same
-owner starts another authorization and on account deletion. There is no
-scheduled Slack purge job yet.
+15 minutes and are consumed once. Physical deletion is asynchronous:
+`GET /api/cron/purge-slack-oauth-transactions` runs hourly at minute 50 under
+`Authorization: Bearer $CRON_SECRET` and deletes a bounded batch of 100 expired
+Slack transactions, whether or not Slack is enabled. Expired handshakes are also
+deleted when the same owner starts another authorization and on account
+deletion. The route returns one aggregate count, its `route_request` record adds
+only `provider: slack` and the bounded `expiredOAuthTransactions` counter, and it
+must never log the state hash, encrypted verifier or nonce, authorization code,
+installation, Slack user, or Uredan owner identity. Outage or backlog can delay
+physical deletion after eligibility, so this is not an exact 15-minute deletion
+promise.
 
 One owner's disconnect removes only their binding. Uredan purges the shared
 bot credential and calls `auth.revoke` only when no other owner still depends

@@ -572,7 +572,8 @@ installation row is the one deliberate record without an owner column, because
 ADR 0049 forbids copying a workspace bot credential into each owner's
 connection. Browser routes reach it only through an owner-predicated binding
 join. Only a signed provider event and the callback that just proved the
-installation resolve it by keyed hash. The Settings routes use ADR 0049's
+installation resolve it by keyed hash. Expired handshakes are deleted in
+bounded hourly batches by `/api/cron/purge-slack-oauth-transactions`. The Settings routes use ADR 0049's
 account-administration exemption: `slack.accounts.read_v1`, `authorize_v1`,
 `reconnect_v1`, `callback_v1`, and `disconnect_v1`. Message capture, mentions,
 and posting are not exempt and are not implemented. Slack stays outside the

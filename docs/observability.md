@@ -36,6 +36,8 @@ accept only integers from 0 to 400; `pendingOwners` accepts 0 to 1,000;
 `oldestPendingSeconds` accepts 0 to 2,147,483,647; `backlogLimited` accepts only a
 boolean. Strings, nulls, fractions and out-of-bound values are redacted even
 when their key is allowed. These fields never carry identities or content.
+The hourly Slack OAuth purge reuses the same bounded `expiredOAuthTransactions`
+counter with `provider: slack`.
 
 ## Record shape
 
