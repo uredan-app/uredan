@@ -317,7 +317,9 @@ jobs:
       needs.classify.outputs.storybook == 'true' ||
       needs.classify.outputs.web == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # Uncached Storybook (~3 min), browser smoke (~4 min) and the Linear host
+    # journeys (~10 min) together sit at the old 20-minute edge.
+    timeout-minutes: 25
     env:
       TURBO_SCM_BASE: ${{ needs.classify.outputs.base_sha }}
       TURBO_SCM_HEAD: ${{ needs.classify.outputs.merge_sha }}
