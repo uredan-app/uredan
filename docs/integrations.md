@@ -523,6 +523,48 @@ separate capabilities and rollout gates. Reviewed posting does not authorize
 `chat:write.public` or impersonation, and Slack Lists remain unimplemented
 until their separate accepted decision.
 
+The source tree now contains the inert Slack installation foundation under
+`packages/application/src/integrations/slack` and an unregistered Slack v1
+manifest. It has no production caller, route, credential, schema, Settings
+response, or feature-flag reader, and Slack stays omitted from the production
+registry and manifest-history ledger. The foundation fixes:
+
+- the `v0` HMAC-SHA256 request verifier over the untouched raw body with a
+  five-minute replay window, constant-time comparison, a 64 KiB body bound,
+  and at most one previous signing secret during rotation;
+- installation identity as app plus optional Enterprise plus workspace, where
+  an organization-wide install, a Grid workspace install, and a plain workspace
+  install are three distinct keys;
+- capability-level bot scopes: `commands` always, and `app_mentions:read`,
+  `chat:write`, or `lists:write` only when that named gate is enabled. A grant
+  without `commands` or with any history, read, search, profile,
+  `chat:write.public`, or `chat:write.customize` scope is rejected rather than
+  stored, and additive scopes that remain after a capability is turned off are
+  reported for Settings disclosure;
+- install and upgrade through `oauth.v2.access` with an empty user scope, so the
+  installer never receives a Uredan-held user token. The authorizing Slack user,
+  the bot user, and every other workspace member remain distinct;
+- individual binding through Sign in with Slack requesting only `openid`. The
+  one-use user token reads immutable user, workspace, and Enterprise IDs from
+  `openid.connect.userInfo` and is never retained; name, email, and avatar
+  claims are discarded;
+- invocation resolution that authorizes only an exact installation-and-user
+  binding. An unbound member gets `authorization_required`, a Slack Connect
+  member of another workspace is `external_user`, and a binding already held by
+  another owner is reported as `bound_elsewhere` without revealing that owner;
+- reinstall, upgrade, bot replacement, and token-rotation merges that keep the
+  same installation key and fail closed on a different workspace or bot;
+- Web API error mapping to the narrowest provable scope: installation, binding,
+  source, or transient. Source access loss never changes installation health or
+  claims deletion; and
+- idempotent uninstall and `tokens_revoked` handling that purges credentials and
+  revokes dependent bindings without deleting Uredan tasks or Slack objects.
+  One owner's disconnect revokes the shared bot token only when no other
+  binding depends on it, and an unconfirmed `auth.revoke` stays unconfirmed.
+
+Every contract error carries a static code only, and provider credentials are
+wrapped so string, JSON, and inspection output is redacted.
+
 The source tree contains an unregistered Azure DevOps v1 manifest plus pure
 request, response-projection, identity, URL, pagination, rate-limit, and
 Microsoft Entra OAuth transport contracts. Its only production caller is the
