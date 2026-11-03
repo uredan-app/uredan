@@ -25,15 +25,15 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@neondatabase/serverless": "^1.1.0",
-    "drizzle-orm": "^0.45.2",
-    "zod": "^4.4.3"
+    "@neondatabase/serverless": "1.1.0",
+    "drizzle-orm": "0.45.2",
+    "zod": "4.4.3"
   },
   "devDependencies": {
     "@types/node": "catalog:",
-    "drizzle-kit": "^0.31.10",
-    "pg": "^8.22.0",
+    "drizzle-kit": "0.31.10",
+    "pg": "8.22.0",
     "typescript": "catalog:",
-    "vitest": "^4.1.10"
+    "vitest": "4.1.10"
   }
 }

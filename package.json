@@ -44,12 +44,12 @@
   },
   "devDependencies": {
     "@biomejs/biome": "2.5.7",
-    "@types/node": "^22.20.1",
-    "prettier": "^3.9.6",
+    "@types/node": "22.20.1",
+    "prettier": "3.9.6",
     "sharp": "0.35.3",
-    "turbo": "^2.10.9",
-    "typescript": "^7.0.2",
+    "turbo": "2.10.9",
+    "typescript": "7.0.2",
     "vercel": "58.9.0",
-    "vitest": "^4.1.10"
+    "vitest": "4.1.10"
   }
 }

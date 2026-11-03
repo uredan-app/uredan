@@ -14,12 +14,12 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "stripe": "^22.4.0",
-    "zod": "^4.4.3"
+    "stripe": "22.4.0",
+    "zod": "4.4.3"
   },
   "devDependencies": {
     "@types/node": "catalog:",
     "typescript": "catalog:",
-    "vitest": "^4.1.10"
+    "vitest": "4.1.10"
   }
 }
