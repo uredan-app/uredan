@@ -3303,6 +3303,20 @@ permission-required, source-deleted, or failed state appears at the smallest
 useful scope. Uredan-owned task fields and local task work remain available when
 a provider is offline or degraded.
 
+Render all of this through the one shared `@uredan/ui` `TaskSourceIndicator`.
+Do not add a provider-specific mark. Map each provider's projection onto
+`TaskSourceDisplay` with its exact URL validator. The compact presentation is
+icon-only on task cards under ADR 0047. A non-healthy state adds a distinct
+corner glyph inside the existing target and never adds a chip or status text.
+Accessible names follow
+`[Open ]{Provider} {item}[, {state}][: {identity}] for {task}. {From|Linked to} {Provider}.`
+Relationship copy is **From {Provider}** for an origin and **Linked to
+{Provider}** for an attached source. Never write "Synced" or "Up to date".
+Details show relationship and item, identity, lifecycle and scope, the
+actionable state sentence, **Open in {Provider}**, and capture and confirmation
+times. The full state matrix and verification plan are in
+[Task source indicators UX impact](../research/task-source-indicators-ux.md).
+
 Expose capability directions separately as **Observe**, **Capture/link**,
 **Prepare externally**, **Publish after review**, and later **Keep selected
 fields in sync**. Do not render one global two-way switch. Outbound capabilities

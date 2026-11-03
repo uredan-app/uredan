@@ -54,7 +54,7 @@ for (const host of ["planner", "tasks"] as const satisfies readonly Host[]) {
       await expect(details).toContainText("Canonical captured task");
       await expect(details.locator("[data-task-inspector-close]")).toBeFocused();
       const source = details.getByRole("region", { name: "Linear sources" });
-      await expect(source).toContainText("Linear · Issue · Captured from Linear");
+      await expect(source).toContainText("From Linear · Issue");
       await expect(source).toContainText("owner@example.test · work@example.test");
       await expect(source).toContainText("Last confirmed");
       const sourceLink = source.getByRole("link");
@@ -275,7 +275,7 @@ for (const host of ["planner", "tasks"] as const satisfies readonly Host[]) {
       });
       await page.getByRole("button", { name: "View task", exact: true }).click();
       const source = page.getByRole("region", { name: "Linear sources" });
-      await expect(source).toContainText("Linear · Project · Captured from Linear");
+      await expect(source).toContainText("From Linear · Project");
       await expect(source.getByRole("link")).toHaveAttribute(
         "href",
         "https://linear.app/synthetic/project/planner-improvements/overview"

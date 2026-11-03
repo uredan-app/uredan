@@ -396,18 +396,20 @@ describe("TaskInspector AI suggestions", () => {
     const readOnlySource = renderInspector(false, gmailTask, true).match(
       /<section aria-label="Gmail source"[\s\S]*?<\/section>/
     )?.[0];
-    expect(readOnlySource).toContain("Gmail · Source link unavailable");
+    expect(readOnlySource).toContain("From Gmail · Message");
+    expect(readOnlySource).toContain("Disconnected. Source link unavailable");
     expect(readOnlySource).toContain("disabled");
 
     try {
       await act(async () => {
         root.render(inspectorElement(false, gmailTask, false, onUnlink));
       });
-      expect(container.textContent).toContain("Gmail · Source link unavailable");
-      expect(container.textContent).toContain("personal@example.com · Disconnected");
+      expect(container.textContent).toContain("Disconnected. Source link unavailable");
+      expect(container.textContent).toContain("personal@example.com");
       expect(
-        container.querySelector('[aria-label^="Gmail source link unavailable"]')
+        container.querySelector('[data-slot="task-source"][data-source-state="disconnected"]')
       ).not.toBeNull();
+      expect(container.querySelector('section[aria-label="Gmail source"] a')).toBeNull();
 
       const trigger = [...container.querySelectorAll("button")].find(
         (button) => button.textContent?.trim() === "Unlink"
