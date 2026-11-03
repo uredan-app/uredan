@@ -59,6 +59,10 @@ const CLAUDE_FILES = [
     source: "plugins/uredan/assets/uredan-icon.svg",
     destination: "plugins/uredan/assets/uredan-icon.svg"
   },
+  ...["light", "dark"].map((appearance) => ({
+    source: `packages/brand/assets/kit/banners/uredan-banner-claude-${appearance}.svg`,
+    destination: `plugins/uredan/assets/uredan-banner-claude-${appearance}.svg`
+  })),
   ...EXPECTED_SKILLS.flatMap((skill) => [
     {
       source: `plugins/uredan/skills/${skill}/SKILL.md`,
@@ -91,6 +95,10 @@ const CURSOR_FILES = [
     source: "plugins/uredan/assets/uredan-icon.svg",
     destination: "assets/uredan-icon.svg"
   },
+  ...["light", "dark"].map((appearance) => ({
+    source: `packages/brand/assets/kit/banners/uredan-banner-cursor-${appearance}.svg`,
+    destination: `assets/uredan-banner-cursor-${appearance}.svg`
+  })),
   ...EXPECTED_SKILLS.map((skill) => ({
     source: `plugins/uredan/skills/${skill}/SKILL.md`,
     destination: `skills/${skill}/SKILL.md`

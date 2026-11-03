@@ -91,6 +91,13 @@ The generated public repository is not an editing authority: changes land in
 `plugins/uredan` and its checked-in adapters first, then receive a new generated
 commit and matching version tag.
 
+The public README templates include light and dark SVG banners from
+`packages/brand/assets/kit/banners`. The Claude distribution keeps its banners
+inside `plugins/uredan/assets` so both the repository README and installed
+plugin README resolve their images. Cursor uses its root `assets` directory.
+The builder allowlists these text-only exports and records them in provenance;
+do not add PNGs or edit the generated public READMEs directly.
+
 The Cursor source uses the same exact-commit builder with a separate minimal
 portable target:
 

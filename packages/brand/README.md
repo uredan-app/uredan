@@ -78,3 +78,9 @@ Stone-50-backed `uredan-app-icon-maskable-day.svg` so the complete mark remains
 inside platform safe zones. Run `pnpm brand:icons` from the repository root to
 regenerate the checked-in 180, 192, and 512 px PNGs deterministically from
 those masters.
+
+GitHub and social artwork lives in `assets/kit`: logo exports with built-in
+clear space, the organization avatar, README banners, and repository social
+previews. Edit the live-text sources in `assets/kit/source`, then run
+`pnpm brand:kit` to regenerate the outlined SVG and PNG exports and the contact
+sheet. `assets/kit/README.md` maps each file to its GitHub destination.

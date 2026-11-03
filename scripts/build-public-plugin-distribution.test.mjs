@@ -23,6 +23,26 @@ function temporaryDirectory() {
   return directory;
 }
 
+function expectReadmeBanner(outputDirectory, readmePath, target) {
+  const readme = readFileSync(path.join(outputDirectory, readmePath), "utf8");
+  const references = [...readme.matchAll(/(?:src|srcset)="([^"]+\.svg)"/gu)].map(
+    (match) => match[1]
+  );
+  expect(references).toHaveLength(3);
+  expect(readme).toContain('<source media="(prefers-color-scheme: dark)"');
+  expect(readme).toContain('<source media="(prefers-color-scheme: light)"');
+  expect(readme).toContain(`alt="Uredan for ${target === "claude" ? "Claude" : "Cursor"}"`);
+
+  for (const reference of references) {
+    const bannerName = path.basename(reference);
+    expect(bannerName).toMatch(new RegExp(`^uredan-banner-${target}-(light|dark)\\.svg$`, "u"));
+    const distributedBanner = path.resolve(outputDirectory, path.dirname(readmePath), reference);
+    expect(readFileSync(distributedBanner)).toEqual(
+      readFileSync(path.join(repositoryRoot, "packages/brand/assets/kit/banners", bannerName))
+    );
+  }
+}
+
 afterEach(() => {
   for (const directory of temporaryDirectories.splice(0)) {
     rmSync(directory, { recursive: true, force: true });
@@ -86,7 +106,7 @@ describe("public plugin distribution", () => {
       version: "0.5.0",
       sourceCommit,
       publicRepository: "https://github.com/uredan-app/uredan-claude-plugin",
-      files: 17
+      files: 19
     });
     expect(secondResult).toEqual(firstResult);
     expect(readFileSync(path.join(first, "PROVENANCE.json"), "utf8")).toBe(
@@ -103,6 +123,8 @@ describe("public plugin distribution", () => {
     expect(provenance.files).not.toHaveProperty("plugins/uredan/.codex-plugin/plugin.json");
     expect(provenance.files).not.toHaveProperty("plugins/uredan/.app.json");
     expect(readFileSync(path.join(first, "LICENSE"), "utf8")).toContain("MIT License");
+    expectReadmeBanner(first, "README.md", "claude");
+    expectReadmeBanner(first, "plugins/uredan/README.md", "claude");
   });
 
   it("builds the minimal Cursor Agent Plugin deterministically", () => {
@@ -127,7 +149,7 @@ describe("public plugin distribution", () => {
       version: "0.5.0",
       sourceCommit,
       publicRepository: "https://github.com/uredan-app/uredan-cursor-plugin",
-      files: 10
+      files: 12
     });
     expect(secondResult).toEqual(firstResult);
     expect(readFileSync(path.join(first, "PROVENANCE.json"), "utf8")).toBe(
@@ -146,6 +168,7 @@ describe("public plugin distribution", () => {
     expect(provenance.files).not.toHaveProperty(".app.json");
     expect(provenance.files).not.toHaveProperty("skills/capture-work/agents/openai.yaml");
     expect(readFileSync(path.join(first, "LICENSE"), "utf8")).toContain("MIT License");
+    expectReadmeBanner(first, "README.md", "cursor");
   });
 
   it("rejects an invalid commit, unknown target, and existing output", () => {
