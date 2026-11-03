@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="400" viewBox="0 0 1600 400">
+  <!-- Editable source: Uredan for Cursor plugin README banner, dark appearance. Text is live Figtree; run pnpm brand:kit to write outlined SVG and PNG exports. -->
+  <title>Uredan for Cursor</title>
+  <defs>
+    <linearGradient id="sunset" x1="125" y1="275" x2="275" y2="125" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#7c3aed"/>
+      <stop offset="0.38" stop-color="#db2777"/>
+      <stop offset="0.72" stop-color="#f97316"/>
+      <stop offset="1" stop-color="#fbbf24"/>
+    </linearGradient>
+    <filter id="mark-shadow" x="100" y="100" width="200" height="200" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+      <feDropShadow dx="0" dy="1.563" stdDeviation="1.563" flood-color="#0c0a09" flood-opacity=".18"/>
+    </filter>
+  </defs>
+  <rect id="background" width="1600" height="400" rx="28" fill="#1c1917"/>
+  <rect id="border" x="1" y="1" width="1598" height="398" rx="27" fill="none" stroke="#ffffff" stroke-opacity=".12" stroke-width="2"/>
+  <circle id="mark" cx="200" cy="200" r="93.75" fill="url(#sunset)" filter="url(#mark-shadow)"/>
+  <text id="title" x="356.25" y="235" fill="#fafaf9" font-family="Figtree, system-ui, sans-serif" font-size="100" font-weight="600" letter-spacing="-3">Uredan for Cursor</text>
+</svg>

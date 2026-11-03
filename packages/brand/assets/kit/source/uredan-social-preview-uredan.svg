@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="640" viewBox="0 0 1280 640">
+  <!-- Editable source: repository social preview for uredan; keep content inside the 80 px safe space. Text is live Figtree; run pnpm brand:kit to write outlined SVG and PNG exports. -->
+  <title>Uredan: A calm daily planner</title>
+  <defs>
+    <linearGradient id="sunset" x1="110" y1="410" x2="290" y2="230" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#7c3aed"/>
+      <stop offset="0.38" stop-color="#db2777"/>
+      <stop offset="0.72" stop-color="#f97316"/>
+      <stop offset="1" stop-color="#fbbf24"/>
+    </linearGradient>
+    <filter id="mark-shadow" x="80" y="200" width="240" height="240" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+      <feDropShadow dx="0" dy="1.875" stdDeviation="1.875" flood-color="#0c0a09" flood-opacity=".18"/>
+    </filter>
+  </defs>
+  <rect id="background" width="1280" height="640" fill="#fafaf9"/>
+  <circle id="mark" cx="200" cy="320" r="112.5" fill="url(#sunset)" filter="url(#mark-shadow)"/>
+  <text id="title" x="387.5" y="315" fill="#0c0a09" font-family="Figtree, system-ui, sans-serif" font-size="100" font-weight="600" letter-spacing="-3">Uredan</text>
+  <text id="subtitle" x="387.5" y="395" fill="#57534e" font-family="Figtree, system-ui, sans-serif" font-size="52" font-weight="500">A calm daily planner</text>
+</svg>

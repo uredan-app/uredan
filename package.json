@@ -10,6 +10,7 @@
     "build": "turbo run build",
     "build:products": "turbo run build --filter=@uredan/app --filter=@uredan/web",
     "brand:icons": "node scripts/generate-brand-icons.mjs",
+    "brand:kit": "node scripts/generate-brand-kit.mjs",
     "check": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm test && pnpm check:architecture && pnpm env:check && pnpm mcp:check && pnpm plugins:check && pnpm recovery:check",
     "check:architecture": "node scripts/check-architecture.mjs",
     "clean": "turbo run clean",
@@ -44,7 +45,9 @@
   },
   "devDependencies": {
     "@biomejs/biome": "2.5.7",
+    "@fontsource/figtree": "5.3.0",
     "@types/node": "^22.20.1",
+    "fontkit": "2.0.4",
     "prettier": "^3.9.6",
     "sharp": "0.35.3",
     "turbo": "^2.10.9",

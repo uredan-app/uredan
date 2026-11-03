@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <!-- Generated from packages/brand/assets/kit/source/uredan-avatar-day.svg by pnpm brand:kit. Edit the source, not this file. -->
+  <title>Uredan</title>
+  <defs>
+    <linearGradient id="day" x1="148" y1="364" x2="364" y2="148" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#0284c7"/>
+      <stop offset="0.55" stop-color="#38bdf8"/>
+      <stop offset="1" stop-color="#bae6fd"/>
+    </linearGradient>
+    <filter id="mark-shadow" x="112" y="112" width="288" height="288" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+      <feDropShadow dx="0" dy="2.25" stdDeviation="2.25" flood-color="#0c0a09" flood-opacity=".18"/>
+    </filter>
+  </defs>
+  <rect id="background" width="512" height="512" fill="#fafaf9"/>
+  <circle id="mark" cx="256" cy="256" r="135" fill="url(#day)" filter="url(#mark-shadow)"/>
+</svg>

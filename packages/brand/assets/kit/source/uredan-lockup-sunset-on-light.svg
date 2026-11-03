@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="240" height="96" viewBox="0 0 240 96">
+  <!-- Editable source: sunset horizontal lockup for on light backgrounds; master lockup offset to (16, 16). Text is live Figtree; run pnpm brand:kit to write outlined SVG and PNG exports. -->
+  <title>Uredan</title>
+  <defs>
+    <linearGradient id="sunset" x1="24" y1="72" x2="72" y2="24" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#7c3aed"/>
+      <stop offset="0.38" stop-color="#db2777"/>
+      <stop offset="0.72" stop-color="#f97316"/>
+      <stop offset="1" stop-color="#fbbf24"/>
+    </linearGradient>
+    <filter id="mark-shadow" x="16" y="16" width="64" height="64" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+      <feDropShadow dx="0" dy="0.5" stdDeviation="0.5" flood-color="#0c0a09" flood-opacity=".18"/>
+    </filter>
+  </defs>
+  <circle id="mark" cx="48" cy="48" r="30" fill="url(#sunset)" filter="url(#mark-shadow)"/>
+  <text id="wordmark" x="98" y="61" fill="#0c0a09" font-family="Figtree, system-ui, sans-serif" font-size="42" font-weight="600" letter-spacing="-1">uredan</text>
+</svg>

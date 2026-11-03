@@ -2,7 +2,7 @@
 
 Status: MVP design gate
 
-Last updated: 2026-10-08
+Last updated: 2026-11-03
 
 ## Brand idea
 
@@ -369,6 +369,32 @@ semantic feedback. The shared color picker's functional spectrum is an input
 affordance rather than a brand or ambient gradient. This narrow calendar
 exception does not authorize arbitrary colors for Lists, Labels, priorities,
 themes, selection, or any other domain.
+
+## GitHub and social artwork
+
+The identity kit in `packages/brand/assets/kit` holds the static artwork for
+Uredan's GitHub presence. It adds no logo variant, token, or phase; every file
+places the unchanged master mark and lockup on a quiet Stone surface.
+
+- The organization avatar uses the `day` mark at 4.5× on a solid Stone-50
+  512 × 512 square, so square, rounded, and circular crops keep well over the
+  normal clear space.
+- README banners and repository social previews use the `sunset` mark at the
+  left, followed by Figtree Semibold text that starts at the lockup's wordmark
+  offset. Banners are 1600 × 400 with paired light (Stone-50) and dark
+  (Stone-900) versions; social previews are 1280 × 640 on Stone-50 with all
+  content inside an 80 px safe space.
+- Headlines and titles use the strong text color. A second line or subtitle uses
+  the secondary color: Stone-600 on light and Stone-400 on dark.
+- Claude, Cursor, and other partners appear only as words in a title or
+  subtitle. Do not add partner logos or colors, and do not claim marketplace
+  review, approval, or public connection availability.
+- Keep links and explanatory copy as live README text; artwork carries only the
+  name, headline, or title.
+
+Sources keep live Figtree text. Exports are outlined so they render without the
+font, and `pnpm brand:kit` regenerates them with a contact sheet. The kit README
+maps each export to its GitHub destination and lists suggested alt text.
 
 ## Misuse
 
