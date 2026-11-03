@@ -13,11 +13,11 @@ overrides:
 
 catalog:
   "@types/node": ^22.20.1
-  "@types/react": ^19.2.18
-  "@types/react-dom": ^19.2.4
+  "@types/react": 19.2.18
+  "@types/react-dom": 19.2.4
   "next": ^16.3.0
-  "react": ^19.2.8
-  "react-dom": ^19.2.8
+  "react": ^19.3.1
+  "react-dom": ^19.3.1
   "typescript": ^7.0.2
   "zod": ^4.4.3
 
