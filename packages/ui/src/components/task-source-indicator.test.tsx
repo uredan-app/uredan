@@ -301,6 +301,13 @@ describe("TaskSourceIndicator detail", () => {
     expect(html).toContain("Last confirmed Oct 9, 2026");
   });
 
+  it("starts the Open in source link name with its visible text", () => {
+    const html = detail([taskSourceFromLinear(linearSource)]);
+    expect(html).toContain(
+      'aria-label="Open in Linear, Linear issue: SYN-42 · Review planner interactions for Weekly product review. From Linear."'
+    );
+  });
+
   it("keeps Gmail confirmation wording at capture and never claims Synced", () => {
     const html = detail([taskSourceFromOrigin(gmailOrigin)]);
     expect(html).toContain("Open in Gmail");

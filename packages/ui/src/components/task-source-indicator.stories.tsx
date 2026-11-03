@@ -191,7 +191,7 @@ export const LinearDetail: Story = {
       canvas.getByText(/Captured Oct 9, 2026.*Last confirmed Oct 9, 2026/)
     ).toBeVisible();
     const link = canvas.getByRole("link", {
-      name: "Open Linear issue: SYN-42 · Review planner interactions for Weekly product review. From Linear."
+      name: "Open in Linear, Linear issue: SYN-42 · Review planner interactions for Weekly product review. From Linear."
     });
     await expect(link).toHaveTextContent("Open in Linear");
     await userEvent.tab();
