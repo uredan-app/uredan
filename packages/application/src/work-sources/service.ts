@@ -22,6 +22,10 @@ import {
   workSourceAvailableListV2OutputSchema,
   workSourceAvailableListV3InputSchema,
   workSourceAvailableListV3OutputSchema,
+  workSourceAvailableListV4InputSchema,
+  workSourceAvailableListV4OutputSchema,
+  type WorkSourceAvailableListV4Input,
+  type WorkSourceAvailableListV4Output,
   type WorkSourceAvailableListV3Input,
   type WorkSourceAvailableListV3Output,
   type TaskExternalSourceUnlinkInput,
@@ -55,6 +59,22 @@ async function assertWritable(
 
 export function createWorkSourceApplication(ports: WorkSourceApplicationPorts) {
   return {
+    async listAvailableV4(
+      principal: ApplicationPrincipal,
+      input: WorkSourceAvailableListV4Input
+    ): Promise<WorkSourceAvailableListV4Output> {
+      assertApplicationPrincipal(principal);
+      principal.requireScope("work-sources:read");
+      const parsed = workSourceAvailableListV4InputSchema.parse(input);
+      if (!ports.projections.listAvailableV4)
+        throw unavailableError("Work sources are temporarily unavailable.");
+      const output = workSourceAvailableListV4OutputSchema.parse(
+        await ports.projections.listAvailableV4(principal.subject, parsed)
+      );
+      if (output.provider !== parsed.provider)
+        throw unavailableError("Work sources are temporarily unavailable.");
+      return output;
+    },
     async listAvailableV3(
       principal: ApplicationPrincipal,
       input: WorkSourceAvailableListV3Input

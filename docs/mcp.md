@@ -35,6 +35,7 @@ environment-specific OAuth configuration passes validation. The Settings
 | `calendar_event_create_task`            | `tasks:write`                          | Explicitly create one populated Uredan task                  |
 | `work_items_available`                  | `work-sources:read`                    | Active unlinked GitHub issues and pull requests              |
 | `work_items_available_v3`               | `work-sources:read`                    | Provider-specific GitHub/Linear stored browsing              |
+| `work_items_available_v4`               | `work-sources:read`                    | GitHub/Linear plus Azure DevOps Boards/Repos stored browsing |
 | `work_items_available_v2`               | `work-sources:read`                    | Refined Available work; may include Discussions              |
 | `work_item_create_task`                 | `work-sources:read` + `tasks:write`    | Explicit atomic task creation and source link                |
 | `work_item_create_task_v2`              | `work-sources:read` + `tasks:write`    | GitHub capture or signed-handle Linear issue/project capture |
@@ -104,6 +105,22 @@ Capture also rejects a pending exact publication before refetch and again at
 commit; completed capture receipt replay remains authoritative. A completed
 publication's active source link governs exclusion, so explicit local unlink
 can make its issue available again without restoring that link on receipt replay.
+The additive `work_items_available_v4` shares the browser's
+`GET /api/work-sources/available/v4` use case. GitHub and Linear inputs and
+rows keep their v3 semantics; `provider: "azure_devops"` returns active,
+unlinked Boards work items and Repos pull requests from selected projects and
+repositories. Filters accept only opaque Uredan connection, organization,
+project and repository IDs plus item kind, work-item type, active state
+category, Draft, relationship, update time and literal title/number search.
+No owner, tenant, organization name, URL, WIQL, REST path or provider ID is
+accepted. Reads make no provider request and create no task or link. Rows
+confirmed more than 30 minutes ago, or held by a connection that is not
+currently healthy, stay readable but `stale`. Pages are fenced by an
+owner-bound, ten-minute signed cursor over the query and an owner-scoped
+snapshot of connections, collections and active Azure links, so a changed
+filter, refreshed collection or new link requires reload instead of silently
+skipping or repeating rows. Boards and Repos kill switches remove their item
+kind from results and facets.
 The additive `work_item_create_task_v2` shares the browser's
 `POST /api/work-sources/items/v2/task` use case. Its `provider` selects GitHub's
 existing local item ID or Linear's opaque `captureHandle` from v3 browsing;

@@ -281,6 +281,7 @@ jobs:
           tests/integration-connections.integration.test.ts
           tests/integration-resources.integration.test.ts
           tests/integration-items.integration.test.ts
+          tests/azure-devops-work.integration.test.ts
           tests/linear-storage.integration.test.ts
           tests/linear-credentials.integration.test.ts
           tests/linear-maintenance.integration.test.ts
@@ -296,6 +297,7 @@ jobs:
           tests/external-drafts.integration.test.ts
           tests/external-work-source-link-writer.integration.test.ts
           tests/account-export.integration.test.ts
+          tests/billing-lifecycle.integration.test.ts
           --no-file-parallelism
 
       - name: Run migration-runner integration tests

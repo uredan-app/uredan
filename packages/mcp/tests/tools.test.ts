@@ -426,6 +426,85 @@ describe("MCP tool enforcement", () => {
     expect(factory).toHaveBeenCalledTimes(1);
   });
 
+  it("dispatches Available work v4 for Azure DevOps with only source-read authority", async () => {
+    const input = {
+      provider: "azure_devops" as const,
+      itemKind: "work_item" as const,
+      state: "active" as const,
+      pageSize: 25
+    };
+    const output = {
+      provider: "azure_devops" as const,
+      items: [
+        {
+          id: "a3000000-0000-4000-8000-000000000001",
+          provider: "azure_devops" as const,
+          itemKind: "work_item" as const,
+          title: "Synthetic work item",
+          number: 7,
+          typeLabel: "Bug",
+          state: { label: "Active", category: "in_progress" as const },
+          draft: false,
+          relationship: "assigned" as const,
+          organization: { id: "a3000000-0000-4000-8000-000000000002", name: "Contoso" },
+          project: { id: "a3000000-0000-4000-8000-000000000003", name: "Planner" },
+          repository: null,
+          accountLabels: ["Work"],
+          externalUrl: "https://dev.azure.com/contoso/Planner/_workitems/edit/7",
+          providerUpdatedAt: "2026-10-01T10:00:00.000Z",
+          lastConfirmedAt: "2026-10-01T10:00:00.000Z",
+          stale: false
+        }
+      ],
+      nextCursor: null,
+      sourcesConfigured: true,
+      facets: {
+        accounts: [],
+        organizations: [],
+        projects: [],
+        repositories: [],
+        workItemTypes: ["Bug"],
+        itemKinds: ["work_item" as const]
+      }
+    };
+    const listAvailableV4 = vi.fn(async () => output);
+    const factory = vi.fn(
+      async (_principal: ApplicationPrincipal) =>
+        ({ listAvailableV4 }) as unknown as WorkSourceApplication
+    );
+    const { callbacks, configs, server } = captureTools();
+    registerUredanMcpTools(server, {
+      application: applicationReturningPreferences(),
+      audit: auditSink(),
+      rateLimiter: rateLimiter(),
+      workSourceApplicationFor: factory
+    });
+    expect(configs.get("work_items_available_v4")).toMatchObject({
+      annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+      _meta: { "uredan/requiredScopes": ["work-sources:read"] }
+    });
+    const callback = callbacks.get("work_items_available_v4")!;
+    const denied = await callback(input, { authInfo: { ...authInfo, scopes: ["tasks:read"] } });
+    expect(denied.isError).toBe(true);
+    expect(factory).not.toHaveBeenCalled();
+    const result = await callback(input, {
+      authInfo: { ...authInfo, scopes: ["work-sources:read"] }
+    });
+    expect(result.structuredContent).toEqual(output);
+    expect(listAvailableV4).toHaveBeenCalledWith(factory.mock.calls[0]![0], input);
+    for (const invalid of [
+      { ...input, repositoryId: "a3000000-0000-4000-8000-000000000004" },
+      { ...input, wiql: "select [System.Id] from WorkItems" },
+      { ...input, organizationId: "contoso" }
+    ]) {
+      const rejected = await callback(invalid, {
+        authInfo: { ...authInfo, scopes: ["work-sources:read"] }
+      });
+      expect(rejected.isError).toBe(true);
+    }
+    expect(factory).toHaveBeenCalledTimes(1);
+  });
+
   it("requires source-read and task-write grants before creating a linked work item task", async () => {
     const itemId = "55555555-5555-4555-8555-555555555555";
     const input = {

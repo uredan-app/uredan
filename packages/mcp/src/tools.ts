@@ -198,6 +198,7 @@ const workSourceTitles: Record<WorkSourceCapabilityId, string> = {
   "work_sources.available.list": "List available work",
   "work_sources.available.list_v2": "List and refine available work",
   "work_sources.available.list_v3": "Browse GitHub or Linear work",
+  "work_sources.available.list_v4": "Browse GitHub, Linear or Azure DevOps work",
   "work_sources.items.create_task": "Create task from work item",
   "work_sources.items.create_task_v2": "Capture task from GitHub or Linear work",
   "tasks.external_source.unlink": "Unlink external task source",
@@ -236,6 +237,8 @@ async function executeWorkSourceCapability(
     return application.listAvailableV2(principal, input as never);
   if (id === "work_sources.available.list_v3")
     return application.listAvailableV3(principal, input as never);
+  if (id === "work_sources.available.list_v4")
+    return application.listAvailableV4(principal, input as never);
   if (id === "work_sources.items.create_task_v2")
     return application.createTaskV2(principal, input as never);
   if (id === "work_sources.items.create_task")
@@ -1137,6 +1140,7 @@ export function registerUredanMcpTools(
             idempotentHint: true,
             openWorldHint:
               id !== "work_sources.available.list_v3" &&
+              id !== "work_sources.available.list_v4" &&
               id !== "tasks.integration_sources.list_v2" &&
               id !== "tasks.integration_sources.detach_v2"
           },

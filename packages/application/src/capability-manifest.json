@@ -2544,6 +2544,26 @@
       "exemption": null
     },
     {
+      "id": "work_sources.available.list_v4",
+      "description": "Browse owner-scoped GitHub, Linear or Azure DevOps work with provider-specific context, bounded facets and snapshot-fenced pagination; Azure Boards work items and Repos pull requests remain read-only.",
+      "application": "work_sources.available.list_v4",
+      "authentication": "required",
+      "data": "user",
+      "mode": "read",
+      "inputSchema": "work_sources.available.list_v4.input.v1",
+      "outputSchema": "work_sources.available.list_v4.output.v1",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/work-sources/available/v4/route.ts",
+        "operation": "GET"
+      },
+      "mcp": {
+        "tool": "work_items_available_v4",
+        "scope": "work-sources:read"
+      },
+      "exemption": null
+    },
+    {
       "id": "work_sources.items.create_task_v2",
       "description": "Explicitly capture one owned GitHub item or signed, freshly confirmed Linear issue/project into a canonical task; exact existing links retain their task and placement.",
       "application": "work_sources.items.create_task_v2",
@@ -3124,6 +3144,27 @@
         "category": "internal-operations",
         "adr": "docs/adr/0052-linear-work-sources-and-reviewed-issue-creation.md",
         "reason": "A dedicated trusted scheduler principal refreshes bounded source projections for an explicit server-configured owner cohort under exact manifest/read rollout authority. Browser/MCP user principals cannot initiate the job; capture and publication authority are excluded."
+      }
+    },
+    {
+      "id": "azure_devops.work_sync.run_v1",
+      "description": "Run bounded, owner-fair scheduled Azure DevOps Boards and Repos observation refresh without task, link or provider mutation.",
+      "application": "azure_devops.work_sync.run_v1",
+      "authentication": "required",
+      "data": "user",
+      "mode": "write",
+      "inputSchema": "azure_devops.work_sync.run_v1.input.v1",
+      "outputSchema": "azure_devops.work_sync.run_v1.output.v1",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/cron/sync-azure-devops-work-sources/route.ts",
+        "operation": "GET"
+      },
+      "mcp": null,
+      "exemption": {
+        "category": "internal-operations",
+        "adr": "docs/adr/0043-read-only-azure-devops-work-sources.md",
+        "reason": "A dedicated trusted scheduler principal refreshes bounded Azure DevOps source projections for due connections under the provider rollout gates, one connection per owner per run. Browser/MCP user principals cannot initiate the job; it exposes only aggregate counts and has no capture, link or provider-write authority."
       }
     },
     {

@@ -1,5 +1,5 @@
 {
-  "id": "465c07cb-fabf-45c0-9d65-f5c2adb432a3",
+  "id": "4a093f69-44f4-486c-b6d6-4718216e127e",
   "prevId": "545366b9-1acb-4883-88b6-e3f74693d544",
   "version": "7",
   "dialect": "postgresql",
@@ -106,6 +106,144 @@
         "advanced_mutation_receipts_fingerprint_valid": {
           "name": "advanced_mutation_receipts_fingerprint_valid",
           "value": "char_length(\"advanced_mutation_receipts\".\"fingerprint\") between 16 and 256 and \"advanced_mutation_receipts\".\"fingerprint\" ~ '^[A-Za-z0-9_-]+$'"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.azure_devops_work_sync_states": {
+      "name": "azure_devops_work_sync_states",
+      "schema": "",
+      "columns": {
+        "owner_id": {
+          "name": "owner_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "connection_id": {
+          "name": "connection_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "grant_revision": {
+          "name": "grant_revision",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "next_sync_at": {
+          "name": "next_sync_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "last_attempt_at": {
+          "name": "last_attempt_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "last_completed_at": {
+          "name": "last_completed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "consecutive_failures": {
+          "name": "consecutive_failures",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "failed_scopes": {
+          "name": "failed_scopes",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "outcome": {
+          "name": "outcome",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "status_reason": {
+          "name": "status_reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "azure_devops_work_sync_states_due_idx": {
+          "name": "azure_devops_work_sync_states_due_idx",
+          "columns": [
+            {
+              "expression": "next_sync_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "owner_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "connection_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "azure_devops_work_sync_states_connection_fk": {
+          "name": "azure_devops_work_sync_states_connection_fk",
+          "tableFrom": "azure_devops_work_sync_states",
+          "tableTo": "integration_connections",
+          "columnsFrom": ["owner_id", "connection_id"],
+          "columnsTo": ["owner_id", "id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "azure_devops_work_sync_states_pk": {
+          "name": "azure_devops_work_sync_states_pk",
+          "columns": ["owner_id", "connection_id"]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "azure_devops_work_sync_states_counts_valid": {
+          "name": "azure_devops_work_sync_states_counts_valid",
+          "value": "\"azure_devops_work_sync_states\".\"grant_revision\" >= 1 and \"azure_devops_work_sync_states\".\"consecutive_failures\" between 0 and 1000 and \"azure_devops_work_sync_states\".\"failed_scopes\" between 0 and 1000"
+        },
+        "azure_devops_work_sync_states_outcome_valid": {
+          "name": "azure_devops_work_sync_states_outcome_valid",
+          "value": "\"azure_devops_work_sync_states\".\"outcome\" in ('confirmed', 'partial', 'deferred', 'failed') and (\"azure_devops_work_sync_states\".\"status_reason\" is null or \"azure_devops_work_sync_states\".\"status_reason\" ~ '^[a-z][a-z0-9_]{0,63}$')"
+        },
+        "azure_devops_work_sync_states_times_valid": {
+          "name": "azure_devops_work_sync_states_times_valid",
+          "value": "\"azure_devops_work_sync_states\".\"last_attempt_at\" <= \"azure_devops_work_sync_states\".\"updated_at\" and (\"azure_devops_work_sync_states\".\"last_completed_at\" is null or \"azure_devops_work_sync_states\".\"last_completed_at\" <= \"azure_devops_work_sync_states\".\"updated_at\") and \"azure_devops_work_sync_states\".\"next_sync_at\" <= \"azure_devops_work_sync_states\".\"updated_at\" + interval '1 day'"
         }
       },
       "isRLSEnabled": false
@@ -8315,618 +8453,6 @@
         "reminder_push_deliveries_attempts_valid": {
           "name": "reminder_push_deliveries_attempts_valid",
           "value": "\"reminder_push_deliveries\".\"attempts\" >= 1"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.slack_installations": {
-      "name": "slack_installations",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "installation_hash": {
-          "name": "installation_hash",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "installation_key_version": {
-          "name": "installation_key_version",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "is_enterprise_install": {
-          "name": "is_enterprise_install",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "workspace_label": {
-          "name": "workspace_label",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "granted_scopes": {
-          "name": "granted_scopes",
-          "type": "text[]",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "grant_revision": {
-          "name": "grant_revision",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 1
-        },
-        "secret_ciphertext": {
-          "name": "secret_ciphertext",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "secret_nonce": {
-          "name": "secret_nonce",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "secret_auth_tag": {
-          "name": "secret_auth_tag",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "secret_key_version": {
-          "name": "secret_key_version",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "access_token_expires_at": {
-          "name": "access_token_expires_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "health": {
-          "name": "health",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'healthy'"
-        },
-        "state": {
-          "name": "state",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "status_reason": {
-          "name": "status_reason",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "installed_at": {
-          "name": "installed_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "last_confirmed_at": {
-          "name": "last_confirmed_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "revoked_at": {
-          "name": "revoked_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "slack_installations_secret_key_rotation_idx": {
-          "name": "slack_installations_secret_key_rotation_idx",
-          "columns": [
-            {
-              "expression": "secret_key_version",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "slack_installations_installation_hash_unique": {
-          "name": "slack_installations_installation_hash_unique",
-          "nullsNotDistinct": false,
-          "columns": ["installation_hash"]
-        }
-      },
-      "policies": {},
-      "checkConstraints": {
-        "slack_installations_installation_hash_valid": {
-          "name": "slack_installations_installation_hash_valid",
-          "value": "\"slack_installations\".\"installation_hash\" ~ '^[a-f0-9]{64}$'"
-        },
-        "slack_installations_key_versions_valid": {
-          "name": "slack_installations_key_versions_valid",
-          "value": "\"slack_installations\".\"installation_key_version\" ~ '^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$' and (\"slack_installations\".\"secret_key_version\" is null or \"slack_installations\".\"secret_key_version\" ~ '^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$')"
-        },
-        "slack_installations_workspace_label_valid": {
-          "name": "slack_installations_workspace_label_valid",
-          "value": "char_length(btrim(\"slack_installations\".\"workspace_label\")) between 1 and 100"
-        },
-        "slack_installations_scopes_valid": {
-          "name": "slack_installations_scopes_valid",
-          "value": "cardinality(\"slack_installations\".\"granted_scopes\") between 0 and 4 and array_position(\"slack_installations\".\"granted_scopes\", null) is null and \"slack_installations\".\"granted_scopes\" <@ array['commands', 'app_mentions:read', 'chat:write', 'lists:write']::text[]"
-        },
-        "slack_installations_grant_revision_valid": {
-          "name": "slack_installations_grant_revision_valid",
-          "value": "\"slack_installations\".\"grant_revision\" >= 1"
-        },
-        "slack_installations_secret_valid": {
-          "name": "slack_installations_secret_valid",
-          "value": "(\"slack_installations\".\"secret_ciphertext\" is null and \"slack_installations\".\"secret_nonce\" is null and \"slack_installations\".\"secret_auth_tag\" is null and \"slack_installations\".\"secret_key_version\" is null) or (char_length(\"slack_installations\".\"secret_ciphertext\") between 16 and 32768 and \"slack_installations\".\"secret_ciphertext\" ~ '^[A-Za-z0-9_-]+$' and \"slack_installations\".\"secret_nonce\" ~ '^[A-Za-z0-9_-]{16,128}$' and \"slack_installations\".\"secret_auth_tag\" ~ '^[A-Za-z0-9_-]{16,128}$' and \"slack_installations\".\"secret_key_version\" is not null)"
-        },
-        "slack_installations_health_valid": {
-          "name": "slack_installations_health_valid",
-          "value": "\"slack_installations\".\"health\" in ('healthy', 'degraded', 'reauthorization_required', 'revoked')"
-        },
-        "slack_installations_state_valid": {
-          "name": "slack_installations_state_valid",
-          "value": "\"slack_installations\".\"state\" is null or \"slack_installations\".\"state\" in ('connecting', 'permission_required', 'stale', 'disconnected')"
-        },
-        "slack_installations_status_reason_valid": {
-          "name": "slack_installations_status_reason_valid",
-          "value": "\"slack_installations\".\"status_reason\" is null or \"slack_installations\".\"status_reason\" ~ '^[a-z0-9][a-z0-9._-]{0,79}$'"
-        },
-        "slack_installations_revocation_valid": {
-          "name": "slack_installations_revocation_valid",
-          "value": "(\"slack_installations\".\"health\" = 'revoked') = (\"slack_installations\".\"revoked_at\" is not null) and (\"slack_installations\".\"revoked_at\" is null or \"slack_installations\".\"secret_ciphertext\" is null)"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.slack_oauth_transactions": {
-      "name": "slack_oauth_transactions",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "owner_id": {
-          "name": "owner_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "purpose": {
-          "name": "purpose",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "state_hash": {
-          "name": "state_hash",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "session_id_hash": {
-          "name": "session_id_hash",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "session_id_key_version": {
-          "name": "session_id_key_version",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "expected_binding_id": {
-          "name": "expected_binding_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "payload_ciphertext": {
-          "name": "payload_ciphertext",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "payload_nonce": {
-          "name": "payload_nonce",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "payload_auth_tag": {
-          "name": "payload_auth_tag",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "payload_key_version": {
-          "name": "payload_key_version",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "expires_at": {
-          "name": "expires_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "consumed_at": {
-          "name": "consumed_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "slack_oauth_transactions_owner_expires_idx": {
-          "name": "slack_oauth_transactions_owner_expires_idx",
-          "columns": [
-            {
-              "expression": "owner_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "expires_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "slack_oauth_transactions_expiry_idx": {
-          "name": "slack_oauth_transactions_expiry_idx",
-          "columns": [
-            {
-              "expression": "expires_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "slack_oauth_transactions_owner_id_profiles_user_id_fk": {
-          "name": "slack_oauth_transactions_owner_id_profiles_user_id_fk",
-          "tableFrom": "slack_oauth_transactions",
-          "tableTo": "profiles",
-          "columnsFrom": ["owner_id"],
-          "columnsTo": ["user_id"],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "slack_oauth_transactions_expected_binding_fk": {
-          "name": "slack_oauth_transactions_expected_binding_fk",
-          "tableFrom": "slack_oauth_transactions",
-          "tableTo": "slack_user_bindings",
-          "columnsFrom": ["owner_id", "expected_binding_id"],
-          "columnsTo": ["owner_id", "id"],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "slack_oauth_transactions_state_hash_unique": {
-          "name": "slack_oauth_transactions_state_hash_unique",
-          "nullsNotDistinct": false,
-          "columns": ["state_hash"]
-        }
-      },
-      "policies": {},
-      "checkConstraints": {
-        "slack_oauth_transactions_purpose_valid": {
-          "name": "slack_oauth_transactions_purpose_valid",
-          "value": "(\"slack_oauth_transactions\".\"purpose\" in ('install', 'link') and \"slack_oauth_transactions\".\"expected_binding_id\" is null) or (\"slack_oauth_transactions\".\"purpose\" = 'reconnect' and \"slack_oauth_transactions\".\"expected_binding_id\" is not null)"
-        },
-        "slack_oauth_transactions_hashes_valid": {
-          "name": "slack_oauth_transactions_hashes_valid",
-          "value": "\"slack_oauth_transactions\".\"state_hash\" ~ '^[a-f0-9]{64}$' and \"slack_oauth_transactions\".\"session_id_hash\" ~ '^[a-f0-9]{64}$' and \"slack_oauth_transactions\".\"session_id_key_version\" ~ '^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$'"
-        },
-        "slack_oauth_transactions_payload_valid": {
-          "name": "slack_oauth_transactions_payload_valid",
-          "value": "char_length(\"slack_oauth_transactions\".\"payload_ciphertext\") between 16 and 8192 and \"slack_oauth_transactions\".\"payload_ciphertext\" ~ '^[A-Za-z0-9_-]+$' and \"slack_oauth_transactions\".\"payload_nonce\" ~ '^[A-Za-z0-9_-]{16,128}$' and \"slack_oauth_transactions\".\"payload_auth_tag\" ~ '^[A-Za-z0-9_-]{16,128}$' and \"slack_oauth_transactions\".\"payload_key_version\" ~ '^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$'"
-        },
-        "slack_oauth_transactions_expiry_valid": {
-          "name": "slack_oauth_transactions_expiry_valid",
-          "value": "\"slack_oauth_transactions\".\"expires_at\" > \"slack_oauth_transactions\".\"created_at\" and \"slack_oauth_transactions\".\"expires_at\" <= \"slack_oauth_transactions\".\"created_at\" + interval '15 minutes' and (\"slack_oauth_transactions\".\"consumed_at\" is null or \"slack_oauth_transactions\".\"consumed_at\" >= \"slack_oauth_transactions\".\"created_at\")"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.slack_user_bindings": {
-      "name": "slack_user_bindings",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "owner_id": {
-          "name": "owner_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "installation_id": {
-          "name": "installation_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "slack_user_hash": {
-          "name": "slack_user_hash",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "slack_user_key_version": {
-          "name": "slack_user_key_version",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "health": {
-          "name": "health",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'healthy'"
-        },
-        "status_reason": {
-          "name": "status_reason",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "last_action": {
-          "name": "last_action",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "last_action_at": {
-          "name": "last_action_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "linked_at": {
-          "name": "linked_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "revoked_at": {
-          "name": "revoked_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "slack_user_bindings_active_user_unique": {
-          "name": "slack_user_bindings_active_user_unique",
-          "columns": [
-            {
-              "expression": "installation_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "slack_user_hash",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "where": "\"slack_user_bindings\".\"revoked_at\" is null",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "slack_user_bindings_owner_idx": {
-          "name": "slack_user_bindings_owner_idx",
-          "columns": [
-            {
-              "expression": "owner_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "linked_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "slack_user_bindings_installation_idx": {
-          "name": "slack_user_bindings_installation_idx",
-          "columns": [
-            {
-              "expression": "installation_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "revoked_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "slack_user_bindings_owner_id_profiles_user_id_fk": {
-          "name": "slack_user_bindings_owner_id_profiles_user_id_fk",
-          "tableFrom": "slack_user_bindings",
-          "tableTo": "profiles",
-          "columnsFrom": ["owner_id"],
-          "columnsTo": ["user_id"],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "slack_user_bindings_installation_id_slack_installations_id_fk": {
-          "name": "slack_user_bindings_installation_id_slack_installations_id_fk",
-          "tableFrom": "slack_user_bindings",
-          "tableTo": "slack_installations",
-          "columnsFrom": ["installation_id"],
-          "columnsTo": ["id"],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "slack_user_bindings_owner_id_unique": {
-          "name": "slack_user_bindings_owner_id_unique",
-          "nullsNotDistinct": false,
-          "columns": ["owner_id", "id"]
-        }
-      },
-      "policies": {},
-      "checkConstraints": {
-        "slack_user_bindings_user_hash_valid": {
-          "name": "slack_user_bindings_user_hash_valid",
-          "value": "\"slack_user_bindings\".\"slack_user_hash\" ~ '^[a-f0-9]{64}$' and \"slack_user_bindings\".\"slack_user_key_version\" ~ '^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$'"
-        },
-        "slack_user_bindings_health_valid": {
-          "name": "slack_user_bindings_health_valid",
-          "value": "\"slack_user_bindings\".\"health\" in ('healthy', 'degraded', 'reauthorization_required', 'revoked')"
-        },
-        "slack_user_bindings_status_reason_valid": {
-          "name": "slack_user_bindings_status_reason_valid",
-          "value": "\"slack_user_bindings\".\"status_reason\" is null or \"slack_user_bindings\".\"status_reason\" ~ '^[a-z0-9][a-z0-9._-]{0,79}$'"
-        },
-        "slack_user_bindings_last_action_valid": {
-          "name": "slack_user_bindings_last_action_valid",
-          "value": "\"slack_user_bindings\".\"last_action\" in ('linked', 'reconnected')"
-        },
-        "slack_user_bindings_revocation_valid": {
-          "name": "slack_user_bindings_revocation_valid",
-          "value": "(\"slack_user_bindings\".\"health\" = 'revoked') = (\"slack_user_bindings\".\"revoked_at\" is not null)"
         }
       },
       "isRLSEnabled": false
