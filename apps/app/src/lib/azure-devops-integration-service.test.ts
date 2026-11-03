@@ -1823,3 +1823,263 @@ describe("Azure DevOps integration service", () => {
     expect(digest).not.toContain("Example org");
   });
 });
+
+describe("Azure DevOps scheduled work sync", () => {
+  function workItemFixture(number: number) {
+    return {
+      identity: {
+        provider: "azure_devops",
+        providerInstanceId: organizationId,
+        resourceType: "work_item",
+        immutableResourceId: String(number)
+      },
+      itemKind: "work_item",
+      sourceNumber: number,
+      title: `Work item ${number}`,
+      providerTypeLabel: "Task",
+      providerState: { label: "Active", category: "in_progress" },
+      lifecycleState: "open",
+      relationship: "assigned",
+      containers: [
+        { kind: "organization", immutableId: organizationId, label: "Example org" },
+        { kind: "project", immutableId: projectId, label: "Planner" }
+      ],
+      externalUrl: `https://dev.azure.com/example/Planner/_workitems/edit/${number}`,
+      revision: "rev:2",
+      projectionDigest: `sha256:${"c".repeat(64)}`,
+      providerCreatedAt: null,
+      providerUpdatedAt: "2026-08-29T10:00:00.000Z",
+      providerClosedAt: null,
+      lastConfirmedAt: fixedNow.toISOString(),
+      stale: false,
+      availableForCapture: true
+    };
+  }
+
+  async function connectedService(
+    options: { environment?: AzureDevOpsIntegrationEnvironment } = {}
+  ) {
+    const repositories = fakeRepositories();
+    const provider = {
+      ...readProvider(),
+      listWorkItemTypes: vi.fn(() => readResult([{ name: "Task", referenceName: "Task" }])),
+      listWorkItemStates: vi.fn(() =>
+        readResult([{ name: "Active", category: "InProgress" as const }])
+      ),
+      queryActiveWorkItemIds: vi.fn(() => readResult([7])),
+      readWorkItemsBatch: vi.fn(() => readResult([workItemFixture(7)])),
+      listPullRequestsPage: vi.fn(() => readResult({ items: [], nextSkip: null, complete: true }))
+    } as unknown as AzureDevOpsReadPortV1;
+    const items = { replaceItems: vi.fn(async () => ({}) as never) };
+    const work = {
+      collectionConfirmations: vi.fn(async () => new Map<string, Date>()),
+      recordSyncOutcome: vi.fn(async () => {}),
+      syncState: vi.fn(async (): Promise<{ consecutiveFailures: number } | null> => null)
+    };
+    const service = createAzureDevOpsIntegrationService({
+      ...repositories,
+      items,
+      work,
+      random: () => 0.5,
+      environment: options.environment ?? environment(),
+      now: () => fixedNow,
+      randomUuid: deterministicUuid(),
+      randomBytes: (size) => Buffer.alloc(size, 9),
+      exchangeAuthorizationCode: vi.fn(async () => grant()),
+      createReadProvider: () => provider
+    });
+    const started = await service.beginAuthorization({ ownerId, sessionId, canWrite: true });
+    await service.completeAuthorization({
+      ownerId,
+      sessionId,
+      canWrite: true,
+      state: new URL(started.authorizationUrl).searchParams.get("state")!,
+      code: "authorization-code",
+      error: null
+    });
+    const discovered = await repositories.resources.listResources(ownerId, connectionId);
+    vi.mocked(repositories.resources.listResources).mockResolvedValue(
+      discovered.map((resource) => ({ ...resource, selected: true }))
+    );
+    vi.mocked(provider.getProfile).mockClear();
+    return { repositories, provider, items, work, service };
+  }
+
+  type ReplaceCall = [
+    string,
+    string,
+    {
+      itemKind: string;
+      items: Array<{ identity: { sourceIdentityDigest: string }; providerUpdatedAt: Date | null }>;
+    }
+  ];
+
+  it("replaces selected Boards and Repos scopes under exact fences and releases the lease", async () => {
+    const { repositories, provider, items, work, service } = await connectedService();
+    await expect(service.syncWork(ownerId, connectionId)).resolves.toEqual({
+      accountId: connectionId,
+      status: "confirmed",
+      items: 1
+    });
+    expect(provider.getProfile).toHaveBeenCalledTimes(1);
+    expect(items.replaceItems).toHaveBeenCalledTimes(2);
+    const calls = items.replaceItems.mock.calls as unknown as ReplaceCall[];
+    const boards = calls.find(([, , input]) => input.itemKind === "work_item")![2];
+    expect(boards).toMatchObject({
+      expectedProviderSubjectId: subjectId,
+      expectedGrantRevision: 1,
+      expectedScopeObservationVersions: { scope: 1, parent: 1, root: null },
+      scope: {
+        providerInstanceId: organizationId,
+        resourceType: "project",
+        immutableResourceId: projectId
+      },
+      confirmedAt: fixedNow
+    });
+    expect(boards.items[0]!.identity.sourceIdentityDigest).toMatch(/^[a-f0-9]{64}$/);
+    expect(boards.items[0]!.providerUpdatedAt).toEqual(new Date("2026-08-29T10:00:00.000Z"));
+    const repos = calls.find(([, , input]) => input.itemKind === "pull_request")![2];
+    expect(repos).toMatchObject({
+      expectedScopeObservationVersions: { scope: 1, parent: 1, root: 1 },
+      scope: { resourceType: "repository", immutableResourceId: repositoryId },
+      items: []
+    });
+    expect(work.recordSyncOutcome).toHaveBeenCalledWith(ownerId, connectionId, {
+      expectedGrantRevision: 1,
+      outcome: "confirmed",
+      statusReason: null,
+      failedScopes: 0,
+      consecutiveFailures: 0,
+      nextSyncAt: fixedNow,
+      attemptedAt: fixedNow
+    });
+    expect(repositories.connections.releaseConnectionDiscoveryClaim).toHaveBeenCalled();
+    await expect(service.accounts(ownerId, false)).resolves.toMatchObject({
+      accounts: [{ health: "healthy", state: null }]
+    });
+  });
+
+  it("honors the Repos kill switch without stopping Boards", async () => {
+    const reposOff = environment();
+    Object.assign(reposOff, { UREDAN_AZURE_DEVOPS_REPOS_ENABLED: "false" });
+    const { provider, items, service } = await connectedService({ environment: reposOff });
+    await expect(service.syncWork(ownerId, connectionId)).resolves.toMatchObject({
+      status: "confirmed"
+    });
+    expect(items.replaceItems).toHaveBeenCalledTimes(1);
+    expect(provider.listPullRequestsPage).not.toHaveBeenCalled();
+  });
+
+  it("keeps a permission-lost scope source-scoped and backs off without degrading Settings", async () => {
+    const { provider, items, work, service } = await connectedService();
+    vi.mocked(provider.listPullRequestsPage).mockRejectedValue(
+      new AzureDevOpsReadProviderError("permission_required", "pull_requests_list")
+    );
+    await expect(service.syncWork(ownerId, connectionId)).resolves.toMatchObject({
+      status: "partial",
+      items: 1
+    });
+    expect(items.replaceItems).toHaveBeenCalledTimes(1);
+    expect(work.recordSyncOutcome).toHaveBeenCalledWith(
+      ownerId,
+      connectionId,
+      expect.objectContaining({
+        outcome: "partial",
+        statusReason: "permission_required",
+        failedScopes: 1,
+        consecutiveFailures: 1,
+        nextSyncAt: new Date(fixedNow.getTime() + 5 * 60_000)
+      })
+    );
+    await expect(service.accounts(ownerId, false)).resolves.toMatchObject({
+      accounts: [{ health: "healthy", state: null }]
+    });
+  });
+
+  it("persists the provider retry deadline for every later request from the connection", async () => {
+    const { repositories, provider, work, service } = await connectedService();
+    const retryAt = new Date(fixedNow.getTime() + 2 * 60 * 60_000);
+    vi.mocked(provider.queryActiveWorkItemIds).mockRejectedValue(
+      new AzureDevOpsReadProviderError("rate_limited", "wiql_query", retryAt)
+    );
+    await expect(service.syncWork(ownerId, connectionId)).resolves.toMatchObject({
+      status: "deferred",
+      items: 0
+    });
+    expect(repositories.connections.completeConnectionDiscoveryClaim).toHaveBeenLastCalledWith(
+      ownerId,
+      connectionId,
+      expect.objectContaining({ health: "healthy", state: null, retryNotBefore: retryAt })
+    );
+    expect(work.recordSyncOutcome).toHaveBeenCalledWith(
+      ownerId,
+      connectionId,
+      expect.objectContaining({ outcome: "deferred", nextSyncAt: retryAt })
+    );
+    vi.mocked(provider.getProfile).mockClear();
+    await expect(service.syncWork(ownerId, connectionId)).resolves.toMatchObject({
+      status: "deferred"
+    });
+    expect(provider.getProfile).not.toHaveBeenCalled();
+    await expect(service.refresh(ownerId, connectionId)).rejects.toMatchObject({
+      code: "rate_limited"
+    });
+  });
+
+  it("requires reconnection after token rejection or a different Azure profile", async () => {
+    for (const fail of [
+      (provider: AzureDevOpsReadPortV1) =>
+        vi
+          .mocked(provider.listWorkItemTypes)
+          .mockRejectedValue(
+            new AzureDevOpsReadProviderError("reconnect_required", "work_item_types_list")
+          ),
+      (provider: AzureDevOpsReadPortV1) =>
+        vi
+          .mocked(provider.getProfile)
+          .mockReturnValue(
+            readResult({ id: "99999999-9999-4999-8999-999999999990", displayName: "Other" })
+          )
+    ]) {
+      const { provider, items, service } = await connectedService();
+      fail(provider);
+      await expect(service.syncWork(ownerId, connectionId)).resolves.toMatchObject({
+        status: "failed"
+      });
+      expect(items.replaceItems).not.toHaveBeenCalled();
+      await expect(service.accounts(ownerId, false)).resolves.toMatchObject({
+        accounts: [{ health: "reauthorization_required", state: "permission_required" }]
+      });
+    }
+  });
+
+  it("coalesces behind an active Settings refresh and skips owners outside the rollout", async () => {
+    const { repositories, provider, service } = await connectedService();
+    await repositories.connections.claimConnectionDiscovery(ownerId, connectionId, {
+      expectedGrantRevision: 1,
+      now: fixedNow
+    });
+    await expect(service.syncWork(ownerId, connectionId)).resolves.toMatchObject({
+      status: "coalesced"
+    });
+    expect(provider.getProfile).not.toHaveBeenCalled();
+
+    const outside = environment();
+    Object.assign(outside, {
+      UREDAN_AZURE_DEVOPS_ROLLOUT_OWNER_IDS: "99999999-9999-4999-8999-999999999990"
+    });
+    const excluded = await connectedService();
+    const gated = createAzureDevOpsIntegrationService({
+      ...excluded.repositories,
+      items: excluded.items,
+      work: excluded.work,
+      environment: outside,
+      now: () => fixedNow,
+      createReadProvider: () => excluded.provider
+    });
+    await expect(gated.syncWork(ownerId, connectionId)).resolves.toMatchObject({
+      status: "deferred"
+    });
+    expect(excluded.provider.getProfile).not.toHaveBeenCalled();
+  });
+});

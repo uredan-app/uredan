@@ -23,6 +23,7 @@ import {
 import { linearAdministrationCapabilitySchemasById } from "./integrations/linear/administration-v1";
 import { linearRetentionCapabilitySchemasById } from "./integrations/linear/retention-v1";
 import { linearReconciliationCapabilitySchemasById } from "./integrations/linear/reconciliation-v1";
+import { azureDevOpsWorkSyncCapabilitySchemasById } from "./integrations/azure-devops/work-sync-v1";
 import { linearResourceAdministrationCapabilitySchemasById } from "./integrations/linear/resource-administration-v1";
 import {
   workSourceCapabilitySchemasById,
@@ -291,6 +292,7 @@ const manifestCapabilitySchemasById = {
   ...issueReviewV2CapabilitySchemasById,
   ...linearRetentionCapabilitySchemasById,
   ...linearReconciliationCapabilitySchemasById,
+  ...azureDevOpsWorkSyncCapabilitySchemasById,
   ...linearAdministrationCapabilitySchemasById,
   ...linearResourceAdministrationCapabilitySchemasById,
   ...taskCapabilitySchemasById,

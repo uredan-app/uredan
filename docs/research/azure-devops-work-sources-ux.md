@@ -354,6 +354,107 @@ database caller, Settings or Available work UI, browser/MCP capability, task
 link, capture mutation, rollout reader, or live Azure request. Those remain
 separate gates with the responsive and whole-journey plan below.
 
+### AZDO-04/AZDO-05 scheduled observation and discovery revalidation
+
+Reviewed: 2026-11-03.
+
+This slice activates the read transport for observation only and exposes the
+stored projection through one versioned browser/MCP capability. It changes no
+Planner, Tasks, Settings, or Available work panel presentation, so the owner
+journey, step count, focus order, responsive layout, and destructive
+boundaries above are unchanged. The panel composition, Add, Add to...,
+desktop drag, provenance, and unlink remain the AZDO-06 slice.
+
+Journey trace: the existing Settings account and resource selection remain the
+only owner actions. A selected project or repository now becomes eligible for
+a scheduled refresh within the next two-minute tick once its last complete set
+is more than five minutes old. Nothing is captured, linked, reassigned,
+completed, or deleted, and no provider write is possible. An owner who never
+connects Azure, or whose cohort, provider, Boards, or Repos gate is off, sees
+and pays nothing.
+
+Current-pattern evidence is the accepted Uredan precedent rather than a new
+workflow: GitHub reconciliation and Linear scheduled reconciliation both keep
+polling as correctness authority, serialize work per connection, keep
+last-confirmed rows readable but capture-disabled when stale, and expose only
+aggregate scheduler telemetry. The Linear v3 Available work contract supplied
+the provider-discriminated browse shape, signed owner-bound cursor, and
+snapshot fence reused here.
+
+Integration options considered:
+
+- **Reuse Settings refresh as the sync trigger** was rejected because a manual
+  refresh would then block on every project and pull-request page and would
+  make freshness depend on the owner revisiting Settings.
+- **Mark the whole connection Degraded when one scope fails** was rejected
+  because it would block unrelated Settings selection and Boards/Repos scopes.
+  Scope failures are recorded only in the additive sync-state table; the
+  connection changes only for reauthorization, identity mismatch, or a
+  provider retry deadline.
+- **Extend `list_v3` with an Azure variant** was rejected because it would
+  silently widen a published MCP output union. `list_v4` is additive and keeps
+  GitHub and Linear inputs and rows byte-for-byte compatible.
+- **Persist the first 500 items of an oversized scope** was rejected because a
+  silently capped set would stale real items. Oversized scopes fail closed.
+
+Chosen behavior:
+
+- Boards discovery projects only active Proposed, In Progress, and Resolved
+  categories through each type's state catalog, so custom process states keep
+  their own label. Repos discovery includes Draft and enumerates every active
+  pull request in a selected repository with bounded skip pages, deduplicating
+  exact artifact identities when a page boundary shifts.
+- Relationship is one derived, visible value: Assigned before Created by me for
+  work items and Review requested before Authored for pull requests. Filters
+  match that visible value; no relationship silently includes or excludes a
+  default row.
+- `work_sources.available.list_v4` accepts only opaque Uredan connection,
+  organization, project, and repository IDs plus bounded kind, type, state,
+  relationship, update, and literal search refinements. Kind-incompatible
+  refinements reject. The same exact item observed through two connections
+  renders once with both account labels.
+- A row is stale when its scope set is older than 30 minutes or its connection
+  is not currently healthy. Stale rows remain readable for the planned AZDO-06
+  disabled-capture state. Omitted items leave the result immediately; retained
+  observations disappear after their seven-day retention deadline.
+- Pagination is keyset-ordered by provider update time and identity, signed to
+  the owner and exact query for ten minutes, and fenced by a snapshot of
+  connection grants, collection generations, and active Azure links. Expiry,
+  tampering, another owner, changed filters, or a changed snapshot return the
+  existing reload state rather than a skipped or repeated row.
+- Provider `Retry-After`, including on HTTP 200, stops the run before another
+  request and is persisted for both scheduled and manual Settings work.
+  Repeated failures back off from five minutes to a one-hour cap with jitter,
+  one connection per owner per tick, at most four connections per run.
+
+States not applicable in this slice: there is no new keyboard, touch, focus,
+loading, empty, read-only, offline, or rollback UI because no presentation
+changed. Read-only entitlement does not stop observation because it is not a
+task mutation; capture in AZDO-06 remains server-gated by entitlement.
+
+Verification completed for this slice:
+
+- orchestrator tests for category-aware WIQL, 200-item hydration batches,
+  complete pull-request pagination with overlap, oversized scopes, Retry-After
+  on success, throttling, reauthorization, outage, permission loss, removed
+  resources, fenced write conflicts, aggregate quota, and propagation of
+  unclassified failures;
+- coordinator tests for exact scope fences and source digests, lease
+  coalescing behind Settings refresh, cohort and kill switches, persisted retry
+  deadlines honored by manual refresh, and reauthorization/identity recovery;
+- PostgreSQL tests for owner isolation, active/kind/type/state/relationship and
+  search filters, cross-connection deduplication, snapshot-fenced paging,
+  stale projection, omission, and owner-fair due-connection selection;
+- application, browser-route, and MCP tests proving one capability, the
+  `work-sources:read` scope, provider-discriminated validation, and rejection
+  of owner, tenant, WIQL, URL, and cross-provider inputs.
+
+Remaining before rollout: AZDO-06 panel composition and capture, linked-item
+refetch for provenance after a source leaves its active set, a retention purge
+for expired unlinked observations, optional service-hook hints, bulk item
+writes before raising the 500-per-scope limit, and live Entra/Azure
+conformance in a real tenant (#380).
+
 ## User outcome and frequency
 
 A signed-in Uredan owner who works in Azure Boards or Azure Repos can review

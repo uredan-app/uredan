@@ -3452,6 +3452,54 @@ export const integrationItemObservations = pgTable(
   ]
 );
 
+// Scheduling state for Azure DevOps item polling. It is separate from the
+// connection's health so one failing scope never blocks Settings changes, and
+// it contains only bounded counters and static reasons.
+export const azureDevOpsWorkSyncStates = pgTable(
+  "azure_devops_work_sync_states",
+  {
+    ownerId: uuid("owner_id").notNull(),
+    connectionId: uuid("connection_id").notNull(),
+    grantRevision: integer("grant_revision").notNull(),
+    nextSyncAt: timestamp("next_sync_at", { withTimezone: true, mode: "date" }).notNull(),
+    lastAttemptAt: timestamp("last_attempt_at", { withTimezone: true, mode: "date" }).notNull(),
+    lastCompletedAt: timestamp("last_completed_at", { withTimezone: true, mode: "date" }),
+    consecutiveFailures: integer("consecutive_failures").notNull().default(0),
+    failedScopes: integer("failed_scopes").notNull().default(0),
+    outcome: text("outcome").$type<"confirmed" | "partial" | "deferred" | "failed">().notNull(),
+    statusReason: text("status_reason"),
+    updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" }).notNull().defaultNow()
+  },
+  (table) => [
+    primaryKey({
+      columns: [table.ownerId, table.connectionId],
+      name: "azure_devops_work_sync_states_pk"
+    }),
+    foreignKey({
+      columns: [table.ownerId, table.connectionId],
+      foreignColumns: [integrationConnections.ownerId, integrationConnections.id],
+      name: "azure_devops_work_sync_states_connection_fk"
+    }).onDelete("cascade"),
+    index("azure_devops_work_sync_states_due_idx").on(
+      table.nextSyncAt,
+      table.ownerId,
+      table.connectionId
+    ),
+    check(
+      "azure_devops_work_sync_states_counts_valid",
+      sql`${table.grantRevision} >= 1 and ${table.consecutiveFailures} between 0 and 1000 and ${table.failedScopes} between 0 and 1000`
+    ),
+    check(
+      "azure_devops_work_sync_states_outcome_valid",
+      sql`${table.outcome} in ('confirmed', 'partial', 'deferred', 'failed') and (${table.statusReason} is null or ${table.statusReason} ~ '^[a-z][a-z0-9_]{0,63}$')`
+    ),
+    check(
+      "azure_devops_work_sync_states_times_valid",
+      sql`${table.lastAttemptAt} <= ${table.updatedAt} and (${table.lastCompletedAt} is null or ${table.lastCompletedAt} <= ${table.updatedAt}) and ${table.nextSyncAt} <= ${table.updatedAt} + interval '1 day'`
+    )
+  ]
+);
+
 export const workSourceConnections = pgTable(
   "work_source_connections",
   {
@@ -4571,6 +4619,7 @@ export type IntegrationResourceDiscoveryOmission =
   typeof integrationResourceDiscoveryOmissions.$inferSelect;
 export type IntegrationItemCollection = typeof integrationItemCollections.$inferSelect;
 export type IntegrationItemObservation = typeof integrationItemObservations.$inferSelect;
+export type AzureDevOpsWorkSyncState = typeof azureDevOpsWorkSyncStates.$inferSelect;
 export type GithubInstallationObservation = typeof githubInstallationObservations.$inferSelect;
 export type ExternalWorkItem = typeof externalWorkItems.$inferSelect;
 export type ExternalWorkItemObservation = typeof externalWorkItemObservations.$inferSelect;

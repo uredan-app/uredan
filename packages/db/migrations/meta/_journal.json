@@ -386,6 +386,13 @@
       "when": 1791578059982,
       "tag": "0054_linear_issue_publications",
       "breakpoints": true
+    },
+    {
+      "idx": 55,
+      "version": "7",
+      "when": 1793705479573,
+      "tag": "0055_azure_devops_work_sync",
+      "breakpoints": true
     }
   ]
 }

@@ -874,14 +874,15 @@ its own current evidence exists.
 
 ### Azure DevOps Settings account-administration rollout gate
 
-Azure DevOps is independently disabled by default. The current slice exposes
-only authenticated Settings account administration: connect, callback,
+Azure DevOps is independently disabled by default. The current slices expose
+authenticated Settings account administration (connect, callback,
 account/resource readback, reconnect, manual resource refresh, versioned
-resource selection, and local disconnect. Azure remains absent from the
-production provider registry, Available work, background polling, task
-capture/linking, and MCP. Keep Boards, Repos, and Prepare `false` until those
-separate browser/MCP and conformance slices ship; Prepare is rejected by the
-environment contract even if configured `true`.
+resource selection, and local disconnect) plus default-off scheduled Boards and
+Repos observation and the read-only `work_sources.available.list_v4` browser
+route and MCP tool. Azure remains absent from the production provider registry,
+the Planner/Tasks Available work panel, and task capture/linking. Keep Boards
+and Repos `false` outside an explicitly reviewed cohort; Prepare is rejected by
+the environment contract even if configured `true`.
 
 Before an isolated Settings smoke, provide all of the following:
 
@@ -963,6 +964,45 @@ response truthfully reports remote revocation as unconfirmed; operators and
 owners must not interpret local cleanup as proof that tenant consent was
 removed. Additive records remain available for a forward fix, and no Uredan
 task or Azure DevOps resource is mutated.
+
+### Azure DevOps scheduled work observation
+
+Vercel invokes `GET /api/cron/sync-azure-devops-work-sources` every two
+minutes. It accepts only the exact environment-specific Bearer `CRON_SECRET`
+(at least 32 characters) and no query parameters. The trusted
+`azure_devops.work_sync.run_v1` capability accepts no caller-selected owner,
+connection or batch. It does nothing unless the shared platform, provider and
+at least one of the Boards/Repos gates are on with valid configuration; when
+`UREDAN_AZURE_DEVOPS_ROLLOUT_OWNER_IDS` is set, only that cohort is eligible.
+
+A run picks at most four due connections, at most one per owner, ordered by
+the oldest selected-scope confirmation. A connection is due when a selected,
+available project or repository has no complete set confirmed in the last five
+minutes, its persisted provider retry deadline has passed, no Settings or sync
+discovery lease is active, and the owner is not being deleted. Each connection
+takes the existing five-minute discovery lease, refreshes its Entra token if
+needed, verifies the Azure DevOps profile, and processes scopes sequentially.
+Boards lists work-item types and states, sends one category-aware WIQL query,
+and hydrates exact fields in 200-item batches. Repos enumerates every active
+pull request with bounded `$top`/`$skip` pages. Each complete scope set is
+replaced under its exact grant revision and scope-chain versions; an omitted
+item becomes stale and is never deleted, unlinked or allowed to change a task.
+
+`Retry-After` on any response, including HTTP 200, stops the run before another
+request. The deadline is persisted on the connection so manual Settings
+refresh honors it too. Permission loss, removed resources, oversized scopes and
+fenced write conflicts fail only their scope; the connection stays usable in
+Settings. Reauthorization and identity mismatch use the existing Settings
+recovery state. Failed or partial runs back off from five minutes, doubling to
+a one-hour cap with ±20% jitter, in the separate
+`azure_devops_work_sync_states` table (migration 0055, additive).
+
+Responses and `job: sync-azure-devops-work-sources` records expose only
+aggregate counts (attempted, processed, skipped, failed) and `healthy`; no
+tenant, organization, project, repository, item, title, URL, WIQL or provider
+body is logged. Rollback turns off Boards, Repos or the provider gate; the cron
+then exits as not configured, and retained observations expire from Available
+work after their seven-day retention deadline without touching tasks.
 
 ### Linear protected account-administration gate
 

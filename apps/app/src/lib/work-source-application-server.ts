@@ -23,6 +23,7 @@ import {
   type WorkSourceRepository
 } from "@uredan/db";
 
+import { createAzureDevOpsAvailableWorkService } from "./azure-devops-available-work-service";
 import { createLinearCaptureService } from "./linear-capture-service";
 import { createLinearAvailableWorkService } from "./linear-available-work-service";
 
@@ -51,7 +52,8 @@ export function createWorkSourceProjectionPort(
   repository: WorkSourceRepository,
   tasks?: Pick<ReturnType<typeof createTaskRepository>, "listTaskIntegrationSources">,
   linearSources?: Pick<ReturnType<typeof createLinearTaskSourceRepository>, "listForTask">,
-  linearAvailable?: Pick<ReturnType<typeof createLinearAvailableWorkService>, "list">
+  linearAvailable?: Pick<ReturnType<typeof createLinearAvailableWorkService>, "list">,
+  azureAvailable?: Pick<ReturnType<typeof createAzureDevOpsAvailableWorkService>, "list">
 ): WorkSourceProjectionPort {
   const port: WorkSourceProjectionPort = {
     async listAvailable(ownerId, input) {
@@ -90,6 +92,13 @@ export function createWorkSourceProjectionPort(
         return linearAvailable.list(ownerId, input);
       }
       return { provider: "github", ...(await port.listAvailable(ownerId, input)) };
+    },
+    async listAvailableV4(ownerId, input) {
+      if (input.provider === "azure_devops") {
+        azureAvailable ??= createAzureDevOpsAvailableWorkService();
+        return azureAvailable.list(ownerId, input);
+      }
+      return port.listAvailableV3!(ownerId, input);
     },
     async listTaskSourcesV2(ownerId, taskId) {
       try {
