@@ -187,15 +187,28 @@ for (const path of files) {
         );
       }
     }
+    if (name === "apps/app/src/lib/azure-devops-work-sync.ts") {
+      if (
+        /from\s+["'](?:@uredan\/mcp|@uredan\/ui|next(?:\/|["'])|react(?:\/|["']))/.test(source) ||
+        /from\s+["'][^"']*(?:route|task-server|work-source-application-server)[^"']*["']/.test(
+          source
+        )
+      ) {
+        violations.push(
+          `${name}: the Azure work-sync orchestrator must remain server-only, observation-only, and independent from MCP, transport, Next.js, React, and UI composition.`
+        );
+      }
+    }
     if (
       name !== "apps/app/src/lib/azure-devops-read-provider.ts" &&
       name !== "apps/app/src/lib/azure-devops-integration-service.ts" &&
+      name !== "apps/app/src/lib/azure-devops-work-sync.ts" &&
       name !== "scripts/check-architecture.mjs" &&
       !/\.(?:test|spec)\.[cm]?[jt]sx?$/.test(name) &&
       /["'][^"']*azure-devops-read-provider[^"']*["']/.test(source)
     ) {
       violations.push(
-        `${name}: only the reviewed, default-off Azure Settings coordinator may import the read provider before runtime registry, discovery, capture, and MCP conformance ship.`
+        `${name}: only the reviewed, default-off Azure Settings coordinator and scheduled work-sync orchestrator may import the read provider before runtime registry, capture, and live conformance ship.`
       );
     }
   }

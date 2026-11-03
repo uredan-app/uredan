@@ -789,21 +789,36 @@ selected-project label. That field is used only to reject moved or mismatched
 work items and is discarded from the retained projection.
 
 Azure remains unregistered. The default-off Settings account-administration
-coordinator is the provider's only production caller and may make the bounded
-profile/resource calls needed for explicit Connect or Refresh. There is still
-no polling coordinator, Settings UI composition, Available work/browser
-capability, MCP tool, task link, task-capture mutation, or provider payload
-retention. This work does not alter
+coordinator and the scheduled work-sync orchestrator are the provider's only
+production callers. Settings makes the bounded profile/resource calls needed
+for explicit Connect or Refresh. Scheduled sync (AZDO-04/05) uses the same
+connection discovery lease, token refresh and identity checks, then replaces
+each selected project's active Boards set and each selected repository's
+active pull-request set through the fenced item repository. The
+`work_sources.available.list_v4` browser route and MCP tool read those stored
+projections only. AZDO-06 adds the Azure DevOps tab in the existing Planner and
+Tasks Available work rail, explicit capture through
+`work_sources.items.create_task_v3` (Add, Add to... and a valid desktop drop),
+retained provenance in task details through `tasks.integration_sources.list_v3`,
+and local unlink with Undo through `tasks.integration_sources.detach_v3`. Capture
+commits task, placement, generic source link, bounded provenance snapshot and
+receipt in one owner transaction from an observation confirmed within 30
+minutes; Azure DevOps is never contacted or changed. Migration 0056 adds only
+`azure_devops_task_capture_receipts` and `azure_devops_task_source_snapshots`.
+Provider payload retention and write-back remain excluded. This work does not alter
 GitHub or Calendar storage, widen the GitHub v1 browser/MCP DTO, or activate
 product behavior. Durable policy scopes, source-link cutover, provider-neutral
 application capabilities, browser/MCP adapters, runtime gates, and rollout
 remain separate accepted implementation slices.
 
-Runtime activation must also replace the deliberately simple per-item writes
-with bounded bulk persistence (or prove a smaller end-to-end limit) and enforce
-an aggregate owner/connection quota. The inert repository validates at most
-7,500 items in one complete set, but it is not yet approved as a polling-worker
-execution plan at that maximum.
+The deliberately simple per-item writes are not yet bulk writes, so the
+scheduled worker adopts a smaller end-to-end limit: at most 500 active items
+per project or repository and 2,000 items per connection run. A scope above
+its limit fails closed as `limit_exceeded` and keeps its previous complete
+set; it is never persisted as a silently capped set. The aggregate run quota
+stops after the current scope, and later runs process the least recently
+confirmed scopes first so no selected scope starves. The repository still
+validates at most 7,500 items, matching the WIQL completeness sentinel.
 
 Migration 0038 creates only the two new tables, their owner-scoped foreign keys,
 checks, and indexes. It alters or backfills no deployed row. Rollback stops any

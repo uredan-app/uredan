@@ -198,13 +198,17 @@ const workSourceTitles: Record<WorkSourceCapabilityId, string> = {
   "work_sources.available.list": "List available work",
   "work_sources.available.list_v2": "List and refine available work",
   "work_sources.available.list_v3": "Browse GitHub or Linear work",
+  "work_sources.available.list_v4": "Browse GitHub, Linear or Azure DevOps work",
   "work_sources.items.create_task": "Create task from work item",
   "work_sources.items.create_task_v2": "Capture task from GitHub or Linear work",
+  "work_sources.items.create_task_v3": "Capture task from GitHub, Linear or Azure DevOps work",
   "tasks.external_source.unlink": "Unlink external task source",
   "tasks.integration_sources.list_v1": "List task integration sources",
   "tasks.integration_sources.list_v2": "List Gmail and Linear task sources",
+  "tasks.integration_sources.list_v3": "List Gmail, Linear and Azure DevOps task sources",
   "tasks.integration_sources.detach_v1": "Detach task integration source",
-  "tasks.integration_sources.detach_v2": "Detach Gmail or Linear task source"
+  "tasks.integration_sources.detach_v2": "Detach Gmail or Linear task source",
+  "tasks.integration_sources.detach_v3": "Detach Gmail, Linear or Azure DevOps task source"
 };
 
 const externalDraftTitles: Record<ExternalDraftManifestCapabilityId, string> = {
@@ -236,8 +240,16 @@ async function executeWorkSourceCapability(
     return application.listAvailableV2(principal, input as never);
   if (id === "work_sources.available.list_v3")
     return application.listAvailableV3(principal, input as never);
+  if (id === "work_sources.available.list_v4")
+    return application.listAvailableV4(principal, input as never);
   if (id === "work_sources.items.create_task_v2")
     return application.createTaskV2(principal, input as never);
+  if (id === "work_sources.items.create_task_v3")
+    return application.createTaskV3(principal, input as never);
+  if (id === "tasks.integration_sources.list_v3")
+    return application.listTaskSourcesV3(principal, input as never);
+  if (id === "tasks.integration_sources.detach_v3")
+    return application.detachTaskSourceV3(principal, input as never);
   if (id === "work_sources.items.create_task")
     return application.createTask(principal, input as never);
   if (id === "tasks.integration_sources.list_v1")
@@ -1137,8 +1149,11 @@ export function registerUredanMcpTools(
             idempotentHint: true,
             openWorldHint:
               id !== "work_sources.available.list_v3" &&
+              id !== "work_sources.available.list_v4" &&
               id !== "tasks.integration_sources.list_v2" &&
-              id !== "tasks.integration_sources.detach_v2"
+              id !== "tasks.integration_sources.detach_v2" &&
+              id !== "tasks.integration_sources.list_v3" &&
+              id !== "tasks.integration_sources.detach_v3"
           },
           _meta: {
             ...authMeta(),

@@ -1,4 +1,4 @@
-import type Stripe from "stripe";
+import Stripe from "stripe";
 
 import {
   billingPlanKeySchema,
@@ -90,6 +90,18 @@ function periodEnd(object: StripeObject): Date | null {
   );
 }
 
+/**
+ * A rejected Stripe signature. Unlike the provider error it replaces, it
+ * carries neither the raw body nor the signature header, so nothing that
+ * reports it can leak either.
+ */
+export class InvalidWebhookSignatureError extends Error {
+  constructor() {
+    super("The Stripe webhook signature is not valid.");
+    this.name = "InvalidWebhookSignatureError";
+  }
+}
+
 export function constructStripeEvent(
   rawBody: string | Buffer,
   signature: string,
@@ -100,7 +112,14 @@ export function constructStripeEvent(
     throw new Error("STRIPE_WEBHOOK_SECRET is required for webhook handling.");
   }
 
-  return stripe.webhooks.constructEvent(rawBody, signature, webhookSecret);
+  try {
+    return stripe.webhooks.constructEvent(rawBody, signature, webhookSecret);
+  } catch (error) {
+    if (error instanceof Stripe.errors.StripeSignatureVerificationError) {
+      throw new InvalidWebhookSignatureError();
+    }
+    throw error;
+  }
 }
 
 export function normalizeStripeEvent(

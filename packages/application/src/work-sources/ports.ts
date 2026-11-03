@@ -5,6 +5,9 @@ import type {
   TaskIntegrationSourceDetachOutput,
   TaskIntegrationSourcesListOutput,
   TaskIntegrationSourcesListV2Output,
+  TaskIntegrationSourcesListV3Output,
+  WorkItemCreateTaskV3Input,
+  WorkItemCreateTaskV3Output,
   WorkItemCreateTaskInput,
   WorkItemCreateTaskV2Input,
   WorkItemCreateTaskV2Output,
@@ -12,10 +15,16 @@ import type {
   WorkSourceAvailableListV2Input,
   WorkSourceAvailableListV2Output,
   WorkSourceAvailableListV3Input,
-  WorkSourceAvailableListV3Output
+  WorkSourceAvailableListV3Output,
+  WorkSourceAvailableListV4Input,
+  WorkSourceAvailableListV4Output
 } from "./schemas";
 
 export interface WorkSourceProjectionPort {
+  listAvailableV4?(
+    ownerId: string,
+    input: WorkSourceAvailableListV4Input
+  ): Promise<WorkSourceAvailableListV4Output>;
   listAvailableV3?(
     ownerId: string,
     input: WorkSourceAvailableListV3Input
@@ -28,9 +37,18 @@ export interface WorkSourceProjectionPort {
   ): Promise<WorkSourceAvailableListV2Output>;
   listTaskSources?(ownerId: string, taskId: string): Promise<TaskIntegrationSourcesListOutput>;
   listTaskSourcesV2?(ownerId: string, taskId: string): Promise<TaskIntegrationSourcesListV2Output>;
+  listTaskSourcesV3?(ownerId: string, taskId: string): Promise<TaskIntegrationSourcesListV3Output>;
 }
 
 export interface WorkSourceMutationPort {
+  createTaskV3?(
+    ownerId: string,
+    input: WorkItemCreateTaskV3Input
+  ): Promise<WorkItemCreateTaskV3Output>;
+  detachTaskSourceV3?(
+    ownerId: string,
+    input: TaskIntegrationSourceDetachInput
+  ): Promise<TaskIntegrationSourceDetachOutput>;
   createTaskV2?(
     ownerId: string,
     input: WorkItemCreateTaskV2Input

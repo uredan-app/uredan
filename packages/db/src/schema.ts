@@ -3452,6 +3452,156 @@ export const integrationItemObservations = pgTable(
   ]
 );
 
+// Local Azure DevOps capture evidence. It holds no credential, provider
+// payload, or source content; the source snapshot below carries provenance.
+export const azureDevOpsTaskCaptureReceipts = pgTable(
+  "azure_devops_task_capture_receipts",
+  {
+    ownerId: uuid("owner_id")
+      .notNull()
+      .references(() => profiles.userId, { onDelete: "cascade" }),
+    idempotencyKey: uuid("idempotency_key").notNull(),
+    requestDigest: text("request_digest").notNull(),
+    provider: text("provider").$type<"azure_devops">().notNull().default("azure_devops"),
+    resourceId: uuid("resource_id").notNull(),
+    taskId: uuid("task_id").notNull(),
+    linkId: uuid("link_id").notNull(),
+    created: boolean("created").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).notNull().defaultNow()
+  },
+  (table) => [
+    primaryKey({
+      columns: [table.ownerId, table.idempotencyKey],
+      name: "azure_devops_task_capture_receipts_pk"
+    }),
+    foreignKey({
+      columns: [table.taskId],
+      foreignColumns: [tasks.id],
+      name: "azure_devops_task_capture_receipts_task_fk"
+    }).onDelete("cascade"),
+    foreignKey({
+      columns: [table.ownerId, table.linkId],
+      foreignColumns: [taskIntegrationSourceLinks.ownerId, taskIntegrationSourceLinks.id],
+      name: "azure_devops_task_capture_receipts_owned_link_fk"
+    }).onDelete("cascade"),
+    foreignKey({
+      columns: [table.ownerId, table.resourceId, table.provider],
+      foreignColumns: [
+        integrationSourceResources.ownerId,
+        integrationSourceResources.id,
+        integrationSourceResources.provider
+      ],
+      name: "azure_devops_task_capture_receipts_owned_resource_fk"
+    }).onDelete("cascade"),
+    check(
+      "azure_devops_task_capture_receipts_digest_valid",
+      sql`${table.requestDigest} ~ '^[a-f0-9]{64}$'`
+    ),
+    check(
+      "azure_devops_task_capture_receipts_provider_valid",
+      sql`${table.provider} = 'azure_devops'`
+    ),
+    index("azure_devops_task_capture_receipts_owner_task_idx").on(table.ownerId, table.taskId)
+  ]
+);
+
+// Bounded provenance for a captured Azure DevOps item. Connection-scoped
+// observations cascade on disconnect; this snapshot keeps a linked task's
+// source understandable until the link is released and retention purges it.
+export const azureDevOpsTaskSourceSnapshots = pgTable(
+  "azure_devops_task_source_snapshots",
+  {
+    ownerId: uuid("owner_id")
+      .notNull()
+      .references(() => profiles.userId, { onDelete: "cascade" }),
+    resourceId: uuid("resource_id").notNull(),
+    provider: text("provider").$type<"azure_devops">().notNull().default("azure_devops"),
+    itemKind: text("item_kind").$type<"work_item" | "pull_request">().notNull(),
+    sourceNumber: integer("source_number").notNull(),
+    title: text("title").notNull(),
+    typeLabel: text("type_label").notNull(),
+    stateLabel: text("state_label").notNull(),
+    organizationLabel: text("organization_label").notNull(),
+    projectLabel: text("project_label").notNull(),
+    repositoryLabel: text("repository_label"),
+    externalUrl: text("external_url").notNull(),
+    lastConfirmedAt: timestamp("last_confirmed_at", { withTimezone: true, mode: "date" }).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" }).notNull().defaultNow()
+  },
+  (table) => [
+    primaryKey({
+      columns: [table.ownerId, table.resourceId],
+      name: "azure_devops_task_source_snapshots_pk"
+    }),
+    foreignKey({
+      columns: [table.ownerId, table.resourceId, table.provider],
+      foreignColumns: [
+        integrationSourceResources.ownerId,
+        integrationSourceResources.id,
+        integrationSourceResources.provider
+      ],
+      name: "azure_devops_task_source_snapshots_resource_fk"
+    }).onDelete("cascade"),
+    check(
+      "azure_devops_task_source_snapshots_shape_valid",
+      sql`${table.provider} = 'azure_devops' and ${table.itemKind} in ('work_item', 'pull_request') and ${table.sourceNumber} > 0 and ((${table.itemKind} = 'work_item' and ${table.repositoryLabel} is null) or (${table.itemKind} = 'pull_request' and ${table.repositoryLabel} is not null))`
+    ),
+    check(
+      "azure_devops_task_source_snapshots_text_valid",
+      sql`char_length(${table.title}) between 1 and 500 and char_length(${table.typeLabel}) between 1 and 128 and char_length(${table.stateLabel}) between 1 and 128 and char_length(${table.organizationLabel}) between 1 and 220 and char_length(${table.projectLabel}) between 1 and 220 and (${table.repositoryLabel} is null or char_length(${table.repositoryLabel}) between 1 and 220) and char_length(${table.externalUrl}) between 1 and 2048 and ${table.externalUrl} ~ '^https://'`
+    )
+  ]
+);
+
+// Scheduling state for Azure DevOps item polling. It is separate from the
+// connection's health so one failing scope never blocks Settings changes, and
+// it contains only bounded counters and static reasons.
+export const azureDevOpsWorkSyncStates = pgTable(
+  "azure_devops_work_sync_states",
+  {
+    ownerId: uuid("owner_id").notNull(),
+    connectionId: uuid("connection_id").notNull(),
+    grantRevision: integer("grant_revision").notNull(),
+    nextSyncAt: timestamp("next_sync_at", { withTimezone: true, mode: "date" }).notNull(),
+    lastAttemptAt: timestamp("last_attempt_at", { withTimezone: true, mode: "date" }).notNull(),
+    lastCompletedAt: timestamp("last_completed_at", { withTimezone: true, mode: "date" }),
+    consecutiveFailures: integer("consecutive_failures").notNull().default(0),
+    failedScopes: integer("failed_scopes").notNull().default(0),
+    outcome: text("outcome").$type<"confirmed" | "partial" | "deferred" | "failed">().notNull(),
+    statusReason: text("status_reason"),
+    updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" }).notNull().defaultNow()
+  },
+  (table) => [
+    primaryKey({
+      columns: [table.ownerId, table.connectionId],
+      name: "azure_devops_work_sync_states_pk"
+    }),
+    foreignKey({
+      columns: [table.ownerId, table.connectionId],
+      foreignColumns: [integrationConnections.ownerId, integrationConnections.id],
+      name: "azure_devops_work_sync_states_connection_fk"
+    }).onDelete("cascade"),
+    index("azure_devops_work_sync_states_due_idx").on(
+      table.nextSyncAt,
+      table.ownerId,
+      table.connectionId
+    ),
+    check(
+      "azure_devops_work_sync_states_counts_valid",
+      sql`${table.grantRevision} >= 1 and ${table.consecutiveFailures} between 0 and 1000 and ${table.failedScopes} between 0 and 1000`
+    ),
+    check(
+      "azure_devops_work_sync_states_outcome_valid",
+      sql`${table.outcome} in ('confirmed', 'partial', 'deferred', 'failed') and (${table.statusReason} is null or ${table.statusReason} ~ '^[a-z][a-z0-9_]{0,63}$')`
+    ),
+    check(
+      "azure_devops_work_sync_states_times_valid",
+      sql`${table.lastAttemptAt} <= ${table.updatedAt} and (${table.lastCompletedAt} is null or ${table.lastCompletedAt} <= ${table.updatedAt}) and ${table.nextSyncAt} <= ${table.updatedAt} + interval '1 day'`
+    )
+  ]
+);
+
 export const workSourceConnections = pgTable(
   "work_source_connections",
   {
@@ -4571,6 +4721,8 @@ export type IntegrationResourceDiscoveryOmission =
   typeof integrationResourceDiscoveryOmissions.$inferSelect;
 export type IntegrationItemCollection = typeof integrationItemCollections.$inferSelect;
 export type IntegrationItemObservation = typeof integrationItemObservations.$inferSelect;
+export type AzureDevOpsWorkSyncState = typeof azureDevOpsWorkSyncStates.$inferSelect;
+export type AzureDevOpsTaskSourceSnapshot = typeof azureDevOpsTaskSourceSnapshots.$inferSelect;
 export type GithubInstallationObservation = typeof githubInstallationObservations.$inferSelect;
 export type ExternalWorkItem = typeof externalWorkItems.$inferSelect;
 export type ExternalWorkItemObservation = typeof externalWorkItemObservations.$inferSelect;

@@ -3,6 +3,7 @@
 import { notifications } from "@uredan/ui";
 import { useCallback, useLayoutEffect, useRef } from "react";
 
+import type { AzureDevOpsCaptureResult } from "@/lib/azure-devops-available-work-client";
 import type { LinearCaptureResult } from "@/lib/linear-available-work-client";
 import type { PlannerTask } from "@/lib/planner";
 import { loadTaskSystemTask } from "@/lib/task-system-client";
@@ -16,9 +17,14 @@ type Input = {
   onViewTrash: () => void;
   announce: (message: string) => void;
 };
+type CaptureResult = Pick<
+  LinearCaptureResult | AzureDevOpsCaptureResult,
+  "provider" | "taskId" | "linkId" | "result"
+>;
 type Scope = { active: boolean; latest: number; id: string; owner: string };
+const providerLabels = { linear: "Linear", azure_devops: "Azure DevOps" } as const;
 type Operation = {
-  result: LinearCaptureResult;
+  result: CaptureResult;
   label: string;
   sequence: number;
   read: Promise<PlannerTask> | null;
@@ -50,7 +56,7 @@ export function useLinearCaptureFeedback(input: Input) {
   }, [input.enabled, input.host, input.ownerId]);
 
   return useCallback(
-    async (result: LinearCaptureResult, destinationLabel: string) => {
+    async (result: CaptureResult, destinationLabel: string) => {
       const scope = scopeRef.current;
       if (
         !scope?.active ||
@@ -69,10 +75,11 @@ export function useLinearCaptureFeedback(input: Input) {
       };
       const active = () => scope.active && scopeRef.current === scope;
       const latest = () => active() && scope.latest === operation.sequence;
+      const provider = providerLabels[result.provider];
       const message =
         result.result === "created"
-          ? `Added a task from Linear to ${operation.label}.`
-          : "This Linear item is already linked to a Uredan task. Its placement is unchanged.";
+          ? `Added a task from ${provider} to ${operation.label}.`
+          : `This ${provider} item is already linked to a Uredan task. Its placement is unchanged.`;
       const read = () => {
         operation.read ??= loadTaskSystemTask(result.taskId)
           .then((task) => {
@@ -184,7 +191,7 @@ export function useLinearCaptureFeedback(input: Input) {
         }
         mergeCreated(task);
         if (latest())
-          current.current.announce(`Added ${task.title} from Linear to ${operation.label}.`);
+          current.current.announce(`Added ${task.title} from ${provider} to ${operation.label}.`);
       } catch {
         show("Capture confirmed. Task details could not be loaded. Use View task to retry.");
       }

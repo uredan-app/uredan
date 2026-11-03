@@ -354,6 +354,206 @@ database caller, Settings or Available work UI, browser/MCP capability, task
 link, capture mutation, rollout reader, or live Azure request. Those remain
 separate gates with the responsive and whole-journey plan below.
 
+### AZDO-04/AZDO-05 scheduled observation and discovery revalidation
+
+Reviewed: 2026-11-03.
+
+This slice activates the read transport for observation only and exposes the
+stored projection through one versioned browser/MCP capability. It changes no
+Planner, Tasks, Settings, or Available work panel presentation, so the owner
+journey, step count, focus order, responsive layout, and destructive
+boundaries above are unchanged. The panel composition, Add, Add to...,
+desktop drag, provenance, and unlink remain the AZDO-06 slice.
+
+Journey trace: the existing Settings account and resource selection remain the
+only owner actions. A selected project or repository now becomes eligible for
+a scheduled refresh within the next two-minute tick once its last complete set
+is more than five minutes old. Nothing is captured, linked, reassigned,
+completed, or deleted, and no provider write is possible. An owner who never
+connects Azure, or whose cohort, provider, Boards, or Repos gate is off, sees
+and pays nothing.
+
+Current-pattern evidence is the accepted Uredan precedent rather than a new
+workflow: GitHub reconciliation and Linear scheduled reconciliation both keep
+polling as correctness authority, serialize work per connection, keep
+last-confirmed rows readable but capture-disabled when stale, and expose only
+aggregate scheduler telemetry. The Linear v3 Available work contract supplied
+the provider-discriminated browse shape, signed owner-bound cursor, and
+snapshot fence reused here.
+
+Integration options considered:
+
+- **Reuse Settings refresh as the sync trigger** was rejected because a manual
+  refresh would then block on every project and pull-request page and would
+  make freshness depend on the owner revisiting Settings.
+- **Mark the whole connection Degraded when one scope fails** was rejected
+  because it would block unrelated Settings selection and Boards/Repos scopes.
+  Scope failures are recorded only in the additive sync-state table; the
+  connection changes only for reauthorization, identity mismatch, or a
+  provider retry deadline.
+- **Extend `list_v3` with an Azure variant** was rejected because it would
+  silently widen a published MCP output union. `list_v4` is additive and keeps
+  GitHub and Linear inputs and rows byte-for-byte compatible.
+- **Persist the first 500 items of an oversized scope** was rejected because a
+  silently capped set would stale real items. Oversized scopes fail closed.
+
+Chosen behavior:
+
+- Boards discovery projects only active Proposed, In Progress, and Resolved
+  categories through each type's state catalog, so custom process states keep
+  their own label. Repos discovery includes Draft and enumerates every active
+  pull request in a selected repository with bounded skip pages, deduplicating
+  exact artifact identities when a page boundary shifts.
+- Relationship is one derived, visible value: Assigned before Created by me for
+  work items and Review requested before Authored for pull requests. Filters
+  match that visible value; no relationship silently includes or excludes a
+  default row.
+- `work_sources.available.list_v4` accepts only opaque Uredan connection,
+  organization, project, and repository IDs plus bounded kind, type, state,
+  relationship, update, and literal search refinements. Kind-incompatible
+  refinements reject. The same exact item observed through two connections
+  renders once with both account labels.
+- A row is stale when its scope set is older than 30 minutes or its connection
+  is not currently healthy. Stale rows remain readable for the planned AZDO-06
+  disabled-capture state. Omitted items leave the result immediately; retained
+  observations disappear after their seven-day retention deadline.
+- Pagination is keyset-ordered by provider update time and identity, signed to
+  the owner and exact query for ten minutes, and fenced by a snapshot of
+  connection grants, collection generations, and active Azure links. Expiry,
+  tampering, another owner, changed filters, or a changed snapshot return the
+  existing reload state rather than a skipped or repeated row.
+- Provider `Retry-After`, including on HTTP 200, stops the run before another
+  request and is persisted for both scheduled and manual Settings work.
+  Repeated failures back off from five minutes to a one-hour cap with jitter,
+  one connection per owner per tick, at most four connections per run.
+
+States not applicable in this slice: there is no new keyboard, touch, focus,
+loading, empty, read-only, offline, or rollback UI because no presentation
+changed. Read-only entitlement does not stop observation because it is not a
+task mutation; capture in AZDO-06 remains server-gated by entitlement.
+
+Verification completed for this slice:
+
+- orchestrator tests for category-aware WIQL, 200-item hydration batches,
+  complete pull-request pagination with overlap, oversized scopes, Retry-After
+  on success, throttling, reauthorization, outage, permission loss, removed
+  resources, fenced write conflicts, aggregate quota, and propagation of
+  unclassified failures;
+- coordinator tests for exact scope fences and source digests, lease
+  coalescing behind Settings refresh, cohort and kill switches, persisted retry
+  deadlines honored by manual refresh, and reauthorization/identity recovery;
+- PostgreSQL tests for owner isolation, active/kind/type/state/relationship and
+  search filters, cross-connection deduplication, snapshot-fenced paging,
+  stale projection, omission, and owner-fair due-connection selection;
+- application, browser-route, and MCP tests proving one capability, the
+  `work-sources:read` scope, provider-discriminated validation, and rejection
+  of owner, tenant, WIQL, URL, and cross-provider inputs.
+
+Remaining before rollout: AZDO-06 panel composition and capture, linked-item
+refetch for provenance after a source leaves its active set, a retention purge
+for expired unlinked observations, optional service-hook hints, bulk item
+writes before raising the 500-per-scope limit, and live Entra/Azure
+conformance in a real tenant (#380).
+
+### AZDO-06 capture, provenance, and unlink revalidation
+
+Reviewed: 2026-11-03.
+
+This slice adds the owner-visible part of the accepted journey: an **Azure
+DevOps** source tab in the existing Available work rail of Planner and Tasks,
+explicit capture, retained provenance in task details, and local unlink with
+Undo. It adds no destination, inbox, Planner-header action, onboarding step, or
+recurring step. The tab appears only when the provider, cohort, and at least
+one of Boards or Repos are enabled and the owner has a usable selected scope
+(or a capture still awaiting confirmation), exactly like Linear.
+
+Journey and step delta: an owner who already opens Available work selects the
+Azure DevOps tab and then uses **Add** (one step, to the current default
+destination), **Add to...** (one picker), or a completed desktop drag onto a
+valid Planner/Tasks destination. Everything else, including creating, planning,
+completing, and trashing tasks, keeps its current step count. Task details
+gain a read-only Azure DevOps provenance block with **Unlink** only for linked
+tasks.
+
+Current-pattern evidence is the shipped Uredan GitHub and Linear Available work
+journeys (ADR 0038 and ADR 0052) rather than a new workflow. The panel, filter
+popover, capture status, focus return after removal, drag controller, task
+source indicator, unlink dialog, and Undo toast are the same reviewed
+components with an Azure DevOps variant; no new interaction primitive is
+introduced.
+
+Options considered:
+
+- **A separate Azure DevOps panel or destination** was rejected as a new
+  surface for an existing journey.
+- **Refetching the item from Azure DevOps at capture time** (the Linear signed
+  handle pattern) was rejected for this slice. Capture instead commits only
+  from an observation confirmed within the last 30 minutes, under the same
+  scope-chain, connection-health, retention, and kill-switch fences as
+  Available work, inside the task transaction. This keeps capture available
+  while provider throttling only ages rows into the stale, capture-disabled
+  state the state matrix already defines, and it makes no provider request.
+- **Retaining provenance only on connection-scoped observations** was rejected
+  because disconnect cascades them. A bounded per-item snapshot (kind, number,
+  title, type, state, organization/project/repository labels, validated URL,
+  last confirmation) keeps a linked task understandable after disconnect.
+- **A second drag controller** was rejected; the existing native drag
+  controller now serves whichever provider rail is active, so drop targets,
+  Escape, and announcements are unchanged.
+
+Chosen behavior and states:
+
+- Rows show provider, kind, organization/project/repository, `Type #ID` or
+  `Pull request #ID`, state label, Draft, and relationship in text. Stale rows
+  say "Last confirmed data" and disable Add, Add to..., and drag.
+- **Add**, **Add to...**, and a valid drop call
+  `work_sources.items.create_task_v3`. The server locks the canonical item,
+  replays a receipt for the same idempotency key, returns `already_linked`
+  with the existing task for a concurrent or repeated capture, and otherwise
+  commits task, deterministic placement and order, link, provenance snapshot,
+  and receipt in one transaction. An omitted title uses the confirmed source
+  title.
+- A network or 5xx result keeps the row as "capture result unknown" with
+  **Retry capture**, which resends the exact original intent. A 409 keeps the
+  row with reload guidance. Success removes the row, announces the destination,
+  and offers View task through the existing capture feedback.
+- Task details read `tasks.integration_sources.list_v3`. An Azure DevOps source
+  shows its retained identity and state through completion and recoverable
+  Trash. After disconnect it shows Disconnected with no link. Unlink opens the
+  existing confirmation, queues
+  `tasks.integration_sources.detach_v3` behind the 5.5-second Undo toast
+  ("Removed the Azure DevOps link"), and never contacts Azure DevOps. Trash and
+  read-only entitlement disable Unlink. Permanent deletion releases the item.
+- At 375 px the rail is the existing full-width surface: Add and Add to...
+  remain, and pointer drag is never offered to touch or narrow layouts.
+  Keyboard order, Escape (drag, then menu, then panel), focus after row
+  removal, high contrast, and reduced motion are inherited unchanged. Offline
+  disables discovery, capture, source links, and unlink, with the existing
+  reasons.
+
+Verification completed for this slice:
+
+- PostgreSQL tests for atomic capture with placement, receipt replay and digest
+  conflict, concurrent capture returning one task, stale/omitted/kill-switched
+  or foreign items creating no task, provenance through source removal,
+  completion, Trash, and disconnect, and release through v3 unlink or permanent
+  deletion while v2 refuses Azure links;
+- application, browser-route, and MCP tests for one capture/list/detach use
+  case each, least-privilege scopes, writable entitlement, and rejection of
+  caller-supplied URLs, owner IDs, or capture handles;
+- client, hook, and component tests for safe row parsing, exact-intent retry,
+  conflict copy, provenance, quiet empty state, read-only and offline states,
+  and v3 unlink with Undo;
+- Storybook interaction stories for mixed kinds, filters, stale rows with
+  Repos off, 375 px read-only, Azure filters, and Azure provenance detail and
+  disconnected states, with existing GitHub and Linear stories unchanged.
+
+Remaining before rollout: Playwright journeys against a seeded Azure fixture,
+retention purge of expired snapshots and unlinked observations, linked-item
+refetch after a source leaves its active set, consolidating the Linear and
+Azure DevOps Available work hooks, and live tenant conformance (#380). The
+prefilled Boards handoff (#378) remains out of scope.
+
 ## User outcome and frequency
 
 A signed-in Uredan owner who works in Azure Boards or Azure Repos can review

@@ -2,7 +2,7 @@
 
 import { useCallback, useLayoutEffect, useRef, type FocusEvent } from "react";
 
-type Source = "braindump" | "github" | "linear";
+type Source = "braindump" | "github" | "linear" | "azure_devops";
 
 /** Preserve focus when an unavailable source removes its last capture status. */
 export function useWorkSourceRailFocus(host: "planner" | "tasks", activeSource: Source) {
@@ -12,6 +12,7 @@ export function useWorkSourceRailFocus(host: "planner" | "tasks", activeSource: 
     (target: EventTarget | null): Source | null => {
       if (!(target instanceof Element)) return null;
       if (target.closest(`#${host}-linear-available-work`)) return "linear";
+      if (target.closest(`#${host}-azure-devops-available-work`)) return "azure_devops";
       if (target.closest(`#${host}-available-work`)) return "github";
       return null;
     },

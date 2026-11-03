@@ -37,7 +37,7 @@ function allowedTarget(target: Element, root: HTMLElement): boolean {
     rendered(target) &&
     !target.closest(CONTROLS) &&
     !target.closest(
-      "#planner-linear-available-work, #planner-available-work, #tasks-linear-available-work, #tasks-available-work"
+      "#planner-linear-available-work, #planner-azure-devops-available-work, #planner-available-work, #tasks-linear-available-work, #tasks-azure-devops-available-work, #tasks-available-work"
     )
   );
 }

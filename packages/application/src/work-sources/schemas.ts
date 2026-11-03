@@ -331,6 +331,170 @@ export const workSourceAvailableListV3OutputSchema = z.discriminatedUnion("provi
     .strict()
 ]);
 
+function isSafeAzureDevOpsItemUrl(value: string): boolean {
+  try {
+    const url = new URL(value);
+    const host = url.hostname.toLowerCase();
+    return (
+      url.protocol === "https:" &&
+      !url.username &&
+      !url.password &&
+      !url.port &&
+      !url.search &&
+      !url.hash &&
+      (host === "dev.azure.com" ||
+        /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.visualstudio\.com$/.test(host)) &&
+      /\/(?:_workitems\/edit|_git\/[^/]+\/pullrequest)\/[1-9]\d*$/.test(url.pathname)
+    );
+  } catch {
+    return false;
+  }
+}
+
+export const azureDevOpsExternalUrlSchema = z
+  .url()
+  .max(2_048)
+  .refine(isSafeAzureDevOpsItemUrl, "Expected a validated Azure DevOps work item or pull request.");
+
+const azureDevOpsStateCategorySchema = z.enum([
+  "proposed",
+  "in_progress",
+  "resolved",
+  "active",
+  "completed",
+  "removed",
+  "abandoned"
+]);
+const azureDevOpsLabeledResourceSchema = z
+  .object({ id: localIdSchema, name: boundedText(220) })
+  .strict();
+
+export const azureDevOpsAvailableWorkItemV1Schema = z
+  .object({
+    id: localIdSchema,
+    provider: z.literal("azure_devops"),
+    itemKind: z.enum(["work_item", "pull_request"]),
+    title: boundedText(TASK_TITLE_MAX_LENGTH),
+    number: z.number().int().positive().max(2_147_483_647),
+    typeLabel: boundedText(128),
+    state: z.object({ label: boundedText(128), category: azureDevOpsStateCategorySchema }).strict(),
+    draft: z.boolean(),
+    relationship: z.enum(["none", "assigned", "author", "review_requested"]),
+    organization: azureDevOpsLabeledResourceSchema,
+    project: azureDevOpsLabeledResourceSchema,
+    repository: azureDevOpsLabeledResourceSchema.nullable(),
+    accountLabels: z.array(boundedText(100)).min(1).max(25),
+    externalUrl: azureDevOpsExternalUrlSchema,
+    providerUpdatedAt: z.iso.datetime({ offset: true }).nullable(),
+    lastConfirmedAt: z.iso.datetime({ offset: true }),
+    stale: z.boolean()
+  })
+  .strict()
+  .superRefine((value, context) => {
+    const workItem = value.itemKind === "work_item";
+    if (
+      (workItem &&
+        (value.repository !== null ||
+          value.draft ||
+          value.relationship === "review_requested" ||
+          !["proposed", "in_progress", "resolved"].includes(value.state.category) ||
+          !value.externalUrl.includes("/_workitems/edit/"))) ||
+      (!workItem &&
+        (value.repository === null ||
+          value.relationship === "assigned" ||
+          value.state.category !== "active" ||
+          !value.externalUrl.includes("/pullrequest/")))
+    )
+      context.addIssue({ code: "custom", message: "Source kind and context must agree." });
+    if (!value.externalUrl.endsWith(`/${value.number}`))
+      context.addIssue({ code: "custom", message: "Source number and link must agree." });
+  });
+
+export const azureDevOpsAvailableListV1InputSchema = z
+  .object({
+    provider: z.literal("azure_devops"),
+    query: z.string().trim().max(200).optional(),
+    connectionId: localIdSchema.optional(),
+    organizationId: localIdSchema.optional(),
+    projectId: localIdSchema.optional(),
+    repositoryId: localIdSchema.optional(),
+    itemKind: z.enum(["work_item", "pull_request"]).optional(),
+    workItemType: boundedText(128).optional(),
+    state: z
+      .enum(["active", "proposed", "in_progress", "resolved", "draft"])
+      .optional()
+      .default("active"),
+    relationship: z.enum(["none", "assigned", "author", "review_requested"]).optional(),
+    updatedAfter: z.iso.datetime({ offset: true }).optional(),
+    pageSize: z.number().int().min(1).max(100).optional().default(50),
+    cursor: opaqueCursorSchema.optional()
+  })
+  .strict()
+  .superRefine((value, context) => {
+    if (
+      value.itemKind === "pull_request" &&
+      (value.workItemType || ["proposed", "in_progress", "resolved"].includes(value.state))
+    )
+      context.addIssue({
+        code: "custom",
+        message: "Work-item refinements cannot filter pull requests."
+      });
+    if (
+      value.itemKind === "work_item" &&
+      (value.repositoryId || value.state === "draft" || value.relationship === "review_requested")
+    )
+      context.addIssue({
+        code: "custom",
+        message: "Pull-request refinements cannot filter work items."
+      });
+  });
+
+export const azureDevOpsAvailableFacetsV1Schema = z
+  .object({
+    accounts: z
+      .array(
+        z
+          .object({
+            connectionId: localIdSchema,
+            label: boundedText(100),
+            state: z.enum(["healthy", "degraded"])
+          })
+          .strict()
+      )
+      .max(25),
+    organizations: z.array(azureDevOpsLabeledResourceSchema).max(250),
+    projects: z
+      .array(azureDevOpsLabeledResourceSchema.extend({ organizationId: localIdSchema }).strict())
+      .max(500),
+    repositories: z
+      .array(azureDevOpsLabeledResourceSchema.extend({ projectId: localIdSchema }).strict())
+      .max(500),
+    workItemTypes: z.array(boundedText(128)).max(100),
+    itemKinds: z.array(z.enum(["work_item", "pull_request"])).max(2)
+  })
+  .strict();
+
+export const azureDevOpsAvailableListV1OutputSchema = z
+  .object({
+    provider: z.literal("azure_devops"),
+    items: z.array(azureDevOpsAvailableWorkItemV1Schema).max(100),
+    nextCursor: opaqueCursorSchema.nullable(),
+    sourcesConfigured: z.boolean(),
+    facets: azureDevOpsAvailableFacetsV1Schema
+  })
+  .strict();
+
+export const workSourceAvailableListV4InputSchema = z.discriminatedUnion("provider", [
+  githubAvailableListV3InputSchema,
+  linearAvailableListV3InputSchema,
+  azureDevOpsAvailableListV1InputSchema
+]);
+export const workSourceAvailableListV4OutputSchema = z.discriminatedUnion("provider", [
+  workSourceAvailableListV2OutputSchema.extend({ provider: z.literal("github") }),
+  workSourceAvailableListV3OutputSchema.options[1],
+  azureDevOpsAvailableListV1OutputSchema
+]);
+
 const destinationAnchors = {
   beforeTaskId: localIdSchema.optional(),
   afterTaskId: localIdSchema.optional()
@@ -444,6 +608,42 @@ const linearWorkItemCreateTaskV2InputSchema = z
     ({ destination, taskDraft }) => destination.kind !== "quick_add" || Boolean(taskDraft?.title),
     "Quick Add requires an explicit task draft."
   );
+function refineCaptureDraft(
+  {
+    destination,
+    taskDraft
+  }: {
+    destination: z.output<typeof workItemTaskDestinationSchema>;
+    taskDraft?: z.output<typeof explicitTaskDraftSchema>;
+  },
+  context: z.RefinementCtx
+) {
+  if (
+    destination.kind !== "quick_add" &&
+    taskDraft &&
+    [
+      "plannedDate",
+      "backlogWeekStart",
+      "priority",
+      "listId",
+      "dueDate",
+      "dueTime",
+      "labelIds"
+    ].some((key) => key in taskDraft)
+  )
+    context.addIssue({
+      code: "custom",
+      message: "Destination properties require an explicit Quick Add draft.",
+      path: ["taskDraft"]
+    });
+  if (taskDraft?.labelIds && new Set(taskDraft.labelIds).size !== taskDraft.labelIds.length)
+    context.addIssue({
+      code: "custom",
+      message: "Label IDs must be unique.",
+      path: ["taskDraft", "labelIds"]
+    });
+}
+
 export const workItemCreateTaskV2InputSchema = z
   .discriminatedUnion("provider", [
     githubWorkItemCreateTaskV2InputSchema,
@@ -484,6 +684,30 @@ export const workItemCreateTaskV2OutputSchema = z
     result: z.enum(["created", "already_linked"]),
     requestedDestination: workItemTaskDestinationSchema
   })
+  .strict();
+
+const azureDevOpsWorkItemCreateTaskV1InputSchema = z
+  .object({
+    provider: z.literal("azure_devops"),
+    itemId: localIdSchema,
+    destination: workItemTaskDestinationSchema,
+    taskDraft: explicitTaskDraftSchema.optional(),
+    idempotencyKey: localIdSchema
+  })
+  .strict()
+  .refine(
+    ({ destination, taskDraft }) => destination.kind !== "quick_add" || Boolean(taskDraft?.title),
+    "Quick Add requires an explicit task draft."
+  );
+export const workItemCreateTaskV3InputSchema = z
+  .discriminatedUnion("provider", [
+    githubWorkItemCreateTaskV2InputSchema,
+    linearWorkItemCreateTaskV2InputSchema,
+    azureDevOpsWorkItemCreateTaskV1InputSchema
+  ])
+  .superRefine(refineCaptureDraft);
+export const workItemCreateTaskV3OutputSchema = workItemCreateTaskV2OutputSchema
+  .extend({ provider: z.enum(["github", "linear", "azure_devops"]) })
   .strict();
 
 export const taskExternalSourceUnlinkInputSchema = z
@@ -568,6 +792,48 @@ export const taskIntegrationSourcesListV2OutputSchema = z
   .object({ taskId: localIdSchema, sources: z.array(taskIntegrationSourceV2Schema).max(100) })
   .strict();
 
+export const azureDevOpsTaskIntegrationSourceSchema = z
+  .object({
+    kind: z.literal("azure_devops"),
+    linkId: localIdSchema,
+    itemKind: z.enum(["work_item", "pull_request"]),
+    number: z.number().int().positive().max(2_147_483_647),
+    title: boundedText(TASK_TITLE_MAX_LENGTH),
+    typeLabel: boundedText(128),
+    stateLabel: boundedText(128),
+    organizationName: boundedText(220),
+    projectName: boundedText(220),
+    repositoryName: boundedText(220).nullable(),
+    externalHref: azureDevOpsExternalUrlSchema.nullable(),
+    accountLabels: z.array(boundedText(100)).max(25),
+    connectionState: z.enum(["connected", "disconnected"]),
+    sourceState: z.enum(["available", "unavailable"]),
+    relationshipMode: z.enum(["created_from", "attached"]),
+    capturedAt: z.iso.datetime({ offset: true }),
+    lastConfirmedAt: z.iso.datetime({ offset: true }),
+    linkVersion: z.number().int().positive().max(2_147_483_647)
+  })
+  .strict()
+  .superRefine((source, context) => {
+    if (
+      (source.itemKind === "work_item") !== (source.repositoryName === null) ||
+      (source.sourceState === "available" &&
+        (!source.externalHref || source.connectionState !== "connected")) ||
+      (source.sourceState === "unavailable" && source.externalHref !== null) ||
+      (source.externalHref && !source.externalHref.endsWith(`/${source.number}`))
+    )
+      context.addIssue({ code: "custom", message: "Source availability and identity must agree." });
+  });
+
+export const taskIntegrationSourceV3Schema = z.discriminatedUnion("kind", [
+  gmailTaskIntegrationSourceSchema,
+  linearTaskIntegrationSourceSchema,
+  azureDevOpsTaskIntegrationSourceSchema
+]);
+export const taskIntegrationSourcesListV3OutputSchema = z
+  .object({ taskId: localIdSchema, sources: z.array(taskIntegrationSourceV3Schema).max(100) })
+  .strict();
+
 export const taskIntegrationSourceDetachInputSchema = z
   .object({
     taskId: localIdSchema,
@@ -590,6 +856,22 @@ export const taskIntegrationSourceDetachV2InputSchema = taskIntegrationSourceDet
   .strict();
 
 export const workSourceCapabilitySchemasById = {
+  "work_sources.items.create_task_v3": {
+    input: workItemCreateTaskV3InputSchema,
+    output: workItemCreateTaskV3OutputSchema
+  },
+  "tasks.integration_sources.list_v3": {
+    input: taskIntegrationSourcesListInputSchema,
+    output: taskIntegrationSourcesListV3OutputSchema
+  },
+  "tasks.integration_sources.detach_v3": {
+    input: taskIntegrationSourceDetachV2InputSchema,
+    output: taskIntegrationSourceDetachOutputSchema
+  },
+  "work_sources.available.list_v4": {
+    input: workSourceAvailableListV4InputSchema,
+    output: workSourceAvailableListV4OutputSchema
+  },
   "work_sources.available.list_v3": {
     input: workSourceAvailableListV3InputSchema,
     output: workSourceAvailableListV3OutputSchema
@@ -633,6 +915,17 @@ export const workSourceCapabilitySchemasById = {
 } as const;
 
 export type ExternalWorkItem = z.output<typeof externalWorkItemSchema>;
+export type AzureDevOpsAvailableWorkItemV1 = z.output<typeof azureDevOpsAvailableWorkItemV1Schema>;
+export type AzureDevOpsAvailableListV1Input = z.output<
+  typeof azureDevOpsAvailableListV1InputSchema
+>;
+export type AzureDevOpsAvailableListV1Output = z.output<
+  typeof azureDevOpsAvailableListV1OutputSchema
+>;
+export type WorkSourceAvailableListV4Input = z.output<typeof workSourceAvailableListV4InputSchema>;
+export type WorkSourceAvailableListV4Output = z.output<
+  typeof workSourceAvailableListV4OutputSchema
+>;
 export type LinearAvailableWorkItemV3 = z.output<typeof linearAvailableWorkItemV3Schema>;
 export type LinearAvailableListV3Input = z.output<typeof linearAvailableListV3InputSchema>;
 export type WorkSourceAvailableListV3Input = z.output<typeof workSourceAvailableListV3InputSchema>;
@@ -672,4 +965,13 @@ export type TaskIntegrationSourceDetachOutput = z.output<
 export type WorkSourceCapabilityId = keyof typeof workSourceCapabilitySchemasById;
 
 export type WorkItemCreateTaskV2Input = z.output<typeof workItemCreateTaskV2InputSchema>;
+export type WorkItemCreateTaskV3Input = z.output<typeof workItemCreateTaskV3InputSchema>;
+export type WorkItemCreateTaskV3Output = z.output<typeof workItemCreateTaskV3OutputSchema>;
+export type AzureDevOpsTaskIntegrationSource = z.output<
+  typeof azureDevOpsTaskIntegrationSourceSchema
+>;
+export type TaskIntegrationSourceV3 = z.output<typeof taskIntegrationSourceV3Schema>;
+export type TaskIntegrationSourcesListV3Output = z.output<
+  typeof taskIntegrationSourcesListV3OutputSchema
+>;
 export type WorkItemCreateTaskV2Output = z.output<typeof workItemCreateTaskV2OutputSchema>;

@@ -79,6 +79,9 @@ export type PlannerClientProps = {
   workSourcesEnabled?: boolean;
   /** Enables Linear reads only for the exact registered manifest and protected owner. */
   linearWorkSourcesEnabled?: boolean;
+  azureDevOpsWorkSourcesEnabled?: boolean;
+  /** Reads retained Azure DevOps provenance in task details for eligible owners only. */
+  azureDevOpsTaskSourcesEnabled?: boolean;
   /** Opaque cursor for explicitly loading the next bounded server page. */
   initialNextCursor?: string | null;
   initialStartDate: string;

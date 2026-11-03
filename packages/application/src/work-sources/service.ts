@@ -22,6 +22,16 @@ import {
   workSourceAvailableListV2OutputSchema,
   workSourceAvailableListV3InputSchema,
   workSourceAvailableListV3OutputSchema,
+  taskIntegrationSourcesListV3OutputSchema,
+  workItemCreateTaskV3InputSchema,
+  workItemCreateTaskV3OutputSchema,
+  type TaskIntegrationSourcesListV3Output,
+  type WorkItemCreateTaskV3Input,
+  type WorkItemCreateTaskV3Output,
+  workSourceAvailableListV4InputSchema,
+  workSourceAvailableListV4OutputSchema,
+  type WorkSourceAvailableListV4Input,
+  type WorkSourceAvailableListV4Output,
   type WorkSourceAvailableListV3Input,
   type WorkSourceAvailableListV3Output,
   type TaskExternalSourceUnlinkInput,
@@ -55,6 +65,22 @@ async function assertWritable(
 
 export function createWorkSourceApplication(ports: WorkSourceApplicationPorts) {
   return {
+    async listAvailableV4(
+      principal: ApplicationPrincipal,
+      input: WorkSourceAvailableListV4Input
+    ): Promise<WorkSourceAvailableListV4Output> {
+      assertApplicationPrincipal(principal);
+      principal.requireScope("work-sources:read");
+      const parsed = workSourceAvailableListV4InputSchema.parse(input);
+      if (!ports.projections.listAvailableV4)
+        throw unavailableError("Work sources are temporarily unavailable.");
+      const output = workSourceAvailableListV4OutputSchema.parse(
+        await ports.projections.listAvailableV4(principal.subject, parsed)
+      );
+      if (output.provider !== parsed.provider)
+        throw unavailableError("Work sources are temporarily unavailable.");
+      return output;
+    },
     async listAvailableV3(
       principal: ApplicationPrincipal,
       input: WorkSourceAvailableListV3Input
@@ -99,6 +125,29 @@ export function createWorkSourceApplication(ports: WorkSourceApplicationPorts) {
       return workSourceAvailableListV2OutputSchema.parse(
         await ports.projections.listAvailable(principal.subject, parsed)
       );
+    },
+
+    async createTaskV3(
+      principal: ApplicationPrincipal,
+      input: WorkItemCreateTaskV3Input
+    ): Promise<WorkItemCreateTaskV3Output> {
+      assertApplicationPrincipal(principal);
+      principal.requireScope("work-sources:read");
+      principal.requireScope("tasks:write");
+      const parsed = workItemCreateTaskV3InputSchema.parse(input);
+      await assertWritable(principal, ports);
+      if (!ports.mutations!.createTaskV3)
+        throw unavailableError("Work sources are temporarily unavailable.");
+      const output = workItemCreateTaskV3OutputSchema.parse(
+        await ports.mutations!.createTaskV3(principal.subject, parsed)
+      );
+      if (
+        output.provider !== parsed.provider ||
+        (parsed.provider !== "linear" && output.itemId !== parsed.itemId) ||
+        JSON.stringify(output.requestedDestination) !== JSON.stringify(parsed.destination)
+      )
+        throw unavailableError("Work sources are temporarily unavailable.");
+      return output;
     },
 
     async createTaskV2(
@@ -166,6 +215,35 @@ export function createWorkSourceApplication(ports: WorkSourceApplicationPorts) {
         throw unavailableError("Task integration sources are temporarily unavailable.");
       return taskIntegrationSourcesListV2OutputSchema.parse(
         await ports.projections.listTaskSourcesV2(principal.subject, parsed.taskId)
+      );
+    },
+
+    async listTaskSourcesV3(
+      principal: ApplicationPrincipal,
+      input: TaskIntegrationSourcesListInput
+    ): Promise<TaskIntegrationSourcesListV3Output> {
+      assertApplicationPrincipal(principal);
+      principal.requireScope("tasks:read");
+      const parsed = taskIntegrationSourcesListInputSchema.parse(input);
+      if (!ports.projections.listTaskSourcesV3)
+        throw unavailableError("Task integration sources are temporarily unavailable.");
+      return taskIntegrationSourcesListV3OutputSchema.parse(
+        await ports.projections.listTaskSourcesV3(principal.subject, parsed.taskId)
+      );
+    },
+
+    async detachTaskSourceV3(
+      principal: ApplicationPrincipal,
+      input: TaskIntegrationSourceDetachInput
+    ): Promise<TaskIntegrationSourceDetachOutput> {
+      assertApplicationPrincipal(principal);
+      principal.requireScope("tasks:write");
+      const parsed = taskIntegrationSourceDetachV2InputSchema.parse(input);
+      await assertWritable(principal, ports);
+      if (!ports.mutations!.detachTaskSourceV3)
+        throw unavailableError("Task integration sources are temporarily unavailable.");
+      return taskIntegrationSourceDetachOutputSchema.parse(
+        await ports.mutations!.detachTaskSourceV3(principal.subject, parsed)
       );
     },
 

@@ -1,11 +1,13 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { InboxIcon, LayersIcon } from "lucide-react";
+import { ClipboardListIcon, InboxIcon, LayersIcon } from "lucide-react";
 import { useState } from "react";
 import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 
 import {
   AvailableWorkPanel,
   type AvailableWorkCaptureState,
+  type AzureDevOpsAvailableWorkItem,
+  type AzureDevOpsAvailableWorkRefinements,
   type LinearAvailableWorkItem,
   type LinearAvailableWorkRefinements
 } from "./available-work-panel";
@@ -1177,5 +1179,178 @@ export const LinearHiddenRecoveryNarrow: Story = {
         .getByRole("button", { name: `Retry capture of ${linearIssue.title} to Friday, Oct 9` })
         .getBoundingClientRect().height
     ).toBeGreaterThanOrEqual(44);
+  }
+};
+
+const azureWorkItem: AzureDevOpsAvailableWorkItem = {
+  id: "30000000-0000-4000-8000-000000000001",
+  provider: "azure_devops",
+  title: "Fix sign-in redirect on expired sessions",
+  itemKind: "work_item",
+  number: 4182,
+  typeLabel: "Bug",
+  state: { label: "Committed", category: "in_progress" },
+  draft: false,
+  relationship: "assigned",
+  organization: { id: "30000000-0000-4000-8000-000000000010", name: "Contoso" },
+  project: { id: "30000000-0000-4000-8000-000000000011", name: "Planner" },
+  repository: null,
+  accountLabels: ["Contoso work account"],
+  externalUrl: "https://dev.azure.com/contoso/Planner/_workitems/edit/4182",
+  stale: false
+};
+const azurePullRequest: AzureDevOpsAvailableWorkItem = {
+  ...azureWorkItem,
+  id: "30000000-0000-4000-8000-000000000002",
+  title: "Route expired sessions through refresh",
+  itemKind: "pull_request",
+  number: 77,
+  typeLabel: "Pull request",
+  state: { label: "active", category: "active" },
+  draft: true,
+  relationship: "review_requested",
+  repository: { id: "30000000-0000-4000-8000-000000000012", name: "web" },
+  externalUrl: "https://dev.azure.com/contoso/Planner/_git/web/pullrequest/77"
+};
+const azureRefinements: AzureDevOpsAvailableWorkRefinements = {
+  filters: {
+    itemKind: "all",
+    connectionId: "all",
+    organizationId: "all",
+    projectId: "all",
+    repositoryId: "all",
+    workItemType: "all",
+    state: "active",
+    relationship: "all",
+    updated: "any"
+  },
+  accounts: [
+    {
+      connectionId: "30000000-0000-4000-8000-000000000020",
+      label: "Contoso work account",
+      state: "healthy"
+    }
+  ],
+  organizations: [azureWorkItem.organization],
+  projects: [{ ...azureWorkItem.project, organizationId: azureWorkItem.organization.id }],
+  repositories: [{ ...azurePullRequest.repository!, projectId: azureWorkItem.project.id }],
+  workItemTypes: ["Bug", "User Story"],
+  itemKinds: ["work_item", "pull_request"],
+  onChange: fn()
+};
+const azureArgs = {
+  provider: "azure_devops" as const,
+  id: "available-work-azure-devops",
+  items: [azureWorkItem, azurePullRequest],
+  azureDevOps: azureRefinements,
+  sourceNavigation: (
+    <WorkSourceTabs
+      value="azure_devops"
+      tabs={[
+        {
+          id: "braindump",
+          label: "Braindump",
+          icon: <InboxIcon />,
+          panelId: "available-work-braindump-content"
+        },
+        {
+          id: "azure_devops",
+          label: "Azure DevOps",
+          icon: <ClipboardListIcon />,
+          panelId: "available-work-azure-devops-content"
+        }
+      ]}
+      onValueChange={fn()}
+    />
+  ),
+  onQueryChange: fn(),
+  onItemDragStart: fn()
+};
+
+export const AzureDevOpsMixedKinds: Story = {
+  args: azureArgs,
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    await waitFor(() =>
+      expect(
+        canvas.getByRole("complementary", { name: "Azure DevOps available work" })
+      ).toBeVisible()
+    );
+    await expect(canvas.getByRole("tab", { name: "Work items" })).toBeVisible();
+    await expect(canvas.queryByRole("tab", { name: "Issues" })).not.toBeInTheDocument();
+    await expect(canvas.getByText("Bug #4182 · Committed · Assigned to me")).toBeVisible();
+    await expect(
+      canvas.getByText("Pull request #77 · active · Draft · Review requested")
+    ).toBeVisible();
+    await expect(canvas.getByText("Contoso · Planner · web")).toBeVisible();
+    await expect(
+      canvas.getByRole("link", { name: `Open ${azurePullRequest.title} in Azure DevOps` })
+    ).toHaveAttribute("href", azurePullRequest.externalUrl);
+    await userEvent.click(
+      canvas.getByRole("button", { name: `Add ${azureWorkItem.title} to Today` })
+    );
+    await expect(args.onAdd).toHaveBeenCalledWith(azureWorkItem);
+    await userEvent.click(canvas.getByRole("tab", { name: "Pull requests" }));
+    await expect(args.azureDevOps!.onChange).toHaveBeenCalledWith({
+      itemKind: "pull_request",
+      workItemType: "all"
+    });
+  }
+};
+
+export const AzureDevOpsFilters: Story = {
+  args: azureArgs,
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement),
+      body = within(canvasElement.ownerDocument.body);
+    const filter = canvas.getByRole("button", {
+      name: "Filter Azure DevOps work, no additional filters"
+    });
+    await userEvent.click(filter);
+    const menu = await body.findByRole("dialog", { name: "Filter Azure DevOps work" });
+    await userEvent.click(within(menu).getByRole("combobox", { name: "Status" }));
+    const list = await body.findByRole("listbox", { name: "Status filter" });
+    await userEvent.click(within(list).getByRole("option", { name: "Draft pull requests" }));
+    await expect(args.azureDevOps!.onChange).toHaveBeenCalledWith({
+      state: "draft",
+      itemKind: "pull_request",
+      workItemType: "all"
+    });
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(filter).toHaveFocus());
+  }
+};
+
+export const AzureDevOpsStaleWithReposOff: Story = {
+  args: {
+    ...azureArgs,
+    items: [{ ...azureWorkItem, stale: true }],
+    azureDevOps: { ...azureRefinements, itemKinds: ["work_item"] }
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await waitFor(() => expect(canvas.getByText(/Last confirmed data/)).toBeVisible());
+    await expect(
+      canvas.getByRole("button", { name: `Add ${azureWorkItem.title} to Today` })
+    ).toBeDisabled();
+    await expect(
+      canvas.getByRole("button", { name: `Add to another destination for ${azureWorkItem.title}` })
+    ).toBeDisabled();
+    await expect(canvas.getByRole("tab", { name: "Pull requests" })).toHaveAttribute(
+      "aria-disabled",
+      "true"
+    );
+  }
+};
+
+export const AzureDevOpsReadOnlyNarrow: Story = {
+  args: { ...azureArgs, readOnly: true },
+  parameters: { viewport: { defaultViewport: "mobile1" } },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(
+      canvas.getByRole("button", { name: `Add ${azurePullRequest.title} to Today` })
+    ).toBeDisabled();
+    await expect(canvasElement.scrollWidth).toBeLessThanOrEqual(canvasElement.clientWidth);
   }
 };

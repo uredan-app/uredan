@@ -35,11 +35,15 @@ environment-specific OAuth configuration passes validation. The Settings
 | `calendar_event_create_task`            | `tasks:write`                          | Explicitly create one populated Uredan task                  |
 | `work_items_available`                  | `work-sources:read`                    | Active unlinked GitHub issues and pull requests              |
 | `work_items_available_v3`               | `work-sources:read`                    | Provider-specific GitHub/Linear stored browsing              |
+| `work_items_available_v4`               | `work-sources:read`                    | GitHub/Linear plus Azure DevOps Boards/Repos stored browsing |
 | `work_items_available_v2`               | `work-sources:read`                    | Refined Available work; may include Discussions              |
 | `work_item_create_task`                 | `work-sources:read` + `tasks:write`    | Explicit atomic task creation and source link                |
 | `work_item_create_task_v2`              | `work-sources:read` + `tasks:write`    | GitHub capture or signed-handle Linear issue/project capture |
+| `work_item_create_task_v3`              | `work-sources:read` + `tasks:write`    | v2 capture plus fresh Azure DevOps work item/PR capture      |
 | `task_integration_sources_list_v2`      | `tasks:read`                           | Retained Gmail and Linear issue/project provenance           |
+| `task_integration_sources_list_v3`      | `tasks:read`                           | Gmail, Linear and Azure DevOps task provenance               |
 | `task_integration_source_detach_v2`     | `tasks:write`                          | Exact local Gmail or Linear source detach                    |
+| `task_integration_source_detach_v3`     | `tasks:write`                          | Local Gmail/Linear/Azure DevOps unlink                       |
 | `task_external_source_unlink`           | `tasks:write`                          | Remove only the Uredan task/source association               |
 | `external_draft_preview_v1`             | `tasks:read` + `external-drafts:write` | Bind reviewed fields to an exact task and account            |
 | `external_draft_create_v1`              | `external-drafts:write` + `tasks:read` | Create one confirmed provider-owned draft                    |
@@ -104,6 +108,30 @@ Capture also rejects a pending exact publication before refetch and again at
 commit; completed capture receipt replay remains authoritative. A completed
 publication's active source link governs exclusion, so explicit local unlink
 can make its issue available again without restoring that link on receipt replay.
+The additive `work_items_available_v4` shares the browser's
+`GET /api/work-sources/available/v4` use case. GitHub and Linear inputs and
+rows keep their v3 semantics; `provider: "azure_devops"` returns active,
+unlinked Boards work items and Repos pull requests from selected projects and
+repositories. Filters accept only opaque Uredan connection, organization,
+project and repository IDs plus item kind, work-item type, active state
+category, Draft, relationship, update time and literal title/number search.
+No owner, tenant, organization name, URL, WIQL, REST path or provider ID is
+accepted. Reads make no provider request and create no task or link. Rows
+confirmed more than 30 minutes ago, or held by a connection that is not
+currently healthy, stay readable but `stale`. Pages are fenced by an
+owner-bound, ten-minute signed cursor over the query and an owner-scoped
+snapshot of connections, collections and active Azure links, so a changed
+filter, refreshed collection or new link requires reload instead of silently
+skipping or repeating rows. Boards and Repos kill switches remove their item
+kind from results and facets.
+`work_item_create_task_v3` shares `POST /api/work-sources/items/v3/task`. GitHub
+and Linear inputs keep their v2 semantics; `provider: "azure_devops"` takes the
+opaque `itemId` from v4 browsing and commits only from an observation confirmed
+within 30 minutes under the current scope, health and kill-switch fences, so it
+makes no provider request. `task_integration_sources_list_v3` and
+`task_integration_source_detach_v3` add Azure DevOps provenance and local unlink;
+the v2 tools still refuse Azure DevOps links.
+
 The additive `work_item_create_task_v2` shares the browser's
 `POST /api/work-sources/items/v2/task` use case. Its `provider` selects GitHub's
 existing local item ID or Linear's opaque `captureHandle` from v3 browsing;

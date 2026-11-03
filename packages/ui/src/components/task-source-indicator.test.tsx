@@ -4,9 +4,11 @@ import { describe, expect, it } from "vitest";
 import {
   TaskSourceIndicator,
   taskSourceAccessibleName,
+  taskSourceFromAzureDevOps,
   taskSourceFromLinear,
   taskSourceFromOrigin,
   taskSourceStates,
+  type AzureDevOpsTaskSourceDisplay,
   type LinearTaskSourceDisplay,
   type TaskOrigin,
   type TaskSourceDisplay
@@ -197,6 +199,69 @@ describe("taskSourceFromLinear", () => {
         externalHref: "https://linear.app.evil.test/synthetic/issue/SYN-42"
       })
     ).toMatchObject({ state: "unavailable", href: null });
+  });
+});
+
+const azureSource: AzureDevOpsTaskSourceDisplay = {
+  itemKind: "pull_request",
+  number: 77,
+  title: "Route expired sessions",
+  typeLabel: "Pull request",
+  stateLabel: "active",
+  organizationName: "Contoso",
+  projectName: "Planner",
+  repositoryName: "web",
+  accountLabels: ["Work account"],
+  externalHref: "https://dev.azure.com/contoso/Planner/_git/web/pullrequest/77",
+  connectionState: "connected",
+  sourceState: "available",
+  relationshipMode: "created_from",
+  capturedAt: "2026-11-03T10:00:00.000Z",
+  lastConfirmedAt: "2026-11-03T10:00:00.000Z"
+};
+
+describe("taskSourceFromAzureDevOps", () => {
+  it("maps kind, number, location, state and a validated provider link", () => {
+    expect(taskSourceFromAzureDevOps(azureSource)).toMatchObject({
+      provider: "azure_devops",
+      itemKind: "pull_request",
+      relationship: "origin",
+      state: "healthy",
+      identity: "PR #77 · Route expired sessions",
+      summary: "active",
+      scope: "Contoso / Planner / web · Work account",
+      href: azureSource.externalHref
+    });
+    expect(
+      taskSourceFromAzureDevOps({
+        ...azureSource,
+        itemKind: "work_item",
+        typeLabel: "Bug",
+        number: 7,
+        repositoryName: null,
+        externalHref: "https://contoso.visualstudio.com/Planner/_workitems/edit/7"
+      })
+    ).toMatchObject({ identity: "Bug #7 · Route expired sessions", state: "healthy" });
+  });
+  it("never links a disconnected, mismatched or unsafe source", () => {
+    expect(
+      taskSourceFromAzureDevOps({
+        ...azureSource,
+        connectionState: "disconnected",
+        sourceState: "unavailable",
+        externalHref: null
+      })
+    ).toMatchObject({ state: "disconnected", href: null });
+    for (const externalHref of [
+      "https://dev.azure.com/contoso/Planner/_git/web/pullrequest/78",
+      "https://evil.example/contoso/Planner/_git/web/pullrequest/77",
+      `${azureSource.externalHref}?token=secret`,
+      "http://dev.azure.com/contoso/Planner/_git/web/pullrequest/77"
+    ])
+      expect(taskSourceFromAzureDevOps({ ...azureSource, externalHref })).toMatchObject({
+        state: "unavailable",
+        href: null
+      });
   });
 });
 

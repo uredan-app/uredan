@@ -11,6 +11,7 @@ import {
 } from "@uredan/application";
 import { evaluateEntitlement } from "@uredan/billing";
 import {
+  createAzureDevOpsTaskSourceRepository,
   createProfileRepository,
   createLinearTaskSourceRepository,
   createSubscriptionRepository,
@@ -23,6 +24,8 @@ import {
   type WorkSourceRepository
 } from "@uredan/db";
 
+import { createAzureDevOpsAvailableWorkService } from "./azure-devops-available-work-service";
+import { createAzureDevOpsCaptureService } from "./azure-devops-capture-service";
 import { createLinearCaptureService } from "./linear-capture-service";
 import { createLinearAvailableWorkService } from "./linear-available-work-service";
 
@@ -51,7 +54,9 @@ export function createWorkSourceProjectionPort(
   repository: WorkSourceRepository,
   tasks?: Pick<ReturnType<typeof createTaskRepository>, "listTaskIntegrationSources">,
   linearSources?: Pick<ReturnType<typeof createLinearTaskSourceRepository>, "listForTask">,
-  linearAvailable?: Pick<ReturnType<typeof createLinearAvailableWorkService>, "list">
+  linearAvailable?: Pick<ReturnType<typeof createLinearAvailableWorkService>, "list">,
+  azureAvailable?: Pick<ReturnType<typeof createAzureDevOpsAvailableWorkService>, "list">,
+  azureSources?: Pick<ReturnType<typeof createAzureDevOpsTaskSourceRepository>, "listForTask">
 ): WorkSourceProjectionPort {
   const port: WorkSourceProjectionPort = {
     async listAvailable(ownerId, input) {
@@ -91,6 +96,13 @@ export function createWorkSourceProjectionPort(
       }
       return { provider: "github", ...(await port.listAvailable(ownerId, input)) };
     },
+    async listAvailableV4(ownerId, input) {
+      if (input.provider === "azure_devops") {
+        azureAvailable ??= createAzureDevOpsAvailableWorkService();
+        return azureAvailable.list(ownerId, input);
+      }
+      return port.listAvailableV3!(ownerId, input);
+    },
     async listTaskSourcesV2(ownerId, taskId) {
       try {
         const linear = await (linearSources ?? createLinearTaskSourceRepository()).listForTask(
@@ -112,6 +124,22 @@ export function createWorkSourceProjectionPort(
             ...linear
           ]
         };
+      } catch (error) {
+        if (error instanceof TaskNotFoundError)
+          throw new ApplicationError("NOT_FOUND", "The task was not found.");
+        if (error instanceof TaskConflictError)
+          throw new ApplicationError("CONFLICT", "The retained task source needs repair.");
+        throw error;
+      }
+    },
+    async listTaskSourcesV3(ownerId, taskId) {
+      const retained = await port.listTaskSourcesV2!(ownerId, taskId);
+      try {
+        const azure = await (azureSources ?? createAzureDevOpsTaskSourceRepository()).listForTask(
+          ownerId,
+          taskId
+        );
+        return { taskId, sources: [...retained.sources, ...azure] };
       } catch (error) {
         if (error instanceof TaskNotFoundError)
           throw new ApplicationError("NOT_FOUND", "The task was not found.");
@@ -144,7 +172,12 @@ function createWorkSourceMutationPort(
 ): WorkSourceMutationPort {
   const profiles = createProfileRepository();
   const linear = createLinearCaptureService({ entitlements: createWorkSourceEntitlementPort() });
+  const azure = createAzureDevOpsCaptureService();
   const mutations: WorkSourceMutationPort = {
+    async createTaskV3(ownerId, input) {
+      if (input.provider === "azure_devops") return azure.capture(ownerId, input);
+      return mutations.createTaskV2!(ownerId, input);
+    },
     async createTaskV2(ownerId, input) {
       if (input.provider === "linear") return linear.capture(ownerId, input);
       const { provider: _provider, ...github } = input;
@@ -206,6 +239,17 @@ function createWorkSourceMutationPort(
     async detachTaskSourceV2(ownerId, input) {
       try {
         return await tasks.detachIntegrationSourceV2(ownerId, input);
+      } catch (error) {
+        if (error instanceof TaskNotFoundError)
+          throw new ApplicationError("NOT_FOUND", "The linked task was not found.");
+        if (error instanceof TaskConflictError)
+          throw new ApplicationError("CONFLICT", "The source link changed. Refresh and try again.");
+        throw error;
+      }
+    },
+    async detachTaskSourceV3(ownerId, input) {
+      try {
+        return await tasks.detachIntegrationSourceV3(ownerId, input);
       } catch (error) {
         if (error instanceof TaskNotFoundError)
           throw new ApplicationError("NOT_FOUND", "The linked task was not found.");

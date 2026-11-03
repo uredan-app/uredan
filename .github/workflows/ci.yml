@@ -281,6 +281,8 @@ jobs:
           tests/integration-connections.integration.test.ts
           tests/integration-resources.integration.test.ts
           tests/integration-items.integration.test.ts
+          tests/azure-devops-work.integration.test.ts
+          tests/azure-devops-capture.integration.test.ts
           tests/linear-storage.integration.test.ts
           tests/linear-credentials.integration.test.ts
           tests/linear-maintenance.integration.test.ts
@@ -296,6 +298,7 @@ jobs:
           tests/external-drafts.integration.test.ts
           tests/external-work-source-link-writer.integration.test.ts
           tests/account-export.integration.test.ts
+          tests/billing-lifecycle.integration.test.ts
           --no-file-parallelism
 
       - name: Run migration-runner integration tests
@@ -315,7 +318,9 @@ jobs:
       needs.classify.outputs.storybook == 'true' ||
       needs.classify.outputs.web == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # Uncached Storybook (~3 min), browser smoke (~4 min) and the Linear host
+    # journeys (~10 min) together sit at the old 20-minute edge.
+    timeout-minutes: 25
     env:
       TURBO_SCM_BASE: ${{ needs.classify.outputs.base_sha }}
       TURBO_SCM_HEAD: ${{ needs.classify.outputs.merge_sha }}

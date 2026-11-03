@@ -1,3 +1,7 @@
+import {
+  azureDevOpsTaskSourcesVisibleForOwner,
+  azureDevOpsWorkSourceAvailableForOwner
+} from "@/lib/azure-devops-work-source-presentation-server";
 import type { Metadata } from "next";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
@@ -218,6 +222,12 @@ async function TasksPageContent({ params, searchParams }: TasksPageProps) {
       workSourcesEnabled={payload.mode === "live" && workSourceConfig.available}
       linearWorkSourcesEnabled={
         payload.mode === "live" && linearWorkSourceAvailableForOwner(payload.user.id)
+      }
+      azureDevOpsWorkSourcesEnabled={
+        payload.mode === "live" && azureDevOpsWorkSourceAvailableForOwner(payload.user.id)
+      }
+      azureDevOpsTaskSourcesEnabled={
+        payload.mode === "live" && (await azureDevOpsTaskSourcesVisibleForOwner(payload.user.id))
       }
       initialView={view}
       initialQuery={query}
