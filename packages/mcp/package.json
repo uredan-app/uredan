@@ -17,14 +17,14 @@
   "dependencies": {
     "@modelcontextprotocol/sdk": "1.29.0",
     "@uredan/application": "workspace:*",
-    "jose": "6.2.8",
+    "jose": "6.2.15",
     "mcp-handler": "1.1.0",
     "zod": "catalog:"
   },
   "devDependencies": {
     "@types/node": "catalog:",
     "typescript": "catalog:",
-    "vitest": "^4.1.10"
+    "vitest": "4.1.12"
   },
   "uredan": {
     "serverOnly": true
