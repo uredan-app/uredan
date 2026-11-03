@@ -27,6 +27,7 @@ const billingMocks = vi.hoisted(() => ({
   revokeGmailConnectionsForAccountDeletion: vi.fn(),
   revokeGithubConnectionsForAccountDeletion: vi.fn(),
   revokeLinearConnectionsForAccountDeletion: vi.fn(),
+  revokeSlackBindingsForAccountDeletion: vi.fn(),
   retrieveSubscription: vi.fn()
 }));
 
@@ -90,6 +91,14 @@ vi.mock("@/lib/linear-integration-service", async (importOriginal) => {
     ...original,
     revokeLinearConnectionsForAccountDeletion:
       billingMocks.revokeLinearConnectionsForAccountDeletion
+  };
+});
+
+vi.mock("@/lib/slack-integration-service", async (importOriginal) => {
+  const original = await importOriginal<typeof import("@/lib/slack-integration-service")>();
+  return {
+    ...original,
+    revokeSlackBindingsForAccountDeletion: billingMocks.revokeSlackBindingsForAccountDeletion
   };
 });
 

@@ -249,6 +249,12 @@ teardown, so no standing production-restore access exists between drills.
 | Gmail Apps Script OAuth client audience      | production-only add-on    | separate nonproduction add-on         |
 | Gmail credential keyring                     | production-only keys      | separate nonproduction keys           |
 | Gmail provider-identity keyring              | production-only keys      | separate nonproduction keys           |
+| `UREDAN_SLACK_PLATFORM_ENABLED`              | `false` until rollout     | `false` unless isolated smoke enabled |
+| `UREDAN_SLACK_ENABLED`                       | `false` until conformance | `false` until isolated verification   |
+| `UREDAN_SLACK_ROLLOUT_OWNER_IDS`             | protected owner IDs       | isolated synthetic owner IDs only     |
+| Slack app ID, client ID, and secrets         | production-only Slack app | separate nonproduction Slack app      |
+| Slack credential keyring                     | production-only keys      | separate nonproduction keys           |
+| Slack provider-identity keyring              | production-only keys      | separate nonproduction keys           |
 | `UREDAN_WORK_SOURCES_ENABLED`                | `false` until rollout     | `false` unless isolated smoke enabled |
 | `UREDAN_LINEAR_ENABLED`                      | `false` until conformance | `false` until isolated verification   |
 | `UREDAN_LINEAR_ISSUE_CREATE_ENABLED`         | `false` until conformance | `false` until isolated verification   |
@@ -871,6 +877,47 @@ runbook for the exact scope/endpoint inventory, synthetic reviewer package,
 host smoke matrix, protected cohort sequence, kill-switch drill, and evidence
 ledger. The runbook deliberately records every external state as unproven until
 its own current evidence exists.
+
+### Slack workspace connection gate
+
+Slack is disabled by default. Only the Settings connection exists: installing
+Uredan in a workspace, linking each person's own Slack account, health, and
+disconnect. No message shortcut, mention, or posting runs yet. Enable
+`UREDAN_SLACK_PLATFORM_ENABLED=true` first, then `UREDAN_SLACK_ENABLED=true`
+only for the smallest environment-specific `UREDAN_SLACK_ROLLOUT_OWNER_IDS`
+cohort. Every Vercel deployment environment and every `NODE_ENV=production`
+process refuses an empty cohort.
+
+Each environment uses its own Slack app (`SLACK_APP_ID`, `SLACK_CLIENT_ID`,
+`SLACK_CLIENT_SECRET`, `SLACK_SIGNING_SECRET`) and its own Slack credential
+and provider-identity keyrings, which must differ from each other and from
+every other provider's keys. Configure the Slack app with:
+
+- OAuth redirect URL `/api/integrations/slack/callback` on the canonical HTTPS
+  `NEXT_PUBLIC_APP_URL`;
+- bot scope `commands` only, with no user scope for installation. Sign in with
+  Slack (`openid` only) is used to link coworkers;
+- Events API request URL `/api/integrations/slack/events`, subscribed only to
+  the scope-free `app_uninstalled` and `tokens_revoked` events.
+
+Event requests are verified with the signing secret over the raw body and a
+five-minute replay window before parsing. Bot tokens are stored only in the
+AES-GCM credential envelope of the shared installation; installation and Slack
+user identities are stored only as keyed hashes. OAuth handshakes expire after
+15 minutes and are consumed once; expired handshakes are deleted when the same
+owner starts another authorization and on account deletion. There is no
+scheduled Slack purge job yet.
+
+One owner's disconnect removes only their binding. Uredan purges the shared
+bot credential and calls `auth.revoke` only when no other owner still depends
+on that installation; an unconfirmed remote revocation is reported as such.
+`app_uninstalled` and bot `tokens_revoked` purge the credential and revoke every
+dependent binding idempotently. No path deletes a Uredan task or Slack object.
+
+Rollback sets `UREDAN_SLACK_ENABLED=false`, which hides the Settings section and
+fences new authorization and events. The additive `slack_installations`,
+`slack_user_bindings`, and `slack_oauth_transactions` tables remain for a
+forward fix.
 
 ### Azure DevOps Settings account-administration rollout gate
 

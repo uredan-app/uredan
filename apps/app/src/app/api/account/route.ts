@@ -23,6 +23,10 @@ import {
   revokeLinearConnectionsForAccountDeletion
 } from "@/lib/linear-integration-service";
 import { getReadablePlannerContext, PlannerAuthenticationError } from "@/lib/planner-server";
+import {
+  revokeSlackBindingsForAccountDeletion,
+  SlackIntegrationServiceError
+} from "@/lib/slack-integration-service";
 import { validPlannerSyncScopeToken } from "@/lib/planner-sync-scope";
 import { enforceRateLimit, rateLimitPolicies } from "@/lib/rate-limit";
 import { getBillingMode, getViewerSession, isMockAuthMode } from "@/lib/runtime";
@@ -124,6 +128,7 @@ export async function DELETE(request: Request): Promise<Response> {
     await revokeGmailConnectionsForAccountDeletion(session.user.id);
     await revokeGithubConnectionsForAccountDeletion(session.user.id);
     await revokeLinearConnectionsForAccountDeletion(session.user.id);
+    await revokeSlackBindingsForAccountDeletion(session.user.id);
     await revokeMcpAccessForAccountDeletion(session.user.id);
     await prepareTaskAttachmentAccountDeletion(session.user.id);
     await deleteCurrentAuthUser({ requestHeaders: request.headers });
@@ -147,6 +152,15 @@ export async function DELETE(request: Request): Promise<Response> {
     }
     if (error instanceof GmailIntegrationServiceError && error.code === "unavailable") {
       return gmailCleanupUnavailableResponse();
+    }
+    if (error instanceof SlackIntegrationServiceError && error.code === "unavailable") {
+      return Response.json(
+        {
+          error:
+            "Account deletion is temporarily unavailable because Slack data could not be removed."
+        },
+        { status: 503, headers: { "Cache-Control": "no-store" } }
+      );
     }
     if (error instanceof LinearIntegrationServiceError && error.code === "unavailable") {
       return Response.json(

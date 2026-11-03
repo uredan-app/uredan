@@ -4741,3 +4741,205 @@ export type CalendarProjectionState = typeof calendarProjectionStates.$inferSele
 export type CalendarAccountDeletionFence = typeof calendarAccountDeletionFences.$inferSelect;
 export type CalendarProviderSubjectQuarantine =
   typeof calendarProviderSubjectQuarantines.$inferSelect;
+
+/**
+ * One shared Slack app installation (ADR 0049). It is deliberately not owned
+ * by a Uredan owner: the bot credential belongs to the workspace or Enterprise
+ * installation and is never copied into an owner's connection. Browser reads
+ * always reach it through an owner-scoped `slack_user_bindings` row; only
+ * signed provider deliveries resolve it by its keyed installation hash.
+ */
+export const slackInstallations = pgTable(
+  "slack_installations",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    installationHash: text("installation_hash").notNull(),
+    installationKeyVersion: text("installation_key_version").notNull(),
+    isEnterpriseInstall: boolean("is_enterprise_install").notNull(),
+    workspaceLabel: text("workspace_label").notNull(),
+    grantedScopes: text("granted_scopes").array().notNull(),
+    grantRevision: integer("grant_revision").notNull().default(1),
+    secretCiphertext: text("secret_ciphertext"),
+    secretNonce: text("secret_nonce"),
+    secretAuthTag: text("secret_auth_tag"),
+    secretKeyVersion: text("secret_key_version"),
+    accessTokenExpiresAt: timestamp("access_token_expires_at", {
+      withTimezone: true,
+      mode: "date"
+    }),
+    health: text("health")
+      .$type<"healthy" | "degraded" | "reauthorization_required" | "revoked">()
+      .notNull()
+      .default("healthy"),
+    state: text("state").$type<"connecting" | "permission_required" | "stale" | "disconnected">(),
+    statusReason: text("status_reason"),
+    installedAt: timestamp("installed_at", { withTimezone: true, mode: "date" })
+      .notNull()
+      .defaultNow(),
+    lastConfirmedAt: timestamp("last_confirmed_at", { withTimezone: true, mode: "date" }),
+    revokedAt: timestamp("revoked_at", { withTimezone: true, mode: "date" }),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" }).notNull().defaultNow()
+  },
+  (table) => [
+    unique("slack_installations_installation_hash_unique").on(table.installationHash),
+    index("slack_installations_secret_key_rotation_idx").on(table.secretKeyVersion, table.id),
+    check(
+      "slack_installations_installation_hash_valid",
+      sql`${table.installationHash} ~ '^[a-f0-9]{64}$'`
+    ),
+    check(
+      "slack_installations_key_versions_valid",
+      sql`${table.installationKeyVersion} ~ '^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$' and (${table.secretKeyVersion} is null or ${table.secretKeyVersion} ~ '^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$')`
+    ),
+    check(
+      "slack_installations_workspace_label_valid",
+      sql`char_length(btrim(${table.workspaceLabel})) between 1 and 100`
+    ),
+    check(
+      "slack_installations_scopes_valid",
+      sql`cardinality(${table.grantedScopes}) between 0 and 4 and array_position(${table.grantedScopes}, null) is null and ${table.grantedScopes} <@ array['commands', 'app_mentions:read', 'chat:write', 'lists:write']::text[]`
+    ),
+    check("slack_installations_grant_revision_valid", sql`${table.grantRevision} >= 1`),
+    check(
+      "slack_installations_secret_valid",
+      sql`(${table.secretCiphertext} is null and ${table.secretNonce} is null and ${table.secretAuthTag} is null and ${table.secretKeyVersion} is null) or (char_length(${table.secretCiphertext}) between 16 and 32768 and ${table.secretCiphertext} ~ '^[A-Za-z0-9_-]+$' and ${table.secretNonce} ~ '^[A-Za-z0-9_-]{16,128}$' and ${table.secretAuthTag} ~ '^[A-Za-z0-9_-]{16,128}$' and ${table.secretKeyVersion} is not null)`
+    ),
+    check(
+      "slack_installations_health_valid",
+      sql`${table.health} in ('healthy', 'degraded', 'reauthorization_required', 'revoked')`
+    ),
+    check(
+      "slack_installations_state_valid",
+      sql`${table.state} is null or ${table.state} in ('connecting', 'permission_required', 'stale', 'disconnected')`
+    ),
+    check(
+      "slack_installations_status_reason_valid",
+      sql`${table.statusReason} is null or ${table.statusReason} ~ '^[a-z0-9][a-z0-9._-]{0,79}$'`
+    ),
+    check(
+      "slack_installations_revocation_valid",
+      sql`(${table.health} = 'revoked') = (${table.revokedAt} is not null) and (${table.revokedAt} is null or ${table.secretCiphertext} is null)`
+    )
+  ]
+);
+
+/**
+ * One Slack user in one installation, bound to exactly one Uredan owner. A
+ * Slack user can hold at most one active binding per installation.
+ */
+export const slackUserBindings = pgTable(
+  "slack_user_bindings",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ownerId: uuid("owner_id")
+      .notNull()
+      .references(() => profiles.userId, { onDelete: "cascade" }),
+    installationId: uuid("installation_id")
+      .notNull()
+      .references(() => slackInstallations.id, { onDelete: "restrict" }),
+    slackUserHash: text("slack_user_hash").notNull(),
+    slackUserKeyVersion: text("slack_user_key_version").notNull(),
+    health: text("health")
+      .$type<"healthy" | "degraded" | "reauthorization_required" | "revoked">()
+      .notNull()
+      .default("healthy"),
+    statusReason: text("status_reason"),
+    lastAction: text("last_action").$type<"linked" | "reconnected">().notNull(),
+    lastActionAt: timestamp("last_action_at", { withTimezone: true, mode: "date" })
+      .notNull()
+      .defaultNow(),
+    linkedAt: timestamp("linked_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
+    revokedAt: timestamp("revoked_at", { withTimezone: true, mode: "date" }),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" }).notNull().defaultNow()
+  },
+  (table) => [
+    unique("slack_user_bindings_owner_id_unique").on(table.ownerId, table.id),
+    uniqueIndex("slack_user_bindings_active_user_unique")
+      .on(table.installationId, table.slackUserHash)
+      .where(sql`${table.revokedAt} is null`),
+    index("slack_user_bindings_owner_idx").on(table.ownerId, table.linkedAt, table.id),
+    index("slack_user_bindings_installation_idx").on(table.installationId, table.revokedAt),
+    check(
+      "slack_user_bindings_user_hash_valid",
+      sql`${table.slackUserHash} ~ '^[a-f0-9]{64}$' and ${table.slackUserKeyVersion} ~ '^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$'`
+    ),
+    check(
+      "slack_user_bindings_health_valid",
+      sql`${table.health} in ('healthy', 'degraded', 'reauthorization_required', 'revoked')`
+    ),
+    check(
+      "slack_user_bindings_status_reason_valid",
+      sql`${table.statusReason} is null or ${table.statusReason} ~ '^[a-z0-9][a-z0-9._-]{0,79}$'`
+    ),
+    check(
+      "slack_user_bindings_last_action_valid",
+      sql`${table.lastAction} in ('linked', 'reconnected')`
+    ),
+    check(
+      "slack_user_bindings_revocation_valid",
+      sql`(${table.health} = 'revoked') = (${table.revokedAt} is not null)`
+    )
+  ]
+);
+
+/**
+ * Session-bound Slack OAuth handoffs. Only hashes and an encrypted nonce
+ * payload are stored, for at most 15 minutes.
+ */
+export const slackOAuthTransactions = pgTable(
+  "slack_oauth_transactions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ownerId: uuid("owner_id")
+      .notNull()
+      .references(() => profiles.userId, { onDelete: "cascade" }),
+    purpose: text("purpose").$type<"install" | "link" | "reconnect">().notNull(),
+    stateHash: text("state_hash").notNull(),
+    sessionIdHash: text("session_id_hash").notNull(),
+    sessionIdKeyVersion: text("session_id_key_version").notNull(),
+    expectedBindingId: uuid("expected_binding_id"),
+    payloadCiphertext: text("payload_ciphertext").notNull(),
+    payloadNonce: text("payload_nonce").notNull(),
+    payloadAuthTag: text("payload_auth_tag").notNull(),
+    payloadKeyVersion: text("payload_key_version").notNull(),
+    expiresAt: timestamp("expires_at", { withTimezone: true, mode: "date" }).notNull(),
+    consumedAt: timestamp("consumed_at", { withTimezone: true, mode: "date" }),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).notNull().defaultNow()
+  },
+  (table) => [
+    unique("slack_oauth_transactions_state_hash_unique").on(table.stateHash),
+    foreignKey({
+      columns: [table.ownerId, table.expectedBindingId],
+      foreignColumns: [slackUserBindings.ownerId, slackUserBindings.id],
+      name: "slack_oauth_transactions_expected_binding_fk"
+    }).onDelete("cascade"),
+    index("slack_oauth_transactions_owner_expires_idx").on(
+      table.ownerId,
+      table.expiresAt,
+      table.id
+    ),
+    index("slack_oauth_transactions_expiry_idx").on(table.expiresAt, table.id),
+    check(
+      "slack_oauth_transactions_purpose_valid",
+      sql`(${table.purpose} in ('install', 'link') and ${table.expectedBindingId} is null) or (${table.purpose} = 'reconnect' and ${table.expectedBindingId} is not null)`
+    ),
+    check(
+      "slack_oauth_transactions_hashes_valid",
+      sql`${table.stateHash} ~ '^[a-f0-9]{64}$' and ${table.sessionIdHash} ~ '^[a-f0-9]{64}$' and ${table.sessionIdKeyVersion} ~ '^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$'`
+    ),
+    check(
+      "slack_oauth_transactions_payload_valid",
+      sql`char_length(${table.payloadCiphertext}) between 16 and 8192 and ${table.payloadCiphertext} ~ '^[A-Za-z0-9_-]+$' and ${table.payloadNonce} ~ '^[A-Za-z0-9_-]{16,128}$' and ${table.payloadAuthTag} ~ '^[A-Za-z0-9_-]{16,128}$' and ${table.payloadKeyVersion} ~ '^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$'`
+    ),
+    check(
+      "slack_oauth_transactions_expiry_valid",
+      sql`${table.expiresAt} > ${table.createdAt} and ${table.expiresAt} <= ${table.createdAt} + interval '15 minutes' and (${table.consumedAt} is null or ${table.consumedAt} >= ${table.createdAt})`
+    )
+  ]
+);
+
+export type SlackInstallationRow = typeof slackInstallations.$inferSelect;
+export type SlackUserBindingRow = typeof slackUserBindings.$inferSelect;
+export type SlackOAuthTransactionRow = typeof slackOAuthTransactions.$inferSelect;

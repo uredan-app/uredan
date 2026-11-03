@@ -15,6 +15,7 @@ export * from "./linear-observations";
 export * from "./linear-maintenance";
 export * from "./linear-task-sources";
 export * from "./gmail-integrations";
+export * from "./slack-integrations";
 export * from "./integration-items";
 export * from "./azure-devops-work";
 export * from "./integration-resources";
