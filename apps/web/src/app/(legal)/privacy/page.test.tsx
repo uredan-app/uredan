@@ -116,7 +116,7 @@ describe("Privacy notice", () => {
     const googleSection = html.slice(html.indexOf("<h2>4."), html.indexOf("<h2>5."));
     const retentionSection = html.slice(html.indexOf("<h2>6."), html.indexOf("<h2>7."));
 
-    expect(html).toContain("Last updated September 22, 2026");
+    expect(html).toContain("Last updated November 3, 2026");
     expect(html).toContain(
       "Gmail connection, current-message capture, and reviewed-draft information"
     );
@@ -188,5 +188,20 @@ describe("Privacy notice", () => {
       "A local cleanup failure keeps the connection and skips remote revocation"
     );
     expect(html).toContain("reviewed-draft replay commands use separate encrypted envelopes");
+  });
+
+  it("describes the self-service data export and backup-history limit accurately", () => {
+    const html = renderToStaticMarkup(<PrivacyPage />);
+    const retentionSection = html.slice(html.indexOf("<h2>6."), html.indexOf("<h2>7."));
+    const rightsSection = html.slice(html.indexOf("<h2>8."), html.indexOf("<h2>9."));
+
+    expect(rightsSection).toContain("download a portable, machine-readable JSON copy");
+    expect(rightsSection).toContain(
+      "excludes sign-in credentials, connected-account tokens, payment details, and attachment file contents"
+    );
+    expect(rightsSection).toContain("remains available when your planner is read-only");
+    expect(rightsSection).toContain("both task and preference read permissions");
+    expect(retentionSection).toContain("point-in-time restore history");
+    expect(retentionSection).toContain("currently at least seven days");
   });
 });

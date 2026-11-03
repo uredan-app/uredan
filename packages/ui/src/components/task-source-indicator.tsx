@@ -580,7 +580,9 @@ function SourceDetail({
             href={href}
             target="_blank"
             rel="noreferrer"
-            aria-label={taskSourceAccessibleName(source, taskTitle, { action: true })}
+            // The name starts with the visible text so speech input and screen
+            // readers agree on it (WCAG 2.5.3 label in name).
+            aria-label={`Open in ${provider}, ${taskSourceAccessibleName(source, taskTitle)}`}
             className="inline-flex min-h-11 min-w-11 max-w-full items-center gap-1 justify-self-start rounded-md font-medium text-foreground outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring sm:min-h-8"
           >
             Open in {provider}

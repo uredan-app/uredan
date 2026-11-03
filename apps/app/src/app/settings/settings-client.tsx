@@ -10,6 +10,7 @@ import {
   type RouteQuickAddOfflineQueueState,
   type RouteQuickAddProps
 } from "@/components/route-quick-add";
+import { downloadAccountExport } from "@/lib/account-export-client";
 import { errorMessage } from "@/lib/error-message";
 import { restoreFocusAfterPendingAction } from "@/lib/pending-action-focus";
 import {
@@ -62,6 +63,7 @@ import {
 import {
   CheckIcon,
   Clock3Icon,
+  DownloadIcon,
   ExternalLinkIcon,
   Globe2Icon,
   LogOutIcon,
@@ -320,6 +322,10 @@ export function SettingsClient({
   });
   const [checkoutPlan, setCheckoutPlan] = useState<PricingPlanKey | null>(null);
   const [portalPending, setPortalPending] = useState(false);
+  const [exportPending, setExportPending] = useState(false);
+  const [exportMessage, setExportMessage] = useState<string | null>(null);
+  const [exportError, setExportError] = useState<string | null>(null);
+  const exportPendingRef = useRef(false);
   const [deleting, setDeleting] = useState(false);
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
@@ -543,6 +549,22 @@ export function SettingsClient({
       setOfflineCopyError(
         copyError instanceof Error ? copyError.message : "The local titles could not be copied."
       );
+    }
+  }
+
+  async function exportAccountData() {
+    if (exportPendingRef.current) return;
+    exportPendingRef.current = true;
+    setExportPending(true);
+    setExportMessage(null);
+    setExportError(null);
+    try {
+      const result = await downloadAccountExport();
+      if (result.status === "downloaded") setExportMessage("Export downloaded.");
+      else setExportError(result.message);
+    } finally {
+      exportPendingRef.current = false;
+      setExportPending(false);
     }
   }
 
@@ -1664,11 +1686,40 @@ export function SettingsClient({
             Sign out
           </Button>
 
+          <div className="mt-6 border-t pt-6">
+            <h3 className="text-base font-semibold">Export your data</h3>
+            <p className="mt-2 max-w-2xl text-sm leading-6 text-muted-foreground">
+              Download a JSON copy of your tasks, Lists, labels, statuses, planning preferences, and
+              subscription status. It never includes sign-in credentials, connected-account tokens,
+              payment details, or attachment files.
+            </p>
+            <Button
+              type="button"
+              variant="outline"
+              className="mt-5"
+              disabled={exportPending}
+              focusableWhenDisabled
+              aria-busy={exportPending || undefined}
+              onClick={() => void exportAccountData()}
+            >
+              <DownloadIcon />
+              {exportPending ? "Preparing export…" : "Download data export"}
+            </Button>
+            <p
+              role="status"
+              className={cn("text-sm text-muted-foreground", exportMessage && "mt-3")}
+            >
+              {exportMessage}
+            </p>
+            {exportError ? <InlineError className="mt-3">{exportError}</InlineError> : null}
+          </div>
+
           <div className="mt-6 border-t border-error-border pt-6">
             <h3 className="text-base font-semibold text-error-foreground">Delete account</h3>
             <p className="mt-2 max-w-2xl text-sm leading-6 text-muted-foreground">
               This permanently removes your planner data. An active Stripe subscription is canceled
-              before your account is deleted.
+              before your account is deleted. Download a data export first if you want to keep a
+              copy.
             </p>
             <Dialog
               open={deleteDialogOpen}

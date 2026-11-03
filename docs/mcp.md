@@ -217,6 +217,26 @@ smoke because Vercel does not invoke Preview Cron Jobs. MCP reminder mutations
 continue to call the same owner-scoped application capabilities and never gain
 access to Web Push credentials.
 
+### Account data export
+
+`account_export_v1` returns the owner's portable export document
+(`format: "uredan.account-export"`, `schemaVersion: 1`) described in
+[account-data-export.md](./account-data-export.md). It requires both
+`tasks:read` and `preferences:read`, takes no input, and is read-only and
+idempotent. Browser `GET /api/account/export` and this tool call the same
+`account.export_v1` application capability and share one owner-scoped
+`account-export` rate-limit budget (five exports per hour), in addition to the
+ordinary MCP read budget.
+
+Export is registered with browser/MCP parity rather than as an
+account-administration exemption. ADR 0012 reserves exemptions for
+presentation, sign-in, billing, account administration, and internal
+operations; the export is a read of owner user data that the two existing read
+scopes already expose piecemeal, so the parity default applies and no new
+WorkOS permission is needed. The one addition beyond those scopes is the bounded
+subscription status (plan, provider status, period end, and cancellation flag),
+which carries no payment identifiers.
+
 ### Contract ownership and retirement
 
 The original `tasks_*` tools, preference tools, browser adapters, strict schemas, and

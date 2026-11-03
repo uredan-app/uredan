@@ -1,0 +1,255 @@
+{
+  "format": "uredan.account-export",
+  "schemaVersion": 1,
+  "exportedAt": "2026-11-03T09:30:00.000Z",
+  "access": {
+    "canWrite": false,
+    "entitlementState": "read_only",
+    "entitlementReason": "subscription_inactive",
+    "expiresAt": "2026-10-30T00:00:00.000Z"
+  },
+  "profile": {
+    "timezone": "Europe/Zagreb",
+    "locale": "en",
+    "colorMode": "dark",
+    "visualTheme": "ocean",
+    "workingHoursStartMinutes": 540,
+    "workingHoursEndMinutes": 1020,
+    "planningIncrementMinutes": 15,
+    "dailyCapacityMinutes": 360,
+    "automaticDurationEnabled": true,
+    "weeklyReviewCompletedWeekStart": "2026-11-02",
+    "trialStartedAt": "2026-10-01T08:00:00.000Z",
+    "trialEndsAt": "2026-10-04T08:00:00.000Z",
+    "createdAt": "2026-10-01T08:00:00.000Z"
+  },
+  "subscription": {
+    "plan": "annual_eur",
+    "status": "canceled",
+    "currentPeriodEnd": "2026-10-30T00:00:00.000Z",
+    "cancelAtPeriodEnd": true,
+    "pastDueSince": null
+  },
+  "dailyPlanningSessions": [
+    {
+      "localDate": "2026-11-03",
+      "currentStep": "order",
+      "completedAt": "2026-11-03T08:00:00.000Z"
+    }
+  ],
+  "lists": [
+    {
+      "id": "a2000000-0000-4000-8000-000000000001",
+      "name": "Home",
+      "icon": "house",
+      "colorToken": "teal",
+      "parentListId": null,
+      "position": 1,
+      "archivedAt": null,
+      "createdAt": "2026-10-02T08:00:00.000Z",
+      "updatedAt": "2026-10-02T08:00:00.000Z",
+      "customIcon": null
+    }
+  ],
+  "labels": [
+    {
+      "id": "a3000000-0000-4000-8000-000000000001",
+      "listId": null,
+      "name": "Errand",
+      "colorToken": "amber",
+      "icon": null,
+      "position": 1,
+      "archivedAt": null,
+      "createdAt": "2026-10-02T08:00:00.000Z",
+      "updatedAt": "2026-10-02T08:00:00.000Z",
+      "customIcon": {
+        "contentType": "image/png",
+        "contentBase64": "iVBORw0KGgo="
+      }
+    }
+  ],
+  "statusCatalogs": [
+    {
+      "id": "a4000000-0000-4000-8000-000000000001",
+      "listId": null,
+      "inherited": false,
+      "enabled": true,
+      "assignByDefault": false,
+      "statuses": [
+        {
+          "id": "a4100000-0000-4000-8000-000000000001",
+          "name": "Doing",
+          "colorToken": "blue",
+          "category": "in_progress",
+          "isDefault": false,
+          "position": 1
+        }
+      ]
+    }
+  ],
+  "savedViews": [
+    {
+      "id": "a5000000-0000-4000-8000-000000000001",
+      "name": "Errands",
+      "definition": {
+        "labels": ["a3000000-0000-4000-8000-000000000001"],
+        "completed": false
+      },
+      "position": 1,
+      "archivedAt": null,
+      "createdAt": "2026-10-02T08:00:00.000Z",
+      "updatedAt": "2026-10-02T08:00:00.000Z"
+    }
+  ],
+  "recurrenceSeries": [
+    {
+      "id": "a6000000-0000-4000-8000-000000000001",
+      "status": "active",
+      "timezone": "Europe/Zagreb",
+      "anchorKind": "planned_date",
+      "rule": {
+        "frequency": "weekly",
+        "interval": 1,
+        "weekdays": [2]
+      },
+      "template": {
+        "title": "Water plants"
+      },
+      "exceptionDates": ["2026-11-10"],
+      "createdAt": "2026-10-02T08:00:00.000Z",
+      "updatedAt": "2026-10-02T08:00:00.000Z"
+    }
+  ],
+  "tasks": [
+    {
+      "id": "a7000000-0000-4000-8000-000000000001",
+      "title": "Water plants",
+      "notes": "Balcony first",
+      "priority": "medium",
+      "placement": {
+        "kind": "date",
+        "plannedDate": "2026-11-03"
+      },
+      "placementPosition": 1,
+      "listId": "a2000000-0000-4000-8000-000000000001",
+      "listPosition": 1,
+      "plannedMinutes": 15,
+      "plannedStartMinutes": 480,
+      "due": {
+        "date": "2026-11-04",
+        "time": "18:00"
+      },
+      "statusId": "a4100000-0000-4000-8000-000000000001",
+      "labelIds": ["a3000000-0000-4000-8000-000000000001"],
+      "completedAt": null,
+      "rolloverCount": 2,
+      "trashedAt": null,
+      "createdAt": "2026-10-27T08:00:00.000Z",
+      "updatedAt": "2026-11-03T08:00:00.000Z",
+      "recurrence": {
+        "seriesId": "a6000000-0000-4000-8000-000000000001",
+        "anchorDate": "2026-11-03"
+      },
+      "checklist": [
+        {
+          "id": "a8000000-0000-4000-8000-000000000001",
+          "title": "Refill can",
+          "completed": true,
+          "position": 1,
+          "linkedTaskId": "a7000000-0000-4000-8000-000000000002"
+        }
+      ],
+      "reminders": [
+        {
+          "localDate": "2026-11-03",
+          "localTime": "07:45",
+          "timezone": "Europe/Zagreb",
+          "scheduleKind": "exact",
+          "dueOffsetMinutes": null,
+          "plannedStartOffsetMinutes": null,
+          "status": "scheduled",
+          "resolution": null,
+          "resolvedAt": null,
+          "deliveredAt": null,
+          "createdAt": "2026-11-02T08:00:00.000Z"
+        }
+      ],
+      "attachments": [
+        {
+          "id": "a9000000-0000-4000-8000-000000000001",
+          "filename": "plants.jpg",
+          "contentType": "image/jpeg",
+          "sizeBytes": 2048,
+          "createdAt": "2026-11-02T08:00:00.000Z"
+        }
+      ],
+      "workSessions": [
+        {
+          "provider": "codex",
+          "clientName": "Codex",
+          "role": "worker",
+          "status": "completed",
+          "referenceUrl": null,
+          "startedAt": "2026-11-02T09:00:00.000Z",
+          "finishedAt": "2026-11-02T09:30:00.000Z"
+        }
+      ],
+      "sources": [
+        {
+          "kind": "calendar_event",
+          "externalUrl": "https://calendar.google.com/event?eid=abc"
+        },
+        {
+          "kind": "external_work",
+          "provider": "github",
+          "resourceType": "issue",
+          "itemKind": "issue",
+          "repositoryOwner": "uredan-app",
+          "repositoryName": "uredan",
+          "itemNumber": 23,
+          "title": "Portable export",
+          "externalUrl": "https://github.com/uredan-app/uredan/issues/23",
+          "state": "active",
+          "linkedAt": "2026-10-28T08:00:00.000Z",
+          "detachedAt": null
+        },
+        {
+          "kind": "integration_source",
+          "provider": "linear",
+          "resourceType": "issue",
+          "state": "active",
+          "linkedAt": "2026-10-29T08:00:00.000Z",
+          "detachedAt": null
+        }
+      ]
+    },
+    {
+      "id": "a7000000-0000-4000-8000-000000000002",
+      "title": "Refill can",
+      "notes": null,
+      "priority": "none",
+      "placement": {
+        "kind": "braindump"
+      },
+      "placementPosition": null,
+      "listId": null,
+      "listPosition": null,
+      "plannedMinutes": null,
+      "plannedStartMinutes": null,
+      "due": null,
+      "statusId": null,
+      "labelIds": [],
+      "completedAt": "2026-11-02T10:00:00.000Z",
+      "rolloverCount": 0,
+      "trashedAt": "2026-11-02T11:00:00.000Z",
+      "createdAt": "2026-11-02T08:00:00.000Z",
+      "updatedAt": "2026-11-02T11:00:00.000Z",
+      "recurrence": null,
+      "checklist": [],
+      "reminders": [],
+      "attachments": [],
+      "workSessions": [],
+      "sources": []
+    }
+  ]
+}

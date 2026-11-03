@@ -1,4 +1,5 @@
 export {
+  accountExportCapabilityRegistry,
   calendarCapabilityIds,
   calendarCapabilityRegistry,
   capabilityIds,
@@ -132,6 +133,29 @@ export {
   createExternalDraftApplication,
   type ExternalDraftApplication
 } from "./external-drafts/service";
+export {
+  ACCOUNT_EXPORT_FORMAT,
+  ACCOUNT_EXPORT_SCHEMA_VERSION,
+  accountExportCapabilitySchemasById,
+  accountExportInputSchemaV1,
+  accountExportOutputSchemaV1,
+  accountExportSnapshotSchemaV1,
+  accountExportTaskSchemaV1,
+  type AccountExportCapabilityId,
+  type AccountExportInput,
+  type AccountExportOutput,
+  type AccountExportSnapshot
+} from "./account-export/schemas";
+export type {
+  AccountExportAccessPort,
+  AccountExportApplicationPorts,
+  AccountExportSnapshotPort
+} from "./account-export/ports";
+export {
+  ACCOUNT_EXPORT_REQUIRED_SCOPES,
+  createAccountExportApplication,
+  type AccountExportApplication
+} from "./account-export/service";
 export type {
   GmailCurrentMessageCaptureApplicationPorts,
   GmailCurrentMessageCaptureCommitInput,

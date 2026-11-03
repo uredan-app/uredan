@@ -738,6 +738,15 @@ so each settings area has room to expand. Keep Settings out of the three-item
 Braindump, Planner, Tasks mobile navigation; Account remains the Settings entry
 in authenticated header actions.
 
+Settings -> Account orders its blocks Sign out, **Export your data**, then the
+destructive Delete account zone. Export is one outline **Download data export**
+button with a download icon: no dialog, because it is read-only and reversible.
+While the request runs the button stays focusable (`focusableWhenDisabled`),
+reads "Preparing export…", and ignores repeat activation. Success announces
+"Export downloaded." through a polite status line; failures and rate limits use
+`InlineError` and re-enable the button. Export remains available for read-only
+owners. See `docs/research/account-data-export-ux.md`.
+
 ## Task status workflows
 
 Status is opt-in separately for tasks without a List and for tasks assigned to
