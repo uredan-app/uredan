@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import {
+  accountExportCapabilityRegistry,
   ApplicationError,
   calendarCapabilityIds,
   calendarCapabilityRegistry,
@@ -16,6 +17,7 @@ import {
   taskCapabilityRegistry,
   workSourceCapabilityIds,
   workSourceCapabilityRegistry,
+  type AccountExportApplication,
   type ApplicationPrincipal,
   type ApplicationErrorCode,
   type CalendarApplication,
@@ -74,6 +76,11 @@ export interface McpToolAuditSink {
 }
 
 export interface UredanMcpToolDependencies {
+  readonly accountExportApplicationFor?: (
+    principal: ApplicationPrincipal
+  ) => Promise<AccountExportApplication>;
+  /** Owner-scoped export budget shared with the browser export route. */
+  readonly accountExportLimiter?: (principal: ApplicationPrincipal) => Promise<void>;
   readonly application: UredanApplicationService;
   readonly audit: McpToolAuditSink;
   readonly calendarApplicationFor?: (
@@ -1375,6 +1382,120 @@ export function registerUredanMcpTools(
           destructiveHint: false,
           idempotentHint: true,
           openWorldHint: true
+        },
+        _meta: {
+          ...authMeta(),
+          "uredan/capability": id,
+          "uredan/inputSchema": capability.inputSchema,
+          "uredan/outputSchema": capability.outputSchema,
+          "uredan/requiredPermission": mapping.scope,
+          "uredan/requiredPermissions": [mapping.scope, ...mapping.additionalScopes],
+          "uredan/requiredScope": mapping.scope,
+          "uredan/requiredScopes": [mapping.scope, ...mapping.additionalScopes]
+        }
+      } as never,
+      handler as never
+    );
+  }
+
+  const accountExportApplicationFor = dependencies.accountExportApplicationFor;
+  if (accountExportApplicationFor) {
+    const id = "account.export_v1";
+    const capability = accountExportCapabilityRegistry[id];
+    const mapping = capability.mcp!;
+    const unavailableMessage = "The account export is temporarily unavailable.";
+    const handler = async (input: unknown, extra: { readonly authInfo?: AuthInfo }) => {
+      const requestId = randomUUID();
+      let ownerId: string | null = null;
+      let auditStarted = false;
+      try {
+        if (!extra.authInfo)
+          throw new ApplicationError(
+            "AUTHENTICATION_REQUIRED",
+            "A valid OAuth bearer token is required."
+          );
+        const verified = mcpPrincipalFromAuthInfo(extra.authInfo);
+        ownerId = verified.ownerId;
+        const principal = createTrustedApplicationPrincipal({
+          subject: ownerId,
+          transport: "mcp",
+          clientId: extra.authInfo.clientId,
+          scopes: verified.scopes
+        });
+        const category = categoryForScope(mapping.scope);
+        await dependencies.audit.start({
+          category,
+          clientId: extra.authInfo.clientId,
+          ownerId,
+          requestId,
+          tool: mapping.tool
+        });
+        auditStarted = true;
+        await consumeRateLimit(dependencies.rateLimiter, {
+          category,
+          clientId: extra.authInfo.clientId,
+          ownerId
+        });
+        principal.requireScope(mapping.scope);
+        for (const scope of mapping.additionalScopes) principal.requireScope(scope);
+        const parsed = capability.schemas.input.safeParse(input);
+        if (!parsed.success)
+          throw new ApplicationError("INVALID_INPUT", "The account export request was not valid.");
+        if (!dependencies.accountExportLimiter) {
+          throw new ApplicationError("UNAVAILABLE", unavailableMessage);
+        }
+        await dependencies.accountExportLimiter(principal);
+        const application = await accountExportApplicationFor(principal);
+        const output = capability.schemas.output.safeParse(
+          await application.exportAccountData(principal, parsed.data)
+        );
+        if (!output.success) throw new ApplicationError("UNAVAILABLE", unavailableMessage);
+        try {
+          await dependencies.audit.finish({ outcome: "succeeded", ownerId, requestId });
+        } catch {
+          /* The durable audit start remains available. */
+        }
+        return successfulToolResult(output.data);
+      } catch (caught) {
+        const error = normalizeApplicationError(caught);
+        if (auditStarted && ownerId) {
+          try {
+            await dependencies.audit.finish({
+              outcome: auditOutcome(error),
+              ownerId,
+              reason: error.code,
+              requestId
+            });
+          } catch {
+            /* Preserve the safe domain result. */
+          }
+        }
+        return safeErrorResult(
+          error,
+          {
+            ...safeErrorMessages,
+            PERMISSION_DENIED:
+              "This connection does not grant both task and preference read permissions.",
+            INVALID_INPUT: "The account export request was not valid.",
+            UNAVAILABLE: unavailableMessage
+          },
+          dependencies.resourceMetadataUrl
+        );
+      }
+    };
+    registrar.register(
+      mapping.tool,
+      {
+        title: "Export account data",
+        description: capability.description,
+        inputSchema: capability.schemas.input,
+        outputSchema: capability.schemas.output,
+        annotations: {
+          title: "Export account data",
+          readOnlyHint: true,
+          destructiveHint: false,
+          idempotentHint: true,
+          openWorldHint: false
         },
         _meta: {
           ...authMeta(),

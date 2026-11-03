@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { accountExportCapabilitySchemasById } from "./account-export/schemas";
 import { externalIssueCapabilitySchemasById } from "./external-issues/schemas";
 
 import { issueReviewCapabilitySchemasById } from "./issue-reviews/schemas";
@@ -284,6 +285,7 @@ const taskCapabilitySchemasById = {
 };
 
 const manifestCapabilitySchemasById = {
+  ...accountExportCapabilitySchemasById,
   ...externalIssueCapabilitySchemasById,
   ...issueReviewCapabilitySchemasById,
   ...issueReviewV2CapabilitySchemasById,
@@ -505,6 +507,13 @@ export function getTaskCapability<Id extends TaskCapabilityId>(
 }
 
 export const getCapability = getTaskCapability;
+
+export const accountExportCapabilityRegistry = {
+  "account.export_v1": {
+    ...taskManifest.capabilities.find(({ id }) => id === "account.export_v1")!,
+    schemas: accountExportCapabilitySchemasById["account.export_v1"]
+  }
+} as const;
 
 export const issueReviewCapabilityRegistry = {
   "external_issue_reviews.prepare_v1": {

@@ -33,6 +33,10 @@ import {
   type WorkosMcpConfig
 } from "@uredan/mcp/server";
 
+import {
+  createAccountExportApplicationRuntime,
+  enforceAccountExportLimit
+} from "./account-export-server";
 import { createApplicationServerRuntime } from "./application-server";
 import { createAdvancedTaskApplicationPorts } from "./advanced-task-system-server";
 import { createCalendarApplicationRuntime } from "./calendar-application-server";
@@ -614,6 +618,10 @@ export async function handleMcpPost(request: Request): Promise<Response> {
     const linearRollout = resolveLinearRolloutState();
     const verifyBearer = bearerVerifier(config);
     const handler = createUredanMcpPostHandler({
+      accountExportApplicationFor: async (principal: ApplicationPrincipal) =>
+        createAccountExportApplicationRuntime(principal, request.headers),
+      accountExportLimiter: (principal: ApplicationPrincipal) =>
+        enforceAccountExportLimit(request, principal.ownerId),
       application: withCanonicalTaskMutationLimit(runtime.application, request),
       audit: createAuditSink(config),
       ...(calendarRollout.enabled

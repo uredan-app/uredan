@@ -6,6 +6,7 @@ import {
   taskCapabilityIds,
   taskCapabilityRegistry,
   workSourceCapabilityRegistry,
+  type AccountExportApplication,
   type UredanApplicationService,
   type CalendarApplication,
   type ExternalDraftApplication,
@@ -1092,5 +1093,142 @@ describe("MCP tool enforcement", () => {
     expect(externalDraftMutationLimiter).toHaveBeenCalledWith(principal);
     expect(create).toHaveBeenCalledWith(principal, input);
     expect(result.structuredContent).toEqual(output);
+  });
+});
+
+describe("account export tool", () => {
+  const document = {
+    format: "uredan.account-export",
+    schemaVersion: 1,
+    exportedAt: "2026-11-03T09:30:00.000Z",
+    access: {
+      canWrite: false,
+      entitlementState: "read_only",
+      entitlementReason: "trial_expired",
+      expiresAt: "2026-10-04T08:00:00.000Z"
+    },
+    profile: {
+      timezone: "Europe/Zagreb",
+      locale: "en",
+      colorMode: null,
+      visualTheme: null,
+      workingHoursStartMinutes: null,
+      workingHoursEndMinutes: null,
+      planningIncrementMinutes: null,
+      dailyCapacityMinutes: null,
+      automaticDurationEnabled: null,
+      weeklyReviewCompletedWeekStart: null,
+      trialStartedAt: "2026-10-01T08:00:00.000Z",
+      trialEndsAt: "2026-10-04T08:00:00.000Z",
+      createdAt: "2026-10-01T08:00:00.000Z"
+    },
+    subscription: null,
+    dailyPlanningSessions: [],
+    lists: [],
+    labels: [],
+    statusCatalogs: [],
+    savedViews: [],
+    recurrenceSeries: [],
+    tasks: []
+  };
+
+  it("registers a read-only tool that requires both task and preference read scopes", async () => {
+    const exportAccountData = vi.fn(async () => document);
+    const accountExportLimiter = vi.fn(async () => undefined);
+    const accountExportApplicationFor = vi.fn(
+      async (_principal: ApplicationPrincipal) =>
+        ({ exportAccountData }) as unknown as AccountExportApplication
+    );
+    const { callbacks, configs, server } = captureTools();
+    registerUredanMcpTools(server, {
+      accountExportApplicationFor,
+      accountExportLimiter,
+      application: applicationReturningPreferences(),
+      audit: auditSink(),
+      rateLimiter: rateLimiter()
+    });
+
+    expect(configs.get("account_export_v1")).toMatchObject({
+      title: "Export account data",
+      annotations: {
+        readOnlyHint: true,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false
+      },
+      _meta: {
+        "uredan/capability": "account.export_v1",
+        "uredan/requiredPermissions": ["tasks:read", "preferences:read"],
+        "uredan/requiredScopes": ["tasks:read", "preferences:read"]
+      }
+    });
+
+    for (const scopes of [["tasks:read"], ["preferences:read"]]) {
+      const denied = await callbacks.get("account_export_v1")!(
+        {},
+        {
+          authInfo: { ...authInfo, scopes }
+        }
+      );
+      expect(JSON.parse(denied.content[0]!.text).error.code).toBe("PERMISSION_DENIED");
+    }
+    expect(accountExportLimiter).not.toHaveBeenCalled();
+    expect(accountExportApplicationFor).not.toHaveBeenCalled();
+
+    const invalid = await callbacks.get("account_export_v1")!(
+      { ownerId: "f1000000-0000-4000-8000-000000000002" },
+      { authInfo: { ...authInfo, scopes: ["tasks:read", "preferences:read"] } }
+    );
+    expect(JSON.parse(invalid.content[0]!.text).error.code).toBe("INVALID_INPUT");
+    expect(accountExportApplicationFor).not.toHaveBeenCalled();
+
+    const result = await callbacks.get("account_export_v1")!(
+      {},
+      {
+        authInfo: { ...authInfo, scopes: ["tasks:read", "preferences:read"] }
+      }
+    );
+    const principal = accountExportApplicationFor.mock.calls[0]![0];
+    expect(principal.ownerId).toBe(ownerId);
+    expect(accountExportLimiter).toHaveBeenCalledWith(principal);
+    expect(exportAccountData).toHaveBeenCalledWith(principal, {});
+    expect(result.structuredContent).toEqual(document);
+  });
+
+  it("returns a safe rate-limit result from the shared export budget", async () => {
+    const exportAccountData = vi.fn(async () => document);
+    const { callbacks, server } = captureTools();
+    registerUredanMcpTools(server, {
+      accountExportApplicationFor: async () =>
+        ({ exportAccountData }) as unknown as AccountExportApplication,
+      accountExportLimiter: async () => {
+        throw new ApplicationError("RATE_LIMITED", "Too many account exports were requested.", {
+          retryAfterSeconds: 120
+        });
+      },
+      application: applicationReturningPreferences(),
+      audit: auditSink(),
+      rateLimiter: rateLimiter()
+    });
+
+    const result = await callbacks.get("account_export_v1")!(
+      {},
+      {
+        authInfo: { ...authInfo, scopes: ["tasks:read", "preferences:read"] }
+      }
+    );
+    expect(result.isError).toBe(true);
+    expect(JSON.parse(result.content[0]!.text).error.code).toBe("RATE_LIMITED");
+    expect(exportAccountData).not.toHaveBeenCalled();
+  });
+
+  it("is not registered without an export runtime", () => {
+    const { callbacks, server } = captureTools();
+    registerUredanMcpTools(server, {
+      application: applicationReturningPreferences(),
+      audit: auditSink(),
+      rateLimiter: rateLimiter()
+    });
+    expect(callbacks.has("account_export_v1")).toBe(false);
   });
 });

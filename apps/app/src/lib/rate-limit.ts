@@ -53,6 +53,11 @@ export const rateLimitPolicies = {
     limit: 3,
     windowMs: 60 * 60_000
   },
+  accountExport: {
+    scope: "account-export",
+    limit: 5,
+    windowMs: 60 * 60_000
+  },
   mcpUnauthenticated: {
     scope: "mcp-unauthenticated",
     limit: 60,

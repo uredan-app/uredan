@@ -15,7 +15,7 @@ export default function PrivacyPage() {
       <header>
         <p className="section-kicker">Legal</p>
         <h1>Privacy notice</h1>
-        <p className="legal-updated">Last updated September 22, 2026</p>
+        <p className="legal-updated">Last updated November 3, 2026</p>
       </header>
 
       <div className="legal-summary">
@@ -375,7 +375,10 @@ export default function PrivacyPage() {
           delete or de-identify product data within a reasonable operational period, subject to
           backups and records we must retain for security, dispute resolution, tax, accounting, or
           other legal obligations. Payment records may be retained separately by the merchant of
-          record.
+          record. Our database provider keeps point-in-time restore history for a limited window,
+          currently at least seven days, so deleted planner data remains in that restore history
+          until the window passes. A data export you download is your own copy; deleting your
+          account does not remove a file already saved to your device.
         </p>
         <p>
           Google Calendar event projections are limited to the planning window around today. An
@@ -466,18 +469,23 @@ export default function PrivacyPage() {
         <p>
           Depending on where you live, you may have rights to access, correct, delete, restrict,
           object to, or receive a portable copy of personal information, and to complain to a
-          data-protection authority. You can change planner information directly and delete your
-          account from account settings. You can choose individual calendars, disconnect a Google
-          Calendar account in Integrations, and also revoke Uredan in your Google Account access
-          controls. If the separately gated Gmail connection is available to you, you decide whether
-          to connect each account, whether to invoke current-message capture for a message already
-          in view, and whether to request its separate restricted draft permission. You can remove a
-          retained Gmail source link without changing Gmail. Disconnect first purges retained
-          encrypted commands and removes the local connection. Only after that local cleanup
-          succeeds does Uredan ask Google to revoke the grant. When Google cannot confirm remote
-          revocation, Uredan reports it as unconfirmed rather than claiming success, and you can
-          revoke Uredan directly in Google Account access controls. A local cleanup failure keeps
-          the connection and skips remote revocation rather than claiming that it was removed.
+          data-protection authority. You can change planner information directly. In account
+          settings you can download a portable, machine-readable JSON copy of your tasks, Lists,
+          labels, statuses, planning preferences, and subscription status, and delete your account.
+          The export excludes sign-in credentials, connected-account tokens, payment details, and
+          attachment file contents, and remains available when your planner is read-only. When AI
+          access is available to you, a client you authorized with both task and preference read
+          permissions can request the same copy. You can choose individual calendars, disconnect a
+          Google Calendar account in Integrations, and also revoke Uredan in your Google Account
+          access controls. If the separately gated Gmail connection is available to you, you decide
+          whether to connect each account, whether to invoke current-message capture for a message
+          already in view, and whether to request its separate restricted draft permission. You can
+          remove a retained Gmail source link without changing Gmail. Disconnect first purges
+          retained encrypted commands and removes the local connection. Only after that local
+          cleanup succeeds does Uredan ask Google to revoke the grant. When Google cannot confirm
+          remote revocation, Uredan reports it as unconfirmed rather than claiming success, and you
+          can revoke Uredan directly in Google Account access controls. A local cleanup failure
+          keeps the connection and skips remote revocation rather than claiming that it was removed.
           Denying or revoking draft permission leaves ordinary Uredan tasks unchanged. You may also
           revoke an authorized MCP client in Settings; its ninth external-draft permission does not
           bypass the Gmail connection, rollout, exact review, or confirmation requirements. When

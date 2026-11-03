@@ -2749,6 +2749,27 @@
       "exemption": null
     },
     {
+      "id": "account.export_v1",
+      "description": "Export the owner's planner data, preferences, and subscription status as one versioned, secret-free document.",
+      "application": "account.export_v1",
+      "authentication": "required",
+      "data": "user",
+      "mode": "read",
+      "inputSchema": "account.export_v1.input.v1",
+      "outputSchema": "account.export_v1.output.v1",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/account/export/route.ts",
+        "operation": "GET"
+      },
+      "mcp": {
+        "tool": "account_export_v1",
+        "scope": "tasks:read",
+        "additionalScopes": ["preferences:read"]
+      },
+      "exemption": null
+    },
+    {
       "id": "linear.accounts.read_v1",
       "description": "Read the owner-scoped Linear account setup and grant state.",
       "application": "linear.accounts.read_v1",
