@@ -565,6 +565,19 @@ registry and manifest-history ledger. The foundation fixes:
 Every contract error carries a static code only, and provider credentials are
 wrapped so string, JSON, and inspection output is redacted.
 
+The default-off Settings connection builds on that foundation. It adds three
+additive tables: a shared `slack_installations` row, owner-scoped
+`slack_user_bindings`, and session-bound `slack_oauth_transactions`. The
+installation row is the one deliberate record without an owner column, because
+ADR 0049 forbids copying a workspace bot credential into each owner's
+connection. Browser routes reach it only through an owner-predicated binding
+join. Only a signed provider event and the callback that just proved the
+installation resolve it by keyed hash. The Settings routes use ADR 0049's
+account-administration exemption: `slack.accounts.read_v1`, `authorize_v1`,
+`reconnect_v1`, `callback_v1`, and `disconnect_v1`. Message capture, mentions,
+and posting are not exempt and are not implemented. Slack stays outside the
+production provider registry until capture ships with browser/MCP parity.
+
 The source tree contains an unregistered Azure DevOps v1 manifest plus pure
 request, response-projection, identity, URL, pagination, rate-limit, and
 Microsoft Entra OAuth transport contracts. Its only production caller is the

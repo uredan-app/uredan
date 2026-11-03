@@ -293,6 +293,7 @@ jobs:
           tests/linear-capture-resources.integration.test.ts
           tests/linear-issue-publications.integration.test.ts
           tests/gmail-current-message-capture.integration.test.ts
+          tests/slack-integrations.integration.test.ts
           tests/external-drafts.integration.test.ts
           tests/external-work-source-link-writer.integration.test.ts
           tests/account-export.integration.test.ts

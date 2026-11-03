@@ -393,6 +393,13 @@
       "when": 1793705479573,
       "tag": "0055_azure_devops_work_sync",
       "breakpoints": true
+    },
+    {
+      "idx": 56,
+      "version": "7",
+      "when": 1793712504147,
+      "tag": "0056_slack_workspace_connections",
+      "breakpoints": true
     }
   ]
 }

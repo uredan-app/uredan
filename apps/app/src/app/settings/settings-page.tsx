@@ -12,6 +12,8 @@ import { getCalendarAccountsState } from "@/lib/calendar-integration-service";
 import { createGithubWorkSourceService } from "@/lib/github-work-source-service";
 import { resolveGmailRolloutState } from "@/lib/gmail-integration-config";
 import { createGmailIntegrationService } from "@/lib/gmail-integration-service";
+import { resolveSlackRolloutState } from "@/lib/slack-integration-config";
+import { createSlackIntegrationService } from "@/lib/slack-integration-service";
 import { resolveWorkSourceRolloutState } from "@/lib/work-source-config";
 import {
   listSettingsMcpConnections,
@@ -211,6 +213,19 @@ async function settingsGmailAccess(ownerId: string, readOnly: boolean, loadAccou
   }
 }
 
+async function settingsSlackAccess(ownerId: string, readOnly: boolean, loadAccounts: boolean) {
+  const rollout = resolveSlackRolloutState(process.env, ownerId);
+  if (!rollout.enabled) return undefined;
+  const empty = { enabled: true, available: rollout.available, readOnly, workspaces: [] };
+  if (!loadAccounts) return empty;
+  try {
+    const state = await createSlackIntegrationService().accounts(ownerId, readOnly);
+    return state.enabled ? state : undefined;
+  } catch {
+    return empty;
+  }
+}
+
 type SettingsSearchParams = Promise<{ resumeMcp?: string | string[] }>;
 
 type SettingsRoutePageProps = {
@@ -239,28 +254,37 @@ async function SettingsPageContent({ activeSection, searchParams }: SettingsRout
   if (isMockAuthMode()) {
     const timezone = requestedTimezone(requestHeaders) ?? "UTC";
     const appearance = requestedAppearance(requestHeaders);
-    const [mcpAccess, planner, calendarAccess, gmailAccess, githubAccess, linearAccess] =
-      await Promise.all([
-        settingsMcpAccess({
-          loadConnections: activeSection === "ai-access",
-          mockAuth: true,
-          ownerId: session.user.id,
-          readOnly: false,
-          resumeMcp
-        }),
-        loadPlanner(requestHeaders),
-        settingsCalendarAccess(session.user.id, false, activeSection === "integrations"),
-        settingsGmailAccess(session.user.id, false, activeSection === "integrations"),
-        settingsGithubAccess(session.user.id, false, activeSection === "integrations"),
-        getSettingsLinearAccess(session.user.id, false, activeSection === "integrations", true)
-      ]);
+    const [
+      mcpAccess,
+      planner,
+      calendarAccess,
+      gmailAccess,
+      githubAccess,
+      linearAccess,
+      slackAccess
+    ] = await Promise.all([
+      settingsMcpAccess({
+        loadConnections: activeSection === "ai-access",
+        mockAuth: true,
+        ownerId: session.user.id,
+        readOnly: false,
+        resumeMcp
+      }),
+      loadPlanner(requestHeaders),
+      settingsCalendarAccess(session.user.id, false, activeSection === "integrations"),
+      settingsGmailAccess(session.user.id, false, activeSection === "integrations"),
+      settingsGithubAccess(session.user.id, false, activeSection === "integrations"),
+      getSettingsLinearAccess(session.user.id, false, activeSection === "integrations", true),
+      settingsSlackAccess(session.user.id, false, activeSection === "integrations")
+    ]);
     if (activeSection === "ai-access" && !mcpAccess) redirect(settingsSectionPath("profile"));
     if (
       activeSection === "integrations" &&
       !calendarAccess &&
       !gmailAccess &&
       !githubAccess &&
-      !linearAccess
+      !linearAccess &&
+      !slackAccess
     ) {
       redirect(settingsSectionPath("profile"));
     }
@@ -274,6 +298,7 @@ async function SettingsPageContent({ activeSection, searchParams }: SettingsRout
         gmailAccess={gmailAccess}
         githubAccess={githubAccess}
         linearAccess={linearAccess}
+        slackAccess={slackAccess}
         mcpAccess={mcpAccess}
         replicaSessionBinding={null}
         resumeMcp={resumeMcp}
@@ -325,6 +350,7 @@ async function SettingsPageContent({ activeSection, searchParams }: SettingsRout
     gmailAccess,
     githubAccess,
     linearAccess,
+    slackAccess,
     statusSettingsResult
   ] = await Promise.all([
     applicationRuntime.application.getPreferences(createTrustedBrowserPrincipal(session.user.id)),
@@ -363,6 +389,11 @@ async function SettingsPageContent({ activeSection, searchParams }: SettingsRout
       activeSection === "integrations",
       false
     ),
+    settingsSlackAccess(
+      session.user.id,
+      !context.entitlement.canWrite,
+      activeSection === "integrations"
+    ),
     statusApplication
       ? Promise.all([
           statusApplication.application.listStatusesV3(statusApplication.principal, {
@@ -378,7 +409,8 @@ async function SettingsPageContent({ activeSection, searchParams }: SettingsRout
     !calendarAccess &&
     !gmailAccess &&
     !githubAccess &&
-    !linearAccess
+    !linearAccess &&
+    !slackAccess
   ) {
     redirect(settingsSectionPath("profile"));
   }
@@ -401,6 +433,7 @@ async function SettingsPageContent({ activeSection, searchParams }: SettingsRout
       gmailAccess={gmailAccess}
       githubAccess={githubAccess}
       linearAccess={linearAccess}
+      slackAccess={slackAccess}
       mcpAccess={mcpAccess}
       replicaSessionBinding={replicaSessionBinding}
       resumeMcp={resumeMcp}

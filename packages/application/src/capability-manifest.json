@@ -3000,6 +3000,111 @@
       }
     },
     {
+      "id": "slack.accounts.read_v1",
+      "description": "Read the owner's Slack workspace bindings, health and granted capabilities.",
+      "application": "slack.accounts.read_v1",
+      "authentication": "required",
+      "data": "user",
+      "mode": "read",
+      "inputSchema": "slack.accounts.read_v1.input.v1",
+      "outputSchema": "slack.accounts.read_v1.output.v1",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/integrations/slack/accounts/route.ts",
+        "operation": "GET"
+      },
+      "mcp": null,
+      "exemption": {
+        "category": "account-administration",
+        "adr": "docs/adr/0049-slack-message-capture-and-reviewed-posting.md",
+        "reason": "Slack workspace installation, individual Slack-user consent, credential repair and binding cleanup belong to authenticated Settings. This exemption does not cover capturing a Slack message, observing mentions, or publishing to Slack, which require browser/MCP parity."
+      }
+    },
+    {
+      "id": "slack.accounts.authorize_v1",
+      "description": "Begin an owner/session-bound Slack install or individual Slack-user authorization handoff.",
+      "application": "slack.accounts.authorize_v1",
+      "authentication": "required",
+      "data": "user",
+      "mode": "write",
+      "inputSchema": "slack.accounts.authorize_v1.input.v1",
+      "outputSchema": "slack.accounts.authorize_v1.output.v1",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/integrations/slack/connect/route.ts",
+        "operation": "POST"
+      },
+      "mcp": null,
+      "exemption": {
+        "category": "account-administration",
+        "adr": "docs/adr/0049-slack-message-capture-and-reviewed-posting.md",
+        "reason": "Slack workspace installation, individual Slack-user consent, credential repair and binding cleanup belong to authenticated Settings. This exemption does not cover capturing a Slack message, observing mentions, or publishing to Slack, which require browser/MCP parity."
+      }
+    },
+    {
+      "id": "slack.accounts.reconnect_v1",
+      "description": "Reinstall one owned Slack workspace binding without changing its installation identity.",
+      "application": "slack.accounts.reconnect_v1",
+      "authentication": "required",
+      "data": "user",
+      "mode": "write",
+      "inputSchema": "slack.accounts.reconnect_v1.input.v1",
+      "outputSchema": "slack.accounts.reconnect_v1.output.v1",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/integrations/slack/accounts/[bindingId]/reconnect/route.ts",
+        "operation": "POST"
+      },
+      "mcp": null,
+      "exemption": {
+        "category": "account-administration",
+        "adr": "docs/adr/0049-slack-message-capture-and-reviewed-posting.md",
+        "reason": "Slack workspace installation, individual Slack-user consent, credential repair and binding cleanup belong to authenticated Settings. This exemption does not cover capturing a Slack message, observing mentions, or publishing to Slack, which require browser/MCP parity."
+      }
+    },
+    {
+      "id": "slack.accounts.callback_v1",
+      "description": "Consume one owner/session-bound Slack OAuth callback and confirm its exact workspace and Slack user.",
+      "application": "slack.accounts.callback_v1",
+      "authentication": "required",
+      "data": "user",
+      "mode": "write",
+      "inputSchema": "slack.accounts.callback_v1.input.v1",
+      "outputSchema": "slack.accounts.callback_v1.output.v1",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/integrations/slack/callback/route.ts",
+        "operation": "GET"
+      },
+      "mcp": null,
+      "exemption": {
+        "category": "account-administration",
+        "adr": "docs/adr/0049-slack-message-capture-and-reviewed-posting.md",
+        "reason": "Slack workspace installation, individual Slack-user consent, credential repair and binding cleanup belong to authenticated Settings. This exemption does not cover capturing a Slack message, observing mentions, or publishing to Slack, which require browser/MCP parity."
+      }
+    },
+    {
+      "id": "slack.accounts.disconnect_v1",
+      "description": "Remove one owned Slack binding and purge a shared credential only when no other owner depends on it.",
+      "application": "slack.accounts.disconnect_v1",
+      "authentication": "required",
+      "data": "user",
+      "mode": "delete",
+      "inputSchema": "slack.accounts.disconnect_v1.input.v1",
+      "outputSchema": "slack.accounts.disconnect_v1.output.v1",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/integrations/slack/accounts/[bindingId]/route.ts",
+        "operation": "DELETE"
+      },
+      "mcp": null,
+      "exemption": {
+        "category": "account-administration",
+        "adr": "docs/adr/0049-slack-message-capture-and-reviewed-posting.md",
+        "reason": "Slack workspace installation, individual Slack-user consent, credential repair and binding cleanup belong to authenticated Settings. This exemption does not cover capturing a Slack message, observing mentions, or publishing to Slack, which require browser/MCP parity."
+      }
+    },
+    {
       "id": "linear.retention.run_v1",
       "description": "Run bounded owner-fenced Linear retention without provider I/O.",
       "application": "linear.retention.run_v1",

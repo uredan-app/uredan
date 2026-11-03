@@ -21,6 +21,7 @@ import {
   gmailAppsScriptCaptureResultSchemaV1
 } from "./integrations/gmail/apps-script-capture-v1";
 import { linearAdministrationCapabilitySchemasById } from "./integrations/linear/administration-v1";
+import { slackAdministrationCapabilitySchemasById } from "./integrations/slack/administration-v1";
 import { linearRetentionCapabilitySchemasById } from "./integrations/linear/retention-v1";
 import { linearReconciliationCapabilitySchemasById } from "./integrations/linear/reconciliation-v1";
 import { azureDevOpsWorkSyncCapabilitySchemasById } from "./integrations/azure-devops/work-sync-v1";
@@ -294,6 +295,7 @@ const manifestCapabilitySchemasById = {
   ...linearReconciliationCapabilitySchemasById,
   ...azureDevOpsWorkSyncCapabilitySchemasById,
   ...linearAdministrationCapabilitySchemasById,
+  ...slackAdministrationCapabilitySchemasById,
   ...linearResourceAdministrationCapabilitySchemasById,
   ...taskCapabilitySchemasById,
   ...calendarCapabilitySchemasById,

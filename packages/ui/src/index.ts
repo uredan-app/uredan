@@ -24,6 +24,7 @@ export * from "./components/drawer";
 export * from "./components/empty-state";
 export * from "./components/external-issue-review";
 export * from "./components/gmail-icon";
+export * from "./components/slack-icon";
 export * from "./components/google-calendar-icon";
 export * from "./components/github-icon";
 export * from "./components/input";

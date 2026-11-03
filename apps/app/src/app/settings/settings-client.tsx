@@ -129,6 +129,10 @@ import {
   type LinearIntegrationsControllerProps
 } from "./linear-integrations-controller";
 import {
+  SlackIntegrationsController,
+  type SlackIntegrationsControllerProps
+} from "./slack-integrations-controller";
+import {
   browserSupportedTimezoneIds,
   buildTimezoneOptionGroups,
   timezoneSelectionLabel
@@ -189,6 +193,7 @@ export type SettingsClientProps = {
   gmailAccess?: Omit<GmailIntegrationsControllerProps, "timeZone">;
   githubAccess?: GithubIntegrationsControllerProps;
   linearAccess?: Omit<LinearIntegrationsControllerProps, "timeZone">;
+  slackAccess?: Omit<SlackIntegrationsControllerProps, "timeZone">;
   mcpAccess?: Omit<McpAccessControllerProps, "timeZone">;
   quickAdd: RouteQuickAddProps;
 };
@@ -298,6 +303,7 @@ export function SettingsClient({
   gmailAccess,
   githubAccess,
   linearAccess,
+  slackAccess,
   mcpAccess,
   quickAdd
 }: SettingsClientProps) {
@@ -1584,10 +1590,13 @@ export function SettingsClient({
       ) : null}
 
       {activeSection === "integrations" &&
-      (calendarAccess || gmailAccess || githubAccess || linearAccess) ? (
+      (calendarAccess || gmailAccess || githubAccess || linearAccess || slackAccess) ? (
         <div className="space-y-6 [&>section]:mt-0">
           {gmailAccess ? (
             <GmailIntegrationsController {...gmailAccess} timeZone={savedTimezone} />
+          ) : null}
+          {slackAccess ? (
+            <SlackIntegrationsController {...slackAccess} timeZone={savedTimezone} />
           ) : null}
           {githubAccess || linearAccess ? (
             <div role="group" aria-label="Task and work sources" className="space-y-6">

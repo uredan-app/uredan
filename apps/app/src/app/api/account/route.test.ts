@@ -27,6 +27,7 @@ const accountMocks = vi.hoisted(() => ({
   revokeGmailConnectionsForAccountDeletion: vi.fn(),
   revokeGithubConnectionsForAccountDeletion: vi.fn(),
   revokeLinearConnectionsForAccountDeletion: vi.fn(),
+  revokeSlackBindingsForAccountDeletion: vi.fn(),
   revokeMcpAccessForAccountDeletion: vi.fn(),
   validPlannerSyncScopeToken: vi.fn()
 }));
@@ -74,6 +75,14 @@ vi.mock("@/lib/gmail-integration-service", async (importOriginal) => {
   return {
     ...original,
     revokeGmailConnectionsForAccountDeletion: accountMocks.revokeGmailConnectionsForAccountDeletion
+  };
+});
+
+vi.mock("@/lib/slack-integration-service", async (importOriginal) => {
+  const original = await importOriginal<typeof import("@/lib/slack-integration-service")>();
+  return {
+    ...original,
+    revokeSlackBindingsForAccountDeletion: accountMocks.revokeSlackBindingsForAccountDeletion
   };
 });
 
@@ -197,6 +206,7 @@ describe("account deletion MCP cleanup", () => {
     accountMocks.revokeLinearConnectionsForAccountDeletion.mockResolvedValue({
       remoteUnconfirmed: 0
     });
+    accountMocks.revokeSlackBindingsForAccountDeletion.mockResolvedValue(undefined);
     accountMocks.deleteCurrentAuthUser.mockResolvedValue(undefined);
   });
 
@@ -215,6 +225,9 @@ describe("account deletion MCP cleanup", () => {
     });
     accountMocks.revokeMcpAccessForAccountDeletion.mockImplementation(async () => {
       order.push("mcp");
+    });
+    accountMocks.revokeSlackBindingsForAccountDeletion.mockImplementation(async () => {
+      order.push("slack");
     });
     accountMocks.revokeCalendarConnectionsForAccountDeletion.mockImplementation(async () => {
       order.push("calendar");
@@ -252,6 +265,7 @@ describe("account deletion MCP cleanup", () => {
       "gmail",
       "github",
       "linear",
+      "slack",
       "mcp",
       "attachments-prepare",
       "neon",
@@ -264,6 +278,7 @@ describe("account deletion MCP cleanup", () => {
     );
     expect(accountMocks.revokeGmailConnectionsForAccountDeletion).toHaveBeenCalledWith(ownerId);
     expect(accountMocks.revokeGithubConnectionsForAccountDeletion).toHaveBeenCalledWith(ownerId);
+    expect(accountMocks.revokeSlackBindingsForAccountDeletion).toHaveBeenCalledWith(ownerId);
     expect(accountMocks.clearCalendarConnectionsForAccountDeletion).not.toHaveBeenCalled();
   });
 

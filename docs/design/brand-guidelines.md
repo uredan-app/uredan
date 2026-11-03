@@ -303,7 +303,7 @@ celebration, streak, badge, sound, or alternate ritual identity.
 ## External integration identity
 
 Provider identity is recognition metadata inside Uredan, not an alternate
-product brand. Google Calendar and GitHub connections may use a
+product brand. Google Calendar, GitHub, Gmail, and Slack connections may use a
 provider-approved mark only beside the visible provider name. Do not turn a
 connection surface, button, page, Available work panel, task, or Timeline into
 a provider-colored card, accent family, gradient, or decorative illustration.
