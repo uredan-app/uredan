@@ -38,7 +38,7 @@
     },
     {
       "description": "Keep Node.js and its declarations on the Node.js 22 runtime used by CI and production; upgrade the runtime together by hand",
-      "matchPackageNames": ["node", "@types/node"],
+      "matchDepNames": ["node", "@types/node"],
       "allowedVersions": "22.x"
     }
   ]
