@@ -18,32 +18,32 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@base-ui/react": "1.6.0",
+    "@base-ui/react": "1.8.0",
     "@blocknote/core": "0.54.0",
     "@blocknote/react": "0.54.0",
     "@blocknote/shadcn": "0.54.0",
-    "@dnd-kit/dom": "^0.5.0",
-    "@dnd-kit/react": "^0.5.0",
-    "class-variance-authority": "^0.7.1",
-    "clsx": "^2.1.1",
-    "date-fns": "^4.4.0",
-    "lucide-react": "^1.30.0",
+    "@dnd-kit/dom": "0.5.3",
+    "@dnd-kit/react": "0.5.3",
+    "class-variance-authority": "0.7.1",
+    "clsx": "2.1.1",
+    "date-fns": "4.4.0",
+    "lucide-react": "1.66.0",
     "react-confetti-boom": "2.0.1",
-    "react-day-picker": "^10.0.1",
-    "react-markdown": "^10.1.0",
-    "remark-gfm": "^4.0.1",
-    "sonner": "^2.0.7",
-    "tailwind-merge": "^3.6.0"
+    "react-day-picker": "10.0.2",
+    "react-markdown": "10.1.0",
+    "remark-gfm": "4.0.1",
+    "sonner": "2.0.8",
+    "tailwind-merge": "3.7.0"
   },
   "devDependencies": {
-    "@storybook/react-vite": "^10.5.7",
+    "@storybook/react-vite": "10.6.5",
     "@types/react": "catalog:",
     "@types/react-dom": "catalog:",
     "react": "catalog:",
     "react-dom": "catalog:",
-    "storybook": "^10.5.7",
+    "storybook": "10.6.5",
     "typescript": "catalog:",
-    "vitest": "^4.1.10"
+    "vitest": "4.1.12"
   },
   "peerDependencies": {
     "react": "^19.2.8",
