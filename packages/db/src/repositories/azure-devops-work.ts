@@ -4,7 +4,8 @@ import { sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 
 import { getDb, type Database } from "../client";
-import { azureDevOpsWorkSyncStates } from "../schema";
+import { azureDevOpsTaskSourceSnapshots, azureDevOpsWorkSyncStates } from "../schema";
+import { TaskConflictError, TaskNotFoundError } from "./task-helpers";
 
 const uuid = z.uuid().transform((value) => value.toLowerCase());
 const cohortSchema = z
@@ -190,6 +191,191 @@ function observedItems(ownerId: string, allowedItemKinds: readonly string[]) {
             and l.provider = 'azure_devops' and l.state = 'active'
        )
   `;
+}
+
+export type AzureDevOpsCaptureCandidate = Readonly<{
+  connectionId: string;
+  itemKind: "work_item" | "pull_request";
+  number: number;
+  title: string;
+  typeLabel: string;
+  stateLabel: string;
+  organizationName: string;
+  projectName: string;
+  repositoryName: string | null;
+  externalUrl: string;
+  lastConfirmedAt: Date;
+}>;
+
+/**
+ * Caller holds the owner task transaction. Returns the freshest capture-ready
+ * observation of one exact canonical item, fenced by the same selected scope
+ * chain, connection health, freshness, and retention as Available work. A
+ * stale, omitted, deselected, or kill-switched item yields null.
+ */
+export async function readAzureDevOpsCaptureCandidate(
+  database: Database,
+  ownerIdValue: string,
+  resourceIdValue: string,
+  allowedItemKinds: readonly ("work_item" | "pull_request")[]
+): Promise<AzureDevOpsCaptureCandidate | null> {
+  const ownerId = uuid.parse(ownerIdValue);
+  const resourceId = uuid.parse(resourceIdValue);
+  const kinds = z.array(itemKindSchema).min(1).max(2).parse(allowedItemKinds);
+  const [candidate] = rows<AzureDevOpsCaptureCandidate>(
+    await database.execute(sql`
+      with connections as (${azureConnections(ownerId)}),
+      observed as (${observedItems(ownerId, kinds)} and o.item_resource_id = ${resourceId}::uuid)
+      select connection_id as "connectionId", item_kind as "itemKind", source_number as number,
+             title, provider_type_label as "typeLabel", provider_state_label as "stateLabel",
+             organization_name as "organizationName", project_name as "projectName",
+             repository_name as "repositoryName", external_url as "externalUrl",
+             last_confirmed_at as "lastConfirmedAt"
+        from observed
+       where usable
+         and last_confirmed_at >= clock_timestamp() - (${AZURE_DEVOPS_AVAILABLE_FRESHNESS_MILLISECONDS} * interval '1 millisecond')
+       order by last_confirmed_at desc, connection_id
+       limit 1
+    `)
+  );
+  return candidate ? { ...candidate, lastConfirmedAt: new Date(candidate.lastConfirmedAt) } : null;
+}
+
+export type AzureDevOpsTaskSourceProjection = Readonly<{
+  kind: "azure_devops";
+  linkId: string;
+  itemKind: "work_item" | "pull_request";
+  number: number;
+  title: string;
+  typeLabel: string;
+  stateLabel: string;
+  organizationName: string;
+  projectName: string;
+  repositoryName: string | null;
+  externalHref: string | null;
+  accountLabels: string[];
+  connectionState: "connected" | "disconnected";
+  sourceState: "available" | "unavailable";
+  relationshipMode: "created_from" | "attached";
+  capturedAt: string;
+  lastConfirmedAt: string;
+  linkVersion: number;
+}>;
+
+/** Retained provenance is readable while the link exists, independently of
+ * discovery rollout. It never contacts Azure DevOps or changes link authority. */
+export function createAzureDevOpsTaskSourceRepository(database: Database = getDb()) {
+  return {
+    async listForTask(
+      ownerValue: string,
+      taskValue: string
+    ): Promise<AzureDevOpsTaskSourceProjection[]> {
+      const ownerId = uuid.parse(ownerValue);
+      const taskId = uuid.parse(taskValue);
+      const [task] = rows<{ id: string }>(
+        await database.execute(sql`
+          select id from tasks where owner_id = ${ownerId}::uuid and id = ${taskId}::uuid
+        `)
+      );
+      if (!task) throw new TaskNotFoundError(taskId);
+      const found = rows<{
+        linkId: string;
+        relationshipMode: "created_from" | "attached";
+        capturedAt: Date;
+        linkVersion: number;
+        itemKind: "work_item" | "pull_request" | null;
+        number: number | null;
+        title: string | null;
+        typeLabel: string | null;
+        stateLabel: string | null;
+        organizationName: string | null;
+        projectName: string | null;
+        repositoryName: string | null;
+        externalUrl: string | null;
+        snapshotConfirmedAt: Date | null;
+        observedTitle: string | null;
+        observedState: string | null;
+        observedConfirmedAt: Date | null;
+        accountLabels: string[] | null;
+      }>(
+        await database.execute(sql`
+          with connections as (${azureConnections(ownerId)})
+          select l.id as "linkId", l.relationship_mode as "relationshipMode",
+                 l.created_at as "capturedAt", l.version as "linkVersion",
+                 snap.item_kind as "itemKind", snap.source_number as number, snap.title,
+                 snap.type_label as "typeLabel", snap.state_label as "stateLabel",
+                 snap.organization_label as "organizationName", snap.project_label as "projectName",
+                 snap.repository_label as "repositoryName", snap.external_url as "externalUrl",
+                 snap.last_confirmed_at as "snapshotConfirmedAt",
+                 latest.title as "observedTitle", latest.provider_state_label as "observedState",
+                 latest.last_confirmed_at as "observedConfirmedAt",
+                 (select array_agg(distinct c.account_label order by c.account_label)
+                    from integration_item_observations o
+                    join connections c on c.id = o.connection_id
+                   where o.owner_id = ${ownerId}::uuid and o.item_resource_id = l.resource_id
+                     and o.provider = 'azure_devops'
+                     and o.retention_expires_at > clock_timestamp()) as "accountLabels"
+            from task_integration_source_links l
+            join integration_source_resources r
+              on r.owner_id = l.owner_id and r.id = l.resource_id and r.provider = 'azure_devops'
+            left join ${azureDevOpsTaskSourceSnapshots} snap
+              on snap.owner_id = l.owner_id and snap.resource_id = l.resource_id
+            left join lateral (
+              select o.title, o.provider_state_label, o.last_confirmed_at
+                from integration_item_observations o
+                join connections c on c.id = o.connection_id
+               where o.owner_id = ${ownerId}::uuid and o.item_resource_id = l.resource_id
+                 and o.provider = 'azure_devops' and o.retention_expires_at > clock_timestamp()
+               order by o.last_confirmed_at desc, o.connection_id
+               limit 1
+            ) latest on true
+           where l.owner_id = ${ownerId}::uuid and l.task_id = ${taskId}::uuid
+             and l.provider = 'azure_devops' and l.state = 'active'
+           order by l.created_at, l.id
+           limit 101
+        `)
+      );
+      if (found.length > 100) throw new TaskConflictError("Too many retained task sources.");
+      return found.map((row) => {
+        if (
+          !row.itemKind ||
+          row.number === null ||
+          !row.title ||
+          !row.typeLabel ||
+          !row.stateLabel ||
+          !row.organizationName ||
+          !row.projectName ||
+          !row.externalUrl ||
+          !row.snapshotConfirmedAt
+        )
+          throw new TaskConflictError("The retained task source needs repair.");
+        const connected = Boolean(row.accountLabels?.length);
+        const observedAt = row.observedConfirmedAt ? new Date(row.observedConfirmedAt) : null;
+        const snapshotAt = new Date(row.snapshotConfirmedAt);
+        const current = observedAt && observedAt > snapshotAt;
+        return {
+          kind: "azure_devops" as const,
+          linkId: row.linkId,
+          itemKind: row.itemKind,
+          number: row.number,
+          title: (current && row.observedTitle) || row.title,
+          typeLabel: row.typeLabel,
+          stateLabel: (current && row.observedState) || row.stateLabel,
+          organizationName: row.organizationName,
+          projectName: row.projectName,
+          repositoryName: row.repositoryName,
+          externalHref: connected ? row.externalUrl : null,
+          accountLabels: (row.accountLabels ?? []).slice(0, 25),
+          connectionState: connected ? ("connected" as const) : ("disconnected" as const),
+          sourceState: connected ? ("available" as const) : ("unavailable" as const),
+          relationshipMode: row.relationshipMode,
+          capturedAt: new Date(row.capturedAt).toISOString(),
+          lastConfirmedAt: (current ? observedAt : snapshotAt).toISOString(),
+          linkVersion: row.linkVersion
+        };
+      });
+    }
+  };
 }
 
 export function createAzureDevOpsWorkRepository(database: Database = getDb()) {

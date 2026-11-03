@@ -18,7 +18,8 @@ import { Input } from "./input";
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "./popover";
 import { Select, SelectContent, SelectItem, SelectTrigger } from "./select";
 
-function Choice({
+/** One labelled filter select inside an Available work filter popover. */
+export function AvailableWorkFilterChoice({
   label,
   icon,
   value,
@@ -147,7 +148,7 @@ export function LinearWorkFilters({
             </p>
           ) : null}
         </div>
-        <Choice
+        <AvailableWorkFilterChoice
           label="Workspace"
           icon={<Building2Icon />}
           value={f.workspaceId}
@@ -160,7 +161,7 @@ export function LinearWorkFilters({
             r.onChange({ workspaceId, connectionId: "all", teamId: "all", projectId: "all" })
           }
         />
-        <Choice
+        <AvailableWorkFilterChoice
           label="Account"
           icon={<UsersIcon />}
           value={f.connectionId}
@@ -177,7 +178,7 @@ export function LinearWorkFilters({
           ]}
           onChange={(connectionId) => r.onChange({ connectionId })}
         />
-        <Choice
+        <AvailableWorkFilterChoice
           label="Team"
           icon={<LayersIcon />}
           value={f.teamId}
@@ -190,7 +191,7 @@ export function LinearWorkFilters({
           ]}
           onChange={(teamId) => r.onChange({ teamId })}
         />
-        <Choice
+        <AvailableWorkFilterChoice
           label="Project"
           disabled={f.itemKind === "project"}
           icon={<FolderIcon />}
@@ -202,7 +203,7 @@ export function LinearWorkFilters({
           ]}
           onChange={(projectId) => r.onChange({ projectId, unprojectedOnly: false })}
         />
-        <Choice
+        <AvailableWorkFilterChoice
           label="Project membership"
           disabled={f.itemKind === "project"}
           icon={<FolderIcon />}
@@ -218,7 +219,7 @@ export function LinearWorkFilters({
             })
           }
         />
-        <Choice
+        <AvailableWorkFilterChoice
           label="Status"
           icon={<CircleDotIcon />}
           value={f.state}
@@ -231,7 +232,7 @@ export function LinearWorkFilters({
           )}
           onChange={(state) => r.onChange({ state: state as typeof f.state })}
         />
-        <Choice
+        <AvailableWorkFilterChoice
           label="Relationship"
           icon={<UsersIcon />}
           value={f.relationship}
@@ -246,7 +247,7 @@ export function LinearWorkFilters({
             r.onChange({ relationship: relationship as typeof f.relationship })
           }
         />
-        <Choice
+        <AvailableWorkFilterChoice
           label="Sub-issues"
           disabled={f.itemKind === "project"}
           icon={<LayersIcon />}
@@ -254,7 +255,7 @@ export function LinearWorkFilters({
           choices={choices(subIssues)}
           onChange={(subIssues) => r.onChange({ subIssues: subIssues as typeof f.subIssues })}
         />
-        <Choice
+        <AvailableWorkFilterChoice
           label="Archived"
           icon={<FolderIcon />}
           value={f.includeArchived ? "include" : "exclude"}
@@ -264,7 +265,7 @@ export function LinearWorkFilters({
           ]}
           onChange={(value) => r.onChange({ includeArchived: value === "include" })}
         />
-        <Choice
+        <AvailableWorkFilterChoice
           label="Updated"
           icon={<CalendarDaysIcon />}
           value={f.updated}

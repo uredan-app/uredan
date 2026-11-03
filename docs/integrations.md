@@ -740,8 +740,16 @@ connection discovery lease, token refresh and identity checks, then replaces
 each selected project's active Boards set and each selected repository's
 active pull-request set through the fenced item repository. The
 `work_sources.available.list_v4` browser route and MCP tool read those stored
-projections only. Task capture, task links, Settings Available work
-composition, and provider payload retention remain separate slices. This work does not alter
+projections only. AZDO-06 adds the Azure DevOps tab in the existing Planner and
+Tasks Available work rail, explicit capture through
+`work_sources.items.create_task_v3` (Add, Add to... and a valid desktop drop),
+retained provenance in task details through `tasks.integration_sources.list_v3`,
+and local unlink with Undo through `tasks.integration_sources.detach_v3`. Capture
+commits task, placement, generic source link, bounded provenance snapshot and
+receipt in one owner transaction from an observation confirmed within 30
+minutes; Azure DevOps is never contacted or changed. Migration 0056 adds only
+`azure_devops_task_capture_receipts` and `azure_devops_task_source_snapshots`.
+Provider payload retention and write-back remain excluded. This work does not alter
 GitHub or Calendar storage, widen the GitHub v1 browser/MCP DTO, or activate
 product behavior. Durable policy scopes, source-link cutover, provider-neutral
 application capabilities, browser/MCP adapters, runtime gates, and rollout

@@ -85,9 +85,25 @@ async function boundedJson(response: Response, expired: Promise<never>): Promise
   }
 }
 
-export async function detachTaskIntegrationSourceV2(
+/** The v3 route accepts the same exact intent and also detaches Azure DevOps links. */
+export function detachTaskIntegrationSourceV3(
   input: TaskIntegrationSourceDetachV2Intent,
   options: { fetcher?: typeof fetch } = {}
+): Promise<TaskIntegrationSourceDetachV2Result> {
+  return detachTaskIntegrationSource(input, options, "v3");
+}
+
+export function detachTaskIntegrationSourceV2(
+  input: TaskIntegrationSourceDetachV2Intent,
+  options: { fetcher?: typeof fetch } = {}
+): Promise<TaskIntegrationSourceDetachV2Result> {
+  return detachTaskIntegrationSource(input, options, "v2");
+}
+
+async function detachTaskIntegrationSource(
+  input: TaskIntegrationSourceDetachV2Intent,
+  options: { fetcher?: typeof fetch },
+  version: "v2" | "v3"
 ): Promise<TaskIntegrationSourceDetachV2Result> {
   // Validate and copy before I/O even when callers did not use the builder.
   const intent = createTaskIntegrationSourceDetachV2Intent(input);
@@ -105,7 +121,7 @@ export async function detachTaskIntegrationSourceV2(
   try {
     response = await Promise.race([
       (options.fetcher ?? fetch)(
-        `/api/task-system/tasks/${encodeURIComponent(taskId)}/external-source/v2`,
+        `/api/task-system/tasks/${encodeURIComponent(taskId)}/external-source/${version}`,
         {
           method: "DELETE",
           credentials: "same-origin",

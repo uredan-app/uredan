@@ -2706,6 +2706,67 @@
       "exemption": null
     },
     {
+      "id": "work_sources.items.create_task_v3",
+      "description": "Explicitly capture one owned GitHub item, signed Linear issue/project, or freshly confirmed Azure DevOps work item or pull request into a canonical task; exact existing links retain their task and placement.",
+      "application": "work_sources.items.create_task_v3",
+      "authentication": "required",
+      "data": "user",
+      "mode": "write",
+      "inputSchema": "work_sources.items.create_task_v3.input.v1",
+      "outputSchema": "work_sources.items.create_task_v3.output.v1",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/work-sources/items/v3/task/route.ts",
+        "operation": "POST"
+      },
+      "mcp": {
+        "tool": "work_item_create_task_v3",
+        "scope": "tasks:write",
+        "additionalScopes": ["work-sources:read"]
+      },
+      "exemption": null
+    },
+    {
+      "id": "tasks.integration_sources.list_v3",
+      "description": "List retained Gmail, Linear and Azure DevOps sources for one owned task without credentials, provider payloads or private source content.",
+      "application": "tasks.integration_sources.list_v3",
+      "authentication": "required",
+      "data": "user",
+      "mode": "read",
+      "inputSchema": "tasks.integration_sources.list_v3.input.v1",
+      "outputSchema": "tasks.integration_sources.list_v3.output.v1",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/task-system/tasks/[taskId]/external-source/v3/route.ts",
+        "operation": "GET"
+      },
+      "mcp": {
+        "tool": "task_integration_sources_list_v3",
+        "scope": "tasks:read"
+      },
+      "exemption": null
+    },
+    {
+      "id": "tasks.integration_sources.detach_v3",
+      "description": "Detach one exact Gmail, Linear or Azure DevOps source locally with version and receipt checks, without changing the provider resource or the task.",
+      "application": "tasks.integration_sources.detach_v3",
+      "authentication": "required",
+      "data": "user",
+      "mode": "write",
+      "inputSchema": "tasks.integration_sources.detach_v3.input.v1",
+      "outputSchema": "tasks.integration_sources.detach_v3.output.v1",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/task-system/tasks/[taskId]/external-source/v3/route.ts",
+        "operation": "DELETE"
+      },
+      "mcp": {
+        "tool": "task_integration_source_detach_v3",
+        "scope": "tasks:write"
+      },
+      "exemption": null
+    },
+    {
       "id": "external_drafts.preview_v1",
       "description": "Validate and bind one complete owner-reviewed external draft to an exact task version and connected provider account without creating provider content.",
       "application": "external_drafts.preview_v1",

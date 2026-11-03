@@ -282,6 +282,7 @@ jobs:
           tests/integration-resources.integration.test.ts
           tests/integration-items.integration.test.ts
           tests/azure-devops-work.integration.test.ts
+          tests/azure-devops-capture.integration.test.ts
           tests/linear-storage.integration.test.ts
           tests/linear-credentials.integration.test.ts
           tests/linear-maintenance.integration.test.ts

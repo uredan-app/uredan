@@ -96,7 +96,7 @@ import type {
   TaskIntegrationSourceDetachV2Intent,
   TaskIntegrationSourceDetachV2Result
 } from "@/lib/task-integration-source-detach-client";
-import { LinearTaskSources } from "./linear-task-sources";
+import { AzureDevOpsTaskSources, LinearTaskSources } from "./linear-task-sources";
 import { LinearTaskIssueAction } from "./linear-task-issue-action";
 
 type TaskInspectorProps = {
@@ -1795,6 +1795,17 @@ function TaskInspector({
           onEligibilityChange={onLinearEligibilityChange}
           refreshRevision={linearSourceRevision}
           dispatchUnlink={dispatchSourceUnlink}
+        />
+
+        <AzureDevOpsTaskSources
+          taskId={task.id}
+          taskTitle={task.title}
+          ownerId={ownerId}
+          mode={mode}
+          online={online}
+          readOnly={readOnly || Boolean(task.trashed)}
+          completionFocusTarget={completionButtonRef}
+          refreshRevision={linearSourceRevision}
         />
 
         {task.origin ? (

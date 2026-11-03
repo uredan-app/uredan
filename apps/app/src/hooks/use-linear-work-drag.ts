@@ -1,6 +1,6 @@
 "use client";
 
-import type { LinearAvailableWorkItem } from "@uredan/ui";
+import type { AzureDevOpsAvailableWorkItem, LinearAvailableWorkItem } from "@uredan/ui";
 import {
   useCallback,
   useEffect,
@@ -16,22 +16,25 @@ import type { LinearWorkDropPlacement } from "@/lib/linear-work-drop-destination
 export const LINEAR_WORK_DRAG_TYPE = "application/x-uredan-linear-work-item";
 const CONTROLS =
   'a, button, input, textarea, select, label, summary, [contenteditable]:not([contenteditable="false"]), [role="button"], [role="link"], [data-no-drag]';
+type DraggableWorkItem = LinearAvailableWorkItem | AzureDevOpsAvailableWorkItem;
 type Input = {
   host: "planner" | "tasks";
+  /** The rendered Available work panel that owns the dragged rows. */
+  panelId?: string;
   ownerId: string | null;
   scopeKey: string;
   enabled: boolean;
   root: RefObject<HTMLElement | null>;
-  items: readonly LinearAvailableWorkItem[];
+  items: readonly DraggableWorkItem[];
   blockedItemIds: readonly string[];
   resolveDestination: (target: Element) => LinearWorkDropPlacement | null;
   capture: (
-    item: LinearAvailableWorkItem,
+    item: DraggableWorkItem,
     destination: AvailableWorkDestinationInput
   ) => Promise<unknown>;
   announce: (message: string) => void;
 };
-type Context = Pick<Input, "ownerId" | "scopeKey" | "host">;
+type Context = Pick<Input, "ownerId" | "scopeKey" | "host" | "panelId">;
 type Candidate = Context & { row: HTMLElement; id: string };
 type Session = Candidate & { payload: string; captureHandle: string; title: string };
 
@@ -41,16 +44,25 @@ function sameContext(context: Context, input: Input): boolean {
     Boolean(input.ownerId) &&
     context.ownerId === input.ownerId &&
     context.host === input.host &&
+    context.panelId === input.panelId &&
     context.scopeKey === input.scopeKey
   );
 }
-function eligible(input: Input, id: string): LinearAvailableWorkItem | null {
+function panelId(input: Pick<Input, "host" | "panelId">): string {
+  return input.panelId ?? `${input.host}-linear-available-work`;
+}
+// Linear binds a drag to its signed capture handle; Azure DevOps capture is
+// re-fenced by the server from the opaque item identity alone.
+function captureToken(item: DraggableWorkItem): string | null {
+  return item.provider === "linear"
+    ? item.providerState.type === "unknown"
+      ? null
+      : item.captureHandle
+    : item.id;
+}
+function eligible(input: Input, id: string): DraggableWorkItem | null {
   const item = input.items.find((item) => item.id === id);
-  return item &&
-    !item.stale &&
-    item.captureHandle &&
-    item.providerState.type !== "unknown" &&
-    !input.blockedItemIds.includes(id)
+  return item && !item.stale && captureToken(item) && !input.blockedItemIds.includes(id)
     ? item
     : null;
 }
@@ -78,9 +90,7 @@ export function useLinearWorkDrag(input: Input) {
       const row = previous.row.isConnected && root?.contains(previous.row) ? previous.row : null;
       (
         row?.querySelector<HTMLElement>("a[href], button:not(:disabled)") ??
-        root?.querySelector<HTMLElement>(
-          `#${current.current.host}-linear-available-work input[type="search"]`
-        )
+        root?.querySelector<HTMLElement>(`#${panelId(current.current)} input[type="search"]`)
       )?.focus();
     }
   }, []);
@@ -93,7 +103,8 @@ export function useLinearWorkDrag(input: Input) {
       sameContext(value, input) &&
       value.row.isConnected &&
       input.root.current?.contains(value.row) &&
-      item?.captureHandle === value.captureHandle
+      item &&
+      captureToken(item) === value.captureHandle
       ? { value, item }
       : null;
   }, []);
@@ -124,7 +135,7 @@ export function useLinearWorkDrag(input: Input) {
         !row ||
         !id ||
         !input.root.current?.contains(row) ||
-        !row.closest(`#${input.host}-linear-available-work`) ||
+        !row.closest(`#${panelId(input)}`) ||
         !eligible(input, id)
       )
         return;
@@ -132,6 +143,7 @@ export function useLinearWorkDrag(input: Input) {
         row,
         id,
         host: input.host,
+        panelId: input.panelId,
         ownerId: input.ownerId,
         scopeKey: input.scopeKey
       };
@@ -208,7 +220,7 @@ export function useLinearWorkDrag(input: Input) {
   }, [input.enabled, clear, validSession]);
 
   const start = useCallback(
-    (item: LinearAvailableWorkItem, event: DragEvent<HTMLElement>) => {
+    (item: DraggableWorkItem, event: DragEvent<HTMLElement>) => {
       const input = current.current;
       const press = candidate.current;
       const available = eligible(input, item.id);
@@ -227,7 +239,7 @@ export function useLinearWorkDrag(input: Input) {
       }
       const payload = JSON.stringify({
         version: 1,
-        provider: "linear",
+        provider: item.provider,
         itemId: item.id,
         sessionId: crypto.randomUUID()
       });
@@ -242,7 +254,7 @@ export function useLinearWorkDrag(input: Input) {
       session.current = {
         ...press,
         payload,
-        captureHandle: available.captureHandle!,
+        captureHandle: captureToken(available)!,
         title: available.title
       };
       setActive(true);

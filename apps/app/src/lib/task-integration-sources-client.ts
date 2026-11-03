@@ -116,3 +116,93 @@ export async function loadTaskIntegrationSourcesV2(
     throw new Error("Task sources could not be loaded. Try again.");
   }
 }
+
+function safeAzureDevOpsHref(value: string, number: number, kind: string): boolean {
+  try {
+    const url = new URL(value);
+    const host = url.hostname.toLowerCase();
+    const suffix =
+      kind === "work_item"
+        ? /\/_workitems\/edit\/([1-9]\d*)$/
+        : /\/_git\/[^/]+\/pullrequest\/([1-9]\d*)$/;
+    return (
+      url.protocol === "https:" &&
+      (host === "dev.azure.com" ||
+        /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.visualstudio\.com$/.test(host)) &&
+      !url.username &&
+      !url.password &&
+      !url.port &&
+      !url.search &&
+      !url.hash &&
+      suffix.exec(url.pathname)?.[1] === String(number)
+    );
+  } catch {
+    return false;
+  }
+}
+const azureDevOps = z
+  .object({
+    ...base,
+    kind: z.literal("azure_devops"),
+    itemKind: z.enum(["work_item", "pull_request"]),
+    number: z.number().int().positive().max(2147483647),
+    title: linearText(500),
+    typeLabel: linearText(128),
+    stateLabel: linearText(128),
+    organizationName: linearText(220),
+    projectName: linearText(220),
+    repositoryName: linearText(220).nullable(),
+    accountLabels: z.array(linearText(100)).max(25),
+    externalHref: z.url().max(2048).nullable(),
+    relationshipMode: z.enum(["created_from", "attached"]),
+    linkVersion: z.number().int().positive().max(2147483647)
+  })
+  .strict()
+  .superRefine((source, context) => {
+    if (
+      (source.itemKind === "work_item") !== (source.repositoryName === null) ||
+      (source.externalHref &&
+        !safeAzureDevOpsHref(source.externalHref, source.number, source.itemKind)) ||
+      (source.sourceState === "available" &&
+        (!source.externalHref || source.connectionState !== "connected")) ||
+      (source.sourceState === "unavailable" && source.externalHref !== null)
+    )
+      context.addIssue({ code: "custom", message: "Source availability and identity must agree." });
+  });
+
+export const taskIntegrationSourcesV3ClientSchema = z
+  .object({
+    taskId: uuid,
+    sources: z.array(z.discriminatedUnion("kind", [gmail, linear, azureDevOps])).max(100)
+  })
+  .strict();
+export type TaskIntegrationSourcesV3 = z.output<typeof taskIntegrationSourcesV3ClientSchema>;
+export type AzureDevOpsTaskIntegrationSource = Extract<
+  TaskIntegrationSourcesV3["sources"][number],
+  { kind: "azure_devops" }
+>;
+
+export async function loadTaskIntegrationSourcesV3(
+  taskId: string,
+  options: { signal?: AbortSignal; fetcher?: typeof fetch } = {}
+): Promise<TaskIntegrationSourcesV3> {
+  if (!uuid.safeParse(taskId).success) throw new Error("Choose a valid task to view sources.");
+  try {
+    const response = await (options.fetcher ?? fetch)(
+      `/api/task-system/tasks/${encodeURIComponent(taskId)}/external-source/v3`,
+      {
+        method: "GET",
+        cache: "no-store",
+        headers: { accept: "application/json" },
+        signal: options.signal
+      }
+    );
+    if (!response.ok) throw new Error();
+    const payload = taskIntegrationSourcesV3ClientSchema.safeParse(await response.json());
+    if (!payload.success || payload.data.taskId !== taskId) throw new Error();
+    return payload.data;
+  } catch (error) {
+    if (options.signal?.aborted) throw error;
+    throw new Error("Task sources could not be loaded. Try again.");
+  }
+}

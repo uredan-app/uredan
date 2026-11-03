@@ -133,7 +133,10 @@ describe("Linear native drag intent", () => {
     expect(payload).toMatchObject({ itemId: input.items[0]!.id, provider: "linear", version: 1 });
     expect(payload.sessionId).toMatch(/^[0-9a-f-]{36}$/);
     expect(transfer.types).toEqual([LINEAR_WORK_DRAG_TYPE]);
-    expect(transfer.getData(LINEAR_WORK_DRAG_TYPE)).not.toContain(input.items[0]!.captureHandle);
+    const [first] = input.items;
+    expect(transfer.getData(LINEAR_WORK_DRAG_TYPE)).not.toContain(
+      first?.provider === "linear" ? first.captureHandle : "unreachable"
+    );
     expect(current.active).toBe(true);
     expect(capture).not.toHaveBeenCalled();
     const over = await drop(transfer, target(), "dragover");
@@ -290,7 +293,9 @@ describe("Linear native drag intent", () => {
                     : change === "stale"
                       ? { stale: true }
                       : change === "unknown"
-                        ? { providerState: { ...item.providerState, type: "unknown" as const } }
+                        ? item.provider === "linear"
+                          ? { providerState: { ...item.providerState, type: "unknown" as const } }
+                          : {}
                         : {})
                 }
               ],

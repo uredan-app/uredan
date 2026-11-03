@@ -29,6 +29,7 @@ import {
   releaseLinearCaptureClaim,
   type LinearCaptureAuthority
 } from "./linear-capture";
+import { readAzureDevOpsCaptureCandidate } from "./azure-devops-work";
 import { addCalendarDays } from "../date";
 import { positionKeyFromLegacySortKey } from "../position";
 import {
@@ -38,6 +39,8 @@ import {
   externalWorkItems,
   gmailCaptureReceipts,
   linearTaskCaptureReceipts,
+  azureDevOpsTaskCaptureReceipts,
+  azureDevOpsTaskSourceSnapshots,
   gmailMessageSourceProjections,
   integrationConnections,
   integrationProviderSubjects,
@@ -173,6 +176,16 @@ export interface CreateLinearWorkResourceTaskInput extends CreateExternalWorkIte
   requestDigest: string;
   authority: LinearCaptureAuthority;
 }
+
+export type CreateAzureDevOpsWorkItemTaskInput = z.input<
+  typeof createAzureDevOpsWorkItemTaskInputSchema
+>;
+export type CreateAzureDevOpsWorkItemTaskResult = Readonly<{
+  taskId: string;
+  resourceId: string;
+  linkId: string;
+  result: "created" | "already_linked";
+}>;
 
 export type CreateLinearWorkResourceTaskResult = Readonly<{
   taskId: string;
@@ -974,6 +987,69 @@ const createExternalWorkItemTaskInputSchema = z
     }
   });
 
+const capturedTaskPlacementFields = {
+  requestDigest: z.string().regex(/^[a-f0-9]{64}$/),
+  plannedDate: createTaskInputSchema.shape.plannedDate,
+  backlogWeekStart: createTaskInputSchema.shape.backlogWeekStart,
+  dueDate: setTaskDueInputSchema.shape.dueDate.nullable().optional().default(null),
+  dueTime: setTaskDueInputSchema.shape.dueTime.nullable().optional().default(null)
+} as const;
+
+function validateCapturedTaskInput(
+  input: z.output<typeof createExternalWorkItemTaskInputSchema> & {
+    plannedDate: string | null;
+    backlogWeekStart: string | null;
+    dueDate: string | null;
+    dueTime: string | null;
+  },
+  context: z.RefinementCtx
+) {
+  const task = createTaskInputSchema.safeParse({
+    id: input.id,
+    title: input.title,
+    notes: input.notes,
+    plannedMinutes: input.plannedMinutes,
+    plannedStartMinutes: input.plannedStartMinutes,
+    priority: input.priority,
+    plannedDate: input.plannedDate,
+    backlogWeekStart: input.backlogWeekStart,
+    sortKey: input.sortKey
+  });
+  if (!task.success)
+    for (const issue of task.error.issues)
+      context.addIssue({ code: "custom", message: issue.message, path: issue.path });
+  if (input.dueTime !== null && input.dueDate === null)
+    context.addIssue({
+      code: "custom",
+      message: "A due time requires a due date.",
+      path: ["dueTime"]
+    });
+}
+
+// A null title means "use the freshly confirmed source title", resolved inside
+// the capture transaction from the same observation that authorizes it.
+const createAzureDevOpsWorkItemTaskInputSchema = z
+  .object({
+    ...createExternalWorkItemTaskInputSchema.shape,
+    ...capturedTaskPlacementFields,
+    title: createExternalWorkItemTaskInputSchema.shape.title.nullable(),
+    allowedItemKinds: z
+      .array(z.enum(["work_item", "pull_request"]))
+      .min(1)
+      .max(2)
+  })
+  .strict()
+  .superRefine((input, context) => {
+    if (input.beforeTaskId && input.afterTaskId)
+      context.addIssue({
+        code: "custom",
+        message: "A destination can use a before or after anchor, not both."
+      });
+    if (new Set(input.labelIds).size !== input.labelIds.length)
+      context.addIssue({ code: "custom", message: "Label IDs must be unique." });
+    validateCapturedTaskInput({ ...input, title: input.title ?? "Source title" }, context);
+  });
+
 const createLinearWorkResourceTaskInputSchema = createExternalWorkItemTaskInputSchema
   .safeExtend({
     requestDigest: z.string().regex(/^[a-f0-9]{64}$/),
@@ -1539,7 +1615,7 @@ export function createTaskRepository<TQueryResult extends PgQueryResultHKT = PgQ
   async function detachSource(
     ownerIdValue: string,
     inputValue: DetachIntegrationSourceInput,
-    version: 1 | 2
+    version: 1 | 2 | 3
   ): Promise<{ taskId: string; linkId: string; detached: true }> {
     const ownerId = z.uuid().parse(ownerIdValue);
     const input = (
@@ -1549,6 +1625,7 @@ export function createTaskRepository<TQueryResult extends PgQueryResultHKT = PgQ
             expectedLinkVersion: z.number().int().positive().max(2_147_483_647)
           })
     ).parse(inputValue);
+    // v3 hashes as v2 for Gmail/Linear links so a v2 receipt replays under v3.
     const requestHash = stableMutationHash(version === 1 ? input : { version: 2, ...input });
     return runTaskTransaction(database, async (taskDatabase) => {
       await reconcileOwnerTaskChanges(taskDatabase, ownerId);
@@ -1590,11 +1667,15 @@ export function createTaskRepository<TQueryResult extends PgQueryResultHKT = PgQ
             eq(taskIntegrationSourceLinks.taskId, input.taskId),
             inArray(
               taskIntegrationSourceLinks.provider,
-              version === 1 ? ["gmail"] : ["gmail", "linear"]
+              version === 1
+                ? ["gmail"]
+                : version === 2
+                  ? ["gmail", "linear"]
+                  : ["gmail", "linear", "azure_devops"]
             ),
             eq(taskIntegrationSourceLinks.state, "active"),
             eq(taskIntegrationSourceLinks.version, input.expectedLinkVersion),
-            version === 2 ? lt(taskIntegrationSourceLinks.version, 2_147_483_647) : undefined
+            version >= 2 ? lt(taskIntegrationSourceLinks.version, 2_147_483_647) : undefined
           )
         )
         .returning({ id: taskIntegrationSourceLinks.id });
@@ -2537,6 +2618,262 @@ export function createTaskRepository<TQueryResult extends PgQueryResultHKT = PgQ
       });
     },
 
+    async getAzureDevOpsTaskCaptureReceipt(
+      ownerIdValue: string,
+      idempotencyKeyValue: string,
+      requestDigestValue: string
+    ): Promise<CreateAzureDevOpsWorkItemTaskResult | null> {
+      const ownerId = z.uuid().parse(ownerIdValue).toLowerCase();
+      const idempotencyKey = z.uuid().parse(idempotencyKeyValue);
+      const requestDigest = z
+        .string()
+        .regex(/^[a-f0-9]{64}$/)
+        .parse(requestDigestValue);
+      const [receipt] = await database
+        .select({
+          taskId: azureDevOpsTaskCaptureReceipts.taskId,
+          resourceId: azureDevOpsTaskCaptureReceipts.resourceId,
+          linkId: azureDevOpsTaskCaptureReceipts.linkId,
+          requestDigest: azureDevOpsTaskCaptureReceipts.requestDigest,
+          created: azureDevOpsTaskCaptureReceipts.created
+        })
+        .from(azureDevOpsTaskCaptureReceipts)
+        .where(
+          and(
+            eq(azureDevOpsTaskCaptureReceipts.ownerId, ownerId),
+            eq(azureDevOpsTaskCaptureReceipts.idempotencyKey, idempotencyKey)
+          )
+        )
+        .limit(1);
+      if (!receipt) return null;
+      if (receipt.requestDigest !== requestDigest)
+        throw new TaskConflictError("The idempotency key was already used for another change.");
+      return {
+        taskId: receipt.taskId,
+        resourceId: receipt.resourceId,
+        linkId: receipt.linkId,
+        result: receipt.created ? "created" : "already_linked"
+      };
+    },
+
+    /**
+     * Creates one task linked to an exact Azure DevOps item in one owner
+     * transaction: canonical source lock, receipt replay, existing-link
+     * return, fresh-observation check, task/placement/order, link, provenance
+     * snapshot, and receipt commit together. Azure is never contacted.
+     */
+    async createFromAzureDevOpsWorkItem(
+      ownerIdValue: string,
+      inputValue: CreateAzureDevOpsWorkItemTaskInput
+    ): Promise<CreateAzureDevOpsWorkItemTaskResult> {
+      const ownerId = z.uuid().parse(ownerIdValue).toLowerCase();
+      const input = createAzureDevOpsWorkItemTaskInputSchema.parse(inputValue);
+      const unavailable = () =>
+        new TaskConflictError(
+          "The Azure DevOps item is no longer available. Reload and try again."
+        );
+      return runTaskTransaction(database, async (taskDatabase) => {
+        // Connection, resource and item writers take 31; every task writer 0.
+        await taskDatabase.execute(
+          sql`select pg_advisory_xact_lock(hashtextextended(${ownerId}::text, 31))`
+        );
+        await taskDatabase.execute(
+          sql`select pg_advisory_xact_lock(hashtextextended(${ownerId}::text, 0))`
+        );
+        const scoped = taskDatabase as unknown as Database;
+        await assertLinearCaptureOwnerAvailable(scoped, ownerId);
+        const [receipt] = await taskDatabase
+          .select({
+            taskId: azureDevOpsTaskCaptureReceipts.taskId,
+            resourceId: azureDevOpsTaskCaptureReceipts.resourceId,
+            linkId: azureDevOpsTaskCaptureReceipts.linkId,
+            requestDigest: azureDevOpsTaskCaptureReceipts.requestDigest,
+            created: azureDevOpsTaskCaptureReceipts.created
+          })
+          .from(azureDevOpsTaskCaptureReceipts)
+          .where(
+            and(
+              eq(azureDevOpsTaskCaptureReceipts.ownerId, ownerId),
+              eq(azureDevOpsTaskCaptureReceipts.idempotencyKey, input.idempotencyKey)
+            )
+          )
+          .limit(1);
+        if (receipt) {
+          if (receipt.requestDigest !== input.requestDigest)
+            throw new TaskConflictError("The idempotency key was already used for another change.");
+          return {
+            taskId: receipt.taskId,
+            resourceId: receipt.resourceId,
+            linkId: receipt.linkId,
+            result: receipt.created ? "created" : "already_linked"
+          };
+        }
+        const [resource] = await taskDatabase
+          .select({ lifecycle: integrationSourceResources.lifecycleState })
+          .from(integrationSourceResources)
+          .where(
+            and(
+              eq(integrationSourceResources.ownerId, ownerId),
+              eq(integrationSourceResources.id, input.itemId),
+              eq(integrationSourceResources.provider, "azure_devops"),
+              inArray(integrationSourceResources.resourceType, ["work_item", "pull_request"])
+            )
+          )
+          .limit(1)
+          .for("update");
+        if (!resource || resource.lifecycle !== "available") throw unavailable();
+        const [existingLink] = await taskDatabase
+          .select({ id: taskIntegrationSourceLinks.id, taskId: tasks.id })
+          .from(taskIntegrationSourceLinks)
+          .innerJoin(
+            tasks,
+            and(eq(tasks.ownerId, ownerId), eq(tasks.id, taskIntegrationSourceLinks.taskId))
+          )
+          .where(
+            and(
+              eq(taskIntegrationSourceLinks.ownerId, ownerId),
+              eq(taskIntegrationSourceLinks.resourceId, input.itemId),
+              eq(taskIntegrationSourceLinks.provider, "azure_devops"),
+              eq(taskIntegrationSourceLinks.state, "active")
+            )
+          )
+          .limit(1)
+          .for("update");
+        if (existingLink) {
+          await taskDatabase.insert(azureDevOpsTaskCaptureReceipts).values({
+            ownerId,
+            idempotencyKey: input.idempotencyKey,
+            requestDigest: input.requestDigest,
+            resourceId: input.itemId,
+            taskId: existingLink.taskId,
+            linkId: existingLink.id,
+            created: false
+          });
+          return {
+            taskId: existingLink.taskId,
+            resourceId: input.itemId,
+            linkId: existingLink.id,
+            result: "already_linked"
+          };
+        }
+        const candidate = await readAzureDevOpsCaptureCandidate(
+          scoped,
+          ownerId,
+          input.itemId,
+          input.allowedItemKinds
+        );
+        if (!candidate) throw unavailable();
+        await reconcileOwnerTaskChanges(taskDatabase, ownerId);
+        if (input.labelIds.length > 0) {
+          const labels = await taskDatabase
+            .select({ id: taskLabels.id })
+            .from(taskLabels)
+            .where(
+              and(
+                eq(taskLabels.ownerId, ownerId),
+                inArray(taskLabels.id, input.labelIds),
+                isNull(taskLabels.archivedAt),
+                input.listId === null
+                  ? isNull(taskLabels.listId)
+                  : eq(taskLabels.listId, input.listId)
+              )
+            );
+          if (labels.length !== input.labelIds.length) {
+            throw new TaskConflictError("A selected label is unavailable for this destination.");
+          }
+        }
+        const placement = {
+          plannedDate: input.plannedDate,
+          backlogWeekStart: input.backlogWeekStart
+        };
+        const anchoredPlanKey = await anchoredSortKey(taskDatabase, ownerId, {
+          beforeTaskId: input.beforeTaskId,
+          afterTaskId: input.afterTaskId,
+          placement,
+          listId: input.listId,
+          organization: false
+        });
+        const anchoredOrganizationKey = await anchoredSortKey(taskDatabase, ownerId, {
+          beforeTaskId: input.beforeTaskId,
+          afterTaskId: input.afterTaskId,
+          placement,
+          listId: input.listId,
+          organization: true
+        });
+        const task = await createTaskRecord(
+          taskDatabase,
+          ownerId,
+          {
+            id: input.id,
+            title: input.title ?? candidate.title,
+            notes: input.notes,
+            plannedMinutes: input.plannedMinutes,
+            plannedStartMinutes: input.plannedStartMinutes,
+            priority: input.priority,
+            plannedDate: input.plannedDate,
+            backlogWeekStart: input.backlogWeekStart,
+            sortKey: anchoredPlanKey ?? input.sortKey
+          },
+          {
+            listId: input.listId,
+            organizationSortKey: anchoredOrganizationKey ?? input.organizationSortKey,
+            dueDate: input.dueDate,
+            dueTime: input.dueTime
+          }
+        );
+        if (input.labelIds.length > 0) {
+          await taskDatabase
+            .insert(taskLabelAssignments)
+            .values(input.labelIds.map((labelId) => ({ ownerId, taskId: task.id, labelId })));
+        }
+        const [link] = await taskDatabase
+          .insert(taskIntegrationSourceLinks)
+          .values({
+            ownerId,
+            taskId: task.id,
+            resourceId: input.itemId,
+            provider: "azure_devops",
+            relationshipMode: "created_from",
+            directionPolicyVersion: "azure-devops.read-only.v1"
+          })
+          .returning({ id: taskIntegrationSourceLinks.id });
+        if (!link) throw new TaskConflictError("The source link could not be created.");
+        const snapshot = {
+          itemKind: candidate.itemKind,
+          sourceNumber: candidate.number,
+          title: candidate.title,
+          typeLabel: candidate.typeLabel,
+          stateLabel: candidate.stateLabel,
+          organizationLabel: candidate.organizationName,
+          projectLabel: candidate.projectName,
+          repositoryLabel: candidate.repositoryName,
+          externalUrl: candidate.externalUrl,
+          lastConfirmedAt: candidate.lastConfirmedAt,
+          updatedAt: sql`clock_timestamp()`
+        };
+        await taskDatabase
+          .insert(azureDevOpsTaskSourceSnapshots)
+          .values({ ownerId, resourceId: input.itemId, ...snapshot })
+          .onConflictDoUpdate({
+            target: [
+              azureDevOpsTaskSourceSnapshots.ownerId,
+              azureDevOpsTaskSourceSnapshots.resourceId
+            ],
+            set: snapshot
+          });
+        await taskDatabase.insert(azureDevOpsTaskCaptureReceipts).values({
+          ownerId,
+          idempotencyKey: input.idempotencyKey,
+          requestDigest: input.requestDigest,
+          resourceId: input.itemId,
+          taskId: task.id,
+          linkId: link.id,
+          created: true
+        });
+        return { taskId: task.id, resourceId: input.itemId, linkId: link.id, result: "created" };
+      });
+    },
+
     async createFromGmailCurrentMessage(
       ownerIdValue: string,
       inputValue: CreateGmailCurrentMessageTaskInput
@@ -3093,6 +3430,10 @@ export function createTaskRepository<TQueryResult extends PgQueryResultHKT = PgQ
 
     detachIntegrationSourceV2(ownerId: string, input: DetachIntegrationSourceInput) {
       return detachSource(ownerId, input, 2);
+    },
+
+    detachIntegrationSourceV3(ownerId: string, input: DetachIntegrationSourceInput) {
+      return detachSource(ownerId, input, 3);
     },
 
     async unlinkExternalWorkItem(
