@@ -50,7 +50,8 @@ test("rejects an unauthenticated scheduled run without leaking its schedule", as
   for (const route of [
     "/api/cron/purge-import-previews",
     "/api/cron/purge-external-draft-commands",
-    "/api/cron/purge-gmail-oauth-transactions"
+    "/api/cron/purge-gmail-oauth-transactions",
+    "/api/cron/purge-slack-oauth-transactions"
   ]) {
     const response = await request.get(`${APP_URL}${route}`);
 

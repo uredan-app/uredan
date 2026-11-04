@@ -28,6 +28,10 @@
       "schedule": "45 * * * *"
     },
     {
+      "path": "/api/cron/purge-slack-oauth-transactions",
+      "schedule": "50 * * * *"
+    },
+    {
       "path": "/api/cron/purge-task-attachments",
       "schedule": "20 4 * * *"
     },
