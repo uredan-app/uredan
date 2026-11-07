@@ -274,7 +274,7 @@ describe("shared product components", () => {
     );
 
     expect(calculatePlannedRepeatMinutes(previews)).toBe(45);
-    expect(html).toContain('aria-label="45 minutes remaining planned time"');
+    expect(html).toContain('aria-label="45 minutes remaining planned time, 45m"');
     expect(html).toContain('title="Planned repeat"');
     expect(html).not.toContain(">Planned repeat<");
     expect(html).toContain("Bring the metrics");
@@ -312,14 +312,14 @@ describe("shared product components", () => {
       <DayColumn dateLabel="Yesterday" tasks={[]} remainingMinutes={null} isPast />
     );
 
-    expect(loaded).toContain('aria-label="45 minutes remaining planned time"');
+    expect(loaded).toContain('aria-label="45 minutes remaining planned time, 45m"');
     expect(loaded).toContain(">45m</button>");
-    expect(empty).toContain('aria-label="0 minutes remaining planned time"');
+    expect(empty).toContain('aria-label="0 minutes remaining planned time, 0m"');
     expect(empty).toContain(">0m</button>");
     expect(pastEmpty).not.toContain('data-slot="day-column-planned-time"');
-    expect(pastLoaded).toContain('aria-label="45 minutes remaining planned time"');
+    expect(pastLoaded).toContain('aria-label="45 minutes remaining planned time, 45m"');
     expect(pastLoaded).toContain(">45m</button>");
-    expect(pastCompleted).toContain('aria-label="0 minutes remaining planned time"');
+    expect(pastCompleted).toContain('aria-label="0 minutes remaining planned time, 0m"');
     expect(pastCompleted).toContain(">0m</button>");
     expect(pastUnavailable).toContain('aria-label="Planned time unavailable"');
     expect(pastUnavailable).toContain(">—</span>");
@@ -926,7 +926,7 @@ describe("shared product components", () => {
       />
     );
 
-    expect(html).toContain(`aria-label="Expand checklist for ${task.title}: 1 of 2 complete"`);
+    expect(html).toContain(`aria-label="Expand checklist for ${task.title}: 1 of 2 complete, 1/2"`);
     expect(html).toContain('aria-expanded="false"');
     expect(html).not.toContain("Checklist editor");
   });

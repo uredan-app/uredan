@@ -308,14 +308,24 @@ function TaskDurationPicker({
   const draftRevision = useRef(0);
   const openRef = useRef(false);
   const durationInputRef = useRef<HTMLInputElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
   const valueLabel = pending
     ? "Estimating"
     : value
       ? formatPlannedDuration(value, "long")
       : "Not set";
-  const label = taskTitle
+  const visibleValue = value
+    ? formatPlannedDuration(value, trigger === "field" ? "long" : "compact")
+    : pending
+      ? trigger === "field"
+        ? "Estimating planned time"
+        : ""
+      : "No planned time";
+  const contextLabel = taskTitle
     ? `Planned time for ${taskTitle}: ${valueLabel}`
     : `Planned time: ${valueLabel}`;
+  const label =
+    visibleValue && visibleValue !== valueLabel ? `${contextLabel}, ${visibleValue}` : contextLabel;
 
   async function saveMinutes(minutes: number | null) {
     if (disabled || busy) return;
@@ -382,6 +392,7 @@ function TaskDurationPicker({
       }}
     >
       <PopoverTrigger
+        ref={triggerRef}
         disabled={disabled}
         aria-label={label}
         aria-busy={pending || undefined}
@@ -425,6 +436,14 @@ function TaskDurationPicker({
         )}
       </PopoverTrigger>
       <PopoverContent
+        finalFocus={() => {
+          const trigger = triggerRef.current;
+          // A closing animation must not steal focus from the next picker.
+          const nextTrigger = trigger?.ownerDocument.querySelector(
+            '[data-slot="popover-trigger"][aria-expanded="true"]'
+          );
+          return nextTrigger && nextTrigger !== trigger ? false : trigger;
+        }}
         align="start"
         aria-busy={busy || undefined}
         initialFocus={durationInputRef}

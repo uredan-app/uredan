@@ -128,11 +128,11 @@ export const Default: Story = {
     onCorrectCompletedTiming.mockClear();
     const canvas = within(canvasElement);
     const block = canvas.getByRole("button", {
-      name: /Prepare the launch brief, scheduled at 09:00/
+      name: /09:00.*Prepare the launch brief/
     });
     await expect(block).toHaveAttribute("data-timeline-fixed", "true");
     await expect(block).toHaveAttribute("data-timeline-tone", "theme");
-    await expect(block).toHaveAccessibleName(
+    await expect(block).toHaveAccessibleDescription(
       /High priority, List Launch, Labels Focus, Waiting, Customer/
     );
     const metadata = block.querySelector<HTMLElement>("[data-timeline-task-metadata]")!;
@@ -248,7 +248,7 @@ export const ListOrderAroundLateScheduledStart: Story = {
     const canvas = within(canvasElement);
     await expect(
       canvas.getByRole("button", {
-        name: /Automatic task after scheduled work, automatic at 22:05/
+        name: /22:05.*Automatic task after scheduled work/
       })
     ).toBeVisible();
   }
@@ -272,8 +272,11 @@ export const CompletedHistory: Story = {
     onOpenTask.mockClear();
     const canvas = within(canvasElement);
     const completed = canvas.getByRole("button", {
-      name: /Send the signed agreement, completed at 11:30, estimated duration 30 minutes/
+      name: /Completed.*Send the signed agreement/
     });
+    await expect(completed).toHaveAccessibleDescription(
+      /Send the signed agreement, completed.*estimated duration 30 minutes/
+    );
     await expect(completed).toHaveAttribute("data-timeline-completed", "true");
     await expect(completed).toHaveAttribute("data-timeline-tone", "muted");
     await expect(completed).toHaveAttribute(
@@ -310,8 +313,11 @@ export const CompletedScheduledHistory: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const completed = canvas.getByRole("button", {
-      name: /Send the signed agreement, completed, scheduled at 10:00, estimated duration 30 minutes/
+      name: /10:00.*Completed.*Send the signed agreement/
     });
+    await expect(completed).toHaveAccessibleDescription(
+      /Send the signed agreement, completed.*estimated duration 30 minutes/
+    );
     await expect(completed).toHaveAttribute("data-timeline-completed", "true");
     await expect(within(completed).getByText("10:00–10:30 · Completed")).toBeVisible();
   }
@@ -340,7 +346,7 @@ export const LinkedCalendarTask: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const linkedTask = canvas.getByRole("button", {
-      name: /Weekly planning call, scheduled at 09:30.*Created from Google Calendar/
+      name: /09:30.*Weekly planning call.*Google Calendar/
     });
     await expect(linkedTask).toBeVisible();
     await expect(within(linkedTask).getByText("Google Calendar")).toBeVisible();

@@ -869,7 +869,7 @@ function TaskCard({
                   type="button"
                   aria-expanded={checklistExpanded}
                   aria-controls={checklistRegionId}
-                  aria-label={`${checklistExpanded ? "Collapse" : "Expand"} checklist for ${task.title}: ${task.checklistProgress.completed} of ${task.checklistProgress.total} complete`}
+                  aria-label={`${checklistExpanded ? "Collapse" : "Expand"} checklist for ${task.title}: ${task.checklistProgress.completed} of ${task.checklistProgress.total} complete, ${task.checklistProgress.completed}/${task.checklistProgress.total}`}
                   data-task-checklist-trigger
                   className="inline-flex h-11 min-w-11 items-center gap-1 rounded-md px-2 text-[0.6875rem] text-muted-foreground outline-none hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring sm:h-8 sm:min-w-0"
                   onClick={() => setChecklistExpanded((current) => !current)}

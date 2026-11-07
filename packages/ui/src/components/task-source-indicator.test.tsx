@@ -282,7 +282,7 @@ describe("taskSourceAccessibleName", () => {
         { action: true, additionalSources: 2 }
       )
     ).toBe(
-      "Open Linear issue: SYN-42 · Review planner interactions for Weekly product review. Linked to Linear. Plus 2 more sources in task details."
+      "Open Linear issue: SYN-42 · Review planner interactions +2 for Weekly product review. Linked to Linear. Plus 2 more sources in task details."
     );
   });
 

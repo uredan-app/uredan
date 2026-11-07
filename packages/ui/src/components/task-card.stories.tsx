@@ -164,7 +164,7 @@ export const FixedStart: Story = {
       name: `Scheduled time for ${task.title}: 15:20`
     });
     const duration = canvas.getByRole("button", {
-      name: `Planned time for ${task.title}: 45 minutes`
+      name: new RegExp(`^Planned time for ${task.title}: 45 minutes`)
     });
     const timeValue = timeTrigger.querySelector<HTMLElement>("span")!;
     const durationValue = duration.querySelector<HTMLElement>("span")!;
@@ -216,7 +216,7 @@ export const DurationOnlyTimingRow: Story = {
     const timeRow = canvasElement.querySelector<HTMLElement>('[data-slot="task-card-time-row"]')!;
     const title = canvas.getByText(task.title, { exact: true });
     const duration = canvas.getByRole("button", {
-      name: `Planned time for ${task.title}: 45 minutes`
+      name: new RegExp(`^Planned time for ${task.title}: 45 minutes`)
     });
     const durationValue = duration.querySelector<HTMLElement>("span")!;
 
@@ -253,7 +253,7 @@ export const AutomaticDurationPending: Story = {
     const canvas = within(canvasElement);
     const timeRow = canvasElement.querySelector<HTMLElement>('[data-slot="task-card-time-row"]')!;
     const duration = canvas.getByRole("button", {
-      name: `Planned time for ${task.title}: Estimating`
+      name: new RegExp(`^Planned time for ${task.title}: Estimating`)
     });
 
     await expect(timeRow).toBeVisible();
@@ -287,7 +287,7 @@ export const AutomaticDurationPendingNarrow: Story = {
     const canvas = within(canvasElement);
     const title = canvas.getByText(task.title, { exact: true });
     const duration = canvas.getByRole("button", {
-      name: `Planned time for ${task.title}: Estimating`
+      name: new RegExp(`^Planned time for ${task.title}: Estimating`)
     });
 
     await expect(duration.getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
@@ -327,7 +327,7 @@ export const LibraryDateAndChecklistDuration: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const date = canvas.getByRole("button", {
-      name: `Planned date for ${task.title}: Wednesday, August 19, 2026`
+      name: new RegExp(`^Planned date for ${task.title}: Wednesday, August 19, 2026`)
     });
     const dateIcon = date.querySelector<SVGElement>("svg")!;
     const dateValue = date.querySelector<HTMLElement>("span")!;
@@ -816,7 +816,7 @@ export const InteractiveChecklist: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const trigger = canvas.getByRole("button", {
-      name: `Expand checklist for ${task.title}: 1 of 2 complete`
+      name: new RegExp(`^Expand checklist for ${task.title}: 1 of 2 complete`)
     });
     await expect(trigger).toBeVisible();
     await expect(trigger).toHaveTextContent("1/2");
@@ -1307,7 +1307,7 @@ export const UnsetControlsStayVisibleWithOpenPicker: Story = {
     const card = canvas.getByRole("article");
     canvas.getByRole("button", { name: `View details for ${task.title}` }).focus();
     const duration = await canvas.findByRole("button", {
-      name: `Planned time for ${task.title}: Not set`
+      name: new RegExp(`^Planned time for ${task.title}: Not set`)
     });
     const before = duration.getBoundingClientRect();
     await userEvent.click(duration);
@@ -1385,11 +1385,13 @@ export const NestedPickerKeepsAncestorControlsVisible: Story = {
     const canvas = within(canvasElement);
     const body = within(canvasElement.ownerDocument.body);
     await userEvent.click(
-      canvas.getByRole("button", { name: `Expand checklist for ${task.title}: 0 of 2 complete` })
+      canvas.getByRole("button", {
+        name: new RegExp(`^Expand checklist for ${task.title}: 0 of 2 complete`)
+      })
     );
     canvas.getByRole("button", { name: "View details for Draft outline" }).focus();
     const duration = await canvas.findByRole("button", {
-      name: "Planned time for Draft outline: Not set"
+      name: /^Planned time for Draft outline: Not set/
     });
     const before = duration.getBoundingClientRect();
     await userEvent.hover(duration);
@@ -1530,7 +1532,7 @@ export const NarrowLongTitle: Story = {
       name: "View details for Prepare the unusually detailed weekly review with every open question and decision"
     });
     const duration = canvas.getByRole("button", {
-      name: "Planned time for Prepare the unusually detailed weekly review with every open question and decision: 45 minutes"
+      name: /^Planned time for Prepare the unusually detailed weekly review with every open question and decision: 45 minutes/
     });
     const durationValue = duration.querySelector<HTMLElement>("span")!;
     const completion = canvas.getByRole("button", {

@@ -104,9 +104,10 @@ function TaskDayPicker({
   const selectedOption = options.find((option) => option.value === value);
   const actionOptions = options.filter((option) => option.value !== value);
   const fieldLabel = selectedOption?.label ?? (typeof value === "string" ? value : triggerLabel);
+  const visibleTriggerLabel = trigger === "field" ? fieldLabel : triggerText;
   const accessibleTriggerLabel =
-    trigger === "field" && fieldLabel !== triggerLabel
-      ? `${triggerLabel}: ${fieldLabel}`
+    visibleTriggerLabel && visibleTriggerLabel !== triggerLabel
+      ? `${triggerLabel}: ${visibleTriggerLabel}`
       : triggerLabel;
   const selectedDate = parseDateOnly(value);
   const initialCalendarMonth =

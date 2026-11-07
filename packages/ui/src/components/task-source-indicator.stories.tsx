@@ -164,7 +164,7 @@ export const MultipleSourcesCompact: Story = {
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    const link = canvas.getByRole("link", { name: /Plus 2 more sources in task details\.$/ });
+    const link = canvas.getByRole("link", { name: /Plus 2 more sources in task details\./ });
     await expect(canvas.getByText("+2")).toBeVisible();
     await expect(link).toHaveAttribute("href", "https://github.com/uredan-app/uredan/issues/344");
   }

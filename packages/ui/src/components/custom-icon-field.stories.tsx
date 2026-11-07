@@ -33,10 +33,10 @@ type Story = StoryObj<typeof meta>;
 export const StandardIcon: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await expect(canvas.getByLabelText("Upload a custom label icon")).toBeEnabled();
+    await expect(canvas.getByLabelText("Upload icon: custom label icon")).toBeEnabled();
     // Nothing is stored yet, so removal would be a pointless write.
     await expect(
-      canvas.getByRole("button", { name: "Remove the custom label icon" })
+      canvas.getByRole("button", { name: "Use standard icon: remove the custom label icon" })
     ).toBeDisabled();
   }
 };
@@ -55,7 +55,9 @@ export const UploadedIcon: Story = {
   },
   play: async ({ canvasElement, args }) => {
     const canvas = within(canvasElement);
-    await userEvent.click(canvas.getByRole("button", { name: "Remove the custom label icon" }));
+    await userEvent.click(
+      canvas.getByRole("button", { name: "Use standard icon: remove the custom label icon" })
+    );
     await expect(args.onRemove).toHaveBeenCalled();
   }
 };
@@ -65,14 +67,14 @@ export const Saving: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await expect(canvas.getByText("Saving…")).toBeVisible();
-    await expect(canvas.getByLabelText("Upload a custom label icon")).toBeDisabled();
+    await expect(canvas.getByLabelText("Saving…: custom label icon")).toBeDisabled();
   }
 };
 
 export const KeyboardFocus: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    const input = canvas.getByLabelText("Upload a custom label icon");
+    const input = canvas.getByLabelText("Upload icon: custom label icon");
     // The input is visually hidden, so its styled label must carry the focus ring.
     input.focus();
     await expect(input).toHaveFocus();
@@ -87,7 +89,7 @@ export const Offline: Story = {
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await expect(canvas.getByLabelText("Upload a custom label icon")).toBeDisabled();
+    await expect(canvas.getByLabelText("Upload icon: custom label icon")).toBeDisabled();
     await expect(
       canvas.getByText("Connect to the internet to change a custom label icon.")
     ).toBeVisible();

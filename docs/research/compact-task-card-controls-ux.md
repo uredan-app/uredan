@@ -1848,3 +1848,54 @@ remaining-work days stay collapsed, review days stay expanded.
 - Re-run DayColumn stories, shared UI tests, focused Planner completion
   journeys, formatting, architecture, MCP parity, lint, typecheck, and the app
   build.
+
+## 2026-11-07 accessible visible-value labels
+
+### User outcome and existing journey
+
+People using speech input and screen readers must be able to identify the same
+compact property, date, progress, work-kind, source, and icon controls that a
+sighted user sees. These are existing frequent Planner and task-editing paths;
+entry, completion, cancellation, and the standard flow retain zero extra steps.
+The adjacent regression surface includes picker focus return, calendar day
+selection, Timeline keyboard placement, read-only rows, and narrow touch targets.
+
+### Evidence and options
+
+Revalidated ADR 0017 and the accepted compact-control and keyboard-accessibility
+research against the shared components, their interaction stories, and PR #756's
+browser logs. Storybook 10.6.6 resolves axe-core 4.14, which makes the visible-label
+check report abbreviated values and names that omit other visible text. The
+local Calendar stories reproduce the failures. This repairs the exact accepted
+patterns; a new workflow or competitor comparison would not change the choice.
+Brand guidance, the Stone tokens, Figtree, logo assets, icons, and radii remain
+applicable. The existing public primitives already have colocated stories.
+
+Keeping mismatched names or disabling the accessibility rule was rejected.
+Expanding visible labels was rejected because it changes compact-row density.
+Keep the visible controls and include their actual text in accessible names;
+use visible Timeline content as its name and retain fuller instructions as a
+description. Closing the duration picker explicitly returns focus to its
+trigger unless another picker is already open, preserving rapid property edits. Calendar day names retain date context with numeric day values.
+
+### State and input contract
+
+Desktop and 375 px layouts, pointer, touch, keyboard shortcuts, tab order,
+Escape, and focus return keep their existing semantics. Loading, empty,
+disabled, read-only, offline, pending, and error states receive the same naming
+repair whenever their control is rendered. Reduced motion remains immediate;
+no new animation or destructive action is introduced. Existing optimistic
+rollback, ownership, server authority, and browser/MCP capabilities are
+unchanged: accessible labels and focus are presentation only.
+
+### Verification plan
+
+Run all shared Storybook interaction and accessibility cases, including compact
+and field variants, unset values, custom-icon saving/disabled states, numeric
+calendar selection, nested pickers, source counts, and Timeline metadata. Retain
+assertions for picker save/Escape focus return and responsive control geometry.
+Then run the root formatting, architecture, environment, MCP, recovery, lint,
+type, unit, database, Storybook build, production-build, and browser smoke gates.
+Use the existing CI PostgreSQL and desktop/mobile browser lanes as final merge
+qualification. Live production identities are unnecessary for this mock-data
+presentation repair.

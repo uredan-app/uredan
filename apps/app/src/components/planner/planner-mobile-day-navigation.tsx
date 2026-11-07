@@ -120,11 +120,13 @@ export function PlannerMobileDayNavigation({
               ? "Planned time loading"
               : `${formatPlannedDuration(remainingMinutes, "long")} remaining planned time`;
           const compactDate = format(parseISO(date), "MMM d");
+          const visibleDayLabel = `${getPlannerDayLabel(date, today)} ${compactDate} ${remainingMinutes === null ? "—" : formatPlannedDuration(remainingMinutes)}`;
+          const dayAccessibleLabel = `${dateLabels[date] ?? date}: ${visibleDayLabel}`;
           const content = (
             <>
               <span className="block text-[0.6875rem] font-semibold leading-4">
                 {getPlannerDayLabel(date, today)}
-              </span>
+              </span>{" "}
               <span
                 aria-hidden="true"
                 className={cn(
@@ -134,7 +136,7 @@ export function PlannerMobileDayNavigation({
               >
                 <span data-mobile-day-date className="truncate">
                   {compactDate}
-                </span>
+                </span>{" "}
                 <span data-mobile-day-time className="shrink-0 tabular-nums">
                   {remainingMinutes === null ? "—" : formatPlannedDuration(remainingMinutes)}
                 </span>
@@ -161,7 +163,7 @@ export function PlannerMobileDayNavigation({
                   planningAction={date === today ? planningAction : undefined}
                   align="center"
                   triggerContent={content}
-                  triggerAriaLabel={dateLabels[date] ?? date}
+                  triggerAriaLabel={dayAccessibleLabel}
                   triggerAriaDescription={`${accessibleRemainingTime}. Show task progress`}
                   triggerAriaCurrent="date"
                   openOnHover={false}
@@ -170,7 +172,7 @@ export function PlannerMobileDayNavigation({
               ) : (
                 <button
                   type="button"
-                  aria-label={dateLabels[date] ?? date}
+                  aria-label={dayAccessibleLabel}
                   aria-description={accessibleRemainingTime}
                   aria-current={active ? "date" : undefined}
                   disabled={active}

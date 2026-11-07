@@ -109,11 +109,11 @@ test("plans a day from its contextual header with full-height cards, movement, r
   await expectNoDocumentOverflow(page);
 
   const block = timeline.getByRole("button", {
-    name: /Shape the day before it shapes you, automatic at 10:05/
+    name: /10:05.*Shape the day before it shapes you/
   });
   await expect(block).toBeVisible();
   await expect(block).not.toHaveAttribute("data-timeline-fixed");
-  await expect(block).toHaveAccessibleName(/High priority/);
+  await expect(block).toHaveAccessibleDescription(/High priority/);
   await expect(block.locator("[data-timeline-task-metadata]")).toContainText("High");
   await block.click();
   const taskDetails = plannerTaskInspector(page);
@@ -129,7 +129,7 @@ test("plans a day from its contextual header with full-height cards, movement, r
   await block.focus();
   await page.keyboard.press("ArrowUp");
   const fixedBlock = timeline.getByRole("button", {
-    name: /Shape the day before it shapes you, scheduled at 10:00/
+    name: /10:00.*Shape the day before it shapes you/
   });
   await expect(fixedBlock).toBeFocused();
   await expect(fixedBlock).toHaveAttribute("data-timeline-fixed", "true");
@@ -147,7 +147,7 @@ test("plans a day from its contextual header with full-height cards, movement, r
   });
   await expect(fixedStart).toHaveCSS("color", warningColor);
   const automaticBlock = timeline.getByRole("button", {
-    name: /Review launch notes, automatic/
+    name: /^\d{2}:\d{2}.*Review launch notes/
   });
   expect(
     await fixedBlock.evaluate((element) => getComputedStyle(element).backgroundColor)
@@ -217,7 +217,7 @@ test("plans a day from its contextual header with full-height cards, movement, r
     .click();
   await expect(
     timeline.getByRole("button", {
-      name: /Shape the day before it shapes you, automatic at 10:05/
+      name: /10:05.*Shape the day before it shapes you/
     })
   ).toBeVisible();
   await expect(plannerActionStatus(page)).toContainText(
@@ -288,7 +288,7 @@ test("reorders full Plan task cards and drops one onto a snapped scheduled start
   await expect(
     page
       .getByRole("region", { name: "24-hour day plan" })
-      .getByRole("button", { name: /Review launch notes, scheduled at 11:30/ })
+      .getByRole("button", { name: /11:30.*Review launch notes/ })
   ).toBeVisible();
   await expect(
     planList.locator('[data-task-id="demo-review"] [data-task-card-start-time="11:30"]')
@@ -326,9 +326,7 @@ test("creates a scheduled task by dragging empty Timeline space", async ({ page 
   await title.fill("Deep work block");
   await page.keyboard.press("Enter");
 
-  await expect(
-    timeline.getByRole("button", { name: /Deep work block, scheduled at 14:00/ })
-  ).toBeVisible();
+  await expect(timeline.getByRole("button", { name: /14:00.*Deep work block/ })).toBeVisible();
   await expect(
     page.locator("[data-day-plan-task-list]").getByText("Deep work block", { exact: true })
   ).toBeVisible();
@@ -352,23 +350,23 @@ test("reorders completed Plan cards and restacks their Timeline times", async ({
   await expect(timeline).toBeVisible();
 
   const focusBlock = timeline.getByRole("button", {
-    name: /Shape the day before it shapes you, automatic/
+    name: /^\d{2}:\d{2}.*Shape the day before it shapes you/
   });
   await focusBlock.focus();
   await page.keyboard.press("ArrowUp");
   await expect(
     timeline.getByRole("button", {
-      name: /Shape the day before it shapes you, scheduled at 10:00/
+      name: /10:00.*Shape the day before it shapes you/
     })
   ).toBeVisible();
 
   const reviewBlock = timeline.getByRole("button", {
-    name: /Review launch notes, automatic/
+    name: /^\d{2}:\d{2}.*Review launch notes/
   });
   await reviewBlock.focus();
   await page.keyboard.press("ArrowUp");
   await expect(
-    timeline.getByRole("button", { name: /Review launch notes, scheduled at/ })
+    timeline.getByRole("button", { name: /^\d{2}:\d{2}.*Review launch notes/ })
   ).toBeVisible();
 
   const planList = page.locator("[data-day-plan-task-list]");
@@ -409,11 +407,11 @@ test("reorders completed Plan cards and restacks their Timeline times", async ({
   await expect(taskRows.nth(0)).toHaveAttribute("data-task-id", "demo-review");
   await expect(taskRows.nth(1)).toHaveAttribute("data-task-id", "demo-focus");
   await expect(
-    page.getByRole("button", { name: /Review launch notes, completed, scheduled at 10:00/ })
+    page.getByRole("button", { name: /10:00.*Completed.*Review launch notes/ })
   ).toBeVisible();
   await expect(
     page.getByRole("button", {
-      name: /Shape the day before it shapes you, completed, scheduled at 10:25/
+      name: /10:25.*Completed.*Shape the day before it shapes you/
     })
   ).toBeVisible();
   await expect(
@@ -435,14 +433,12 @@ test("keeps scheduled task cards in chronological order", async ({ page }, testI
 
   await schedulePlanTaskAt(page, "demo-focus", 780);
   await expect(
-    page.getByRole("button", { name: /Shape the day before it shapes you, scheduled at 13:00/ })
+    page.getByRole("button", { name: /13:00.*Shape the day before it shapes you/ })
   ).toBeVisible();
-  const reviewBlock = page.getByRole("button", { name: /Review launch notes, automatic at 13:45/ });
+  const reviewBlock = page.getByRole("button", { name: /13:45.*Review launch notes/ });
   await reviewBlock.focus();
   await page.keyboard.press("ArrowUp");
-  await expect(
-    page.getByRole("button", { name: /Review launch notes, scheduled at 13:40/ })
-  ).toBeFocused();
+  await expect(page.getByRole("button", { name: /13:40.*Review launch notes/ })).toBeFocused();
 
   const reviewCard = page
     .locator("[data-day-plan-task-list]")
@@ -579,7 +575,7 @@ test("toggles the selected-day timeline beside the desktop planner and preserves
   );
 
   const timelineTask = panel.getByRole("button", {
-    name: /Shape the day before it shapes you, automatic at 10:05/
+    name: /10:05.*Shape the day before it shapes you/
   });
   await timelineTask.click();
   const inspector = page.getByRole("dialog", {
@@ -741,7 +737,7 @@ test("schedules a Braindump thought dropped straight onto the Plan timeline", as
   await expect(
     page
       .getByRole("region", { name: "24-hour day plan" })
-      .getByRole("button", { name: /Book the dentist appointment, scheduled at 12:30/ })
+      .getByRole("button", { name: /12:30.*Book the dentist appointment/ })
   ).toBeVisible();
   await expect(
     page.locator(
@@ -1133,7 +1129,7 @@ test("keeps assigned duration and scheduled time in one leading row", async ({
   await dayPlanButton(page).click();
   const timeline = page.getByLabel("24-hour day plan");
   const automaticBlock = timeline.getByRole("button", {
-    name: /Shape the day before it shapes you, automatic at 10:05/
+    name: /10:05.*Shape the day before it shapes you/
   });
   await automaticBlock.focus();
   await page.keyboard.press("ArrowUp");

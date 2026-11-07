@@ -201,7 +201,7 @@ export const ProgressiveDetails: Story = {
     await expect(canvas.getByText("Planned")).toBeVisible();
     await expect(canvas.getByText("Due")).toBeVisible();
     await expect(canvas.getByText("Planned time")).toBeVisible();
-    await expect(canvas.getByRole("button", { name: "Planned time: Not set" })).toBeVisible();
+    await expect(canvas.getByRole("button", { name: /^Planned time: Not set/ })).toBeVisible();
     await expect(canvas.getByRole("heading", { name: "Labels" })).toBeVisible();
     await userEvent.click(listTrigger);
     await userEvent.click(await body.findByRole("option", { name: "Work" }));

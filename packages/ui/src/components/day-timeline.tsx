@@ -1528,7 +1528,7 @@ export function DayTimeline({
                           task.completed ? "muted" : task.fixed ? "theme" : "neutral"
                         }
                         title={task.title}
-                        aria-label={
+                        aria-description={
                           task.completed
                             ? `${task.title}, ${completedDescription}, estimated duration ${duration} minutes${timelineTaskMetadataDescription(task)}${overlapDescription}.${readOnly || pending ? "" : ` Use Up and Down arrows to move by ${planningIncrementMinutes} minutes; hold Shift to move by one hour.`}`
                             : `${task.title}, ${task.fixed ? "scheduled" : "automatic"} at ${formatTimelineTime(start)} for ${duration} minutes${due == null ? "" : `, due ${formatTimelineTime(due)}`}${timelineTaskMetadataDescription(task)}${overlapDescription}.${readOnly || pending ? "" : ` Use Up and Down arrows to move by ${planningIncrementMinutes} minutes; hold Shift to move by one hour.`}`

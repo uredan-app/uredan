@@ -367,7 +367,9 @@ function DayTimeBreakdown({
         openOnHover={openOnHover}
         delay={250}
         closeDelay={120}
-        aria-label={triggerAriaLabel ?? accessibleTotal}
+        aria-label={
+          triggerAriaLabel ?? `${accessibleTotal}, ${formatPlannedDuration(resolvedTotalMinutes)}`
+        }
         aria-description={triggerAriaDescription ?? `Show task progress for ${dateLabel}`}
         aria-current={triggerAriaCurrent}
         title={`Show task progress for ${dateLabel}`}
