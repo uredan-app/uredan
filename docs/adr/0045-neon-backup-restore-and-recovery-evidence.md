@@ -82,3 +82,15 @@ counts stays in the operator's private incident record.
 - A drill proves that production data can be restored and is intact inside
   Neon. It does not prove that Uredan could rebuild on another platform, which
   would need a logical export this decision deliberately does not add.
+
+## Implementation notes — 2026-11-08
+
+Setup failures before the database verifier produces evidence use ledger
+evidence version `0`, a digest of the private attempt record, and a mandatory
+`fail` verdict. These records preserve failed attempts and cannot count as
+current database-verification proof.
+
+Neon now documents a separate seven-day recovery period for eligible deleted
+projects. The runbook records the current provider limits and integration
+reconfiguration requirements. Neither that provider mechanism nor an
+independent export is covered by the accepted isolated-branch drill.
