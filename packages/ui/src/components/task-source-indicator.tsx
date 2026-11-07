@@ -214,10 +214,11 @@ export function taskSourceAccessibleName(
   options: { action?: boolean; additionalSources?: number } = {}
 ): string {
   const state = stateLabels[source.state];
-  const detail = sourceDetail(source);
+  const detail =
+    sourceDetail(source) || (options.additionalSources ? providerLabels[source.provider] : "");
   return `${options.action ? "Open " : ""}${sourceHeading(source)}${state ? `, ${state}` : ""}${
     detail ? `: ${detail}` : ""
-  } for ${taskTitle}. ${taskSourceRelationshipCopy(source)}.${moreSources(
+  }${options.additionalSources ? ` +${options.additionalSources}` : ""} for ${taskTitle}. ${taskSourceRelationshipCopy(source)}.${moreSources(
     options.additionalSources ?? 0
   )}`;
 }

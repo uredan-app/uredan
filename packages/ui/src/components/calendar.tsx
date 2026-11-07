@@ -15,6 +15,7 @@ function Calendar({
   buttonVariant = "ghost",
   locale,
   formatters,
+  labels,
   components,
   style,
   ...props
@@ -38,6 +39,18 @@ function Calendar({
       }}
       captionLayout={captionLayout}
       locale={locale}
+      labels={{
+        labelDayButton: (date, modifiers) => {
+          const dateLabel = date.toLocaleDateString(locale?.code ?? "en-US", {
+            weekday: "long",
+            month: "long",
+            day: "numeric",
+            year: "numeric"
+          });
+          return `${modifiers.today ? "Today, " : ""}${dateLabel}${modifiers.selected ? ", selected" : ""}`;
+        },
+        ...labels
+      }}
       formatters={{
         formatMonthDropdown: (date) => date.toLocaleString(locale?.code, { month: "short" }),
         ...formatters

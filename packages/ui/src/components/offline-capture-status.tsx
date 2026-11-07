@@ -59,7 +59,7 @@ function OfflineCaptureStatus({
         className={cn(buttonVariants({ variant: "outline", size: "sm" }), "gap-1.5", className)}
         aria-label={`${online ? "Sync" : "Offline"} status, ${items.length} ${
           items.length === 1 ? "capture" : "captures"
-        } waiting`}
+        } waiting, ${online ? "Sync" : "Offline"} · ${items.length} waiting`}
       >
         {attentionCount > 0 ? (
           <AlertTriangleIcon aria-hidden="true" />

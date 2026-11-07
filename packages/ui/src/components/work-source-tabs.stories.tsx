@@ -192,7 +192,7 @@ export const RailJourney: Story = {
       canvas.queryByText("Active GitHub items not yet linked to a task.")
     ).not.toBeInTheDocument();
     await expect(canvas.getByRole("tab", { name: "Issues" })).toBeVisible();
-    await expect(canvas.getByRole("tab", { name: "Pull requests" })).toBeVisible();
+    await expect(canvas.getByRole("tab", { name: "PRs, Pull requests" })).toBeVisible();
     await expect(
       canvas.getByRole("button", { name: "Filter GitHub work, no additional filters" })
     ).toBeVisible();

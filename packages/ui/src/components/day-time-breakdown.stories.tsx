@@ -54,7 +54,7 @@ export const Default: Story = {
     const canvas = within(canvasElement);
     const body = within(canvasElement.ownerDocument.body);
     const trigger = canvas.getByRole("button", {
-      name: "2 hours 15 minutes remaining planned time"
+      name: "2 hours 15 minutes remaining planned time, 2h 15m"
     });
 
     await userEvent.hover(trigger);
@@ -132,7 +132,9 @@ export const WithoutDurations: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const body = within(canvasElement.ownerDocument.body);
-    await userEvent.click(canvas.getByRole("button", { name: "0 minutes remaining planned time" }));
+    await userEvent.click(
+      canvas.getByRole("button", { name: "0 minutes remaining planned time, 0m" })
+    );
     const dialog = body.getByRole("dialog", { name: "Task progress" });
     await waitFor(() => expect(dialog).toBeVisible());
     await expect(within(dialog).getByText("0 of 1 task completed", { exact: true })).toBeVisible();
@@ -160,7 +162,9 @@ export const CompletedOnly: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const body = within(canvasElement.ownerDocument.body);
-    await userEvent.click(canvas.getByRole("button", { name: "0 minutes remaining planned time" }));
+    await userEvent.click(
+      canvas.getByRole("button", { name: "0 minutes remaining planned time, 0m" })
+    );
     const dialog = body.getByRole("dialog", { name: "Task progress" });
     await waitFor(() => expect(dialog).toBeVisible());
     await expect(within(dialog).getByText("1 of 1 task completed", { exact: true })).toBeVisible();
@@ -175,7 +179,9 @@ export const Empty: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const body = within(canvasElement.ownerDocument.body);
-    await userEvent.click(canvas.getByRole("button", { name: "0 minutes remaining planned time" }));
+    await userEvent.click(
+      canvas.getByRole("button", { name: "0 minutes remaining planned time, 0m" })
+    );
     await waitFor(() =>
       expect(body.getByText("No tasks to summarize for this day.")).toBeVisible()
     );
@@ -196,13 +202,13 @@ export const NarrowTouchTarget: Story = {
   args: {
     triggerContent: (
       <>
-        <span className="block text-xs font-semibold">Today</span>
+        <span className="block text-xs font-semibold">Today</span>{" "}
         <span aria-hidden="true" className="mt-0.5 block text-[0.6875rem] font-normal">
           2h 15m
         </span>
       </>
     ),
-    triggerAriaLabel: "Monday, July 27, 2026",
+    triggerAriaLabel: "Monday, July 27, 2026: Today 2h 15m",
     triggerAriaDescription: "2 hours 15 minutes remaining planned time. Show task progress",
     triggerAriaCurrent: "date",
     openOnHover: false,
@@ -215,10 +221,10 @@ export const NarrowTouchTarget: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const trigger = canvas.getByRole("button", {
-      name: "Monday, July 27, 2026"
+      name: "Monday, July 27, 2026: Today 2h 15m"
     });
     await expect(trigger).toHaveAttribute("aria-current", "date");
-    await expect(trigger).toHaveTextContent("Today2h 15m");
+    await expect(trigger).toHaveTextContent("Today 2h 15m");
     const bounds = trigger.getBoundingClientRect();
     expect(bounds.width).toBeGreaterThanOrEqual(44);
     expect(bounds.height).toBeGreaterThanOrEqual(44);

@@ -830,7 +830,7 @@ export function AvailableWorkPanel<T extends AvailableWorkSourceItem = GithubAva
                 </Tabs.Tab>
                 <Tabs.Tab
                   value="pull_request"
-                  aria-label="Pull requests"
+                  aria-label="PRs, Pull requests"
                   disabled={!azureDevOps?.itemKinds.includes("pull_request")}
                   className={githubKindTabClassName}
                 >
@@ -864,7 +864,7 @@ export function AvailableWorkPanel<T extends AvailableWorkSourceItem = GithubAva
               <>
                 <Tabs.Tab
                   value="pull_request"
-                  aria-label="Pull requests"
+                  aria-label="PRs, Pull requests"
                   disabled={!onItemKindChange}
                   className={githubKindTabClassName}
                 >
@@ -873,7 +873,7 @@ export function AvailableWorkPanel<T extends AvailableWorkSourceItem = GithubAva
                 </Tabs.Tab>
                 <Tabs.Tab
                   value="discussion"
-                  aria-label="Discussions"
+                  aria-label="Discuss, Discussions"
                   disabled={!onItemKindChange}
                   className={githubKindTabClassName}
                 >

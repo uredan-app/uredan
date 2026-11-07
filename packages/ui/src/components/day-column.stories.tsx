@@ -78,7 +78,7 @@ export const Today: Story = {
     await expect(canvasElement.querySelector('[data-slot="day-column-content"]')).toHaveClass(
       "md:scroll-fade"
     );
-    await expect(canvas.getByLabelText("45 minutes remaining planned time")).toHaveTextContent(
+    await expect(canvas.getByLabelText("45 minutes remaining planned time, 45m")).toHaveTextContent(
       "45m"
     );
     await userEvent.type(
@@ -124,7 +124,9 @@ export const Empty: Story = {
     await expect(
       canvas.getByRole("region", { name: "Monday, July 27, 2026 tasks" })
     ).toHaveAttribute("tabindex", "-1");
-    await expect(canvas.getByLabelText("0 minutes remaining planned time")).toHaveTextContent("0m");
+    await expect(canvas.getByLabelText("0 minutes remaining planned time, 0m")).toHaveTextContent(
+      "0m"
+    );
     await expect(canvas.getByRole("textbox", { name: /Add task to/ })).toBeVisible();
     await expect(canvas.queryByText("A clear day")).not.toBeInTheDocument();
     await expect(canvasElement.querySelector('[data-slot="empty-state"]')).not.toBeInTheDocument();
@@ -197,7 +199,7 @@ export const PlannedRepeatPreviews: Story = {
     await expect(canvas.queryByText("Planned repeat")).not.toBeInTheDocument();
     await expect(canvas.queryByText("A clear day")).not.toBeInTheDocument();
     await expect(
-      canvas.getByLabelText("1 hour 30 minutes remaining planned time")
+      canvas.getByLabelText("1 hour 30 minutes remaining planned time, 1h 30m")
     ).toHaveTextContent("1h 30m");
     firePointerSwipe(preview, { x: 260, y: 220 }, { x: 180, y: 220 });
     await expect(args.onSwipeNext).toHaveBeenCalledTimes(1);
@@ -293,7 +295,7 @@ export const PastDay: Story = {
     const completedDisclosure = canvas.getByRole("button", { name: "Completed, 1" });
 
     await expect(day).toHaveAttribute("data-past", "true");
-    await expect(canvas.getByLabelText("45 minutes remaining planned time")).toHaveTextContent(
+    await expect(canvas.getByLabelText("45 minutes remaining planned time, 45m")).toHaveTextContent(
       "45m"
     );
     await expect(getComputedStyle(completedDisclosure.parentElement!).borderTopWidth).toBe("0px");
@@ -375,7 +377,7 @@ export const ContextualPlanAction: Story = {
     await waitFor(() => expect(getComputedStyle(action!).opacity).toBe("0"));
     button.focus();
     await waitFor(() => expect(getComputedStyle(action!).opacity).toBe("1"));
-    await expect(canvas.getByLabelText("45 minutes remaining planned time")).toBeVisible();
+    await expect(canvas.getByLabelText("45 minutes remaining planned time, 45m")).toBeVisible();
   }
 };
 

@@ -68,8 +68,11 @@ export const Duration: Story = {
     const canvas = within(canvasElement);
     const body = within(canvasElement.ownerDocument.body);
     const trigger = canvas.getByRole("button", {
-      name: "Planned time for Prepare weekly review: 45 minutes"
+      name: /^Planned time for Prepare weekly review: 45 minutes/
     });
+    await expect(trigger).toHaveAccessibleName(
+      "Planned time for Prepare weekly review: 45 minutes, 45m"
+    );
     await expect(trigger).toHaveTextContent("45m");
     await userEvent.click(trigger);
     const dialog = body.getByRole("dialog", { name: "Planned time" });
@@ -125,7 +128,7 @@ export const DurationSuggestion: Story = {
     const body = within(canvasElement.ownerDocument.body);
     await userEvent.click(
       canvas.getByRole("button", {
-        name: "Planned time for Prepare weekly review: 45 minutes"
+        name: /^Planned time for Prepare weekly review: 45 minutes/
       })
     );
     const dialog = body.getByRole("dialog", { name: "Planned time" });
@@ -163,7 +166,7 @@ export const DurationClear: Story = {
     const body = within(canvasElement.ownerDocument.body);
     await userEvent.click(
       canvas.getByRole("button", {
-        name: "Planned time for Prepare weekly review: 45 minutes"
+        name: /^Planned time for Prepare weekly review: 45 minutes/
       })
     );
     const dialog = body.getByRole("dialog", { name: "Planned time" });
@@ -194,7 +197,7 @@ export const LongDuration: Story = {
     const canvas = within(canvasElement);
     const body = within(canvasElement.ownerDocument.body);
     const trigger = canvas.getByRole("button", {
-      name: "Planned time for Prepare weekly review: 6 hours 45 minutes"
+      name: /^Planned time for Prepare weekly review: 6 hours 45 minutes/
     });
     await expect(trigger).toHaveTextContent("6h 45m");
     await userEvent.click(trigger);
@@ -218,7 +221,7 @@ export const InvalidDuration: Story = {
     invalidDurationUpdate.mockClear();
     const canvas = within(canvasElement);
     const body = within(canvasElement.ownerDocument.body);
-    await userEvent.click(canvas.getByRole("button", { name: "Planned time: Not set" }));
+    await userEvent.click(canvas.getByRole("button", { name: /^Planned time: Not set/ }));
     await userEvent.type(body.getByLabelText("Duration"), "24h 1m");
     await userEvent.click(body.getByRole("button", { name: "Save" }));
     const error = body.getByRole("alert");
@@ -241,7 +244,7 @@ export const DurationSaveError: Story = {
     rejectedDurationUpdate.mockClear();
     const canvas = within(canvasElement);
     const body = within(canvasElement.ownerDocument.body);
-    const trigger = canvas.getByRole("button", { name: "Planned time: 45 minutes" });
+    const trigger = canvas.getByRole("button", { name: /^Planned time: 45 minutes/ });
     await userEvent.click(trigger);
     const duration = body.getByLabelText("Duration");
     await userEvent.clear(duration);
@@ -263,7 +266,7 @@ export const UnsetDuration: Story = {
     const canvas = within(canvasElement);
     const body = within(canvasElement.ownerDocument.body);
     const trigger = canvas.getByRole("button", {
-      name: "Planned time for Prepare weekly review: Not set"
+      name: /^Planned time for Prepare weekly review: Not set/
     });
     await expect(trigger).toBeVisible();
     await userEvent.click(trigger);
@@ -290,7 +293,7 @@ export const DurationPendingEstimate: Story = {
     const canvas = within(canvasElement);
     const body = within(canvasElement.ownerDocument.body);
     const trigger = canvas.getByRole("button", {
-      name: "Planned time for Prepare weekly review: Estimating"
+      name: /^Planned time for Prepare weekly review: Estimating/
     });
     await expect(trigger).toHaveAttribute("aria-busy", "true");
     await expect(trigger).toBeEnabled();
@@ -318,7 +321,7 @@ export const DurationPendingReducedMotion: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const trigger = canvas.getByRole("button", {
-      name: "Planned time for Prepare weekly review: Estimating"
+      name: /^Planned time for Prepare weekly review: Estimating/
     });
     await expect(trigger.querySelector("svg")).toHaveClass("motion-reduce:animate-none");
   }
@@ -350,7 +353,7 @@ export const FieldTriggers: Story = {
       })
     ).toHaveTextContent("High priority");
     const durationTrigger = canvas.getByRole("button", {
-      name: "Planned time for Prepare weekly review: 6 hours 45 minutes"
+      name: /^Planned time for Prepare weekly review: 6 hours 45 minutes/
     });
     await expect(durationTrigger).toHaveTextContent("6 hours 45 minutes");
     await userEvent.click(durationTrigger);

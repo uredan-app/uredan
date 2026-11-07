@@ -118,7 +118,7 @@ export const CompactDate: Story = {
     const canvas = within(canvasElement);
     await expect(
       canvas.getByRole("button", {
-        name: "Due date for Prepare weekly review: Due today, Tuesday, July 28, 2026"
+        name: "Due date for Prepare weekly review: Due today, Tuesday, July 28, 2026: Jul 28"
       })
     ).toHaveTextContent("Jul 28");
   }

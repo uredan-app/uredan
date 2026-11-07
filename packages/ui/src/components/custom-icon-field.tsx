@@ -63,7 +63,7 @@ export function CustomIconField({
           <input
             type="file"
             className="sr-only"
-            aria-label={`Upload a custom ${subject} icon`}
+            aria-label={`${saving ? "Saving…" : "Upload icon"}: custom ${subject} icon`}
             accept="image/png,image/jpeg,image/webp"
             disabled={unavailable}
             onChange={(event) => {
@@ -77,7 +77,7 @@ export function CustomIconField({
           type="button"
           size="sm"
           variant="ghost"
-          aria-label={`Remove the custom ${subject} icon`}
+          aria-label={`Use standard icon: remove the custom ${subject} icon`}
           disabled={unavailable || !hasCustomIcon}
           onClick={onRemove}
         >

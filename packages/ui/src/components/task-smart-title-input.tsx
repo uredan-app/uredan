@@ -297,7 +297,7 @@ export function TaskSmartTitleInput({
                 ) : (
                   <TaskPriorityIndicator priority={option.selection.priority} decorative />
                 )}
-                <span className="min-w-0 flex-1 truncate">{option.name}</span>
+                <span className="min-w-0 flex-1 truncate">{option.name}</span>{" "}
                 <span className="shrink-0 text-xs text-muted-foreground">{option.kindLabel}</span>
               </button>
             );

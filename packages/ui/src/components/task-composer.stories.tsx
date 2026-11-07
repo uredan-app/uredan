@@ -60,7 +60,7 @@ async function expectActionEmphasis(canvasElement: HTMLElement) {
   const input = canvas.getByRole("textbox", { name: "Add task to Tuesday" });
   const neutralActions = [
     canvas.getByRole("button", { name: "Priority: No priority" }),
-    canvas.getByRole("button", { name: "Planned time: Not set" }),
+    canvas.getByRole("button", { name: /^Planned time: Not set/ }),
     canvas.getByRole("combobox", { name: "List for new task: No list" }),
     canvas.getByRole("button", { name: "Due date for new task: Not set" }),
     canvas.getByRole("button", { name: "Labels for new task: No labels" }),
@@ -148,7 +148,7 @@ export const DraftProperties: Story = {
 
     await userEvent.type(input, "Prepare review");
     await expect(canvas.getByRole("button", { name: "Priority: No priority" })).toBeVisible();
-    await expect(canvas.getByRole("button", { name: "Planned time: Not set" })).toBeVisible();
+    await expect(canvas.getByRole("button", { name: /^Planned time: Not set/ })).toBeVisible();
     await expect(
       canvas.getByRole("button", { name: "Due date for new task: Not set" })
     ).toBeVisible();
@@ -162,10 +162,10 @@ export const DraftProperties: Story = {
 
     await userEvent.click(canvas.getByRole("button", { name: "Priority: No priority" }));
     await userEvent.click(body.getByRole("button", { name: "High priority" }));
-    await userEvent.click(canvas.getByRole("button", { name: "Planned time: Not set" }));
+    await userEvent.click(canvas.getByRole("button", { name: /^Planned time: Not set/ }));
     await userEvent.click(body.getByRole("button", { name: "30m" }));
     await userEvent.click(canvas.getByRole("button", { name: "Due date for new task: Not set" }));
-    await userEvent.click(body.getByRole("button", { name: "Today" }));
+    await userEvent.click(body.getByRole("button", { name: /^Today/ }));
     await userEvent.click(canvas.getByRole("combobox", { name: "List for new task: No list" }));
     await userEvent.click(await body.findByRole("option", { name: "Work" }));
     await userEvent.click(canvas.getByRole("button", { name: "Labels for new task: No labels" }));
@@ -269,7 +269,7 @@ export const OfflineLocalTaskFieldsRemainEditable: Story = {
     await userEvent.type(input, "Capture this offline");
 
     await expect(canvas.getByRole("button", { name: "Priority: No priority" })).toBeEnabled();
-    await expect(canvas.getByRole("button", { name: "Planned time: Not set" })).toBeEnabled();
+    await expect(canvas.getByRole("button", { name: /^Planned time: Not set/ })).toBeEnabled();
     await expect(
       canvas.getByRole("button", { name: "Due date for new task: Not set" })
     ).toBeEnabled();
