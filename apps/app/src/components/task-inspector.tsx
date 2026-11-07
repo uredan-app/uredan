@@ -1,6 +1,7 @@
 "use client";
 
 import { errorMessage } from "@/lib/error-message";
+import type { TaskPreparationIntent } from "@/lib/planner-mutations";
 import { openCodexTaskHandoff } from "@/lib/codex-task-deep-link";
 import { copyTaskAssistantHandoff } from "@/lib/task-assistant-handoff";
 import {
@@ -123,7 +124,7 @@ type TaskInspectorProps = {
   readOnly: boolean;
   planningDisabled?: boolean;
   planningDisabledReason?: string;
-  prepareTask?: (task: PlannerTask) => Promise<PlannerTask>;
+  prepareTask?: (task: PlannerTask, intent?: TaskPreparationIntent) => Promise<PlannerTask>;
   labelOptions?: readonly TaskLabelOption[];
   onSetLabels?: (
     task: PlannerTask,

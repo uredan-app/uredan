@@ -7,6 +7,7 @@ import { useTaskCreationDrafts } from "@/hooks/use-task-creation-drafts";
 import type { OfflineCaptureSignOutState } from "@/lib/offline-sign-out";
 import { BRAINDUMP_GROUP, placementForGroup, type PlannerTask } from "@/lib/planner";
 import { createPlannerReplica } from "@/lib/planner-replica";
+import { waitForPlannerReplicaCreateAcknowledgement } from "@/lib/planner-mutations";
 import { assignQuickAddLabels } from "@/lib/quick-add-labels";
 import { createDueDateOptions } from "@/lib/task-date-options";
 import { attachDraftsToTask } from "@/lib/task-attachments-client";
@@ -31,6 +32,11 @@ import { PlusIcon } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
+import {
+  catalogRefreshFailureNotice,
+  isOfflineCatalogFailure
+} from "./task-client/task-client-catalog";
+
 export type RouteQuickAddProps = {
   offlineReplicaOwnerId: string | null;
   offlineReplicaSessionBinding: string | null;
@@ -50,7 +56,7 @@ export type RouteQuickAddOfflineQueueState = OfflineCaptureSignOutState &
   }>;
 
 type TaskListPayload = {
-  lists: Array<QuickAddListOption & { archivedAt: string | null }>;
+  lists: Array<QuickAddListOption & { archivedAt: string | null; version: number }>;
 };
 
 type TaskLabelPayload = {
@@ -93,6 +99,8 @@ export function RouteQuickAdd({
   const [mobilePortalReady, setMobilePortalReady] = useState(false);
   const [followUps, setFollowUps] = useState<QuickAddFollowUp[]>([]);
   const [lists, setLists] = useState<QuickAddListOption[]>([]);
+  /** List versions, which the replica requires to assign a List. */
+  const listVersionsRef = useRef(new Map<string, number>());
   const [labels, setLabels] = useState<TaskLabelOption[]>([]);
   const [labelsLoading, setLabelsLoading] = useState(mode === "live");
   const [error, setError] = useState<string | null>(null);
@@ -199,24 +207,64 @@ export function RouteQuickAdd({
       }).then((response) => readJson<TaskLabelPayload>(response, "Labels could not be loaded."))
     ])
       .then(([listPayload, labelPayload]) => {
-        setLists(
-          listPayload.lists
-            .filter((list) => list.archivedAt === null)
-            .map(({ id, name, icon }) => ({ id, name, icon }))
-        );
+        const activeLists = listPayload.lists.filter((list) => list.archivedAt === null);
+        listVersionsRef.current = new Map(activeLists.map(({ id, version }) => [id, version]));
+        setLists(activeLists.map(({ id, name, icon }) => ({ id, name, icon })));
         setLabels(labelPayload.labels.filter((label) => !label.archived));
       })
       .catch((metadataError: unknown) => {
         if (metadataError instanceof DOMException && metadataError.name === "AbortError") return;
-        setError(
-          metadataError instanceof Error
-            ? metadataError.message
-            : "Quick Add details could not be loaded."
-        );
+        const offlineFailure = isOfflineCatalogFailure(metadataError);
+        void (
+          offlineCaptureEnabled ? offlineReplica.loadTaskMetadataCatalog() : Promise.resolve(null)
+        )
+          .catch(() => null)
+          .then((catalog) => {
+            const message = catalogRefreshFailureNotice({
+              cached: catalog !== null,
+              offline: offlineFailure,
+              uncachedMessage:
+                metadataError instanceof Error
+                  ? metadataError.message
+                  : "Quick Add details could not be loaded.",
+              subject: "Lists and labels"
+            });
+            if (message && !controller.signal.aborted) setError(message);
+          });
       })
       .finally(() => setLabelsLoading(false));
     return () => controller.abort();
-  }, [mode, offline]);
+  }, [mode, offline, offlineCaptureEnabled, offlineReplica]);
+
+  // Lists and labels saved on this device keep Quick Add complete offline (ADR 0025).
+  useEffect(() => {
+    if (!offlineCaptureEnabled || !offlineQuickAdd.initialized) return;
+    let cancelled = false;
+    void offlineReplica
+      .loadTaskMetadataCatalog()
+      .then((catalog) => {
+        if (cancelled || !catalog) return;
+        const cachedLists = catalog.lists.filter((list) => !list.archivedAt);
+        if (listVersionsRef.current.size === 0) {
+          listVersionsRef.current = new Map(cachedLists.map(({ id, version }) => [id, version]));
+        }
+        setLists((current) =>
+          current.length > 0
+            ? current
+            : cachedLists.map(({ id, name, icon }) => ({ id, name, icon }))
+        );
+        setLabels((current) =>
+          current.length > 0
+            ? current
+            : catalog.globalLabels.filter((label) => !label.archived && !label.listId)
+        );
+        setLabelsLoading(false);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [offlineCaptureEnabled, offlineQuickAdd.initialized, offlineReplica]);
 
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
@@ -250,11 +298,100 @@ export function RouteQuickAdd({
     };
   }, [readOnly]);
 
+  /**
+   * Quick Add writes the replica first, with the same fields as Planner Quick Add, whether or not
+   * the device is online (LF-11). The task, its List, and its global labels commit locally and
+   * synchronize in the background; attachments upload once the server acknowledges the task.
+   */
+  async function createReplicaQuickTask(
+    value: QuickAddValue,
+    attachments: TaskAttachmentDraft[]
+  ): Promise<QuickAddSubmitResult> {
+    const listVersion = value.listId ? listVersionsRef.current.get(value.listId) : undefined;
+    if (value.listId && listVersion === undefined) {
+      const listError = new Error("The selected List is no longer available.");
+      setError(listError.message);
+      throw listError;
+    }
+    const selectedLabels = value.labelIds.flatMap((labelId) => {
+      const label = labels.find((candidate) => candidate.id === labelId);
+      return label && !label.listId ? [{ id: label.id, name: label.name }] : [];
+    });
+    const placement = placementForGroup(value.plannedDestination ?? BRAINDUMP_GROUP);
+    await offlineReplica.initialize();
+    let created = await offlineReplica.create({
+      title: value.title,
+      plannedMinutes: value.plannedMinutes,
+      priority: value.priority,
+      plannedDate: placement.plannedDate,
+      backlogWeekStart: placement.backlogWeekStart,
+      dueDate: value.dueDate,
+      dueTime: value.dueDate ? value.dueTime : null
+    });
+    if (value.listId && listVersion !== undefined) {
+      created = await offlineReplica.assignList(created.id, value.listId, listVersion);
+    }
+    if (selectedLabels.length > 0) {
+      created = await offlineReplica.setLabels(created.id, selectedLabels);
+    }
+    setError(null);
+    setAnnouncement(
+      offline
+        ? `Saved ${created.title} on this device, waiting to sync.`
+        : `Created ${created.title}.`
+    );
+    const drained = offlineQuickAdd.drain().catch(() => undefined);
+    void drained.then(() =>
+      window.dispatchEvent(
+        new CustomEvent("uredan:task-system-changed", {
+          detail: { taskId: created.id }
+        })
+      )
+    );
+    if (attachments.length === 0) return;
+
+    const taskId = created.id;
+    let pendingAttachments = [...attachments];
+    const attachFiles = async () => {
+      if (!offlineReplicaOwnerId) throw new Error("Attachment ownership is unavailable.");
+      await waitForPlannerReplicaCreateAcknowledgement(offlineReplica, taskId);
+      const result = await attachDraftsToTask(offlineReplicaOwnerId, taskId, pendingAttachments);
+      pendingAttachments = result.failures.map(({ draft }) => draft);
+      window.dispatchEvent(
+        new CustomEvent("uredan:task-system-changed", {
+          detail: { taskId }
+        })
+      );
+      if (pendingAttachments.length > 0) throw result.failures[0]!.error;
+    };
+    const followUp = {
+      id: `quick-add-follow-up:${taskId}`,
+      message: `${created.title} was created, but its attachments still need to be uploaded.`,
+      retry: attachFiles
+    };
+    if (offline) return { followUp };
+    void drained.then(attachFiles).catch(() => {
+      setFollowUps((current) =>
+        current.some(({ id }) => id === followUp.id) ? current : [...current, followUp]
+      );
+      setError(followUp.message);
+    });
+  }
+
   async function createQuickTask(
     value: QuickAddValue,
     operationKeys: QuickAddOperationKeys,
     attachments: TaskAttachmentDraft[]
   ): Promise<QuickAddSubmitResult> {
+    if (mode === "live" && offlineCaptureEnabled) {
+      try {
+        return await createReplicaQuickTask(value, attachments);
+      } catch (replicaError) {
+        if (replicaError instanceof Error) setError(replicaError.message);
+        throw replicaError;
+      }
+    }
+
     if (offline) {
       const result = await offlineQuickAdd.capture(value.title);
       if (!result.ok) {

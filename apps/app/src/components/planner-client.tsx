@@ -53,7 +53,10 @@ import {
   plannerTaskKey,
   resolvePlannerTaskId,
   resolvePlannerTaskReference,
+  waitForPlannerReplicaCreateAcknowledgement,
+  PLANNER_TASK_STILL_SAVING_MESSAGE,
   type PlannerMutationState,
+  type TaskPreparationIntent,
   type PlannerOptimisticChange,
   type PlannerReorderList,
   type PlannerTaskGroups
@@ -66,7 +69,9 @@ import {
   recoverPlannerReplicaSession,
   type PlannerReplica,
   type PlannerReplicaConflict,
-  type PlannerReplicaPatch
+  type PlannerReplicaLabel,
+  type PlannerReplicaPatch,
+  type PlannerReplicaTaskMetadataCatalog
 } from "@/lib/planner-replica";
 import {
   taskInspectorHistoryTaskId,
@@ -309,7 +314,19 @@ import {
   openTaskInspectorHistory,
   replaceTaskInspectorHistory
 } from "./task-client/task-client-inspector-history";
-import { duplicateCanonicalTask } from "./task-client/task-client-duplication";
+import {
+  catalogRefreshFailureNotice,
+  isOfflineCatalogFailure
+} from "./task-client/task-client-catalog";
+import {
+  copyDuplicateServerDetails,
+  duplicateCanonicalTask,
+  duplicateFailureDescription,
+  duplicateNeedsServerDetails,
+  duplicateOfflineDescription,
+  partitionDuplicateLabels,
+  type DuplicateMetadataFailure
+} from "./task-client/task-client-duplication";
 import { taskClientConflict } from "./task-client/task-client-conflict";
 import { useTaskClientNotifications } from "./task-client/use-task-client-notifications";
 import {
@@ -627,8 +644,12 @@ export function PlannerClient({
   const [groupingError, setGroupingError] = useState<string | null>(null);
   const [isNarrowViewport, setIsNarrowViewport] = useState(false);
   const [deletingTask, setDeletingTask] = useState(false);
+  /** The planner-wide lock used while placement is ordered by the server. */
   const placementPendingRef = useRef(false);
   const [placementPending, setPlacementPending] = useState(false);
+  /** Tasks whose replica placement is still committing; only these cards wait (LF-24). */
+  const placementTaskIdsRef = useRef(new Set<string>());
+  const [placementTaskIds, setPlacementTaskIds] = useState<ReadonlySet<string>>(() => new Set());
   const [sortingDay, setSortingDay] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const { dailyCapacityMinutes, planningIncrementMinutes, workingHours } = usePlannerPreferences({
@@ -662,7 +683,7 @@ export function PlannerClient({
     mode,
     mutationRevisionRef,
     offlineRestore,
-    placementPending,
+    placementPending: placementPending || placementTaskIds.size > 0,
     pendingMutationCount: mutationState.pending.length,
     setActionAnnouncement,
     setMutationState,
@@ -1633,6 +1654,35 @@ export function PlannerClient({
     };
   }, [mode, replicaRef, storageReady]);
 
+  /**
+   * Report a failed catalog refresh only when it changes what the owner can do: with a catalog
+   * saved on this device, an offline failure is silent and an online one says the saved catalog
+   * is in use (LF-26). Reads the replica from its ref so the latest owner-bound replica answers.
+   */
+  const reportCatalogRefreshFailure = useCallback(
+    (
+      failure: unknown,
+      subject: string,
+      uncachedMessage: string,
+      onCatalog?: (catalog: PlannerReplicaTaskMetadataCatalog | null) => void
+    ) => {
+      const offline = isOfflineCatalogFailure(failure);
+      void (replicaRef.current?.loadTaskMetadataCatalog() ?? Promise.resolve(null))
+        .catch(() => null)
+        .then((catalog) => {
+          onCatalog?.(catalog);
+          const message = catalogRefreshFailureNotice({
+            cached: catalog !== null,
+            offline,
+            uncachedMessage,
+            subject
+          });
+          if (message) setNotice(message);
+        });
+    },
+    [replicaRef]
+  );
+
   // biome-ignore lint/correctness/useExhaustiveDependencies: the active owner-bound replica is intentionally read from the mutable ref when the request resolves.
   useEffect(() => {
     if (mode !== "live" || offlineRestore) return;
@@ -1679,15 +1729,21 @@ export function PlannerClient({
       .catch((error: unknown) => {
         activity.finish(controller.signal.aborted ? "cancelled" : "failed");
         if (error instanceof DOMException && error.name === "AbortError") return;
-        setListOrderAvailable(false);
-        setNotice("Lists could not be loaded for Quick Add. Default capture is still available.");
+        reportCatalogRefreshFailure(
+          error,
+          "Lists",
+          "Lists could not be loaded for Quick Add. Default capture is still available.",
+          (catalog) => {
+            if (!catalog) setListOrderAvailable(false);
+          }
+        );
       })
       .finally(() => activity.finish());
     return () => {
       controller.abort();
       activity.finish("cancelled");
     };
-  }, [mode, offlineRestore, syncActivity]);
+  }, [mode, offlineRestore, reportCatalogRefreshFailure, syncActivity]);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: the active owner-bound replica is intentionally read from the mutable ref when the request resolves.
   useEffect(() => {
@@ -1724,14 +1780,25 @@ export function PlannerClient({
       .catch((error: unknown) => {
         activity.finish(controller.signal.aborted ? "cancelled" : "failed");
         if (error instanceof DOMException && error.name === "AbortError") return;
-        setNotice("List labels could not be loaded. Global labels remain available.");
+        reportCatalogRefreshFailure(
+          error,
+          "List labels",
+          "List labels could not be loaded. Global labels remain available."
+        );
       })
       .finally(() => activity.finish());
     return () => {
       controller.abort();
       activity.finish("cancelled");
     };
-  }, [labelRefreshRevision, mode, offlineRestore, quickAddLists, syncActivity]);
+  }, [
+    labelRefreshRevision,
+    mode,
+    offlineRestore,
+    quickAddLists,
+    reportCatalogRefreshFailure,
+    syncActivity
+  ]);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: the active owner-bound replica is intentionally read from the mutable ref when the request resolves.
   useEffect(() => {
@@ -1759,7 +1826,9 @@ export function PlannerClient({
       .catch((error: unknown) => {
         activity.finish(controller.signal.aborted ? "cancelled" : "failed");
         if (error instanceof DOMException && error.name === "AbortError") return;
-        setNotice(
+        reportCatalogRefreshFailure(
+          error,
+          "Labels",
           "Labels could not be loaded. Task label actions are unavailable; capture still works."
         );
       })
@@ -1771,7 +1840,7 @@ export function PlannerClient({
       controller.abort();
       activity.finish("cancelled");
     };
-  }, [labelRefreshRevision, mode, offlineRestore, syncActivity]);
+  }, [labelRefreshRevision, mode, offlineRestore, reportCatalogRefreshFailure, syncActivity]);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: the key handler reads the mutable drag state at event time.
   useEffect(() => {
@@ -1941,7 +2010,7 @@ export function PlannerClient({
         return;
       }
 
-      if (placementControlsDisabled) {
+      if (placementControlsDisabled || placementTaskIdsRef.current.has(resolveTaskId(task.id))) {
         setActionAnnouncement("Task planning actions are temporarily unavailable.");
         return;
       }
@@ -1972,7 +2041,7 @@ export function PlannerClient({
         setActionAnnouncement("Duplicate works on one focused task at a time.");
         return;
       }
-      if (quickAddOffline) {
+      if (quickAddOffline && !usesReplica) {
         setActionAnnouncement("Duplicate is unavailable while offline.");
         return;
       }
@@ -2091,16 +2160,30 @@ export function PlannerClient({
     return false;
   }
 
-  function acquirePlacementLock(): boolean {
-    if (placementPendingRef.current) return false;
-    placementPendingRef.current = true;
-    setPlacementPending(true);
-    return true;
-  }
-
-  function releasePlacementLock() {
-    placementPendingRef.current = false;
-    setPlacementPending(false);
+  /**
+   * Hold the placement lock for a move or reorder and return its release, or null when the lock
+   * is taken. Server-ordered placement keeps one planner-wide lock. Replica placement commits
+   * locally and the keyed mutation queue already orders moves within a list, so only the moving
+   * tasks are locked and every other card stays draggable (LF-24).
+   */
+  function acquirePlacementLock(taskIds: readonly string[]): (() => void) | null {
+    if (placementPendingRef.current) return null;
+    if (!usesReplica) {
+      placementPendingRef.current = true;
+      setPlacementPending(true);
+      return () => {
+        placementPendingRef.current = false;
+        setPlacementPending(false);
+      };
+    }
+    const ids = [...new Set(taskIds.map(resolveTaskId))];
+    if (ids.some((id) => placementTaskIdsRef.current.has(id))) return null;
+    for (const id of ids) placementTaskIdsRef.current.add(id);
+    setPlacementTaskIds(new Set(placementTaskIdsRef.current));
+    return () => {
+      for (const id of ids) placementTaskIdsRef.current.delete(id);
+      setPlacementTaskIds(new Set(placementTaskIdsRef.current));
+    };
   }
 
   function requireCompletePlannerRangeForPlacement(): boolean {
@@ -2388,7 +2471,8 @@ export function PlannerClient({
     if (selectedTasks.length === 0 || !ensureWritable()) return;
     if (!requireCompletePlannerRangeForPlacement()) return;
     const destinationGroup = destination ?? BRAINDUMP_GROUP;
-    if (!acquirePlacementLock()) {
+    const releasePlacement = acquirePlacementLock(selectedTasks.map(({ id }) => id));
+    if (!releasePlacement) {
       setNotice("Another task move is still saving. Try again when it finishes.");
       return;
     }
@@ -2430,7 +2514,7 @@ export function PlannerClient({
       );
       if (moved) clearTaskSelection();
     } finally {
-      releasePlacementLock();
+      releasePlacement();
     }
   }
 
@@ -2521,36 +2605,61 @@ export function PlannerClient({
     return replicaRef.current?.getSnapshot().tasks.some(({ id }) => id === taskId) ?? false;
   }
 
-  async function synchronizeCanonicalTask(task: PlannerTask): Promise<PlannerTask> {
+  /**
+   * Bring the replica up to date immediately before a canonical (online) task call. A task the
+   * replica does not hold, such as a checklist child, keeps its current projection and the
+   * canonical route. A task whose create is still uploading is waited for instead of failing
+   * (LF-25). A `read` only needs the server to know the task, so it syncs nothing for a task the
+   * server has already acknowledged (LF-23).
+   */
+  async function synchronizeCanonicalTask(
+    task: PlannerTask,
+    intent: TaskPreparationIntent = "write"
+  ): Promise<PlannerTask> {
     const selectedTask = currentTask(task);
     if (!usesReplica || mode !== "live") return selectedTask;
     const persistedTaskId = resolveTaskId(selectedTask.id);
     const current = currentTask({ ...selectedTask, id: persistedTaskId });
+    const replica = currentReplica();
     if (!offlineQuickAdd.online) {
+      if (!replicaHasTask(current.id)) return current;
       try {
-        return preparePlannerTaskFromReplicaSnapshot(current, currentReplica().getSnapshot());
+        return preparePlannerTaskFromReplicaSnapshot(current, replica.getSnapshot());
       } catch (error) {
-        if (
-          error instanceof Error &&
-          error.message ===
-            "This task is still being saved. Try again when synchronization finishes."
-        ) {
+        if (error instanceof Error && error.message === PLANNER_TASK_STILL_SAVING_MESSAGE) {
           throw error;
         }
         throw new Error("This task property is unavailable while the planner is offline.");
       }
     }
 
-    const snapshot = await currentReplica().sync();
+    const localSnapshot = replica.getSnapshot();
+    if (
+      intent === "read" &&
+      !localSnapshot.pendingCreates.some(({ taskId }) => taskId === current.id)
+    ) {
+      return replicaHasTask(current.id)
+        ? preparePlannerTaskFromReplicaSnapshot(current, localSnapshot)
+        : current;
+    }
+    const snapshot = await waitForPlannerReplicaCreateAcknowledgement(replica, current.id);
+    if (!snapshot.tasks.some(({ id }) => id === current.id)) return current;
     return preparePlannerTaskFromReplicaSnapshot(current, snapshot);
   }
 
-  async function prepareTaskForCanonicalMutation(task: PlannerTask): Promise<PlannerTask> {
+  /**
+   * Prepare a task for a server-backed property panel or change. Local commands already queued
+   * for the task commit first, but the preparation is not itself queued, so local edits made
+   * while it synchronizes are never held behind the network (ADR 0025).
+   */
+  async function prepareTaskForCanonicalMutation(
+    task: PlannerTask,
+    intent: TaskPreparationIntent = "write"
+  ): Promise<PlannerTask> {
     const selectedTask = currentTask(task);
     if (!usesReplica || mode !== "live") return selectedTask;
-    return enqueueMutationRef.current([taskQueueKey(selectedTask.id)], () =>
-      synchronizeCanonicalTask(selectedTask)
-    );
+    await enqueueMutationRef.current.whenSettled([taskQueueKey(selectedTask.id)]);
+    return synchronizeCanonicalTask(selectedTask, intent);
   }
 
   const focusGroupFallback = useCallback((group: string) => {
@@ -2755,6 +2864,8 @@ export function PlannerClient({
       projection?: Partial<
         Pick<PlannerTask, "listId" | "organizationSortKey" | "labels" | "labelIds">
       >;
+      /** Global labels to write to the replica as given, instead of resolving `labelIds`. */
+      replicaLabels?: readonly PlannerReplicaLabel[];
     } = {}
   ): Promise<PlannerTask | undefined> {
     if (!ensureWritable()) return;
@@ -2811,7 +2922,9 @@ export function PlannerClient({
               targetList.version
             );
           }
-          if (options.projection?.labelIds?.length) {
+          if (options.replicaLabels?.length) {
+            localTask = await currentReplica().setLabels(localTask.id, options.replicaLabels);
+          } else if (options.projection?.labelIds?.length) {
             localTask = await currentReplica().setLabels(
               localTask.id,
               options.projection.labelIds.flatMap((labelId) => {
@@ -2845,14 +2958,8 @@ export function PlannerClient({
           const attachmentDrafts = [...options.attachments];
           const attachmentOwnerId = user.id;
           const attachmentTaskId = saved.id;
-          void currentReplica()
-            .sync()
-            .then((snapshot) => {
-              if (snapshot.pendingCreates.some(({ taskId }) => taskId === attachmentTaskId)) {
-                throw new Error("The task is still waiting to sync.");
-              }
-              return attachDraftsToTask(attachmentOwnerId, attachmentTaskId, attachmentDrafts);
-            })
+          void waitForPlannerReplicaCreateAcknowledgement(currentReplica(), attachmentTaskId)
+            .then(() => attachDraftsToTask(attachmentOwnerId, attachmentTaskId, attachmentDrafts))
             .then((result) => {
               const preview = result.attachments.find(({ contentType }) =>
                 contentType.startsWith("image/")
@@ -3074,10 +3181,10 @@ export function PlannerClient({
       if (createdTask && selectedListId && listLabels.length > 0) {
         const applyListLabels = async () => {
           const replica = currentReplica();
-          const snapshot = await replica.sync();
-          if (snapshot.pendingCreates.some(({ taskId }) => taskId === createdTask.id)) {
-            throw new Error("The task is still waiting to sync.");
-          }
+          const snapshot = await waitForPlannerReplicaCreateAcknowledgement(
+            replica,
+            createdTask.id
+          );
           const syncedTask = snapshot.tasks.find(({ id }) => id === createdTask.id);
           if (!syncedTask) throw new Error("The created task could not be refreshed.");
           await assignQuickAddListLabels({
@@ -3344,10 +3451,99 @@ export function PlannerClient({
     );
   }
 
+  /**
+   * Duplicate as one local command (ADR 0025): the copy, its List, and its global labels commit
+   * to the replica first. The checklist and List-scoped labels, which the replica cannot express
+   * yet, follow online once the copy's create is acknowledged and never block it (LF-10).
+   */
+  async function duplicateTaskLocally(source: PlannerTask, placement: string): Promise<void> {
+    const showDuplicateWarning = (description: string) =>
+      showPlannerNotification(() => {
+        notifications.warning("Task duplicated with fewer details", {
+          id: "planner-task-duplicate",
+          description
+        });
+      });
+    let created: PlannerTask | undefined;
+    let localFailures: DuplicateMetadataFailure[] = [];
+    let listLabelIds: string[] = [];
+    try {
+      const { globalLabels, listLabelIds: scopedLabelIds } = partitionDuplicateLabels(
+        source,
+        currentReplica()
+          .getSnapshot()
+          .tasks.find(({ id }) => id === source.id) ?? null,
+        allTaskLabelsById
+      );
+      listLabelIds = scopedLabelIds;
+      const listAvailable = !source.listId || quickAddLists.some(({ id }) => id === source.listId);
+      localFailures = listAvailable ? [] : ["List"];
+      created = await createTask(
+        {
+          title: source.title,
+          notes: source.notes,
+          plannedMinutes: source.plannedMinutes,
+          plannedStartMinutes: null,
+          priority: source.priority,
+          plannedDate: source.plannedDate,
+          backlogWeekStart: source.backlogWeekStart,
+          dueDate: source.dueDate,
+          dueTime: source.dueDate ? source.dueTime : null
+        },
+        {
+          projection: {
+            listId: listAvailable ? (source.listId ?? null) : null,
+            labelIds: globalLabels.map(({ id }) => id),
+            labels: globalLabels.map(({ name }) => name)
+          },
+          replicaLabels: globalLabels
+        }
+      );
+    } catch {
+      showPlannerNotification(() => {
+        notifications.error("Task wasn’t duplicated", {
+          id: "planner-task-duplicate",
+          description: "The original task was not changed. Try again."
+        });
+      });
+      return;
+    }
+    if (!created) return;
+    setActionAnnouncement(`Duplicated ${source.title} in ${taskGroupLabel(placement)}.`);
+    // The local preview replica has no server-only details to copy.
+    if (mode !== "live") return;
+    if (!offlineQuickAdd.online) {
+      if (localFailures.length > 0)
+        showDuplicateWarning(duplicateFailureDescription(localFailures));
+      else if (duplicateNeedsServerDetails(source, listLabelIds)) {
+        showDuplicateWarning(duplicateOfflineDescription());
+      }
+      return;
+    }
+    const duplicate = created;
+    void copyDuplicateServerDetails({
+      source,
+      listId: localFailures.includes("List") ? null : (source.listId ?? null),
+      listLabelIds,
+      prepareDuplicate: () => synchronizeCanonicalTask(duplicate),
+      createId: createTaskId
+    }).then((failures) => {
+      if (duplicateNeedsServerDetails(source, listLabelIds)) void syncReplica();
+      const allFailures = [...localFailures, ...failures];
+      if (allFailures.length > 0) showDuplicateWarning(duplicateFailureDescription(allFailures));
+    });
+  }
+
   async function duplicateTask(task: PlannerTask): Promise<void> {
-    if (!ensureWritable() || quickAddOffline) return;
+    if (!ensureWritable()) return;
     const source = currentTask(task);
     const placement = taskGroup(source);
+
+    if (usesReplica) {
+      await duplicateTaskLocally(source, placement);
+      return;
+    }
+    if (quickAddOffline) return;
 
     if (!usesLiveMutationTransport || mutations?.onCreateTask) {
       try {
@@ -4444,8 +4640,13 @@ export function PlannerClient({
     } = {}
   ): Promise<boolean> {
     if (!requireCompletePlannerRangeForPlacement()) return false;
-    const ownsPlacementLock = !options.lockHeld;
-    if (ownsPlacementLock && !acquirePlacementLock()) {
+    const releasePlacement = options.lockHeld
+      ? null
+      : acquirePlacementLock(
+          options.taskIds ??
+            (options.taskId ? [options.taskId] : lists.flatMap((list) => list.taskIds))
+        );
+    if (!options.lockHeld && !releasePlacement) {
       if (options.notifyFailure !== false) {
         showPlannerNotification(() => {
           notifications.info("Another task move is still saving", {
@@ -4568,15 +4769,17 @@ export function PlannerClient({
         return false;
       }
     } finally {
-      if (ownsPlacementLock) releasePlacementLock();
+      releasePlacement?.();
     }
   }
 
   async function sortPlannerGroup(group: string, option: DayTaskSortOption): Promise<void> {
     if (!ensureWritable()) return;
-    // `loadCompletedBraindump` resolves only after `setMutationState`, which assigns
-    // `groupsRef.current` synchronously, so the loaded rows are readable immediately.
-    if (group === BRAINDUMP_GROUP) await loadCompletedBraindump();
+    // The replica already holds completed Braindump rows, so a local sort never waits on the
+    // network (LF-24). Without it, `loadCompletedBraindump` resolves only after
+    // `setMutationState`, which assigns `groupsRef.current` synchronously, so the loaded rows are
+    // readable immediately.
+    if (group === BRAINDUMP_GROUP && !usesReplica) await loadCompletedBraindump();
 
     const currentTasks = groupsRef.current[group] ?? [];
     if (!canSortUnscheduledDayTasks(currentTasks)) return;
@@ -4628,7 +4831,8 @@ export function PlannerClient({
     failureMessage: string
   ): Promise<boolean> {
     if (!requireCompletePlannerRangeForPlacement()) return false;
-    if (!acquirePlacementLock()) {
+    const releasePlacement = acquirePlacementLock(orderedTasks.map(({ id }) => id));
+    if (!releasePlacement) {
       showPlannerNotification(() => {
         notifications.info("Another task move is still saving", {
           id: "planner-task-placement",
@@ -4675,7 +4879,7 @@ export function PlannerClient({
       });
       return false;
     } finally {
-      releasePlacementLock();
+      releasePlacement();
     }
   }
 
@@ -4915,7 +5119,8 @@ export function PlannerClient({
     const initialTask = currentTask(task);
     const destinationGroup = destination ?? BRAINDUMP_GROUP;
     if (taskGroup(initialTask) === destinationGroup) return;
-    if (!acquirePlacementLock()) {
+    const releasePlacement = acquirePlacementLock([initialTask.id]);
+    if (!releasePlacement) {
       const message = "Another task move is still saving. Try again when it finishes.";
       throw new Error(message);
     }
@@ -4994,7 +5199,7 @@ export function PlannerClient({
 
       if (activeInspectedTask?.id !== selectedTask.id) focusGroupFallback(sourceGroup);
     } finally {
-      releasePlacementLock();
+      releasePlacement();
     }
   }
 
@@ -5048,9 +5253,12 @@ export function PlannerClient({
     requestAnimationFrame(() => dailyPlanningReturnFocusRef.current?.focus());
   }
 
+  /**
+   * Ritual task edits are ordinary replica commands. They do not set the ritual's `busy` state,
+   * which covers only the server-saved step progress, so one edit never disables the rest of the
+   * ritual (LF-24). Edits to the same task are still ordered by the mutation queue.
+   */
   async function changeDailyPlanningTask(change: () => Promise<void>) {
-    if (dailyPlanningPending) return;
-    setDailyPlanningPending(true);
     setDailyPlanningError(null);
     try {
       await change();
@@ -5058,8 +5266,6 @@ export function PlannerClient({
       setDailyPlanningError(
         error instanceof Error ? error.message : "That task change could not be saved. Try again."
       );
-    } finally {
-      setDailyPlanningPending(false);
     }
   }
 
@@ -5699,7 +5905,7 @@ export function PlannerClient({
       contextMenuEnabled: desktopFinePointer,
       contextSelectionCount: selectedTaskIds.size,
       contextSelectionAllCompleted,
-      placementPending: placementControlsDisabled,
+      placementPending: placementControlsDisabled || placementTaskIds.has(task.id),
       keyboardDragActive,
       dayOptions: taskDayOptions,
       dueOptions: quickAddDueOptions,
@@ -5719,7 +5925,7 @@ export function PlannerClient({
       onCopyTask: copyTask,
       onCopySelection: copySelectedTasks,
       onDuplicate: duplicateTask,
-      duplicateDisabled: readOnly || quickAddOffline || placementControlsDisabled,
+      duplicateDisabled: readOnly || (quickAddOffline && !usesReplica) || placementControlsDisabled,
       onGroupSelection: openGroupingDialog,
       groupingDisabled: readOnly || quickAddOffline || placementControlsDisabled,
       onToggleSelectionCompletion: toggleSelectedTasksCompletion,
@@ -5971,6 +6177,9 @@ export function PlannerClient({
     }
   }
 
+  /** About three seconds of animation frames for a calendar-created task to arrive by sync. */
+  const CALENDAR_TASK_FOCUS_ATTEMPTS = 180;
+
   async function createTaskFromCalendarEvent(event: DayTimelineEvent, date: string): Promise<void> {
     if (calendarEventPendingIds.has(event.id)) return;
     setCalendarEventPending(event.id, true);
@@ -5999,11 +6208,14 @@ export function PlannerClient({
       setActionAnnouncement(`Created task ${event.title} from the calendar event.`);
       focusGroupFallback(date);
       if (usesReplica) {
-        await syncReplica();
+        // The server created the task; the pull that brings it into the replica runs in the
+        // background, and focus moves to the card once it arrives (LF-12).
+        void syncReplica();
+        focusTask(result.taskId, date, CALENDAR_TASK_FOCUS_ATTEMPTS);
       } else {
         await loadVisiblePlannerRange({ background: true, force: true });
+        focusTask(result.taskId, date);
       }
-      focusTask(result.taskId, date);
     } catch {
       const message = `A task could not be created from “${event.title}”. The calendar event is still visible.`;
       setNotice(message);
@@ -7475,7 +7687,7 @@ export function PlannerClient({
           capacityMinutes={dailyCapacityMinutes}
           tasks={dailyPlanningTasks}
           busy={dailyPlanningPending}
-          readOnly={readOnly || quickAddOffline}
+          readOnly={readOnly || (quickAddOffline && !usesReplica)}
           braindumpPartial={plannerRangePlacementBlocked}
           error={dailyPlanningError}
           onOpenChange={(open) => {

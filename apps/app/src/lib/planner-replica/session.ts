@@ -288,6 +288,58 @@ export async function savePlannerReplicaTaskCreationDraft(
   }
 }
 
+const SESSION_VERIFICATION_FAILED_MESSAGE =
+  "The authenticated planner session could not be verified.";
+
+/**
+ * A failed `/api/sync/session` verification. `retryable` marks a failure that says nothing about
+ * the session itself: the request did not reach the server, timed out, was rate limited, or met
+ * a server error. Rejections (an invalid session or a different account) are not retryable.
+ */
+export class PlannerReplicaSessionVerificationError extends Error {
+  readonly retryable: boolean;
+
+  constructor(message: string, retryable: boolean, options?: { cause?: unknown }) {
+    super(message, options);
+    this.name = "PlannerReplicaSessionVerificationError";
+    this.retryable = retryable;
+  }
+}
+
+export function isRetryablePlannerReplicaActivationError(error: unknown): boolean {
+  return error instanceof PlannerReplicaSessionVerificationError && error.retryable;
+}
+
+const ACTIVATION_RETRY_BASE_MS = 1_000;
+const ACTIVATION_RETRY_MAX_MS = 60_000;
+
+/**
+ * Delay before the next automatic activation retry: exponential from one second, capped at one
+ * minute, with ±20% jitter so tabs that failed together do not retry together.
+ */
+export function plannerReplicaActivationRetryDelay(
+  attempt: number,
+  random: () => number = Math.random
+): number {
+  const exponential = Math.min(
+    ACTIVATION_RETRY_MAX_MS,
+    ACTIVATION_RETRY_BASE_MS * 2 ** Math.max(0, attempt)
+  );
+  return Math.round(exponential * (0.8 + random() * 0.4));
+}
+
+function retryableVerificationStatus(status: number): boolean {
+  return status === 408 || status === 429 || status >= 500;
+}
+
+function retryableVerificationError(cause?: unknown): PlannerReplicaSessionVerificationError {
+  return new PlannerReplicaSessionVerificationError(
+    `${SESSION_VERIFICATION_FAILED_MESSAGE} Uredan will retry automatically.`,
+    true,
+    { cause }
+  );
+}
+
 async function activateVerifiedPlannerReplicaSession(
   ownerId: string,
   sessionBinding: string,
@@ -329,18 +381,32 @@ async function activateVerifiedPlannerReplicaSession(
       }
     });
     if (quarantined) broadcastActiveReplicaSession(databaseName, null, null);
-    const verification = await fetcher("/api/sync/session", {
-      method: "POST",
-      credentials: "same-origin",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ scopeToken: sessionBinding })
-    });
-    if (!verification.ok) {
-      throw new Error("The authenticated planner session could not be verified.");
+    let verification: Response;
+    try {
+      verification = await fetcher("/api/sync/session", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ scopeToken: sessionBinding })
+      });
+    } catch (error) {
+      throw retryableVerificationError(error);
     }
-    const payload = (await verification.json()) as { ownerId?: unknown };
+    if (!verification.ok) {
+      if (retryableVerificationStatus(verification.status)) throw retryableVerificationError();
+      throw new PlannerReplicaSessionVerificationError(SESSION_VERIFICATION_FAILED_MESSAGE, false);
+    }
+    let payload: { ownerId?: unknown };
+    try {
+      payload = (await verification.json()) as { ownerId?: unknown };
+    } catch (error) {
+      throw retryableVerificationError(error);
+    }
     if (payload.ownerId !== ownerId) {
-      throw new Error("The authenticated planner account changed.");
+      throw new PlannerReplicaSessionVerificationError(
+        "The authenticated planner account changed.",
+        false
+      );
     }
 
     await database.transaction(
@@ -389,14 +455,23 @@ async function activateVerifiedPlannerReplicaSession(
     );
   } catch (error) {
     if (ownsAttempt) {
+      // A transient verification failure that fenced nothing leaves the previously verified
+      // activation for this exact owner and session in place, so the cold offline shell stays
+      // available while activation retries (LF-28). Any other failure keeps the fail-closed
+      // marker.
+      const restorePreviousActivation =
+        isRetryablePlannerReplicaActivationError(error) && !quarantined;
       await database
         .transaction("rw", database.meta, async () => {
           const attempt = await database.meta.get(SESSION_ACTIVATION_META_KEY);
-          if (attempt?.activationAttemptId === activationAttemptId) {
-            await database.meta.put(
-              sessionActivationMeta(activationAttemptId, "failed", ownerId, sessionBinding)
-            );
+          if (attempt?.activationAttemptId !== activationAttemptId) return;
+          if (restorePreviousActivation) {
+            await database.meta.delete(SESSION_ACTIVATION_META_KEY);
+            return;
           }
+          await database.meta.put(
+            sessionActivationMeta(activationAttemptId, "failed", ownerId, sessionBinding)
+          );
         })
         .catch(() => undefined);
     }

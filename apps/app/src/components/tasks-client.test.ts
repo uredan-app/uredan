@@ -28,10 +28,12 @@ import {
   reorderListTaskLane,
   applyVisibleOrderToPlannerDays,
   plannerDayListsForVisibleOrder,
+  sameDayReplicaPlacement,
   savedViewDefinition,
   synchronizeTaskLibraryCanonicalTask,
   taskLibraryGroups,
   taskLibraryQueryParameters,
+  taskLibraryTaskChangeBlockedReason,
   taskLibraryTaskReadOnly,
   taskLibraryUrl,
   taskViewComposerConfiguration,
@@ -226,6 +228,22 @@ describe("Tasks List manual ordering", () => {
     expect(listReorderTarget(tasks, "first", 1)).toBe("other-day");
     expect(listReorderTarget(tasks, "second", -1)).toBe("other-day");
     expect(listReorderTarget(tasks, "completed", -1)).toBeNull();
+  });
+
+  it("places a same-day reorder through the replica at the task's index in its day", () => {
+    const visible = reorderListTaskLane(tasks, "second", "first")!;
+    const dayLists = plannerDayListsForVisibleOrder(tasks, visible);
+    expect(dayLists.find(({ plannedDate }) => plannedDate === "2026-08-19")?.taskIds).toEqual([
+      "second",
+      "first",
+      "completed"
+    ]);
+    expect(sameDayReplicaPlacement(dayLists, "second")).toEqual({
+      plannedDate: "2026-08-19",
+      backlogWeekStart: null,
+      index: 0
+    });
+    expect(sameDayReplicaPlacement(dayLists, "missing")).toBeNull();
   });
 
   it("reorders one completion lane while retaining every task's planned day", () => {
@@ -681,7 +699,13 @@ describe("Task Library lifecycle helpers", () => {
     );
 
     let settled = false;
-    const prepared = synchronizeTaskLibraryCanonicalTask(original, { sync }).then((value) => {
+    const prepared = synchronizeTaskLibraryCanonicalTask(original, {
+      sync,
+      getSnapshot: () => {
+        throw new Error("The settled synchronization result is authoritative.");
+      },
+      subscribe: () => () => undefined
+    }).then((value) => {
       settled = true;
       return value;
     });
@@ -740,6 +764,22 @@ describe("Task Library lifecycle helpers", () => {
         { id: secondLabelId, version: 9 }
       ])
     ).toEqual({ [firstLabelId]: 4, [secondLabelId]: 9 });
+  });
+
+  it("blocks completion or Trash only for tasks covered by a save in progress", () => {
+    const covered = task("covered", { title: "Covered", listId: firstLabelId });
+    const unrelated = task("unrelated", { title: "Unrelated", listId: secondLabelId });
+    const bulk = { batchSavingTaskIds: new Set(["covered"]), savingListId: null };
+    expect(taskLibraryTaskChangeBlockedReason(covered, bulk)).toBe(
+      "Covered is still saving a bulk change. Try again when it finishes."
+    );
+    expect(taskLibraryTaskChangeBlockedReason(unrelated, bulk)).toBeNull();
+
+    const listSave = { batchSavingTaskIds: new Set<string>(), savingListId: firstLabelId };
+    expect(taskLibraryTaskChangeBlockedReason(covered, listSave)).toBe(
+      "Covered is in a List that is still saving. Try again when it finishes."
+    );
+    expect(taskLibraryTaskChangeBlockedReason(unrelated, listSave)).toBeNull();
   });
 
   it("keeps archived List projections task-read-only without disabling ordinary Lists", () => {

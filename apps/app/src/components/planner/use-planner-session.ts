@@ -18,6 +18,8 @@ import {
 } from "@/lib/planner-mutations";
 import {
   createPlannerReplica,
+  isRetryablePlannerReplicaActivationError,
+  plannerReplicaActivationRetryDelay,
   type PlannerReplica,
   type PlannerReplicaSnapshot
 } from "@/lib/planner-replica";
@@ -213,22 +215,62 @@ export function usePlannerSession({
     const unsubscribeCalendarEventPurges = replica.subscribeCalendarEventPurges(() => {
       if (!cancelled) setCalendarEventPurgeRevision((current) => current + 1);
     });
+
+    // A transient session-verification failure (network, timeout, rate limit, server error)
+    // retries activation automatically with backoff, and immediately on reconnect or focus,
+    // instead of leaving the planner read-only until a manual Retry (LF-28).
+    let activationRetryTimer: number | null = null;
+    let activationRetryAttempt = 0;
+    let activationRetryPending = false;
+    let activationInFlight: Promise<void> | null = null;
+    const clearActivationRetry = () => {
+      if (activationRetryTimer !== null) window.clearTimeout(activationRetryTimer);
+      activationRetryTimer = null;
+    };
+    const activate = (): Promise<void> => {
+      if (activationInFlight) return activationInFlight;
+      const retrying = activationRetryPending;
+      activationInFlight = replica
+        .initialize()
+        .then(() => {
+          activationRetryPending = false;
+          activationRetryAttempt = 0;
+          if (cancelled) return;
+          setReplicaStartupReady(true);
+          if (retrying) void syncReplica();
+        })
+        .catch((error: unknown) => {
+          applySnapshot();
+          if (cancelled) return;
+          setReplicaStartupReady(true);
+          if (offlineRestore || !isRetryablePlannerReplicaActivationError(error)) return;
+          activationRetryPending = true;
+          clearActivationRetry();
+          activationRetryTimer = window.setTimeout(() => {
+            activationRetryTimer = null;
+            if (!cancelled) void activate();
+          }, plannerReplicaActivationRetryDelay(activationRetryAttempt++));
+        })
+        .finally(() => {
+          activationInFlight = null;
+        });
+      return activationInFlight;
+    };
     const requestSync = () => {
-      if (replicaInitializedRef.current) void syncReplica();
+      if (replicaInitializedRef.current) {
+        void syncReplica();
+        return;
+      }
+      if (!activationRetryPending || !navigator.onLine) return;
+      clearActivationRetry();
+      activationRetryAttempt = 0;
+      void activate();
     };
     const requestVisibleSync = () => {
       if (document.visibilityState === "visible") requestSync();
     };
 
-    void replica
-      .initialize()
-      .then(() => {
-        if (!cancelled) setReplicaStartupReady(true);
-      })
-      .catch(() => {
-        applySnapshot();
-        if (!cancelled) setReplicaStartupReady(true);
-      });
+    void activate();
 
     if (!offlineRestore) {
       window.addEventListener("online", requestSync);
@@ -240,6 +282,7 @@ export function usePlannerSession({
 
     return () => {
       cancelled = true;
+      clearActivationRetry();
       unsubscribe();
       unsubscribeCalendarEventPurges();
       if (!offlineRestore) {
