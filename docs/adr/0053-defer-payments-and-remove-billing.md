@@ -15,7 +15,9 @@ same authenticated, owner-scoped application access boundary.
 
 Historical migrations and dormant database columns/tables remain intact for
 expand-only release compatibility. Existing versioned export fields remain
-readable as legacy data; they do not grant or restrict access. New profile
+readable as legacy data; they do not grant or restrict access. The frozen v1
+export retains its historical `trialing` / `trial` labels for free alpha, with
+no expiry; it does not add new enum values to that contract. New profile
 initialization does not start a trial. Offline session expiry, authorization,
 scopes, validation, and read-only recovery remain enforced.
 

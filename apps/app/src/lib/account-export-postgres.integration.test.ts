@@ -131,7 +131,11 @@ describePostgres("account export runtime with disposable PostgreSQL", () => {
     const serialized = JSON.stringify(document);
 
     expect(accountExportOutputSchemaV1.parse(document)).toEqual(document);
-    expect(document.access).toMatchObject({ canWrite: true, entitlementState: "active" });
+    expect(document.access).toMatchObject({
+      canWrite: true,
+      entitlementState: "trialing",
+      entitlementReason: "trial"
+    });
     expect(document.subscription).toEqual({
       plan: "annual_eur",
       status: "canceled",

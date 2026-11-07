@@ -6,6 +6,7 @@ import {
   ACCOUNT_EXPORT_FORMAT,
   ACCOUNT_EXPORT_SCHEMA_VERSION,
   ApplicationError,
+  alphaAccountAccess,
   accountExportCapabilityRegistry,
   accountExportOutputSchemaV1,
   createAccountExportApplication,
@@ -294,6 +295,24 @@ async function rejectionCode(promise: Promise<unknown>): Promise<string | undefi
 }
 
 describe("account export v1", () => {
+  it("preserves the frozen free-alpha vocabulary for browser and MCP exports", async () => {
+    const { application: service } = application({
+      access: { get: vi.fn(async () => alphaAccountAccess("Europe/Zagreb")) }
+    });
+    for (const principal of [
+      createTrustedBrowserPrincipal(ownerId),
+      mcpPrincipal(["tasks:read", "preferences:read"])
+    ]) {
+      const output = await service.exportAccountData(principal, {});
+      expect(output.access).toEqual({
+        canWrite: true,
+        entitlementState: "trialing",
+        entitlementReason: "trial",
+        expiresAt: null
+      });
+    }
+  });
+
   it("matches the checked-in golden document, so v1 cannot drift silently", async () => {
     const { application: service } = application();
     const output = await service.exportAccountData(createTrustedBrowserPrincipal(ownerId), {});

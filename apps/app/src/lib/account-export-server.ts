@@ -84,8 +84,8 @@ export function mockAccountExport(request: Request, now = new Date()): AccountEx
     exportedAt: now.toISOString(),
     access: {
       canWrite: true,
-      entitlementState: "active",
-      entitlementReason: "alpha",
+      entitlementState: "trialing",
+      entitlementReason: "trial",
       expiresAt: null
     },
     profile: {
