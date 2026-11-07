@@ -14,9 +14,9 @@ const GLOBAL_PATHS = [
 ];
 
 const DATABASE_PATHS = [
-  /^packages\/(?:application|auth|billing|db|mcp)\//,
+  /^packages\/(?:application|auth|db|mcp)\//,
   /^apps\/app\/src\/app\/api\//,
-  /^apps\/app\/src\/lib\/.*(?:billing|mcp|persistence|rate-limit|reminder|server|sync|web-push)/,
+  /^apps\/app\/src\/lib\/.*(?:mcp|persistence|rate-limit|reminder|server|sync|web-push)/,
   /^scripts\/release-production(?:\.test)?\.mjs$/
 ];
 
@@ -36,7 +36,7 @@ const APP_SERVER_ONLY_PATHS = [
 
 const APP_PREVIEW_PATHS = [
   /^apps\/app\//,
-  /^packages\/(?:application|auth|billing|brand|db|mcp|ui)\//,
+  /^packages\/(?:application|auth|brand|db|mcp|ui)\//,
   /^scripts\/vercel-build-app\.mjs$/
 ];
 

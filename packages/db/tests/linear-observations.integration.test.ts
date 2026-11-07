@@ -172,7 +172,7 @@ describePostgres("Linear complete observation snapshots", () => {
     await harness.reset();
     await harness.seedAuthUsers([fixture.owner, fixture.otherOwner]);
     for (const userId of [fixture.owner, fixture.otherOwner])
-      await createProfileRepository(harness.database).ensureWithTrial({
+      await createProfileRepository(harness.database).ensure({
         userId,
         timezone: "Europe/Zagreb",
         now: new Date()

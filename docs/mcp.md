@@ -81,11 +81,9 @@ keys must be Mondays. Tools never accept an owner ID, timezone override, raw
 position/sort key, numeric position, or revision. Reads use the saved timezone
 and may perform the same idempotent automatic rollover as the browser.
 
-While billing is disabled, alpha access has no day limit and browser and MCP
-task mutations remain writable through the shared application entitlement
-port. After billing launches, expired trial or subscription data stays
-readable. Preference updates remain available. Every task mutation is
-server-rejected in read-only mode.
+Authenticated owners receive unlimited free alpha access through the shared
+application access policy (ADR 0053). Ownership, scopes, validation, and
+offline-session expiry remain enforced.
 `tasks_delete` is permanently destructive and requires its separate scope.
 Calendar tools are registered only while the Calendar platform gate is enabled.
 They return the same privacy-minimal, owner-scoped projections as the browser

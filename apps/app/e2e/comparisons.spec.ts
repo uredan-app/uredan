@@ -53,7 +53,7 @@ test("comparison hub, group, and representative guides reflect the current produ
     )
   ).toBeVisible();
   await expect(page.getByText("Uredan updated August 9, 2026")).toBeVisible();
-  await expect(page.getByText(/No card or time limit/i)).toBeVisible();
+  await expect(page.getByText(/There is no time limit/i)).toBeVisible();
   await expectNoDocumentOverflow(page);
   await expectNoAxeViolations(page);
 

@@ -2,7 +2,6 @@ import type { SyncActivityTracker } from "../sync-activity";
 import type { TaskLabelOption, TaskListColorToken, TaskListIconName } from "@uredan/ui";
 import Dexie, { type Table } from "dexie";
 
-import type { BillingMode } from "../billing-mode";
 import type { CalendarEventProjection } from "../calendar-events-client";
 import type { EntitlementView, PlannerTask, TaskPriority } from "../planner";
 import type {
@@ -49,7 +48,6 @@ export type PlannerReplicaBootstrap = {
     avatarUrl: string | null;
     timeZone: string;
   };
-  billingMode: BillingMode;
   mode: ReplicaMode;
   offlineAccessEndsAt: string;
 };

@@ -56,8 +56,12 @@ export function createAccountExportApplication(ports: AccountExportApplicationPo
         exportedAt: exportedAt.toISOString(),
         access: {
           canWrite: access.canWrite,
-          entitlementState: access.entitlementState,
-          entitlementReason: access.entitlementReason,
+          // Preserve the historical free-alpha vocabulary in the frozen v1
+          // document. Internal alpha access has no expiry or paid authority.
+          entitlementState:
+            access.entitlementReason === "alpha" ? "trialing" : access.entitlementState,
+          entitlementReason:
+            access.entitlementReason === "alpha" ? "trial" : access.entitlementReason,
           expiresAt: access.expiresAt?.toISOString() ?? null
         },
         ...snapshot.data,

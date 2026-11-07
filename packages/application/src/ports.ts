@@ -13,7 +13,13 @@ export interface ApplicationAccessRecord {
   canWrite: boolean;
   entitlementState: "trialing" | "active" | "canceling" | "past_due_grace" | "read_only";
   entitlementReason:
-    "trial" | "paid" | "canceling" | "payment_grace" | "trial_expired" | "subscription_inactive";
+    | "alpha"
+    | "trial"
+    | "paid"
+    | "canceling"
+    | "payment_grace"
+    | "trial_expired"
+    | "subscription_inactive";
   expiresAt: Date | null;
 }
 
@@ -25,8 +31,7 @@ export interface ApplicationPreferenceRecord {
 
 export interface ApplicationAccountPort {
   /**
-   * Loads persisted timezone and entitlement at the supplied instant. Adapters
-   * should initialize the 72-hour trial idempotently before returning.
+   * Loads persisted timezone and server-authoritative access for a validated owner.
    */
   getAccess(subject: string, now: Date): Promise<ApplicationAccessRecord>;
 

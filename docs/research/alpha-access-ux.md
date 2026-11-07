@@ -256,3 +256,65 @@ integration choice.
   child.
 - Re-run responsive overflow, accessibility, notice-dismissal focus, app/web
   builds, Storybook, architecture, MCP, formatting, lint, and type gates.
+
+## Remove deferred payment surfaces (2026-11-07)
+
+### User outcome and frequency
+
+Visitors and owners can enter the free alpha and plan without encountering
+future prices, trials, subscriptions, or unavailable payment actions. This
+simplifies every website visit and the occasional account-settings journey.
+The explicit product decision is recorded in ADR 0053.
+
+### Existing journey and regression surface
+
+Revalidated the homepage pricing cards and FAQ, header/footer pricing and legal
+links, comparison CTAs, sign-in copy, Planner pricing dialog/trial banner,
+account menus, Settings Subscription route, deletion copy, and browser/MCP
+access and reminder delivery code. The existing alpha research above and
+Settings navigation research cover these exact patterns; no new workflow or
+external product pattern is introduced. Brand guidance, assets, Stone tokens,
+Figtree, Base UI primitives, and radius policy remain applicable.
+
+### Options and rejected alternatives
+
+Hiding cards behind another feature flag would retain payment endpoints,
+configuration, and accidental activation paths. Leaving disabled actions would
+continue to promise an unavailable capability. Remove those surfaces and their
+runtime implementation, using the existing alpha notice and sign-in actions.
+
+### Integration and before/after steps
+
+Before: visit -> review future prices -> sign in -> plan; Settings includes an
+unavailable Subscription page and account menus offer billing. After: visit ->
+sign in -> plan; account menus and Settings contain supported actions only.
+Standard planner flow delta is zero; no modal, destination, focus transition,
+or recurring step is added. Removed website and API links return 404; the former Subscription settings URL redirects to Profile. Existing links to
+Profile, Account, privacy, support, and sign-out retain their behavior.
+
+### States, responsive, accessibility, and data contract
+
+Desktop and 375 px layouts lose the pricing section/menu items without new
+controls. Keyboard order follows remaining links; touch targets, notice-dismiss
+focus return, themes, and reduced motion remain unchanged. Removed payment
+loading/error/disabled states disappear. Task loading, empty/error recovery,
+offline read-only session expiry, optimism and rollback, and destructive
+account confirmation remain. Authenticated access no longer depends on stored
+trial or paid state. Owner predicates, scopes, validation, session expiry, and
+browser/MCP parity remain authoritative. Preserve historical migrations and
+versioned export fields for compatibility. No destructive migration or remote
+provider mutation is required.
+
+### Whole-journey verification
+
+Check homepage, comparison, support/privacy/terms, sign-in, Planner account menu,
+Settings navigation, task capture/editing, and account deletion. Cover desktop
+and 375 px, keyboard focus, overflow, missing old routes, browser/MCP free access
+past old trial dates, and reminders. Run root policy, formatting, lint, type,
+unit/integration tests, relevant builds, and responsive browser checks. Local
+mock auth provides synthetic UI coverage; real provider identities are not
+needed for this removal.
+
+Verification also corrected existing account-initial and Settings-selector accessible
+names on the changed navigation surfaces: initials are decorative and the selector
+name includes its visible section. This adds no action or focus stop.

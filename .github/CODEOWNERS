@@ -3,7 +3,6 @@
 
 # Security-sensitive boundaries
 /packages/auth/ @AleksandarDev
-/packages/billing/ @AleksandarDev
 /packages/db/ @AleksandarDev
 /.github/ @AleksandarDev
 /SECURITY.md @AleksandarDev

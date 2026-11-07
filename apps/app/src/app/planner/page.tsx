@@ -17,7 +17,6 @@ import { loadPlannerShell, PlannerAuthenticationError } from "@/lib/planner-serv
 import { createPlannerSyncScopeToken } from "@/lib/planner-sync-scope";
 import { getPlannerQuickLinksForBrowser } from "@/lib/planner-quick-links-application";
 import { isAiTaskSuggestionsEnabled } from "@/lib/task-ai-suggestions";
-import { getBillingMode } from "@/lib/runtime";
 import {
   mockWeeklyReviewCompletion,
   shouldOfferWeeklyReview,
@@ -150,7 +149,6 @@ async function PlannerPageContent({ searchParams }: PlannerPageProps) {
       previewMutationFailures={previewMutationFailures}
       offlineEnabled={!previewMutationFailures}
       initialMobileView={requestedView === "braindump" ? "braindump" : "planner"}
-      billingMode={getBillingMode()}
       entitlement={
         previewReadOnly
           ? {

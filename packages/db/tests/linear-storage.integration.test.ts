@@ -92,7 +92,7 @@ describePostgres("inert Linear storage isolation", () => {
     await harness.reset();
     await harness.seedAuthUsers([owner, otherOwner]);
     for (const userId of [owner, otherOwner]) {
-      await createProfileRepository(harness.database).ensureWithTrial({
+      await createProfileRepository(harness.database).ensure({
         userId,
         timezone: "Europe/Zagreb",
         now

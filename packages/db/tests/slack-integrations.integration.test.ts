@@ -49,7 +49,7 @@ describePostgres("Slack integration repository", () => {
     await harness.reset();
     await harness.seedAuthUsers([installerOwner, coworkerOwner]);
     for (const userId of [installerOwner, coworkerOwner]) {
-      await createProfileRepository(harness.database).ensureWithTrial({
+      await createProfileRepository(harness.database).ensure({
         userId,
         timezone: "Europe/Zagreb",
         now

@@ -109,33 +109,6 @@ const APP_VARIABLES = Object.freeze([
     format: "enum",
     allowed: { production: ["live"], preview: ["live"], development: ["live", "mock"] }
   }),
-  variable("UREDAN_BILLING_MODE", {
-    requiredIn: DEPLOYED_TARGETS,
-    format: "enum",
-    allowed: {
-      production: ["disabled", "live"],
-      preview: ["disabled"],
-      development: ["disabled", "live", "mock"]
-    }
-  }),
-  variable("STRIPE_SECRET_KEY", {
-    isolation: "environment-specific",
-    format: "stripe-secret-key",
-    secret: true
-  }),
-  variable("STRIPE_WEBHOOK_SECRET", {
-    isolation: "environment-specific",
-    format: "stripe-webhook-secret",
-    secret: true
-  }),
-  variable("STRIPE_WEEKLY_PRICE_ID", {
-    isolation: "environment-specific",
-    format: "stripe-price-id"
-  }),
-  variable("STRIPE_ANNUAL_PRICE_ID", {
-    isolation: "environment-specific",
-    format: "stripe-price-id"
-  }),
   variable("UREDAN_WEB_PUSH_ENABLED", { requiredIn: DEPLOYED_TARGETS, format: "flag" }),
   variable("UREDAN_REMINDER_DELIVERY_SCHEDULED", { format: "flag" }),
   variable("UREDAN_REMINDER_DELIVERY_MANUAL", { format: "flag" }),
@@ -616,25 +589,6 @@ const FORMATS = Object.freeze({
     return normalized.includes("BEGIN") && normalized.includes("PRIVATE KEY")
       ? null
       : `${name} must be a PEM private key in ${target}.`;
-  },
-  "stripe-secret-key"(value, { name, target }) {
-    if (!/^sk_(test|live)_[A-Za-z0-9]{8,}$/.test(value)) {
-      return `${name} must be a Stripe secret key in ${target}.`;
-    }
-    if (target !== "production" && value.startsWith("sk_live_")) {
-      return `${name} must never carry a live Stripe key outside Production.`;
-    }
-    return null;
-  },
-  "stripe-webhook-secret"(value, { name, target }) {
-    return /^whsec_[A-Za-z0-9]+$/.test(value)
-      ? null
-      : `${name} must be a Stripe webhook signing secret in ${target}.`;
-  },
-  "stripe-price-id"(value, { name, target }) {
-    return /^price_[A-Za-z0-9_]+$/.test(value)
-      ? null
-      : `${name} must be a Stripe price identifier in ${target}.`;
   }
 });
 
@@ -651,31 +605,7 @@ function matchingVapidPair(publicKey, privateKey) {
   }
 }
 
-const STRIPE_VARIABLES = Object.freeze([
-  "STRIPE_SECRET_KEY",
-  "STRIPE_WEBHOOK_SECRET",
-  "STRIPE_WEEKLY_PRICE_ID",
-  "STRIPE_ANNUAL_PRICE_ID"
-]);
-
 const CROSS_RULES = Object.freeze([
-  function billingConfiguration(target, get, report) {
-    const mode = get("UREDAN_BILLING_MODE");
-    if (mode.available && mode.value === "live") {
-      for (const name of STRIPE_VARIABLES) {
-        if (!get(name).present) {
-          report(`${name} is required in ${target} while UREDAN_BILLING_MODE is live.`);
-        }
-      }
-      return;
-    }
-    const configured = STRIPE_VARIABLES.filter((name) => get(name).present);
-    if (configured.length > 0 && configured.length < STRIPE_VARIABLES.length) {
-      report(
-        `Stripe configuration in ${target} is incomplete; configure every Stripe variable or none while billing is not live.`
-      );
-    }
-  },
   function reminderDelivery(target, get, report) {
     const enabled = get("UREDAN_WEB_PUSH_ENABLED");
     const scheduled = get("UREDAN_REMINDER_DELIVERY_SCHEDULED");

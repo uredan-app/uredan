@@ -261,7 +261,6 @@ export function OfflinePlanner() {
         mode={bootstrap.mode}
         offlineEnabled
         offlineRestore
-        billingMode={bootstrap.billingMode}
         entitlement={entitlement}
         user={bootstrap.user}
       />

@@ -43,7 +43,7 @@ describe("profile preferences", () => {
       conflictSet = conflict.set;
       return Promise.resolve();
     });
-    const values = vi.fn(() => ({ onConflictDoUpdate }));
+    const values = vi.fn((_input: Record<string, unknown>) => ({ onConflictDoUpdate }));
     const database = {
       insert: vi.fn(() => ({ values })),
       select: vi.fn(() => ({
@@ -55,7 +55,7 @@ describe("profile preferences", () => {
       }))
     } as unknown as Database;
 
-    await createProfileRepository(database).ensureWithTrial({
+    await createProfileRepository(database).ensure({
       userId: existingProfile.userId,
       timezone: "America/New_York",
       now: new Date("2026-07-28T08:00:00.000Z")
@@ -68,6 +68,10 @@ describe("profile preferences", () => {
     );
     expect(conflictSet).toBeDefined();
     expect(conflictSet).not.toHaveProperty("timezone");
+    expect(values.mock.calls[0]?.[0]).not.toHaveProperty("trialStartedAt");
+    expect(values.mock.calls[0]?.[0]).not.toHaveProperty("trialEndsAt");
+    expect(conflictSet).not.toHaveProperty("trialStartedAt");
+    expect(conflictSet).not.toHaveProperty("trialEndsAt");
   });
 
   it("falls back to UTC when an untrusted bootstrap timezone is invalid", async () => {
@@ -85,7 +89,7 @@ describe("profile preferences", () => {
       }))
     } as unknown as Database;
 
-    await createProfileRepository(database).ensureWithTrial({
+    await createProfileRepository(database).ensure({
       userId: existingProfile.userId,
       timezone: "GMT"
     });

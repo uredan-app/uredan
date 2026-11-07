@@ -11,13 +11,6 @@ export class UnsafeRequestError extends Error {
   }
 }
 
-export class BillingUnavailableError extends Error {
-  constructor(message = "Billing is not available yet. Please try again later.") {
-    super(message);
-    this.name = "BillingUnavailableError";
-  }
-}
-
 function firstForwardedValue(value: string | null): string | undefined {
   return value?.split(",")[0]?.trim() || undefined;
 }
@@ -64,9 +57,6 @@ export function routeError(error: unknown, options: { logUnexpected?: boolean } 
   }
   if (error instanceof UnsafeRequestError) {
     return Response.json({ error: error.message }, { status: 403 });
-  }
-  if (error instanceof BillingUnavailableError) {
-    return Response.json({ error: error.message }, { status: 503 });
   }
   if (error instanceof TaskNotFoundError) {
     return Response.json({ error: "The task was not found." }, { status: 404 });

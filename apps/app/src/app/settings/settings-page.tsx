@@ -28,7 +28,7 @@ import {
 } from "@/lib/planner-server";
 import { createPlannerSyncScopeToken } from "@/lib/planner-sync-scope";
 import { serializePlannerQuickLinksForBrowser } from "@/lib/planner-quick-links-application";
-import { getBillingMode, getViewerSession, isMockAuthMode } from "@/lib/runtime";
+import { getViewerSession, isMockAuthMode } from "@/lib/runtime";
 import { listCustomIconUrl } from "@/lib/task-list-custom-icon";
 import { getSettingsLinearAccess } from "@/lib/linear-settings-server";
 import { getReadableBrowserTaskApplication } from "@/lib/task-server";
@@ -249,7 +249,6 @@ async function SettingsPageContent({ activeSection, searchParams }: SettingsRout
   const session = await getViewerSession(requestHeaders);
   const returnTo = `${settingsSectionPath(activeSection)}${resumeMcp ? "?resumeMcp=1" : ""}`;
   if (!session) redirect(`/sign-in?returnTo=${encodeURIComponent(returnTo)}`);
-  const billingMode = getBillingMode();
 
   if (isMockAuthMode()) {
     const timezone = requestedTimezone(requestHeaders) ?? "UTC";
@@ -293,7 +292,6 @@ async function SettingsPageContent({ activeSection, searchParams }: SettingsRout
         key={`${activeSection}:${appearance.colorMode}:${appearance.visualTheme}:${timezone}`}
         activeSection={activeSection}
         appearance={appearance}
-        billingMode={billingMode}
         calendarAccess={calendarAccess}
         gmailAccess={gmailAccess}
         githubAccess={githubAccess}
@@ -313,12 +311,6 @@ async function SettingsPageContent({ activeSection, searchParams }: SettingsRout
           id: session.user.id,
           name: session.user.name ?? session.user.email,
           email: session.user.email
-        }}
-        subscription={{
-          plan: null,
-          status: "trialing",
-          periodEnd: null,
-          hasBillingAccount: false
         }}
         quickAdd={{
           offlineReplicaOwnerId: null,
@@ -428,7 +420,6 @@ async function SettingsPageContent({ activeSection, searchParams }: SettingsRout
       key={`${activeSection}:${appearance.colorMode}:${appearance.visualTheme}:${preferences.timezone}`}
       activeSection={activeSection}
       appearance={appearance}
-      billingMode={billingMode}
       calendarAccess={calendarAccess}
       gmailAccess={gmailAccess}
       githubAccess={githubAccess}
@@ -467,12 +458,6 @@ async function SettingsPageContent({ activeSection, searchParams }: SettingsRout
         id: context.session.user.id,
         name: context.session.user.name ?? context.session.user.email,
         email: context.session.user.email
-      }}
-      subscription={{
-        plan: context.subscription?.plan ?? null,
-        status: context.subscription?.providerStatus ?? "none",
-        periodEnd: context.subscription?.currentPeriodEnd?.toISOString() ?? null,
-        hasBillingAccount: Boolean(context.subscription?.stripeCustomerId)
       }}
       quickAdd={{
         offlineReplicaOwnerId: context.session.user.id,

@@ -16,18 +16,17 @@ import {
   type CalendarMutationPort,
   type CalendarProjectionPort
 } from "@uredan/application";
-import { evaluateEntitlement } from "@uredan/billing";
+import { alphaAccountAccess } from "@uredan/application";
 import {
   CalendarEventNotFoundError,
   CalendarIntegrationConflictError,
   createCalendarIntegrationRepository,
-  createProfileRepository,
-  createSubscriptionRepository
+  createProfileRepository
 } from "@uredan/db";
 
 import { resolveCalendarIntegrationRolloutState } from "./calendar-integration-config";
 import { PlannerAuthenticationError } from "./planner-server";
-import { getBillingMode, getViewerSession } from "./runtime";
+import { getViewerSession } from "./runtime";
 
 /**
  * Narrow structural seam between the provider-neutral application service and
@@ -185,17 +184,11 @@ function createCalendarMutationPort(
 
 function createCalendarEntitlementPort(): CalendarEntitlementPort {
   const profiles = createProfileRepository();
-  const subscriptions = createSubscriptionRepository();
   return {
-    async canWrite(ownerId, now) {
+    async canWrite(ownerId) {
       const profile = await profiles.get(ownerId);
       if (!profile) return false;
-      return evaluateEntitlement({
-        trialEndsAt: profile.trialEndsAt,
-        subscription: await subscriptions.getForOwner(ownerId),
-        unlimitedAlphaAccess: getBillingMode() === "disabled",
-        now
-      }).canWrite;
+      return alphaAccountAccess(profile.timezone).canWrite;
     }
   };
 }

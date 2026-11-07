@@ -11,7 +11,6 @@ describe("settings routes", () => {
       "/settings/appearance",
       "/settings/notifications",
       "/settings/integrations",
-      "/settings/subscription",
       "/settings/ai-access",
       "/settings/account"
     ]);

@@ -23,13 +23,12 @@ const ignoredDirectories = new Set([
 const applicationForbiddenImports = new Set([
   "@modelcontextprotocol/sdk",
   "@uredan/auth",
-  "@uredan/billing",
   "@uredan/db",
   "@workos-inc/node",
   "mcp-handler",
   "next"
 ]);
-const mcpForbiddenImports = new Set(["@uredan/auth", "@uredan/billing", "@uredan/db", "next"]);
+const mcpForbiddenImports = new Set(["@uredan/auth", "@uredan/db", "next"]);
 
 function isObject(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);

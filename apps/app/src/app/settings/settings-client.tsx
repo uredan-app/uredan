@@ -1,6 +1,5 @@
 "use client";
 
-import type { BillingMode } from "@/lib/billing-mode";
 import {
   ProductShellActions,
   useProductShellAccount
@@ -44,7 +43,6 @@ import {
   DialogTrigger,
   InlineError,
   Input,
-  PricingCard,
   Select,
   SelectContent,
   SelectGroup,
@@ -55,8 +53,6 @@ import {
   formatPlannedDuration,
   parsePlannedDurationInput,
   notifications,
-  type PricingPlan,
-  type PricingPlanKey,
   buttonVariants,
   cn
 } from "@uredan/ui";
@@ -138,40 +134,10 @@ import {
   timezoneSelectionLabel
 } from "./timezone-options";
 
-const plans: PricingPlan[] = [
-  {
-    key: "weekly_eur",
-    name: "Weekly",
-    price: "€9.99",
-    interval: "/ week",
-    description: "A flexible weekly subscription.",
-    billingNote: "€9.99 charged every week",
-    features: ["Full planner access", "Braindump and rollover", "Cancel any time"]
-  },
-  {
-    key: "annual_eur",
-    name: "Annual",
-    price: "€7.99",
-    interval: "/ week",
-    description: "One annual payment, with the lowest weekly equivalent.",
-    weeklyEquivalent: "€7.99/week equivalent",
-    billingNote: "€407.49 charged once per year",
-    badge: "Best value",
-    features: ["Full planner access", "Braindump and rollover", "Best annual value"]
-  }
-];
-
 export type SettingsClientProps = {
   activeSection: SettingsSectionId;
   appearance: AppearancePreferences;
   user: { id: string; name: string; email: string };
-  subscription: {
-    plan: PricingPlanKey | null;
-    status: string;
-    periodEnd: string | null;
-    hasBillingAccount: boolean;
-  };
-  billingMode: BillingMode;
   replicaSessionBinding: string | null;
   resumeMcp?: boolean;
   timezone: string;
@@ -288,8 +254,6 @@ export function SettingsClient({
   activeSection,
   appearance,
   user,
-  subscription,
-  billingMode,
   replicaSessionBinding,
   resumeMcp = false,
   timezone,
@@ -326,8 +290,6 @@ export function SettingsClient({
     mode: quickAdd.mode,
     ownerId: user.id
   });
-  const [checkoutPlan, setCheckoutPlan] = useState<PricingPlanKey | null>(null);
-  const [portalPending, setPortalPending] = useState(false);
   const [exportPending, setExportPending] = useState(false);
   const [exportMessage, setExportMessage] = useState<string | null>(null);
   const [exportError, setExportError] = useState<string | null>(null);
@@ -404,7 +366,6 @@ export function SettingsClient({
       ]),
     [browserTimezone, savedTimezone, timezoneSelection]
   );
-  const billingUnavailable = billingMode === "disabled";
   const timezoneMismatch =
     browserTimezone !== null &&
     browserTimezone !== canonicalBrowserTimezone(savedTimezone) &&
@@ -423,7 +384,6 @@ export function SettingsClient({
   useProductShellAccount({
     name: user.name,
     email: user.email,
-    onOpenBilling: () => router.push(settingsSectionPath("subscription")),
     onOpenSettings: () => router.push(settingsSectionPath("profile")),
     onSignOut: requestSignOut
   });
@@ -459,47 +419,6 @@ export function SettingsClient({
       return true;
     } catch {
       return false;
-    }
-  }
-
-  async function openEndpoint(path: string, body?: object) {
-    const response = await fetch(path, {
-      method: "POST",
-      headers: body ? { "content-type": "application/json" } : undefined,
-      body: body ? JSON.stringify(body) : undefined
-    });
-    const payload = (await response.json()) as { url?: string; error?: string };
-    if (!response.ok || !payload.url) throw new Error(payload.error ?? "The request failed.");
-    window.location.assign(payload.url);
-  }
-
-  async function startCheckout(plan: PricingPlanKey) {
-    const trigger = document.activeElement;
-    setCheckoutPlan(plan);
-    try {
-      await openEndpoint("/api/billing/checkout", { plan });
-    } catch (checkoutError) {
-      notifications.error("Checkout could not be opened", {
-        id: "settings-checkout",
-        description: checkoutError instanceof Error ? checkoutError.message : "Please try again."
-      });
-      setCheckoutPlan(null);
-      restoreFocusAfterPendingAction(trigger);
-    }
-  }
-
-  async function openPortal() {
-    const trigger = document.activeElement;
-    setPortalPending(true);
-    try {
-      await openEndpoint("/api/billing/portal");
-    } catch (portalError) {
-      notifications.error("Billing portal could not be opened", {
-        id: "settings-billing-portal",
-        description: portalError instanceof Error ? portalError.message : "Please try again."
-      });
-      setPortalPending(false);
-      restoreFocusAfterPendingAction(trigger);
     }
   }
 
@@ -1618,60 +1537,6 @@ export function SettingsClient({
         </div>
       ) : null}
 
-      {activeSection === "subscription" ? (
-        <section>
-          <div className="flex flex-wrap items-end justify-between gap-3">
-            <div>
-              <h2 className="text-lg font-semibold">Subscription</h2>
-              <p className="mt-1 text-sm text-muted-foreground">
-                {subscription.plan
-                  ? `Current plan: ${subscription.plan === "annual_eur" ? "Annual" : "Weekly"}`
-                  : billingUnavailable
-                    ? "Free alpha access stays active until subscriptions launch."
-                    : "Choose a plan after your no-card trial."}
-              </p>
-            </div>
-            {subscription.hasBillingAccount ? (
-              <Button
-                type="button"
-                variant="outline"
-                disabled={portalPending || billingUnavailable}
-                onClick={() => void openPortal()}
-              >
-                <ExternalLinkIcon />
-                {portalPending
-                  ? "Opening…"
-                  : billingUnavailable
-                    ? "Billing unavailable"
-                    : "Manage billing"}
-              </Button>
-            ) : null}
-          </div>
-
-          <div className="mt-5 grid gap-4 md:grid-cols-2">
-            {plans.map((plan) => (
-              <PricingCard
-                key={plan.key}
-                plan={plan}
-                selected={subscription.plan === plan.key}
-                loading={checkoutPlan === plan.key}
-                disabled={
-                  billingUnavailable || checkoutPlan !== null || subscription.plan === plan.key
-                }
-                onSelect={(key) => void startCheckout(key)}
-              />
-            ))}
-          </div>
-          <p className="mt-3 text-xs text-muted-foreground">
-            {billingMode === "mock"
-              ? "Demo billing is enabled; no payment will be created."
-              : billingUnavailable
-                ? "Subscriptions are not available during alpha. No payment can be created."
-                : "Secure checkout and tax handling are provided by Stripe Managed Payments."}
-          </p>
-        </section>
-      ) : null}
-
       {activeSection === "ai-access" && mcpAccess ? (
         <div className="[&>section]:mt-0">
           <McpAccessController {...mcpAccess} timeZone={savedTimezone} />
@@ -1698,9 +1563,8 @@ export function SettingsClient({
           <div className="mt-6 border-t pt-6">
             <h3 className="text-base font-semibold">Export your data</h3>
             <p className="mt-2 max-w-2xl text-sm leading-6 text-muted-foreground">
-              Download a JSON copy of your tasks, Lists, labels, statuses, planning preferences, and
-              subscription status. It never includes sign-in credentials, connected-account tokens,
-              payment details, or attachment files.
+              Download a JSON copy of your tasks, Lists, labels, statuses, and planning preferences.
+              It never includes sign-in credentials, connected-account tokens, or attachment files.
             </p>
             <Button
               type="button"
@@ -1726,9 +1590,8 @@ export function SettingsClient({
           <div className="mt-6 border-t border-error-border pt-6">
             <h3 className="text-base font-semibold text-error-foreground">Delete account</h3>
             <p className="mt-2 max-w-2xl text-sm leading-6 text-muted-foreground">
-              This permanently removes your planner data. An active Stripe subscription is canceled
-              before your account is deleted. Download a data export first if you want to keep a
-              copy.
+              This permanently removes your planner data and deletes your account. Download a data
+              export first if you want to keep a copy.
             </p>
             <Dialog
               open={deleteDialogOpen}

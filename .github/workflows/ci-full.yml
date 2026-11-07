@@ -30,14 +30,9 @@ jobs:
       NEXT_PUBLIC_WEB_URL: http://localhost:3001
       NEON_AUTH_BASE_URL: https://auth.invalid
       NEON_AUTH_COOKIE_SECRET: ci-only-cookie-secret-at-least-32-characters
-      STRIPE_SECRET_KEY: sk_test_ci_placeholder
-      STRIPE_WEBHOOK_SECRET: whsec_ci_placeholder
-      STRIPE_WEEKLY_PRICE_ID: price_ci_weekly
-      STRIPE_ANNUAL_PRICE_ID: price_ci_annual
       CRON_SECRET: ci-only-cron-secret-at-least-32-characters
       RATE_LIMIT_SECRET: ci-only-rate-limit-secret-at-least-32-characters
       UREDAN_AUTH_MODE: mock
-      UREDAN_BILLING_MODE: mock
       UREDAN_E2E_VIDEO: "off"
       UREDAN_MCP_ENABLED: "false"
     steps:

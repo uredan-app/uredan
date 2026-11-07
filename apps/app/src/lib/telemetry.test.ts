@@ -147,7 +147,7 @@ describe("redaction", () => {
   it("keeps bounded machine values", () => {
     const { detail, redactedFieldCount } = sanitizeTelemetryDetail({
       reason: "missing_challenge",
-      provider: "stripe",
+      provider: "github",
       job: "deliver-reminders",
       database: "ok",
       healthy: false,
@@ -158,7 +158,7 @@ describe("redaction", () => {
 
     expect(detail).toEqual({
       reason: "missing_challenge",
-      provider: "stripe",
+      provider: "github",
       job: "deliver-reminders",
       database: "ok",
       healthy: false,

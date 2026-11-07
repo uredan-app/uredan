@@ -191,14 +191,13 @@ describePostgres("authenticated browser/MCP retained Linear publication PostgreS
       expect(JSON.stringify(result)).not.toMatch(/dispatchToken|Digest|Private notes/);
     }
   );
-  it("reads null without a receipt, preserves expired-entitlement acknowledgement, and excludes linked state", async () => {
+  it("reads null without a receipt, preserves acknowledgement past a retained trial end, and excludes linked state", async () => {
     expect(await (await pendingBrowser()).json()).toEqual({
       provider: "linear",
       taskId: task.id,
       operation: null
     });
     const row = await acknowledgement();
-    vi.stubEnv("UREDAN_BILLING_MODE", "live");
     await harness.queryRows(
       "update profiles set trial_started_at=$1,trial_ends_at=$2 where user_id=$3",
       [new Date("2026-09-01T00:00:00Z"), new Date("2026-09-04T00:00:00Z"), f.ownerId]
@@ -241,7 +240,6 @@ describePostgres("authenticated browser/MCP retained Linear publication PostgreS
     await harness.assertMigrationsApplied();
   }, 30000);
   beforeEach(async () => {
-    vi.stubEnv("UREDAN_BILLING_MODE", "disabled");
     vi.stubEnv("UREDAN_LINEAR_ENABLED", "true");
     vi.stubEnv("UREDAN_LINEAR_ISSUE_CREATE_ENABLED", "true");
     await harness.reset();
@@ -425,9 +423,8 @@ describePostgres("authenticated browser/MCP retained Linear publication PostgreS
       );
     }
   );
-  it("returns retained state under expired entitlement while both adapters reject local recovery", async () => {
+  it("keeps retained state and local recovery available to both adapters past a retained trial end", async () => {
     await acknowledgement();
-    vi.stubEnv("UREDAN_BILLING_MODE", "live");
     await harness.queryRows(
       "update profiles set trial_started_at=$1,trial_ends_at=$2 where user_id=$3",
       [new Date("2026-09-01T00:00:00Z"), new Date("2026-09-04T00:00:00Z"), f.ownerId]
@@ -437,14 +434,14 @@ describePostgres("authenticated browser/MCP retained Linear publication PostgreS
       (await tool("external_issue_operation_read_v1", operationInput(), ["tasks:read"]))
         .structuredContent
     ).toMatchObject({ status: "link_pending" });
-    expect((await recoverBrowser()).status).toBe(403);
-    expect((await tool("external_issue_recover_v1", operationInput())).isError).toBe(true);
+    expect((await recoverBrowser()).status).toBe(200);
+    expect((await tool("external_issue_recover_v1", operationInput())).isError).not.toBe(true);
     expect(
       (await repository().getForTask(f.ownerId, {
         taskId: task.id,
         operationId: intent.operationId
       }))!.state
-    ).toBe("provider_acknowledged");
+    ).toBe("linked");
   });
   it("never restores a source detached after publication completion", async () => {
     await acknowledgement();

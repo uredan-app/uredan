@@ -222,12 +222,10 @@ import {
   TaskStatusContextMenu,
   TaskStatusPicker,
   TooltipProvider,
-  TrialBanner,
   WorkSourceTabs,
   buttonVariants,
   cn,
   notifications,
-  type PricingPlanKey,
   type PlannedRepeatPreview,
   type AvailableWorkItem,
   type QuickAddListOption,
@@ -260,7 +258,6 @@ import {
   ChevronRightIcon,
   CopyIcon,
   CopyPlusIcon,
-  CreditCardIcon,
   EllipsisIcon,
   FileTextIcon,
   FlagIcon,
@@ -293,7 +290,6 @@ import {
 } from "react";
 import { PlannerQuickLinksSidebar } from "./planner/planner-quick-links-sidebar";
 
-import { PRICING_DIALOG_NOTIFICATION_TOASTER_ID, PricingDialog } from "./pricing-dialog";
 import type { CreateTaskInput, PlannerClientProps, UpdateTaskInput } from "./planner-types";
 import { PlannerSignOutDialog } from "./planner-sign-out-dialog";
 import { PlannerQueueRecoveryError } from "@/lib/planner-queue-recovery-error";
@@ -484,7 +480,6 @@ export function PlannerClient({
   offlineEnabled,
   offlineRestore = false,
   initialMobileView = "planner",
-  billingMode = "mock",
   mutations,
   persistenceKey
 }: PlannerClientProps) {
@@ -686,9 +681,6 @@ export function PlannerClient({
     loading: rangePagination.loading
   });
   const placementControlsDisabled = placementPending || plannerRangePlacementBlocked;
-  const [pricingOpen, setPricingOpen] = useState(false);
-  const pricingOpenRef = useRef(false);
-  const [loadingPlan, setLoadingPlan] = useState<PricingPlanKey | null>(null);
   // biome-ignore lint/correctness/useExhaustiveDependencies: reset transient history whenever the authenticated owner or session changes.
   const syncActivity = useMemo(() => new SyncActivityTracker(), [user.id, syncScopeToken]);
   const {
@@ -706,7 +698,6 @@ export function PlannerClient({
     storageReady,
     syncReplica
   } = usePlannerSession({
-    billingMode,
     dates,
     entitlement,
     initialDates,
@@ -2097,7 +2088,6 @@ export function PlannerClient({
 
   function ensureWritable(): boolean {
     if (!readOnly) return true;
-    updatePricingOpen(true);
     return false;
   }
 
@@ -5207,51 +5197,6 @@ export function PlannerClient({
     shiftWeek(steps);
   }
 
-  async function selectPlan(plan: PricingPlanKey) {
-    if (billingMode === "disabled") {
-      showPlannerNotification(() => {
-        notifications.info("Subscriptions are not available yet", {
-          id: "planner-checkout",
-          toasterId: pricingOpenRef.current ? PRICING_DIALOG_NOTIFICATION_TOASTER_ID : undefined,
-          description: "Please try again later."
-        });
-      });
-      return;
-    }
-
-    const trigger = document.activeElement;
-    setLoadingPlan(plan);
-    try {
-      const redirectUrl = mutations?.onCheckout
-        ? await mutations.onCheckout(plan)
-        : (
-            await readJson<{ url: string }>(
-              await fetch("/api/billing/checkout", {
-                method: "POST",
-                headers: { "content-type": "application/json" },
-                body: JSON.stringify({ plan })
-              })
-            )
-          ).url;
-      if (redirectUrl) {
-        window.location.assign(redirectUrl);
-        return;
-      }
-    } catch {
-      showPlannerNotification(() => {
-        notifications.error("Checkout could not be opened", {
-          id: "planner-checkout",
-          toasterId: pricingOpenRef.current ? PRICING_DIALOG_NOTIFICATION_TOASTER_ID : undefined,
-          description: "Please try again.",
-          onDismiss: () => restoreFocusAfterNotificationDismissal(trigger)
-        });
-      });
-      restoreFocusAfterPendingAction(trigger);
-    } finally {
-      setLoadingPlan(null);
-    }
-  }
-
   async function copyAllOfflineCaptures() {
     try {
       const titles = await offlineQuickAdd.copyAll();
@@ -5380,16 +5325,6 @@ export function PlannerClient({
     await resolveSyncConflict(conflict, "retry");
   }
 
-  function openPricing() {
-    updatePricingOpen(true);
-  }
-
-  function updatePricingOpen(nextOpen: boolean) {
-    if (nextOpen) notifications.dismiss("planner-checkout");
-    pricingOpenRef.current = nextOpen;
-    setPricingOpen(nextOpen);
-  }
-
   function openMobileTaskComposer() {
     focusTaskComposer(mobileView === "planner" ? selectedPlannerGroup : null);
   }
@@ -5479,7 +5414,6 @@ export function PlannerClient({
   useProductShellAccount({
     name: user.name ?? null,
     email: user.email,
-    onOpenBilling: openPricing,
     onOpenSettings: openSettings,
     onSignOut: () => void signOut()
   });
@@ -6953,15 +6887,6 @@ export function PlannerClient({
               "md:max-w-none md:pb-[env(safe-area-inset-bottom)] md:pl-[env(safe-area-inset-left)] md:pr-[env(safe-area-inset-right)] md:pt-0"
           )}
         >
-          {billingMode === "live" && entitlement.state !== "active" ? (
-            <TrialBanner
-              status={entitlement.state}
-              trialEndsAt={entitlement.trialEndsAt}
-              onUpgrade={openPricing}
-              compact
-            />
-          ) : null}
-
           {usesReplica && replicaSnapshot ? (
             <PlannerSyncNotice
               phase={replicaSnapshot.phase}
@@ -7722,17 +7647,6 @@ export function PlannerClient({
           </div>
         ) : null}
 
-        {readOnly && !activeInspectedTask ? (
-          <button
-            type="button"
-            onClick={openPricing}
-            className="fixed bottom-[var(--uredan-mobile-navigation-clearance)] left-[max(1rem,env(safe-area-inset-left))] z-30 inline-flex items-center gap-1.5 rounded-full border border-border bg-background px-3 py-2 text-xs font-medium shadow-md outline-none focus-visible:ring-2 focus-visible:ring-ring md:hidden"
-          >
-            <SparklesIcon className="size-3.5" aria-hidden="true" />
-            Restore access
-          </button>
-        ) : null}
-
         <TaskGroupingDialog
           open={groupingDialogOpen}
           count={groupingTasks.length}
@@ -7802,14 +7716,6 @@ export function PlannerClient({
           error={signOutError}
           onOpenChange={updateSignOutRecoveryOpen}
           onDiscardAndSignOut={discardAndSignOut}
-        />
-
-        <PricingDialog
-          open={pricingOpen}
-          loadingPlan={loadingPlan}
-          billingAvailable={billingMode !== "disabled"}
-          onOpenChange={updatePricingOpen}
-          onSelectPlan={selectPlan}
         />
       </div>
     </DragDropProvider>

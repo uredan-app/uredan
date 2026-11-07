@@ -9,12 +9,11 @@ import {
   type WorkSourceMutationPort,
   type WorkSourceProjectionPort
 } from "@uredan/application";
-import { evaluateEntitlement } from "@uredan/billing";
+import { alphaAccountAccess } from "@uredan/application";
 import {
   createAzureDevOpsTaskSourceRepository,
   createProfileRepository,
   createLinearTaskSourceRepository,
-  createSubscriptionRepository,
   createTaskRepository,
   createWorkSourceRepository,
   TaskConflictError,
@@ -30,7 +29,7 @@ import { createLinearCaptureService } from "./linear-capture-service";
 import { createLinearAvailableWorkService } from "./linear-available-work-service";
 
 import { PlannerAuthenticationError } from "./planner-server";
-import { getBillingMode, getViewerSession } from "./runtime";
+import { getViewerSession } from "./runtime";
 import { resolveWorkSourceRolloutState } from "./work-source-config";
 import { dateInTimeZone } from "./zoned-date";
 import { workSourceTaskDestinationMetadata } from "./work-source-task-destination";
@@ -277,17 +276,11 @@ function createWorkSourceMutationPort(
 
 function createWorkSourceEntitlementPort(): WorkSourceEntitlementPort {
   const profiles = createProfileRepository();
-  const subscriptions = createSubscriptionRepository();
   return {
-    async canWrite(ownerId, now) {
+    async canWrite(ownerId) {
       const profile = await profiles.get(ownerId);
       if (!profile) return false;
-      return evaluateEntitlement({
-        trialEndsAt: profile.trialEndsAt,
-        subscription: await subscriptions.getForOwner(ownerId),
-        unlimitedAlphaAccess: getBillingMode() === "disabled",
-        now
-      }).canWrite;
+      return alphaAccountAccess(profile.timezone).canWrite;
     }
   };
 }

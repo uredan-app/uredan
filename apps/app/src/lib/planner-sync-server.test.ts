@@ -1,4 +1,4 @@
-import type { Entitlement } from "@uredan/billing";
+import { alphaAccountAccess, type ApplicationAccessRecord } from "@uredan/application";
 import { instantForLocalDateMinutes, TASK_TITLE_MAX_LENGTH } from "@uredan/application";
 import { positionKeyFromLegacySortKey, type Task } from "@uredan/db";
 import { describe, expect, it, vi } from "vitest";
@@ -244,21 +244,12 @@ describe("planner sync server", () => {
     );
   });
 
-  it("maps authoritative entitlement expiry to the offline write boundary", () => {
-    const entitlement: Entitlement = {
-      state: "past_due_grace",
-      canRead: true,
-      canWrite: true,
-      plan: "weekly_eur",
-      reason: "payment_grace",
-      expiresAt: now,
-      millisecondsRemaining: 1
-    };
-
+  it("serializes unlimited alpha access without a payment expiry", () => {
+    const entitlement: ApplicationAccessRecord = alphaAccountAccess("UTC");
     expect(serializeSyncEntitlement(entitlement)).toEqual({
-      state: "past_due",
+      state: "active",
       canWrite: true,
-      writeEndsAt: now.toISOString()
+      writeEndsAt: null
     });
   });
 

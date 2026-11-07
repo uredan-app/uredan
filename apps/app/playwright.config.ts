@@ -91,7 +91,6 @@ export default defineConfig({
         NEXT_PUBLIC_APP_URL: APP_URL,
         NEXT_PUBLIC_WEB_URL: WEB_URL,
         UREDAN_AUTH_MODE: "mock",
-        UREDAN_BILLING_MODE: "mock",
         UREDAN_CALENDAR_PLATFORM_ENABLED: "true",
         UREDAN_GOOGLE_CALENDAR_ENABLED: "false",
         UREDAN_WORK_SOURCES_ENABLED: "true",

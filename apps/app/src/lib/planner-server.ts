@@ -1,11 +1,10 @@
 import { randomUUID } from "node:crypto";
 
 import { taskAdvancedRecurrence, taskAdvancedReminders } from "@uredan/application";
-import { evaluateEntitlement, type Entitlement } from "@uredan/billing";
+import { alphaAccountAccess, type ApplicationAccessRecord } from "@uredan/application";
 import { normalizeAppearancePreferences, type AppearancePreferences } from "@uredan/brand";
 import {
   createProfileRepository,
-  createSubscriptionRepository,
   createTaskAttachmentRepository,
   createTaskChecklistRepository,
   createTaskLabelRepository,
@@ -17,7 +16,6 @@ import {
   positionKeyFromLegacySortKey,
   type Profile,
   type ReconcileReadOnlyReminder,
-  type Subscription,
   type Task,
   type TaskView
 } from "@uredan/db";
@@ -37,7 +35,7 @@ import {
 } from "./planner";
 import { decodePlannerListCursor, encodePlannerListCursor } from "./planner-list-cursor";
 import type { PlannerSyncResponse, SyncTask } from "./planner-sync-protocol";
-import { getBillingMode, getViewerSession, isMockAuthMode } from "./runtime";
+import { getViewerSession, isMockAuthMode } from "./runtime";
 import { dateInTimeZone } from "./zoned-date";
 import { readPreferenceCookieHeader } from "./preference-cookies";
 
@@ -92,7 +90,7 @@ const reconcileReadOnlyReminder: ReconcileReadOnlyReminder = (reminder, now) => 
 
 export class PlannerReadOnlyError extends Error {
   constructor() {
-    super("Your planner is read-only. Choose a plan to continue making changes.");
+    super("Your planner is read-only. Reconnect to restore access.");
     this.name = "PlannerReadOnlyError";
   }
 }
@@ -288,18 +286,9 @@ function serializeSyncTask(
   };
 }
 
-function serializeSyncEntitlement(entitlement: Entitlement): SyncEntitlementView {
-  const state =
-    entitlement.state === "past_due_grace"
-      ? "past_due"
-      : entitlement.state === "canceling"
-        ? "active"
-        : entitlement.state === "read_only" && entitlement.reason === "trial_expired"
-          ? "expired"
-          : entitlement.state;
-
+function serializeSyncEntitlement(entitlement: ApplicationAccessRecord): SyncEntitlementView {
   return {
-    state,
+    state: entitlement.canWrite ? "active" : "read_only",
     canWrite: entitlement.canWrite,
     writeEndsAt: entitlement.expiresAt?.toISOString() ?? null
   };
@@ -512,29 +501,8 @@ async function serializeSyncTasksWithMetadata(
   );
 }
 
-function entitlementView(
-  profile: Profile,
-  subscription: Subscription | null,
-  entitlement: Entitlement
-): EntitlementView {
-  const state =
-    entitlement.state === "past_due_grace"
-      ? "past_due"
-      : entitlement.state === "canceling"
-        ? "active"
-        : entitlement.state === "read_only" && entitlement.reason === "trial_expired"
-          ? "expired"
-          : entitlement.state;
-
-  return {
-    state,
-    canWrite: entitlement.canWrite,
-    trialEndsAt:
-      entitlement.state === "trialing"
-        ? entitlement.expiresAt?.toISOString()
-        : profile.trialEndsAt?.toISOString(),
-    currentPeriodEnd: subscription?.currentPeriodEnd?.toISOString()
-  };
+function entitlementView(entitlement: ApplicationAccessRecord): EntitlementView {
+  return { state: entitlement.canWrite ? "active" : "read_only", canWrite: entitlement.canWrite };
 }
 
 async function getLiveContext(
@@ -546,20 +514,13 @@ async function getLiveContext(
   if (!session) throw new PlannerAuthenticationError();
 
   const profileRepository = createProfileRepository();
-  const subscriptionRepository = createSubscriptionRepository();
-  const profile = await profileRepository.ensureWithTrial({
+  const profile = await profileRepository.ensure({
     userId: session.user.id,
     timezone: requestedTimezone(requestHeaders),
     now
   });
   const today = localDate(now, profile.timezone);
-  const subscription = await subscriptionRepository.getForOwner(session.user.id);
-  const entitlement = evaluateEntitlement({
-    trialEndsAt: profile.trialEndsAt,
-    subscription,
-    unlimitedAlphaAccess: getBillingMode() === "disabled",
-    now
-  });
+  const entitlement = alphaAccountAccess(profile.timezone);
   if (rollover && entitlement.canWrite) {
     await profileRepository.rolloverIncompleteTasks(session.user.id, today, now);
   }
@@ -572,7 +533,6 @@ async function getLiveContext(
     now,
     session,
     profile,
-    subscription,
     entitlement,
     today,
     profileRepository,
@@ -616,9 +576,8 @@ export async function loadPlanner(
       tasks: createDemoTasks(today),
       nextCursor: null,
       entitlement: {
-        state: "trialing",
-        canWrite: true,
-        trialEndsAt: new Date(now.getTime() + 72 * 60 * 60 * 1000).toISOString()
+        state: "active",
+        canWrite: true
       },
       appearance,
       automaticDurationEnabled: true,
@@ -674,7 +633,7 @@ export async function loadPlanner(
             days: PLANNER_WINDOW_DAYS,
             ...page.nextCursor
           }),
-    entitlement: entitlementView(context.profile, context.subscription, context.entitlement),
+    entitlement: entitlementView(context.entitlement),
     appearance,
     automaticDurationEnabled: context.profile.automaticDurationEnabled ?? true,
     timezone: context.profile.timezone,
@@ -707,7 +666,7 @@ export async function loadPlannerShell(
     },
     tasks: [],
     nextCursor: null,
-    entitlement: entitlementView(context.profile, context.subscription, context.entitlement),
+    entitlement: entitlementView(context.entitlement),
     appearance: normalizeAppearancePreferences({
       colorMode: context.profile.colorMode,
       visualTheme: context.profile.visualTheme

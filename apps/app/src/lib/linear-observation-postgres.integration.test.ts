@@ -74,7 +74,7 @@ describePostgres("Linear provider-to-observation transaction", () => {
   beforeEach(async () => {
     await harness.reset();
     await harness.seedAuthUsers([f.ownerId]);
-    await createProfileRepository(harness.database).ensureWithTrial({
+    await createProfileRepository(harness.database).ensure({
       userId: f.ownerId,
       timezone: "Europe/Zagreb",
       now: new Date()

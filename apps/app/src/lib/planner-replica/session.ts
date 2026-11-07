@@ -45,7 +45,6 @@ export function hasValidBootstrap(
     typeof bootstrap.user.timeZone !== "string" ||
     typeof bootstrap.offlineAccessEndsAt !== "string" ||
     Number.isNaN(new Date(bootstrap.offlineAccessEndsAt).getTime()) ||
-    !["mock", "disabled", "live"].includes(bootstrap.billingMode) ||
     !["mock", "live"].includes(bootstrap.mode) ||
     (entitlement !== null &&
       (!["trialing", "active", "past_due", "expired", "read_only"].includes(entitlement.state) ||

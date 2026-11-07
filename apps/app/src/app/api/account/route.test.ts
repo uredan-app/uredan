@@ -1,5 +1,4 @@
 import type * as AuthServerModule from "@uredan/auth/server";
-import type * as BillingServerModule from "@uredan/billing/server";
 import type * as CalendarIntegrationServiceModule from "@/lib/calendar-integration-service";
 import type * as GmailIntegrationServiceModule from "@/lib/gmail-integration-service";
 import type * as GithubWorkSourceServiceModule from "@/lib/github-work-source-service";
@@ -13,12 +12,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const accountMocks = vi.hoisted(() => ({
   beginCalendarConnectionsForAccountDeletion: vi.fn(),
-  cancelSubscriptionImmediately: vi.fn(),
   clearCalendarConnectionsForAccountDeletion: vi.fn(),
   deleteCurrentAuthUser: vi.fn(),
   enforceRateLimit: vi.fn(),
   finalizeTaskAttachmentAccountDeletion: vi.fn(),
-  getBillingMode: vi.fn(),
   getReadablePlannerContext: vi.fn(),
   getViewerSession: vi.fn(),
   isMockAuthMode: vi.fn(),
@@ -37,14 +34,6 @@ vi.mock("@uredan/auth/server", async (importOriginal) => {
   return {
     ...original,
     deleteCurrentAuthUser: accountMocks.deleteCurrentAuthUser
-  };
-});
-
-vi.mock("@uredan/billing/server", async (importOriginal) => {
-  const original = await importOriginal<typeof BillingServerModule>();
-  return {
-    ...original,
-    cancelSubscriptionImmediately: accountMocks.cancelSubscriptionImmediately
   };
 });
 
@@ -131,7 +120,6 @@ vi.mock("@/lib/runtime", async (importOriginal) => {
   const original = await importOriginal<typeof RuntimeModule>();
   return {
     ...original,
-    getBillingMode: accountMocks.getBillingMode,
     getViewerSession: accountMocks.getViewerSession,
     isMockAuthMode: accountMocks.isMockAuthMode
   };
@@ -182,11 +170,9 @@ describe("account deletion MCP cleanup", () => {
     });
     accountMocks.validPlannerSyncScopeToken.mockReturnValue(true);
     accountMocks.enforceRateLimit.mockResolvedValue(undefined);
-    accountMocks.getBillingMode.mockReturnValue("live");
     accountMocks.getReadablePlannerContext.mockResolvedValue({
       subscription: { stripeSubscriptionId: "sub_123" }
     });
-    accountMocks.cancelSubscriptionImmediately.mockResolvedValue(undefined);
     accountMocks.beginCalendarConnectionsForAccountDeletion.mockResolvedValue({
       claimToken: deletionClaimToken,
       claimExpiresAt: new Date("2026-08-09T15:05:00.000Z"),
@@ -210,11 +196,8 @@ describe("account deletion MCP cleanup", () => {
     accountMocks.deleteCurrentAuthUser.mockResolvedValue(undefined);
   });
 
-  it("cancels billing, revokes AI access, then deletes the Neon identity", async () => {
+  it("revokes connected access, then deletes the Neon identity", async () => {
     const order: string[] = [];
-    accountMocks.cancelSubscriptionImmediately.mockImplementation(async () => {
-      order.push("billing");
-    });
     accountMocks.beginCalendarConnectionsForAccountDeletion.mockImplementation(async () => {
       order.push("calendar-fence");
       return {
@@ -259,7 +242,6 @@ describe("account deletion MCP cleanup", () => {
 
     expect(response.status).toBe(204);
     expect(order).toEqual([
-      "billing",
       "calendar-fence",
       "calendar",
       "gmail",
@@ -294,7 +276,6 @@ describe("account deletion MCP cleanup", () => {
       error:
         "Account deletion is temporarily unavailable because connected AI access could not be revoked."
     });
-    expect(accountMocks.cancelSubscriptionImmediately).toHaveBeenCalledOnce();
     expect(accountMocks.deleteCurrentAuthUser).not.toHaveBeenCalled();
     expect(accountMocks.clearCalendarConnectionsForAccountDeletion).toHaveBeenCalledWith(
       ownerId,
@@ -413,7 +394,7 @@ describe("account deletion MCP cleanup", () => {
     );
   });
 
-  it("still revokes AI access when there is no renewable subscription", async () => {
+  it("revokes AI access without payment dependencies", async () => {
     accountMocks.getReadablePlannerContext.mockResolvedValue({
       subscription: null
     });
@@ -421,7 +402,6 @@ describe("account deletion MCP cleanup", () => {
     const response = await DELETE(deletionRequest());
 
     expect(response.status).toBe(204);
-    expect(accountMocks.cancelSubscriptionImmediately).not.toHaveBeenCalled();
     expect(accountMocks.revokeMcpAccessForAccountDeletion).toHaveBeenCalledOnce();
     expect(accountMocks.deleteCurrentAuthUser).toHaveBeenCalledOnce();
   });

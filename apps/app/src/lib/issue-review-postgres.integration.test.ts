@@ -276,7 +276,6 @@ describePostgres.each([1, 2] as const)(
         enabled: true,
         beforeResponse: undefined
       });
-      vi.stubEnv("UREDAN_BILLING_MODE", "disabled");
       await harness.reset();
       await harness.seedAuthUsers([f.ownerId, f.viewerId]);
       await harness.queryRows(

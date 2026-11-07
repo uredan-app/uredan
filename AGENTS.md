@@ -32,10 +32,7 @@ Uredan is a single-user, English-first daily planner. The MVP consists of:
 - accessible task creation, editing, completion, reordering, moving, and
   rollover;
 - Google-only sign-in through Neon Auth;
-- free, cardless alpha access with no day limit until subscriptions launch,
-  followed by the app-managed 72-hour trial accepted in ADR 0004;
-- Stripe Managed Payments subscriptions at EUR 9.99 per week or EUR 407.49 per
-  year, with the annual price displayed as EUR 7.99/week;
+- free alpha access with no time limit under ADR 0053;
 - device-following, light, and dark appearance modes plus the curated neutral,
   single-hue, multi-hue, and time-of-day themes accepted in ADR 0011;
 - a separate public website, authenticated app, and Storybook.
@@ -189,7 +186,7 @@ prove a deployed connector.
 Use pnpm workspaces and Turborepo. The intended dependency direction is:
 
 ```text
-apps/app ---------> packages/{ui,brand,application,db,auth,billing}
+apps/app ---------> packages/{ui,brand,application,db,auth}
 apps/app ---------> packages/mcp -> packages/application
 apps/web ---------> packages/{ui,brand}
 apps/storybook ---> packages/{ui,brand}
@@ -198,7 +195,7 @@ packages/ui ------> Base UI
 
 Applications must not import source files from another application. Packages
 must expose public entrypoints; consumers must not reach into package-internal
-paths. Database, auth, and billing code stays server-only and must never be
+paths. Database and auth code stays server-only and must never be
 imported by `apps/web`.
 
 ## Capability and MCP parity
@@ -330,31 +327,6 @@ restores the production branch in place, uses an ephemeral credential revoked
 at teardown, and commits only a date, restore point, evidence version, digest,
 verdict, and teardown state.
 
-## Billing rules
-
-Stripe Managed Payments is the merchant of record. The browser sends only the
-plan key `weekly_eur` or `annual_eur`; the server maps that value to an
-environment-specific Stripe price ID.
-
-While `UREDAN_BILLING_MODE=disabled`, authenticated alpha access has no day
-limit and remains writable regardless of the persisted trial end. The stored
-trial window is not extended or deleted. When payment and subscription
-capability launches with `UREDAN_BILLING_MODE=live`, the app-managed trial
-begins idempotently on the first authenticated app request and ends exactly 72
-hours later under ADR 0004. Neither mode requires a payment method to start.
-Expired trial or subscription data remains readable, while every task mutation
-outside alpha access is rejected on the server.
-
-A signed Stripe webhook is the authority for subscription entitlements.
-Checkout success redirects, query parameters, and client state must never
-grant access. Webhook event IDs are unique and processing is idempotent.
-Account deletion cancels renewable billing first and stops if that operation
-cannot be confirmed.
-
-Use mock auth and billing adapters for deterministic local and pull-request
-tests. Preview environments never receive live Stripe keys. Only production
-uses live mode.
-
 ## Database and migration safety
 
 Drizzle schema changes require a checked-in migration and a review of generated
@@ -429,9 +401,8 @@ A change is complete only when:
 
 These notes apply to every contributor and runner, not only Cursor Cloud.
 
-Local development uses mock auth and billing by default (`UREDAN_AUTH_MODE=mock`
-and `UREDAN_BILLING_MODE=mock` from `.env.example`), so `pnpm dev` needs no
-Postgres, Neon Auth, Stripe, or Google OAuth. `pnpm dev` serves the planner
+Local development uses mock auth by default (`UREDAN_AUTH_MODE=mock` from
+`.env.example`), so `pnpm dev` needs no Postgres, Neon Auth, or Google OAuth. `pnpm dev` serves the planner
 (`@uredan/app`, `http://localhost:3000`), the marketing site (`@uredan/web`,
 `http://localhost:3001`), and Storybook (`http://localhost:6006`) together;
 `pnpm dev:app`, `pnpm dev:web`, and `pnpm storybook` run one at a time. The

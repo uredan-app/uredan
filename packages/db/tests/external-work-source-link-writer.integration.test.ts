@@ -125,7 +125,7 @@ describePostgres("external-work source-link writer compatibility", () => {
   beforeEach(async () => {
     await harness.reset();
     await harness.seedAuthUsers([ownerId]);
-    await createProfileRepository(harness.database).ensureWithTrial({ userId: ownerId, now });
+    await createProfileRepository(harness.database).ensure({ userId: ownerId, now });
   });
 
   it("dual-writes the exact canonical identity and injected digest, then replays the receipt", async () => {

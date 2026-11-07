@@ -725,8 +725,8 @@ Braindump action. Because Settings mounts no Braindump panel, that action opens
 the Planner Braindump destination instead of claiming disclosure state.
 
 Use canonical routes for Profile, Planning, Statuses, Appearance, Notifications,
-Integrations, Subscription, optional AI access, and Account. Place Integrations
-after Notifications and before Subscription. `/settings` redirects to Profile.
+Integrations, optional AI access, and Account. Place Integrations
+after Notifications. `/settings` redirects to Profile.
 At wide widths, the shadcn/Base UI Settings sidebar links between those routes
 and marks the current page. At narrower widths, use the compact labelled
 Settings selector for the same route navigation. A shared `/settings` route
@@ -1950,10 +1950,9 @@ offline, and server authority still governs entitlement and reconciliation.
 ### Alpha access notice
 
 While the unlimited alpha access policy in
-[ADR 0015](../adr/0015-unlimited-alpha-access.md) is active, the website and
+[ADR 0053](../adr/0053-defer-payments-and-remove-billing.md) is active, the website and
 authenticated product initially show one compact inline notice that names the
-alpha state and says access is free without a time limit until subscriptions
-launch. Use a quiet Stone surface, a visible `Alpha` label, normal sentence
+alpha state and says access is free without a time limit. Use a quiet Stone surface, a visible `Alpha` label, normal sentence
 case, and one labelled Close action. Dismissal persists in device-local storage
 for the current origin and never changes entitlement.
 
@@ -2275,7 +2274,7 @@ Use this escalation order for every user-facing interaction:
 Creating, renaming, completing, reordering, scheduling, unscheduling, changing
 a planned day, duration, priority, or notes must not require a blocking dialog.
 Centered dialogs remain appropriate for task details, destructive confirmation,
-billing, and conflicts that require an explicit decision. Frequent task
+and conflicts that require an explicit decision. Frequent task
 properties remain inline or in anchored pickers so details are never a required
 step for routine planning.
 
@@ -2691,7 +2690,7 @@ may be smaller when surrounding padding supplies the target.
 ## Timezone and date ownership
 
 The saved IANA timezone in Profile Settings defines Today, rollover, due-date
-grouping, trial date labels, and the first day shown by the planner. Browser
+grouping, and the first day shown by the planner. Browser
 timezone detection may suggest a change but never silently changes the saved
 timezone.
 
@@ -2940,7 +2939,7 @@ or block account deletion; unconfirmed remote revocation is explained with a
 manual Google Account action. Loading or failure never replaces task content
 or moves focus.
 
-When a live-billing entitlement becomes read-only, pause provider refresh and
+When account access becomes read-only, pause provider refresh and
 channel renewal, mark last-confirmed events stale, keep Disconnect enabled, and
 remove the Timeline projection after 30 days without confirmation. Before any
 connection can exist, the calendar-platform flag may hide the route and redirect
@@ -3484,7 +3483,7 @@ Semantic color must remain restrained:
 
 - Neutral foreground and borders carry ordinary states.
 - Red is reserved for destructive actions and errors.
-- Amber may indicate high priority or trial urgency.
+- Amber may indicate high priority.
 - Green may confirm success, but completion should not depend on green alone.
 - Selected theme gradients color the authenticated app or public website's
   ambient canvas, runtime favicon, and identity moments. Selection uses a
@@ -3530,7 +3529,7 @@ Every async surface defines:
 - Error: explain what did not save and provide retry where useful.
 - Disabled: communicate the reason in adjacent copy or a tooltip.
 - Read-only: preserve task visibility, disable all mutation paths, and show one
-  clear subscription action.
+  clear reconnect action.
 
 Do not replace application content with a spinner after initial load.
 After the first validated local bootstrap, Planner and Tasks render the shared
@@ -3579,8 +3578,7 @@ Use the shared notification layer for asynchronous action feedback that is not
 tied to a field, open confirmation, or failed list. It is also the persistent
 overlay surface for Planner sync state so delayed or rejected changes never
 shift the day rail.
-Examples include a failed completion or reorder, checkout or billing-portal
-launch failure, and recoverable destructive actions such as Move to Trash.
+Examples include a failed completion or reorder, launch failure, and recoverable destructive actions such as Move to Trash.
 
 - Keep routine task success quiet when the changed interface already confirms
   it.

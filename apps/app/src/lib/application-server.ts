@@ -16,11 +16,10 @@ import {
   type UredanApplicationService,
   type TaskPlacement
 } from "@uredan/application";
-import { evaluateEntitlement } from "@uredan/billing";
+import { alphaAccountAccess } from "@uredan/application";
 import {
   addCalendarDays,
   createProfileRepository,
-  createSubscriptionRepository,
   createTaskRepository,
   TaskConflictError,
   TaskNotFoundError,
@@ -32,7 +31,7 @@ import { resolveReminderLocalDateTime } from "./advanced-task-persistence";
 import { requestNow } from "./clock";
 import { requestedTimezone, PlannerAuthenticationError } from "./planner-server";
 import type { PlannerTask } from "./planner";
-import { getBillingMode, getViewerSession } from "./runtime";
+import { getViewerSession } from "./runtime";
 
 function applicationPlacement(task: Task): TaskPlacement {
   if (task.plannedDate !== null) {
@@ -315,29 +314,14 @@ function resolvePreferenceReminderTimezone(input: {
 
 function createAccountPort(requestHeaders: Headers, requestDate: Date): ApplicationAccountPort {
   const profiles = createProfileRepository();
-  const subscriptions = createSubscriptionRepository();
   return {
     async getAccess(ownerId, now) {
-      const profile = await profiles.ensureWithTrial({
+      const profile = await profiles.ensure({
         userId: ownerId,
         timezone: requestedTimezone(requestHeaders),
         now
       });
-      const subscription = await subscriptions.getForOwner(ownerId);
-      const entitlement = evaluateEntitlement({
-        trialEndsAt: profile.trialEndsAt,
-        subscription,
-        unlimitedAlphaAccess: getBillingMode() === "disabled",
-        now
-      });
-      return {
-        timezone: profile.timezone,
-        canRead: true,
-        canWrite: entitlement.canWrite,
-        entitlementState: entitlement.state,
-        entitlementReason: entitlement.reason,
-        expiresAt: entitlement.expiresAt
-      };
+      return alphaAccountAccess(profile.timezone);
     },
 
     rollover(ownerId, today, now) {
@@ -347,7 +331,7 @@ function createAccountPort(requestHeaders: Headers, requestDate: Date): Applicat
     async getPreferences(ownerId) {
       const profile =
         (await profiles.get(ownerId)) ??
-        (await profiles.ensureWithTrial({
+        (await profiles.ensure({
           userId: ownerId,
           timezone: requestedTimezone(requestHeaders),
           now: requestDate
@@ -361,7 +345,7 @@ function createAccountPort(requestHeaders: Headers, requestDate: Date): Applicat
 
     async updatePreferences(ownerId, input) {
       if (!(await profiles.get(ownerId))) {
-        await profiles.ensureWithTrial({
+        await profiles.ensure({
           userId: ownerId,
           timezone: requestedTimezone(requestHeaders),
           now: requestDate

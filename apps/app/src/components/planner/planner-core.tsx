@@ -190,11 +190,9 @@ import {
   TaskScheduledTimePicker,
   TaskStatusContextMenu,
   TaskStatusPicker,
-  TrialBanner,
   buttonVariants,
   cn,
   notifications,
-  type PricingPlanKey,
   type PlannedRepeatPreview,
   type QuickAddListOption,
   type QuickAddValue,
@@ -222,7 +220,6 @@ import {
   ChevronRightIcon,
   CopyIcon,
   CopyPlusIcon,
-  CreditCardIcon,
   EllipsisIcon,
   FileTextIcon,
   FlagIcon,
@@ -251,7 +248,6 @@ import {
   useState
 } from "react";
 
-import { PRICING_DIALOG_NOTIFICATION_TOASTER_ID, PricingDialog } from "../pricing-dialog";
 import type { CreateTaskInput, PlannerClientProps, UpdateTaskInput } from "../planner-types";
 import { PlannerSignOutDialog } from "../planner-sign-out-dialog";
 import { PlannerSyncConflictDialog } from "../planner-sync-conflict-dialog";
@@ -369,7 +365,6 @@ export const PLANNER_NOTIFICATION_IDS = [
   "planner-task-placement",
   "planner-task-trash-undo",
   "planner-task-trash-undo-failure",
-  "planner-checkout",
   "planner-sign-out"
 ] as const;
 export const SORTABLE_TASK_PLUGINS = [SortableKeyboardPlugin];

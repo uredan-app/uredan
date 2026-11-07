@@ -1,9 +1,7 @@
 import type { EntitlementView, PlannerTask, TaskPriority } from "@/lib/planner";
-import type { BillingMode } from "@/lib/billing-mode";
 import type { WeeklyReviewPrompt } from "@/lib/weekly-review";
 import type { PlannerQuickLinksAccountState } from "@/lib/planner-quick-links";
 import type { AppearancePreferences } from "@uredan/brand";
-import type { PricingPlanKey } from "@uredan/ui";
 
 export type PlannerUser = {
   id?: string;
@@ -59,7 +57,6 @@ export type PlannerMutationCallbacks = {
   onReorderTasks?: (lists: ReorderList[]) => MaybePromise<PlannerTask[] | void>;
   onReorderOrganization?: (taskIds: string[]) => MaybePromise<PlannerTask[] | void>;
   onDeleteTask?: (taskId: string) => MaybePromise<void>;
-  onCheckout?: (plan: PricingPlanKey) => MaybePromise<string | void>;
   onOpenSettings?: () => void;
   onSignOut?: () => MaybePromise<void>;
 };
@@ -128,11 +125,6 @@ export type PlannerClientProps = {
    * navigation validates the current server session and owner again.
    */
   offlineRestore?: boolean;
-  /**
-   * Controls whether pricing actions use demo checkout, live Stripe, or remain
-   * visibly unavailable while the billing integration is deferred.
-   */
-  billingMode?: BillingMode;
   mutations?: PlannerMutationCallbacks;
   /**
    * A caller-stable namespace for preview persistence. Defaults to the user ID

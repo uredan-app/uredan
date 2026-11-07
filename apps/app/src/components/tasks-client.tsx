@@ -1255,7 +1255,6 @@ export function TasksClient({
   useProductShellAccount({
     name: user.name,
     email: user.email,
-    onOpenBilling: () => router.push("/settings/subscription"),
     onOpenSettings: () => router.push("/settings/profile"),
     onSignOut: () => void signOut()
   });

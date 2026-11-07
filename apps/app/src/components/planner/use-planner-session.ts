@@ -3,7 +3,6 @@
 import type { SyncActivityTracker } from "@/lib/sync-activity";
 
 import { readAndMigrateStorageValue } from "@/lib/browser-storage-migration";
-import type { BillingMode } from "@/lib/billing-mode";
 import {
   BRAINDUMP_GROUP,
   flattenTaskGroups,
@@ -32,7 +31,6 @@ type SetPlannerMutationState = (
 ) => void;
 
 type UsePlannerSessionOptions = {
-  billingMode: BillingMode;
   dates: string[];
   entitlement: EntitlementView;
   initialDates: string[];
@@ -51,7 +49,6 @@ type UsePlannerSessionOptions = {
 };
 
 export function usePlannerSession({
-  billingMode,
   dates,
   entitlement,
   initialDates,
@@ -94,12 +91,10 @@ export function usePlannerSession({
         avatarUrl: user.avatarUrl ?? null,
         timeZone: user.timeZone
       },
-      billingMode,
       mode,
       offlineAccessEndsAt
     }),
     [
-      billingMode,
       mode,
       offlineAccessEndsAt,
       replicaOwnerId,

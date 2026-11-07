@@ -55,7 +55,6 @@ function ownerMeta() {
         avatarUrl: null,
         timeZone: "Europe/Zagreb"
       },
-      billingMode: "mock",
       mode: "mock",
       offlineAccessEndsAt: "2026-08-31T10:00:00.000Z"
     }

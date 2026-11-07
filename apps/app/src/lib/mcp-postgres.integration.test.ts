@@ -155,7 +155,6 @@ describePostgres("MCP and browser conformance with disposable PostgreSQL", () =>
     vi.stubEnv("NEXT_PUBLIC_APP_URL", origin);
     vi.stubEnv("UREDAN_AUTH_MODE", "test");
     vi.stubEnv("UREDAN_TEST_AUTH_SECRET", secret);
-    vi.stubEnv("UREDAN_BILLING_MODE", "disabled");
     vi.stubEnv("UREDAN_MCP_ENABLED", "true");
     vi.stubEnv("UREDAN_MCP_AUTH_MODE", "mock");
     vi.stubEnv("UREDAN_MCP_RESOURCE_URL", `${origin}/mcp`);
@@ -166,7 +165,6 @@ describePostgres("MCP and browser conformance with disposable PostgreSQL", () =>
   });
 
   beforeEach(async () => {
-    vi.stubEnv("UREDAN_BILLING_MODE", "disabled");
     vi.stubEnv("UREDAN_MCP_ENABLED", "true");
     vi.stubEnv("UREDAN_MCP_AUTH_MODE", "mock");
     await harness.reset();
@@ -529,28 +527,21 @@ describePostgres("MCP and browser conformance with disposable PostgreSQL", () =>
     expect(count?.count).toBe(0);
   });
 
-  it("keeps expired access readable and rejects browser and MCP writes", async () => {
-    const task = await taskCall("tasks_create", { title: "Readable after expiry" });
-    vi.stubEnv("UREDAN_BILLING_MODE", "live");
+  it("keeps browser and MCP writable after a retained trial end", async () => {
+    await taskCall("tasks_create", { title: "Alpha seed" });
     await harness.queryRows(
       "update profiles set trial_started_at = $1, trial_ends_at = $2 where user_id = $3",
       [new Date("2026-09-01T00:00:00Z"), new Date("2026-09-04T00:00:00Z"), ownerA]
     );
     const listed = await call("tasks_list", {});
-    expect(listed.structuredContent!.context).toMatchObject({ readOnly: true });
-    expect((await taskCall("tasks_get", { taskId: task.id })).title).toBe(task.title);
-    expect(errorCode(await call("tasks_create", { title: "Rejected MCP write" }))).toBe(
-      "READ_ONLY"
+    expect(listed.structuredContent!.context).toMatchObject({ readOnly: false });
+    expect((await taskCall("tasks_create", { title: "MCP alpha write" })).title).toBe(
+      "MCP alpha write"
     );
     const browser = await createBrowserTask(
-      browserRequest("/api/tasks", "POST", { title: "Rejected browser write" })
+      browserRequest("/api/tasks", "POST", { title: "Browser alpha write" })
     );
-    expect(browser.status).toBe(403);
-    expect(
-      (await createTaskRepository().getPlannerRange(ownerA, { startDate: today, days: 1 })).map(
-        (entry) => entry.id
-      )
-    ).toEqual([task.id]);
+    expect(browser.status).toBe(201);
   });
 
   it("shares persisted limits across requests while isolating owner, client, and category", async () => {

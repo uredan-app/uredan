@@ -197,11 +197,9 @@ import {
   TaskStatusPicker,
   TaskDueContextMenuSubmenu,
   TaskDueDropdownMenuSubmenu,
-  TrialBanner,
   buttonVariants,
   cn,
   notifications,
-  type PricingPlanKey,
   type PlannedRepeatPreview,
   type QuickAddListOption,
   type QuickAddValue,
@@ -247,7 +245,6 @@ import {
   useState
 } from "react";
 
-import { PRICING_DIALOG_NOTIFICATION_TOASTER_ID, PricingDialog } from "../pricing-dialog";
 import type { CreateTaskInput, PlannerClientProps, UpdateTaskInput } from "../planner-types";
 import { PlannerSignOutDialog } from "../planner-sign-out-dialog";
 import { PlannerSyncConflictDialog } from "../planner-sync-conflict-dialog";

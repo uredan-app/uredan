@@ -249,7 +249,7 @@ function GroupComparisonPage({ group }: { group: ComparisonGroup }) {
           <div className="comparison-inline-cta">
             <div>
               <h2>Ready for the smaller system?</h2>
-              <p>Start free during alpha. No card or time limit is required.</p>
+              <p>Start free during alpha. There is no time limit.</p>
             </div>
             <a className="button button--primary" href={appUrl}>
               Start planning
@@ -526,7 +526,7 @@ function CompetitorComparisonPage({ competitor }: { competitor: CompetitorCompar
             <p>
               We reviewed <strong>{competitor.sourceLabel}</strong> on {COMPARISON_REVIEWED_LABEL},
               then refreshed Uredan’s shipped product details on {UREDAN_PRODUCT_UPDATED_LABEL}.
-              Pricing and features can change.
+              Features can change.
             </p>
             <a href={competitor.sourceUrl}>
               Open the official source
@@ -559,7 +559,7 @@ function CompetitorComparisonPage({ competitor }: { competitor: CompetitorCompar
           <div className="comparison-inline-cta">
             <div>
               <h2>See whether the quieter model fits.</h2>
-              <p>Start free alpha access with no time limit until subscriptions launch.</p>
+              <p>Start free alpha access with no time limit.</p>
             </div>
             <a className="button button--primary" href={appUrl}>
               Try Uredan free

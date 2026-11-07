@@ -334,7 +334,7 @@ test("persists device opt-outs for confetti and sound feedback", async ({ page }
   expect(await soundFeedbackOscillatorCount(page)).toBe(0);
 });
 
-test("supports the account menu by keyboard and discloses the read-only contract", async ({
+test("supports the account menu by keyboard without payment actions", async ({
   page
 }, testInfo) => {
   test.skip(!runsInteractionChecks(testInfo), "Runs on the browser/form-factor reference matrix.");
@@ -344,18 +344,16 @@ test("supports the account menu by keyboard and discloses the read-only contract
   await trigger.focus();
   await trigger.press("Enter");
 
-  const plansItem = page.getByRole("menuitem", { name: "Plans and billing" });
-  await expect(plansItem).toBeFocused();
+  const settingsItem = page.getByRole("menuitem", { name: "Settings", exact: true });
+  await expect(settingsItem).toBeFocused();
+  await expect(page.getByRole("menuitem", { name: /billing|subscription|pricing/i })).toHaveCount(
+    0
+  );
   await page.keyboard.press("Escape");
   await expect(trigger).toBeFocused();
-
   await trigger.press("Enter");
-  await plansItem.press("Enter");
-  const pricing = page.getByRole("dialog", { name: "Keep planning with Uredan" });
-  await expect(pricing).toContainText("€9.99");
-  await expect(pricing).toContainText("€7.99/week");
-  await expect(pricing).toContainText("€407.49 billed once yearly");
-  await expect(pricing).toContainText("your tasks stay safe if access becomes read-only");
+  await settingsItem.press("Enter");
+  await expect(page).toHaveURL(/\/settings\/profile$/);
 });
 
 test("keeps New task and the account menu mounted across product routes", async ({
@@ -423,68 +421,4 @@ test("keeps New task and the account menu mounted across product routes", async 
   await expect(settingsQuickAdd).toBeVisible();
   await settingsQuickAdd.getByRole("button", { name: "Close Quick Add" }).click();
   await expect(newTask).toBeFocused();
-});
-
-test("keeps checkout failure visible above the open pricing dialog", async ({ page }, testInfo) => {
-  test.skip(
-    testInfo.project.name !== "chromium-desktop-1280",
-    "One desktop reference covers the dialog notification layer."
-  );
-  await page.route("**/api/billing/checkout", async (route) => {
-    await route.fulfill({
-      status: 503,
-      contentType: "application/json",
-      body: JSON.stringify({ error: "Billing service unavailable." })
-    });
-  });
-  await gotoPlanner(page);
-
-  await page.getByRole("button", { name: /Open account menu/ }).click();
-  await page.getByRole("menuitem", { name: "Plans and billing" }).click();
-  const pricing = page.getByRole("dialog", { name: "Keep planning with Uredan" });
-  const weeklyPlan = pricing.getByRole("article").filter({
-    has: page.getByRole("heading", { name: "Weekly", exact: true })
-  });
-  const choosePlan = weeklyPlan.getByRole("button", { name: "Choose plan" });
-  const headerBefore = await pricing.locator('[data-slot="dialog-header"]').boundingBox();
-  await choosePlan.click();
-
-  const notification = appNotification(page, /Checkout could not be opened/);
-  await expect(pricing).toBeVisible();
-  await expect(notification).toBeVisible();
-  await expect(notification).toHaveCSS("opacity", "1");
-  await expect(pricing.locator("[data-sonner-toast]")).toContainText(
-    "Checkout could not be opened"
-  );
-  const headerAfter = await pricing.locator('[data-slot="dialog-header"]').boundingBox();
-  expect(headerBefore).not.toBeNull();
-  expect(headerAfter).not.toBeNull();
-  expect(Math.abs(headerAfter!.y - headerBefore!.y)).toBeLessThanOrEqual(1);
-  expect(Math.abs(headerAfter!.height - headerBefore!.height)).toBeLessThanOrEqual(1);
-  expect(
-    await notification.evaluate((element) => element.closest('[aria-hidden="true"]') === null)
-  ).toBe(true);
-  await expect(choosePlan).toBeFocused();
-  const layers = await page.evaluate(() => ({
-    notification: Number.parseInt(
-      getComputedStyle(document.querySelector<HTMLElement>("[data-sonner-toaster]")!).zIndex,
-      10
-    ),
-    dialog: Number.parseInt(
-      getComputedStyle(document.querySelector<HTMLElement>('[data-slot="dialog-content"]')!).zIndex,
-      10
-    )
-  }));
-  expect(layers.notification).toBeGreaterThan(layers.dialog);
-  await expectNoAxeViolations(page);
-
-  await page.keyboard.press("Alt+T");
-  await expect(pricing.locator("[data-sonner-toaster]")).toBeFocused();
-  await page.keyboard.press("Tab");
-  await expect(notification).toBeFocused();
-  await page.keyboard.press("Tab");
-  await expect(notification.getByRole("button", { name: "Dismiss notification" })).toBeFocused();
-  await page.keyboard.press("Enter");
-  await expect(notification).toBeHidden();
-  await expect(choosePlan).toBeFocused();
 });

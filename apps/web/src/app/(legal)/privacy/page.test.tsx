@@ -103,12 +103,12 @@ describe("Privacy notice", () => {
     expect(googleSection).toContain("courts, regulators, law enforcement");
     expect(googleSection).toContain("only after obtaining your explicit prior consent");
     expect(googleSection).toContain(
-      "Uredan does not disclose Google user data to external AI clients, Stripe"
+      "Uredan does not disclose Google user data to external AI clients, browser push services"
     );
     expect(googleSection).toContain(
       "develop, improve, or train generalized or non-personalized artificial-intelligence"
     );
-    expect(html).toContain("does not prefill Stripe Checkout");
+    expect(html).not.toContain("Stripe");
   });
 
   it("discloses protected alpha Gmail capture, reviewed drafts, and the MCP privacy boundary", () => {
@@ -197,7 +197,7 @@ describe("Privacy notice", () => {
 
     expect(rightsSection).toContain("download a portable, machine-readable JSON copy");
     expect(rightsSection).toContain(
-      "excludes sign-in credentials, connected-account tokens, payment details, and attachment file contents"
+      "excludes sign-in credentials, connected-account tokens and attachment file contents"
     );
     expect(rightsSection).toContain("remains available when your planner is read-only");
     expect(rightsSection).toContain("both task and preference read permissions");

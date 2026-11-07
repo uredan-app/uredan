@@ -27,8 +27,7 @@ const forbiddenServerPackages = [
   "@uredan/application",
   "@uredan/mcp",
   "@uredan/db",
-  "@uredan/auth",
-  "@uredan/billing"
+  "@uredan/auth"
 ];
 const allowedClientImports = new Set(["@uredan/auth/client"]);
 // Keep these independent from the registry and TypeScript declarations so coordinated edits cannot

@@ -16,7 +16,6 @@ const environment = {
   NEXT_PUBLIC_WEB_URL: `http://localhost:${webPort}`,
   UREDAN_E2E_WEB_METADATA_URL: `http://localhost:${webPort}`,
   UREDAN_AUTH_MODE: "mock",
-  UREDAN_BILLING_MODE: "mock",
   UREDAN_MCP_ENABLED: "false"
 };
 

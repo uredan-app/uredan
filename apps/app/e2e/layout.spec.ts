@@ -117,7 +117,7 @@ test("planner contains mobile overflow and uses full-page desktop scrolling", as
 }, testInfo) => {
   await gotoPlanner(page);
   await expect(page.getByRole("complementary", { name: "Alpha notice" })).toContainText(
-    "Access is free with no time limit until subscriptions launch."
+    "Access is free with no time limit."
   );
   const authenticatedHeader = page.locator("header").first();
   await expectTranslucentBackdrop(authenticatedHeader);

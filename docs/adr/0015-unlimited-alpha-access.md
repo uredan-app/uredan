@@ -1,6 +1,7 @@
 # ADR 0015: Unlimited alpha access until subscriptions launch
 
-- Status: Accepted
+- Status: Superseded
+- Superseded by: [ADR 0053](./0053-defer-payments-and-remove-billing.md)
 - Date: 2026-07-31
 - Amended: 2026-08-01
 - Partially supersedes:

@@ -6,13 +6,13 @@ const supportHref = `mailto:${supportEmail}?subject=Uredan%20support%20request`;
 
 export const metadata: Metadata = {
   title: "Support",
-  description: "Get help with Uredan, account access, billing, privacy, or connected AI clients.",
+  description: "Get help with Uredan, account access, privacy, or connected AI clients.",
   alternates: {
     canonical: "/support"
   },
   openGraph: {
     title: "Uredan support",
-    description: "Get help with Uredan, account access, billing, privacy, or connected AI clients.",
+    description: "Get help with Uredan, account access, privacy, or connected AI clients.",
     url: "/support"
   }
 };
@@ -29,7 +29,7 @@ export default function SupportPage() {
         <strong>Start here</strong>
         <p>
           Find the relevant Uredan guidance below, or email us for help with an account, the
-          planner, billing, privacy, or a connected AI client.
+          planner, privacy, or a connected AI client.
         </p>
       </div>
 
@@ -59,17 +59,6 @@ export default function SupportPage() {
       </section>
 
       <section>
-        <h2>Subscriptions, cancellation, and refunds</h2>
-        <p>
-          Review the{" "}
-          <Link href="/subscription-cancellation">subscription and cancellation policy</Link> for
-          renewal and access rules. For a charge or refund question, see the{" "}
-          <Link href="/refunds">refund policy</Link> and include only the receipt or transaction
-          identifier needed to locate the purchase.
-        </p>
-      </section>
-
-      <section>
         <h2>Privacy and security</h2>
         <p>
           Read the <Link href="/privacy">privacy notice</Link> for information choices and requests.
@@ -82,8 +71,8 @@ export default function SupportPage() {
         <h2>Keep sensitive information out of email</h2>
         <p>
           Do not send passwords, OAuth authorization codes, access or refresh tokens, client
-          secrets, full task content, or full card numbers. Describe the smallest reproducible
-          example and redact personal information that is not needed to investigate it.
+          secrets, full task content. Describe the smallest reproducible example and redact personal
+          information that is not needed to investigate it.
         </p>
       </section>
     </article>

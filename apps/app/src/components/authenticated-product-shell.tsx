@@ -16,7 +16,6 @@ import {
 } from "@uredan/ui";
 import {
   CalendarDaysIcon,
-  CreditCardIcon,
   InboxIcon,
   ListTodoIcon,
   LogOutIcon,
@@ -58,7 +57,6 @@ type ProductShellAccountAction = {
   pathname: string;
   name: string | null;
   email: string;
-  openBilling(): void;
   openSettings(): void;
   signOut(): void;
 };
@@ -72,7 +70,6 @@ export type ProductShellQuickAddRegistration = Pick<
 };
 
 export type ProductShellAccountRegistration = Pick<ProductShellAccountAction, "name" | "email"> & {
-  onOpenBilling(): void;
   onOpenSettings(): void;
   onSignOut(): void;
 };
@@ -172,7 +169,6 @@ export function useProductShellQuickAdd({
 export function useProductShellAccount({
   name,
   email,
-  onOpenBilling,
   onOpenSettings,
   onSignOut
 }: ProductShellAccountRegistration): void {
@@ -181,18 +177,16 @@ export function useProductShellAccount({
   const registrationRef = useRef<ProductShellAccountRegistration>({
     name,
     email,
-    onOpenBilling,
     onOpenSettings,
     onSignOut
   });
-  registrationRef.current = { name, email, onOpenBilling, onOpenSettings, onSignOut };
+  registrationRef.current = { name, email, onOpenSettings, onSignOut };
 
   useLayoutEffect(() => {
     registerAccountAction({
       pathname,
       name,
       email,
-      openBilling: () => registrationRef.current.onOpenBilling(),
       openSettings: () => registrationRef.current.onOpenSettings(),
       signOut: () => registrationRef.current.onSignOut()
     });
@@ -391,9 +385,11 @@ export function AuthenticatedProductShell({ children }: { children: ReactNode })
                     data-product-shell-account-trigger
                     disabled={!accountActionCurrent}
                     className="grid size-11 place-content-center rounded-full border border-border bg-muted text-xs font-semibold outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring sm:size-8"
-                    aria-label={`Open account menu for ${accountAction.email}`}
+                    aria-label={`Open account menu for ${accountInitials(accountAction.name, accountAction.email)}, ${accountAction.email}`}
                   >
-                    {accountInitials(accountAction.name, accountAction.email)}
+                    <span aria-hidden="true">
+                      {accountInitials(accountAction.name, accountAction.email)}
+                    </span>
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="end">
                     <DropdownMenuLabel>
@@ -405,10 +401,6 @@ export function AuthenticatedProductShell({ children }: { children: ReactNode })
                       </span>
                     </DropdownMenuLabel>
                     <DropdownMenuSeparator />
-                    <DropdownMenuItem onClick={accountAction.openBilling}>
-                      <CreditCardIcon />
-                      Plans and billing
-                    </DropdownMenuItem>
                     <DropdownMenuItem onClick={accountAction.openSettings}>
                       <SettingsIcon />
                       Settings

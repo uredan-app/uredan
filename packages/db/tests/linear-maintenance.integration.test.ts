@@ -18,7 +18,7 @@ const repository = () => createLinearMaintenanceRepository(harness.database);
 async function seedOwners(owners: string[]) {
   await harness.seedAuthUsers(owners);
   for (const userId of owners)
-    await createProfileRepository(harness.database).ensureWithTrial({
+    await createProfileRepository(harness.database).ensure({
       userId,
       timezone: "Europe/Zagreb",
       now: new Date()
