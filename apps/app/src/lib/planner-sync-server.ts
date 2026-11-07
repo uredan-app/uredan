@@ -32,6 +32,7 @@ import { and, asc, desc, eq, gt, sql } from "drizzle-orm";
 
 import {
   PLANNER_SYNC_CHANGE_LIMIT,
+  PLANNER_SYNC_CLIENT_REVISION,
   PLANNER_SYNC_SCHEMA_VERSION,
   plannerSyncResponseSchema,
   SYNC_MUTATION_KINDS,
@@ -107,14 +108,17 @@ export interface PlannerSyncPersistence {
   }): Promise<SyncMutationResult>;
   /**
    * Settles one uploaded mutation that this server cannot validate. A true
-   * duplicate of an earlier receipt replays that receipt; otherwise the item
-   * receives a durable `rejected/invalid` receipt without touching tasks.
+   * duplicate of an earlier receipt replays that receipt. Otherwise the item
+   * receives a durable `rejected/invalid` receipt without touching tasks, or,
+   * with `deferWithoutReceipt`, stays unsettled (`null`) and stores nothing.
    */
   settleInvalidMutation(input: {
     ownerId: string;
     rawMutation: { mutationId: string };
     now: Date;
-  }): Promise<SyncMutationResult>;
+    /** The client is newer than this server, so the item may be valid later. */
+    deferWithoutReceipt?: boolean;
+  }): Promise<SyncMutationResult | null>;
   pullChanges(input: {
     ownerId: string;
     cursor: string | null;
@@ -164,6 +168,8 @@ export interface PlannerSyncContext {
   localToday: string;
   /** Validated anchor of the request cursor, when the client sent one. */
   cursorAnchor?: string | null;
+  /** The client's `x-uredan-sync-client` protocol revision; 1 when absent. */
+  clientRevision?: number;
 }
 
 export class PlannerSyncCursorError extends Error {
@@ -218,14 +224,19 @@ export function legacyMutationRequestHash(mutation: SyncMutation): string {
 type MutationRequestHashes = { canonical: string; legacy: string | null };
 
 /**
- * Receipts written by this build carry both hashes; older receipts carry only
- * the legacy parsed-mutation hash, which a replay can still match.
+ * A replay is the same request when either identity matches. The canonical
+ * hash survives a later schema change; an equal legacy hash means an identical
+ * parsed effect, even if a later build changed the request's wire form. Older
+ * receipts carry only the legacy hash. The two hashes use different inputs,
+ * so one can never equal the other by accident.
  */
 export function receiptMatchesRequest(
   receipt: Pick<StoredReceipt, "requestHash" | "canonicalRequestHash">,
   hashes: MutationRequestHashes
 ): boolean {
-  if (receipt.canonicalRequestHash) return receipt.canonicalRequestHash === hashes.canonical;
+  if (receipt.canonicalRequestHash && receipt.canonicalRequestHash === hashes.canonical) {
+    return true;
+  }
   return hashes.legacy !== null && receipt.requestHash === hashes.legacy;
 }
 
@@ -1050,12 +1061,14 @@ function createPostgresSyncPersistence(database: Database = getDb()): PlannerSyn
   async function settleInvalidMutationOnce({
     ownerId,
     rawMutation,
-    now
+    now,
+    deferWithoutReceipt = false
   }: {
     ownerId: string;
     rawMutation: { mutationId: string };
     now: Date;
-  }): Promise<SyncMutationResult> {
+    deferWithoutReceipt?: boolean;
+  }): Promise<SyncMutationResult | null> {
     const mutationId = rawMutation.mutationId;
     const canonical = canonicalMutationRequestHash(rawMutation);
     const identity = syncMutationReceiptIdentitySchema.safeParse(rawMutation);
@@ -1085,6 +1098,9 @@ function createPostgresSyncPersistence(database: Database = getDb()): PlannerSyn
             await loadActiveTask(transaction, ownerId, receipt.taskId)
           );
         }
+        // During a rollback, a newer client's mutation may become valid again
+        // once this server rolls forward; a permanent receipt would lose it.
+        if (deferWithoutReceipt) return null;
         const result = rejectedResult(mutationId, "invalid");
         // Without receipt identity the outcome is still returned, just not stored.
         if (!identity.success) return result;
@@ -1344,25 +1360,37 @@ export async function syncPlanner(
   persistence: PlannerSyncPersistence = createPostgresSyncPersistence()
 ): Promise<PlannerSyncOutcome> {
   const results: SyncMutationResult[] = [];
+  // A client newer than this server (for example during a rollback) may send
+  // mutations this build cannot read yet. They stay unsettled without a
+  // receipt, and so does each later mutation of the same task, keeping that
+  // task's queue in order until a server that understands them answers.
+  const clientIsNewer = (context.clientRevision ?? 1) > PLANNER_SYNC_CLIENT_REVISION;
+  const deferredTaskIds = new Set<string>();
   for (const [mutationIndex, rawMutation] of request.mutations.entries()) {
+    const taskId = typeof rawMutation.taskId === "string" ? rawMutation.taskId : null;
+    if (taskId !== null && deferredTaskIds.has(taskId)) continue;
     // Each mutation is validated on its own so one poison item cannot block the batch.
     const parsed = syncMutationSchema.safeParse(rawMutation);
     try {
-      results.push(
-        parsed.success
-          ? await persistence.applyMutation({
-              ownerId: context.ownerId,
-              mutation: parsed.data,
-              rawMutation,
-              canWrite: context.entitlement.canWrite,
-              now: context.now
-            })
-          : await persistence.settleInvalidMutation({
-              ownerId: context.ownerId,
-              rawMutation,
-              now: context.now
-            })
-      );
+      const result = parsed.success
+        ? await persistence.applyMutation({
+            ownerId: context.ownerId,
+            mutation: parsed.data,
+            rawMutation,
+            canWrite: context.entitlement.canWrite,
+            now: context.now
+          })
+        : await persistence.settleInvalidMutation({
+            ownerId: context.ownerId,
+            rawMutation,
+            now: context.now,
+            deferWithoutReceipt: clientIsNewer
+          });
+      if (result === null) {
+        if (taskId !== null) deferredTaskIds.add(taskId);
+        continue;
+      }
+      results.push(result);
     } catch (cause) {
       throw new PlannerSyncExecutionError({
         cause,

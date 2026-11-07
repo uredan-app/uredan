@@ -174,7 +174,8 @@ describe("planner sync route", () => {
           writeEndsAt: now.toISOString()
         },
         now,
-        cursorAnchor: null
+        cursorAnchor: null,
+        clientRevision: 1
       },
       { schemaVersion: 1, scopeToken, cursor: "7", continuation: null, mutations: [] }
     );
@@ -310,6 +311,41 @@ describe("planner sync route", () => {
     expect(info).toHaveBeenCalledWith(
       "planner_sync_completed",
       expect.objectContaining({ mutationKinds: { patch: 1, unknown: 1 } })
+    );
+  });
+
+  it("tells sync the client's protocol revision and logs mutations left unsettled", async () => {
+    routeMocks.enforceRateLimit.mockResolvedValue(undefined);
+    const newer = {
+      ...patchMutation(),
+      mutationId: "66666666-6666-4666-8666-666666666666",
+      kind: "restore-from-trash"
+    };
+    routeMocks.syncPlanner.mockResolvedValue(
+      syncOutcome({
+        schemaVersion: 1,
+        results: [{ mutationId: patchMutation().mutationId, status: "applied", revision: "2" }],
+        changes: [],
+        cursor: "2",
+        continuation: null,
+        hasMore: false,
+        serverNow: now.toISOString(),
+        entitlement: { state: "active", canWrite: true, writeEndsAt: null }
+      })
+    );
+    const request = syncRequest({ cursor: "1", mutations: [patchMutation(), newer] });
+    request.headers.set("x-uredan-sync-client", "3");
+
+    const response = await POST(request);
+
+    expect(response.status).toBe(200);
+    expect(routeMocks.syncPlanner).toHaveBeenCalledWith(
+      expect.objectContaining({ clientRevision: 3 }),
+      expect.anything()
+    );
+    expect(console.info).toHaveBeenCalledWith(
+      "planner_sync_completed",
+      expect.objectContaining({ clientRevision: 3, deferredMutationCount: 1 })
     );
   });
 
@@ -538,6 +574,7 @@ describe("planner sync route", () => {
       clientRevision: 1,
       mutationCount: 1,
       mutationKinds: { "set-labels": 1 },
+      deferredMutationCount: 0,
       resultStatuses: { conflict: 1 },
       resultReasons: { "changed-field": 1 },
       changeCount: 0,

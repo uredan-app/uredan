@@ -54,10 +54,12 @@ const SYNC_BACKOFF_MAX_MS = 5 * 60_000;
 const SYNC_RETRY_AFTER_MAX_MS = 10 * 60_000;
 
 /**
- * Sync-owned replica metadata. The cursor anchor is written atomically with the
- * cursor; a stored anchor without a cursor is never sent.
+ * Sync-owned replica metadata. The anchor records the cursor it belongs to:
+ * an older tab that advances `cursor` with `{ ...meta, cursor }` keeps this
+ * field, so an anchor is sent only while its cursor is still the current one.
  */
-type SyncMetaRecord = ReplicaMetaRecord & { cursorAnchor?: string | null };
+type StoredCursorAnchor = { cursor: string; anchor: string };
+type SyncMetaRecord = ReplicaMetaRecord & { cursorAnchor?: StoredCursorAnchor | null };
 
 type PlannerSyncExchange = {
   response: PlannerSyncResponse;
@@ -69,7 +71,42 @@ export type PlannerReplicaSyncOptions = PlannerReplicaOptions & {
   random?: () => number;
   /** Whether this call follows a user gesture, which may retry during backoff. */
   userActivation?: () => boolean;
+  /**
+   * Monotonic milliseconds for backoff deadlines. Defaults to
+   * `performance.now()`, so a wall-clock change cannot stall or skip a wait.
+   */
+  monotonicNow?: () => number;
+  /** Schedules the single wake-up sync when backoff ends; returns its cancel. */
+  scheduleWakeUp?: (callback: () => void, delayMs: number) => () => void;
 };
+
+/**
+ * What one sync request did. `sync()` keeps returning only the snapshot; a
+ * caller that must know whether the server was reached uses `attemptSync()`.
+ */
+export type PlannerReplicaSyncAttempt =
+  | { status: "synced"; snapshot: PlannerReplicaSnapshot }
+  | {
+      /** Backoff or a server `Retry-After` is active; a wake-up sync is scheduled. */
+      status: "deferred";
+      snapshot: PlannerReplicaSnapshot;
+      retryInMs: number;
+    }
+  | {
+      status: "offline" | "local" | "unavailable";
+      snapshot: PlannerReplicaSnapshot;
+    };
+
+function defaultScheduleWakeUp(callback: () => void, delayMs: number): () => void {
+  const handle = setTimeout(callback, delayMs);
+  // A pending wake-up must not keep a non-browser process alive.
+  (handle as unknown as { unref?: () => void }).unref?.();
+  return () => clearTimeout(handle);
+}
+
+function defaultMonotonicNow(): number {
+  return globalThis.performance?.now() ?? Date.now();
+}
 
 /**
  * Wire form of queued intent. A valid mutation is uploaded in its parsed v1
@@ -102,18 +139,25 @@ export function placementRetryIndex(
 export class PlannerReplica extends PlannerReplicaTaskOperations {
   private readonly syncOptions: PlannerReplicaSyncOptions;
   private consecutiveSyncFailures = 0;
-  /** Exponential backoff after a failed sync; a user gesture may retry sooner. */
-  private backoffUntil = 0;
-  /** A server `Retry-After`; honoured by every automatic and manual sync. */
-  private serverRetryAt = 0;
+  /** Exponential backoff after a failed sync (monotonic ms); a user gesture may retry sooner. */
+  private backoffUntil = Number.NEGATIVE_INFINITY;
+  /** A server `Retry-After` (monotonic ms); honoured by every automatic and manual sync. */
+  private serverRetryAt = Number.NEGATIVE_INFINITY;
+  private cancelWakeUp: (() => void) | null = null;
+  private wakeUpAt = Number.POSITIVE_INFINITY;
 
   constructor(options: PlannerReplicaSyncOptions) {
     super(options);
     this.syncOptions = options;
   }
 
+  /** Wall-clock milliseconds, only for parsing an HTTP-date `Retry-After`. */
   private nowMs(): number {
     return Date.parse(this.now());
+  }
+
+  private monotonicNow(): number {
+    return (this.syncOptions.monotonicNow ?? defaultMonotonicNow)();
   }
 
   private random(): number {
@@ -130,9 +174,43 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
 
   /** True while an automatic sync should leave the server alone. */
   private syncDeferred(): boolean {
-    const now = this.nowMs();
+    const now = this.monotonicNow();
     if (now < this.serverRetryAt) return true;
     return now < this.backoffUntil && !this.userActivated();
+  }
+
+  /** When an automatic sync may next reach the server. */
+  private syncAllowedAt(): number {
+    return Math.max(this.serverRetryAt, this.backoffUntil);
+  }
+
+  /**
+   * Keeps exactly one pending wake-up for the end of the current wait, so a
+   * trigger dropped during backoff (an `online` event, a peer request, an
+   * edit) still leads to a sync once the wait is over.
+   */
+  private scheduleWakeUp() {
+    const at = this.syncAllowedAt();
+    if (!Number.isFinite(at) || at <= this.monotonicNow()) return;
+    if (this.cancelWakeUp && this.wakeUpAt === at) return;
+    this.clearWakeUp();
+    this.wakeUpAt = at;
+    const schedule = this.syncOptions.scheduleWakeUp ?? defaultScheduleWakeUp;
+    this.cancelWakeUp = schedule(
+      () => {
+        this.cancelWakeUp = null;
+        this.wakeUpAt = Number.POSITIVE_INFINITY;
+        // The replica publishes a durable error state; nobody awaits a wake-up.
+        void this.sync().catch(() => undefined);
+      },
+      Math.max(0, at - this.monotonicNow())
+    );
+  }
+
+  private clearWakeUp() {
+    this.cancelWakeUp?.();
+    this.cancelWakeUp = null;
+    this.wakeUpAt = Number.POSITIVE_INFINITY;
   }
 
   private recordSyncFailure(error: unknown) {
@@ -141,18 +219,25 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
     const ceiling = Math.min(SYNC_BACKOFF_MAX_MS, SYNC_BACKOFF_BASE_MS * 2 ** exponent);
     // Equal jitter keeps a minimum wait while spreading tabs and devices apart.
     const delay = ceiling / 2 + this.random() * (ceiling / 2);
-    const now = this.nowMs();
+    const now = this.monotonicNow();
     this.backoffUntil = now + delay;
     if (error instanceof PlannerSyncTransientError && error.retryAfterMs !== null) {
       this.serverRetryAt = now + Math.min(error.retryAfterMs, SYNC_RETRY_AFTER_MAX_MS);
     }
+    this.scheduleWakeUp();
   }
 
   private recordSyncSuccess() {
     this.consecutiveSyncFailures = 0;
-    this.backoffUntil = 0;
-    this.serverRetryAt = 0;
+    this.backoffUntil = Number.NEGATIVE_INFINITY;
+    this.serverRetryAt = Number.NEGATIVE_INFINITY;
+    this.clearWakeUp();
     settlePlannerSyncUpdateRequired();
+  }
+
+  override close() {
+    this.clearWakeUp();
+    super.close();
   }
 
   private async rebase(response: PlannerSyncResponse, cursorAnchor: string | null = null) {
@@ -279,7 +364,7 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
         const nextMeta: SyncMetaRecord = {
           ...meta,
           cursor: response.cursor,
-          cursorAnchor,
+          cursorAnchor: cursorAnchor ? { cursor: response.cursor, anchor: cursorAnchor } : null,
           continuation: response.continuation,
           stagedChanges:
             response.continuation === null ? [] : [...stagedChanges, ...response.changes],
@@ -324,24 +409,45 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
     };
   }
 
+  /** Resolves with the snapshot, including when the sync was deferred or offline. */
   async sync(): Promise<PlannerReplicaSnapshot> {
+    return (await this.attemptSync()).snapshot;
+  }
+
+  /**
+   * Like `sync()`, but says whether the server was reached. A deferred attempt
+   * keeps local work and the last error visible, as offline does, and leaves
+   * one wake-up sync scheduled for the end of the wait.
+   */
+  async attemptSync(): Promise<PlannerReplicaSyncAttempt> {
     if (!this.initialized) await this.initialize();
-    if (!this.initialized) return this.snapshot;
-    if (this.options.mode === "mock" || !this.isOnline()) return this.refresh();
-    if (this.syncPromise) return this.syncPromise;
-    // Like offline, a deferred sync keeps local work and its last error visible.
-    if (this.syncDeferred()) return this.refresh();
+    if (!this.initialized) return { status: "unavailable", snapshot: this.snapshot };
+    if (this.options.mode === "mock") return { status: "local", snapshot: await this.refresh() };
+    if (!this.isOnline()) return { status: "offline", snapshot: await this.refresh() };
+    if (this.syncPromise) return { status: "synced", snapshot: await this.syncPromise };
+    if (this.syncDeferred()) {
+      this.scheduleWakeUp();
+      return {
+        status: "deferred",
+        snapshot: await this.refresh(),
+        retryInMs: Math.max(0, this.syncAllowedAt() - this.monotonicNow())
+      };
+    }
+    return { status: "synced", snapshot: await this.coordinatedSync() };
+  }
+
+  private coordinatedSync(): Promise<PlannerReplicaSnapshot> {
     const lockManager =
       typeof navigator !== "undefined" && "locks" in navigator ? navigator.locks : null;
     const synchronize = () => this.performSync();
-    const coordinatedSync = async (): Promise<PlannerReplicaSnapshot> => {
+    const run = async (): Promise<PlannerReplicaSnapshot> => {
       if (!lockManager) return synchronize();
       return await lockManager.request(
         syncLockName(this.coordinationKey),
         async () => await synchronize()
       );
     };
-    const promise = coordinatedSync().finally(() => {
+    const promise = run().finally(() => {
       this.syncPromise = null;
     });
     this.syncPromise = promise;
@@ -350,7 +456,7 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
 
   /** An explicit retry skips the client backoff but still honours `Retry-After`. */
   retry = () => {
-    this.backoffUntil = 0;
+    this.backoffUntil = Number.NEGATIVE_INFINITY;
     return this.sync();
   };
 
@@ -366,6 +472,7 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
     // An older server refuses a whole batch for one invalid item; isolate it.
     let batchLimit = PLANNER_SYNC_BATCH_LIMIT;
     let cursorResets = 0;
+    const unsettledUploads = new Map<string, number>();
     this.syncing = true;
     try {
       await this.refresh();
@@ -437,11 +544,16 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
           throw error;
         }
         const response = exchange.response;
-        if (!response.hasMore && pending.length > 0 && response.results.length === 0) {
-          throw new PlannerSyncRequestError(
-            "The sync response did not settle the uploaded changes."
-          );
-        }
+        // A server older than this client leaves a mutation it cannot validate
+        // unsettled, with no receipt. It stays queued; if the next page leaves it
+        // unsettled too, this sync ends and backoff schedules a later attempt.
+        const settled = new Set(response.results.map(({ mutationId }) => mutationId));
+        const deferred = pending.filter(({ mutationId }) => {
+          if (settled.has(mutationId)) return false;
+          const attempts = (unsettledUploads.get(mutationId) ?? 0) + 1;
+          unsettledUploads.set(mutationId, attempts);
+          return attempts > 1;
+        });
         await this.rebase(response, exchange.cursorAnchor);
         acknowledged += response.results.filter(
           (result) => result.status === "applied" || result.status === "duplicate"
@@ -452,6 +564,12 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
           { label: "Task updates received", value: received },
           { label: "Pages received", value: page + 1 }
         ]);
+        if (deferred.length > 0) {
+          throw new PlannerSyncTransientError({
+            message: "Some changes need a newer server and are still saved on this device.",
+            mutationId: deferred[0]!.mutationId
+          });
+        }
         const pullAgain =
           response.hasMore ||
           (await this.db.outbox.where("ownerId").equals(this.options.ownerId).count()) > 0;
@@ -513,7 +631,10 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
   }
 
   private cursorAnchorFor(meta: ReplicaMetaRecord): string | null {
-    return meta.cursor === null ? null : ((meta as SyncMetaRecord).cursorAnchor ?? null);
+    const stored = (meta as SyncMetaRecord).cursorAnchor;
+    // An unbound or older-format value, or one for another cursor, is never sent.
+    if (meta.cursor === null || !stored || typeof stored !== "object") return null;
+    return stored.cursor === meta.cursor ? stored.anchor : null;
   }
 
   /** Counts each delivery attempt on the queued records it carries. */

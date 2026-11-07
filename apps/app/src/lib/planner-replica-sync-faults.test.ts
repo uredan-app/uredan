@@ -10,6 +10,7 @@ import {
   it,
   jsonResponse,
   options,
+  ownerId,
   positionKeyFromLegacySortKey,
   response,
   task,
@@ -60,12 +61,45 @@ function scriptedFetch(script: (request: ScriptedRequest, call: number) => Respo
   return { fetch: fetcher as typeof fetch, requests };
 }
 
-function mutableClock(start = instant) {
-  let current = Date.parse(start);
+type ScheduledWakeUp = {
+  callback: () => void;
+  delayMs: number;
+  cancelled: boolean;
+  fired: boolean;
+};
+
+/** Wall clock, monotonic clock, and wake-up scheduler under test control. */
+function testClocks(start = instant) {
+  let wall = Date.parse(start);
+  let monotonic = 0;
+  const wakeUps: ScheduledWakeUp[] = [];
   return {
-    now: () => new Date(current),
+    now: () => new Date(wall),
+    monotonicNow: () => monotonic,
+    scheduleWakeUp: (callback: () => void, delayMs: number) => {
+      const wakeUp: ScheduledWakeUp = {
+        callback: () => {
+          wakeUp.fired = true;
+          callback();
+        },
+        delayMs,
+        cancelled: false,
+        fired: false
+      };
+      wakeUps.push(wakeUp);
+      return () => {
+        wakeUp.cancelled = true;
+      };
+    },
+    wakeUps,
+    pendingWakeUps: () => wakeUps.filter(({ cancelled, fired }) => !cancelled && !fired),
     advance(milliseconds: number) {
-      current += milliseconds;
+      wall += milliseconds;
+      monotonic += milliseconds;
+    },
+    /** A device clock change: wall time moves, elapsed time does not. */
+    jumpWallClock(milliseconds: number) {
+      wall += milliseconds;
     }
   };
 }
@@ -420,7 +454,7 @@ describe("planner sync fault injection", () => {
   });
 
   it("honours a long Retry-After on 429 for automatic and manual syncs", async () => {
-    const clock = mutableClock();
+    const clock = testClocks();
     const transport = scriptedFetch(({ body }, call) =>
       call === 1
         ? httpResponse(429, { error: "Too many requests." }, { "retry-after": "120" })
@@ -433,6 +467,8 @@ describe("planner sync fault injection", () => {
         now: clock.now,
         retryDelaysMs: [0, 0, 0]
       }),
+      monotonicNow: clock.monotonicNow,
+      scheduleWakeUp: clock.scheduleWakeUp,
       random: () => 0,
       userActivation: () => true
     });
@@ -486,7 +522,7 @@ describe("planner sync fault injection", () => {
   });
 
   it("counts delivery attempts and backs off exponentially with jitter between syncs", async () => {
-    const clock = mutableClock();
+    const clock = testClocks();
     let available = false;
     let userActive = false;
     const transport = scriptedFetch(({ body }) =>
@@ -501,6 +537,8 @@ describe("planner sync fault injection", () => {
         now: clock.now,
         retryDelaysMs: [0, 0]
       }),
+      monotonicNow: clock.monotonicNow,
+      scheduleWakeUp: clock.scheduleWakeUp,
       random: () => 0,
       userActivation: () => userActive
     });
@@ -582,6 +620,182 @@ describe("planner sync fault injection", () => {
     ]);
     await replica.purge();
     replica.close();
+  });
+
+  it("never sends an anchor that an older tab left behind with a newer cursor", async () => {
+    const databaseName = `replica-stale-anchor-${crypto.randomUUID()}`;
+    const anchor = "0123456789abcdef0123456789abcdef";
+    const transport = scriptedFetch((_request, call) =>
+      call === 1
+        ? httpResponse(200, response({ cursor: "4" }), { "x-uredan-sync-cursor-anchor": anchor })
+        : jsonResponse(response({ cursor: "7" }))
+    );
+    const replica = createPlannerReplica(
+      options(databaseName, { initialTasks: [task()], fetch: transport.fetch })
+    );
+    await replica.initialize();
+    await replica.sync();
+
+    const storage = new ReplicaDatabase(databaseName, indexedDB, IDBKeyRange);
+    const meta = (await storage.meta.get(ownerId))!;
+    expect(meta).toMatchObject({ cursor: "4", cursorAnchor: { cursor: "4", anchor } });
+    // A revision-1 tab rebases with `{ ...meta, cursor }` and keeps the old anchor.
+    await storage.meta.put({ ...meta, cursor: "6" });
+    storage.close();
+
+    await replica.sync();
+
+    expect(transport.requests[1]!.body.cursor).toBe("6");
+    expect(transport.requests[1]!.headers).not.toHaveProperty("x-uredan-sync-cursor-anchor");
+    expect(replica.getSnapshot().syncError).toBeNull();
+    await replica.purge();
+    replica.close();
+  });
+
+  it("keeps a mutation a server leaves unsettled queued and backs off instead of looping", async () => {
+    const clock = testClocks();
+    let deferredId: string | null = null;
+    const transport = scriptedFetch(({ body }) =>
+      jsonResponse(
+        response({
+          // An older server leaves a newer client's mutation without a result.
+          results: body.mutations
+            .filter(({ mutationId }) => mutationId !== deferredId)
+            .map(({ mutationId }) => ({ mutationId, status: "applied", revision: "2" })),
+          cursor: "2"
+        })
+      )
+    );
+    const replica = createPlannerReplica({
+      ...options(`replica-unsettled-${crypto.randomUUID()}`, {
+        initialTasks: [task(), task({ id: otherTaskId, title: "Second" })],
+        fetch: transport.fetch,
+        now: clock.now
+      }),
+      monotonicNow: clock.monotonicNow,
+      scheduleWakeUp: clock.scheduleWakeUp,
+      random: () => 0
+    });
+    await replica.initialize();
+    await replica.patch(task().id, { title: "Applied" });
+    await replica.patch(otherTaskId, { title: "Needs a newer server" });
+    deferredId = replica.getSnapshot().queuedChanges[1]!.mutationId;
+
+    await expect(replica.sync()).rejects.toMatchObject({
+      name: "PlannerSyncTransientError",
+      mutationId: deferredId
+    });
+
+    // One retry on the next page, then the sync ends instead of spinning.
+    expect(transport.requests.map(({ body }) => body.mutations.length)).toEqual([2, 1]);
+    expect(replica.getSnapshot()).toMatchObject({
+      pendingCount: 1,
+      queuedChanges: [{ mutationId: deferredId, failed: true }],
+      conflicts: []
+    });
+    expect(clock.pendingWakeUps()).toHaveLength(1);
+    await replica.purge();
+    replica.close();
+  });
+
+  it("measures backoff on a monotonic clock so a device clock change cannot stall sync", async () => {
+    const clock = testClocks();
+    let available = false;
+    const transport = scriptedFetch(({ body }) =>
+      available
+        ? jsonResponse(response({ results: appliedResults(body), cursor: "2" }))
+        : httpResponse(500, { error: "Planner sync could not complete." })
+    );
+    const replica = createPlannerReplica({
+      ...options(`replica-monotonic-${crypto.randomUUID()}`, {
+        initialTasks: [task()],
+        fetch: transport.fetch,
+        now: clock.now
+      }),
+      monotonicNow: clock.monotonicNow,
+      scheduleWakeUp: clock.scheduleWakeUp,
+      random: () => 0
+    });
+    await replica.initialize();
+    await replica.patch(task().id, { title: "Survives a clock change" });
+    await expect(replica.sync()).rejects.toMatchObject({ status: 500 });
+    const requests = transport.requests.length;
+
+    // A wall clock moved forward does not end the wait early.
+    clock.jumpWallClock(60 * 60_000);
+    await replica.sync();
+    expect(transport.requests).toHaveLength(requests);
+
+    // A wall clock moved back an hour does not extend it either.
+    clock.jumpWallClock(-2 * 60 * 60_000);
+    clock.advance(501);
+    available = true;
+    await replica.sync();
+    expect(transport.requests).toHaveLength(requests + 1);
+    expect(replica.getSnapshot()).toMatchObject({ pendingCount: 0, syncError: null });
+    await replica.purge();
+    replica.close();
+  });
+
+  it("reports a deferred attempt and runs one wake-up sync when the wait ends", async () => {
+    const clock = testClocks();
+    let available = false;
+    let online = true;
+    const transport = scriptedFetch(({ body }) =>
+      available
+        ? jsonResponse(response({ results: appliedResults(body), cursor: "2" }))
+        : httpResponse(503, { error: "Unavailable." }, { "retry-after": "30" })
+    );
+    const replica = createPlannerReplica({
+      ...options(`replica-wake-up-${crypto.randomUUID()}`, {
+        initialTasks: [task()],
+        fetch: transport.fetch,
+        now: clock.now,
+        online: () => online
+      }),
+      monotonicNow: clock.monotonicNow,
+      scheduleWakeUp: clock.scheduleWakeUp,
+      random: () => 0,
+      userActivation: () => true
+    });
+    await replica.initialize();
+    await replica.patch(task().id, { title: "Wakes up later" });
+
+    await expect(replica.attemptSync()).rejects.toMatchObject({ status: 503 });
+    expect(clock.pendingWakeUps()).toEqual([expect.objectContaining({ delayMs: 30_000 })]);
+
+    // An `online` event or Retry during the wait is reported as deferred, not done.
+    clock.advance(10_000);
+    await expect(replica.attemptSync()).resolves.toMatchObject({
+      status: "deferred",
+      retryInMs: 20_000,
+      snapshot: { pendingCount: 1, phase: "error" }
+    });
+    await replica.retry();
+    expect(transport.requests).toHaveLength(1);
+    expect(clock.pendingWakeUps()).toHaveLength(1);
+
+    online = false;
+    await expect(replica.attemptSync()).resolves.toMatchObject({ status: "offline" });
+    online = true;
+
+    clock.advance(20_000);
+    available = true;
+    const [wakeUp] = clock.pendingWakeUps();
+    wakeUp!.callback();
+    await vi.waitFor(() => expect(replica.getSnapshot()).toMatchObject({ pendingCount: 0 }));
+    expect(transport.requests).toHaveLength(2);
+    expect(clock.pendingWakeUps()).toEqual([]);
+    await expect(replica.attemptSync()).resolves.toMatchObject({ status: "synced" });
+
+    // Closing the replica cancels a pending wake-up.
+    available = false;
+    await replica.patch(task().id, { notes: "Pending at close" });
+    await expect(replica.sync()).rejects.toMatchObject({ status: 503 });
+    expect(clock.pendingWakeUps()).toHaveLength(1);
+    await replica.purge();
+    replica.close();
+    expect(clock.pendingWakeUps()).toEqual([]);
   });
 
   it("retries a conflicted placement beside its original neighbour", async () => {

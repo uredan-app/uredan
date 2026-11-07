@@ -122,8 +122,9 @@ callers must continue to use the compatibility facade.
 - `task-operations.ts` owns atomic local task projection plus outbox append, ordering
   compaction, local commands, and pending-create discard.
 - `replica.ts` owns synchronization batching, server rebase, continuation staging, conflicts,
-  retry, tolerant response parsing, delivery-attempt counts, in-memory backoff and `Retry-After`
-  gating, cursor reset, the sync-owned cursor anchor in replica metadata, and the public
+  retry, tolerant response parsing, delivery-attempt counts, in-memory monotonic backoff and
+  `Retry-After` gating with one wake-up sync per wait, `attemptSync()` outcomes, cursor reset,
+  the sync-owned cursor anchor (stored with its cursor) in replica metadata, and the public
   `PlannerReplica` class.
 - `sync-errors.ts` owns the typed transport failures (`PlannerSyncTransientError`,
   `PlannerSyncRejectedError`, `PlannerSyncCursorResetError`, `PlannerSyncUpdateRequiredError`)
@@ -190,7 +191,8 @@ Tests are split by the responsibility they protect and share deterministic fixtu
 - `planner-replica-sync-faults.test.ts`: fault injection for poison mutations (per-item and
   older-server whole-batch refusals), cursor reset and anchors, unknown response fields and
   enums, incompatible responses, captive-portal bodies, 429/503 `Retry-After`, delivery-attempt
-  counts, jittered backoff, and conflicted-placement anchors.
+  counts, jittered monotonic backoff, wake-up syncs, deferred attempts, mutations a server leaves
+  unsettled, stale anchors left by older tabs, and conflicted-placement anchors.
 - `planner-replica-calendar.test.ts`: projection epochs, bounded ranges, retention, disconnect
   purge, and owner/session fences.
 

@@ -723,6 +723,36 @@ describePostgres("planner sync route with disposable PostgreSQL", () => {
     }
   });
 
+  it("leaves a newer client's unreadable mutation unsettled, without a receipt", async () => {
+    const newerKind = {
+      ...mutationBase("60000000-0000-4000-8000-000000000026", "1", "1"),
+      kind: "restore-from-trash"
+    };
+    const receiptCount = async () =>
+      (
+        await harness.queryRows<{ count: string }>(
+          "select count(*)::text as count from sync_mutation_receipts where owner_id = $1::uuid and mutation_id = $2::uuid",
+          [ownerId, newerKind.mutationId]
+        )
+      )[0]!.count;
+
+    const fromNewerClient = request({ cursor: null, mutations: [newerKind] });
+    fromNewerClient.headers.set("x-uredan-sync-client", "3");
+    const deferred = await POST(fromNewerClient);
+    expect(deferred.status).toBe(200);
+    await expect(deferred.json()).resolves.toMatchObject({ results: [] });
+    expect(await receiptCount()).toBe("0");
+
+    // A client at the server's revision gets the permanent per-item rejection.
+    const fromCurrentClient = request({ cursor: null, mutations: [newerKind] });
+    fromCurrentClient.headers.set("x-uredan-sync-client", "2");
+    const rejected = await POST(fromCurrentClient);
+    await expect(rejected.json()).resolves.toMatchObject({
+      results: [{ mutationId: newerKind.mutationId, status: "rejected", reason: "invalid" }]
+    });
+    expect(await receiptCount()).toBe("1");
+  });
+
   it("persists extended label and List mutation kinds through sync receipts", async () => {
     const createMutation = {
       ...mutationBase("91000000-0000-4000-8000-000000000001", "1", null),

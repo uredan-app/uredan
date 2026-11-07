@@ -598,9 +598,26 @@ describe("planner sync receipt hashing", () => {
     expect(
       receiptMatchesRequest(receipt, {
         canonical: canonicalMutationRequestHash({ ...raw, clientSequence: "8" }),
-        legacy: receipt.requestHash
+        legacy: "b".repeat(64)
       })
     ).toBe(false);
+  });
+
+  it("matches an applied mutation whose wire form changed but whose parsed effect did not", () => {
+    const parsed = syncMutationSchema.parse(raw);
+    // Stored by this build: the canonical hash of the raw form plus the legacy hash.
+    const receipt = {
+      requestHash: legacyMutationRequestHash(parsed),
+      canonicalRequestHash: canonicalMutationRequestHash(raw)
+    };
+    // A later build uploads the normalized form, so only the legacy hash agrees.
+    const replay = {
+      canonical: canonicalMutationRequestHash(parsed),
+      legacy: legacyMutationRequestHash(syncMutationSchema.parse(parsed))
+    };
+
+    expect(replay.canonical).not.toBe(receipt.canonicalRequestHash);
+    expect(receiptMatchesRequest(receipt, replay)).toBe(true);
   });
 
   it("keeps matching receipts stored under the legacy parsed-mutation hash", () => {
@@ -636,5 +653,111 @@ describe("planner sync receipt hashing", () => {
       plannerSyncCursorAnchor({ ...change, changedAt: new Date("2026-08-01T00:00:00.000Z") })
     ).not.toBe(anchor);
     expect(plannerSyncCursorAnchor({ ...change, taskId: ownerId })).not.toBe(anchor);
+  });
+});
+
+describe("planner sync with a client newer than the server", () => {
+  const otherTaskId = "88888888-8888-4888-8888-888888888888";
+
+  function persistenceFor(results: { deferInvalid: boolean }) {
+    const applyMutation = vi.fn<PlannerSyncPersistence["applyMutation"]>(async (input) => ({
+      mutationId: input.mutation.mutationId,
+      status: "applied",
+      revision: "9"
+    }));
+    const settleInvalidMutation = vi.fn<PlannerSyncPersistence["settleInvalidMutation"]>(
+      async ({ rawMutation, deferWithoutReceipt }) =>
+        results.deferInvalid && deferWithoutReceipt
+          ? null
+          : { mutationId: rawMutation.mutationId, status: "rejected", reason: "invalid" }
+    );
+    const persistence: PlannerSyncPersistence = {
+      applyMutation,
+      settleInvalidMutation,
+      pullChanges: vi.fn().mockResolvedValue({
+        changes: [],
+        cursor: "9",
+        continuation: null,
+        hasMore: false
+      })
+    };
+    return { applyMutation, settleInvalidMutation, persistence };
+  }
+
+  function batch() {
+    const newerKind = {
+      ...mutation("44444444-4444-4444-8444-444444444444", "Restored", "1"),
+      kind: "restore-from-trash"
+    };
+    const sameTaskLater = mutation("55555555-5555-4555-8555-555555555555", "After restore", "2");
+    const otherTask = {
+      ...mutation("66666666-6666-4666-8666-666666666666", "Elsewhere", "3"),
+      taskId: otherTaskId
+    };
+    return { newerKind, sameTaskLater, otherTask };
+  }
+
+  it("leaves a newer client's unreadable mutation and its task's later changes unsettled", async () => {
+    const { applyMutation, settleInvalidMutation, persistence } = persistenceFor({
+      deferInvalid: true
+    });
+    const { newerKind, sameTaskLater, otherTask } = batch();
+
+    const { response } = await syncPlanner(
+      {
+        ownerId,
+        entitlement: { state: "active", canWrite: true, writeEndsAt: null },
+        now,
+        localToday: "2026-07-28",
+        clientRevision: 3
+      },
+      {
+        schemaVersion: 1,
+        scopeToken,
+        cursor: "8",
+        continuation: null,
+        mutations: [newerKind, sameTaskLater, otherTask]
+      },
+      persistence
+    );
+
+    expect(settleInvalidMutation).toHaveBeenCalledWith(
+      expect.objectContaining({ rawMutation: newerKind, deferWithoutReceipt: true })
+    );
+    // The same task's later change waits too, so the task's queue stays in order.
+    expect(applyMutation.mock.calls.map(([input]) => input.mutation.mutationId)).toEqual([
+      otherTask.mutationId
+    ]);
+    expect(response.results).toEqual([
+      { mutationId: otherTask.mutationId, status: "applied", revision: "9" }
+    ]);
+  });
+
+  it("still settles an invalid mutation permanently for a client at or below the server", async () => {
+    const { settleInvalidMutation, persistence } = persistenceFor({ deferInvalid: true });
+    const { newerKind, sameTaskLater } = batch();
+
+    const { response } = await syncPlanner(
+      {
+        ownerId,
+        entitlement: { state: "active", canWrite: true, writeEndsAt: null },
+        now,
+        localToday: "2026-07-28",
+        clientRevision: 2
+      },
+      {
+        schemaVersion: 1,
+        scopeToken,
+        cursor: "8",
+        continuation: null,
+        mutations: [newerKind, sameTaskLater]
+      },
+      persistence
+    );
+
+    expect(settleInvalidMutation).toHaveBeenCalledWith(
+      expect.objectContaining({ deferWithoutReceipt: false })
+    );
+    expect(response.results.map(({ status }) => status)).toEqual(["rejected", "applied"]);
   });
 });

@@ -67,8 +67,10 @@ function requestMetadata(input: PlannerSyncRequestEnvelope | null, clientRevisio
     : { clientRevision, mutationCount: null, mutationKinds: {} };
 }
 
-function responseMetadata(response: PlannerSyncResponse) {
+function responseMetadata(response: PlannerSyncResponse, input: PlannerSyncRequestEnvelope) {
   return {
+    // Mutations a newer client sent that this server left for a later server.
+    deferredMutationCount: Math.max(0, input.mutations.length - response.results.length),
     resultStatuses: countValues(response.results.map(({ status }) => status)),
     resultReasons: countValues(
       response.results.flatMap((result) => ("reason" in result ? [result.reason] : []))
@@ -258,7 +260,8 @@ export async function POST(request: Request): Promise<Response> {
         localToday: context.today,
         cursorAnchor: parsePlannerSyncCursorAnchor(
           request.headers.get(PLANNER_SYNC_CURSOR_ANCHOR_HEADER)
-        )
+        ),
+        clientRevision
       },
       input
     );
@@ -279,7 +282,7 @@ export async function POST(request: Request): Promise<Response> {
         requestId: correlationId,
         durationMs: Date.now() - startedAt,
         ...requestMetadata(input, clientRevision),
-        ...responseMetadata(response)
+        ...responseMetadata(response, input)
       });
     }
 

@@ -313,15 +313,26 @@ existing sync notice.
   mutation the client itself cannot parse is uploaded as stored, for the server
   to settle. Against an older server that refuses a whole batch with 400, the
   client retries one mutation at a time and highlights the refused one in queue
-  review.
+  review. When a client's protocol revision is newer than the server's, as
+  during a rollback, the server leaves a mutation it cannot validate unsettled,
+  with no result and no receipt, because a later server may accept it. Later
+  mutations of the same task in that request wait too, to keep the task's
+  order. The client keeps unsettled mutations queued. If the next page leaves
+  them unsettled again, the sync ends with a retryable error and backs off.
 - **Backoff.** Each HTTP delivery increments the outbox record's `attempts`.
   Within one sync call, transport failures, 5xx, and 429 retry with jittered
   exponential delays; a `Retry-After` of 2 s or less is waited in place. A
   longer one ends the call. Between calls, automatic syncs use equal-jitter
   exponential backoff from 1 s to 5 minutes. An explicit retry or a user gesture
   bypasses it. Every sync honours `Retry-After`, capped at 10 minutes. Backoff
-  state is in memory per tab. Failures are classified by typed error classes,
-  never by matching message text.
+  state is in memory per tab and measured on the monotonic clock
+  (`performance.now()`), so a device clock change neither stalls nor shortens
+  a wait. A sync requested during the wait resolves with the local snapshot, as
+  offline does, and the replica keeps exactly one wake-up sync scheduled for
+  the end of the wait. A trigger dropped during backoff, such as an `online`
+  event, is therefore not lost. `attemptSync()` reports `deferred` with the
+  remaining wait, so a caller can tell this from a completed sync. Failures are
+  classified by typed error classes, never by matching message text.
 - **Cursor reset and revision lineage.** A cursor ahead of the owner head, an
   unknown continuation, or a cursor anchor mismatch returns a typed
   `cursor-reset` 409. The client clears its cursor, anchor, continuation, and
@@ -331,7 +342,10 @@ existing sync notice.
   epoch. It is a truncated SHA-256 of the first change recorded at the cursor
   revision: revision, task ID, change kind, and changed-at. It travels in
   `x-uredan-sync-cursor-anchor` request and response headers, so strict
-  revision-1 parsers never see it. After a point-in-time restore under
+  revision-1 parsers never see it. The replica stores the anchor together with
+  the cursor it belongs to and sends it only while that cursor is current: a
+  revision-1 tab that advances the cursor keeps the stored anchor, which must
+  not be sent for the newer cursor. After a point-in-time restore under
   ADR 0045, a revision number that a later write reuses for a different change
   has a different anchor, so the replica resets instead of silently skipping
   history. Pruned change history (a future horizon) resets the same way.
@@ -344,9 +358,10 @@ existing sync notice.
   keys, before schema defaults or preprocessing. This is the additive,
   expand-only migration `0058`. `request_hash` keeps the legacy parsed-mutation
   hash, so a rollback-compatible server still recognizes duplicates. A replay
-  matches on the canonical hash when the receipt has one, and otherwise on the
-  legacy hash. A true duplicate therefore stays a duplicate across a schema
-  change.
+  matches when either hash agrees. The canonical hash survives a schema change,
+  and an equal legacy hash means an identical parsed effect even after a later
+  build changes the wire form. A true duplicate therefore stays a duplicate in
+  both cases.
 - **Change-log coverage.** The calendar origin-event link backfill now allocates
   the next owner revision and records its task change. A source contract test
   requires every repository function that writes `tasks` to call a change-log
