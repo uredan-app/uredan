@@ -89,15 +89,17 @@ small compatibility facade with exactly the baseline exports above.
 
 ```text
 planner-replica.ts (compatibility facade)
-  |-- planner-replica/storage.ts
+  |-- planner-replica/storage.ts -----------> lib/storage-durability (types only)
+  |-- planner-replica/durability.ts --------> storage (types only)
   |-- planner-replica/namespace.ts ---------> storage
   |-- planner-replica/calendar-cache.ts ----> storage
   |-- planner-replica/task-materialization.ts -> storage
   |-- planner-replica/session.ts -----------> namespace, calendar-cache, storage
   `-- planner-replica/replica.ts -----------> task-operations, task-materialization, storage
         `-- task-operations.ts -------------> replica-base, task-materialization, storage
-              `-- replica-base.ts ----------> namespace, session, calendar-cache,
-                                               task-materialization, storage
+              `-- replica-base.ts ----------> durability, namespace, session,
+                                               calendar-cache, task-materialization,
+                                               storage, lib/storage-durability
 ```
 
 The graph is deliberately acyclic. Directory-internal exports are implementation details; app
@@ -113,10 +115,16 @@ callers must continue to use the compatibility facade.
   source-deletion sequence.
 - `calendar-cache.ts` owns date-range and projection-epoch validation. Owner/session-fenced
   calendar cache entry points remain in `session.ts` and `replica-base.ts`.
+- `durability.ts` owns storage-failure classification (`PlannerReplicaStorageError` and its
+  `quota`, `closed`, `superseded`, and `storage` codes), the recovery copy, and the stale-outbox
+  warning. The browser persistence policy and `estimate()` rounding live in
+  `apps/app/src/lib/storage-durability.ts`.
 - `task-materialization.ts` owns pure projection, ordering, placement validation, entitlement
   normalization, and semantic mutation replay.
 - `replica-base.ts` owns database lifetime, owner/session assertions, initialization,
-  subscriptions, snapshot hydration, metadata, and owner-scoped calendar range storage.
+  subscriptions, snapshot hydration, metadata, owner-scoped calendar range storage, the
+  `versionchange`/`blocked` handlers, the cross-tab projection probe, the unsafe-storage state,
+  and persistent-storage requests.
 - `task-operations.ts` owns atomic local task projection plus outbox append, ordering
   compaction, local commands, and pending-create discard.
 - `replica.ts` owns synchronization batching, server rebase, continuation staging, conflicts,
@@ -136,7 +144,7 @@ The extraction preserves these exact identifiers and declarations:
 ```text
 database:                 uredan-planner-replica-v1
 transitional database:    nunc-planner-replica-v1
-schema version:           3
+schema version:           4 (native IndexedDB version 40)
 stores:
   tasks                    [ownerId+id], ownerId
   outbox                   [ownerId+mutationId], ownerId,
@@ -145,13 +153,20 @@ stores:
   conflicts                [ownerId+mutationId], ownerId, [ownerId+taskId]
   calendarEventRanges      [ownerId+startDate+endDate], ownerId,
                            [ownerId+startDate]
+  attachmentThumbnails     [ownerId+attachmentId], ownerId,
+                           [ownerId+cachedAt]
+task projection version:  3 (meta.taskProjectionVersion)
 active metadata:          __uredan_active_owner__
 session activation:       __uredan_session_activation__
 namespace migration:      __uredan_namespace_migration__
 replica channel prefix:   uredan-planner
 sync lock prefix:         uredan-planner-sync
 namespace migration lock: uredan-planner:namespace-migration:v1
+projection probe kinds:   projection-probe, projection-present (replica channel)
 ```
+
+Version 3 cleared calendar ranges that predate the projection epoch. Version 4 added the
+`attachmentThumbnails` store without changing any existing store or record.
 
 The transitional metadata keys and `nunc-planner` channel prefix are retained for migration.
 Protocol schemas, request payloads, semantic mutation records, cursor/continuation staging,
@@ -179,7 +194,48 @@ Tests are split by the responsibility they protect and share deterministic fixtu
   entitlement rejection/retry, and conflict creation/resolution.
 - `planner-replica-calendar.test.ts`: projection epochs, bounded ranges, retention, disconnect
   purge, and owner/session fences.
+- `planner-replica-durability.test.ts`: quota and storage-failure mapping with atomic rollback and
+  recovery, `versionchange` and blocked upgrades, the projection-version probe, stale-outbox
+  warnings, and persistent-storage requests with rounded estimates.
 
-This is a code-only refactor. Existing journeys and their loading, offline, error, read-only,
-keyboard, touch, focus, and responsive behavior have zero intended delta, so the UX-safe feature
-gate does not add a new impact brief.
+The #284 extraction was a code-only refactor. Existing journeys and their loading, offline,
+error, read-only, keyboard, touch, focus, and responsive behavior had zero intended delta, so the
+UX-safe feature gate did not add a new impact brief.
+
+## Storage durability and tabs on different versions
+
+Added on 2026-11-07 for backlog items LF-04 and LF-36. The user-visible decisions and their UX
+brief are in [docs/pwa.md](./pwa.md#local-first-durability-and-update-extension-2026-11-07).
+
+- **Write failures.** `task-operations.ts` commits each command as one transaction through
+  `commitWrite`. A `QuotaExceededError`, closed database, or other IndexedDB failure commits
+  nothing. It is rethrown as a `PlannerReplicaStorageError` and published as
+  `snapshot.storageError`, which the existing recovery notice renders. Domain errors such as
+  "Task not found." pass through unchanged. The next successful write clears the state. While
+  the state is set, `refresh()` also probes recovery by rewriting the owner's metadata record
+  in one transaction. Derived caches (`attachmentThumbnails`, `calendarEventRanges`) release
+  their rows when a write hits the quota, without setting the unsafe-storage state.
+  `replica.ts` may call the protected `recordStorageWriteFailure` for sync writes.
+- **Persistence and diagnostics.** After the first completed bootstrap (`fullySynced` or
+  `lastSyncedAt`) or whenever the outbox is not empty, the replica calls
+  `requestPersistentStorage` once per page. It then records `persisted`, the request result, and
+  `estimate()` usage and quota, rounded up to 64 KiB, in the in-memory
+  `snapshot.storageDiagnostics`.
+- **Stale outbox.** `snapshot.durabilityWarning` is set when the oldest queued change is more
+  than three days old and storage is not persisted.
+- **`versionchange`.** The replica closes its connection with Dexie's auto-reopen disabled and
+  sets `storageError` to a reload message. Committed records stay in IndexedDB, and later writes
+  throw `PlannerReplicaStorageError` code `closed`.
+- **`blocked`.** While another connection blocks this tab's upgrade, `storageError` explains that
+  older tabs must close. The message clears when the database opens.
+- **Projection version.** `assertActiveSession` is the guard for every write, including
+  synchronization in `replica.ts`. It throws code `superseded` when the stored
+  `taskProjectionVersion` is newer than the running code. Reads, `refresh()`, and derived caches
+  use `assertSessionFence`, so an older tab keeps rendering.
+  - On startup, a tab that finds a newer stored version posts `projection-probe` on the replica
+    channel. Newer tabs answer with `projection-present`.
+  - When a newer tab answers, the older tab leaves the projection, cursor, and outbox untouched.
+  - When none answers, for example after a rollback, the older code resets the projection as it
+    would for an upgrade.
+  - This stops two tabs from forcing each other into repeated full re-pulls. Tabs from before
+    the probe ignore its message kinds.

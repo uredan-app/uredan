@@ -2,6 +2,12 @@ import { parseCalendarEventsResponse } from "../calendar-events-client";
 import type { PlannerTask } from "../planner";
 import { positionKeyFromLegacySortKey } from "../planner-position";
 import type { SyncTask } from "../planner-sync-protocol";
+import {
+  readPersistedStorage,
+  readStorageEstimate,
+  requestPersistentStorage,
+  type PersistentStorageResult
+} from "../storage-durability";
 
 import {
   assertCalendarEventRange,
@@ -9,6 +15,12 @@ import {
   calendarProjectionEpoch,
   reconcileCalendarProjectionEpochMeta
 } from "./calendar-cache";
+import {
+  PLANNER_REPLICA_UPGRADE_BLOCKED_MESSAGE,
+  PlannerReplicaStorageError,
+  staleOutboxWarning,
+  toPlannerReplicaStorageError
+} from "./durability";
 import { migratePlannerReplicaNamespace } from "./namespace";
 import { activatePlannerReplicaSession, clearReplicaForSessionEnd } from "./session";
 import {
@@ -29,11 +41,13 @@ import {
   type PlannerReplicaPendingCreate,
   type PlannerReplicaSessionEndResult,
   type PlannerReplicaSnapshot,
+  type PlannerReplicaStorageDiagnostics,
   type PlannerReplicaTaskMetadataCatalog,
   type PlannerReplicaTaskMetadataCatalogUpdate,
   type ReplicaBroadcastMessage,
   type ReplicaCalendarEventRangeRecord,
   type ReplicaMetaRecord,
+  type ReplicaProjectionBroadcastMessage,
   type ReplicaSessionBroadcastMessage
 } from "./storage";
 import {
@@ -43,6 +57,17 @@ import {
   normalizeEntitlement,
   syncTasksToPlannerTasks
 } from "./task-materialization";
+
+/** Default wait for a newer tab to answer the cross-tab projection probe. */
+export const PROJECTION_PROBE_TIMEOUT_MS = 300;
+const STORAGE_DURABILITY_CHECK_INTERVAL_MS = 5 * 60_000;
+
+// One persistence request per page for replicas using the browser's own storage.
+let browserPersistentStorageRequest: Promise<PersistentStorageResult> | null = null;
+
+function storedProjectionVersion(meta: Pick<ReplicaMetaRecord, "taskProjectionVersion">): number {
+  return meta.taskProjectionVersion ?? 0;
+}
 
 export abstract class PlannerReplicaBase {
   protected readonly db: ReplicaDatabase;
@@ -57,11 +82,25 @@ export abstract class PlannerReplicaBase {
   protected purged = false;
   protected syncing = false;
   protected syncPromise: Promise<PlannerReplicaSnapshot> | null = null;
+  /** A failed write, closed database, or superseded projection; cleared by a successful write. */
+  private storageFailure: PlannerReplicaStorageError | null = null;
+  private upgradeBlocked = false;
+  private oldestPendingCreatedAt: string | null = null;
+  private storageDiagnostics: PlannerReplicaStorageDiagnostics | null = null;
+  private storageDurabilityCheck: Promise<void> | null = null;
+  private lastStorageDurabilityCheckAt = Number.NEGATIVE_INFINITY;
+  private persistentStorageRequest: Promise<PersistentStorageResult> | null = null;
+  private readonly projectionProbes = new Map<string, () => void>();
 
   constructor(protected readonly options: PlannerReplicaOptions) {
     const databaseName = options.databaseName ?? DEFAULT_REPLICA_DATABASE_NAME;
     this.databaseName = databaseName;
     this.db = new ReplicaDatabase(databaseName, options.indexedDB, options.IDBKeyRange);
+    // Another tab is upgrading or deleting the database. Close cleanly, without
+    // Dexie's silent auto-reopen, and ask for a reload. Committed outbox records
+    // stay in IndexedDB; only writes from this outdated tab stop.
+    this.db.on("versionchange", this.handleVersionChange);
+    this.db.on("blocked", this.handleUpgradeBlocked);
     this.coordinationKey = `${databaseName}:${options.ownerId}`;
     this.channel =
       typeof window !== "undefined" && "BroadcastChannel" in window
@@ -101,7 +140,68 @@ export abstract class PlannerReplicaBase {
     } satisfies ReplicaBroadcastMessage);
   }
 
-  private readonly handlePeerMessage = (event: MessageEvent<ReplicaBroadcastMessage>) => {
+  private readonly handleVersionChange = () => {
+    this.db.close({ disableAutoOpen: true });
+    this.publishStorageFailure(new PlannerReplicaStorageError("closed"));
+    // Returning false skips Dexie's default handler, which would reopen later.
+    return false;
+  };
+
+  private readonly handleUpgradeBlocked = () => {
+    this.upgradeBlocked = true;
+    this.publishStorageState();
+  };
+
+  private handleProjectionMessage(message: ReplicaProjectionBroadcastMessage) {
+    if (typeof message.projectionVersion !== "number" || typeof message.probeId !== "string") {
+      return;
+    }
+    if (message.kind === "projection-present") {
+      if (message.projectionVersion > TASK_PROJECTION_VERSION) {
+        this.projectionProbes.get(message.probeId)?.();
+      }
+      return;
+    }
+    if (this.purged || TASK_PROJECTION_VERSION <= message.projectionVersion) return;
+    this.channel?.postMessage({
+      kind: "projection-present",
+      requestSync: false,
+      projectionVersion: TASK_PROJECTION_VERSION,
+      probeId: message.probeId
+    } satisfies ReplicaProjectionBroadcastMessage);
+  }
+
+  /** Resolves true when another open tab runs a newer task projection. */
+  private async newerProjectionTabOpen(): Promise<boolean> {
+    if (!this.channel) return false;
+    // Not this.randomUUID(): probe identifiers must not consume deterministic task IDs.
+    const probeId = crypto.randomUUID();
+    return await new Promise<boolean>((resolve) => {
+      const timeoutId = setTimeout(() => {
+        this.projectionProbes.delete(probeId);
+        resolve(false);
+      }, this.options.projectionProbeTimeoutMs ?? PROJECTION_PROBE_TIMEOUT_MS);
+      this.projectionProbes.set(probeId, () => {
+        clearTimeout(timeoutId);
+        this.projectionProbes.delete(probeId);
+        resolve(true);
+      });
+      this.channel?.postMessage({
+        kind: "projection-probe",
+        requestSync: false,
+        projectionVersion: TASK_PROJECTION_VERSION,
+        probeId
+      } satisfies ReplicaProjectionBroadcastMessage);
+    });
+  }
+
+  private readonly handlePeerMessage = (
+    event: MessageEvent<ReplicaBroadcastMessage | ReplicaProjectionBroadcastMessage>
+  ) => {
+    if (event.data?.kind === "projection-probe" || event.data?.kind === "projection-present") {
+      this.handleProjectionMessage(event.data);
+      return;
+    }
     if (
       !event.data ||
       !["changed", "purged", "calendar-events-purged"].includes(event.data.kind) ||
@@ -179,7 +279,7 @@ export abstract class PlannerReplicaBase {
     if (!this.initialized) return null;
     const meta = await this.meta();
     const active = await this.db.meta.get(ACTIVE_REPLICA_META_KEY);
-    this.assertActiveSession(meta, active);
+    this.assertSessionFence(meta, active);
     return meta.taskMetadataCatalog ?? null;
   }
 
@@ -188,21 +288,43 @@ export abstract class PlannerReplicaBase {
   ): Promise<PlannerReplicaTaskMetadataCatalog> {
     if (!this.initialized) await this.initialize();
     if (!this.initialized) throw new Error("Planner replica has not been initialized.");
-    return await this.db.transaction("rw", this.db.meta, async () => {
-      const meta = await this.meta();
-      const active = await this.db.meta.get(ACTIVE_REPLICA_META_KEY);
-      this.assertActiveSession(meta, active);
-      const previous = meta.taskMetadataCatalog;
-      const next: PlannerReplicaTaskMetadataCatalog = {
-        schemaVersion: 1,
-        savedAt: this.now(),
-        lists: update.lists ?? previous?.lists ?? [],
-        globalLabels: update.globalLabels ?? previous?.globalLabels ?? [],
-        listLabels: update.listLabels ?? previous?.listLabels ?? []
-      };
-      await this.db.meta.put({ ...meta, taskMetadataCatalog: next });
-      return next;
-    });
+    try {
+      const catalog = await this.db.transaction("rw", this.db.meta, async () => {
+        const meta = await this.meta();
+        const active = await this.db.meta.get(ACTIVE_REPLICA_META_KEY);
+        this.assertActiveSession(meta, active);
+        const previous = meta.taskMetadataCatalog;
+        const next: PlannerReplicaTaskMetadataCatalog = {
+          schemaVersion: 1,
+          savedAt: this.now(),
+          lists: update.lists ?? previous?.lists ?? [],
+          globalLabels: update.globalLabels ?? previous?.globalLabels ?? [],
+          listLabels: update.listLabels ?? previous?.listLabels ?? []
+        };
+        await this.db.meta.put({ ...meta, taskMetadataCatalog: next });
+        return next;
+      });
+      this.recordStorageWriteSuccess();
+      return catalog;
+    } catch (error) {
+      throw this.recordStorageWriteFailure(error);
+    }
+  }
+
+  /**
+   * Derived caches give their space back when the device is full, so task changes
+   * can still be saved. They are refetched from the server later.
+   */
+  private async releaseDerivedCacheOnQuota(
+    error: unknown,
+    table: "attachmentThumbnails" | "calendarEventRanges"
+  ) {
+    if (toPlannerReplicaStorageError(error)?.code !== "quota") return;
+    await this.db[table]
+      .where("ownerId")
+      .equals(this.options.ownerId)
+      .delete()
+      .catch(() => undefined);
   }
 
   async loadTaskAttachmentThumbnail(attachmentId: string): Promise<string | null> {
@@ -211,7 +333,7 @@ export abstract class PlannerReplicaBase {
     return await this.db.transaction("r", this.db.attachmentThumbnails, this.db.meta, async () => {
       const meta = await this.meta();
       const active = await this.db.meta.get(ACTIVE_REPLICA_META_KEY);
-      this.assertActiveSession(meta, active);
+      this.assertSessionFence(meta, active);
       const record = await this.db.attachmentThumbnails.get([this.options.ownerId, attachmentId]);
       return record && isTaskAttachmentThumbnailDataUrl(record.dataUrl) ? record.dataUrl : null;
     });
@@ -225,32 +347,37 @@ export abstract class PlannerReplicaBase {
     if (!this.initialized || this.purged) {
       throw new Error("Planner replica has not been initialized.");
     }
-    await this.db.transaction("rw", this.db.attachmentThumbnails, this.db.meta, async () => {
-      const meta = await this.meta();
-      const active = await this.db.meta.get(ACTIVE_REPLICA_META_KEY);
-      this.assertActiveSession(meta, active);
-      await this.db.attachmentThumbnails.put({
-        ownerId: this.options.ownerId,
-        attachmentId,
-        dataUrl,
-        cachedAt: this.now()
+    try {
+      await this.db.transaction("rw", this.db.attachmentThumbnails, this.db.meta, async () => {
+        const meta = await this.meta();
+        const active = await this.db.meta.get(ACTIVE_REPLICA_META_KEY);
+        this.assertSessionFence(meta, active);
+        await this.db.attachmentThumbnails.put({
+          ownerId: this.options.ownerId,
+          attachmentId,
+          dataUrl,
+          cachedAt: this.now()
+        });
+        const records = await this.db.attachmentThumbnails
+          .where("ownerId")
+          .equals(this.options.ownerId)
+          .toArray();
+        const excess = records.length - TASK_ATTACHMENT_THUMBNAIL_CACHE_LIMIT;
+        if (excess <= 0) return;
+        const oldest = records
+          .toSorted(
+            (left, right) =>
+              left.cachedAt.localeCompare(right.cachedAt) ||
+              left.attachmentId.localeCompare(right.attachmentId)
+          )
+          .slice(0, excess)
+          .map(({ ownerId, attachmentId: id }) => [ownerId, id] as [string, string]);
+        await this.db.attachmentThumbnails.bulkDelete(oldest);
       });
-      const records = await this.db.attachmentThumbnails
-        .where("ownerId")
-        .equals(this.options.ownerId)
-        .toArray();
-      const excess = records.length - TASK_ATTACHMENT_THUMBNAIL_CACHE_LIMIT;
-      if (excess <= 0) return;
-      const oldest = records
-        .toSorted(
-          (left, right) =>
-            left.cachedAt.localeCompare(right.cachedAt) ||
-            left.attachmentId.localeCompare(right.attachmentId)
-        )
-        .slice(0, excess)
-        .map(({ ownerId, attachmentId: id }) => [ownerId, id] as [string, string]);
-      await this.db.attachmentThumbnails.bulkDelete(oldest);
-    });
+    } catch (error) {
+      await this.releaseDerivedCacheOnQuota(error, "attachmentThumbnails");
+      throw error;
+    }
   }
 
   async removeTaskAttachmentThumbnail(attachmentId: string): Promise<void> {
@@ -259,7 +386,7 @@ export abstract class PlannerReplicaBase {
     await this.db.transaction("rw", this.db.attachmentThumbnails, this.db.meta, async () => {
       const meta = await this.meta();
       const active = await this.db.meta.get(ACTIVE_REPLICA_META_KEY);
-      this.assertActiveSession(meta, active);
+      this.assertSessionFence(meta, active);
       await this.db.attachmentThumbnails.delete([this.options.ownerId, attachmentId]);
     });
   }
@@ -274,7 +401,21 @@ export abstract class PlannerReplicaBase {
     if (!entitlement.canWrite || expired) throw new Error("The planner is read-only.");
   }
 
+  /**
+   * Guards every replica write, including synchronization in `replica.ts`. On top
+   * of the session fence, a tab whose code is older than the stored task
+   * projection must not write it: resetting would force the newer tab into another
+   * full re-pull, and rebasing would drop fields this code does not know.
+   */
   protected assertActiveSession(meta: ReplicaMetaRecord, active?: ReplicaMetaRecord) {
+    this.assertSessionFence(meta, active);
+    if (storedProjectionVersion(meta) > TASK_PROJECTION_VERSION) {
+      throw new PlannerReplicaStorageError("superseded");
+    }
+  }
+
+  /** Owner and session checks only; reads and derived caches use this. */
+  protected assertSessionFence(meta: ReplicaMetaRecord, active?: ReplicaMetaRecord) {
     if (meta.sessionEnding) throw new Error("The planner session is ending.");
     if (this.options.mode === "live" && active?.activeOwnerId !== this.options.ownerId) {
       throw new Error("The planner account changed.");
@@ -288,6 +429,99 @@ export abstract class PlannerReplicaBase {
     ) {
       throw new Error("The planner session changed.");
     }
+  }
+
+  private storageErrorMessage(): string | null {
+    if (this.storageFailure) return this.storageFailure.message;
+    return this.upgradeBlocked ? PLANNER_REPLICA_UPGRADE_BLOCKED_MESSAGE : null;
+  }
+
+  private durabilityWarning(): string | null {
+    if (!this.oldestPendingCreatedAt) return null;
+    return staleOutboxWarning(
+      [{ createdAt: this.oldestPendingCreatedAt }],
+      new Date(this.now()),
+      this.storageDiagnostics?.persisted ?? null
+    );
+  }
+
+  private publishStorageState() {
+    this.snapshot = {
+      ...this.snapshot,
+      storageError: this.storageErrorMessage(),
+      durabilityWarning: this.durabilityWarning(),
+      storageDiagnostics: this.storageDiagnostics
+    };
+    this.emit();
+  }
+
+  private publishStorageFailure(failure: PlannerReplicaStorageError) {
+    this.storageFailure = failure;
+    this.publishStorageState();
+  }
+
+  /**
+   * Maps a failed replica write to the unsafe-storage state. Returns the error to
+   * throw: a `PlannerReplicaStorageError` for IndexedDB failures such as
+   * QuotaExceededError, or the original domain error unchanged.
+   */
+  protected recordStorageWriteFailure(error: unknown): unknown {
+    const failure = toPlannerReplicaStorageError(error);
+    if (!failure) return error;
+    this.publishStorageFailure(failure);
+    return failure;
+  }
+
+  /** A committed write proves storage works again, unless the database was closed. */
+  protected recordStorageWriteSuccess() {
+    if (!this.storageFailure || this.storageFailure.code === "closed") return;
+    this.storageFailure = null;
+    this.publishStorageState();
+  }
+
+  private requestPersistentStorage(): Promise<PersistentStorageResult> {
+    const environment = this.options.storageDurability;
+    if (environment) {
+      this.persistentStorageRequest ??= requestPersistentStorage(environment);
+      return this.persistentStorageRequest;
+    }
+    browserPersistentStorageRequest ??= requestPersistentStorage();
+    return browserPersistentStorageRequest;
+  }
+
+  /**
+   * Requests persistent storage once the replica holds a completed bootstrap or
+   * unsynced changes, and records rounded usage and quota for diagnostics.
+   */
+  private maintainStorageDurability() {
+    if (this.storageDurabilityCheck) return;
+    const startedAt = Date.parse(this.now());
+    if (startedAt - this.lastStorageDurabilityCheckAt < STORAGE_DURABILITY_CHECK_INTERVAL_MS) {
+      return;
+    }
+    this.lastStorageDurabilityCheckAt = startedAt;
+    const environment = this.options.storageDurability;
+    this.storageDurabilityCheck = (async () => {
+      const persistence = await this.requestPersistentStorage();
+      const [persisted, estimate] = await Promise.all([
+        persistence === "persisted" || persistence === "granted"
+          ? Promise.resolve(true)
+          : readPersistedStorage(environment),
+        readStorageEstimate(environment)
+      ]);
+      this.storageDiagnostics = {
+        persisted,
+        persistence,
+        usageBytes: estimate?.usageBytes ?? null,
+        quotaBytes: estimate?.quotaBytes ?? null,
+        checkedAt: this.now()
+      };
+      if (this.initialized && !this.purged) this.publishStorageState();
+    })()
+      .catch(() => undefined)
+      .finally(() => {
+        this.storageDurabilityCheck = null;
+      });
   }
 
   private normalizeSeed(task: PlannerTask | SyncTask, at: string): SyncTask {
@@ -352,6 +586,17 @@ export abstract class PlannerReplicaBase {
         });
       }
       await this.db.open();
+      if (this.upgradeBlocked) {
+        this.upgradeBlocked = false;
+        this.publishStorageState();
+      }
+      // Ask other tabs before the transaction: awaiting a BroadcastChannel reply
+      // inside a Dexie transaction would let it commit early.
+      const storedMeta = await this.db.meta.get(this.options.ownerId);
+      const newerProjectionTabOpen =
+        storedMeta !== undefined && storedProjectionVersion(storedMeta) > TASK_PROJECTION_VERSION
+          ? await this.newerProjectionTabOpen()
+          : false;
       const at = this.now();
       let activatedSession = false;
       await this.db.transaction("rw", this.db.tasks, this.db.meta, async () => {
@@ -387,7 +632,14 @@ export abstract class PlannerReplicaBase {
             taskProjectionVersion: TASK_PROJECTION_VERSION
           };
         }
-        if (existingMeta && meta.taskProjectionVersion !== TASK_PROJECTION_VERSION) {
+        const projectionVersion = storedProjectionVersion(meta);
+        // A newer tab owns a newer projection: leave it alone. This tab stays
+        // readable, and assertActiveSession stops its writes until it reloads.
+        // Without an open newer tab (for example after a rollback), this code's
+        // projection replaces the newer one exactly like an upgrade.
+        const supersededByOpenTab =
+          projectionVersion > TASK_PROJECTION_VERSION && newerProjectionTabOpen;
+        if (existingMeta && projectionVersion !== TASK_PROJECTION_VERSION && !supersededByOpenTab) {
           if (this.options.mode === "live") {
             const records = await this.db.tasks
               .where("ownerId")
@@ -445,10 +697,17 @@ export abstract class PlannerReplicaBase {
       }
       return await this.refresh();
     } catch (error) {
+      // Opening can fail for reasons the write messages do not describe, such as a
+      // private window without IndexedDB. Only a full device gets the quota copy; a
+      // versionchange during startup has already recorded its reload message.
+      const failure = toPlannerReplicaStorageError(error);
+      if (failure?.code === "quota") this.storageFailure = failure;
       this.snapshot = {
         ...this.snapshot,
         phase: "error",
-        storageError: error instanceof Error ? error.message : "Browser storage is unavailable."
+        storageError:
+          this.storageFailure?.message ??
+          (error instanceof Error ? error.message : "Browser storage is unavailable.")
       };
       this.emit();
       throw error;
@@ -477,14 +736,11 @@ export abstract class PlannerReplicaBase {
       events,
       cachedAt: this.now()
     };
-    const reconciliation = await this.db.transaction(
-      "rw",
-      this.db.calendarEventRanges,
-      this.db.meta,
-      async () => {
+    const reconciliation = await this.db
+      .transaction("rw", this.db.calendarEventRanges, this.db.meta, async () => {
         const meta = await this.meta();
         const active = await this.db.meta.get(ACTIVE_REPLICA_META_KEY);
-        this.assertActiveSession(meta, active);
+        this.assertSessionFence(meta, active);
         // Adopting the first projection epoch has no cached range to invalidate,
         // so it must not ask the planner to discard and refetch what it just
         // loaded. Only a later epoch replacing a known one is a purge.
@@ -519,8 +775,11 @@ export abstract class PlannerReplicaBase {
           await this.db.calendarEventRanges.bulkDelete(oldestKeys);
         }
         return next.status === "changed" && adoptsFirstEpoch ? "current" : next.status;
-      }
-    );
+      })
+      .catch(async (error: unknown) => {
+        await this.releaseDerivedCacheOnQuota(error, "calendarEventRanges");
+        throw error;
+      });
     if (reconciliation === "stale") return null;
     if (reconciliation === "changed") this.notifyCalendarEventPurged();
     return {
@@ -541,7 +800,7 @@ export abstract class PlannerReplicaBase {
     return await this.db.transaction("rw", this.db.calendarEventRanges, this.db.meta, async () => {
       const meta = await this.meta();
       const active = await this.db.meta.get(ACTIVE_REPLICA_META_KEY);
-      this.assertActiveSession(meta, active);
+      this.assertSessionFence(meta, active);
       const key = calendarEventRangeKey(this.options.ownerId, startDate, endDate);
       const record = await this.db.calendarEventRanges.get(key);
       if (!record || record.projectionEpoch !== meta.calendarProjectionEpoch) return null;
@@ -576,7 +835,7 @@ export abstract class PlannerReplicaBase {
       async () => {
         const meta = await this.meta();
         const active = await this.db.meta.get(ACTIVE_REPLICA_META_KEY);
-        this.assertActiveSession(meta, active);
+        this.assertSessionFence(meta, active);
         const next = reconcileCalendarProjectionEpochMeta(meta, projectionEpoch);
         if (next.status !== "changed") return next.status;
         await this.db.calendarEventRanges.where("ownerId").equals(this.options.ownerId).delete();
@@ -599,7 +858,7 @@ export abstract class PlannerReplicaBase {
       this.db.meta.get(ACTIVE_REPLICA_META_KEY)
     ]);
     try {
-      this.assertActiveSession(meta, active);
+      this.assertSessionFence(meta, active);
     } catch {
       this.purged = true;
       this.initialized = false;
@@ -607,6 +866,14 @@ export abstract class PlannerReplicaBase {
       this.emit();
       return this.snapshot;
     }
+    if (this.storageFailure?.code === "quota" || this.storageFailure?.code === "storage") {
+      await this.probeStorageRecovery();
+    }
+    this.oldestPendingCreatedAt = outbox.reduce<string | null>(
+      (oldest, { createdAt }) =>
+        oldest === null || Date.parse(createdAt) < Date.parse(oldest) ? createdAt : oldest,
+      null
+    );
     const syncTasks = records.flatMap(({ task }) => (task ? [task] : []));
     const pendingCreates: PlannerReplicaPendingCreate[] = [
       ...outbox.flatMap((record) =>
@@ -677,11 +944,37 @@ export abstract class PlannerReplicaBase {
             ? "error"
             : "idle",
       lastSyncedAt: meta.lastSyncedAt,
-      storageError: null,
-      entitlement: meta.entitlement
+      storageError:
+        this.storageErrorMessage() ??
+        (storedProjectionVersion(meta) > TASK_PROJECTION_VERSION
+          ? new PlannerReplicaStorageError("superseded").message
+          : null),
+      entitlement: meta.entitlement,
+      durabilityWarning: this.durabilityWarning(),
+      storageDiagnostics: this.storageDiagnostics
     };
     this.emit();
+    if (outbox.length > 0 || meta.fullySynced === true || meta.lastSyncedAt !== null) {
+      this.maintainStorageDurability();
+    }
     return this.snapshot;
+  }
+
+  /**
+   * After a quota or write failure, rewrites the owner's metadata record inside one
+   * transaction. Success means storage accepts writes again, so the unsafe-storage
+   * notice can clear without waiting for the next task change.
+   */
+  private async probeStorageRecovery() {
+    try {
+      await this.db.transaction("rw", this.db.meta, async () => {
+        const current = await this.db.meta.get(this.options.ownerId);
+        if (current) await this.db.meta.put(current);
+      });
+      this.storageFailure = null;
+    } catch {
+      // Still failing; keep the existing notice.
+    }
   }
 
   async prepareForSessionEnd(
@@ -724,6 +1017,10 @@ export abstract class PlannerReplicaBase {
   }
 
   close() {
+    this.db.on.versionchange.unsubscribe(this.handleVersionChange);
+    this.db.on.blocked.unsubscribe(this.handleUpgradeBlocked);
+    // Pending probes resolve "no newer tab" through their own timeouts.
+    this.projectionProbes.clear();
     this.channel?.removeEventListener("message", this.handlePeerMessage);
     this.channel?.close();
     this.sessionChannel?.removeEventListener("message", this.handleSessionPeerMessage);

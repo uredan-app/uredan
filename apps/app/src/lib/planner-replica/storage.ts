@@ -2,6 +2,7 @@ import type { SyncActivityTracker } from "../sync-activity";
 import type { TaskLabelOption, TaskListColorToken, TaskListIconName } from "@uredan/ui";
 import Dexie, { type Table } from "dexie";
 
+import type { PersistentStorageResult, StorageDurabilityEnvironment } from "../storage-durability";
 import type { CalendarEventProjection } from "../calendar-events-client";
 import type { EntitlementView, PlannerTask, TaskPriority } from "../planner";
 import type {
@@ -18,6 +19,18 @@ export type ReplicaPhase = "idle" | "offline" | "syncing" | "error";
 export type ReplicaBroadcastMessage = {
   kind: "changed" | "purged" | "calendar-events-purged";
   requestSync: boolean;
+};
+/**
+ * Cross-tab probe for tabs running different `TASK_PROJECTION_VERSION`s. A tab
+ * whose code is older than the stored projection asks whether a newer tab is
+ * still open before it resets the projection. Tabs from before this probe ignore
+ * these kinds, because they validate `kind` against `ReplicaBroadcastMessage`.
+ */
+export type ReplicaProjectionBroadcastMessage = {
+  kind: "projection-probe" | "projection-present";
+  requestSync: false;
+  projectionVersion: number;
+  probeId: string;
 };
 export type ReplicaSessionBroadcastMessage = {
   kind: "active-session";
@@ -254,8 +267,31 @@ export type PlannerReplicaSnapshot = {
   conflicts: PlannerReplicaConflict[];
   phase: ReplicaPhase;
   lastSyncedAt: string | null;
+  /**
+   * Unsafe-storage state for the existing recovery notice: a failed write (for
+   * example QuotaExceededError), a closed or blocked database, or a newer
+   * projection written by another tab. Changes already committed are kept.
+   */
   storageError: string | null;
   entitlement: ReplicaEntitlement | null;
+  /**
+   * Set when the oldest queued change has waited more than three days and the
+   * browser has not granted persistent storage, so it could be evicted.
+   */
+  durabilityWarning?: string | null;
+  /** Owner-session-local, in-memory storage diagnostics (ADR 0010). */
+  storageDiagnostics?: PlannerReplicaStorageDiagnostics | null;
+};
+
+export type PlannerReplicaStorageDiagnostics = {
+  /** True when the browser keeps this origin's storage, null when unknown. */
+  persisted: boolean | null;
+  persistence: PersistentStorageResult;
+  /** Rounded up to 64 KiB. */
+  usageBytes: number | null;
+  /** Rounded up to 64 KiB. */
+  quotaBytes: number | null;
+  checkedAt: string;
 };
 
 export type PlannerReplicaQueuedChange = {
@@ -328,6 +364,10 @@ export type PlannerReplicaOptions = {
   retryDelaysMs?: readonly number[];
   syncScopeToken?: string | null;
   sessionVerificationFetch?: typeof globalThis.fetch;
+  /** Overrides `navigator.storage`/`navigator.permissions` for durability checks. */
+  storageDurability?: StorageDurabilityEnvironment;
+  /** How long to wait for a newer tab to answer the projection probe. */
+  projectionProbeTimeoutMs?: number;
 };
 
 export type PlannerReplicaBootstrapSnapshot = {

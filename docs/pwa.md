@@ -2,7 +2,7 @@
 
 Status: MVP foundation
 
-Last updated: 2026-07-29
+Last updated: 2026-11-07
 
 ## User outcome and frequency
 
@@ -11,8 +11,8 @@ chrome while controls remain clear of cutouts and home indicators. A user may
 install the authenticated planner once and then launch it like an app. Success
 means the normal online journey is unchanged, the installed launch opens the
 planner, and a device that has completed one online bootstrap can reopen and
-edit its saved planner without a connection. Browser reminders remain an
-explicit opt-in and use privacy-safe generic push copy.
+edit its saved Planner or Tasks without a connection. Browser reminders remain
+an explicit opt-in and use privacy-safe generic push copy.
 
 ## Existing journey and regression surface
 
@@ -99,8 +99,8 @@ permission and registers that browser without changing the planner flow.
   target, animation, loading state, or destructive action.
 - Generic offline recovery has a named heading, readable copy, one standard
   link, safe-area padding, and no motion.
-- Planner navigations remain network-first, then fall back to the cached
-  data-free planner shell. APIs, authenticated HTML, auth state, billing
+- Planner and Tasks navigations remain network-first, then fall back to their
+  cached data-free shells. APIs, authenticated HTML, auth state, billing
   records, and customer content are never stored in service-worker caches.
 - Task records and the semantic outbox live in owner-partitioned IndexedDB.
   An exact owner-and-login activation marker controls which completed
@@ -116,19 +116,249 @@ permission and registers that browser without changing the planner flow.
 
 ## Verification plan
 
-- Assert manifest metadata, icon routes and real PNG dimensions, Apple metadata,
-  worker headers, worker activation, and offline navigation.
-- Emulate top, side, and bottom safe areas in Chromium and assert the app
-  header, mobile navigation, website shell, and footer.
+Each check names the test that performs it today:
+
+- `apps/app/src/app/manifest.test.ts` asserts the manifest metadata and the
+  real PNG dimensions of every manifest and Apple icon.
+- `apps/app/e2e/layout.spec.ts`, "app exposes an installable manifest and a
+  private offline planner shell" (Chromium 375 px reference), asserts:
+  - manifest and icon routes, the Apple metadata links, and the worker headers;
+  - worker activation and control;
+  - the cold offline Planner with live appearance mirrors and offline capture
+    surviving reload;
+  - the generic offline page;
+  - that Cache Storage holds only data-free documents and static assets.
+- The tests listed under the 2026-11-07 extension's verification plan below
+  cover worker updates, cold offline Tasks, and the navigation timeout.
+- `layout.spec.ts` safe-area tests ("mobile planner opts into and clears the
+  device safe area" and "mobile website extends its canvas while keeping
+  content in the safe area") emulate device insets.
+- `layout.spec.ts` overflow tests ("planner contains mobile overflow and uses
+  full-page desktop scrolling" and "website contains page-level overflow at
+  every supported viewport") run at 375, 768, 1280, and 1440 px in Chromium
+  and WebKit.
+- `layout.spec.ts`, "app publishes the runtime brand favicon to browser
+  tabs", covers the runtime tab icon.
+- Prior-online gating, account isolation, reconnect idempotency, and storage
+  failure are covered by the `apps/app/src/lib/planner-replica-*.test.ts`
+  suites.
+- The sign-out pending-work warning is covered by `offline-sign-out.test.ts`
+  and `offline-quick-add-store.test.ts`.
+- Root gates: build the app, website, and Storybook, and run formatting,
+  architecture, lint, type, and unit checks.
+
+Not automated: the mobile software keyboard with offline Quick Add, and
+installation and launch on physical iOS and Android devices.
+
+## Local-first durability and update extension (2026-11-07)
+
+This narrow extension implements backlog items LF-04, LF-27, LF-34, LF-35,
+LF-36, and LF-42. It extends the accepted offline shell, recovery notice, and
+replica contracts; it adds no destination, navigation item, modal, standard-flow
+step, or new notification surface.
+
+### User outcome and frequency
+
+- **Durable local work (LF-04).** Work saved on a device stays there until it
+  syncs, even when the browser is under storage pressure or the site is not
+  visited for a while. Every replica session is affected; the user sees
+  something only when storage fails or unsynced work becomes old.
+- **Cold offline Tasks (LF-27).** A device that bootstrapped once can open
+  `/tasks/*`, including a reminder notification's `/tasks/reminder/<id>`
+  target, without a connection. This happens whenever Tasks or a reminder is
+  opened offline.
+- **Deploys reach open tabs (LF-34).** After a deploy, open tabs and the cached
+  offline shells move to the new build without losing local work. This happens
+  on every deploy, so it must not interrupt.
+- **No hung launches (LF-35).** A connection that reports online but carries
+  no traffic opens the saved Planner or Tasks after a few seconds instead of a
+  blank, loading window. This happens on captive portals, weak cellular data,
+  and stalled servers.
+- **Tabs on different versions (LF-36).** An old tab and a new tab on the same
+  device no longer force each other into repeated full re-downloads, and an
+  old tab asks for a reload instead of writing data it does not understand.
+
+### Existing journey and regression surface
+
+Traced on 2026-11-07 in `apps/app/public/sw.js`, `pwa-registration.tsx`,
+`offline-planner.tsx`, `offline-tasks.tsx`, the `planner-replica` modules,
+`planner-sync-notice.tsx`, and `apps/app/e2e/layout.spec.ts`:
+
+- The worker cache was a constant `uredan-offline-v3`. Deploys did not install a
+  new worker unless `sw.js` bytes changed. Every online `/planner` navigation
+  downloaded the offline documents and their assets again with
+  `cache: "reload"`, and old `/_next/static` entries were never pruned.
+- Offline navigation to `/tasks/*` fell back to the generic `/offline` page.
+  `OfflineTasks` existed but was not mounted by any route.
+- Navigations had no timeout.
+- No code called `navigator.storage.persist()` or `estimate()`. Replica write
+  failures surfaced the raw browser error text. `snapshot.storageError` was
+  reset to `null` on every refresh.
+- Dexie's default `versionchange` handler closed and silently reopened the
+  database. A tab running older code reset a newer `taskProjectionVersion`,
+  and the newer tab then reset it again.
+
+The regression surface is the online Planner and Tasks startup, the cold
+offline Planner shell, the generic offline page, offline Quick Add, the
+existing recovery notice, the sign-out pending-work check, reminders that open
+`/tasks/reminder/<id>`, and the cache-privacy audit.
+
+### Current pattern evidence
+
+Reviewed on 2026-11-07. Live competitor UIs were not available inside the
+sandbox, so this review uses primary documentation and open-source
+configuration:
+
+- Chrome's Workbox guide,
+  [Handling service worker updates with immediacy](https://developer.chrome.com/docs/workbox/handling-service-worker-updates),
+  recommends offering a reload when HTML is precached, because new HTML is not
+  seen until the new worker controls the page.
+- The [vite-plugin-pwa auto-update guide](https://vite-pwa-org.netlify.app/guide/auto-update)
+  reloads open tabs automatically. It warns that this can lose unsaved form
+  data, and recommends a prompt for form-heavy apps.
+- Excalidraw, a local-first PWA editor, uses that automatic mode
+  (`registerType: "autoUpdate"` in
+  [`excalidraw-app/vite.config.mts`](https://github.com/excalidraw/excalidraw/blob/master/excalidraw-app/vite.config.mts))
+  and shows no update prompt. Its scene is persisted locally first.
+- The Next.js `deploymentId` documentation (bundled with Next 16.4 in
+  `node_modules/next/dist/docs/`) performs a hard navigation when a client and
+  server deployment disagree. Vercel
+  [Skew Protection](https://vercel.com/docs/skew-protection) routes requests
+  that carry the old deployment ID to that deployment, with a default maximum
+  age of one day.
+- web.dev's [persistent storage guide](https://web.dev/persistent-storage)
+  says Firefox asks the user with a permission prompt, while Chromium decides
+  without one. It advises against requesting persistence on page load.
+- WebKit's [storage policy update](https://webkit.org/blog/14403/updates-to-storage-policy/)
+  says WebKit grants `persist()` using heuristics such as running as a Home
+  Screen web app, that origins are best-effort by default, and that
+  `QuotaExceededError` must be handled. WebKit's
+  [2020 tracking-prevention post](https://webkit.org/blog/10218/full-third-party-cookie-blocking-and-more/)
+  introduced the 7-day cap on script-writable storage in Safari. Home Screen
+  web apps keep their own day counter.
+
+### Options and rejected alternatives
+
+1. **An update prompt ("New version available · Reload").** Rejected. Every
+   deploy would add a toast to every open tab, and ADR 0025 keeps healthy
+   states silent. Users who dismiss it keep running stale code, which is the
+   LF-01 failure mode.
+2. **Immediate automatic reload.** Rejected because it can discard text being
+   typed, an open dialog, or a drag in progress.
+3. **Apply-when-idle reload (chosen).** The new worker activates at once. A tab
+   whose code is older than the active worker reloads itself only when it is
+   idle: either hidden, or visible with no input for 60 seconds, and in both
+   cases with no focused editable field and no open modal dialog. Non-modal
+   popups do not block the reload, because hover popovers such as a day's
+   progress breakdown can stay open indefinitely. Committed work is safe
+   because the outbox lives in IndexedDB.
+4. **Rename the worker file per build.** Rejected. A cached page could keep
+   registering an old script URL. A query-stamped script URL
+   (`/sw.js?build=<id>`) keeps one registration and one scope.
+5. **Prompting for persistent storage from a button or setting.** Rejected for
+   the MVP. It adds a control for a browser policy most users never need to
+   understand. Persistence is requested only where no browser UI appears.
+6. **A new durability banner.** Rejected. Storage failures use the existing
+   unsafe-storage recovery notice through `snapshot.storageError`.
+7. **Falling back to a cached shell for every route after a timeout.**
+   Rejected. Settings, billing, and sign-in need live server state, so only the
+   Planner and Tasks shells use the timeout.
+
+### Recommended integration and before/after steps
+
+- **Updates.** Before, nothing told an open tab that a deploy had happened.
+  After, the page registers `/sw.js?build=<id>`, where the ID is the Vercel
+  deployment ID (falling back to the commit SHA, then `local`). The worker
+  names its cache `uredan-offline-v4-<id>`, precaches `/offline`,
+  `/offline/planner`, `/offline/tasks`, and their assets at install, and keeps
+  only the current and the most recent previous build cache. An open tab learns
+  about a deploy in two ways: when another tab registers the new build, or from
+  a throttled `HEAD /sw.js` check of the `X-Uredan-Build` header on focus,
+  visibility, or `online`. It then applies the reload when idle. The standard
+  flow gains no step.
+- **Cold offline Tasks.** Before, `/tasks/*` showed "You're offline."
+  After, it opens the saved Tasks view from the replica. Unknown views and
+  `/tasks/reminder/<id>` open Today. The planner and tasks shells share the
+  appearance mirror, the unavailable-state card, the offline lease, and
+  reconnect handling.
+- **Navigation timeout.** Before, a stalled connection kept the window blank.
+  After four seconds without a response, Planner and Tasks navigations open the
+  cached shell. If the late response then arrives, the worker tells the shell,
+  which reloads to the live page when idle. That reload happens at most once
+  every two minutes, and the worker skips the timeout for that path for two
+  minutes so the retry can finish.
+- **Storage durability.** After the first successful bootstrap, and whenever
+  the outbox is not empty, the replica asks for persistent storage. Firefox
+  shows a permission prompt for this, so Uredan asks there only when the
+  permission is already granted. Write failures map to friendly messages, and
+  the replica publishes them as `storageError`, which the existing notice
+  renders.
+- **Tabs on different versions.** A Dexie `versionchange` closes the
+  connection without reopening it and asks for a reload. A tab whose code is
+  older than the stored `taskProjectionVersion` neither resets nor writes it
+  while a newer tab answers a cross-tab probe. Without a newer tab, for
+  example after a rollback, the older code resets as before.
+
+### State, responsive, accessibility, and data contract
+
+- **Loading.** The tasks shell renders the existing Tasks skeleton until the
+  replica opens. A pending worker update shows nothing.
+- **Empty or unavailable.** A device without a completed bootstrap sees "Your
+  saved tasks aren't available." with a Try again link, matching the planner
+  shell.
+- **Error and unsafe storage.** Quota, closed-database, blocked-upgrade, and
+  other storage failures use the existing recovery notice. Its copy names the
+  cause and says that changes already saved on the device are kept.
+- **Old unsynced work.** When the oldest queued change is more than three days
+  old and storage is not persisted, the snapshot exposes
+  `durabilityWarning`. Showing it in the existing notice needs a one-line
+  change in `planner-client.tsx`, which is tracked separately.
+- **Read-only and rollback.** Entitlement and lease rules are unchanged. The
+  tasks shell enforces the same 30-day offline lease as the planner shell.
+  Failed writes reject, so callers roll back optimistic UI as before.
+- **Destructive.** None. Updates, pruning, and storage requests never delete
+  IndexedDB records. Only service-worker caches for older builds are pruned.
+- **Keyboard, touch, focus, and reduced motion.** No new controls. An idle
+  reload never fires while focus is in an editable field or a modal dialog is
+  open. It reloads only while the tab is hidden or after 60 seconds without
+  input.
+- **Responsive.** The tasks shell reuses the existing responsive Tasks client.
+- **Privacy.** `estimate()` results are rounded to 64 KiB and kept in memory on
+  the replica snapshot as `storageDiagnostics`, following ADR 0010's in-memory
+  diagnostics rule. Caches still hold only the data-free documents and
+  content-hashed assets.
+
+### Verification plan
+
+Automated coverage that exists in the repository:
+
+- `apps/app/e2e/layout.spec.ts`, Chromium 375 px reference:
+  - manifest, icons, worker headers including `X-Uredan-Build`, build-stamped
+    registration, activation, and precache of `/offline`, `/offline/planner`,
+    and `/offline/tasks`;
+  - cold offline Planner with appearance mirrors, offline capture, reload, and
+    the cache privacy audit;
+  - cold offline Tasks and the reminder deep link;
+  - a simulated new build: install, cache pruning to two builds, and an
+    idle reload of the open tab;
+  - a stalled navigation that opens the cached shell within the timeout.
+- Unit tests in `apps/app/src/lib`:
+  - `planner-replica-durability.test.ts`: quota and storage-failure mapping,
+    atomic rollback, recovery, `versionchange`, a blocked upgrade, the
+    projection-version probe, stale-outbox warnings, and persistence requests;
+  - `storage-durability.test.ts`: the persistence policy and estimate rounding;
+  - `idle-reload.test.ts`: the idle predicate and its scheduling.
 - Re-run document-overflow coverage at 375, 768, 1280, and 1440 px in Chromium
   and WebKit.
-- Verify prior-online gating, account isolation, local status, reconnect
-  idempotency, sign-out warning, storage failure, and the mobile software
-  keyboard for offline Quick Add.
 - Build the app, website, and Storybook; run formatting, architecture, lint,
   type, unit, and relevant browser gates.
-- Inspect built app and website screenshots and check for console errors or
-  framework overlays.
+
+Physical-device checks that automation cannot cover:
+
+- Install the PWA on iOS and Android and confirm `persisted()` after the first
+  bootstrap.
+- Leave a non-installed Safari profile unused for longer than seven days and
+  confirm the documented eviction risk.
 
 ## Manifest and packaging scope
 
@@ -159,13 +389,16 @@ Store or Play Store package by themselves.
 
 The service worker is deliberately narrow:
 
-- navigations remain network-first;
-- the static `/offline` explanation, data-free `/offline/planner` shell, and
-  their content-hashed Next.js assets are cached;
+- navigations remain network-first. Planner (`/planner*`) and Tasks
+  (`/tasks*`) navigations fall back to their cached shells when the network
+  fails or does not answer within four seconds. Every other navigation falls
+  back to `/offline` only when the network fails;
+- the static `/offline` explanation, the data-free `/offline/planner` and
+  `/offline/tasks` shells, and their content-hashed Next.js assets are cached;
 - those cached documents resolve live non-sensitive appearance mirror cookies
-  at display time: both follow Light, Dark, or System, while the planner shell
-  also restores its ambient theme and timezone-driven phase, so later changes
-  do not freeze at the worker installation value;
+  at display time: all follow Light, Dark, or System, while the planner and
+  tasks shells also restore their ambient theme and timezone-driven phase, so
+  later changes do not freeze at the worker installation value;
 - authenticated pages, API responses, task records, authentication state,
   billing records, and webhook data are never written to Cache Storage;
 - task mutations are queued transactionally in the browser replica, not by
@@ -173,16 +406,102 @@ The service worker is deliberately narrow:
 - push events display only generic reminder copy and use a bounded
   delivery-key dedupe store;
 - notification clicks open the current owner-scoped task view, where the
-  server and local replica resolve the task's latest state;
-- the worker script itself is served with no-store headers so updates are
-  checked promptly, and a successful planner navigation refreshes the cached
-  shell for the current application build.
+  server and local replica resolve the task's latest state. Offline, that view
+  opens in the Tasks shell;
+- the worker script is served with no-store headers and registered with
+  `updateViaCache: "none"`.
 
 This avoids stale or cross-account response caches and preserves the server as
 the authority. IndexedDB ownership, conflicts, replay, entitlements, deletion,
 and sign-out recovery are defined in
 [ADR 0010](./adr/0010-offline-first-task-sync.md) and
 `docs/research/offline-sync-ux.md`.
+
+### Update behavior
+
+Each build registers its worker as `/sw.js?build=<id>`:
+
+- `<id>` is `VERCEL_DEPLOYMENT_ID`, else `VERCEL_GIT_COMMIT_SHA`, else
+  `GITHUB_SHA`, else `local`. These are platform-provided values, not
+  provisioned Uredan variables.
+- The same value is inlined into the client bundle and returned in the
+  `X-Uredan-Build` header of `/sw.js`.
+
+A new script URL installs a new worker even when `sw.js` is byte-identical.
+The worker then:
+
+1. **Install:** precaches the three offline documents and their assets into
+   `uredan-offline-v4-<id>` with `cache: "reload"`, then calls `skipWaiting()`.
+   A failed precache discards the new worker, so the previous one keeps serving.
+2. **Activate:** deletes `nunc-offline*` caches and every other
+   `uredan-offline*` cache except the most recently created previous build,
+   then claims open clients.
+3. **Static assets:** serves `/_next/static` from any retained build cache
+   first, so an older tab can still load chunks it precached. A miss goes to
+   the network and is stored in the current build's cache.
+
+On the page, `pwa-registration.tsx`:
+
+- compares the controlling worker's build with its own after
+  `controllerchange`, and when the server's `X-Uredan-Build` differs on focus,
+  visibility, or `online` (at most every ten minutes, at most once per build);
+- registers the server build when it differs, so the new worker installs;
+- when the active worker's build is not the page's build, reloads the page only
+  when idle.
+
+Idle means either of these, and in both cases the browser is online, no
+editable field has focus, and no modal dialog is open:
+
+- the document is hidden;
+- the document is visible and has had no pointer, key, wheel, touch, or input
+  activity for 60 seconds.
+
+The page never clears IndexedDB. Committed outbox records survive the reload
+and sync afterward.
+
+Skew Protection evaluation: Uredan does not hard-code `deploymentId` in
+`apps/app/next.config.ts`. With Vercel Skew Protection enabled on the
+`uredan-app` project, Vercel injects `NEXT_DEPLOYMENT_ID` at build time, and
+Next.js tags assets and navigations with that ID. A hard-coded value that
+differs from the injected one fails the build. Without the project setting, a
+deployment ID only adds reloads and does not route old assets. The worker build
+stamp works with or without Skew Protection.
+[Deployment](./deployment.md#service-worker-build-stamp-and-skew-protection)
+records the recommended project setting.
+
+## Storage durability
+
+Uredan's offline promise depends on IndexedDB, which browsers treat as
+best-effort storage by default:
+
+- **Safari.** WebKit can delete all script-writable storage for a site after
+  seven days of Safari use without user interaction with that site. A
+  Home Screen web app keeps its own day counter, separate from Safari's.
+  WebKit grants `persist()` based on heuristics such as running as a Home Screen
+  web app.
+- **Chromium.** Chromium grants or denies `persist()` without UI, using site
+  engagement and installation.
+- **Firefox.** Firefox asks the user with a permission prompt.
+
+The replica therefore:
+
+- requests persistent storage after the first successful bootstrap and while
+  the outbox holds unsynced changes. It skips the call when storage is already
+  persisted or the permission is denied. In Firefox, it calls only when the
+  permission is already granted, so it never causes a prompt;
+- records rounded `estimate()` usage and quota, and the persisted state, in
+  the in-memory `storageDiagnostics` snapshot field;
+- maps `QuotaExceededError`, closed or blocked databases, and other IndexedDB
+  write failures to the unsafe-storage state. Each write commits atomically,
+  so a failed write never leaves a partial task or outbox record;
+- exposes `durabilityWarning` when the oldest queued change is more than three
+  days old and storage is not persisted.
+
+Installed PWAs are the most durable configuration. Users who rely on offline
+work in Safari should add Uredan to the Home Screen or Dock and open it
+regularly. The 30-day offline lease in
+`apps/app/src/lib/planner-server.ts` limits how long a cached bootstrap may be
+used. It does not guarantee that the browser keeps the data that long.
 
 ## Future store packaging checklist
 

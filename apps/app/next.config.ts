@@ -2,6 +2,26 @@ import type { NextConfig } from "next";
 
 const isProduction = process.env.NODE_ENV === "production";
 const isVercelProduction = process.env.VERCEL_ENV === "production";
+
+/**
+ * Identifies this build to the service worker. Registering `/sw.js?build=<id>`
+ * installs a new worker and offline-shell cache on every deploy, even when the
+ * worker script itself is byte-identical. These are platform-provided values,
+ * not provisioned Uredan variables; local builds share the stable `local` ID.
+ */
+export function resolveServiceWorkerBuildId(environment: NodeJS.ProcessEnv): string {
+  for (const candidate of [
+    environment.VERCEL_DEPLOYMENT_ID,
+    environment.VERCEL_GIT_COMMIT_SHA,
+    environment.GITHUB_SHA
+  ]) {
+    const value = candidate?.trim();
+    if (value && /^[A-Za-z0-9._-]{1,80}$/.test(value)) return value;
+  }
+  return "local";
+}
+
+export const serviceWorkerBuildId = resolveServiceWorkerBuildId(process.env);
 export const contentSecurityPolicy = [
   "default-src 'self'",
   `script-src 'self' 'unsafe-inline'${isProduction ? "" : " 'unsafe-eval'"}`,
@@ -17,6 +37,12 @@ export const contentSecurityPolicy = [
 ].join("; ");
 
 const nextConfig: NextConfig = {
+  // Skew Protection is a Vercel project setting. When it is enabled, Vercel injects
+  // NEXT_DEPLOYMENT_ID itself, and a hard-coded `deploymentId` that disagrees with
+  // it fails the build. See docs/deployment.md.
+  env: {
+    uredanServiceWorkerBuildId: serviceWorkerBuildId
+  },
   cacheComponents: true,
   partialPrefetching: true,
   poweredByHeader: false,
@@ -50,6 +76,10 @@ const nextConfig: NextConfig = {
           {
             key: "Service-Worker-Allowed",
             value: "/"
+          },
+          {
+            key: "X-Uredan-Build",
+            value: serviceWorkerBuildId
           }
         ]
       },
