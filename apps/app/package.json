@@ -13,7 +13,7 @@
     "test:e2e": "playwright test",
     "test:e2e:linear-drag": "playwright test --config playwright.linear-drag.config.ts",
     "test:e2e:performance": "playwright test --project=chromium-desktop-1280 --grep \"keeps dense-list pointer dragging\"",
-    "test:e2e:smoke": "playwright test --project=chromium-mobile-375 --project=chromium-desktop-1280 --grep \"persists a Braindump capture|edits task details inline|website contains page-level overflow|keeps Planner-to-Tasks navigation instant|renders static comparison navigation instantly\"",
+    "test:e2e:smoke": "playwright test --project=chromium-mobile-375 --project=chromium-desktop-1280 --grep \"persists a Braindump capture|edits task details inline|website contains page-level overflow|keeps Planner-to-Tasks navigation instant|renders static comparison navigation instantly|UIER\"",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
