@@ -87,4 +87,82 @@ describe("planner sync notification", () => {
     );
     expect(safeStorageDescription('[{"origin":"number"}]')).not.toContain("origin");
   });
+
+  it("replaces a generic sync failure with a calm reload when this code is too old", () => {
+    expect(
+      getPlannerSyncNotification({
+        phase: "error",
+        pendingCount: 2,
+        conflictCount: 0,
+        updateState: "required"
+      })
+    ).toEqual({
+      tone: "info",
+      message: "Update available",
+      description: "Reload to finish syncing. 2 changes are saved on this device.",
+      action: "reload",
+      persistent: true
+    });
+    expect(
+      getPlannerSyncNotification({
+        phase: "error",
+        pendingCount: 0,
+        conflictCount: 0,
+        updateState: "required"
+      })
+    ).toMatchObject({ description: "Reload to keep this planner in sync.", action: "reload" });
+  });
+
+  it("keeps conflicts and unsafe storage ahead of the reload notice", () => {
+    expect(
+      getPlannerSyncNotification({
+        phase: "error",
+        pendingCount: 1,
+        conflictCount: 1,
+        updateState: "required"
+      })
+    ).toMatchObject({ action: "review" });
+    expect(
+      getPlannerSyncNotification({
+        phase: "error",
+        pendingCount: 0,
+        conflictCount: 0,
+        storageError: "Browser storage is unavailable.",
+        updateState: "required"
+      })
+    ).toMatchObject({ tone: "error", action: "retry" });
+  });
+
+  it("offers an optional reload only while sync is otherwise healthy", () => {
+    expect(
+      getPlannerSyncNotification({
+        phase: "idle",
+        pendingCount: 0,
+        conflictCount: 0,
+        updateState: "available"
+      })
+    ).toMatchObject({
+      tone: "info",
+      message: "Update available",
+      description: "Reload when convenient to use the latest version of Uredan.",
+      action: "reload"
+    });
+    // A transient failure and offline guidance keep their existing treatment.
+    expect(
+      getPlannerSyncNotification({
+        phase: "error",
+        pendingCount: 1,
+        conflictCount: 0,
+        updateState: "available"
+      })
+    ).toMatchObject({ tone: "error", action: "review" });
+    expect(
+      getPlannerSyncNotification({
+        phase: "offline",
+        pendingCount: 1,
+        conflictCount: 0,
+        updateState: "available"
+      })
+    ).toMatchObject({ message: "Offline · 1 change saved on this device." });
+  });
 });

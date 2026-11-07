@@ -94,7 +94,9 @@ planner-replica.ts (compatibility facade)
   |-- planner-replica/calendar-cache.ts ----> storage
   |-- planner-replica/task-materialization.ts -> storage
   |-- planner-replica/session.ts -----------> namespace, calendar-cache, storage
-  `-- planner-replica/replica.ts -----------> task-operations, task-materialization, storage
+  `-- planner-replica/replica.ts -----------> task-operations, task-materialization, storage,
+        |                                    sync-errors, ../planner-sync-update
+        |-- sync-errors.ts -----------------> (no replica imports)
         `-- task-operations.ts -------------> replica-base, task-materialization, storage
               `-- replica-base.ts ----------> namespace, session, calendar-cache,
                                                task-materialization, storage
@@ -120,7 +122,15 @@ callers must continue to use the compatibility facade.
 - `task-operations.ts` owns atomic local task projection plus outbox append, ordering
   compaction, local commands, and pending-create discard.
 - `replica.ts` owns synchronization batching, server rebase, continuation staging, conflicts,
-  retry, and the public `PlannerReplica` class.
+  retry, tolerant response parsing, delivery-attempt counts, in-memory backoff and `Retry-After`
+  gating, cursor reset, the sync-owned cursor anchor in replica metadata, and the public
+  `PlannerReplica` class.
+- `sync-errors.ts` owns the typed transport failures (`PlannerSyncTransientError`,
+  `PlannerSyncRejectedError`, `PlannerSyncCursorResetError`, `PlannerSyncUpdateRequiredError`)
+  and `Retry-After` parsing. Callers classify failures by class, never by message text.
+- `../planner-sync-update.ts` is deliberately outside the replica: it holds the per-tab,
+  in-memory "update available/required" signal for the code currently loaded, which must not
+  be persisted in the shared replica database.
 - `session.ts` owns stateless bootstrap/status, creation-draft, activation/recovery,
   projection-purge, session-end, and full-purge entry points.
 
@@ -177,6 +187,10 @@ Tests are split by the responsibility they protect and share deterministic fixtu
   creation, placement, ordering, and compaction.
 - `planner-replica-sync.test.ts`: batching, replay, continuation staging, server rebase,
   entitlement rejection/retry, and conflict creation/resolution.
+- `planner-replica-sync-faults.test.ts`: fault injection for poison mutations (per-item and
+  older-server whole-batch refusals), cursor reset and anchors, unknown response fields and
+  enums, incompatible responses, captive-portal bodies, 429/503 `Retry-After`, delivery-attempt
+  counts, jittered backoff, and conflicted-placement anchors.
 - `planner-replica-calendar.test.ts`: projection epochs, bounded ranges, retention, disconnect
   purge, and owner/session fences.
 

@@ -6,14 +6,19 @@ import { describe, expect, it, vi } from "vitest";
 import { serializeSyncEntitlement, serializeSyncTask } from "./planner-server";
 import type { SyncMutation } from "./planner-sync-protocol";
 import {
+  canonicalMutationRequestHash,
   canonicalSyncTaskProfile,
   canonicalSyncCreateInput,
   canonicalSyncSetDueInput,
+  legacyMutationRequestHash,
+  plannerSyncCursorAnchor,
   PlannerSyncExecutionError,
+  receiptMatchesRequest,
   syncPlanner,
   type PlannerSyncContext,
   type PlannerSyncPersistence
 } from "./planner-sync-server";
+import { syncMutationSchema } from "./planner-sync-protocol";
 
 const ownerId = "11111111-1111-4111-8111-111111111111";
 const taskId = "22222222-2222-4222-8222-222222222222";
@@ -282,7 +287,11 @@ describe("planner sync server", () => {
       continuation: null,
       hasMore: false
     });
-    const persistence: PlannerSyncPersistence = { applyMutation, pullChanges };
+    const persistence: PlannerSyncPersistence = {
+      applyMutation,
+      settleInvalidMutation: vi.fn(),
+      pullChanges
+    };
     const context: PlannerSyncContext = {
       ownerId,
       entitlement: {
@@ -309,22 +318,26 @@ describe("planner sync server", () => {
     expect(applyMutation).toHaveBeenNthCalledWith(1, {
       ownerId,
       mutation: first,
+      rawMutation: first,
       canWrite: false,
       now
     });
     expect(applyMutation).toHaveBeenNthCalledWith(2, {
       ownerId,
       mutation: second,
+      rawMutation: second,
       canWrite: false,
       now
     });
     expect(pullChanges).toHaveBeenCalledWith({
       ownerId,
       cursor: "8",
+      cursorAnchor: null,
       continuation: null,
       recurrencePreviewToday: "2026-07-30"
     });
-    expect(response).toEqual({
+    expect(response.cursorAnchor).toBeNull();
+    expect(response.response).toEqual({
       schemaVersion: 1,
       results: [
         {
@@ -358,6 +371,7 @@ describe("planner sync server", () => {
     const cause = new Error("Private database detail");
     const persistence: PlannerSyncPersistence = {
       applyMutation: vi.fn().mockRejectedValue(cause),
+      settleInvalidMutation: vi.fn(),
       pullChanges: vi.fn()
     };
 
@@ -398,6 +412,7 @@ describe("planner sync server", () => {
   it("performs a pull without requiring a writable entitlement", async () => {
     const persistence: PlannerSyncPersistence = {
       applyMutation: vi.fn(),
+      settleInvalidMutation: vi.fn(),
       pullChanges: vi.fn().mockResolvedValue({
         changes: [],
         cursor: "12",
@@ -431,13 +446,195 @@ describe("planner sync server", () => {
     expect(persistence.pullChanges).toHaveBeenCalledWith({
       ownerId,
       cursor: "12",
+      cursorAnchor: null,
       continuation: null,
       recurrencePreviewToday: "2026-07-30"
     });
-    expect(response.entitlement).toEqual({
+    expect(response.response.entitlement).toEqual({
       state: "read_only",
       canWrite: false,
       writeEndsAt: null
     });
+  });
+
+  it("settles an invalid item on its own while valid neighbours still apply", async () => {
+    const valid = mutation("44444444-4444-4444-8444-444444444444", "Valid", "1");
+    const unknownKind = {
+      ...mutation("55555555-5555-4555-8555-555555555555", "Newer", "2"),
+      kind: "restore-from-trash"
+    };
+    const malformed = {
+      ...mutation("66666666-6666-4666-8666-666666666666", "", "3")
+    };
+    const timeline = {
+      ...mutation("77777777-7777-4777-8777-777777777777", "Timeline", "4"),
+      values: { plannedStartMinutes: 545 },
+      expected: {}
+    };
+    const applyMutation = vi.fn<PlannerSyncPersistence["applyMutation"]>(async (input) => ({
+      mutationId: input.mutation.mutationId,
+      status: "applied",
+      revision: "9"
+    }));
+    const settleInvalidMutation = vi.fn<PlannerSyncPersistence["settleInvalidMutation"]>(
+      async ({ rawMutation }) => ({
+        mutationId: rawMutation.mutationId,
+        status: "rejected",
+        reason: "invalid"
+      })
+    );
+    const persistence: PlannerSyncPersistence = {
+      applyMutation,
+      settleInvalidMutation,
+      pullChanges: vi.fn().mockResolvedValue({
+        changes: [],
+        cursor: "9",
+        continuation: null,
+        hasMore: false
+      })
+    };
+
+    const { response } = await syncPlanner(
+      {
+        ownerId,
+        entitlement: { state: "active", canWrite: true, writeEndsAt: null },
+        now,
+        localToday: "2026-07-28"
+      },
+      {
+        schemaVersion: 1,
+        scopeToken,
+        cursor: "8",
+        continuation: null,
+        mutations: [valid, unknownKind, malformed, timeline]
+      },
+      persistence
+    );
+
+    expect(response.results).toEqual([
+      { mutationId: valid.mutationId, status: "applied", revision: "9" },
+      { mutationId: unknownKind.mutationId, status: "rejected", reason: "invalid" },
+      { mutationId: malformed.mutationId, status: "rejected", reason: "invalid" },
+      { mutationId: timeline.mutationId, status: "applied", revision: "9" }
+    ]);
+    expect(settleInvalidMutation.mock.calls.map(([input]) => input.rawMutation)).toEqual([
+      unknownKind,
+      malformed
+    ]);
+    // A pre-timeline replica's patch is normalized, but its receipt hash uses what it sent.
+    expect(applyMutation).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        mutation: expect.objectContaining({ expected: { plannedStartMinutes: null } }),
+        rawMutation: timeline
+      })
+    );
+  });
+
+  it("annotates an invalid item's settlement failure without guessing its kind", async () => {
+    const persistence: PlannerSyncPersistence = {
+      applyMutation: vi.fn(),
+      settleInvalidMutation: vi.fn().mockRejectedValue(new Error("Private detail")),
+      pullChanges: vi.fn()
+    };
+
+    const failure = await syncPlanner(
+      {
+        ownerId,
+        entitlement: { state: "active", canWrite: true, writeEndsAt: null },
+        now,
+        localToday: "2026-07-28"
+      },
+      {
+        schemaVersion: 1,
+        scopeToken,
+        cursor: "8",
+        continuation: null,
+        mutations: [{ mutationId: "44444444-4444-4444-8444-444444444444", kind: "unknown" }]
+      },
+      persistence
+    ).catch((error: unknown) => error);
+
+    expect(failure).toMatchObject({ phase: "mutation", mutationIndex: 0, mutationKind: null });
+  });
+});
+
+describe("planner sync receipt hashing", () => {
+  const raw = {
+    schemaVersion: 1,
+    mutationId: "44444444-4444-4444-8444-444444444444",
+    clientId: "33333333-3333-4333-8333-333333333333",
+    clientSequence: "7",
+    taskId,
+    baseRevision: "4",
+    kind: "patch",
+    values: { plannedStartMinutes: 545 },
+    expected: {}
+  };
+
+  it("hashes what the client sent, independent of key order and parse defaults", () => {
+    const reordered = Object.fromEntries(Object.entries(raw).reverse());
+    const parsed = syncMutationSchema.parse(raw);
+
+    expect(canonicalMutationRequestHash(reordered)).toBe(canonicalMutationRequestHash(raw));
+    expect(canonicalMutationRequestHash({ ...raw, ignored: undefined })).toBe(
+      canonicalMutationRequestHash(raw)
+    );
+    // Parsing adds `expected.plannedStartMinutes: null`; the canonical hash does not see it.
+    expect(canonicalMutationRequestHash(parsed)).not.toBe(canonicalMutationRequestHash(raw));
+    expect(canonicalMutationRequestHash({ ...raw, values: { plannedStartMinutes: 550 } })).not.toBe(
+      canonicalMutationRequestHash(raw)
+    );
+    expect(canonicalMutationRequestHash(raw)).toMatch(/^[a-f0-9]{64}$/);
+  });
+
+  it("matches a duplicate across a schema change once a canonical hash is stored", () => {
+    const canonical = canonicalMutationRequestHash(raw);
+    const receipt = { requestHash: "a".repeat(64), canonicalRequestHash: canonical };
+
+    // A later schema may parse the same intent differently or reject it; the
+    // canonical comparison still recognizes the same client request.
+    expect(receiptMatchesRequest(receipt, { canonical, legacy: "b".repeat(64) })).toBe(true);
+    expect(receiptMatchesRequest(receipt, { canonical, legacy: null })).toBe(true);
+    expect(
+      receiptMatchesRequest(receipt, {
+        canonical: canonicalMutationRequestHash({ ...raw, clientSequence: "8" }),
+        legacy: receipt.requestHash
+      })
+    ).toBe(false);
+  });
+
+  it("keeps matching receipts stored under the legacy parsed-mutation hash", () => {
+    const legacy = legacyMutationRequestHash(syncMutationSchema.parse(raw));
+    const legacyReceipt = { requestHash: legacy, canonicalRequestHash: null };
+
+    expect(
+      receiptMatchesRequest(legacyReceipt, {
+        canonical: canonicalMutationRequestHash(raw),
+        legacy
+      })
+    ).toBe(true);
+    expect(
+      receiptMatchesRequest(legacyReceipt, {
+        canonical: canonicalMutationRequestHash(raw),
+        legacy: null
+      })
+    ).toBe(false);
+  });
+
+  it("anchors a cursor to the exact change recorded at its revision", () => {
+    const change = {
+      revision: 12n,
+      taskId,
+      changeKind: "upsert",
+      changedAt: new Date("2026-07-28T10:00:00.000Z")
+    };
+    const anchor = plannerSyncCursorAnchor(change);
+
+    expect(anchor).toMatch(/^[a-f0-9]{32}$/);
+    expect(plannerSyncCursorAnchor({ ...change })).toBe(anchor);
+    expect(
+      plannerSyncCursorAnchor({ ...change, changedAt: new Date("2026-08-01T00:00:00.000Z") })
+    ).not.toBe(anchor);
+    expect(plannerSyncCursorAnchor({ ...change, taskId: ownerId })).not.toBe(anchor);
   });
 });

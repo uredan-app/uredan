@@ -1,7 +1,14 @@
 "use client";
 
 import { notifications } from "@uredan/ui";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+
+import {
+  getPlannerSyncUpdateState,
+  getServerPlannerSyncUpdateState,
+  subscribePlannerSyncUpdate,
+  type PlannerSyncUpdateState
+} from "@/lib/planner-sync-update";
 
 export type PlannerSyncPhase = "idle" | "offline" | "syncing" | "error";
 
@@ -12,6 +19,8 @@ type PlannerSyncNoticeProps = {
   storageError?: string | null;
   onRetry: () => void;
   onReview: () => void;
+  /** Reloads onto current code; the durable outbox survives it. */
+  onReload?: () => void;
   reviewOpen?: boolean;
 };
 
@@ -21,9 +30,13 @@ type PlannerSyncNotification = {
   tone: "error" | "info";
   message: string;
   description?: string;
-  action?: "retry" | "review";
+  action?: "retry" | "review" | "reload";
   persistent: boolean;
 };
+
+function reloadPage() {
+  window.location.reload();
+}
 
 function changeLabel(count: number): string {
   return `${count} ${count === 1 ? "change" : "changes"}`;
@@ -44,16 +57,37 @@ function safeStorageDescription(storageError: string | null | undefined): string
   return normalized;
 }
 
+function updateNotification(
+  updateState: Exclude<PlannerSyncUpdateState, "current">,
+  pendingCount: number
+): PlannerSyncNotification {
+  return {
+    tone: "info",
+    message: "Update available",
+    description:
+      updateState === "available"
+        ? "Reload when convenient to use the latest version of Uredan."
+        : pendingCount > 0
+          ? `Reload to finish syncing. ${changeLabel(pendingCount)} ${
+              pendingCount === 1 ? "is" : "are"
+            } saved on this device.`
+          : "Reload to keep this planner in sync.",
+    action: "reload",
+    persistent: true
+  };
+}
+
 export function getPlannerSyncNotification({
   phase,
   pendingCount,
   conflictCount,
   storageError,
-  reviewOpen = false
+  reviewOpen = false,
+  updateState = "current"
 }: Pick<
   PlannerSyncNoticeProps,
   "phase" | "pendingCount" | "conflictCount" | "storageError" | "reviewOpen"
->): PlannerSyncNotification | null {
+> & { updateState?: PlannerSyncUpdateState }): PlannerSyncNotification | null {
   if (reviewOpen) return null;
   if (conflictCount > 0) {
     return {
@@ -63,6 +97,11 @@ export function getPlannerSyncNotification({
       action: "review",
       persistent: true
     };
+  }
+
+  // Sync cannot continue on this code; a calm reload replaces a generic failure.
+  if (updateState === "required" && !storageError) {
+    return updateNotification(updateState, pendingCount);
   }
 
   if (phase === "error" || storageError) {
@@ -78,7 +117,9 @@ export function getPlannerSyncNotification({
     };
   }
 
-  if (phase === "idle" || phase === "syncing") return null;
+  if (phase === "idle" || phase === "syncing") {
+    return updateState === "available" ? updateNotification(updateState, pendingCount) : null;
+  }
 
   return {
     tone: "info",
@@ -97,15 +138,27 @@ export function PlannerSyncNotice({
   storageError,
   onRetry,
   onReview,
+  onReload = reloadPage,
   reviewOpen = false
 }: PlannerSyncNoticeProps) {
   const retryRef = useRef(onRetry);
   const reviewRef = useRef(onReview);
+  const reloadRef = useRef(onReload);
+  const updateState = useSyncExternalStore(
+    subscribePlannerSyncUpdate,
+    getPlannerSyncUpdateState,
+    getServerPlannerSyncUpdateState
+  );
+  // The optional reload hint stays closed once dismissed; a required reload returns.
+  const [optionalUpdateDismissed, setOptionalUpdateDismissed] = useState(false);
+  const visibleUpdateState =
+    updateState === "available" && optionalUpdateDismissed ? "current" : updateState;
 
   useEffect(() => {
     retryRef.current = onRetry;
     reviewRef.current = onReview;
-  }, [onRetry, onReview]);
+    reloadRef.current = onReload;
+  }, [onRetry, onReview, onReload]);
 
   useEffect(() => {
     const publish = () => {
@@ -114,7 +167,8 @@ export function PlannerSyncNotice({
         pendingCount,
         conflictCount,
         storageError,
-        reviewOpen
+        reviewOpen,
+        updateState: visibleUpdateState
       });
       if (!notification) {
         notifications.dismiss(PLANNER_SYNC_NOTIFICATION_ID);
@@ -129,13 +183,18 @@ export function PlannerSyncNotice({
           ? { action: { label: "Retry", onClick: () => retryRef.current() } }
           : notification.action === "review"
             ? { action: { label: "Review", onClick: () => reviewRef.current() } }
-            : {})
+            : notification.action === "reload"
+              ? { action: { label: "Reload", onClick: () => reloadRef.current() } }
+              : {}),
+        ...(notification.action === "reload" && visibleUpdateState === "available"
+          ? { onDismiss: () => setOptionalUpdateDismissed(true) }
+          : {})
       };
       notifications[notification.tone](notification.message, options);
     };
 
     publish();
-  }, [conflictCount, pendingCount, phase, storageError, reviewOpen]);
+  }, [conflictCount, pendingCount, phase, storageError, reviewOpen, visibleUpdateState]);
 
   useEffect(
     () => () => {
