@@ -85,7 +85,6 @@ function mutationBase(mutationId: string, clientSequence: string, baseRevision: 
 describePostgres("planner sync route with disposable PostgreSQL", () => {
   beforeAll(async () => {
     vi.stubEnv("UREDAN_AUTH_MODE", "test");
-    vi.stubEnv("UREDAN_BILLING_MODE", "live");
     vi.stubEnv("UREDAN_TEST_AUTH_SECRET", authSecret);
     vi.stubEnv("RATE_LIMIT_SECRET", rateLimitSecret);
     harness = await createPostgresTestHarness();
@@ -117,7 +116,7 @@ describePostgres("planner sync route with disposable PostgreSQL", () => {
     const sessions = createTaskWorkSessionRepository(harness.database);
     const ownerTasks = new Map<string, string>();
     for (const owner of [ownerId, foreignOwnerId]) {
-      await profiles.ensureWithTrial({ userId: owner, timezone: "UTC", now: initialNow });
+      await profiles.ensure({ userId: owner, timezone: "UTC", now: initialNow });
       const task = await taskRepository.create(owner, {
         title: owner === ownerId ? "Owner work-session task" : "Foreign work-session task",
         plannedDate: null,
@@ -355,7 +354,7 @@ describePostgres("planner sync route with disposable PostgreSQL", () => {
     expect(readOnlyResponse.status).toBe(200);
     await expect(readOnlyResponse.json()).resolves.toMatchObject({
       changes: [{ kind: "delete", taskId }],
-      entitlement: { state: "expired", canWrite: false }
+      entitlement: { state: "active", canWrite: true }
     });
 
     const rows = await harness.queryRows<{
@@ -875,7 +874,7 @@ describePostgres("planner sync route with disposable PostgreSQL", () => {
     const foreignOwnerId = "10000000-0000-4000-8000-000000000009";
     const foreignTaskId = "95000000-0000-4000-8000-000000000002";
     await harness.seedAuthUsers([foreignOwnerId]);
-    await createProfileRepository(harness.database).ensureWithTrial({
+    await createProfileRepository(harness.database).ensure({
       userId: foreignOwnerId,
       timezone: "UTC",
       now: initialNow

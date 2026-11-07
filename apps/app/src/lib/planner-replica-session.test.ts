@@ -66,7 +66,6 @@ describe("planner browser replica sessions and ownership", () => {
   it("retains only task-free launch metadata needed by the offline planner shell", async () => {
     const databaseName = `replica-bootstrap-${crypto.randomUUID()}`;
     const launchMetadata = bootstrap(ownerId, {
-      billingMode: "live",
       mode: "live"
     });
     const replica = createPlannerReplica(
@@ -254,7 +253,7 @@ describe("planner browser replica sessions and ownership", () => {
         ownerId: secondOwnerId,
         mode: "live",
         initialTasks: [],
-        bootstrap: bootstrap(secondOwnerId, { mode: "live", billingMode: "live" }),
+        bootstrap: bootstrap(secondOwnerId, { mode: "live" }),
         sessionVerificationFetch: vi.fn(
           async () => new Response(null, { status: 503 })
         ) as typeof fetch
@@ -283,7 +282,7 @@ describe("planner browser replica sessions and ownership", () => {
             title: "Second owner task"
           })
         ],
-        bootstrap: bootstrap(secondOwnerId, { mode: "live", billingMode: "live" }),
+        bootstrap: bootstrap(secondOwnerId, { mode: "live" }),
         online: () => false
       })
     );
@@ -303,7 +302,7 @@ describe("planner browser replica sessions and ownership", () => {
       options(databaseName, {
         ownerId: secondOwnerId,
         mode: "live",
-        bootstrap: bootstrap(secondOwnerId, { mode: "live", billingMode: "live" }),
+        bootstrap: bootstrap(secondOwnerId, { mode: "live" }),
         fetch: vi.fn(async () => jsonResponse(response())) as typeof fetch
       })
     );

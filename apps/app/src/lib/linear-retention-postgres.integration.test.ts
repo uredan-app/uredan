@@ -52,7 +52,7 @@ describePostgres("Linear retention route → application → PostgreSQL", () => 
     await harness.reset();
     await harness.seedAuthUsers([f.ownerId, otherOwner]);
     for (const userId of [f.ownerId, otherOwner])
-      await createProfileRepository(harness.database).ensureWithTrial({
+      await createProfileRepository(harness.database).ensure({
         userId,
         timezone: "Europe/Zagreb"
       });

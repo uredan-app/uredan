@@ -33,21 +33,6 @@ export const rateLimitPolicies = {
     limit: 20,
     windowMs: 60_000
   },
-  billingCheckout: {
-    scope: "billing-checkout",
-    limit: 10,
-    windowMs: 10 * 60_000
-  },
-  billingPortal: {
-    scope: "billing-portal",
-    limit: 10,
-    windowMs: 10 * 60_000
-  },
-  billingWebhook: {
-    scope: "billing-webhook",
-    limit: 120,
-    windowMs: 60_000
-  },
   accountDeletion: {
     scope: "account-deletion",
     limit: 3,
@@ -90,11 +75,6 @@ export const rateLimitPolicies = {
   },
   mcpRevocation: {
     scope: "mcp-revocation",
-    limit: 10,
-    windowMs: 10 * 60_000
-  },
-  subscriptionCron: {
-    scope: "subscription-cron",
     limit: 10,
     windowMs: 10 * 60_000
   },

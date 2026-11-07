@@ -162,7 +162,7 @@ describePostgres("advanced task persistence with disposable PostgreSQL", () => {
     await harness.reset();
     await harness.seedAuthUsers([ownerId, otherOwnerId]);
     for (const userId of [ownerId, otherOwnerId]) {
-      await createProfileRepository(harness.database).ensureWithTrial({
+      await createProfileRepository(harness.database).ensure({
         userId,
         now: new Date("2026-08-10T08:00:00.000Z")
       });
@@ -770,7 +770,7 @@ describePostgres("advanced task persistence with disposable PostgreSQL", () => {
     );
     await harness.seedAuthUsers(owners);
     for (const userId of owners) {
-      await createProfileRepository(harness.database).ensureWithTrial({
+      await createProfileRepository(harness.database).ensure({
         userId,
         now: new Date("2026-08-10T08:00:00.000Z")
       });

@@ -293,6 +293,7 @@ export const accountExportOutputSchemaV1 = z
           "read_only"
         ]),
         entitlementReason: z.enum([
+          "alpha",
           "trial",
           "paid",
           "canceling",

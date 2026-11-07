@@ -20,7 +20,6 @@ import {
 } from "../task-sync";
 import { backlogWeekStartSchema } from "../task-inputs";
 import { ianaTimezoneSchema } from "../timezone";
-import { createTrialWindow } from "../trial";
 import { bumpOwnedTaskVersion } from "./advanced-task-helpers";
 import { SORT_KEY_STEP } from "./task-helpers";
 
@@ -58,15 +57,12 @@ export type ReminderTimezoneResolver = (input: {
 
 export function createProfileRepository(database: Database = getDb()) {
   return {
-    async ensureWithTrial(input: EnsureProfileInput): Promise<Profile> {
+    async ensure(input: EnsureProfileInput): Promise<Profile> {
       const now = input.now ?? new Date();
-      const trial = createTrialWindow(now);
       const requestedTimezone =
         input.timezone === undefined ? undefined : ianaTimezoneSchema.safeParse(input.timezone);
       const timezone = requestedTimezone?.success ? requestedTimezone.data : "UTC";
       const updatedProfile = {
-        trialStartedAt: sql`coalesce(${profiles.trialStartedAt}, excluded.trial_started_at)`,
-        trialEndsAt: sql`coalesce(${profiles.trialEndsAt}, excluded.trial_ends_at)`,
         updatedAt: now,
         ...(input.locale ? { locale: input.locale } : {})
       };
@@ -76,8 +72,6 @@ export function createProfileRepository(database: Database = getDb()) {
           userId: input.userId,
           timezone,
           locale: input.locale ?? "en",
-          trialStartedAt: trial.startedAt,
-          trialEndsAt: trial.endsAt,
           createdAt: now,
           updatedAt: now
         })

@@ -268,7 +268,6 @@ describePostgres("Linear capture browser/MCP PostgreSQL parity", () => {
     await harness.assertMigrationsApplied();
   }, 30_000);
   beforeEach(async () => {
-    vi.stubEnv("UREDAN_BILLING_MODE", "disabled");
     Object.assign(state, {
       calls: 0,
       accessCalls: 0,
@@ -605,7 +604,6 @@ describePostgres("Linear capture browser/MCP PostgreSQL parity", () => {
     const input = await request();
     const created = await (await post(input)).json();
     const next = await request("project");
-    vi.stubEnv("UREDAN_BILLING_MODE", "live");
     await harness.queryRows(
       "update profiles set trial_started_at=$1,trial_ends_at=$2 where user_id=$3",
       [new Date("2026-09-01T00:00:00Z"), new Date("2026-09-04T00:00:00Z"), f.ownerId]

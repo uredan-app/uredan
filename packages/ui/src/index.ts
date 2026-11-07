@@ -36,7 +36,6 @@ export { KeyboardShortcut, type KeyboardShortcutProps } from "./components/keybo
 export * from "./components/notification-toaster";
 export * from "./components/offline-capture-status";
 export * from "./components/popover";
-export * from "./components/pricing-card";
 export * from "./components/quick-add-panel";
 export * from "./components/quick-add-popup";
 export * from "./components/rollover-coaching-notice";
@@ -81,7 +80,6 @@ export * from "./components/task-status-picker";
 export * from "./components/task-smart-title-input";
 export * from "./components/textarea";
 export * from "./components/tooltip";
-export * from "./components/trial-banner";
 export * from "./components/work-source-tabs";
 export * from "./lib/utils";
 export * from "./lib/task-content-limits";

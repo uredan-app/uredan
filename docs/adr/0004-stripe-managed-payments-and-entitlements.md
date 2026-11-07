@@ -1,6 +1,7 @@
 # ADR 0004: Stripe Managed Payments and entitlements
 
-- Status: Accepted
+- Status: Superseded
+- Superseded by: [ADR 0053](./0053-defer-payments-and-remove-billing.md)
 - Date: 2026-07-27
 - Amended: 2026-08-29, 2026-11-03
 - Superseded in part by:

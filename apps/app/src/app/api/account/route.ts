@@ -1,9 +1,8 @@
 import { deleteCurrentAuthUser } from "@uredan/auth/server";
-import { cancelSubscriptionImmediately } from "@uredan/billing/server";
 import { McpProviderError } from "@uredan/mcp";
 import { z } from "zod";
 
-import { assertSameOrigin, BillingUnavailableError, routeError } from "@/lib/http";
+import { assertSameOrigin, routeError } from "@/lib/http";
 import {
   beginCalendarConnectionsForAccountDeletion,
   clearCalendarConnectionsForAccountDeletion,
@@ -29,7 +28,7 @@ import {
 } from "@/lib/slack-integration-service";
 import { validPlannerSyncScopeToken } from "@/lib/planner-sync-scope";
 import { enforceRateLimit, rateLimitPolicies } from "@/lib/rate-limit";
-import { getBillingMode, getViewerSession, isMockAuthMode } from "@/lib/runtime";
+import { getViewerSession, isMockAuthMode } from "@/lib/runtime";
 import {
   finalizeTaskAttachmentAccountDeletion,
   prepareTaskAttachmentAccountDeletion
@@ -97,21 +96,7 @@ export async function DELETE(request: Request): Promise<Response> {
       policy: rateLimitPolicies.accountDeletion,
       ownerId: session.user.id
     });
-    const context = await getReadablePlannerContext(request.headers);
-    const renewableSubscription = context.subscription?.stripeSubscriptionId;
-
-    if (renewableSubscription) {
-      const billingMode = getBillingMode();
-      if (billingMode === "disabled") {
-        throw new BillingUnavailableError(
-          "Account deletion is temporarily unavailable because the subscription cannot be canceled while billing is offline."
-        );
-      }
-      if (billingMode === "live") {
-        await cancelSubscriptionImmediately(renewableSubscription);
-      }
-    }
-
+    await getReadablePlannerContext(request.headers);
     const calendarDeletionClaim = await beginCalendarConnectionsForAccountDeletion(session.user.id);
     if (!calendarDeletionClaim) {
       return Response.json(

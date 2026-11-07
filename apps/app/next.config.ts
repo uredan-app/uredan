@@ -24,12 +24,16 @@ const nextConfig: NextConfig = {
   transpilePackages: [
     "@uredan/application",
     "@uredan/auth",
-    "@uredan/billing",
     "@uredan/brand",
     "@uredan/db",
     "@uredan/mcp",
     "@uredan/ui"
   ],
+  async redirects() {
+    return [
+      { source: "/settings/subscription", destination: "/settings/profile", permanent: false }
+    ];
+  },
   async headers() {
     return [
       {
@@ -59,7 +63,7 @@ const nextConfig: NextConfig = {
           { key: "X-Frame-Options", value: "DENY" },
           {
             key: "Permissions-Policy",
-            value: "camera=(), microphone=(), geolocation=(), payment=(self)"
+            value: "camera=(), microphone=(), geolocation=(), payment=()"
           },
           ...(isVercelProduction
             ? [

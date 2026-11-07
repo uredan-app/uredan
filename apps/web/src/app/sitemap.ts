@@ -60,18 +60,6 @@ export default function sitemap(): MetadataRoute.Sitemap {
       lastModified: supportLastModified,
       changeFrequency: "monthly",
       priority: 0.5
-    },
-    {
-      url: `${siteUrl}/subscription-cancellation`,
-      lastModified: productLastModified,
-      changeFrequency: "monthly",
-      priority: 0.4
-    },
-    {
-      url: `${siteUrl}/refunds`,
-      lastModified: legalPolicyLastModified,
-      changeFrequency: "monthly",
-      priority: 0.3
     }
   ];
 }

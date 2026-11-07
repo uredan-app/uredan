@@ -304,24 +304,9 @@ const features = [
 
 const faqs = [
   {
-    question: "Do I need a card to start?",
-    answer:
-      "No. During alpha, access is free with no time limit. Subscription checkout will appear only after payments launch."
-  },
-  {
-    question: "What happens when alpha ends?",
-    answer:
-      "Alpha access stays active until subscriptions launch. After that, you can choose a plan, and your tasks stay visible and safe if you do not subscribe."
-  },
-  {
     question: "What is Braindump?",
     answer:
       "Braindump is a simple unscheduled task list. It keeps ideas and obligations nearby without pretending they already belong on a particular day."
-  },
-  {
-    question: "Can I cancel at any time?",
-    answer:
-      "Yes. Cancellation stops the next renewal, and you keep full access through the paid period you already purchased."
   },
   {
     question: "Does Uredan work on mobile?",
@@ -352,13 +337,7 @@ export default function HomePage() {
               See how it works
             </a>
           </div>
-          <p className="hero__note">
-            No card required
-            <span aria-hidden="true">·</span>
-            Google sign-in
-            <span aria-hidden="true">·</span>
-            Cancel anytime
-          </p>
+          <p className="hero__note">Google sign-in · Free alpha access</p>
 
           <div className="hero__preview">
             <PlannerPreview />
@@ -443,91 +422,12 @@ export default function HomePage() {
         </div>
       </section>
 
-      <section className="section section--tinted" id="pricing">
-        <div className="site-shell pricing-shell">
-          <div className="section-heading section-heading--center">
-            <p className="section-kicker">Simple pricing</p>
-            <h2>Plan freely throughout alpha.</h2>
-            <p>
-              No card and no time limit until subscriptions launch. Future plan options are shown
-              below.
-            </p>
-          </div>
-
-          <div className="pricing-grid">
-            <article className="pricing-card">
-              <div>
-                <p className="pricing-card__name">Weekly</p>
-                <p className="price">
-                  <span>€9.99</span>
-                  <small>/week</small>
-                </p>
-                <p className="pricing-card__billing">Billed €9.99 every week</p>
-              </div>
-              <ul>
-                <li>
-                  <Check aria-hidden="true" size={17} />
-                  Full planner and Braindump
-                </li>
-                <li>
-                  <Check aria-hidden="true" size={17} />
-                  Desktop and mobile access
-                </li>
-                <li>
-                  <Check aria-hidden="true" size={17} />
-                  Cancel before any renewal
-                </li>
-              </ul>
-              <a className="button button--secondary button--full" href={appUrl}>
-                Start free during alpha
-              </a>
-              <p className="pricing-card__footnote">No payment is available during alpha.</p>
-            </article>
-
-            <article className="pricing-card pricing-card--featured">
-              <span className="pricing-badge">Best value</span>
-              <div>
-                <p className="pricing-card__name">Annual</p>
-                <p className="price">
-                  <span>€7.99</span>
-                  <small>/week</small>
-                </p>
-                <p className="pricing-card__billing">€407.49 billed once per year</p>
-              </div>
-              <ul>
-                <li>
-                  <Check aria-hidden="true" size={17} />
-                  Full planner and Braindump
-                </li>
-                <li>
-                  <Check aria-hidden="true" size={17} />
-                  Desktop and mobile access
-                </li>
-                <li>
-                  <Check aria-hidden="true" size={17} />
-                  Cancel before annual renewal
-                </li>
-              </ul>
-              <a className="button button--primary button--full" href={appUrl}>
-                Start free during alpha
-              </a>
-              <p className="pricing-card__footnote">No payment is available during alpha.</p>
-            </article>
-          </div>
-
-          <p className="pricing-disclosure">
-            Prices are shown in EUR. Any applicable taxes and the exact renewal total are shown
-            before payment.
-          </p>
-        </div>
-      </section>
-
       <section className="section" id="faq">
         <div className="site-shell faq-layout">
           <div className="faq-intro">
             <p className="section-kicker">FAQ</p>
             <h2>A few things worth knowing.</h2>
-            <p>Uredan is intentionally straightforward. The subscription should be too.</p>
+            <p>Get to know your daily planner.</p>
           </div>
           <div className="faq-list">
             {faqs.map((faq) => (
@@ -544,7 +444,7 @@ export default function HomePage() {
         <div className="site-shell final-cta__inner">
           <WebsiteLogo size={46} variant="mark" />
           <h2>Give today a clear shape.</h2>
-          <p>Free throughout alpha. No card. Just enough structure to find your next step.</p>
+          <p>Free throughout alpha. Just enough structure to find your next step.</p>
           <a className="button button--primary" href={appUrl}>
             Start planning
             <ArrowRight aria-hidden="true" size={17} />

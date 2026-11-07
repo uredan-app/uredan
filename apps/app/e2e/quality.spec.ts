@@ -99,22 +99,6 @@ test("retains reflow without page overflow at a 200% zoom-equivalent viewport", 
   await expectNoDocumentOverflow(page);
 });
 
-test("keeps the public read-only promise discoverable and readable", async ({ page }, testInfo) => {
-  test.skip(
-    !runsQualityReferenceChecks(testInfo),
-    "Runs once per browser engine across mobile and desktop references."
-  );
-  await gotoWebsite(page);
-
-  const disclosure = page.getByText("What happens when alpha ends?");
-  await disclosure.click();
-  await expect(
-    page.getByText(
-      "Alpha access stays active until subscriptions launch. After that, you can choose a plan, and your tasks stay visible and safe if you do not subscribe."
-    )
-  ).toBeVisible();
-});
-
 test("uses the configured app origin for every website-to-app link", async ({ page }, testInfo) => {
   test.skip(
     !runsQualityReferenceChecks(testInfo),

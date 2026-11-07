@@ -92,7 +92,6 @@ describePostgres("Available work v3 browser/MCP PostgreSQL parity", () => {
     vi.stubEnv("NEXT_PUBLIC_APP_URL", origin);
     vi.stubEnv("UREDAN_AUTH_MODE", "test");
     vi.stubEnv("UREDAN_TEST_AUTH_SECRET", secret);
-    vi.stubEnv("UREDAN_BILLING_MODE", "disabled");
     vi.stubEnv("UREDAN_MCP_ENABLED", "true");
     vi.stubEnv("UREDAN_MCP_AUTH_MODE", "mock");
     vi.stubEnv("UREDAN_MCP_RESOURCE_URL", `${origin}/mcp`);

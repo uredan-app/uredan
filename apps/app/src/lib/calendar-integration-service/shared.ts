@@ -1,6 +1,6 @@
 import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 
-import { evaluateEntitlement } from "@uredan/billing";
+import { alphaAccountAccess } from "@uredan/application";
 import {
   CALENDAR_CONNECTION_LIMIT,
   CalendarConnectionLimitError,
@@ -11,7 +11,6 @@ import {
   createCalendarIntegrationRepository,
   createCalendarKeyRotationRepository,
   createProfileRepository,
-  createSubscriptionRepository,
   effectiveCalendarColor,
   type CalendarAccessInput,
   type CalendarConnection,
@@ -44,7 +43,6 @@ import {
   evaluateCalendarKeyRetirement,
   rotateCalendarCredentialSecrets
 } from "../calendar-key-rotation";
-import { getBillingMode } from "../runtime";
 import { dateInTimeZone } from "../zoned-date";
 import type { ProviderOperations } from "./google-provider-adapter";
 import type {
@@ -546,16 +544,10 @@ export function observation(event: CalendarProviderEvent, now: Date): CalendarOb
   };
 }
 
-export async function defaultOwnerAccess(ownerId: string, now: Date): Promise<OwnerAccess> {
+export async function defaultOwnerAccess(ownerId: string, _now: Date): Promise<OwnerAccess> {
   const profile = await createProfileRepository().get(ownerId);
   if (!profile) return { canWrite: false, timeZone: "UTC" };
-  const subscription = await createSubscriptionRepository().getForOwner(ownerId);
-  const entitlement = evaluateEntitlement({
-    trialEndsAt: profile.trialEndsAt,
-    subscription,
-    unlimitedAlphaAccess: getBillingMode() === "disabled",
-    now
-  });
+  const entitlement = alphaAccountAccess(profile.timezone);
   return { canWrite: entitlement.canWrite, timeZone: profile.timezone };
 }
 

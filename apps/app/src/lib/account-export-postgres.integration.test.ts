@@ -91,8 +91,6 @@ async function seed(owner: string, prefix: string) {
 }
 
 describePostgres("account export runtime with disposable PostgreSQL", () => {
-  const previousBillingMode = process.env.UREDAN_BILLING_MODE;
-
   beforeAll(async () => {
     process.env.UREDAN_BILLING_MODE = "mock";
     harness = await createPostgresTestHarness();
@@ -100,8 +98,6 @@ describePostgres("account export runtime with disposable PostgreSQL", () => {
   }, 30_000);
 
   afterAll(async () => {
-    if (previousBillingMode === undefined) delete process.env.UREDAN_BILLING_MODE;
-    else process.env.UREDAN_BILLING_MODE = previousBillingMode;
     if (!harness) return;
     try {
       await harness.reset();
@@ -115,7 +111,7 @@ describePostgres("account export runtime with disposable PostgreSQL", () => {
     await harness.seedAuthUsers([ownerId, otherOwnerId]);
     for (const userId of [ownerId, otherOwnerId]) {
       // A trial that ended a month ago makes both planners read-only.
-      await createProfileRepository(harness.database).ensureWithTrial({
+      await createProfileRepository(harness.database).ensure({
         userId,
         now: new Date("2026-10-01T08:00:00.000Z")
       });
@@ -135,7 +131,7 @@ describePostgres("account export runtime with disposable PostgreSQL", () => {
     const serialized = JSON.stringify(document);
 
     expect(accountExportOutputSchemaV1.parse(document)).toEqual(document);
-    expect(document.access).toMatchObject({ canWrite: false, entitlementState: "read_only" });
+    expect(document.access).toMatchObject({ canWrite: true, entitlementState: "active" });
     expect(document.subscription).toEqual({
       plan: "annual_eur",
       status: "canceled",

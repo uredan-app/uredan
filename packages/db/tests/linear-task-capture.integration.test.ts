@@ -163,7 +163,7 @@ describePostgres("atomic canonical Linear task capture", () => {
     allowed.mockResolvedValue(undefined);
     await harness.seedAuthUsers([f.owner, f.otherOwner]);
     for (const userId of [f.owner, f.otherOwner])
-      await createProfileRepository(harness.database).ensureWithTrial({
+      await createProfileRepository(harness.database).ensure({
         userId,
         timezone: "Europe/Zagreb",
         now: new Date()

@@ -61,7 +61,7 @@ describePostgres("calendar integration persistence", () => {
     await harness.reset();
     await harness.seedAuthUsers([ownerId, otherOwnerId]);
     for (const userId of [ownerId, otherOwnerId]) {
-      await createProfileRepository(harness.database).ensureWithTrial({
+      await createProfileRepository(harness.database).ensure({
         userId,
         timezone: "Europe/Zagreb",
         now

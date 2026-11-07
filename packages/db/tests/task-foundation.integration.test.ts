@@ -41,7 +41,7 @@ describePostgres("personal task system foundation with disposable PostgreSQL", (
   beforeEach(async () => {
     await harness.reset();
     await harness.seedAuthUsers([ownerId]);
-    await createProfileRepository(harness.database).ensureWithTrial({
+    await createProfileRepository(harness.database).ensure({
       userId: ownerId,
       now: new Date("2026-08-10T08:00:00.000Z")
     });
@@ -678,7 +678,7 @@ describePostgres("personal task system foundation with disposable PostgreSQL", (
 
   it("searches List, label, and checklist metadata without crossing the owner boundary", async () => {
     await harness.seedAuthUsers([otherOwnerId]);
-    await createProfileRepository(harness.database).ensureWithTrial({
+    await createProfileRepository(harness.database).ensure({
       userId: otherOwnerId,
       now: new Date("2026-08-10T08:00:00.000Z")
     });
@@ -753,7 +753,7 @@ describePostgres("personal task system foundation with disposable PostgreSQL", (
 
   it("pages a dense owner-scoped Braindump range inside PostgreSQL with a stable checkpoint", async () => {
     await harness.seedAuthUsers([otherOwnerId]);
-    await createProfileRepository(harness.database).ensureWithTrial({
+    await createProfileRepository(harness.database).ensure({
       userId: otherOwnerId,
       now: new Date("2026-08-10T08:00:00.000Z")
     });
@@ -1009,7 +1009,7 @@ describePostgres("personal task system foundation with disposable PostgreSQL", (
 
   it("persists weekly review completion per account across repository instances", async () => {
     await harness.seedAuthUsers([otherOwnerId]);
-    await createProfileRepository(harness.database).ensureWithTrial({
+    await createProfileRepository(harness.database).ensure({
       userId: otherOwnerId,
       now: new Date("2026-08-10T08:00:00.000Z")
     });
@@ -1029,7 +1029,7 @@ describePostgres("personal task system foundation with disposable PostgreSQL", (
 
   it("persists one atomic Planner quick-links snapshot per owner", async () => {
     await harness.seedAuthUsers([otherOwnerId]);
-    await createProfileRepository(harness.database).ensureWithTrial({
+    await createProfileRepository(harness.database).ensure({
       userId: otherOwnerId,
       now: new Date("2026-08-10T08:00:00.000Z")
     });

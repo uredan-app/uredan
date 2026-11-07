@@ -4,7 +4,6 @@ import { createMockAuthSession, type AuthSession } from "@uredan/auth";
 import { getAuthSession } from "@uredan/auth/server";
 import { z } from "zod";
 
-import { resolveBillingMode, type BillingMode } from "./billing-mode";
 import { requestNow } from "./clock";
 
 export const TEST_SESSION_HEADER = "x-uredan-test-session";
@@ -105,14 +104,6 @@ export function isMockAuthMode(): boolean {
   );
 }
 
-export function isMockBillingMode(): boolean {
-  return getBillingMode() === "mock";
-}
-
-export function getBillingMode(): BillingMode {
-  return resolveBillingMode();
-}
-
 export function getApplicationUrl(): string {
   return process.env.NEXT_PUBLIC_APP_URL?.replace(/\/$/, "") ?? "http://localhost:3000";
 }
@@ -135,5 +126,3 @@ export async function getViewerSession(requestHeaders: Headers): Promise<AuthSes
     allowDevelopmentFallback: false
   });
 }
-
-export type { BillingMode };

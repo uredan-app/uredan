@@ -1,7 +1,7 @@
 # Observability
 
 Operators must be able to tell a healthy Uredan deployment from an Auth,
-database, task, billing, or scheduled-job failure without reading customer
+database, task, or scheduled-job failure without reading customer
 content. This document is the operational contract for that: what the
 application records, what it exposes, what pages an owner, and what "healthy"
 means numerically.
@@ -22,7 +22,7 @@ place a record is built, and it accepts only bounded machine-readable values:
 
 Task titles, notes, checklists, attachments, and imported content therefore
 cannot reach a log line, and neither can tokens, cookies, authorization
-headers, `DATABASE_URL`, Stripe payloads, or raw webhook bodies. An owner is
+headers, `DATABASE_URL`, raw webhook bodies. An owner is
 correlated as `ownerHash`, a truncated HMAC keyed by `RATE_LIMIT_SECRET`; when
 no secret is configured the field is omitted rather than degraded, so a raw
 owner ID has no path into telemetry.
@@ -66,21 +66,15 @@ response echoes the value in `x-request-id`, which is what an operator asks a
 reporter for.
 
 Stable error codes are the alert vocabulary: `auth_required`,
-`billing_unavailable`, `conflict`, `dependency_unavailable`, `forbidden`,
+`conflict`, `dependency_unavailable`, `forbidden`,
 `internal_error`, `malformed_request`, `not_found`, `rate_limited`,
 `request_too_large`, `unsafe_request`, and `validation_failed`.
 
 Scheduled routes add `job`, so an absent record is itself the signal for a
 missed run. Health routes add `database`, `auth`, and `healthy`.
 
-The Stripe webhook adds `provider: stripe` and a `reason`: `processed` or
-`duplicate` on success, `invalid_signature` for a rejected 400 delivery, and
-`owner_unresolved` or `plan_unresolved` for a 500 that Stripe will retry. A
-rejected signature never carries the body or signature header, and the event
-ledger stores only the event ID, type, state, and a bounded error message.
-
 Instrumented today: both health routes and liveness, the configured Vercel Cron Jobs,
-the Stripe webhook, the GitHub webhook, the Google Calendar notification
+the GitHub webhook, the Google Calendar notification
 receiver, and the Neon Auth proxy. Every other route still returns a stable
 mapped status, and `routeError` records a content-free failure for it. New
 route handlers should adopt `withRouteTelemetry`.
@@ -134,11 +128,10 @@ Measure them over a rolling 28-day window against `route_request` records with
 | Readiness availability         | 99.5%                       | Share of `/api/health/ready` records returning 200 |
 | Planner read latency           | p95 ≤ 800 ms                | `durationMs` on planner read routes                |
 | Task mutation latency          | p95 ≤ 1000 ms               | `durationMs` on task-system write routes           |
-| Webhook processing latency     | p95 ≤ 2000 ms               | `durationMs` on `/api/billing/webhook`             |
 | Reminder delivery freshness    | ≥ 99% of minutes have a run | `job: deliver-reminders` records                   |
 
 An objective is a review trigger, not a promise to a customer. Uredan has no
-public availability commitment before billing switches to `live`; revisit
+public availability commitment before general availability; revisit
 these numbers in the same change that makes that switch.
 
 ## Alert policy
@@ -225,13 +218,10 @@ browser received.
 
 ### Runbook: webhook processing failing
 
-1. Identify the receiver from `route`: Stripe, GitHub, or Google Calendar.
-2. Stripe is authoritative for entitlements. A failed delivery is retried by
-   Stripe, and the daily `reconcile-subscriptions` job repairs missed events;
-   confirm that job is running before treating the incident as data loss.
-3. A `401` on a webhook route is a signature failure. Verify the environment's
+1. Identify the receiver from `route`: GitHub or Google Calendar.
+2. A `401` on a webhook route is a signature failure. Verify the environment's
    webhook secret rather than disabling verification.
-4. Never copy a webhook body into an incident note. The `requestId`, the
+3. Never copy a webhook body into an incident note. The `requestId`, the
    `errorCode`, and the provider's own dashboard are sufficient.
 
 ### Runbook: Linear retention falling behind
@@ -283,7 +273,7 @@ after promotion, and restores the previous deployments when they fail:
    authenticated boundary is intact.
 4. The website returns `200` at `/`.
 
-Run these two by hand after a release that changes auth, billing, or a
+Run these two by hand after a release that changes auth or a
 provider integration:
 
 5. `GET /api/health/ready` returns `200` with `database: "ok"`. Expect

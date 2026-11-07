@@ -17,7 +17,7 @@ and [the UX brief](./research/account-data-export-ux.md) for the interaction.
 | Filename      | `uredan-export-YYYY-MM-DD.json` (UTC date of `exportedAt`)                             |
 | MCP tool      | `account_export_v1`, scopes `tasks:read` + `preferences:read`, empty input             |
 | Rate limit    | Five exports per owner per hour, shared by the browser route and the MCP tool          |
-| Access        | Any signed-in owner, including read-only owners after trial or subscription expiry     |
+| Access        | Any signed-in owner, including offline recovery states                                 |
 | Authority     | Owner from the validated session or MCP grant only; every query has an owner predicate |
 
 The schema is the strict `accountExportOutputSchemaV1` in
@@ -30,21 +30,21 @@ every object is strict.
 
 Top-level keys appear in this order:
 
-| Key                     | Contents                                                                                                                                                           |
-| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `format`                | Always `uredan.account-export`.                                                                                                                                    |
-| `schemaVersion`         | Always `1` for this version.                                                                                                                                       |
-| `exportedAt`            | ISO 8601 timestamp of the snapshot.                                                                                                                                |
-| `access`                | `canWrite`, `entitlementState`, `entitlementReason`, `expiresAt` at export time.                                                                                   |
-| `profile`               | Timezone, locale, color mode, visual theme, working hours, planning increment, daily capacity, automatic duration, last weekly review week, trial window, created. |
-| `subscription`          | `plan`, provider `status`, `currentPeriodEnd`, `cancelAtPeriodEnd`, `pastDueSince`, or `null`.                                                                     |
-| `dailyPlanningSessions` | Guided-planning ritual progress per local date: `currentStep`, `completedAt`.                                                                                      |
-| `lists`                 | Lists with icon, color, parent List, sibling `position`, archive time, and any uploaded custom icon as base64.                                                     |
-| `labels`                | Labels with optional owning List, color, icon, `position`, archive time, and custom icon.                                                                          |
-| `statusCatalogs`        | Global and per-List status catalogs with their ordered statuses.                                                                                                   |
-| `savedViews`            | Saved views with their stored definition and `position`.                                                                                                           |
-| `recurrenceSeries`      | Recurrence rules, task templates, anchor kind, timezone, and skipped `exceptionDates`.                                                                             |
-| `tasks`                 | Every task, including completed and trashed tasks (see below).                                                                                                     |
+| Key                     | Contents                                                                                                                                                                      |
+| ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `format`                | Always `uredan.account-export`.                                                                                                                                               |
+| `schemaVersion`         | Always `1` for this version.                                                                                                                                                  |
+| `exportedAt`            | ISO 8601 timestamp of the snapshot.                                                                                                                                           |
+| `access`                | `canWrite`, `entitlementState`, `entitlementReason`, `expiresAt` at export time.                                                                                              |
+| `profile`               | Timezone, locale, color mode, visual theme, working hours, planning increment, daily capacity, automatic duration, last weekly review week, legacy trial timestamps, created. |
+| `subscription` (legacy) | `plan`, provider `status`, `currentPeriodEnd`, `cancelAtPeriodEnd`, `pastDueSince`, or `null`.                                                                                |
+| `dailyPlanningSessions` | Guided-planning ritual progress per local date: `currentStep`, `completedAt`.                                                                                                 |
+| `lists`                 | Lists with icon, color, parent List, sibling `position`, archive time, and any uploaded custom icon as base64.                                                                |
+| `labels`                | Labels with optional owning List, color, icon, `position`, archive time, and custom icon.                                                                                     |
+| `statusCatalogs`        | Global and per-List status catalogs with their ordered statuses.                                                                                                              |
+| `savedViews`            | Saved views with their stored definition and `position`.                                                                                                                      |
+| `recurrenceSeries`      | Recurrence rules, task templates, anchor kind, timezone, and skipped `exceptionDates`.                                                                                        |
+| `tasks`                 | Every task, including completed and trashed tasks (see below).                                                                                                                |
 
 Each task carries its title, notes, priority, `placement` (`braindump`, a
 `date`, or a Monday `backlog` week), planned and start minutes, due date and

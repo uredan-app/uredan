@@ -91,7 +91,7 @@ test("appearance settings remain usable at every supported viewport", async ({ p
       "page"
     );
   } else {
-    await expect(page.getByRole("combobox", { name: "Settings section" })).toContainText(
+    await expect(page.getByRole("combobox", { name: /^Settings section:/ })).toContainText(
       "Appearance"
     );
   }
@@ -137,7 +137,7 @@ test("settings navigation opens one canonical section page at a time", async ({
     );
     await sections.getByRole("link", { name: "Planning" }).click();
   } else {
-    await page.getByRole("combobox", { name: "Settings section" }).click();
+    await page.getByRole("combobox", { name: /^Settings section:/ }).click();
     await page.getByRole("option", { name: "Planning" }).click();
   }
 
@@ -668,44 +668,6 @@ test("a failed save rolls the preview back to the last authoritative theme", asy
   await expect(attemptedTheme).toBeFocused();
   await expect(page.getByRole("radio", { name: /^Neutral/ })).toBeChecked();
   await expect(page.locator("html")).toHaveAttribute("data-visual-theme", "neutral");
-});
-
-test("reports a failed checkout as a notification without shifting settings", async ({
-  page
-}, testInfo) => {
-  test.skip(
-    testInfo.project.name !== "chromium-desktop-1280",
-    "One Chromium reference covers the deterministic billing failure path."
-  );
-  let rejectCheckout: () => void = () => {};
-  const checkoutGate = new Promise<void>((resolve) => {
-    rejectCheckout = resolve;
-  });
-  await page.route("**/api/billing/checkout", async (route) => {
-    await checkoutGate;
-    await route.fulfill({
-      status: 503,
-      contentType: "application/json",
-      body: JSON.stringify({ error: "Billing service unavailable. Try again." })
-    });
-  });
-  await page.goto(`${APP_URL}/settings/subscription`);
-  await expect(page.getByRole("heading", { level: 2, name: "Subscription" })).toBeVisible();
-
-  const weeklyPlan = page.getByRole("article").filter({
-    has: page.getByRole("heading", { name: "Weekly", exact: true })
-  });
-  const choosePlan = weeklyPlan.getByRole("button", { name: "Choose plan" });
-  await choosePlan.focus();
-  await choosePlan.click();
-  await expect(weeklyPlan.getByRole("button", { name: "Opening checkout…" })).toBeDisabled();
-  rejectCheckout();
-
-  const notification = appNotification(page, /Checkout could not be opened/);
-  await expect(notification).toBeVisible();
-  await expect(notification).toContainText("Billing service unavailable. Try again.");
-  await expect(choosePlan).toBeEnabled();
-  await expect(choosePlan).toBeFocused();
 });
 
 test("a completed save reconciles the planner after navigating away", async ({

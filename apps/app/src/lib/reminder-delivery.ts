@@ -1,18 +1,15 @@
 import { taskAdvancedReminders } from "@uredan/application";
-import { evaluateEntitlement } from "@uredan/billing";
 import {
   AdvancedEntityConflictError,
   createProfileRepository,
   createPushSubscriptionRepository,
   createReminderPushDeliveryRepository,
-  createSubscriptionRepository,
   createTaskReminderRepository,
   createTaskRepository,
   type TaskReminder
 } from "@uredan/db";
 
 import { canonicalReminder, persistedReminder } from "./advanced-task-persistence";
-import { getBillingMode } from "./runtime";
 import { sendWebPush, type WebPushConfiguration } from "./web-push";
 
 const DELIVERY_EXPIRY_MS = 60 * 60_000;
@@ -77,7 +74,6 @@ export async function deliverDueReminders(
   const pushDeliveryRepository = createReminderPushDeliveryRepository();
   const taskRepository = createTaskRepository();
   const profileRepository = createProfileRepository();
-  const subscriptionRepository = createSubscriptionRepository();
   const reminders = await reminderRepository.claimDue(now, {
     claimedAt: now,
     limit: options.limit ?? 10
@@ -132,17 +128,7 @@ export async function deliverDueReminders(
         }
 
         const profile = await profileRepository.get(reminder.ownerId);
-        const subscription = await subscriptionRepository.getForOwner(reminder.ownerId);
-        const entitlement =
-          profile === null
-            ? null
-            : evaluateEntitlement({
-                trialEndsAt: profile.trialEndsAt,
-                subscription,
-                unlimitedAlphaAccess: getBillingMode() === "disabled",
-                now
-              });
-        if (!entitlement?.canWrite) {
+        if (!profile) {
           const transition = requireResult(
             taskAdvancedReminders.suspendReminder(canonicalReminder(reminder), {
               expectedVersion: reminder.version,

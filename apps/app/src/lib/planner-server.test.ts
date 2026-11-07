@@ -1,12 +1,12 @@
 import type * as DbModule from "@uredan/db";
 import type { Profile, Subscription, TaskView } from "@uredan/db";
-import { TRIAL_DURATION_MS } from "@uredan/db";
+const TRIAL_DURATION_MS = 72 * 60 * 60 * 1000;
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type * as RuntimeModule from "./runtime";
 
 const repositoryMocks = vi.hoisted(() => ({
-  ensureWithTrial: vi.fn(),
+  ensure: vi.fn(),
   getPlannerRangePage: vi.fn(),
   getChecklistParents: vi.fn(),
   getChecklistProgress: vi.fn(),
@@ -24,7 +24,6 @@ const repositoryMocks = vi.hoisted(() => ({
 }));
 
 const runtimeMocks = vi.hoisted(() => ({
-  getBillingMode: vi.fn(),
   getViewerSession: vi.fn(),
   isMockAuthMode: vi.fn()
 }));
@@ -34,7 +33,7 @@ vi.mock("@uredan/db", async (importOriginal) => {
   return {
     ...original,
     createProfileRepository: () => ({
-      ensureWithTrial: repositoryMocks.ensureWithTrial,
+      ensure: repositoryMocks.ensure,
       rolloverIncompleteTasks: repositoryMocks.rolloverIncompleteTasks
     }),
     createSubscriptionRepository: () => ({
@@ -75,7 +74,6 @@ vi.mock("./runtime", async (importOriginal) => {
   const original = await importOriginal<typeof RuntimeModule>();
   return {
     ...original,
-    getBillingMode: runtimeMocks.getBillingMode,
     getViewerSession: runtimeMocks.getViewerSession,
     isMockAuthMode: runtimeMocks.isMockAuthMode
   };
@@ -89,7 +87,6 @@ import {
   loadPlanner,
   loadPlannerShell,
   localDate,
-  PlannerReadOnlyError,
   serializeSyncTasksWithMetadata
 } from "./planner-server";
 import { syncTaskSchema } from "./planner-sync-protocol";
@@ -162,7 +159,6 @@ beforeEach(() => {
   repositoryMocks.getWorkSessionsForTasks.mockResolvedValue([]);
   repositoryMocks.getChecklistItems.mockResolvedValue([]);
 
-  runtimeMocks.getBillingMode.mockReturnValue("live");
   runtimeMocks.isMockAuthMode.mockReturnValue(false);
   runtimeMocks.getViewerSession.mockResolvedValue({
     user: {
@@ -177,20 +173,7 @@ beforeEach(() => {
       expiresAt: null
     }
   });
-  repositoryMocks.ensureWithTrial.mockImplementation(
-    async ({ now, timezone }: { now: Date; timezone?: string }) => {
-      if (!profile.trialStartedAt || !profile.trialEndsAt) {
-        profile = {
-          ...profile,
-          timezone: timezone ?? profile.timezone,
-          trialStartedAt: now,
-          trialEndsAt: new Date(now.getTime() + TRIAL_DURATION_MS),
-          updatedAt: now
-        };
-      }
-      return profile;
-    }
-  );
+  repositoryMocks.ensure.mockImplementation(async () => profile);
   repositoryMocks.rolloverIncompleteTasks.mockResolvedValue(0);
   repositoryMocks.getSubscription.mockImplementation(async () => subscription);
   repositoryMocks.getChecklistProgress.mockResolvedValue([]);
@@ -501,12 +484,12 @@ describe("planner entitlement clock", () => {
     expect(repositoryMocks.getRecurrencePreviewSources).toHaveBeenCalledWith(ownerId, [taskId]);
   });
 
-  it("creates one 72-hour trial and enforces the exact before/at/after boundary", async () => {
+  it("keeps alpha writable before, at, and after a retained trial boundary", async () => {
+    setTrial(trialStartedAt, trialEndsAt);
     const initial = await loadPlanner(requestHeaders(trialStartedAt), "2026-07-27");
     expect(initial.entitlement).toMatchObject({
-      state: "trialing",
-      canWrite: true,
-      trialEndsAt: trialEndsAt.toISOString()
+      state: "active",
+      canWrite: true
     });
 
     await loadPlanner(
@@ -519,12 +502,12 @@ describe("planner entitlement clock", () => {
     await expect(
       getWritablePlannerContext(requestHeaders(new Date(trialEndsAt.getTime() - 1)))
     ).resolves.toMatchObject({ entitlement: { canWrite: true } });
-    await expect(getWritablePlannerContext(requestHeaders(trialEndsAt))).rejects.toBeInstanceOf(
-      PlannerReadOnlyError
-    );
+    await expect(getWritablePlannerContext(requestHeaders(trialEndsAt))).resolves.toMatchObject({
+      entitlement: { canWrite: true }
+    });
     await expect(
       getWritablePlannerContext(requestHeaders(new Date(trialEndsAt.getTime() + 1)))
-    ).rejects.toBeInstanceOf(PlannerReadOnlyError);
+    ).resolves.toMatchObject({ entitlement: { canWrite: true } });
   });
 
   it("keeps task reads available at and after expiry", async () => {
@@ -542,7 +525,7 @@ describe("planner entitlement clock", () => {
     ]);
 
     await expect(getReadablePlannerContext(requestHeaders(trialEndsAt))).resolves.toMatchObject({
-      entitlement: { canRead: true, canWrite: false }
+      entitlement: { canRead: true, canWrite: true }
     });
     const payload = await loadPlanner(
       requestHeaders(new Date(trialEndsAt.getTime() + 1)),
@@ -558,11 +541,11 @@ describe("planner entitlement clock", () => {
     expect(repositoryMocks.getChecklistProgress).toHaveBeenCalledWith(ownerId, [taskId]);
     expect(repositoryMocks.getLabelsForTasks).toHaveBeenCalledWith(ownerId, [taskId]);
     expect(repositoryMocks.getRecurrenceStatuses).toHaveBeenCalledWith(ownerId, [taskId]);
-    expect(payload.entitlement).toMatchObject({ state: "expired", canWrite: false });
-    expect(repositoryMocks.rolloverIncompleteTasks).not.toHaveBeenCalled();
+    expect(payload.entitlement).toMatchObject({ state: "active", canWrite: true });
+    expect(repositoryMocks.rolloverIncompleteTasks).toHaveBeenCalled();
   });
 
-  it("reconciles read-only reminder state only after entitlement becomes writable", async () => {
+  it("reconciles suspended reminders throughout free alpha access", async () => {
     setTrial(trialStartedAt, trialEndsAt);
     const writableNow = new Date(trialEndsAt.getTime() - 1);
 
@@ -577,7 +560,7 @@ describe("planner entitlement clock", () => {
 
     await getReadablePlannerContext(requestHeaders(trialEndsAt));
 
-    expect(repositoryMocks.reconcileReadOnlyReminders).not.toHaveBeenCalled();
+    expect(repositoryMocks.reconcileReadOnlyReminders).toHaveBeenCalled();
   });
 
   it("bounds offline access by the current session and a 30-day maximum", async () => {
@@ -605,77 +588,31 @@ describe("planner entitlement clock", () => {
     expect(sessionBound.offlineAccessEndsAt).toBe(sessionExpiry.toISOString());
   });
 
-  it("does not roll tasks over as a side effect of a rejected mutation", async () => {
+  it("continues rollover after a retained trial boundary", async () => {
     setTrial(trialStartedAt, trialEndsAt);
     repositoryMocks.rolloverIncompleteTasks.mockClear();
 
-    await expect(getWritablePlannerContext(requestHeaders(trialEndsAt))).rejects.toBeInstanceOf(
-      PlannerReadOnlyError
-    );
-    expect(repositoryMocks.rolloverIncompleteTasks).not.toHaveBeenCalled();
+    await expect(getWritablePlannerContext(requestHeaders(trialEndsAt))).resolves.toMatchObject({
+      entitlement: { canWrite: true }
+    });
+    expect(repositoryMocks.rolloverIncompleteTasks).toHaveBeenCalled();
   });
 
-  it.each([
-    ["active", subscriptionRecord("active"), true],
-    ["provider trialing", subscriptionRecord("trialing"), true],
-    [
-      "past-due grace before its boundary",
-      subscriptionRecord("past_due", {
-        pastDueSince: new Date(trialEndsAt.getTime() - TRIAL_DURATION_MS + 1)
-      }),
-      true
-    ],
-    [
-      "past-due grace at its boundary",
-      subscriptionRecord("past_due", {
-        pastDueSince: new Date(trialEndsAt.getTime() - TRIAL_DURATION_MS)
-      }),
-      false
-    ],
-    ["canceled", subscriptionRecord("canceled"), false],
-    ["unpaid", subscriptionRecord("unpaid"), false]
-  ])("applies authoritative %s subscription state", async (_label, record, canWrite) => {
-    setTrial(trialStartedAt, trialEndsAt);
-    subscription = record;
-    const result = getWritablePlannerContext(requestHeaders(trialEndsAt));
-
-    if (canWrite) {
-      await expect(result).resolves.toMatchObject({ entitlement: { canWrite: true } });
-    } else {
-      await expect(result).rejects.toBeInstanceOf(PlannerReadOnlyError);
-    }
-  });
-
-  it.each(["canceled", "unpaid"])(
-    "does not fall back to remaining app trial time after a %s subscription",
-    async (providerStatus) => {
-      setTrial(trialStartedAt, new Date(trialEndsAt.getTime() + 1));
-      subscription = subscriptionRecord(providerStatus);
-
-      await expect(getWritablePlannerContext(requestHeaders(trialEndsAt))).rejects.toBeInstanceOf(
-        PlannerReadOnlyError
-      );
-    }
-  );
-
-  it("grants unlimited alpha access and ignores stale paid rows while billing is disabled", async () => {
-    runtimeMocks.getBillingMode.mockReturnValue("disabled");
+  it("grants unlimited alpha access and ignores retained paid rows", async () => {
     subscription = subscriptionRecord("active");
     setTrial(trialStartedAt, trialEndsAt);
 
     await expect(getWritablePlannerContext(requestHeaders(trialEndsAt))).resolves.toMatchObject({
       entitlement: {
         canWrite: true,
-        reason: "trial",
-        plan: null,
+        entitlementReason: "alpha",
         expiresAt: null
       }
     });
     await expect(loadPlanner(requestHeaders(trialEndsAt), "2026-07-30")).resolves.toMatchObject({
       entitlement: {
-        state: "trialing",
-        canWrite: true,
-        trialEndsAt: undefined
+        state: "active",
+        canWrite: true
       }
     });
   });
@@ -688,7 +625,9 @@ describe("planner entitlement clock", () => {
       referer: "https://app.uredan.example/planner?checkout=success"
     });
 
-    await expect(getWritablePlannerContext(headers)).rejects.toBeInstanceOf(PlannerReadOnlyError);
+    await expect(getWritablePlannerContext(headers)).resolves.toMatchObject({
+      entitlement: { canWrite: true }
+    });
   });
 });
 

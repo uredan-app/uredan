@@ -88,7 +88,7 @@ function AlphaBanner({ className, dismissAction, ...props }: AlphaBannerProps) {
         <AlphaFlag aria-hidden="true" />
         <p>
           <strong className="font-medium">Uredan is in alpha.</strong> Access is free with no time
-          limit until subscriptions launch.
+          limit.
         </p>
       </div>
       {dismissAction ? <div className="-my-1 shrink-0">{dismissAction}</div> : null}

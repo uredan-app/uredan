@@ -32,7 +32,6 @@ function compliantApp() {
       NEXT_PUBLIC_APP_URL: "https://app.uredan.com",
       NEXT_PUBLIC_WEB_URL: "https://uredan.com",
       UREDAN_AUTH_MODE: "live",
-      UREDAN_BILLING_MODE: "disabled",
       UREDAN_WEB_PUSH_ENABLED: "true",
       WEB_PUSH_VAPID_SUBJECT: "mailto:notifications@uredan.com"
     },
@@ -127,64 +126,15 @@ describe("hosted environment contract", () => {
     expect(report.unverified).toEqual([]);
   });
 
-  it("rejects production mock auth and mock billing", () => {
+  it("rejects production mock auth", () => {
     const inventory = compliantApp();
     inventory.shared.UREDAN_AUTH_MODE = undefined;
-    inventory.shared.UREDAN_BILLING_MODE = undefined;
     delete inventory.shared.UREDAN_AUTH_MODE;
-    delete inventory.shared.UREDAN_BILLING_MODE;
     inventory.production.UREDAN_AUTH_MODE = "mock";
-    inventory.production.UREDAN_BILLING_MODE = "mock";
     inventory.preview.UREDAN_AUTH_MODE = "live";
-    inventory.preview.UREDAN_BILLING_MODE = "disabled";
 
     expect(evaluateApp(inventory).violations).toEqual([
-      "UREDAN_AUTH_MODE must not select a mock or test mode in production; deployed environments require a configured provider.",
-      "UREDAN_BILLING_MODE must not select a mock or test mode in production; deployed environments require a configured provider."
-    ]);
-  });
-
-  it("allows disabled billing with every Stripe variable absent", () => {
-    const report = evaluateApp(compliantApp());
-
-    expect(report.violations).toEqual([]);
-  });
-
-  it("requires the complete Stripe set once billing is live", () => {
-    const inventory = compliantApp();
-    delete inventory.shared.UREDAN_BILLING_MODE;
-    inventory.production.UREDAN_BILLING_MODE = "live";
-    inventory.preview.UREDAN_BILLING_MODE = "disabled";
-
-    expect(evaluateApp(inventory).violations).toEqual([
-      "STRIPE_SECRET_KEY is required in production while UREDAN_BILLING_MODE is live.",
-      "STRIPE_WEBHOOK_SECRET is required in production while UREDAN_BILLING_MODE is live.",
-      "STRIPE_WEEKLY_PRICE_ID is required in production while UREDAN_BILLING_MODE is live.",
-      "STRIPE_ANNUAL_PRICE_ID is required in production while UREDAN_BILLING_MODE is live."
-    ]);
-  });
-
-  it("rejects a half-configured Stripe set while billing is not live", () => {
-    const inventory = compliantApp();
-    inventory.production.STRIPE_SECRET_KEY = "sk_test_partialconfiguration";
-
-    expect(evaluateApp(inventory).violations).toEqual([
-      "Stripe configuration in production is incomplete; configure every Stripe variable or none while billing is not live."
-    ]);
-  });
-
-  it("rejects a live Stripe key outside production", () => {
-    const inventory = compliantApp();
-    for (const target of ["production", "preview"]) {
-      inventory[target].STRIPE_SECRET_KEY =
-        target === "production" ? "sk_live_productionkey01" : "sk_live_leakedkey01";
-      inventory[target].STRIPE_WEBHOOK_SECRET = `whsec_${target}`;
-      inventory[target].STRIPE_WEEKLY_PRICE_ID = `price_${target}_weekly`;
-      inventory[target].STRIPE_ANNUAL_PRICE_ID = `price_${target}_annual`;
-    }
-
-    expect(evaluateApp(inventory).violations).toEqual([
-      "STRIPE_SECRET_KEY must never carry a live Stripe key outside Production."
+      "UREDAN_AUTH_MODE must not select a mock or test mode in production; deployed environments require a configured provider."
     ]);
   });
 });

@@ -13,12 +13,10 @@ import { Button } from "./button";
 import { calculatePlannedRepeatMinutes, calculateRemainingMinutes, DayColumn } from "./day-column";
 import { calculateDayTimeBreakdown, describeDailyCapacity } from "./day-time-breakdown";
 import { EmptyState } from "./empty-state";
-import { getPlanBillingSummary } from "./pricing-card";
 import { formatTaskStartTime, getTaskMetadata, TaskCard, type TaskCardTask } from "./task-card";
 import { TaskComposer } from "./task-composer";
 import { TaskList } from "./task-list";
 import { formatPlannedDuration } from "./task-property-controls";
-import { getTrialTimeRemaining } from "./trial-banner";
 
 const task: TaskCardTask = {
   id: "task-1",
@@ -191,7 +189,7 @@ describe("shared product components", () => {
 
     expect(html).toContain('aria-label="Alpha notice"');
     expect(html).toContain("Uredan is in alpha.");
-    expect(html).toContain("no time limit until subscriptions launch");
+    expect(html).toContain("no time limit");
     expect(html).not.toContain("<button");
   });
 
@@ -410,30 +408,6 @@ describe("shared product components", () => {
 
     expect(html).toContain('data-slot="task-list"');
     expect(html).toContain('data-slot="task-list" class="grid min-w-0 gap-1"');
-  });
-
-  it("calculates the exact trial countdown and expiry", () => {
-    expect(
-      getTrialTimeRemaining("2026-07-30T12:00:00.000Z", "2026-07-27T10:00:00.000Z").label
-    ).toBe("3d 2h left");
-    expect(
-      getTrialTimeRemaining("2026-07-27T09:00:00.000Z", "2026-07-27T10:00:00.000Z")
-    ).toMatchObject({ expired: true, label: "Trial ended" });
-  });
-
-  it("keeps annual pricing disclosure together", () => {
-    expect(
-      getPlanBillingSummary({
-        key: "annual_eur",
-        name: "Annual",
-        price: "€407.49",
-        interval: "/year",
-        description: "Annual access",
-        weeklyEquivalent: "€7.99/week",
-        billingNote: "billed annually",
-        features: []
-      })
-    ).toBe("€7.99/week · billed annually");
   });
 
   it("renders a semantic empty-state heading and description", () => {

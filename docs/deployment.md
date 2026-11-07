@@ -3,15 +3,10 @@
 ## Hosting requirement
 
 Uredan is intended to become a commercial SaaS. The current deployment runs on
-Vercel Pro with billing disabled. Keep both projects on a plan that supports
+Vercel Pro with free alpha access. Keep both projects on a plan that supports
 the checked-in release workflow and the app's one-minute reminder Cron Job
 before accepting payments, inviting a public paid cohort, or otherwise
 launching commercially.
-
-Under [ADR 0015](./adr/0015-unlimited-alpha-access.md), disabled billing grants
-authenticated users full alpha access without a day limit. It still cannot
-initialize Stripe or create paid entitlements. The persisted 72-hour trial
-window becomes authoritative again only when billing switches to `live`.
 
 - Vercel plans: <https://vercel.com/docs/plans>
 - Vercel Cron Jobs: <https://vercel.com/docs/cron-jobs>
@@ -117,7 +112,7 @@ both projects while the database remains in the United States.
 - Configure regions only in the Vercel dashboard: supported, but it leaves the
   intended topology outside review and can drift between the app and website.
 - Convert routes to the Edge runtime: rejected because Uredan's authenticated
-  application uses the Node.js runtime and server-only database, auth, billing,
+  application uses the Node.js runtime and server-only database, auth,
   and application packages.
 - Configure only `iad1` in both project `vercel.json` files: chosen so the two
   public surfaces share one reviewable US Function topology while static
@@ -230,7 +225,6 @@ teardown, so no standing production-restore access exists between drills.
 | `CRON_SECRET`                                | production-only secret    | separate Preview test secret          |
 | `BLOB_READ_WRITE_TOKEN`                      | private production store  | separate private nonproduction store  |
 | `UREDAN_AUTH_MODE`                           | `live`                    | `live` for hosted previews            |
-| `UREDAN_BILLING_MODE`                        | `disabled` until Stripe   | `disabled`                            |
 | `UREDAN_MCP_ENABLED`                         | protected cohort only     | `false` unless isolated smoke enabled |
 | `UREDAN_MCP_ROLLOUT_OWNER_IDS`               | protected owner IDs       | isolated owner IDs only               |
 | `UREDAN_CALENDAR_PLATFORM_ENABLED`           | `false` until rollout     | `false` unless isolated smoke enabled |
@@ -283,7 +277,6 @@ teardown, so no standing production-restore access exists between drills.
 | `WEB_PUSH_VAPID_PRIVATE_KEY`                 | production-only secret    | separate Preview secret               |
 | `WEB_PUSH_VAPID_SUBJECT`                     | Uredan contact URI        | Uredan contact URI                    |
 | `UREDAN_PREVIEW_DATABASE_ISOLATED`           | omit                      | `true` only after branch verification |
-| Stripe variables                             | omit until billing setup  | never use live values                 |
 | both `NEXT_PUBLIC_*_URL`s                    | public canonical URLs     | public canonical URLs                 |
 
 `uredan-web` receives only both public URLs.
@@ -340,9 +333,7 @@ Two modes exist:
 The hosted audit enforces the following, in addition to the required names and
 URL formats in the map:
 
-- production never selects a mock or test auth or billing mode; `disabled`
-  billing is accepted with every Stripe variable absent, while `live` billing
-  requires the complete Stripe set and rejects a live key outside Production;
+- production never selects a mock or test auth mode;
 - `NEON_AUTH_COOKIE_SECRET`, `RATE_LIMIT_SECRET`, and `CRON_SECRET` are proven
   distinct between Production and each nonproduction target by comparing
   SHA-256 digests. The audit fails closed when a value it must compare cannot
@@ -406,7 +397,6 @@ survived it.
 | `RATE_LIMIT_SECRET`                          | Vercel environment    | Suspected exposure, under the dual-key plan above                                                         |
 | `CRON_SECRET`                                | Vercel environment    | Suspected exposure or cron endpoint abuse                                                                 |
 | `BLOB_READ_WRITE_TOKEN`                      | Vercel Blob store     | Store replacement or suspected exposure                                                                   |
-| Stripe keys and webhook secrets              | Stripe dashboard      | Billing launch, key exposure, or endpoint change                                                          |
 | Web Push VAPID key pair                      | `pnpm push:keys`      | Suspected private-key exposure; invalidates subscriptions                                                 |
 | Google Calendar OAuth credentials            | Google Cloud console  | Client rotation or verification change                                                                    |
 | Gmail OAuth credentials                      | Google Cloud console  | Client-secret rotation, verification change, or suspected exposure                                        |
@@ -1958,7 +1948,7 @@ the role holder's contact details in the alerting tool, not in this repository.
 1. Review migration SQL, tests, and forward-fix notes in the pull request.
 2. Let GitHub CI and both isolated Vercel Previews finish.
 3. Verify affected desktop, mobile, authentication, persistence, rate-limit,
-   and billing behavior in Preview.
+   and account behavior in Preview.
 4. Merge the reviewed commit into `main`.
 5. No release action is required. Follow both exact-SHA Vercel Production
    statuses and the automatically created `Release production` run: confirm a
@@ -1968,7 +1958,7 @@ the role holder's contact details in the alerting tool, not in this repository.
 6. Treat a failed release as a fail-closed incident. Production traffic stays
    on, or is restored to, the prior application; fix the cause in source and
    merge a new CI-validated commit.
-7. After a release that changes auth, billing, or a provider integration, run
+7. After a release that changes auth or a provider integration, run
    the two manual [post-deployment smoke
    checks](./observability.md#post-deployment-smoke-checks). Neither creates
    production customer data.
@@ -1976,8 +1966,7 @@ the role holder's contact details in the alerting tool, not in this repository.
    [recovery drill ledger](./recovery.md#drill-ledger) holds a current passing
    drill with teardown complete.
 
-Stripe is a separate rollout. Add production-only Managed Payments keys,
-prices, and webhook configuration, verify signed webhook entitlement changes,
-then switch `UREDAN_BILLING_MODE` from `disabled` to `live`. That release ends
-unlimited alpha access: remove the alpha disclaimer and explicitly verify the
-stored-trial transition for existing accounts before promotion.
+Payments are removed under [ADR 0053](./adr/0053-defer-payments-and-remove-billing.md).
+There is no billing mode, payment credential, webhook, or subscription Cron Job
+in the runtime contract. Historical database fields and migrations remain for
+compatibility. Reintroducing charging requires a separate reviewed decision.

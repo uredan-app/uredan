@@ -146,7 +146,7 @@ describe("planner sync route", () => {
       hasMore: false,
       serverNow: now.toISOString(),
       entitlement: {
-        state: "expired",
+        state: "read_only",
         canWrite: false,
         writeEndsAt: now.toISOString()
       }
@@ -163,7 +163,7 @@ describe("planner sync route", () => {
       {
         ownerId,
         entitlement: {
-          state: "expired",
+          state: "read_only",
           canWrite: false,
           writeEndsAt: now.toISOString()
         },
@@ -375,7 +375,7 @@ describe("planner sync route", () => {
       hasMore: false,
       serverNow: now.toISOString(),
       entitlement: {
-        state: "expired",
+        state: "read_only",
         canWrite: false,
         writeEndsAt: now.toISOString()
       }

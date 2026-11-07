@@ -263,7 +263,6 @@ describe("reminder delivery reconciliation", () => {
 
   it("keeps reminders eligible after the stored trial end during alpha", async () => {
     const now = new Date("2026-07-29T08:01:00.000Z");
-    vi.stubEnv("UREDAN_BILLING_MODE", "disabled");
     prepareWritableDelivery();
     deliveryMocks.getProfile.mockResolvedValue({ trialEndsAt: now });
     deliveryMocks.listSubscriptions.mockResolvedValue([activeSubscription()]);
@@ -391,14 +390,12 @@ describe("reminder delivery reconciliation", () => {
     );
   });
 
-  it("suspends a due reminder when the account has become read-only", async () => {
+  it("suspends a due reminder when its owner profile is missing", async () => {
     const now = new Date("2026-07-29T08:01:00.000Z");
     const current = dueReminder();
     deliveryMocks.claimDue.mockResolvedValue([current]);
     deliveryMocks.getTaskById.mockResolvedValue({ completedAt: null });
-    deliveryMocks.getProfile.mockResolvedValue({
-      trialEndsAt: now
-    });
+    deliveryMocks.getProfile.mockResolvedValue(null);
     deliveryMocks.getSubscription.mockResolvedValue(null);
     deliveryMocks.saveReminder.mockResolvedValue({ replayed: false });
 

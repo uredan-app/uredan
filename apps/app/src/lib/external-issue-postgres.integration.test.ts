@@ -198,7 +198,6 @@ describePostgres("authenticated browser/MCP retained Linear publication PostgreS
       operation: null
     });
     const row = await acknowledgement();
-    vi.stubEnv("UREDAN_BILLING_MODE", "live");
     await harness.queryRows(
       "update profiles set trial_started_at=$1,trial_ends_at=$2 where user_id=$3",
       [new Date("2026-09-01T00:00:00Z"), new Date("2026-09-04T00:00:00Z"), f.ownerId]
@@ -241,7 +240,6 @@ describePostgres("authenticated browser/MCP retained Linear publication PostgreS
     await harness.assertMigrationsApplied();
   }, 30000);
   beforeEach(async () => {
-    vi.stubEnv("UREDAN_BILLING_MODE", "disabled");
     vi.stubEnv("UREDAN_LINEAR_ENABLED", "true");
     vi.stubEnv("UREDAN_LINEAR_ISSUE_CREATE_ENABLED", "true");
     await harness.reset();
@@ -427,7 +425,6 @@ describePostgres("authenticated browser/MCP retained Linear publication PostgreS
   );
   it("returns retained state under expired entitlement while both adapters reject local recovery", async () => {
     await acknowledgement();
-    vi.stubEnv("UREDAN_BILLING_MODE", "live");
     await harness.queryRows(
       "update profiles set trial_started_at=$1,trial_ends_at=$2 where user_id=$3",
       [new Date("2026-09-01T00:00:00Z"), new Date("2026-09-04T00:00:00Z"), f.ownerId]

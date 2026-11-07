@@ -93,7 +93,6 @@ export function WebsiteFooter({
           <Link href="/#how-it-works">How it works</Link>
           <Link href="/#features">Features</Link>
           <Link href="/ai">AI access</Link>
-          <Link href="/#pricing">Pricing</Link>
           <Link href="/compare">Compare planners</Link>
           <a href={appUrl}>Open Uredan</a>
         </nav>
@@ -103,8 +102,6 @@ export function WebsiteFooter({
           <Link href="/support">Support</Link>
           <Link href="/terms">Terms</Link>
           <Link href="/privacy">Privacy</Link>
-          <Link href="/subscription-cancellation">Subscriptions &amp; cancellation</Link>
-          <Link href="/refunds">Refunds</Link>
         </nav>
 
         <WebsiteAppearanceControl />
@@ -167,7 +164,6 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
                 <Link href="/#how-it-works">How it works</Link>
                 <Link href="/#features">Features</Link>
                 <Link href="/ai">AI access</Link>
-                <Link href="/#pricing">Pricing</Link>
                 <Link href="/compare">Compare</Link>
                 <Link href="/#faq">FAQ</Link>
               </nav>

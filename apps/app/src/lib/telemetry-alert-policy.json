@@ -50,7 +50,11 @@
       "id": "webhook-failures",
       "title": "Webhook processing failing",
       "severity": "page",
-      "signal": { "event": "route_request", "route": "/api/billing/webhook", "outcome": "failed" },
+      "signal": {
+        "event": "route_request",
+        "route": "/api/integrations/github/webhook",
+        "outcome": "failed"
+      },
       "condition": "Two records in 15 minutes on any webhook route, including the GitHub and Google Calendar receivers.",
       "owner": "uredan-operations",
       "runbookAnchor": "#runbook-webhook-processing-failing"

@@ -7,10 +7,9 @@ import {
   type GmailAppsScriptCaptureRequestV1,
   type GmailCurrentMessageCaptureMutationPort
 } from "@uredan/application";
-import { evaluateEntitlement } from "@uredan/billing";
+import { alphaAccountAccess } from "@uredan/application";
 import {
   createProfileRepository,
-  createSubscriptionRepository,
   createTaskRepository,
   GmailProviderSubjectConnectionResolutionError,
   TaskConflictError,
@@ -26,7 +25,6 @@ import {
   resolveGmailIntegrationConfig,
   type GmailIntegrationEnvironment
 } from "./gmail-integration-config";
-import { getBillingMode } from "./runtime";
 import { dateInTimeZone } from "./zoned-date";
 
 type DestinationMetadata = Readonly<{
@@ -134,13 +132,10 @@ export function createGmailCaptureApplicationPort(
   environment: GmailIntegrationEnvironment = process.env,
   dependencies: Readonly<{
     profiles?: Pick<ReturnType<typeof createProfileRepository>, "get">;
-    subscriptions?: Pick<ReturnType<typeof createSubscriptionRepository>, "getForOwner">;
     tasks?: Pick<ReturnType<typeof createTaskRepository>, "createFromGmailCurrentMessage">;
-    billingMode?: ReturnType<typeof getBillingMode>;
   }> = {}
 ): GmailCaptureApplicationPort {
   const profiles = dependencies.profiles ?? createProfileRepository();
-  const subscriptions = dependencies.subscriptions ?? createSubscriptionRepository();
   const tasks =
     dependencies.tasks ??
     createTaskRepository(undefined, {
@@ -217,15 +212,10 @@ export function createGmailCaptureApplicationPort(
         clock: () => new Date(input.capturedAt),
         mutations: mutationPort(input),
         entitlements: {
-          async canWrite(ownerId, now) {
+          async canWrite(ownerId) {
             const profile = await profiles.get(ownerId);
             if (!profile) return false;
-            return evaluateEntitlement({
-              trialEndsAt: profile.trialEndsAt,
-              subscription: await subscriptions.getForOwner(ownerId),
-              unlimitedAlphaAccess: (dependencies.billingMode ?? getBillingMode()) === "disabled",
-              now
-            }).canWrite;
+            return alphaAccountAccess(profile.timezone).canWrite;
           }
         }
       });

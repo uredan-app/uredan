@@ -158,7 +158,6 @@ export function bootstrap(
       avatarUrl: null,
       timeZone: "Europe/Zagreb"
     },
-    billingMode: "mock",
     mode: "mock",
     offlineAccessEndsAt: "2026-08-27T12:00:00.000Z",
     ...overrides

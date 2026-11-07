@@ -32,11 +32,7 @@ export default function PrivacyPage() {
 
       <section>
         <h2>1. Who controls your information</h2>
-        <p>
-          Uredan is responsible for the personal information used to operate the planner. For a paid
-          purchase, the merchant of record identified at checkout independently processes payment,
-          tax, and transaction information under its own privacy terms.
-        </p>
+        <p>Uredan is responsible for the personal information used to operate the planner.</p>
       </section>
 
       <section>
@@ -49,11 +45,6 @@ export default function PrivacyPage() {
           <li>
             <strong>Planner content:</strong> task titles, notes, completion state, dates, ordering,
             estimates, and preferences such as timezone and appearance choices.
-          </li>
-          <li>
-            <strong>Subscription information:</strong> customer and subscription identifiers, plan,
-            status, renewal date, and cancellation state. We do not receive or store your full card
-            number.
           </li>
           <li>
             <strong>Technical information:</strong> security logs, device and browser information,
@@ -121,7 +112,7 @@ export default function PrivacyPage() {
             archives, labels, or otherwise changes Gmail content.
           </li>
           <li>Deliver browser reminders that you explicitly enable.</li>
-          <li>Administer alpha access, future trials, subscriptions, and customer support.</li>
+          <li>Administer alpha access and customer support.</li>
           <li>Secure, debug, and improve service reliability.</li>
           <li>Meet legal, tax, accounting, and fraud-prevention obligations.</li>
         </ul>
@@ -323,11 +314,11 @@ export default function PrivacyPage() {
         <p>
           Outside the protected OpenAI client, explicit owner-directed local exports, and other
           recipients and limited circumstances listed above, Uredan does not disclose Google user
-          data to external AI clients, Stripe, browser push services, unrelated integration
-          providers, advertisers, data brokers, information resellers, or credit and lending
-          providers. We do not sell it or use or transfer it for advertising, credit decisions, or
-          lending. We do not use or transfer Google user data to develop, improve, or train
-          generalized or non-personalized artificial-intelligence or machine-learning models.
+          data to external AI clients, browser push services, unrelated integration providers,
+          advertisers, data brokers, information resellers, or credit and lending providers. We do
+          not sell it or use or transfer it for advertising, credit decisions, or lending. We do not
+          use or transfer Google user data to develop, improve, or train generalized or
+          non-personalized artificial-intelligence or machine-learning models.
         </p>
         <p>
           Uredan&apos;s use and transfer of information received from Google Workspace APIs adheres
@@ -351,20 +342,17 @@ export default function PrivacyPage() {
           sign-in, optional Google Calendar authorization and data access, and separately gated
           Gmail authorization, explicit current-message capture, and draft creation; WorkOS for
           optional external-client authorization; Vercel AI Gateway and OpenAI for the optional
-          bounded task suggestions described in section 4; and Stripe Managed Payments for checkout,
-          subscriptions, payment processing, tax, and merchant-of-record services. A separately
-          authorized ChatGPT or Codex client operates under OpenAI&apos;s terms during the protected
-          owner-cohort validation described in section 4. Other MCP clients and public MCP setup
-          remain unavailable. Explicit local task exports follow the review boundary described in
-          section 4. If you enable browser reminders, your browser&apos;s push service also
-          processes the subscription endpoint and delivery request. They process information under
-          their own terms or our instructions, depending on their role.
+          bounded task suggestions described in section 4. A separately authorized ChatGPT or Codex
+          client operates under OpenAI&apos;s terms during the protected owner-cohort validation
+          described in section 4. Other MCP clients and public MCP setup remain unavailable.
+          Explicit local task exports follow the review boundary described in section 4. If you
+          enable browser reminders, your browser&apos;s push service also processes the subscription
+          endpoint and delivery request. They process information under their own terms or our
+          instructions, depending on their role.
         </p>
         <p>
           Only the recipients and limited circumstances identified in section 4 receive Google user
-          data. Stripe and browser push services do not receive Google user data from Uredan. Uredan
-          does not prefill Stripe Checkout with your Google-authenticated account email; you provide
-          purchase contact and payment details directly to Stripe.
+          data. Browser push services do not receive Google user data from Uredan.
         </p>
       </section>
 
@@ -374,11 +362,10 @@ export default function PrivacyPage() {
           Planner data is kept while your account remains open. When you delete the account, we
           delete or de-identify product data within a reasonable operational period, subject to
           backups and records we must retain for security, dispute resolution, tax, accounting, or
-          other legal obligations. Payment records may be retained separately by the merchant of
-          record. Our database provider keeps point-in-time restore history for a limited window,
-          currently at least seven days, so deleted planner data remains in that restore history
-          until the window passes. A data export you download is your own copy; deleting your
-          account does not remove a file already saved to your device.
+          other legal obligations. Our database provider keeps point-in-time restore history for a
+          limited window, currently at least seven days, so deleted planner data remains in that
+          restore history until the window passes. A data export you download is your own copy;
+          deleting your account does not remove a file already saved to your device.
         </p>
         <p>
           Google Calendar event projections are limited to the planning window around today. An
@@ -471,29 +458,28 @@ export default function PrivacyPage() {
           object to, or receive a portable copy of personal information, and to complain to a
           data-protection authority. You can change planner information directly. In account
           settings you can download a portable, machine-readable JSON copy of your tasks, Lists,
-          labels, statuses, planning preferences, and subscription status, and delete your account.
-          The export excludes sign-in credentials, connected-account tokens, payment details, and
-          attachment file contents, and remains available when your planner is read-only. When AI
-          access is available to you, a client you authorized with both task and preference read
-          permissions can request the same copy. You can choose individual calendars, disconnect a
-          Google Calendar account in Integrations, and also revoke Uredan in your Google Account
-          access controls. If the separately gated Gmail connection is available to you, you decide
-          whether to connect each account, whether to invoke current-message capture for a message
-          already in view, and whether to request its separate restricted draft permission. You can
-          remove a retained Gmail source link without changing Gmail. Disconnect first purges
-          retained encrypted commands and removes the local connection. Only after that local
-          cleanup succeeds does Uredan ask Google to revoke the grant. When Google cannot confirm
-          remote revocation, Uredan reports it as unconfirmed rather than claiming success, and you
-          can revoke Uredan directly in Google Account access controls. A local cleanup failure
-          keeps the connection and skips remote revocation rather than claiming that it was removed.
-          Denying or revoking draft permission leaves ordinary Uredan tasks unchanged. You may also
-          revoke an authorized MCP client in Settings; its ninth external-draft permission does not
-          bypass the Gmail connection, rollout, exact review, or confirmation requirements. When
-          built-in task suggestions are available, you choose whether to request a manual
-          suggestion; automatic new-task duration is on by default and can be disabled in Planning
-          settings. You can disable browser reminders in Uredan settings and in your browser or
-          operating system. Use <Link href="/support">Uredan support</Link> for another privacy
-          request.
+          labels, statuses, and planning preferences, and delete your account. The export excludes
+          sign-in credentials, connected-account tokens and attachment file contents, and remains
+          available when your planner is read-only. When AI access is available to you, a client you
+          authorized with both task and preference read permissions can request the same copy. You
+          can choose individual calendars, disconnect a Google Calendar account in Integrations, and
+          also revoke Uredan in your Google Account access controls. If the separately gated Gmail
+          connection is available to you, you decide whether to connect each account, whether to
+          invoke current-message capture for a message already in view, and whether to request its
+          separate restricted draft permission. You can remove a retained Gmail source link without
+          changing Gmail. Disconnect first purges retained encrypted commands and removes the local
+          connection. Only after that local cleanup succeeds does Uredan ask Google to revoke the
+          grant. When Google cannot confirm remote revocation, Uredan reports it as unconfirmed
+          rather than claiming success, and you can revoke Uredan directly in Google Account access
+          controls. A local cleanup failure keeps the connection and skips remote revocation rather
+          than claiming that it was removed. Denying or revoking draft permission leaves ordinary
+          Uredan tasks unchanged. You may also revoke an authorized MCP client in Settings; its
+          ninth external-draft permission does not bypass the Gmail connection, rollout, exact
+          review, or confirmation requirements. When built-in task suggestions are available, you
+          choose whether to request a manual suggestion; automatic new-task duration is on by
+          default and can be disabled in Planning settings. You can disable browser reminders in
+          Uredan settings and in your browser or operating system. Use{" "}
+          <Link href="/support">Uredan support</Link> for another privacy request.
         </p>
       </section>
 

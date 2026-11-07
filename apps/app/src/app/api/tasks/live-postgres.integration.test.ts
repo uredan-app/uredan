@@ -191,7 +191,6 @@ async function persistedTasks(): Promise<PersistedTask[]> {
 describePostgres("canonical planner-range route with disposable PostgreSQL", () => {
   beforeAll(async () => {
     vi.stubEnv("UREDAN_AUTH_MODE", "test");
-    vi.stubEnv("UREDAN_BILLING_MODE", "live");
     vi.stubEnv("UREDAN_TEST_AUTH_SECRET", authSecret);
     vi.stubEnv("RATE_LIMIT_SECRET", rateLimitSecret);
     harness = await createPostgresTestHarness();
@@ -445,7 +444,7 @@ describePostgres("canonical planner-range route with disposable PostgreSQL", () 
     expect(response.status).toBe(401);
   });
 
-  it("enforces session authority and the exact trial mutation boundary", async () => {
+  it("enforces session authority and permits alpha writes beyond legacy trial dates", async () => {
     const trialStartedAt = new Date("2026-08-10T10:00:00.000Z");
     const trialEndsAt = new Date("2026-08-13T10:00:00.000Z");
     const task = await createTask(
@@ -552,8 +551,8 @@ describePostgres("canonical planner-range route with disposable PostgreSQL", () 
       ),
       taskContext(task.id)
     );
-    expect(atExpiry.status).toBe(403);
-    await expect(atExpiry.json()).resolves.toMatchObject({ code: "read_only" });
+    expect(atExpiry.status).toBe(200);
+    const atExpiryTask = ((await atExpiry.json()) as { task: RouteTask }).task;
 
     const afterExpiry = await mutateVersionedTask(
       routeRequest(
@@ -562,30 +561,26 @@ describePostgres("canonical planner-range route with disposable PostgreSQL", () 
         ownerA,
         {
           mutationId: mutationId(7),
-          expectedVersion: beforeExpiryTask.version,
-          action: "trash"
+          expectedVersion: atExpiryTask.version,
+          action: "update",
+          values: { title: "Alpha edit after old boundary" }
         },
         new Date(trialEndsAt.getTime() + 1)
       ),
       taskContext(task.id)
     );
-    expect(afterExpiry.status).toBe(403);
-    await expect(afterExpiry.json()).resolves.toMatchObject({ code: "read_only" });
-
-    const readOnlyRange = await GET(
+    expect(afterExpiry.status).toBe(200);
+    const afterExpiryTask = ((await afterExpiry.json()) as { task: RouteTask }).task;
+    const readableRange = await GET(
       request(ownerA, {
         startDate: "2026-08-20",
         now: new Date(trialEndsAt.getTime() + 1)
       })
     );
-    expect(readOnlyRange.status).toBe(200);
-    await expect(readOnlyRange.json()).resolves.toMatchObject({
+    expect(readableRange.status).toBe(200);
+    await expect(readableRange.json()).resolves.toMatchObject({
       tasks: [
-        {
-          id: task.id,
-          title: "Last writable edit",
-          version: beforeExpiryTask.version
-        }
+        { id: task.id, title: "Alpha edit after old boundary", version: afterExpiryTask.version }
       ]
     });
 
@@ -634,10 +629,10 @@ describePostgres("canonical planner-range route with disposable PostgreSQL", () 
        where user_id = $1`,
       [ownerA]
     );
-    expect(profile).toEqual({ trialStartedAt, trialEndsAt });
+    expect(profile).toEqual({ trialStartedAt: null, trialEndsAt: null });
     expect((await persistedTasks()).find(({ id }) => id === task.id)).toMatchObject({
-      title: "Last writable edit",
-      version: beforeExpiryTask.version,
+      title: "Alpha edit after old boundary",
+      version: afterExpiryTask.version,
       trashed: false
     });
   });

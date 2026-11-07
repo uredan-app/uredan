@@ -74,14 +74,12 @@ describe("Gmail capture server composition", () => {
       result: "created" as const
     }));
     const application = createGmailCaptureApplicationPort(environment(), {
-      billingMode: "disabled",
       profiles: {
         get: vi.fn(async () => ({
           timezone: "Europe/Zagreb",
           trialEndsAt: new Date("2020-01-01T00:00:00.000Z")
         }))
       } as never,
-      subscriptions: { getForOwner: vi.fn(async () => null) },
       tasks: { createFromGmailCurrentMessage }
     });
 
@@ -122,14 +120,12 @@ describe("Gmail capture server composition", () => {
 
   it("maps a repository duplicate to the public already-added result", async () => {
     const application = createGmailCaptureApplicationPort(environment(), {
-      billingMode: "disabled",
       profiles: {
         get: vi.fn(async () => ({
           timezone: "Europe/Zagreb",
           trialEndsAt: new Date("2020-01-01T00:00:00.000Z")
         }))
       } as never,
-      subscriptions: { getForOwner: vi.fn(async () => null) },
       tasks: {
         createFromGmailCurrentMessage: vi.fn(async () => ({
           taskId,

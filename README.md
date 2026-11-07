@@ -67,12 +67,12 @@ credentials are needed:
 
 ## Project layout
 
-| Folder           | What lives there                                 |
-| ---------------- | ------------------------------------------------ |
-| `apps/app`       | The planner                                      |
-| `apps/web`       | The public website                               |
-| `apps/storybook` | Component workshop                               |
-| `packages/`      | Shared UI, brand, data, auth, billing, and logic |
+| Folder           | What lives there                        |
+| ---------------- | --------------------------------------- |
+| `apps/app`       | The planner                             |
+| `apps/web`       | The public website                      |
+| `apps/storybook` | Component workshop                      |
+| `packages/`      | Shared UI, brand, data, auth, and logic |
 
 ## Learn more
 

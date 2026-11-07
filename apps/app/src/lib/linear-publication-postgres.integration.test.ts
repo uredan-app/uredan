@@ -199,7 +199,6 @@ describePostgres(
       });
       vi.stubEnv("UREDAN_LINEAR_ENABLED", "true");
       vi.stubEnv("UREDAN_LINEAR_ISSUE_CREATE_ENABLED", "true");
-      vi.stubEnv("UREDAN_BILLING_MODE", "disabled");
       vi.stubEnv("UREDAN_LINEAR_ROLLOUT_OWNER_IDS", f.ownerId);
       metadataAt = new Date(Date.now() - 60_000).toISOString();
       changedDefault = lost = absent = wrongIdentity = false;
@@ -479,7 +478,6 @@ describePostgres(
       if (kind === "create_gate") vi.stubEnv("UREDAN_LINEAR_ISSUE_CREATE_ENABLED", "false");
       if (kind === "read_gate") vi.stubEnv("UREDAN_LINEAR_ENABLED", "false");
       if (kind === "read_only") {
-        vi.stubEnv("UREDAN_BILLING_MODE", "live");
         await harness.queryRows(
           "update profiles set trial_started_at=$1,trial_ends_at=$2 where user_id=$3",
           [new Date("2026-09-01"), new Date("2026-09-04"), f.ownerId]
@@ -608,7 +606,6 @@ describePostgres(
     it("persists acknowledgement before local linking and finishes locally after disconnect and both kill switches", async () => {
       const input = await reviewed();
       creationEffect = async () => {
-        vi.stubEnv("UREDAN_BILLING_MODE", "live");
         await harness.queryRows(
           "update profiles set trial_started_at=$1,trial_ends_at=$2 where user_id=$3",
           [new Date("2026-09-01"), new Date("2026-09-04"), f.ownerId]
@@ -628,7 +625,6 @@ describePostgres(
       await harness.queryRows("delete from integration_connections where owner_id=$1", [f.ownerId]);
       vi.stubEnv("UREDAN_LINEAR_ISSUE_CREATE_ENABLED", "false");
       vi.stubEnv("UREDAN_LINEAR_ENABLED", "false");
-      vi.stubEnv("UREDAN_BILLING_MODE", "disabled");
       const count = requests.length;
       expect(await (await recoverBrowser(input)).json()).toMatchObject({ status: "linked" });
       expect(requests.length).toBe(count);

@@ -2,7 +2,6 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
 import PrivacyPage from "../privacy/page";
-import RefundsPage from "../refunds/page";
 import TermsPage from "../terms/page";
 import SupportPage, { metadata } from "./page";
 
@@ -21,8 +20,8 @@ describe("public support page", () => {
     expect(html).toContain('href="/ai"');
     expect(html).toContain("remain unavailable");
     expect(html).not.toContain("during Google OAuth verification");
-    expect(html).toContain('href="/subscription-cancellation"');
-    expect(html).toContain('href="/refunds"');
+    expect(html).not.toContain('href="/subscription-cancellation"');
+    expect(html).not.toContain('href="/refunds"');
     expect(html).toContain('href="/privacy"');
     expect(html).toContain("Do not send passwords");
     expect(html).not.toMatch(/client_secret=|Bearer ey|owner_id=/i);
@@ -35,11 +34,7 @@ describe("public support page", () => {
   });
 
   it("replaces account-only contact copy in public legal pages", () => {
-    for (const page of [
-      <TermsPage key="terms" />,
-      <PrivacyPage key="privacy" />,
-      <RefundsPage key="refunds" />
-    ]) {
+    for (const page of [<TermsPage key="terms" />, <PrivacyPage key="privacy" />]) {
       const html = renderToStaticMarkup(page);
 
       expect(html).toContain('href="/support"');

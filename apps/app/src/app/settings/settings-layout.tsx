@@ -21,7 +21,6 @@ import {
   BlocksIcon,
   CircleUserRoundIcon,
   Clock3Icon,
-  CreditCardIcon,
   PaletteIcon,
   ShieldCheckIcon,
   UserRoundCogIcon,
@@ -50,7 +49,6 @@ const settingsSectionDefinitions = [
     icon: BlocksIcon,
     requiresIntegration: true
   },
-  { id: "subscription", label: settingsSectionLabels.subscription, icon: CreditCardIcon },
   {
     id: "ai-access",
     label: settingsSectionLabels["ai-access"],
@@ -109,8 +107,7 @@ export function SettingsLayout({
         <header data-settings-header>
           <h1 className="text-3xl font-semibold tracking-tight">Settings</h1>
           <p className="mt-2 text-sm text-muted-foreground">
-            Manage your profile, planning preferences, appearance, integrations, plan, and Uredan
-            account.
+            Manage your profile, planning preferences, appearance, integrations, and Uredan account.
           </p>
         </header>
 
@@ -121,7 +118,10 @@ export function SettingsLayout({
               if (value) router.push(settingsSectionPath(value as SettingsSectionId));
             }}
           >
-            <SelectTrigger className="w-full" aria-label="Settings section">
+            <SelectTrigger
+              className="w-full"
+              aria-label={`Settings section: ${settingsSectionLabels[activeSection]}`}
+            >
               <SelectValue>{settingsSectionLabels[activeSection]}</SelectValue>
             </SelectTrigger>
             <SelectContent align="start">

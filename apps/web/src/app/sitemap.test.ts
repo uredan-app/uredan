@@ -56,7 +56,7 @@ describe("website sitemap", () => {
       lastModified: new Date("2026-09-01T00:00:00.000Z")
     });
 
-    for (const path of ["/terms", "/refunds"]) {
+    for (const path of ["/terms"]) {
       expect(entries.find(({ url }) => url.endsWith(path))).toMatchObject({
         lastModified: new Date("2026-08-25T00:00:00.000Z")
       });

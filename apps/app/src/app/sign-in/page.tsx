@@ -65,7 +65,7 @@ async function SignInContent({
         </Link>
         <h1 className="mt-7 text-2xl font-semibold tracking-tight">Make space for now.</h1>
         <p className="mt-2 text-sm leading-6 text-muted-foreground">
-          Sign in for free alpha access. There is no time limit until subscriptions launch.
+          Sign in for free alpha access. There is no time limit.
         </p>
         <SignInClient returnTo={returnTo} mock={isMockAuthMode()} />
         <p className="mt-6 text-center text-xs leading-5 text-muted-foreground">

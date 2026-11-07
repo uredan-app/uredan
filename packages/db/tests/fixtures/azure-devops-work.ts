@@ -56,7 +56,7 @@ function resourceIdentity(
 export async function seedAzureOwners(harness: PostgresTestHarness, owners: readonly string[]) {
   await harness.seedAuthUsers(owners);
   for (const userId of owners)
-    await createProfileRepository(harness.database).ensureWithTrial({
+    await createProfileRepository(harness.database).ensure({
       userId,
       timezone: "Europe/Zagreb",
       now: new Date("2026-10-01T00:00:00.000Z")

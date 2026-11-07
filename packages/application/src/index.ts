@@ -1,3 +1,4 @@
+export { alphaAccountAccess } from "./access";
 export {
   accountExportCapabilityRegistry,
   calendarCapabilityIds,

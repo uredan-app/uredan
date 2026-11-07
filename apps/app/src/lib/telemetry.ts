@@ -16,7 +16,6 @@ export type TelemetryEvent = (typeof TELEMETRY_EVENTS)[number];
 
 export const TELEMETRY_ERROR_CODES = [
   "auth_required",
-  "billing_unavailable",
   "conflict",
   "dependency_unavailable",
   "forbidden",
@@ -150,7 +149,6 @@ const DETAIL_KEYS = new Set<string>(TELEMETRY_DETAIL_KEYS);
 const ERROR_CODES = new Set<string>(TELEMETRY_ERROR_CODES);
 
 const ERROR_NAME_CODES: Readonly<Record<string, TelemetryErrorCode>> = {
-  BillingUnavailableError: "billing_unavailable",
   PlannerAuthenticationError: "auth_required",
   PlannerReadOnlyError: "forbidden",
   RateLimitExceededError: "rate_limited",
@@ -176,7 +174,7 @@ const STATUS_CODES: ReadonlyArray<readonly [number, TelemetryErrorCode]> = [
 /**
  * Maps a thrown value to the stable code an operator and an alert query use.
  * Error names are matched instead of classes so telemetry stays free of
- * database, billing, and application imports.
+ * database and application imports.
  */
 export function telemetryErrorCode(error: unknown, status: number): TelemetryErrorCode | null {
   if (error instanceof Error) {

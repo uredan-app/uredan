@@ -10,4 +10,3 @@ export * from "./task-sync";
 export * from "./task-system-inputs";
 export * from "./timezone";
 export * from "./linear-work-inputs";
-export * from "./trial";

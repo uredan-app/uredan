@@ -28,7 +28,6 @@ appendFileSync(process.env.FIXTURE_RECEIPT, JSON.stringify({
   web: process.env.NEXT_PUBLIC_WEB_URL,
   metadata: process.env.UREDAN_E2E_WEB_METADATA_URL,
   auth: process.env.UREDAN_AUTH_MODE,
-  billing: process.env.UREDAN_BILLING_MODE,
   mcp: process.env.UREDAN_MCP_ENABLED,
   vercel: process.env.VERCEL_ENV ?? null
 }) + "\\n");
@@ -47,7 +46,6 @@ if (args[0] === "build:products") process.exit(Number(process.env.FIXTURE_BUILD_
       UREDAN_E2E_SERVER_MODE: "production",
       VERCEL_ENV: "preview",
       UREDAN_AUTH_MODE: "live",
-      UREDAN_BILLING_MODE: "live",
       UREDAN_MCP_ENABLED: "true",
       UREDAN_E2E_WEB_METADATA_URL: "https://stale.invalid",
       ...overrides
@@ -81,7 +79,6 @@ it("builds and tests matching loopback origins without Preview migrations or liv
       web: "http://localhost:13401",
       metadata: "http://localhost:13401",
       auth: "mock",
-      billing: "mock",
       mcp: "false",
       vercel: null
     });

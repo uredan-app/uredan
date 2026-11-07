@@ -213,7 +213,7 @@ export default function ComparePage() {
       <section className="final-cta comparison-final-cta">
         <div className="site-shell final-cta__inner">
           <h2>Prefer the quieter planning model?</h2>
-          <p>Start free during alpha with no card and no time limit until subscriptions launch.</p>
+          <p>Start free during alpha with no time limit.</p>
           <a className="button button--primary" href={appUrl}>
             Start planning
             <ArrowRight aria-hidden="true" size={17} />
