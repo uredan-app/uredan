@@ -108,7 +108,7 @@ describePostgres("planner sync route with disposable PostgreSQL", () => {
     await harness.seedAuthUsers([ownerId]);
   });
 
-  it("pulls nonempty work-session history without internal fields, including when read-only", async () => {
+  it("pulls nonempty work-session history without internal fields, past a legacy trial end", async () => {
     const foreignOwnerId = "10000000-0000-4000-8000-000000000009";
     await harness.seedAuthUsers([foreignOwnerId]);
     const profiles = createProfileRepository(harness.database);
@@ -183,7 +183,7 @@ describePostgres("planner sync route with disposable PostgreSQL", () => {
     );
     expect(readOnlyResponse.status).toBe(200);
     const readOnlyBody = plannerSyncResponseSchema.parse(await readOnlyResponse.json());
-    expect(readOnlyBody.entitlement.canWrite).toBe(false);
+    expect(readOnlyBody.entitlement.canWrite).toBe(true);
     expect(readOnlyBody.changes).toMatchObject([
       {
         kind: "upsert",

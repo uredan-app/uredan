@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import {
   ApplicationError,
+  alphaAccountAccess,
   createApplicationService,
   createTrustedApplicationPrincipal,
   type ApplicationPorts,
@@ -95,6 +96,23 @@ function principal(scopes: Parameters<typeof createTrustedApplicationPrincipal>[
 }
 
 describe("application service", () => {
+  it("accepts alpha access through the strict read and mutation boundary", async () => {
+    const applicationPorts = ports();
+    applicationPorts.accounts.getAccess = vi.fn(async () => alphaAccountAccess("Pacific/Auckland"));
+    const service = createApplicationService(applicationPorts, { now: () => now });
+    const owner = principal(["tasks:read", "tasks:write"]);
+    await expect(service.listTasks(owner, {})).resolves.toMatchObject({
+      context: { readOnly: false }
+    });
+    await expect(service.createTask(owner, { title: "Alpha task" })).resolves.toMatchObject({
+      task: { title: "Alpha task" }
+    });
+    expect(applicationPorts.tasks.create).toHaveBeenCalledWith(
+      ownerId,
+      expect.objectContaining({ title: "Alpha task" })
+    );
+  });
+
   it("defaults to the persisted local 7-day range plus Braindump", async () => {
     const list = vi.fn(async () => ({
       tasks: [task(taskA, todayPlacement)],

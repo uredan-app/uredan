@@ -77,6 +77,7 @@ const accessRecordSchema = z
     canWrite: z.boolean(),
     entitlementState: z.enum(["trialing", "active", "canceling", "past_due_grace", "read_only"]),
     entitlementReason: z.enum([
+      "alpha",
       "trial",
       "paid",
       "canceling",

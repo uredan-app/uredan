@@ -600,7 +600,7 @@ describePostgres("Linear capture browser/MCP PostgreSQL parity", () => {
       expect(await counts()).toEqual({ tasks: 1, links: 1, receipts: 1, changes: 1 });
     }
   );
-  it("keeps provenance readable but rejects new capture and committed replay after entitlement expires", async () => {
+  it("keeps alpha capture, replay, and provenance available past a retained trial end", async () => {
     const input = await request();
     const created = await (await post(input)).json();
     const next = await request("project");
@@ -609,11 +609,11 @@ describePostgres("Linear capture browser/MCP PostgreSQL parity", () => {
       [new Date("2026-09-01T00:00:00Z"), new Date("2026-09-04T00:00:00Z"), f.ownerId]
     );
     for (const body of [input, next]) {
-      expect((await post(body)).status).toBe(403);
-      expect((await tool("work_item_create_task_v2", body)).isError).toBe(true);
+      expect((await post(body)).ok).toBe(true);
+      expect((await tool("work_item_create_task_v2", body)).isError).not.toBe(true);
     }
-    expect(state.calls).toBe(1);
-    expect(await counts()).toEqual({ tasks: 1, links: 1, receipts: 1, changes: 1 });
+    expect(state.calls).toBe(2);
+    expect(await counts()).toEqual({ tasks: 2, links: 2, receipts: 2, changes: 2 });
     expect(
       (
         await sources(browser(`/api/task-system/tasks/${created.taskId}/external-source/v2`), {

@@ -110,7 +110,7 @@ describePostgres("account export runtime with disposable PostgreSQL", () => {
     await harness.reset();
     await harness.seedAuthUsers([ownerId, otherOwnerId]);
     for (const userId of [ownerId, otherOwnerId]) {
-      // A trial that ended a month ago makes both planners read-only.
+      // Retained trial dates must not restrict alpha access or exports.
       await createProfileRepository(harness.database).ensure({
         userId,
         now: new Date("2026-10-01T08:00:00.000Z")
@@ -118,7 +118,7 @@ describePostgres("account export runtime with disposable PostgreSQL", () => {
     }
   });
 
-  it("exports a strict v1 document for a read-only owner without other owners' data", async () => {
+  it("exports a strict v1 document for an alpha owner without other owners' data", async () => {
     const mine = await seed(ownerId, "Mine");
     await seed(otherOwnerId, "Theirs");
     const principal = createTrustedBrowserPrincipal(ownerId);

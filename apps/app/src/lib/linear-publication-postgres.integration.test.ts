@@ -452,7 +452,6 @@ describePostgres(
       "cohort",
       "create_gate",
       "read_gate",
-      "read_only",
       "completed"
     ])("rejects changed %s after preparation before publication", async (kind) => {
       const input = await reviewed();
@@ -477,12 +476,6 @@ describePostgres(
       if (kind === "cohort") vi.stubEnv("UREDAN_LINEAR_ROLLOUT_OWNER_IDS", f.viewerId);
       if (kind === "create_gate") vi.stubEnv("UREDAN_LINEAR_ISSUE_CREATE_ENABLED", "false");
       if (kind === "read_gate") vi.stubEnv("UREDAN_LINEAR_ENABLED", "false");
-      if (kind === "read_only") {
-        await harness.queryRows(
-          "update profiles set trial_started_at=$1,trial_ends_at=$2 where user_id=$3",
-          [new Date("2026-09-01"), new Date("2026-09-04"), f.ownerId]
-        );
-      }
       if (kind === "completed") {
         await createTaskRepository().setCompletion(f.ownerId, task.id, true);
       }
@@ -603,32 +596,43 @@ describePostgres(
         expect(exactCount).toBe(["fingerprint", "read_gate"].includes(kind) ? 0 : 1);
       }
     );
-    it("persists acknowledgement before local linking and finishes locally after disconnect and both kill switches", async () => {
+    it("recovers a local link failure after acknowledgement, disconnect, and both kill switches", async () => {
       const input = await reviewed();
       creationEffect = async () => {
         await harness.queryRows(
-          "update profiles set trial_started_at=$1,trial_ends_at=$2 where user_id=$3",
-          [new Date("2026-09-01"), new Date("2026-09-04"), f.ownerId]
+          `create function test_block_linear_source_link() returns trigger language plpgsql as $$
+             begin raise exception 'synthetic local link outage'; end $$`
+        );
+        await harness.queryRows(
+          `create trigger test_block_linear_source_link before insert on task_integration_source_links
+           for each row execute function test_block_linear_source_link()`
         );
       };
-      expect(await (await publishBrowser(input)).json()).toMatchObject({
-        status: "link_pending",
-        issue: { issueIdentifier: "SYN-23" }
-      });
-      expect(await counts()).toEqual({ operations: 1, sources: 0 });
-      expect(
-        (await createLinearIssuePublicationRepository().getForTask(f.ownerId, {
-          taskId: input.taskId,
-          operationId: input.operationId
-        }))!.state
-      ).toBe("provider_acknowledged");
-      await harness.queryRows("delete from integration_connections where owner_id=$1", [f.ownerId]);
-      vi.stubEnv("UREDAN_LINEAR_ISSUE_CREATE_ENABLED", "false");
-      vi.stubEnv("UREDAN_LINEAR_ENABLED", "false");
-      const count = requests.length;
-      expect(await (await recoverBrowser(input)).json()).toMatchObject({ status: "linked" });
-      expect(requests.length).toBe(count);
-      expect(await counts()).toEqual({ operations: 1, sources: 1 });
+      try {
+        expect(await (await publishBrowser(input)).json()).toMatchObject({
+          status: "link_pending",
+          issue: { issueIdentifier: "SYN-23" }
+        });
+        expect(await counts()).toEqual({ operations: 1, sources: 0 });
+        expect(
+          (await createLinearIssuePublicationRepository().getForTask(f.ownerId, {
+            taskId: input.taskId,
+            operationId: input.operationId
+          }))!.state
+        ).toBe("provider_acknowledged");
+        await harness.queryRows("drop function test_block_linear_source_link() cascade");
+        await harness.queryRows("delete from integration_connections where owner_id=$1", [
+          f.ownerId
+        ]);
+        vi.stubEnv("UREDAN_LINEAR_ISSUE_CREATE_ENABLED", "false");
+        vi.stubEnv("UREDAN_LINEAR_ENABLED", "false");
+        const count = requests.length;
+        expect(await (await recoverBrowser(input)).json()).toMatchObject({ status: "linked" });
+        expect(requests.length).toBe(count);
+        expect(await counts()).toEqual({ operations: 1, sources: 1 });
+      } finally {
+        await harness.queryRows("drop function if exists test_block_linear_source_link() cascade");
+      }
     });
     it("isolates a known receipt and publisher from a second authenticated synthetic owner", async () => {
       const input = await reviewed();
