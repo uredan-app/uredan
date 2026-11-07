@@ -207,6 +207,11 @@ export function validateRecoveryContractSources(root = repositoryRoot) {
           `${RECOVERY_DOCUMENT} ${position} claims an evidence version the drill script cannot produce.`
         );
       }
+      if (Number(cells[2]) === 0 && cells[4] !== "fail") {
+        violations.push(
+          `${RECOVERY_DOCUMENT} ${position} uses setup-failure evidence version 0 with a non-failing verdict.`
+        );
+      }
       if (digests.has(cells[3])) {
         violations.push(`${RECOVERY_DOCUMENT} ${position} repeats an earlier evidence digest.`);
       }

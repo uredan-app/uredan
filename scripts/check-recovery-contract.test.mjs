@@ -173,6 +173,29 @@ describe("recovery contract sources", () => {
     expect(result).toMatchObject({ drills: 0, proven: false });
   });
 
+  it("records a failed setup without claiming database verification", () => {
+    const root = fixture({
+      document: recoveryDocument({ ledgerRows: [ledgerRow({ version: "0", verdict: "fail" })] })
+    });
+
+    expect(validateRecoveryContractSources(root)).toMatchObject({
+      drills: 1,
+      proven: false,
+      teardownPending: false,
+      violations: []
+    });
+  });
+
+  it("refuses a passing receipt for a setup that never reached verification", () => {
+    const root = fixture({
+      document: recoveryDocument({ ledgerRows: [ledgerRow({ version: "0" })] })
+    });
+
+    expect(validateRecoveryContractSources(root).violations).toContain(
+      "docs/recovery.md drill ledger row 1 uses setup-failure evidence version 0 with a non-failing verdict."
+    );
+  });
+
   it("reports pending teardown", () => {
     const root = fixture({
       document: recoveryDocument({ ledgerRows: [ledgerRow({ teardown: "pending" })] })
