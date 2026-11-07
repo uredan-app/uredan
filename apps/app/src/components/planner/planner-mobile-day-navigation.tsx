@@ -72,7 +72,7 @@ export function PlannerMobileDayNavigation({
       <div className="shrink-0 border-r border-border px-1 py-1">
         <button
           type="button"
-          aria-label={`Weekly backlog for ${format(parseISO(startDate), "MMMM d, yyyy")}`}
+          aria-label={`Weekly backlog for ${format(parseISO(startDate), "MMMM d, yyyy")}: Backlog ${backlogRemainingMinutes === null ? "—" : formatPlannedDuration(backlogRemainingMinutes)}`}
           aria-description={
             backlogRemainingMinutes === null
               ? "Planned time loading"
@@ -87,7 +87,7 @@ export function PlannerMobileDayNavigation({
               : "bg-transparent text-muted-foreground hover:bg-accent"
           )}
         >
-          <span className="block text-[0.6875rem] font-semibold leading-4">Backlog</span>
+          <span className="block text-[0.6875rem] font-semibold leading-4">Backlog</span>{" "}
           <span
             aria-hidden="true"
             className={cn(
