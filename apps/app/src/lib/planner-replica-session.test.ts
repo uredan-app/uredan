@@ -530,7 +530,7 @@ describe("planner browser replica sessions and ownership", () => {
 
   it("keeps the cold offline shell through a transient session-verification failure", async () => {
     const databaseName = `replica-transient-activation-${crypto.randomUUID()}`;
-    const launchMetadata = bootstrap(ownerId, { billingMode: "live", mode: "live" });
+    const launchMetadata = bootstrap(ownerId, { mode: "live" });
     const storage = { databaseName, indexedDB, IDBKeyRange, now: () => new Date(instant) };
     const verified = createPlannerReplica(
       options(databaseName, {
@@ -597,6 +597,19 @@ describe("planner browser replica sessions and ownership", () => {
     );
     expect(isRetryablePlannerReplicaActivationError(await rejection.catch((e) => e))).toBe(false);
     rejected.close();
+    await expect(loadLatestPlannerReplicaBootstrap(storage)).resolves.toBeNull();
+
+    // A later transient failure for the same session must not erase the recorded rejection.
+    const afterRejection = createPlannerReplica(
+      options(databaseName, {
+        bootstrap: launchMetadata,
+        sessionVerificationFetch: vi.fn(async () => {
+          throw new TypeError("Failed to fetch");
+        }) as typeof fetch
+      })
+    );
+    await expect(afterRejection.initialize()).rejects.toThrow("Uredan will retry automatically.");
+    afterRejection.close();
     await expect(loadLatestPlannerReplicaBootstrap(storage)).resolves.toBeNull();
 
     const cleanup = createPlannerReplica(options(databaseName));

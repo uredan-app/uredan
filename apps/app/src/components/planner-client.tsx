@@ -3468,7 +3468,11 @@ export function PlannerClient({
     let localFailures: DuplicateMetadataFailure[] = [];
     let listLabelIds: string[] = [];
     try {
-      const { globalLabels, listLabelIds: scopedLabelIds } = partitionDuplicateLabels(
+      const {
+        globalLabels,
+        listLabelIds: scopedLabelIds,
+        unknownLabelIds
+      } = partitionDuplicateLabels(
         source,
         currentReplica()
           .getSnapshot()
@@ -3477,7 +3481,10 @@ export function PlannerClient({
       );
       listLabelIds = scopedLabelIds;
       const listAvailable = !source.listId || quickAddLists.some(({ id }) => id === source.listId);
-      localFailures = listAvailable ? [] : ["List"];
+      localFailures = [
+        ...(listAvailable ? [] : (["List"] as const)),
+        ...(unknownLabelIds.length > 0 ? (["labels"] as const) : [])
+      ];
       created = await createTask(
         {
           title: source.title,

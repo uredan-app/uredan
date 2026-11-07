@@ -288,7 +288,8 @@ import {
   duplicateOfflineDescription,
   duplicateTaskLocally,
   duplicateTaskProjection,
-  partitionDuplicateLabels
+  partitionDuplicateLabels,
+  type DuplicateMetadataFailure
 } from "./task-client/task-client-duplication";
 import {
   catalogRefreshFailureNotice,
@@ -501,19 +502,21 @@ export function plannerDayListsForVisibleOrder(
 
 /**
  * The replica placement for one task reordered within its planned day. The replica orders a day
- * by position keys, and `place` inserts at an index among the day's other tasks, which is the
- * moved task's index in the reordered day list.
+ * by position keys, and `place` inserts at an index among the day's other replica rows. A day
+ * list can also contain visible tasks the replica does not hold (checklist children), so the
+ * index counts only replica rows before the moved task.
  */
 export function sameDayReplicaPlacement(
   dayLists: ReturnType<typeof plannerDayListsForVisibleOrder>,
-  taskId: string
+  taskId: string,
+  replicaTaskIds: ReadonlySet<string>
 ): { plannedDate: string; backlogWeekStart: null; index: number } | null {
   const dayList = dayLists.find((list) => list.taskIds.includes(taskId));
   if (!dayList) return null;
   return {
     plannedDate: dayList.plannedDate,
     backlogWeekStart: null,
-    index: dayList.taskIds.indexOf(taskId)
+    index: dayList.taskIds.filter((id) => id === taskId || replicaTaskIds.has(id)).indexOf(taskId)
   };
 }
 
@@ -4232,14 +4235,8 @@ export function TasksClient({
           throw new Error("Checklist tasks need a connection to change their List.");
         }
         assignedTasks = [];
-        for (const task of selectedTasks) {
-          if (!replicaTaskIds.has(task.id) || (task.listId ?? null) === listId) continue;
-          assignedTasks.push({
-            ...(await quickAddReplica.assignList(task.id, listId, targetList?.version)),
-            status: undefined,
-            statusOptions: undefined
-          });
-        }
+        // The canonical part runs first, so a failed request leaves nothing committed locally
+        // and the rollback below describes the outcome truthfully.
         if (canonicalTasks.length > 0) {
           const payload = await readJson<{ tasks: TaskSystemTaskPayload[] }>(
             await fetch("/api/task-system/organization/assign", {
@@ -4255,6 +4252,14 @@ export function TasksClient({
             })
           );
           assignedTasks.push(...payload.tasks.map(taskSystemTaskToPlannerTask));
+        }
+        for (const task of selectedTasks) {
+          if (!replicaTaskIds.has(task.id) || (task.listId ?? null) === listId) continue;
+          assignedTasks.push({
+            ...(await quickAddReplica.assignList(task.id, listId, targetList?.version)),
+            status: undefined,
+            statusOptions: undefined
+          });
         }
       }
       for (const assignedTask of assignedTasks) mergeTaskLocally(assignedTask);
@@ -4386,38 +4391,31 @@ export function TasksClient({
         labeledTasks = mockTasksRef.current.filter((task) => selectedTaskIds.has(task.id));
       } else {
         // Global labels are replica fields: commit them locally through `setLabels`, like
-        // Planner. A checklist task the replica does not hold keeps the canonical route.
+        // Planner. Replica rows also hold List-scoped labels, which `set-labels` must not carry,
+        // so the replica write keeps only labels the catalog knows to be global. A task the
+        // replica does not hold, or one with a label the catalog cannot classify, keeps the
+        // canonical route.
         await quickAddReplica.initialize();
         const replicaTasksById = new Map(
           quickAddReplica.getSnapshot().tasks.map((task) => [task.id, task] as const)
         );
-        const canonicalTasks = selectedTasks.filter((task) => !replicaTasksById.has(task.id));
+        const replicaGlobalLabels = (task: PlannerTask | undefined) => {
+          if (!task) return null;
+          const labels: Array<{ id: string; name: string }> = [];
+          for (const id of task.labelIds ?? []) {
+            const option = allLabelsById.get(id);
+            if (!option) return null;
+            if (!option.listId) labels.push({ id, name: option.name });
+          }
+          return labels;
+        };
+        const canonicalTasks = selectedTasks.filter(
+          (task) => replicaGlobalLabels(replicaTasksById.get(task.id)) === null
+        );
         if (canonicalTasks.length > 0 && !offlineQuickAdd.online) {
-          throw new Error("Checklist tasks need a connection to change their labels.");
+          throw new Error("Some selected tasks need a connection to change their labels.");
         }
-        const locallyLabeled: PlannerTask[] = [];
-        for (const task of selectedTasks) {
-          const replicaTask = replicaTasksById.get(task.id);
-          if (!replicaTask) continue;
-          const replicaLabels = (replicaTask.labelIds ?? []).map((id, index) => ({
-            id,
-            name: replicaTask.labels?.[index] ?? allLabelsById.get(id)?.name ?? id
-          }));
-          if (replicaLabels.some(({ id }) => id === labelId)) continue;
-          const saved = await quickAddReplica.setLabels(task.id, [
-            ...replicaLabels,
-            { id: label.id, name: label.name }
-          ]);
-          const projectedIds = [...(task.labelIds ?? []), labelId];
-          locallyLabeled.push({
-            ...task,
-            version: saved.version ?? task.version,
-            labelIds: projectedIds,
-            labels: projectedIds.map(
-              (id, index) => allLabelsById.get(id)?.name ?? task.labels?.[index] ?? label.name
-            )
-          });
-        }
+        // The canonical part runs first, so a failed request leaves nothing committed locally.
         const results = await Promise.allSettled(
           canonicalTasks.map(async (task) => {
             const payload = await readJson<{
@@ -4447,6 +4445,24 @@ export function TasksClient({
           (result): result is PromiseRejectedResult => result.status === "rejected"
         );
         if (failure) throw failure.reason;
+        const locallyLabeled: PlannerTask[] = [];
+        for (const task of selectedTasks) {
+          const globalLabels = replicaGlobalLabels(replicaTasksById.get(task.id));
+          if (!globalLabels || globalLabels.some(({ id }) => id === labelId)) continue;
+          const saved = await quickAddReplica.setLabels(task.id, [
+            ...globalLabels,
+            { id: label.id, name: label.name }
+          ]);
+          const projectedIds = [...(task.labelIds ?? []), labelId];
+          locallyLabeled.push({
+            ...task,
+            version: saved.version ?? task.version,
+            labelIds: projectedIds,
+            labels: projectedIds.map(
+              (id, index) => allLabelsById.get(id)?.name ?? task.labels?.[index] ?? label.name
+            )
+          });
+        }
         labeledTasks = [
           ...locallyLabeled,
           ...results.map((result) => (result as PromiseFulfilledResult<PlannerTask>).value)
@@ -6787,7 +6803,7 @@ export function TasksClient({
       }
 
       await quickAddReplica.initialize();
-      const { globalLabels, listLabelIds } = partitionDuplicateLabels(
+      const { globalLabels, listLabelIds, unknownLabelIds } = partitionDuplicateLabels(
         task,
         quickAddReplica.getSnapshot().tasks.find(({ id }) => id === task.id) ?? null,
         allLabelsById
@@ -6795,13 +6811,15 @@ export function TasksClient({
       const listVersion = task.listId
         ? (activeLists.find(({ id }) => id === task.listId)?.version ?? null)
         : null;
-      const { task: duplicated, metadataFailures } = await duplicateTaskLocally({
+      const { task: duplicated, metadataFailures: localFailures } = await duplicateTaskLocally({
         source: task,
         replica: quickAddReplica,
         id: createMutationId(),
         globalLabels,
         listVersion
       });
+      const metadataFailures: DuplicateMetadataFailure[] =
+        unknownLabelIds.length > 0 ? [...localFailures, "labels"] : localFailures;
       const visible = filterMockTasks([duplicated], selectedView, query, today, filters);
       if (visible.length > 0) {
         setTasks((current) => mergeTasksInStableOrder(current, visible, "prepend"));
@@ -7112,16 +7130,29 @@ export function TasksClient({
       }
       const dayTaskIds = new Set(dayLists.flatMap((list) => list.taskIds));
       const affected = optimistic.filter((candidate) => dayTaskIds.has(candidate.id));
-      const replicaPlacement = placesInReplica ? sameDayReplicaPlacement(dayLists, task.id) : null;
-      const authoritative =
-        mode === "mock"
-          ? optimistic.map((candidate) => ({
-              ...candidate,
-              version: (candidate.version ?? 0) + 1
-            }))
-          : replicaPlacement
-            ? [await quickAddReplica.place(task.id, replicaPlacement)]
-            : await reorderTaskLists(dayLists, affected);
+      const replicaPlacement = placesInReplica
+        ? sameDayReplicaPlacement(
+            dayLists,
+            task.id,
+            new Set(quickAddReplica.getSnapshot().tasks.map(({ id }) => id))
+          )
+        : null;
+      let authoritative: PlannerTask[];
+      if (mode === "mock") {
+        authoritative = optimistic.map((candidate) => ({
+          ...candidate,
+          version: (candidate.version ?? 0) + 1
+        }));
+      } else if (replicaPlacement) {
+        // A single-task replica projection carries no day-relative sort key, so the view keeps
+        // its optimistic slot and takes only the new version.
+        const placed = await quickAddReplica.place(task.id, replicaPlacement);
+        authoritative = affected.map((candidate) =>
+          candidate.id === task.id ? { ...candidate, version: placed.version } : candidate
+        );
+      } else {
+        authoritative = await reorderTaskLists(dayLists, affected);
+      }
       const authoritativeById = new Map(
         authoritative.map((candidate) => [candidate.id, candidate])
       );

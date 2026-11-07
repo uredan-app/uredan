@@ -355,6 +355,8 @@ async function activateVerifiedPlannerReplicaSession(
   let ownsAttempt = true;
   let activated = false;
   let quarantined = false;
+  /** The activation marker this attempt replaced, restored after a transient failure. */
+  let previousAttempt: ReplicaMetaRecord | undefined;
   try {
     await database.open();
     await database.transaction("rw", database.meta, async () => {
@@ -372,6 +374,7 @@ async function activateVerifiedPlannerReplicaSession(
         ownsAttempt = false;
         return;
       }
+      previousAttempt = attempt;
       await database.meta.put(
         sessionActivationMeta(activationAttemptId, "pending", ownerId, sessionBinding)
       );
@@ -454,19 +457,21 @@ async function activateVerifiedPlannerReplicaSession(
       }
     );
   } catch (error) {
-    if (ownsAttempt) {
-      // A transient verification failure that fenced nothing leaves the previously verified
-      // activation for this exact owner and session in place, so the cold offline shell stays
-      // available while activation retries (LF-28). Any other failure keeps the fail-closed
-      // marker.
-      const restorePreviousActivation =
-        isRetryablePlannerReplicaActivationError(error) && !quarantined;
+    // A transient verification failure that fenced nothing puts back exactly the marker this
+    // attempt replaced, so a previously verified session keeps the cold offline shell while
+    // activation retries (LF-28) and an earlier rejection stays recorded. Every other failure
+    // records `failed`, including a rejection seen by an attempt that joined another tab's
+    // pending activation, so a later transient failure cannot erase it.
+    const retryable = isRetryablePlannerReplicaActivationError(error);
+    if (ownsAttempt || !retryable) {
       await database
         .transaction("rw", database.meta, async () => {
           const attempt = await database.meta.get(SESSION_ACTIVATION_META_KEY);
           if (attempt?.activationAttemptId !== activationAttemptId) return;
-          if (restorePreviousActivation) {
-            await database.meta.delete(SESSION_ACTIVATION_META_KEY);
+          if (ownsAttempt && retryable && !quarantined) {
+            if (attempt.activationState !== "pending") return;
+            if (previousAttempt) await database.meta.put(previousAttempt);
+            else await database.meta.delete(SESSION_ACTIVATION_META_KEY);
             return;
           }
           await database.meta.put(

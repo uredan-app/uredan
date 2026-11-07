@@ -243,7 +243,12 @@ export function usePlannerSession({
           applySnapshot();
           if (cancelled) return;
           setReplicaStartupReady(true);
-          if (offlineRestore || !isRetryablePlannerReplicaActivationError(error)) return;
+          if (offlineRestore || !isRetryablePlannerReplicaActivationError(error)) {
+            // The server rejected this session: stop retrying it.
+            activationRetryPending = false;
+            clearActivationRetry();
+            return;
+          }
           activationRetryPending = true;
           clearActivationRetry();
           activationRetryTimer = window.setTimeout(() => {
@@ -257,11 +262,12 @@ export function usePlannerSession({
       return activationInFlight;
     };
     const requestSync = () => {
-      if (replicaInitializedRef.current) {
-        void syncReplica();
-        return;
-      }
-      if (!activationRetryPending || !navigator.onLine) return;
+      if (replicaInitializedRef.current) void syncReplica();
+      // An uninitialized replica waits for its scheduled activation retry; focus, visibility,
+      // and the interval never bypass the backoff.
+    };
+    const retryActivationOnReconnect = () => {
+      if (replicaInitializedRef.current || !activationRetryPending) return;
       clearActivationRetry();
       activationRetryAttempt = 0;
       void activate();
@@ -274,6 +280,7 @@ export function usePlannerSession({
 
     if (!offlineRestore) {
       window.addEventListener("online", requestSync);
+      window.addEventListener("online", retryActivationOnReconnect);
       window.addEventListener("offline", requestSync);
       window.addEventListener("focus", requestSync);
       document.addEventListener("visibilitychange", requestVisibleSync);
@@ -287,6 +294,7 @@ export function usePlannerSession({
       unsubscribeCalendarEventPurges();
       if (!offlineRestore) {
         window.removeEventListener("online", requestSync);
+        window.removeEventListener("online", retryActivationOnReconnect);
         window.removeEventListener("offline", requestSync);
         window.removeEventListener("focus", requestSync);
         document.removeEventListener("visibilitychange", requestVisibleSync);

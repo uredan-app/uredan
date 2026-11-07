@@ -238,12 +238,18 @@ describe("Tasks List manual ordering", () => {
       "first",
       "completed"
     ]);
-    expect(sameDayReplicaPlacement(dayLists, "second")).toEqual({
+    const replicaIds = new Set(["first", "second", "completed"]);
+    expect(sameDayReplicaPlacement(dayLists, "second", replicaIds)).toEqual({
       plannedDate: "2026-08-19",
       backlogWeekStart: null,
       index: 0
     });
-    expect(sameDayReplicaPlacement(dayLists, "missing")).toBeNull();
+    expect(sameDayReplicaPlacement(dayLists, "completed", replicaIds)?.index).toBe(2);
+    // A visible checklist child the replica does not hold is not counted by `place`.
+    expect(
+      sameDayReplicaPlacement(dayLists, "completed", new Set(["second", "completed"]))?.index
+    ).toBe(1);
+    expect(sameDayReplicaPlacement(dayLists, "missing", replicaIds)).toBeNull();
   });
 
   it("reorders one completion lane while retaining every task's planned day", () => {

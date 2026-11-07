@@ -22,7 +22,8 @@ export type DuplicateCanonicalTaskInput = {
   request?: typeof fetch;
 };
 
-export type DuplicateMetadataFailure = "global labels" | "List labels" | "checklist" | "List";
+export type DuplicateMetadataFailure =
+  "labels" | "global labels" | "List labels" | "checklist" | "List";
 
 export type DuplicateCanonicalTaskResult = {
   task: PlannerTask;
@@ -219,32 +220,28 @@ export async function duplicateTaskLocally({
 }
 
 /**
- * Split a source task's labels into the global labels the replica can copy and the List-scoped
- * label IDs that only the online route can copy. The replica row holds the server's global labels
- * with their names, so it is preferred over the catalog when the source is a replica task.
+ * Split a source task's labels by scope. The replica's `set-labels` mutation replaces only global
+ * labels, and the server rejects a List-scoped label in it, so List-scoped labels are copied
+ * online instead. Replica rows hold both scopes, so scope always comes from the label catalog; a
+ * label the catalog does not know is left out rather than risk a rejected mutation that would
+ * hold up the outbox.
  */
 export function partitionDuplicateLabels(
   source: PlannerTask,
   replicaSource: PlannerTask | null,
   labelsById: ReadonlyMap<string, { name: string; listId?: string | null }>
-): { globalLabels: PlannerReplicaLabel[]; listLabelIds: string[] } {
-  const sourceIds = source.labelIds ?? [];
-  const globalLabels: PlannerReplicaLabel[] = replicaSource
-    ? (replicaSource.labelIds ?? []).map((id, index) => ({
-        id,
-        name: replicaSource.labels?.[index] ?? labelsById.get(id)?.name ?? id
-      }))
-    : sourceIds.flatMap((id, index) => {
-        const option = labelsById.get(id);
-        if (option?.listId) return [];
-        const name = option?.name ?? source.labels?.[index];
-        return name ? [{ id, name }] : [];
-      });
-  const globalIds = new Set(globalLabels.map(({ id }) => id));
-  const listLabelIds = sourceIds.filter(
-    (id) => !globalIds.has(id) && Boolean(labelsById.get(id)?.listId)
-  );
-  return { globalLabels, listLabelIds };
+): { globalLabels: PlannerReplicaLabel[]; listLabelIds: string[]; unknownLabelIds: string[] } {
+  const ids = [...new Set([...(source.labelIds ?? []), ...(replicaSource?.labelIds ?? [])])];
+  const globalLabels: PlannerReplicaLabel[] = [];
+  const listLabelIds: string[] = [];
+  const unknownLabelIds: string[] = [];
+  for (const id of ids) {
+    const option = labelsById.get(id);
+    if (!option) unknownLabelIds.push(id);
+    else if (option.listId) listLabelIds.push(id);
+    else globalLabels.push({ id, name: option.name });
+  }
+  return { globalLabels, listLabelIds, unknownLabelIds };
 }
 
 /**

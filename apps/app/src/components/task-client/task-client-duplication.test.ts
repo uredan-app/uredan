@@ -219,22 +219,28 @@ describe("shared task duplication", () => {
     expect(result.metadataFailures).toEqual(["List"]);
   });
 
-  it("splits replica global labels from List-scoped labels", () => {
+  it("keeps List-scoped and unclassified labels out of the replica's global label write", () => {
     const labelsById = new Map([
       ["global", { name: "Focus", listId: null }],
       ["local", { name: "Review", listId: "work" }]
     ]);
     const labeled = { ...source, labelIds: ["global", "local"], labels: ["Focus", "Review"] };
+    // Replica rows hold both scopes, so scope comes from the catalog, never from the row.
+    expect(partitionDuplicateLabels(labeled, labeled, labelsById)).toEqual({
+      globalLabels: [{ id: "global", name: "Focus" }],
+      listLabelIds: ["local"],
+      unknownLabelIds: []
+    });
     expect(
       partitionDuplicateLabels(
         labeled,
-        { ...labeled, labelIds: ["global"], labels: ["Focus"] },
+        { ...labeled, labelIds: ["global", "local", "uncached"] },
         labelsById
       )
-    ).toEqual({ globalLabels: [{ id: "global", name: "Focus" }], listLabelIds: ["local"] });
-    expect(partitionDuplicateLabels(labeled, null, labelsById)).toEqual({
+    ).toEqual({
       globalLabels: [{ id: "global", name: "Focus" }],
-      listLabelIds: ["local"]
+      listLabelIds: ["local"],
+      unknownLabelIds: ["uncached"]
     });
   });
 
