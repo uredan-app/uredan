@@ -64,6 +64,8 @@ test("UIER opens and reopens feedback from the profile menu without losing plann
   };
 
   await trigger.click();
+  // Scan the settled menu rather than its opening opacity transition.
+  await expect(page.getByRole("menu")).toHaveCSS("opacity", "1");
   await expectNoAxeViolations(page, '[data-slot="dropdown-menu-content"]');
   await expectNoDocumentOverflow(page);
   await page.keyboard.press("Escape");
