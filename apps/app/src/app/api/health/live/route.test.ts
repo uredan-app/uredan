@@ -1,4 +1,27 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+const dependencies = vi.hoisted(() => ({
+  getDb: vi.fn(() => {
+    throw new Error("Liveness must not open a database connection.");
+  }),
+  getAuthSession: vi.fn(() => {
+    throw new Error("Liveness must not query authentication.");
+  })
+}));
+
+vi.mock("@uredan/db", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@uredan/db")>()),
+  getDb: dependencies.getDb
+}));
+vi.mock("@uredan/auth/server", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@uredan/auth/server")>()),
+  getAuthSession: dependencies.getAuthSession
+}));
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.clearAllMocks();
+});
 
 import { GET } from "./route";
 
@@ -6,7 +29,6 @@ const routeUrl = "https://app.uredan.example/api/health/live";
 
 describe("liveness route", () => {
   it("answers without reading any dependency", async () => {
-    const database = vi.spyOn(process, "env", "get");
     const response = await GET(new Request(routeUrl));
 
     expect(response.status).toBe(200);
@@ -14,7 +36,8 @@ describe("liveness route", () => {
     expect(response.headers.get("x-request-id")).toMatch(/.+/);
     await expect(response.json()).resolves.toEqual({ status: "ok" });
 
-    database.mockRestore();
+    expect(dependencies.getDb).not.toHaveBeenCalled();
+    expect(dependencies.getAuthSession).not.toHaveBeenCalled();
   });
 
   it("stays quiet on success so a frequent probe cannot flood the log", async () => {
