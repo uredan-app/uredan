@@ -366,6 +366,11 @@ export async function setup(
     if (url.pathname === "/api/task-system/statuses/tasks") return reply({ selections: [] });
     if (url.pathname === "/api/preferences/daily-capacity")
       return reply({ dailyCapacityMinutes: 360 });
+    // Tasks reads these in the background so "Move to tomorrow" never waits on them.
+    if (url.pathname === "/api/preferences/working-hours")
+      return reply({ workingHours: { startMinutes: 540, endMinutes: 1020 } });
+    if (url.pathname === "/api/preferences/planning-increment")
+      return reply({ planningIncrementMinutes: 15 });
     if (url.pathname === "/api/daily-planning") return reply({ session: null });
     if (url.pathname === "/api/preferences/planner-quick-links") return reply(configuredQuickLinks);
     unexpected.push(`${request.method()} ${url.pathname}`);
