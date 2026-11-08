@@ -256,8 +256,12 @@ project per target and requires distinct readable production/nonproduction
 secret digests. Store the key using Vercel's encrypted value type so the
 private hosted audit can compare digests; an unreadable sensitive value fails
 that audit and must not weaken it. Never print the value or put it in a public
-variable. Configure Preview only after the deployed release controller knows
-these names; older controllers deliberately reject unknown variables.
+variable. For the initial ADR 0054 conformance rollout, configure only Preview
+first and leave production unchanged; the older release controller deliberately
+fails closed on these unknown names. After isolated Preview proof, land the new
+contract and distinct Production setup before the final normal promotion. Never
+bypass the unknown-variable guard. Subsequent rotation uses the registered
+contract.
 
 No branch ID is configured. Before cleanup, the adapter resolves the exact
 integration-provisioned Auth endpoint inside the pinned project, matches its

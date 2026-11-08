@@ -106,7 +106,7 @@ task contents. Keep only a private request reference, verified scope, action,
 result and retention deadline; do not put user evidence in GitHub or telemetry.
 The support/privacy operations runbook owns assignment and request tracking.
 
-## Evidence and remaining hosted acceptance
+## Verification evidence
 
 Automated evidence uses synthetic data only:
 
@@ -127,16 +127,38 @@ Automated evidence uses synthetic data only:
   A database-side deletion rejection proves rollback, dormant blob cleanup and
   retry. This suite runs in the required PostgreSQL CI lane.
 
-Local mock auth has no hosted identity or server-side planner data. A mock
-browser success, unit mocks and a PostgreSQL Auth-table fixture do **not** prove
-live Neon/Google deletion. Complete hosted acceptance only with an explicitly
-chosen disposable Google/Neon identity in the synthetic development project:
-verify export before deletion, then identity/session invalidation, all owned
-row absence, attachment cleanup and a second unaffected synthetic owner.
-Inject failures only in isolated test code or a disposable environment, never
-against another person's account or a shared production Auth service. Record
-commit/deployment, environment class, date, scenario outcomes and teardown in
-content-free evidence; keep identity details private. The first isolated 2026-11-08 run confirmed portable export and live failure
-preservation, found the provider's self-service deletion endpoint returned 404,
-and removed both test identities through the supported management API. The
-adapter's canonical-success rerun remains the acceptance gate.
+Local mock auth and the PostgreSQL Auth-table fixture are not hosted evidence.
+The isolated synthetic Preview run on 2026-11-08 exercised the real provider
+and deployed canonical route at commit
+`3883560b11e9bc95b1a8ba84105202c3e790dee7`, deployment
+`dpl_G8i93yuh9tLv8pSroUatefx29bfL`:
+
+| Scenario                                         | Observed result                                                                        |
+| ------------------------------------------------ | -------------------------------------------------------------------------------------- |
+| Dedicated scoped key, own nonproduction project  | GET 200                                                                                |
+| Same scoped key, production project              | GET 404 (denied)                                                                       |
+| Two new synthetic provider identities            | Signup 200 each; no email sent                                                         |
+| Canonical task creation and portable export      | 201 and schema-valid 200 for each owner                                                |
+| Direct Auth deletion bypass                      | 403                                                                                    |
+| Wrong session-bound deletion intent              | 409; subsequent export still contains the task                                         |
+| Canonical subject deletion                       | 204; old session export 401                                                            |
+| Independent control owner afterward              | Export 200 with its unchanged task                                                     |
+| Control cleanup through the same canonical route | 204; old session export 401                                                            |
+| Final database readback                          | All 80 owner-column checks have zero fixture rows; zero identities, profiles and tasks |
+
+Both fixture identities were removed through the canonical route. Provider
+configuration was unchanged; production was untouched. Passwords, cookies,
+session responses and the temporary database credential were erased after
+readback. Content-free evidence digest:
+`7ebeabfc89b2f526f47839d5b695cc80c583f50f7e84603b53abacc365482516`.
+
+The first run had found provider self-service `delete-user` returned 404 and
+proved identity/data preservation; its exact-fixture management teardown was
+not counted as canonical success. That finding led to ADR 0054 and the
+successful rerun above. The test uses supported email/password signup only
+on the already configured synthetic Preview; it does not prove Google OAuth
+acceptance (issue #13), connected-provider live revocation, or deletion of a
+production account. Production release additionally requires its own reviewed
+project-scoped credential, exact binding and the strict hosted environment
+audit. Never inject a failure into shared production Auth or delete another
+person's account for acceptance testing.
