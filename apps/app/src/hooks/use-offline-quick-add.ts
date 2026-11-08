@@ -17,6 +17,11 @@ export type UseOfflineQuickAddOptions = Readonly<{
   replica: PlannerReplica;
   authenticatedOnlineBefore: boolean;
   canWrite: boolean;
+  /**
+   * Keeps the store offline whatever the browser reports. An offline shell served while the
+   * network is slow or the session is unverified captures locally and never drains (ADR 0010).
+   */
+  forceOffline?: boolean;
   onSyncedTask(task: PlannerTask): void;
   store?: OfflineQuickAddStore;
 }>;
@@ -43,6 +48,9 @@ export type UseOfflineQuickAddResult = Readonly<{
 export function useOfflineQuickAdd(options: UseOfflineQuickAddOptions): UseOfflineQuickAddResult {
   const syncedTaskCallback = useRef(options.onSyncedTask);
   syncedTaskCallback.current = options.onSyncedTask;
+  const forceOffline = options.forceOffline === true;
+  const forceOfflineRef = useRef(forceOffline);
+  forceOfflineRef.current = forceOffline;
   const store = useMemo(
     () =>
       options.store ??
@@ -50,7 +58,11 @@ export function useOfflineQuickAdd(options: UseOfflineQuickAddOptions): UseOffli
         replica: options.replica,
         authenticatedOnlineBefore: options.authenticatedOnlineBefore,
         lastKnownCanWrite: options.canWrite,
-        online: typeof navigator === "undefined" ? true : navigator.onLine,
+        online: forceOfflineRef.current
+          ? false
+          : typeof navigator === "undefined"
+            ? true
+            : navigator.onLine,
         onSyncedTask: (task) => syncedTaskCallback.current(task)
       }),
     [options.replica, options.store]
@@ -77,11 +89,12 @@ export function useOfflineQuickAdd(options: UseOfflineQuickAddOptions): UseOffli
   useEffect(() => {
     let active = true;
     store.setOnSyncedTask((task) => syncedTaskCallback.current(task));
-    const updateOnline = () => store.setOnline(navigator.onLine);
+    const online = () => !forceOffline && navigator.onLine;
+    const updateOnline = () => store.setOnline(online());
     const refreshAndDrain = () => {
       void store
         .refresh()
-        .then(() => (navigator.onLine ? store.drain() : undefined))
+        .then(() => (online() ? store.drain() : undefined))
         .catch((error: OfflineQuickAddStorageError | OfflineQuickAddDomainError) => {
           if (active) setLastError(error);
         });
@@ -90,7 +103,7 @@ export function useOfflineQuickAdd(options: UseOfflineQuickAddOptions): UseOffli
     updateOnline();
     void store
       .initialize()
-      .then(() => (navigator.onLine ? store.drain() : undefined))
+      .then(() => (online() ? store.drain() : undefined))
       .catch((error: OfflineQuickAddStorageError | OfflineQuickAddDomainError) => {
         if (active) setLastError(error);
       });
@@ -103,7 +116,7 @@ export function useOfflineQuickAdd(options: UseOfflineQuickAddOptions): UseOffli
       window.removeEventListener("offline", updateOnline);
       window.removeEventListener("focus", refreshAndDrain);
     };
-  }, [store]);
+  }, [forceOffline, store]);
 
   const capture = useCallback(
     async (title: string) => {

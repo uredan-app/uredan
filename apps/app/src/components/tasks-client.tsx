@@ -546,6 +546,21 @@ export function sameDayReplicaPlacement(
   };
 }
 
+const OFFLINE_SHELL_SERVER_MESSAGE =
+  "Connect to load this view. Tasks saved on this device are still available.";
+const LIST_CHANGES_OFFLINE_MESSAGE = "Connect to the internet to change Lists.";
+
+/** Resolves the global at call time, so a stable reference still follows a replaced `fetch`. */
+const networkFetch: typeof fetch = (input, init) => fetch(input, init);
+
+/**
+ * The offline Tasks shell reads only this device (ADR 0010). Its automatic server reads fail
+ * before they reach the network, as they do with no connection, so each loader keeps its
+ * offline behavior and the shell sends no request even when the browser is online.
+ */
+const offlineShellFetch: typeof fetch = () =>
+  Promise.reject(new TypeError(OFFLINE_SHELL_SERVER_MESSAGE));
+
 const MAX_CUSTOM_ICON_BYTES = 128 * 1024;
 const CUSTOM_ICON_TYPES = new Set(["image/png", "image/jpeg", "image/webp"]);
 const CUSTOM_ICON_REJECTED_MESSAGE = "Use a PNG, JPEG, or WebP icon no larger than 128 KB.";
@@ -625,6 +640,8 @@ export function TasksClient({
   offlineRestore = false
 }: TasksClientProps) {
   const router = useRouter();
+  // Every server request except sign-out goes through this, so the shell sends none.
+  const serverFetch = offlineRestore ? offlineShellFetch : networkFetch;
   const productShell = useAuthenticatedProductShell();
   const {
     braindumpCollapsed,
@@ -1277,14 +1294,17 @@ export function TasksClient({
         mode: offlineCaptureEnabled ? "live" : "mock",
         initialTasks,
         entitlement,
-        syncScopeToken: offlineCaptureEnabled ? offlineReplicaSessionBinding : null
+        syncScopeToken: offlineCaptureEnabled ? offlineReplicaSessionBinding : null,
+        // The shell never syncs, so it never records a sync failure that live tabs would read.
+        online: offlineRestore ? () => false : undefined
       }),
     [
       entitlement,
       initialTasks,
       offlineCaptureEnabled,
       offlineReplicaOwnerId,
-      offlineReplicaSessionBinding
+      offlineReplicaSessionBinding,
+      offlineRestore
     ]
   );
   const localReplicaSnapshot = useSyncExternalStore(
@@ -1310,6 +1330,7 @@ export function TasksClient({
     replica: quickAddReplica,
     authenticatedOnlineBefore: offlineCaptureEnabled,
     canWrite: offlineCaptureEnabled && entitlement.canWrite,
+    forceOffline: offlineRestore,
     onSyncedTask: mergeSyncedOfflineTask
   });
   const quickAddOffline = mode === "live" && !offlineQuickAdd.online;
@@ -1375,6 +1396,9 @@ export function TasksClient({
       batchSavingTaskIds,
       savingListId: listSaving ? (selectedList?.id ?? null) : null
     });
+  /** List writes go straight to the server, so they wait for a connection like label writes. */
+  const listChangesOffline = mode === "live" && !offlineQuickAdd.online;
+  const listChangesDisabled = readOnly || listSaving || listChangesOffline;
   const serverOnlyTaskChangesDisabled =
     destructiveChangesDisabled || (mode === "live" && !offlineQuickAdd.online);
 
@@ -1420,7 +1444,11 @@ export function TasksClient({
                 name: list.name,
                 icon: list.icon,
                 colorToken: list.colorToken,
-                customIconUrl: list.hasCustomIcon ? listCustomIconUrl(list.id, list.version) : null,
+                // Custom icons are server images; the shell shows the built-in icon.
+                customIconUrl:
+                  list.hasCustomIcon && !offlineRestore
+                    ? listCustomIconUrl(list.id, list.version)
+                    : null,
                 parentListId: list.parentListId ?? null,
                 sortKey: list.sortKey ?? (index + 1) * 1024,
                 archivedAt: list.archivedAt ?? null,
@@ -1435,7 +1463,7 @@ export function TasksClient({
           normalizedName: label.normalizedName ?? label.name.trim().toLocaleLowerCase("en"),
           colorToken: label.colorToken ?? "stone",
           icon: label.icon ?? null,
-          customIconUrl: label.customIconUrl ?? null,
+          customIconUrl: offlineRestore ? null : (label.customIconUrl ?? null),
           listId: label.listId ?? null,
           archived: label.archived ?? false,
           version: label.version
@@ -1455,7 +1483,7 @@ export function TasksClient({
     return () => {
       cancelled = true;
     };
-  }, [localReplicaSnapshot.initialized, mode, quickAddReplica]);
+  }, [localReplicaSnapshot.initialized, mode, offlineRestore, quickAddReplica]);
 
   useEffect(() => {
     if (!offlineCaptureError) {
@@ -1870,7 +1898,7 @@ export function TasksClient({
             const pageWindow = await loadTaskPageWindow(
               parameters,
               loadedTaskPageCountRef.current,
-              fetch,
+              serverFetch,
               controller.signal
             );
             loadedTasks = pageWindow.tasks;
@@ -1881,7 +1909,7 @@ export function TasksClient({
             const pageWindow = await loadTaskPageWindow(
               parameters,
               options.pageCount ?? requestedTaskPageCountRef.current,
-              fetch,
+              serverFetch,
               controller.signal
             );
             loadedTasks = pageWindow.tasks;
@@ -1890,14 +1918,14 @@ export function TasksClient({
             loadedPageCount = pageWindow.loadedPageCount;
           } else {
             const payload = await readJson<TaskPagePayload>(
-              await fetch(`/api/task-system/tasks?${parameters}`, {
+              await serverFetch(`/api/task-system/tasks?${parameters}`, {
                 cache: "no-store",
                 signal: controller.signal
               })
             );
             loadedTasks = await enrichPlannerTasksWithStatuses(
               payload.tasks.map(taskSystemTaskToPlannerTask),
-              fetch
+              serverFetch
             );
             loadedNextCursor = payload.nextCursor;
             loadedTotal = payload.total;
@@ -1990,6 +2018,7 @@ export function TasksClient({
       priorityFilters,
       query,
       selectedView,
+      serverFetch,
       sort,
       today
     ]
@@ -2035,7 +2064,7 @@ export function TasksClient({
           attachments: ClientTaskAttachment[];
           nextCursor: string | null;
           total: number;
-        }>(await fetch(`/api/task-attachments?${parameters}`, { cache: "no-store" }));
+        }>(await serverFetch(`/api/task-attachments?${parameters}`, { cache: "no-store" }));
         setFileItems((current) =>
           options.append
             ? [
@@ -2058,7 +2087,7 @@ export function TasksClient({
         setTaskViewLoadResolved(true);
       }
     },
-    [fileCategory, mode, query, selectedView]
+    [fileCategory, mode, query, selectedView, serverFetch]
   );
 
   useEffect(() => {
@@ -2098,7 +2127,7 @@ export function TasksClient({
       if (cancelled) return;
       void loadEveryTaskPage(
         new URLSearchParams({ view: "all", placement: "unscheduled", completion: "active" }),
-        (input, init) => fetch(input, { ...init, signal: controller.signal })
+        (input, init) => serverFetch(input, { ...init, signal: controller.signal })
       )
         .then((loaded) => {
           if (controller.signal.aborted) return;
@@ -2116,6 +2145,8 @@ export function TasksClient({
         })
         .catch((loadError: unknown) => {
           if (loadError instanceof DOMException && loadError.name === "AbortError") return;
+          // The replica projection already supplied the Braindump; offline that is enough.
+          if (isOfflineCatalogFailure(loadError)) return;
           setBraindumpError(
             loadError instanceof Error ? loadError.message : "Braindump could not be loaded."
           );
@@ -2129,7 +2160,13 @@ export function TasksClient({
       cancelled = true;
       controller.abort();
     };
-  }, [braindumpRefreshRevision, localReplicaSnapshot.initialized, mode, refreshRevision]);
+  }, [
+    braindumpRefreshRevision,
+    localReplicaSnapshot.initialized,
+    mode,
+    refreshRevision,
+    serverFetch
+  ]);
 
   useEffect(() => {
     void tasks;
@@ -2146,7 +2183,8 @@ export function TasksClient({
   /**
    * Report a failed catalog refresh only when it changes what the owner can do: with a catalog
    * saved on this device, an offline failure is silent and an online one says the saved catalog
-   * is in use (LF-26).
+   * is in use (LF-26). The offline shell has no server to refresh from, so it never reports one:
+   * its saved tasks stay visible even when no catalog was saved.
    */
   const reportCatalogRefreshFailure = useCallback(
     (
@@ -2161,6 +2199,7 @@ export function TasksClient({
         .catch(() => null)
         .then((catalog) => {
           onCatalog?.(catalog);
+          if (offlineRestore) return;
           const message = catalogRefreshFailureNotice({
             cached: catalog !== null,
             offline,
@@ -2170,7 +2209,7 @@ export function TasksClient({
           if (message) setError(message);
         });
     },
-    [quickAddReplica]
+    [offlineRestore, quickAddReplica]
   );
 
   useEffect(() => {
@@ -2185,7 +2224,7 @@ export function TasksClient({
     });
     void Promise.all(
       ["false", "true"].map((archived) =>
-        fetch(`/api/task-system/lists?archived=${archived}`, {
+        serverFetch(`/api/task-system/lists?archived=${archived}`, {
           cache: "no-store",
           signal: controller.signal
         }).then((response) => readJson<{ lists: TaskLibraryList[] }>(response))
@@ -2231,7 +2270,14 @@ export function TasksClient({
       cancelled = true;
       controller.abort();
     };
-  }, [mode, quickAddReplica, refreshRevision, reportCatalogRefreshFailure, selectedView]);
+  }, [
+    mode,
+    quickAddReplica,
+    refreshRevision,
+    reportCatalogRefreshFailure,
+    selectedView,
+    serverFetch
+  ]);
 
   useEffect(() => {
     void refreshRevision;
@@ -2243,7 +2289,7 @@ export function TasksClient({
     const controller = new AbortController();
     void Promise.all(
       activeLists.map((list) =>
-        fetch(`/api/task-system/lists/${encodeURIComponent(list.id)}/labels?archived=false`, {
+        serverFetch(`/api/task-system/lists/${encodeURIComponent(list.id)}/labels?archived=false`, {
           cache: "no-store",
           signal: controller.signal
         }).then((response) => readJson<{ labels: TaskLibraryLabel[] }>(response))
@@ -2271,7 +2317,14 @@ export function TasksClient({
         );
       });
     return () => controller.abort();
-  }, [activeLists, mode, quickAddReplica, refreshRevision, reportCatalogRefreshFailure]);
+  }, [
+    activeLists,
+    mode,
+    quickAddReplica,
+    refreshRevision,
+    reportCatalogRefreshFailure,
+    serverFetch
+  ]);
 
   useEffect(() => {
     if (mode === "mock") {
@@ -2297,7 +2350,7 @@ export function TasksClient({
     const controller = new AbortController();
     if (refreshRevision === 0) setMetadataLoading(true);
     const request = (path: string) =>
-      fetch(path, {
+      serverFetch(path, {
         cache: "no-store",
         signal: controller.signal
       });
@@ -2337,7 +2390,7 @@ export function TasksClient({
       })
       .finally(() => setMetadataLoading(false));
     return () => controller.abort();
-  }, [mode, quickAddReplica, refreshRevision, reportCatalogRefreshFailure]);
+  }, [mode, quickAddReplica, refreshRevision, reportCatalogRefreshFailure, serverFetch]);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: navigation setters returned by the focused hook are stable.
   useEffect(() => {
@@ -3333,6 +3386,10 @@ export function TasksClient({
     event.preventDefault();
     const name = listName.trim();
     if (!name || listSaving || readOnly) return;
+    if (listChangesOffline) {
+      setManagementError(LIST_CHANGES_OFFLINE_MESSAGE);
+      return;
+    }
     setListSaving(true);
     try {
       if (mode === "mock") {
@@ -3350,7 +3407,7 @@ export function TasksClient({
         navigateToView(`list:${list.id}`);
       } else {
         const { list } = await readJson<{ list: TaskLibraryList }>(
-          await fetch("/api/task-system/lists", {
+          await serverFetch("/api/task-system/lists", {
             method: "POST",
             headers: { "content-type": "application/json" },
             body: JSON.stringify({
@@ -3405,6 +3462,7 @@ export function TasksClient({
     }
   ): Promise<TaskLibraryList> {
     if (readOnly) throw new Error("Lists are read-only.");
+    if (listChangesOffline) throw new Error(LIST_CHANGES_OFFLINE_MESSAGE);
     if (mode === "mock") {
       const nextList: TaskLibraryList = {
         ...list,
@@ -3426,7 +3484,7 @@ export function TasksClient({
     }
 
     const { list: nextList } = await readJson<{ list: TaskLibraryList }>(
-      await fetch(`/api/task-system/lists/${encodeURIComponent(list.id)}`, {
+      await serverFetch(`/api/task-system/lists/${encodeURIComponent(list.id)}`, {
         method: "PATCH",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
@@ -3493,23 +3551,26 @@ export function TasksClient({
         listVersion: number;
         hasCustomIcon: boolean;
       }>(
-        await fetch(`/api/task-system/lists/${encodeURIComponent(selectedList.id)}/custom-icon`, {
-          method: file ? "PUT" : "DELETE",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({
-            idempotencyKey: createMutationId(),
-            expectedVersion: selectedList.version,
-            ...(file && encoded
-              ? {
-                  icon: {
-                    contentType: file.type,
-                    contentBase64: encoded.contentBase64,
-                    byteSize: file.size
+        await serverFetch(
+          `/api/task-system/lists/${encodeURIComponent(selectedList.id)}/custom-icon`,
+          {
+            method: file ? "PUT" : "DELETE",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({
+              idempotencyKey: createMutationId(),
+              expectedVersion: selectedList.version,
+              ...(file && encoded
+                ? {
+                    icon: {
+                      contentType: file.type,
+                      contentBase64: encoded.contentBase64,
+                      byteSize: file.size
+                    }
                   }
-                }
-              : {})
-          })
-        })
+                : {})
+            })
+          }
+        )
       );
       mergeList({
         ...selectedList,
@@ -3558,7 +3619,7 @@ export function TasksClient({
         labelVersion: number;
         hasCustomIcon: boolean;
       }>(
-        await fetch(`/api/task-system/labels/${encodeURIComponent(label.id)}/custom-icon`, {
+        await serverFetch(`/api/task-system/labels/${encodeURIComponent(label.id)}/custom-icon`, {
           method: file ? "PUT" : "DELETE",
           headers: { "content-type": "application/json" },
           body: JSON.stringify({
@@ -3652,6 +3713,10 @@ export function TasksClient({
 
   async function undoListChange(change: ListUndo | null = listUndo) {
     if (!change || listSaving || readOnly) return;
+    if (listChangesOffline) {
+      setError(LIST_CHANGES_OFFLINE_MESSAGE);
+      return;
+    }
     if (change.kind === "archive") {
       await restoreList(change.list);
       return;
@@ -3668,7 +3733,7 @@ export function TasksClient({
             }
           : (
               await readJson<{ list: TaskLibraryList }>(
-                await fetch("/api/task-system/lists", {
+                await serverFetch("/api/task-system/lists", {
                   method: "POST",
                   headers: { "content-type": "application/json" },
                   body: JSON.stringify({
@@ -3702,6 +3767,10 @@ export function TasksClient({
   }
 
   async function persistActiveListHierarchy(nextLists: TaskLibraryList[], message: string) {
+    if (listChangesOffline) {
+      setError(LIST_CHANGES_OFFLINE_MESSAGE);
+      return;
+    }
     const ordered = walkListHierarchy(nextLists);
     const parentByListId = Object.fromEntries(
       ordered.map((list) => [list.id, effectiveParentListId(ordered, list)])
@@ -3725,7 +3794,7 @@ export function TasksClient({
         reordered = withSortKeys;
       } else {
         ({ lists: reordered } = await readJson<{ lists: TaskLibraryList[] }>(
-          await fetch("/api/task-system/lists/reorder", {
+          await serverFetch("/api/task-system/lists/reorder", {
             method: "PUT",
             headers: { "content-type": "application/json" },
             body: JSON.stringify({
@@ -3834,10 +3903,11 @@ export function TasksClient({
   }
 
   async function removeListWithScope(intent: NonNullable<typeof listRemovalIntent>) {
+    if (listChangesOffline) throw new Error(LIST_CHANGES_OFFLINE_MESSAGE);
     const removalMutationId = createMutationId();
     if (mode === "live") {
       await readJson<{ listId: string; removed: boolean; unassignedTaskCount: number }>(
-        await fetch(`/api/task-system/lists/${encodeURIComponent(intent.list.id)}`, {
+        await serverFetch(`/api/task-system/lists/${encodeURIComponent(intent.list.id)}`, {
           method: "DELETE",
           headers: { "content-type": "application/json" },
           body: JSON.stringify({
@@ -3886,6 +3956,10 @@ export function TasksClient({
 
   async function prepareSelectedListRemoval() {
     if (!selectedList || destructiveChangesDisabled) return;
+    if (listChangesOffline) {
+      setError(LIST_CHANGES_OFFLINE_MESSAGE);
+      return;
+    }
     setListSaving(true);
     try {
       const scope =
@@ -3897,7 +3971,7 @@ export function TasksClient({
               taskCount: mockTasksRef.current.filter((task) => task.listId === selectedList.id)
                 .length
             }
-          : await resolveListTaskScope(selectedList.id);
+          : await resolveListTaskScope(selectedList.id, serverFetch);
       const intent = { list: selectedList, ...scope };
       if (scope.taskCount === 0) {
         await removeListWithScope(intent);
@@ -3922,6 +3996,10 @@ export function TasksClient({
       listRemovalConfirmation !== listRemovalIntent.list.name ||
       destructiveChangesDisabled
     ) {
+      return;
+    }
+    if (listChangesOffline) {
+      setError(LIST_CHANGES_OFFLINE_MESSAGE);
       return;
     }
     setListSaving(true);
@@ -3968,11 +4046,26 @@ export function TasksClient({
             `Select all supports up to ${MAX_TASK_SELECTION_SIZE.toLocaleString("en-US")} tasks. Narrow the current filters and try again.`
           );
         }
+      } else if (!offlineQuickAdd.online) {
+        // Offline, the replica projection already holds every matching task, including changes
+        // still waiting to sync; a server page would drop those.
+        filteredTasks = filterMockTasks(
+          localReplicaSnapshot.tasks,
+          selectedView,
+          query,
+          today,
+          filters
+        );
+        if (filteredTasks.length > MAX_TASK_SELECTION_SIZE) {
+          throw new Error(
+            `Select all supports up to ${MAX_TASK_SELECTION_SIZE.toLocaleString("en-US")} tasks. Narrow the current filters and try again.`
+          );
+        }
       } else {
         const parameters = taskLibraryQueryParameters(selectedView, currentUrlState(), 100);
         filteredTasks = await loadEveryTaskPage(
           parameters,
-          (input, init) => fetch(input, { ...init, signal: controller.signal }),
+          (input, init) => serverFetch(input, { ...init, signal: controller.signal }),
           MAX_TASK_SELECTION_SIZE
         );
       }
@@ -4118,7 +4211,7 @@ export function TasksClient({
         parentListId: string | null;
         sourceTaskVersions: Record<string, number>;
       }>(
-        await fetch("/api/task-system/tasks/group-as-checklist-tasks-v3", {
+        await serverFetch("/api/task-system/tasks/group-as-checklist-tasks-v3", {
           method: "POST",
           headers: { "content-type": "application/json" },
           body: JSON.stringify({
@@ -4131,7 +4224,7 @@ export function TasksClient({
         })
       );
       const payload = await readJson<{ task: TaskSystemTaskPayload }>(
-        await fetch(`/api/task-system/tasks/${encodeURIComponent(result.parentTaskId)}`, {
+        await serverFetch(`/api/task-system/tasks/${encodeURIComponent(result.parentTaskId)}`, {
           cache: "no-store"
         })
       );
@@ -4295,7 +4388,7 @@ export function TasksClient({
         // and the rollback below describes the outcome truthfully.
         if (canonicalTasks.length > 0) {
           const payload = await readJson<{ tasks: TaskSystemTaskPayload[] }>(
-            await fetch("/api/task-system/organization/assign", {
+            await serverFetch("/api/task-system/organization/assign", {
               method: "PUT",
               headers: { "content-type": "application/json" },
               body: JSON.stringify({
@@ -4480,7 +4573,7 @@ export function TasksClient({
               taskVersion: number;
               labels: TaskLibraryLabel[];
             }>(
-              await fetch(`/api/task-system/tasks/${encodeURIComponent(task.id)}/labels`, {
+              await serverFetch(`/api/task-system/tasks/${encodeURIComponent(task.id)}/labels`, {
                 method: "PUT",
                 headers: { "content-type": "application/json" },
                 body: JSON.stringify({
@@ -4654,9 +4747,12 @@ export function TasksClient({
     setListLabelManagerLoading(true);
     try {
       const payload = await readJson<{ labels: TaskLibraryLabel[] }>(
-        await fetch(`/api/task-system/lists/${encodeURIComponent(list.id)}/labels?archived=all`, {
-          cache: "no-store"
-        })
+        await serverFetch(
+          `/api/task-system/lists/${encodeURIComponent(list.id)}/labels?archived=all`,
+          {
+            cache: "no-store"
+          }
+        )
       );
       setListLabels((current) => [
         ...current.filter((label) => label.listId !== list.id),
@@ -4726,7 +4822,7 @@ export function TasksClient({
     }
     if (mode === "live") {
       const { label } = await readJson<{ label: TaskLibraryLabel }>(
-        await fetch(`/api/task-system/lists/${encodeURIComponent(list.id)}/labels`, {
+        await serverFetch(`/api/task-system/lists/${encodeURIComponent(list.id)}/labels`, {
           method: "POST",
           headers: { "content-type": "application/json" },
           body: JSON.stringify({ command })
@@ -4884,7 +4980,7 @@ export function TasksClient({
     await withListLabelSaving(async () => {
       if (mode === "live") {
         await readJson<{ labelId: string; removed: true; version: number }>(
-          await fetch(`/api/task-system/list-labels/${encodeURIComponent(label.id)}`, {
+          await serverFetch(`/api/task-system/list-labels/${encodeURIComponent(label.id)}`, {
             method: "DELETE",
             headers: { "content-type": "application/json" },
             body: JSON.stringify({
@@ -4965,7 +5061,7 @@ export function TasksClient({
     }
     if (mode === "live") {
       const { label } = await readJson<{ label: TaskLibraryLabel }>(
-        await fetch("/api/task-system/labels", {
+        await serverFetch("/api/task-system/labels", {
           method: "POST",
           headers: { "content-type": "application/json" },
           body: JSON.stringify({ command })
@@ -5035,7 +5131,7 @@ export function TasksClient({
         reordered = nextOrder.map((label) => ({ ...label, version: label.version + 1 }));
       } else {
         ({ labels: reordered } = await readJson<{ labels: TaskLibraryLabel[] }>(
-          await fetch("/api/task-system/labels/reorder", {
+          await serverFetch("/api/task-system/labels/reorder", {
             method: "PUT",
             headers: { "content-type": "application/json" },
             body: JSON.stringify({
@@ -5288,7 +5384,7 @@ export function TasksClient({
     try {
       if (mode === "live") {
         await readJson<{ labelId: string; removed: true; version: number }>(
-          await fetch(`/api/task-system/labels/${encodeURIComponent(label.id)}`, {
+          await serverFetch(`/api/task-system/labels/${encodeURIComponent(label.id)}`, {
             method: "DELETE",
             headers: { "content-type": "application/json" },
             body: JSON.stringify({
@@ -5365,7 +5461,7 @@ export function TasksClient({
 
     if (mode === "live") {
       const { view } = await readJson<{ view: TaskLibrarySavedView }>(
-        await fetch("/api/task-system/saved-views", {
+        await serverFetch("/api/task-system/saved-views", {
           method: "POST",
           headers: { "content-type": "application/json" },
           body: JSON.stringify({ command })
@@ -5806,7 +5902,7 @@ export function TasksClient({
     }
 
     const { task } = await readJson<{ task: TaskSystemTaskPayload }>(
-      await fetch("/api/task-system/tasks", {
+      await serverFetch("/api/task-system/tasks", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
@@ -6180,7 +6276,7 @@ export function TasksClient({
               taskVersion: number;
               labels: TaskLibraryLabel[];
             }>(
-              await fetch(
+              await serverFetch(
                 `/api/task-system/tasks/${encodeURIComponent(currentTask.id)}/list-labels`,
                 {
                   method: "PUT",
@@ -6478,18 +6574,21 @@ export function TasksClient({
           taskVersion: number;
           labels: TaskLibraryLabel[];
         }>(
-          await fetch(`/api/task-system/tasks/${encodeURIComponent(currentTask.id)}/list-labels`, {
-            method: "PUT",
-            headers: { "content-type": "application/json" },
-            body: JSON.stringify({
-              idempotencyKey: createMutationId(),
-              expectedTaskVersion: currentTask.version ?? 0,
-              listId: effectiveScopeListId,
-              labelIds: nextLabels
-                .filter((label) => label.listId === effectiveScopeListId)
-                .map(({ id }) => id)
-            })
-          })
+          await serverFetch(
+            `/api/task-system/tasks/${encodeURIComponent(currentTask.id)}/list-labels`,
+            {
+              method: "PUT",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify({
+                idempotencyKey: createMutationId(),
+                expectedTaskVersion: currentTask.version ?? 0,
+                listId: effectiveScopeListId,
+                labelIds: nextLabels
+                  .filter((label) => label.listId === effectiveScopeListId)
+                  .map(({ id }) => id)
+              })
+            }
+          )
         );
         const authoritativeById = new Map(
           [...nextLabels, ...payload.labels].map((label) => [label.id, label] as const)
@@ -6670,7 +6769,7 @@ export function TasksClient({
           void offlineQuickAdd.drain();
         } else {
           const payload = await readJson<{ task: TaskSystemTaskPayload }>(
-            await fetch(`/api/task-system/tasks/${encodeURIComponent(task.id)}`, {
+            await serverFetch(`/api/task-system/tasks/${encodeURIComponent(task.id)}`, {
               method: "PATCH",
               headers: { "content-type": "application/json" },
               body: JSON.stringify({
@@ -6774,7 +6873,7 @@ export function TasksClient({
         mockTrashIdsRef.current.delete(task.id);
       } else {
         await readJson<{ taskId: string; deleted: boolean }>(
-          await fetch(`/api/task-system/tasks/${encodeURIComponent(task.id)}`, {
+          await serverFetch(`/api/task-system/tasks/${encodeURIComponent(task.id)}`, {
             method: "DELETE",
             headers: { "content-type": "application/json" },
             body: JSON.stringify({
@@ -6807,6 +6906,11 @@ export function TasksClient({
 
   async function loadCompletedDesktopBraindump() {
     if (completedBraindumpStatus === "loading") return;
+    if (mode === "live" && !offlineQuickAdd.online && localReplicaSnapshot.initialized) {
+      // The replica projection already supplied completed Braindump tasks.
+      setCompletedBraindumpStatus("loaded");
+      return;
+    }
     setCompletedBraindumpStatus("loading");
     try {
       const loaded =
@@ -6823,7 +6927,7 @@ export function TasksClient({
                 placement: "unscheduled",
                 completion: "completed"
               }),
-              fetch
+              serverFetch
             );
       setCompletedBraindumpTasks(sortBraindumpProjection(loaded));
       setCompletedBraindumpStatus("loaded");
@@ -7095,7 +7199,7 @@ export function TasksClient({
             ? tasks.filter((candidate) => candidate.listId === task.listId)
             : await loadEveryTaskPage(
                 new URLSearchParams({ view: "list", listId: task.listId }),
-                fetch,
+                serverFetch,
                 10_000
               );
       const reordered = reorderListTaskLane(canonical, task.id, targetId);
@@ -7144,7 +7248,7 @@ export function TasksClient({
                 organizationSortKey: number;
               }>;
             }>(
-              await fetch(
+              await serverFetch(
                 `/api/task-system/lists/${encodeURIComponent(task.listId)}/reorder-tasks`,
                 {
                   method: "PUT",
@@ -7952,8 +8056,14 @@ export function TasksClient({
         type="button"
         className={buttonVariants({ variant: "ghost", size: "sm" }) + " px-2 md:size-8 md:px-0"}
         aria-label="Create a List"
-        title={readOnly ? "Lists are read-only" : "Create a List"}
-        disabled={readOnly || listSaving}
+        title={
+          readOnly
+            ? "Lists are read-only"
+            : listChangesOffline
+              ? LIST_CHANGES_OFFLINE_MESSAGE
+              : "Create a List"
+        }
+        disabled={listChangesDisabled}
         onClick={(event) => {
           managementTriggerRef.current = event.currentTarget;
         }}
@@ -8258,7 +8368,7 @@ export function TasksClient({
       })),
       action: listCreateAction,
       reorder: {
-        disabled: readOnly || listSaving,
+        disabled: listChangesDisabled,
         nestable: true,
         onReorder: reorderActiveLists
       }
@@ -8482,7 +8592,7 @@ export function TasksClient({
           <>
             <DropdownMenuLabel>{selectedList.name}</DropdownMenuLabel>
             <DropdownMenuItem
-              disabled={readOnly || listSaving}
+              disabled={listChangesDisabled}
               onClick={() => {
                 const trigger = taskLibraryOverflowTriggerRef.current;
                 if (!trigger) return;
@@ -8513,7 +8623,7 @@ export function TasksClient({
               Labels
             </DropdownMenuItem>
             <DropdownMenuItem
-              disabled={readOnly || listSaving || selectedListSiblingIndex <= 0}
+              disabled={listChangesDisabled || selectedListSiblingIndex <= 0}
               onClick={() => void moveSelectedList(-1)}
             >
               <ArrowUpIcon />
@@ -8521,8 +8631,7 @@ export function TasksClient({
             </DropdownMenuItem>
             <DropdownMenuItem
               disabled={
-                readOnly ||
-                listSaving ||
+                listChangesDisabled ||
                 selectedListSiblingIndex < 0 ||
                 selectedListSiblingIndex >= selectedListSiblings.length - 1
               }
@@ -8533,8 +8642,7 @@ export function TasksClient({
             </DropdownMenuItem>
             <DropdownMenuItem
               disabled={
-                readOnly ||
-                listSaving ||
+                listChangesDisabled ||
                 !selectedListPreviousId ||
                 !selectedList ||
                 !canNestListUnder(activeLists, selectedList.id, selectedListPreviousId)
@@ -8545,14 +8653,14 @@ export function TasksClient({
               Nest under previous
             </DropdownMenuItem>
             <DropdownMenuItem
-              disabled={readOnly || listSaving || !selectedListParentId}
+              disabled={listChangesDisabled || !selectedListParentId}
               onClick={() => void moveSelectedListOut()}
             >
               <OutdentIcon />
               Move out
             </DropdownMenuItem>
             <DropdownMenuItem
-              disabled={readOnly || listSaving}
+              disabled={listChangesDisabled}
               onClick={() => void archiveSelectedList()}
             >
               <ArchiveIcon />
@@ -8560,7 +8668,7 @@ export function TasksClient({
             </DropdownMenuItem>
             <DropdownMenuItem
               variant="destructive"
-              disabled={destructiveChangesDisabled}
+              disabled={destructiveChangesDisabled || listChangesOffline}
               onClick={() => void prepareSelectedListRemoval()}
             >
               <Trash2Icon />
@@ -9441,7 +9549,8 @@ export function TasksClient({
                 disabled={
                   !listRemovalIntent ||
                   listRemovalConfirmation !== listRemovalIntent.list.name ||
-                  destructiveChangesDisabled
+                  destructiveChangesDisabled ||
+                  listChangesOffline
                 }
               >
                 {listSaving ? "Removing…" : "Remove List"}
@@ -10306,7 +10415,7 @@ export function TasksClient({
                           type="button"
                           variant="outline"
                           size="sm"
-                          disabled={readOnly || listSaving}
+                          disabled={listChangesDisabled}
                           onClick={() => void restoreList(list)}
                         >
                           Restore
@@ -10925,6 +11034,7 @@ export function TasksClient({
   return (
     <TaskThumbnailCacheProvider
       enabled={localReplicaSnapshot.initialized}
+      offline={offlineRestore}
       replica={quickAddReplica}
     >
       {tasksContent}

@@ -2,6 +2,9 @@ import { describe, expect, it } from "vitest";
 
 import { getPlannerSyncNotification, safeStorageDescription } from "./planner-sync-notice";
 
+const DURABILITY_WARNING =
+  "Some changes have waited more than 3 days on this device. Go online and open Uredan so they can sync before the browser clears unsynced data.";
+
 describe("planner sync notification", () => {
   it("sanitizes schema internals and requests a persistent retry action", () => {
     expect(
@@ -164,5 +167,84 @@ describe("planner sync notification", () => {
         updateState: "available"
       })
     ).toMatchObject({ message: "Offline · 1 change saved on this device." });
+  });
+
+  it("warns about old unsynced changes ahead of routine offline and update notices", () => {
+    const durabilityWarning = DURABILITY_WARNING;
+    expect(
+      getPlannerSyncNotification({
+        phase: "offline",
+        pendingCount: 2,
+        conflictCount: 0,
+        durabilityWarning
+      })
+    ).toEqual({
+      tone: "warning",
+      message: "Changes waiting to sync",
+      description: durabilityWarning,
+      persistent: true
+    });
+    expect(
+      getPlannerSyncNotification({
+        phase: "idle",
+        pendingCount: 1,
+        conflictCount: 0,
+        durabilityWarning,
+        updateState: "available"
+      })
+    ).toMatchObject({ tone: "warning", message: "Changes waiting to sync", action: "retry" });
+  });
+
+  it("keeps conflicts, failures, and required reloads ahead of the durability warning", () => {
+    const durabilityWarning = DURABILITY_WARNING;
+    expect(
+      getPlannerSyncNotification({
+        phase: "offline",
+        pendingCount: 1,
+        conflictCount: 1,
+        durabilityWarning
+      })
+    ).toMatchObject({ tone: "error", action: "review" });
+    // A failing sync keeps its error and action, and says why it matters.
+    expect(
+      getPlannerSyncNotification({
+        phase: "error",
+        pendingCount: 2,
+        conflictCount: 0,
+        durabilityWarning
+      })
+    ).toMatchObject({
+      tone: "error",
+      message: "2 changes could not sync yet",
+      description: durabilityWarning,
+      action: "review"
+    });
+    expect(
+      getPlannerSyncNotification({
+        phase: "error",
+        pendingCount: 2,
+        conflictCount: 0,
+        storageError: "Browser storage is unavailable.",
+        durabilityWarning
+      })
+    ).toMatchObject({ description: "Browser storage is unavailable.", action: "retry" });
+    expect(
+      getPlannerSyncNotification({
+        phase: "error",
+        pendingCount: 2,
+        conflictCount: 0,
+        durabilityWarning,
+        updateState: "required"
+      })
+    ).toMatchObject({ message: "Update available", action: "reload" });
+    expect(
+      getPlannerSyncNotification({
+        phase: "offline",
+        pendingCount: 2,
+        conflictCount: 0,
+        durabilityWarning,
+        reviewOpen: true
+      })
+    ).toBeNull();
   });
 });
