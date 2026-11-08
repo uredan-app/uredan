@@ -95,8 +95,10 @@ Actual restores and drill operations remain human-only and owned by
 recovery data-plane routing, and it does not replace or persist a drill's
 read-only database role. No other runtime management key is accepted. Keep
 production and synthetic nonproduction keys distinct and confined to their
-matching app environments; all other management credentials remain CI-only or
-human drill-time credentials. The secret owner must track, review, rotate and
+matching app environments. No other management credential may be configured
+in application runtime. CI and human operations retain their separately
+authorized credentials; actual recovery actions remain human-only. The secret
+owner must track, review, rotate and
 revoke the dedicated keys under
 [the deployment lifecycle](./deployment.md#account-deletion-management-access).
 

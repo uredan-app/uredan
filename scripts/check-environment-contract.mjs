@@ -11,8 +11,9 @@ export const PRODUCTION_WEB_ORIGIN = "https://uredan.com";
 export const DEPLOYED_TARGETS = Object.freeze(["production", "preview"]);
 export const ALL_TARGETS = Object.freeze(["production", "preview", "development"]);
 
-// Other management credentials remain CI-only. ADR 0054 permits only the
-// dedicated, project-bound account-deletion credential in APP_VARIABLES.
+// ADR 0054 permits only the dedicated, project-bound account-deletion key in
+// application runtime. CI and human operations retain separately authorized
+// credentials; actual recovery actions remain human-only.
 export const PREVIEW_CLEANUP_ENVIRONMENT = Object.freeze({
   name: "preview-cleanup",
   secret: "NEON_PREVIEW_CLEANUP_API_KEY"

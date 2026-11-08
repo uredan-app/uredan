@@ -33,9 +33,11 @@ runtime administration or automated recovery. Those operations remain
 human-only under `uredan-operations`; ephemeral read-only drill database roles
 are still revoked at teardown. No application database/Auth URL or data-plane
 route may reach a recovery branch. Separate production and synthetic
-nonproduction projects and credentials remain mandatory. All other management
-credentials remain CI-only or human drill-time credentials. Move to a narrower
-provider-supported Auth credential when one becomes available.
+nonproduction projects and credentials remain mandatory. No other management
+credential may be configured in application runtime. CI and human operations
+retain their separately authorized credentials; actual recovery actions remain
+human-only. Move to a narrower provider-supported Auth credential when one
+becomes available.
 
 The two initial purpose keys were revoked after testing, and all four new
 Production/Preview key and project-ID environment entries were removed. They

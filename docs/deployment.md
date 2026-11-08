@@ -256,8 +256,10 @@ or automated recovery use is authorized.
 Use a dedicated **project-scoped** organization key for
 `lively-firefly-04728120` only in Production, and a different dedicated key for
 `frosty-sunset-76415945` in Preview/Development. It excludes personal or
-organization-wide keys, the preview-cleanup key and CLI OAuth tokens. All
-other management credentials stay CI-only or human drill-time credentials. Configure
+organization-wide keys, the preview-cleanup key and CLI OAuth tokens from
+application runtime. No other management credential may be configured there.
+CI and human operations retain their separately authorized credentials; actual
+recovery actions remain human-only. Configure
 `UREDAN_ACCOUNT_DELETION_NEON_PROJECT_ID` and the server-only
 `UREDAN_ACCOUNT_DELETION_NEON_API_KEY`. The environment contract pins the
 project per target and requires distinct readable production/nonproduction

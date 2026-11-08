@@ -336,8 +336,10 @@ branch, role and restore authority includes recovery branches in that project;
 the adapter's exact deletion endpoint allowlist is application enforcement,
 not a provider permission restriction. This exception does not authorize
 automated restores, drill operations, recovery data-plane routing, broader
-runtime administration, or sharing production keys with nonproduction. All
-other management credentials remain CI-only or human drill-time credentials.
+runtime administration, or sharing production keys with nonproduction. No
+other management credential may be configured in application runtime. CI and
+human operations retain their separately authorized credentials; actual
+recovery actions remain human-only.
 
 ## Database and migration safety
 
