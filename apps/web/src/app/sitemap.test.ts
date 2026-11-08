@@ -32,11 +32,11 @@ describe("website sitemap", () => {
     );
 
     for (const entry of entries.filter(({ url }) => url.includes("/compare"))) {
-      expect(entry.lastModified).toEqual(new Date("2026-08-09T00:00:00.000Z"));
+      expect(entry.lastModified).toEqual(new Date("2026-11-08T00:00:00.000Z"));
     }
 
     expect(entries.find(({ url }) => url === "https://uredan.example")).toMatchObject({
-      lastModified: new Date("2026-08-09T00:00:00.000Z"),
+      lastModified: new Date("2026-11-08T00:00:00.000Z"),
       priority: 1
     });
 
@@ -48,17 +48,17 @@ describe("website sitemap", () => {
 
     expect(urls.filter((url) => url === "https://uredan.example/support")).toHaveLength(1);
     expect(entries.find(({ url }) => url.endsWith("/support"))).toMatchObject({
-      lastModified: new Date("2026-09-01T00:00:00.000Z"),
+      lastModified: new Date("2026-11-08T00:00:00.000Z"),
       priority: 0.5
     });
 
     expect(entries.find(({ url }) => url.endsWith("/privacy"))).toMatchObject({
-      lastModified: new Date("2026-09-01T00:00:00.000Z")
+      lastModified: new Date("2026-11-08T00:00:00.000Z")
     });
 
     for (const path of ["/terms"]) {
       expect(entries.find(({ url }) => url.endsWith(path))).toMatchObject({
-        lastModified: new Date("2026-08-25T00:00:00.000Z")
+        lastModified: new Date("2026-11-08T00:00:00.000Z")
       });
     }
   });

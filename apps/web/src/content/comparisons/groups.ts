@@ -36,7 +36,7 @@ export const comparisonGroups = [
       {
         question: "Should a daily planner include a calendar?",
         answer:
-          "Only if meetings and task blocks need to share one calendar. Uredan keeps a day-first rail and offers an optional manual Timeline for exact starts, but it does not connect or import external calendars."
+          "Calendar context can help when fixed events affect your day. Uredan keeps a day-first rail and optional manual Timeline, with read-only Google Calendar events when enabled for your account. It does not publish or edit calendar events."
       },
       {
         question: "Which daily planner is the simplest?",
@@ -86,7 +86,7 @@ export const comparisonGroups = [
       {
         question: "Can a task manager and Uredan be used together?",
         answer:
-          "They can, but Uredan has no external calendar or task-manager integration. Using both currently means choosing which one is authoritative and moving selected work manually."
+          "They can. Uredan can show read-only Google Calendar events and explicitly capture selected GitHub work when enabled for your account. Other task-manager integrations are not implied; choose the source of truth and move selected personal work deliberately."
       }
     ],
     reviewedAt: COMPARISON_REVIEWED_AT
@@ -99,7 +99,7 @@ export const comparisonGroups = [
     description:
       "Compare Uredan’s optional manual task Timeline with calendar-first planners that connect events, time-block work, or automatically rebuild a schedule around availability and priorities.",
     introduction:
-      "Calendar and auto-scheduling tools treat open calendar time as the planning canvas. They can protect focus blocks and recalculate a schedule when meetings move. Uredan remains day-first: a user may manually place tasks at exact times in its internal Timeline, but there is no external calendar connection or automatic schedule rebuilding.",
+      "Calendar and auto-scheduling tools treat open calendar time as the planning canvas. They can protect focus blocks and recalculate a schedule when meetings move. Uredan remains day-first, with optional fixed task starts and read-only Google Calendar context when enabled for your account; it does not publish calendar blocks or automatically rebuild your schedule.",
     decisionCriteria: [
       {
         title: "Manual or automatic control",
@@ -109,7 +109,7 @@ export const comparisonGroups = [
       {
         title: "Calendar access",
         description:
-          "Calendar-first tools need calendar data to deliver their main benefit. Uredan does not require or currently offer a calendar connection."
+          "Calendar-first tools need calendar data to deliver their main benefit. Uredan works without a connection and can optionally show read-only Google Calendar events when enabled for your account."
       },
       {
         title: "Precision of the plan",

@@ -579,7 +579,7 @@ export default async function ComparisonPage({ params }: ComparisonPageProps) {
   if (!record) notFound();
 
   return (
-    <main className="comparison-main" id="main-content">
+    <main className="comparison-main" id="main-content" tabIndex={-1}>
       {record.kind === "group" ? (
         <GroupComparisonPage group={record.group} />
       ) : (

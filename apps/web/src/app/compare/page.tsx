@@ -57,7 +57,7 @@ export default function ComparePage() {
   };
 
   return (
-    <main className="comparison-main" id="main-content">
+    <main className="comparison-main" id="main-content" tabIndex={-1}>
       <script
         dangerouslySetInnerHTML={{ __html: serializeJsonLd(jsonLd) }}
         type="application/ld+json"

@@ -6,14 +6,14 @@
     "build": "node ../../scripts/vercel-build-app.mjs",
     "clean": "rm -rf .next coverage playwright-report test-results",
     "dev": "next dev --port 3000",
-    "lint": "biome lint src e2e e2e-linear test-fixtures/linear-drag playwright.config.ts playwright.linear-drag.config.ts vitest.config.mts",
+    "lint": "biome lint src e2e e2e-linear test-fixtures/linear-drag playwright.config.ts playwright.public.config.ts playwright.linear-drag.config.ts vitest.config.mts",
     "start": "next start --port 3000",
     "test": "node ../../scripts/run-app-tests.mjs",
     "test:db": "vitest run src/app/api/tasks/live-postgres.integration.test.ts src/app/api/sync/live-postgres.integration.test.ts src/lib/mcp-postgres.integration.test.ts src/lib/advanced-task-persistence-import-large.integration.test.ts src/lib/linear-observation-postgres.integration.test.ts src/lib/linear-available-postgres.integration.test.ts src/lib/linear-capture-postgres.integration.test.ts src/lib/linear-retention-postgres.integration.test.ts src/lib/linear-reconciliation-postgres.integration.test.ts src/lib/issue-review-postgres.integration.test.ts src/lib/external-issue-postgres.integration.test.ts src/lib/linear-publication-postgres.integration.test.ts src/lib/account-export-postgres.integration.test.ts --no-file-parallelism",
     "test:e2e": "playwright test",
     "test:e2e:linear-drag": "playwright test --config playwright.linear-drag.config.ts",
     "test:e2e:performance": "playwright test --project=chromium-desktop-1280 --grep \"keeps dense-list pointer dragging\"",
-    "test:e2e:smoke": "playwright test --project=chromium-mobile-375 --project=chromium-desktop-1280 --grep \"persists a Braindump capture|edits task details inline|website contains page-level overflow|keeps Planner-to-Tasks navigation instant|renders static comparison navigation instantly|UIER\"",
+    "test:e2e:smoke": "playwright test --project=chromium-mobile-375 --project=chromium-desktop-1280 --grep \"persists a Braindump capture|edits task details inline|website contains page-level overflow|keeps Planner-to-Tasks navigation instant|renders static comparison navigation instantly|UIER|every sitemap page|public documents preserve|public pages remain usable|website calls to action\"",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
