@@ -289,6 +289,16 @@ alongside the ledger before declaring an incident recovery complete.
   restored branch, reconcile completed privacy deletions so recovery does not
   restore deleted identities or planner records to active use. See the
   [account deletion contract](./account-deletion.md).
+- **Browser replicas and sync retention rewind with the data.** A restore
+  returns `task_changes`, the per-owner sync retention horizon and checkpoint,
+  mutation receipts, and the per-client receipt horizons to the restore point
+  together. A browser whose cursor is ahead of the restored head, or whose
+  cursor anchor no longer matches, receives a typed cursor reset and rebuilds
+  from a snapshot while keeping its outbox. Changes committed after the restore
+  point re-apply when that outbox uploads them again, because their sequences
+  are above the restored receipt horizon; only a replay older than the 90-day
+  receipt retention is refused, into review. See the
+  [2026-11-08 amendment to ADR 0010](./adr/0010-offline-first-task-sync.md#2026-11-08-sync-server-cost-and-retention-amendment).
 - **Restoring is not rolling back a release.** Application rollback and
   forward-fix stay in
   [docs/deployment.md](./deployment.md#automatic-production-release). Expand-only

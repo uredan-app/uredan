@@ -18,6 +18,7 @@ import { TEST_NOW_HEADER } from "@/lib/clock";
 import { TEST_SESSION_HEADER, TEST_SESSION_SIGNATURE_HEADER } from "@/lib/runtime";
 import { createPlannerSyncScopeToken } from "@/lib/planner-sync-scope";
 import { PLANNER_SYNC_CHANGE_LIMIT, plannerSyncResponseSchema } from "@/lib/planner-sync-protocol";
+import { PLANNER_SYNC_SNAPSHOT_CONTINUATION_OFFSET } from "@/lib/planner-sync-server";
 
 import { POST } from "./route";
 
@@ -1036,7 +1037,7 @@ describePostgres("planner sync route with disposable PostgreSQL", () => {
     ).resolves.toEqual([{ plannedDate: null, backlogWeekStart: null }]);
   });
 
-  it("reconciles rollback-compatible writes repeatedly without crossing owner boundaries", async () => {
+  it("repairs writes that skipped the change log at a snapshot bootstrap, per owner", async () => {
     const bootstrapResponse = await POST(
       request({
         cursor: null,
@@ -1226,102 +1227,74 @@ describePostgres("planner sync route with disposable PostgreSQL", () => {
       `update tasks
        set title = $3, updated_at = $4
        where owner_id = $1 and id = $2`,
-      [
-        ownerId,
-        legacyTaskId,
-        "First rollback-compatible update",
-        new Date("2026-07-27T09:00:00.000Z")
-      ]
+      [ownerId, legacyTaskId, "Rollback-compatible update", new Date("2026-07-27T09:00:00.000Z")]
     );
-    const firstUpdateResponse = await POST(
+    // Polls no longer scan the owner for writes that skipped the change log
+    // (ADR 0010, 2026-11-08 amendment): an up-to-date poll is the fast path.
+    const pollAfterLegacyUpdate = await POST(
       request({
         cursor: initialRevision,
         mutations: []
       })
     );
-    const firstUpdate = (await firstUpdateResponse.json()) as ReconciliationPull;
-    expect(firstUpdate).toMatchObject({
-      changes: [
-        {
-          kind: "upsert",
-          task: {
-            id: legacyTaskId,
-            title: "First rollback-compatible update",
-            backlogWeekStart: null
-          }
-        }
-      ],
-      cursor: expect.any(String)
+    await expect(pollAfterLegacyUpdate.json()).resolves.toMatchObject({
+      changes: [],
+      cursor: initialRevision
     });
-    expect(BigInt(firstUpdate.cursor)).toBeGreaterThan(BigInt(initialRevision));
+    const countChanges = async () =>
+      (
+        await harness.queryRows<{ changeCount: number }>(
+          `select count(*)::int as "changeCount"
+           from task_changes
+           where owner_id = $1`,
+          [ownerId]
+        )
+      )[0]!.changeCount;
+    expect(await countChanges()).toBe(1);
 
-    await priorWriter(
-      ownerId,
-      `update tasks
-       set title = $3, updated_at = $4
-       where owner_id = $1 and id = $2`,
-      [
-        ownerId,
-        legacyTaskId,
-        "Second rollback-compatible update",
-        new Date("2026-07-27T08:00:00.000Z")
-      ]
-    );
-    const secondUpdateResponse = await POST(
-      request({
-        cursor: firstUpdate.cursor,
-        mutations: []
-      })
-    );
-    const secondUpdate = (await secondUpdateResponse.json()) as ReconciliationPull;
-    expect(secondUpdate).toMatchObject({
+    // A snapshot bootstrap repairs it with one revision and serves the result.
+    const snapshotAfterUpdate = (await (
+      await POST(request({ cursor: null, mutations: [] }))
+    ).json()) as ReconciliationPull & { continuation: unknown; hasMore: boolean };
+    expect(snapshotAfterUpdate).toMatchObject({
       changes: [
         {
           kind: "upsert",
-          task: {
-            id: legacyTaskId,
-            title: "Second rollback-compatible update",
-            backlogWeekStart: null
-          }
+          task: { id: legacyTaskId, title: "Rollback-compatible update", backlogWeekStart: null }
         }
       ],
-      cursor: expect.any(String)
+      continuation: null,
+      hasMore: false
     });
-    expect(BigInt(secondUpdate.cursor)).toBeGreaterThan(BigInt(firstUpdate.cursor));
+    expect(BigInt(snapshotAfterUpdate.cursor)).toBeGreaterThan(BigInt(initialRevision));
+    expect(await countChanges()).toBe(2);
+    // Every other device then receives the repair through its ordinary pull.
+    await expect(
+      (await POST(request({ cursor: initialRevision, mutations: [] }))).json()
+    ).resolves.toMatchObject({
+      changes: [
+        { kind: "upsert", task: { id: legacyTaskId, title: "Rollback-compatible update" } }
+      ],
+      cursor: snapshotAfterUpdate.cursor
+    });
 
     await priorWriter(ownerId, "delete from tasks where owner_id = $1 and id = $2", [
       ownerId,
       legacyTaskId
     ]);
-    const deleteResponse = await POST(
-      request({
-        cursor: secondUpdate.cursor,
-        mutations: []
-      })
-    );
-    const deletion = (await deleteResponse.json()) as ReconciliationPull;
+    const snapshotAfterDelete = (await (
+      await POST(request({ cursor: null, mutations: [] }))
+    ).json()) as ReconciliationPull;
+    expect(snapshotAfterDelete.changes).toEqual([]);
+    expect(BigInt(snapshotAfterDelete.cursor)).toBeGreaterThan(BigInt(snapshotAfterUpdate.cursor));
+    const deletion = (await (
+      await POST(request({ cursor: snapshotAfterUpdate.cursor, mutations: [] }))
+    ).json()) as ReconciliationPull;
     expect(deletion).toMatchObject({
-      changes: [
-        {
-          kind: "delete",
-          revision: expect.any(String),
-          taskId: legacyTaskId
-        }
-      ],
-      cursor: expect.any(String)
+      changes: [{ kind: "delete", revision: snapshotAfterDelete.cursor, taskId: legacyTaskId }],
+      cursor: snapshotAfterDelete.cursor
     });
-    expect(BigInt(deletion.cursor)).toBeGreaterThan(BigInt(secondUpdate.cursor));
 
-    const afterDeleteNoOp = await POST(
-      request({
-        cursor: deletion.cursor,
-        mutations: []
-      })
-    );
-    await expect(afterDeleteNoOp.json()).resolves.toMatchObject({
-      changes: [],
-      cursor: deletion.cursor
-    });
     await expect(
       harness.queryRows<{
         foreignChangeCount: number;
@@ -1357,7 +1330,7 @@ describePostgres("planner sync route with disposable PostgreSQL", () => {
         foreignChangeCount: 0,
         foreignPositionKey: null,
         foreignRevision: null,
-        ownerChangeCount: 4
+        ownerChangeCount: 3
       }
     ]);
   });
@@ -1469,6 +1442,8 @@ describePostgres("planner sync route with disposable PostgreSQL", () => {
         })
       );
       expect(pullResponse.status).toBe(200);
+      // A snapshot lists active tasks in ID order, each at its own revision,
+      // and ends at the head.
       await expect(pullResponse.json()).resolves.toMatchObject({
         changes: [
           {
@@ -1481,7 +1456,7 @@ describePostgres("planner sync route with disposable PostgreSQL", () => {
             revision: secondTask.revision!.toString(),
             task: { id: secondTask.id, backlogWeekStart: null }
           }
-        ],
+        ].sort((left, right) => left.task.id.localeCompare(right.task.id)),
         cursor: secondTask.revision!.toString()
       });
     } finally {
@@ -1700,14 +1675,18 @@ describePostgres("planner sync route with disposable PostgreSQL", () => {
     }
 
     const first = pages[0]!;
-    const reconciliationRevision = first.continuation?.revision;
-    if (!reconciliationRevision) {
+    const snapshotContinuation = first.continuation?.revision;
+    if (!snapshotContinuation) {
       throw new Error("The reconciliation revision did not require continuation.");
     }
+    // Snapshot continuations carry the revision offset by 2^62 (ADR 0010, 2026-11-08).
+    const reconciliationRevision = (
+      BigInt(snapshotContinuation) - PLANNER_SYNC_SNAPSHOT_CONTINUATION_OFFSET
+    ).toString();
     expect(first).toMatchObject({
       cursor: "0",
       continuation: {
-        revision: reconciliationRevision,
+        revision: snapshotContinuation,
         afterTaskId: expect.any(String)
       },
       hasMore: true
@@ -1762,7 +1741,7 @@ describePostgres("planner sync route with disposable PostgreSQL", () => {
       expect(page).toMatchObject({
         cursor: "0",
         continuation: {
-          revision: reconciliationRevision,
+          revision: snapshotContinuation,
           afterTaskId: expect.any(String)
         },
         hasMore: true
@@ -1791,6 +1770,12 @@ describePostgres("planner sync route with disposable PostgreSQL", () => {
     expect(bootstrapResponse.status).toBe(200);
 
     const taskRepository = createTaskRepository(harness.database);
+    const earlier = await taskRepository.create(ownerId, {
+      title: "Already synced task",
+      plannedDate: "2026-07-28",
+      backlogWeekStart: null,
+      sortKey: 512
+    });
     const createdTasks = [];
     for (let index = 0; index < 3; index += 1) {
       createdTasks.push(
@@ -1812,14 +1797,14 @@ describePostgres("planner sync route with disposable PostgreSQL", () => {
          count(distinct revision)::int as "distinctRevisionCount",
          max(revision)::text as "head"
        from task_changes
-       where owner_id = $1`,
-      [ownerId]
+       where owner_id = $1 and revision > $2`,
+      [ownerId, earlier.revision!.toString()]
     );
     expect(revisionSummary).toMatchObject({ distinctRevisionCount: 3 });
 
     const response = await POST(
       request({
-        cursor: "0",
+        cursor: earlier.revision!.toString(),
         mutations: []
       })
     );

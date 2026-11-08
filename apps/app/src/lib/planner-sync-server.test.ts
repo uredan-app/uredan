@@ -409,6 +409,44 @@ describe("planner sync server", () => {
     expect(persistence.pullChanges).not.toHaveBeenCalled();
   });
 
+  it("passes a pull admission rejection through unwrapped, and a pull failure wrapped", async () => {
+    class LimitError extends Error {}
+    const limit = new LimitError("Too many pulls.");
+    const persistence: PlannerSyncPersistence = {
+      applyMutation: vi.fn(),
+      settleInvalidMutation: vi.fn(),
+      pullChanges: vi.fn(async ({ admitCostlyPull }) => {
+        await admitCostlyPull?.();
+        throw new Error("unreachable");
+      })
+    };
+    const context = {
+      ownerId,
+      entitlement: { state: "active" as const, canWrite: true, writeEndsAt: null },
+      now,
+      localToday: "2026-07-30"
+    };
+    const request = {
+      schemaVersion: 1 as const,
+      scopeToken,
+      cursor: "4",
+      continuation: null,
+      mutations: []
+    };
+
+    await expect(
+      syncPlanner(
+        { ...context, admitCostlyPull: vi.fn().mockRejectedValue(limit) },
+        request,
+        persistence
+      )
+    ).rejects.toBe(limit);
+    // Without a hook the same pull fails as an ordinary pull failure.
+    await expect(syncPlanner(context, request, persistence)).rejects.toBeInstanceOf(
+      PlannerSyncExecutionError
+    );
+  });
+
   it("performs a pull without requiring a writable entitlement", async () => {
     const persistence: PlannerSyncPersistence = {
       applyMutation: vi.fn(),

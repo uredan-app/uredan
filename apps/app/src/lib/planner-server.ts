@@ -514,11 +514,15 @@ async function getLiveContext(
   if (!session) throw new PlannerAuthenticationError();
 
   const profileRepository = createProfileRepository();
-  const profile = await profileRepository.ensure({
-    userId: session.user.id,
-    timezone: requestedTimezone(requestHeaders),
-    now
-  });
+  // Every planner request and sync poll loads this context. Reading first
+  // avoids rewriting the profile row on each call; ensure only creates it.
+  const profile =
+    (await profileRepository.get(session.user.id)) ??
+    (await profileRepository.ensure({
+      userId: session.user.id,
+      timezone: requestedTimezone(requestHeaders),
+      now
+    }));
   const today = localDate(now, profile.timezone);
   const entitlement = alphaAccountAccess(profile.timezone);
   if (rollover && entitlement.canWrite) {

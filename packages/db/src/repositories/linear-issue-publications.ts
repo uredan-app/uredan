@@ -5,11 +5,7 @@ import { z } from "zod";
 
 import { getDb, type Database } from "../client";
 import { positionKeyFromLegacySortKey } from "../position";
-import {
-  allocateOwnerTaskRevision,
-  reconcileOwnerTaskChanges,
-  recordOwnerTaskChanges
-} from "../task-sync";
+import { allocateOwnerTaskRevision, lockTaskSyncOwner, recordOwnerTaskChanges } from "../task-sync";
 import { nextTaskVersion } from "./task-helpers";
 import {
   linearObservationGrantedScopesSchema,
@@ -659,7 +655,7 @@ export function createLinearIssuePublicationRepository(database: Database = getD
         }
         if (!linkedSourceId) fail("conflict");
         if (!active.length || !metadata) {
-          await reconcileOwnerTaskChanges(scoped, ownerId, now);
+          await lockTaskSyncOwner(scoped, ownerId);
           const revision = await allocateOwnerTaskRevision(scoped, ownerId);
           const [current] = await scoped
             .select({ task: tasks, trash: taskTrash.taskId })

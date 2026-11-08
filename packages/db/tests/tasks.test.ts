@@ -407,12 +407,11 @@ describe("task repository reorder validation", () => {
     });
   });
 
-  it("logs legacy order drift before recording a fresh completion revision", async () => {
+  it("records a fresh completion revision without reconciling legacy drift", async () => {
     const existing = task(firstTaskId, "2026-07-28", 4096);
     existing.positionKey = positionKeyFromLegacySortKey(1024);
     existing.revision = 12n;
     existing.updatedAt = new Date("2026-07-29T09:00:00.000Z");
-    const legacyUpdatedAt = existing.updatedAt;
     const now = new Date("2026-07-29T09:30:00.000Z");
     const fake = fakeDatabase({
       selectedTasks: [existing],
@@ -431,29 +430,20 @@ describe("task repository reorder validation", () => {
 
     const updated = await repository.setCompletion(ownerId, firstTaskId, true, now);
 
+    // The writer records exactly its own change. The stale marker of an
+    // earlier legacy write is no longer repaired on every write: a snapshot
+    // bootstrap reconciles it (ADR 0010, 2026-11-08 amendment).
     expect(fake.updateSets).toEqual([
-      {
-        positionKey: positionKeyFromLegacySortKey(4096),
-        revision: 13n
-      },
       expect.objectContaining({
         completedAt: now,
-        positionKey: positionKeyFromLegacySortKey(4096),
-        revision: 14n,
+        revision: 13n,
         updatedAt: now
       })
     ]);
     expect(fake.insertedChanges).toEqual([
-      {
-        ownerId,
-        revision: 13n,
-        taskId: firstTaskId,
-        changeKind: "upsert",
-        changedAt: legacyUpdatedAt
-      },
       expect.objectContaining({
         ownerId,
-        revision: 14n,
+        revision: 13n,
         taskId: firstTaskId,
         changeKind: "upsert",
         changedAt: updated.updatedAt

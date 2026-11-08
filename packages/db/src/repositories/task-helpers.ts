@@ -1,4 +1,4 @@
-import { and, eq, getTableColumns, inArray, sql, type SQL } from "drizzle-orm";
+import { and, asc, eq, getTableColumns, gt, inArray, sql, type SQL } from "drizzle-orm";
 import type { PgDatabase, PgQueryResultHKT } from "drizzle-orm/pg-core";
 
 import type * as schema from "../schema";
@@ -302,6 +302,30 @@ export async function getActiveTaskViews<TQueryResult extends PgQueryResultHKT>(
   return taskViewQuery(database).where(
     and(activeTaskCondition(ownerId), inArray(tasks.id, [...taskIds]))
   );
+}
+
+/**
+ * One page of the owner's active task IDs in UUID order, for a sync snapshot.
+ * IDs are read first so the view's per-row subqueries run only for the page.
+ */
+export async function listActiveTaskIdsAfter<TQueryResult extends PgQueryResultHKT>(
+  database: TaskRepositoryDatabase<TQueryResult>,
+  ownerId: string,
+  afterTaskId: string | null,
+  limit: number
+): Promise<string[]> {
+  const rows = await database
+    .select({ id: tasks.id })
+    .from(tasks)
+    .where(
+      and(
+        activeTaskCondition(ownerId),
+        afterTaskId === null ? undefined : gt(tasks.id, afterTaskId)
+      )
+    )
+    .orderBy(asc(tasks.id))
+    .limit(limit);
+  return rows.map(({ id }) => id);
 }
 
 export async function getTrashedTaskView<TQueryResult extends PgQueryResultHKT>(

@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -7,24 +7,62 @@ import { describe, expect, it } from "vitest";
 /**
  * ADR 0010: every task write takes the owner revision and records a
  * `task_changes` row in the same transaction, or replicas never observe it.
- * This contract scans repository sources for raw writes to `tasks` and requires
- * the enclosing function to call a change-log writer.
+ * This contract scans every workspace source tree and script directory for
+ * writes to `tasks` or `task_trash` (trashing and restoring are task changes)
+ * and requires the enclosing function to call a change-log writer. It finds
+ * Drizzle writes to the table or its `schema.` or import-aliased name, and raw
+ * SQL writes, literal or through an interpolated table.
+ *
+ * Legacy reconciliation is not a change-log writer here. The 2026-11-08
+ * amendment retired it from per-request paths, so a writer that relied on it
+ * to record its own write would now leave replicas behind.
  */
-const sourceRoot = fileURLToPath(new URL("../src", import.meta.url));
+const repositoryRoot = fileURLToPath(new URL("../../..", import.meta.url));
 
-const TASK_WRITE = /\.(?:update|insert|delete)\(tasks\)/;
-const CHANGE_LOG_WRITERS = [
-  "recordOwnerTaskChanges",
-  "bumpOwnedTaskVersion",
-  "reconcileOwnerTaskChanges"
-];
+const DRIZZLE_TABLES = ["tasks", "taskTrash"];
+const CHANGE_LOG_WRITERS = ["recordOwnerTaskChanges", "bumpOwnedTaskVersion"];
+/**
+ * Application writes that only adjust a task inside the transaction of a
+ * canonical write, which already recorded that task at the same revision. A
+ * pull serves the task's current row for that revision, so the adjustment is
+ * observed. Each entry fixes the count, so a new unrecorded write still fails.
+ */
+const SAME_REVISION_ADJUSTMENTS: Record<string, { count: number; reason: string }> = {
+  "apps/app/src/lib/planner-sync-server.ts": {
+    count: 2,
+    reason:
+      "create and place copy the client's position key onto the task the canonical write just recorded."
+  }
+};
 /** File-local wrappers that delegate to a change-log writer. Each needs a reason. */
 const CHANGE_LOG_ALIASES: Record<string, { names: string[]; reason: string }> = {
-  "repositories/task-lists.ts": {
+  "packages/db/src/repositories/task-lists.ts": {
     names: ["bumpTaskVersion"],
     reason: "bumpTaskVersion delegates to bumpOwnedTaskVersion for each reordered task."
   }
 };
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+/** Patterns for one file, including names it imports `tasks` or `taskTrash` under. */
+function writePatterns(source: string): RegExp[] {
+  const aliases = [...source.matchAll(/\b(?:tasks|taskTrash)\s+as\s+([A-Za-z_$][\w$]*)/g)].map(
+    (match) => match[1]!
+  );
+  const tables = [...DRIZZLE_TABLES.flatMap((table) => [table, `schema.${table}`]), ...aliases]
+    .map(escapeRegExp)
+    .join("|");
+  return [
+    new RegExp(`\\.(?:update|insert|delete)\\(\\s*(?:${tables})\\s*\\)`),
+    new RegExp(
+      `\\b(?:update|insert\\s+into|delete\\s+from)\\s+\\$\\{\\s*(?:${tables})\\s*\\}`,
+      "i"
+    ),
+    /\b(?:update|insert\s+into|delete\s+from)\s+(?:"?public"?\.)?"?(?:tasks|task_trash)"?(?=[\s(`;]|$)/i
+  ];
+}
 
 type TaskWrite = { file: string; line: number; scope: string; recorded: boolean };
 
@@ -78,8 +116,11 @@ export function findTaskWrites(file: string, source: string): TaskWrite[] {
   const lines = source.split("\n");
   const aliases = CHANGE_LOG_ALIASES[file]?.names ?? [];
   const recorder = new RegExp(`\\b(?:${[...CHANGE_LOG_WRITERS, ...aliases].join("|")})\\(`);
+  const patterns = writePatterns(source);
   return lines.flatMap((line, index) => {
-    if (!TASK_WRITE.test(line)) return [];
+    const code = line.trimStart();
+    if (code.startsWith("//") || code.startsWith("*") || code.startsWith("/*")) return [];
+    if (!patterns.some((pattern) => pattern.test(line))) return [];
     const scope = enclosingFunction(lines, index);
     const body = scope ? lines.slice(scope.start, scope.end + 1).join("\n") : "";
     return [
@@ -93,31 +134,120 @@ export function findTaskWrites(file: string, source: string): TaskWrite[] {
   });
 }
 
+const SOURCE_FILE = /\.(?:[cm]?[jt]s|tsx)$/;
+const TEST_FILE = /\.(?:test|spec)\.[cm]?[jt]sx?$/;
+
 function sourceFiles(directory: string): string[] {
   return readdirSync(directory).flatMap((name) => {
+    if (name === "node_modules" || name.startsWith(".")) return [];
     const path = join(directory, name);
     if (statSync(path).isDirectory()) return sourceFiles(path);
-    return path.endsWith(".ts") && !path.endsWith(".test.ts") ? [path] : [];
+    return SOURCE_FILE.test(path) && !TEST_FILE.test(path) ? [path] : [];
   });
 }
 
+/** Every workspace `src` tree, every package `scripts` directory, and the root `scripts`. */
+function scannedFiles(): { file: string; source: string }[] {
+  const roots = ["apps", "packages"].flatMap((group) =>
+    readdirSync(join(repositoryRoot, group)).flatMap((workspace) =>
+      ["src", "scripts"]
+        .map((child) => join(repositoryRoot, group, workspace, child))
+        .filter((path) => existsSync(path) && statSync(path).isDirectory())
+    )
+  );
+  roots.push(join(repositoryRoot, "scripts"));
+  return roots.flatMap((root) =>
+    sourceFiles(root).map((path) => ({
+      file: relative(repositoryRoot, path).split("\\").join("/"),
+      source: readFileSync(path, "utf8")
+    }))
+  );
+}
+
 describe("task change-log contract", () => {
-  it("records a task change wherever a repository writes the tasks table", () => {
-    const writes = sourceFiles(sourceRoot).flatMap((path) =>
-      findTaskWrites(relative(sourceRoot, path).split("\\").join("/"), readFileSync(path, "utf8"))
-    );
+  it("records a task change wherever any workspace source writes tasks or Trash", () => {
+    const scanned = scannedFiles();
+    const writes = scanned.flatMap(({ file, source }) => findTaskWrites(file, source));
 
     // The scan must keep seeing the known writers, or it has stopped guarding them.
-    expect(writes.length).toBeGreaterThanOrEqual(20);
+    expect(writes.length).toBeGreaterThanOrEqual(25);
     expect(writes.map(({ file }) => file)).toEqual(
       expect.arrayContaining([
-        "repositories/tasks.ts",
-        "repositories/calendar-integrations/core.ts",
-        "repositories/task-lists.ts",
-        "task-sync.ts"
+        "packages/db/src/repositories/tasks.ts",
+        "packages/db/src/repositories/calendar-integrations/core.ts",
+        "packages/db/src/repositories/task-lists.ts",
+        "packages/db/src/task-sync.ts",
+        "apps/app/src/lib/advanced-task-persistence.ts",
+        "apps/app/src/lib/planner-sync-server.ts"
       ])
     );
-    expect(writes.filter(({ recorded }) => !recorded)).toEqual([]);
+    // Trashing and restoring write task_trash; both writes are guarded too.
+    const tasksFile = "packages/db/src/repositories/tasks.ts";
+    const trashLines = scanned
+      .find(({ file }) => file === tasksFile)!
+      .source.split("\n")
+      .flatMap((line, index) => (/\.(?:insert|delete)\(taskTrash\)/.test(line) ? [index + 1] : []));
+    expect(trashLines.length).toBeGreaterThanOrEqual(2);
+    expect(writes.filter(({ file }) => file === tasksFile).map(({ line }) => line)).toEqual(
+      expect.arrayContaining(trashLines)
+    );
+    const unrecorded = writes.filter(({ recorded }) => !recorded);
+    expect(unrecorded.filter(({ file }) => !SAME_REVISION_ADJUSTMENTS[file])).toEqual([]);
+    for (const [file, { count }] of Object.entries(SAME_REVISION_ADJUSTMENTS)) {
+      expect(unrecorded.filter((write) => write.file === file)).toHaveLength(count);
+    }
+  });
+
+  it("keeps legacy reconciliation out of every writer except the sync bootstrap", () => {
+    const callers = scannedFiles()
+      .filter(({ source }) => /\breconcileOwnerTaskChanges\(/.test(source))
+      .map(({ file }) => file);
+
+    // Only the sync server calls it, once when a device bootstraps from a
+    // snapshot (cursor null), never per mutation or poll. task-sync.ts
+    // declares it generically, so its declaration is not a call here.
+    expect(callers).toEqual(["apps/app/src/lib/planner-sync-server.ts"]);
+  });
+
+  it("finds Trash, qualified, aliased and raw SQL writes", () => {
+    const source = [
+      'import { tasks as plannerTasks } from "./schema";',
+      "async function trash(database: Database) {",
+      "  await database.insert(taskTrash).values({});",
+      "}",
+      "async function qualified(database: Database) {",
+      "  await database.update(schema.tasks).set({});",
+      "}",
+      "async function aliased(database: Database) {",
+      "  await database.delete(plannerTasks);",
+      "}",
+      "async function literal(database: Database) {",
+      "  await database.execute(sql`",
+      "    update tasks set title = 'x'",
+      "  `);",
+      "}",
+      "async function interpolated(database: Database) {",
+      "  await database.execute(sql`delete from ${taskTrash} where true`);",
+      "}",
+      "async function recorded(database: Database) {",
+      "  await database.execute(sql`insert into public.task_trash (task_id) values (1)`);",
+      "  await recordOwnerTaskChanges(database, ownerId, 1n, []);",
+      "}",
+      "async function commentOnly() {",
+      "  // A comment that says update tasks is not a write.",
+      "}"
+    ].join("\n");
+
+    expect(
+      findTaskWrites("example.ts", source).map(({ line, recorded }) => [line, recorded])
+    ).toEqual([
+      [3, false],
+      [6, false],
+      [9, false],
+      [13, false],
+      [17, false],
+      [20, true]
+    ]);
   });
 
   it("flags a task write whose function never records a change", () => {

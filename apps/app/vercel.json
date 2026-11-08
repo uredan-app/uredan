@@ -32,6 +32,10 @@
       "schedule": "20 4 * * *"
     },
     {
+      "path": "/api/cron/purge-sync-history",
+      "schedule": "25 * * * *"
+    },
+    {
       "path": "/api/cron/sync-calendar-integrations",
       "schedule": "* * * * *"
     },

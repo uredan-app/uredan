@@ -23,6 +23,17 @@ export const rateLimitPolicies = {
     limit: 120,
     windowMs: 60_000
   },
+  /**
+   * Mutation-free `/api/sync` pulls that do more than answer an up-to-date
+   * cursor; up-to-date polls are not counted. A snapshot bootstrap pages 100
+   * tasks per request, so this admits a 20,000-task bootstrap within one
+   * window while stopping a runaway loop.
+   */
+  taskSyncPull: {
+    scope: "task-sync-pull",
+    limit: 240,
+    windowMs: 60_000
+  },
   externalDraftMutation: {
     scope: "external-draft-mutation",
     limit: 30,

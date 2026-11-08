@@ -312,6 +312,8 @@ export async function createPostgresTestHarness(): Promise<PostgresTestHarness> 
            reminder_push_deliveries,
            push_subscriptions,
            sync_mutation_receipts,
+           sync_client_receipt_horizons,
+           task_sync_retention,
            task_changes,
            task_import_batches,
            task_saved_views,

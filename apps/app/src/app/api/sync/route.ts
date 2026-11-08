@@ -248,6 +248,14 @@ export async function POST(request: Request): Promise<Response> {
         ownerId: session.user.id
       });
     }
+    // A mutation-free request counts against the pull limit only when the pull
+    // does real work. An up-to-date poll stays free: every open tab sends one
+    // after each local write, and it reads only the head and the anchor.
+    const ownerId = session.user.id;
+    const admitCostlyPull =
+      input.mutations.length > 0
+        ? undefined
+        : () => enforceRateLimit({ request, policy: rateLimitPolicies.taskSyncPull, ownerId });
 
     phase = "context";
     const context = await getReadablePlannerContext(request.headers);
@@ -261,7 +269,8 @@ export async function POST(request: Request): Promise<Response> {
         cursorAnchor: parsePlannerSyncCursorAnchor(
           request.headers.get(PLANNER_SYNC_CURSOR_ANCHOR_HEADER)
         ),
-        clientRevision
+        clientRevision,
+        admitCostlyPull
       },
       input
     );

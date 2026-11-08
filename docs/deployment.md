@@ -1724,6 +1724,36 @@ described as exact 24-hour deletion. Do not log the route request, staged row
 payloads, source identifiers, filenames, titles, notes, labels, or checklist
 content from application code.
 
+### Sync history retention
+
+`GET /api/cron/purge-sync-history` is a direct internal operation protected by
+`Authorization: Bearer $CRON_SECRET`. `apps/app/vercel.json` registers it
+hourly at minute 25, and `pnpm check:architecture` requires that schedule. It
+implements the retention rules of the
+[2026-11-08 amendment to ADR 0010](./adr/0010-offline-first-task-sync.md#2026-11-08-sync-server-cost-and-retention-amendment):
+
+- it enrolls owners without retention state, then claims due owners in rounds
+  of 25 with `for update skip locked`, so overlapping invocations never
+  process one owner twice;
+- for each owner, under the owner sync lock, it promotes a checkpoint older
+  than 30 days to the change horizon, deletes at most 1,000 `task_changes` rows
+  below the horizon that a later change of the same task supersedes, and
+  deletes at most 1,000 `sync_mutation_receipts` older than 90 days while
+  raising that client's pruned-sequence horizon and recording the sequences
+  below it that never had a receipt (the newest 512), so a change set aside
+  before upload still applies when it is restored;
+- an owner that filled a batch runs again in the same invocation or the next
+  one; otherwise it is revisited a day later. A failed owner is retried an
+  hour later and makes the response `503`.
+
+The latest change of every task is never deleted, so a pull from any cursor
+stays correct even on a rollback build without the horizon check. Responses
+and telemetry carry aggregate counts only. Do not prune these tables by hand:
+deleting a receipt without raising its client horizon lets a late replay apply
+a stale change again, and deleting a task's latest change hides it from
+replicas. A restore rewinds this state together with the data; see
+[docs/recovery.md](./recovery.md#backup-deletion-limits).
+
 ### Task attachment cleanup
 
 `GET /api/cron/purge-task-attachments` is a direct internal operation protected

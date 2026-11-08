@@ -277,6 +277,16 @@ for (const name of ["apps/app/vercel.json", "apps/web/vercel.json"]) {
         `${name}: expired Slack OAuth transactions must retain their reviewed hourly cleanup schedule.`
       );
     }
+    if (
+      name === "apps/app/vercel.json" &&
+      !config.crons?.some(
+        (cron) => cron?.path === "/api/cron/purge-sync-history" && cron?.schedule === "25 * * * *"
+      )
+    ) {
+      violations.push(
+        `${name}: sync history retention must retain its reviewed hourly schedule, or task_changes and sync receipts grow without bound.`
+      );
+    }
   } catch {
     violations.push(
       `${name}: must contain valid JSON with git.deploymentEnabled.main set to true for staged Vercel Production builds.`
