@@ -71,8 +71,10 @@ component is introduced. Verify both actual PNG responses, not just JSX.
 - Loading uses existing static-document delivery; no new loading, empty,
   disabled, read-only or error UI is introduced. Missing routes must return
   404, including retired payment paths and unknown comparisons.
-- No focus movement, animation, account mutation, destructive action or
-  rollback behavior is added. Reduced motion uses the existing CSS contract.
+- No automatic focus movement is added; the explicit skip-link action now
+  moves focus to its existing content target. No animation, account mutation,
+  destructive action or rollback behavior is added. Reduced motion uses the
+  existing CSS contract.
 - Public checks never sign in, send support email, follow provider OAuth,
   submit forms or inspect account data. They only read public documents.
 - Preserve CSP and HSTS, canonical metadata, sitemap/robots consistency,

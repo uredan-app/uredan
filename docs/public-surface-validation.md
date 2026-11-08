@@ -16,8 +16,9 @@ Authenticated Vercel reads on 2026-11-08 confirmed:
 
 Cloudflare remains authoritative DNS. No domain attachment or DNS mutation was
 needed. Successful HTTPS requests verified TLS, the website 200 response, the
-`www` redirect and the app's entry redirect. This does not require transferring
-registration or nameservers to Vercel.
+`www` redirect and the app's entry redirect. HTTP-to-HTTPS redirects and a
+`www` request for `/privacy` also returned 308 while preserving their paths.
+This does not require transferring registration or nameservers to Vercel.
 
 Repeat authenticated reads without printing secrets:
 
