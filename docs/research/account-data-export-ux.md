@@ -285,8 +285,9 @@ standing branch, role and restore authority, which the application allowlist
 cannot restrict. Actual recovery operations remain human-only, with ephemeral
 drill database roles and no recovery data-plane routing. Both initial purpose
 keys remain revoked and their four Production/Preview entries removed; fresh
-replacement rollout still requires review and guarded validation. No production
-identity or planner data was mutated.
+replacement pairs were subsequently configured after review and passed fresh
+scope/binding readback and strict hosted audit. Final normal release remains
+gated. No production identity or planner data was mutated.
 
 The adapter preflights configuration, endpoint binding and a
 fresh provider session before removing any connections; revalidate the same

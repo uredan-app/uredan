@@ -2,16 +2,19 @@
 
 Reviewed 2026-11-08 for [issue #23](https://github.com/uredan-app/uredan/issues/23).
 
-**Accepted scoped-key exception; rollout pending.** The owner explicitly
+**Configured scoped-key exception; release pending.** The owner explicitly
 approved the dedicated project Editor exception on 2026-11-08 in
 [ADR 0054](./adr/0054-neon-management-account-deletion.md), amending ADR 0045.
 Its broader standing branch, role and restore authority is provider-side;
 the adapter's endpoint allowlist limits application behavior. Actual recovery
 operations remain human-only, with ephemeral drill database roles and no
 recovery data-plane routing. The initial two purpose keys remain revoked and
-their four Production/Preview entries removed; fresh replacements are not yet
-configured. The hosted results below are historical evidence. No production
-identity or planner data was mutated.
+their four old Production/Preview entries removed. Distinct fresh replacement
+keys are configured only in their matching Production/Preview scopes, with
+scope/binding readback and strict hosted isolation verified on 2026-11-08.
+The synthetic identity results below remain historical evidence; no production
+identity or planner data was mutated. Normal exact-head CI and guarded release
+remain required.
 
 ## Current contract
 
@@ -187,9 +190,39 @@ checks. These setup and audit results are historical: both purpose keys were
 subsequently revoked, each token returned 401, and all four new environment
 entries were removed. Preexisting keys and configuration were preserved. All
 transient fixture and key files were erased. The owner subsequently approved
-the explicit scoped-key exception in ADR 0054; fresh replacements still require
-reviewed provisioning, exact scope/binding readback and strict hosted audit
-before the normal guarded release. Historical audit results do not establish
-that a replacement key is configured or validated. Never inject a
+the explicit scoped-key exception in ADR 0054. Replacement provisioning and
+fresh readback are recorded separately below; historical fixture and audit
+results do not establish that a replacement key is configured or validated. Never inject a
 failure into shared production Auth or delete another person's account for
 acceptance testing.
+
+### Replacement credential rollout — 2026-11-08
+
+After contract and helper review, two fresh dedicated project-scoped keys were
+created with explicit project IDs. Each passed own-project metadata GET 200
+and opposite-project GET 404; metadata readback confirmed its exact name and
+project. Only four new `uredan-app` entries were added: the pinned project ID
+and encrypted, privately audit-readable key in Production and separately in
+Preview. Development, web, Storybook and all preexisting keys/configuration
+were unchanged. Both initial purpose keys remain retired.
+
+Read-only production verification matched the configured actual database,
+unpooled database, Auth base URL, endpoint, project and branch using the new
+production key. The unchanged provider adapter and canonical route are
+byte-identical to the historical `3883560b` live proof; no identity fixtures
+were repeated and no production identity, planner data or restore operation
+was mutated.
+
+Fresh and independently repeated strict hosted audits passed: app 68 variables
+and 14 required isolation proofs, web four variables, zero violations. The
+29 existing optional unreadable app values remain reported separately; no
+required comparison was weakened. Independent readback confirmed exactly four
+matching entries, encrypted keys/plain project IDs and both initial keys still
+retired. Token-free lifecycle metadata, including the next 90-day rotation
+date, is stored privately with directory mode `0700` and file mode `0600`; no
+reminder or automation was created. Receipt digest:
+`ebd2321d32506f98527b45db0765e170b40e8d36481a63259c055ca6cada6745`.
+
+This is configuration/readback evidence, not a production deletion or new
+recovery-drill measurement. Final promotion follows exact-head CI and the
+normal guarded release.

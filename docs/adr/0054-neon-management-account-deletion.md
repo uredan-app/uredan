@@ -40,9 +40,13 @@ provider-supported Auth credential when one becomes available.
 The two initial purpose keys were revoked after testing, and all four new
 Production/Preview key and project-ID environment entries were removed. They
 remain retired. Fresh replacement provisioning requires review of this
-contract and its exact scoped setup; the historical proof below is not evidence
-that replacements are configured. No production identity or planner data was
-mutated during testing or configuration readback.
+contract and its exact scoped setup. Following that review, distinct fresh
+Production and Preview keys were configured on 2026-11-08. Own-project access,
+opposite-project denial, read-only production binding and the strict hosted
+audit passed, with an independent readback. The initial synthetic proof
+remains historical; no production identity or planner data was mutated during
+testing or configuration readback. See the
+[replacement rollout receipt](../account-deletion.md#replacement-credential-rollout--2026-11-08).
 
 ## Decision
 

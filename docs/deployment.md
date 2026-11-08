@@ -271,14 +271,17 @@ older release controllers to fail closed on the unknown names. Disposable
 Preview proof then passed, followed by read-only Production binding and strict
 hosted-isolation verification. After the recovery-contract conflict was found,
 both newly created purpose keys were revoked and all four new Production and
-Preview API-key/project-ID entries were removed. Neither key is currently
-configured; preexisting keys and configuration were preserved. No production
+Preview API-key/project-ID entries were removed. Neither initial key is
+currently configured; preexisting keys and configuration were preserved. No production
 identity or planner data was mutated. The owner subsequently approved this
-explicit broader-authority exception; fresh replacement provisioning still
-requires exact scope/binding readback and strict hosted audit. Stage it only
-after any older-contract release is idle, then complete the normal guarded
-release with this accepted contract. Never bypass unknown-variable, required
-secret-distinctness or recovery data-plane guards.
+explicit broader-authority exception. After review and an idle-release lease,
+fresh distinct replacement keys and their matching Production/Preview pairs
+were configured, then passed scope/binding readback and independently repeated
+strict hosted audit. See the [replacement receipt](./account-deletion.md#replacement-credential-rollout--2026-11-08).
+Final promotion still requires exact-head CI and the normal guarded release.
+Future setup must likewise wait until any older-contract release is idle.
+Never bypass unknown-variable, required secret-distinctness or recovery
+data-plane guards.
 
 No branch ID is configured. Before cleanup, the adapter resolves the exact
 integration-provisioned Auth endpoint inside the pinned project, matches its
@@ -329,7 +332,8 @@ its recovery powers or exposing the recovery branch to an app.
 
 The two `UREDAN_ACCOUNT_DELETION_NEON_*` rows implement the accepted ADR 0054
 exception. Initial test keys remain revoked; fresh replacement provisioning
-and scope/binding/hosted-audit evidence precede rollout.
+and scope/binding/hosted-audit evidence are complete. Replacement keys are
+configured only in Production and Preview; final normal release remains gated.
 
 | Variable                                     | Production                      | Preview/Development                   |
 | -------------------------------------------- | ------------------------------- | ------------------------------------- |
