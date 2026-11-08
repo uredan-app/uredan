@@ -141,6 +141,22 @@ analytics SDK. Its processing and user guidance are covered by
 absence of analytics. Browser inspection must include CSP-blocked requests and
 the toolbar's real network activity after its deployment.
 
+## Local verification of this change
+
+With the legal metadata fix from #764 in the source tree, the complete suite
+passed against an optimized production website build and an isolated mock-auth
+app on separate local ports: **10 passed, six intentional viewport-duplicate
+skips** across Chromium and WebKit at 1280×800 and 375×812. Every sitemap page
+and internal fragment passed, as did all six representative pages in light
+and dark modes, keyboard focus, axe, app-entry and legal-return links, actual
+PNG responses and retired-route 404s. Safari's default link navigation uses
+Option+Tab; the tests exercise that native setting rather than force focus.
+
+Website unit tests (26 after #764), the production website build, root lint
+and typecheck, and formatting/architecture/environment/MCP/recovery guards
+passed. Generated `next-env.d.ts` and agent-file heading noise were restored
+after local servers stopped. No schema, task or account record changed.
+
 ## Acceptance limits
 
 The first live audit correctly detected release drift: retired `/refunds`
