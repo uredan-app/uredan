@@ -6,6 +6,7 @@ import {
   createAccountExportRepository,
   createProfileRepository,
   createTaskRepository,
+  createTaskAttachmentCleanupRepository,
   type OwnerDataExportSnapshot
 } from "../src";
 import { createPostgresTestHarness, type PostgresTestHarness } from "../src/testing";
@@ -258,5 +259,94 @@ describePostgres("account export with disposable PostgreSQL", () => {
     expect(exported.subscription).toBeNull();
     expect(exported.tasks).toEqual([]);
     expect(exported.lists).toEqual([]);
+  });
+
+  it("cascades one Auth identity through all seeded product records and preserves the other owner", async () => {
+    await seedOwner(ownerId, "Mine");
+    await seedOwner(otherOwnerId, "Theirs");
+    const cleanup = createTaskAttachmentCleanupRepository(harness.database);
+    await cleanup.prepareOwnerDeletion(ownerId);
+    expect(await cleanup.list()).toEqual([]);
+    const otherBefore = await createAccountExportRepository(harness.database).readOwnerSnapshot(
+      otherOwnerId
+    );
+
+    await harness.queryRows('delete from neon_auth."user" where id = $1', [ownerId]);
+
+    // Include every owner column in the migrated schema, not just the fixture's
+    // current tables. The blob-deletion outbox deliberately survives the owner.
+    const ownerTables = await harness.queryRows<{ table_name: string; column_name: string }>(
+      `select table_name, column_name from information_schema.columns
+       where table_schema = 'public' and data_type = 'uuid'
+         and (column_name = 'owner_id' or (table_name = 'profiles' and column_name = 'user_id'))
+         and table_name <> 'task_attachment_cleanup'`
+    );
+    expect(ownerTables.length).toBeGreaterThan(30);
+    for (const { table_name: table, column_name: column } of ownerTables) {
+      const identifier = (value: string) => `"${value.replaceAll('"', '""')}"`;
+      const [row] = await harness.queryRows<{ remaining: number }>(
+        `select count(*)::integer as remaining from ${identifier(table)} where ${identifier(column)} = $1`,
+        [ownerId]
+      );
+      expect(row?.remaining, table).toBe(0);
+    }
+    const [auth] = await harness.queryRows<{ remaining: number }>(
+      'select count(*)::integer as remaining from neon_auth."user" where id = $1',
+      [ownerId]
+    );
+    expect(auth?.remaining).toBe(0);
+    expect(
+      await createAccountExportRepository(harness.database).readOwnerSnapshot(otherOwnerId)
+    ).toEqual(otherBefore);
+    expect(await cleanup.list()).toEqual([
+      expect.objectContaining({
+        ownerId,
+        pathname: `${secrets.blobPath}-Mine`,
+        readyAt: null
+      })
+    ]);
+    // The orphan-profile predicate makes response loss or activation failure
+    // recoverable: the worker can drain this row without the deleted session.
+    await cleanup.complete(`${secrets.blobPath}-Mine`);
+    expect(await cleanup.list()).toEqual([]);
+  });
+
+  it("rolls back Auth deletion on a database failure and safely retries without losing planner data", async () => {
+    await seedOwner(ownerId, "Mine");
+    const cleanup = createTaskAttachmentCleanupRepository(harness.database);
+    await cleanup.prepareOwnerDeletion(ownerId);
+    const before = await createAccountExportRepository(harness.database).readOwnerSnapshot(ownerId);
+    const connection = await harness.connect();
+    try {
+      await connection.queryRows("begin");
+      // An ephemeral trigger models a database-side Auth deletion failure. Its
+      // whole transaction is rolled back; nothing touches a managed live schema.
+      await connection.queryRows(`create function public.reject_test_account_delete() returns trigger
+        language plpgsql as $$ begin raise exception 'synthetic deletion failure'; end $$`);
+      await connection.queryRows(`create trigger reject_test_account_delete before delete on neon_auth."user"
+        for each row execute function public.reject_test_account_delete()`);
+      await expect(
+        connection.queryRows('delete from neon_auth."user" where id = $1', [ownerId])
+      ).rejects.toThrow("synthetic deletion failure");
+      await connection.queryRows("rollback");
+    } finally {
+      await connection.queryRows("rollback");
+      await connection.close();
+    }
+    expect(
+      await createAccountExportRepository(harness.database).readOwnerSnapshot(ownerId)
+    ).toEqual(before);
+    expect(await cleanup.list()).toEqual([]);
+    const [identity] = await harness.queryRows<{ id: string }>(
+      'select id from neon_auth."user" where id = $1',
+      [ownerId]
+    );
+    expect(identity?.id).toBe(ownerId);
+    await cleanup.prepareOwnerDeletion(ownerId);
+    await harness.queryRows('delete from neon_auth."user" where id = $1', [ownerId]);
+    expect((await cleanup.list()).map(({ pathname }) => pathname)).toEqual([
+      `${secrets.blobPath}-Mine`
+    ]);
+    await cleanup.complete(`${secrets.blobPath}-Mine`);
   });
 });

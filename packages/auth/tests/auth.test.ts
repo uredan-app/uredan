@@ -72,7 +72,7 @@ describe("auth provider boundary", () => {
     await expect(requireAuthSession({ provider })).rejects.toThrow("Authentication is required.");
   });
 
-  it("supports cancellation-first account deletion orchestration", async () => {
+  it("supports the canonical account deletion provider boundary", async () => {
     let deleted = false;
     await deleteCurrentAuthUser({
       provider: {
@@ -82,6 +82,76 @@ describe("auth provider boundary", () => {
       }
     });
     expect(deleted).toBe(true);
+  });
+
+  it.each([
+    ["POST", "delete-user"],
+    ["GET", "delete-user/callback"],
+    ["DELETE", "delete-user"],
+    ["POST", "%64elete-user"],
+    ["POST", "%2564elete-user"],
+    ["GET", "delete-user%2fcallback"],
+    ["POST", "admin/remove-user"],
+    ["POST", "admin%2fremove-user"]
+  ] as const)("blocks %s %s from bypassing account cleanup", async (method, path) => {
+    vi.stubEnv("NEON_AUTH_BASE_URL", "https://example.neonauth.dev/auth");
+    vi.stubEnv("NEON_AUTH_COOKIE_SECRET", "x".repeat(32));
+    const upstream = vi.fn();
+    vi.stubGlobal("fetch", upstream);
+
+    for (const context of [undefined, { params: { path: path.split("/") } }]) {
+      const response = await getNeonAuth()
+        .handler()
+        [method](new Request(`https://app.uredan.example/api/auth/${path}`, { method }), context);
+      expect(response.status).toBe(403);
+      expect(response.headers.get("cache-control")).toBe("no-store");
+    }
+    expect(upstream).not.toHaveBeenCalled();
+  });
+
+  it("keeps the canonical server deletion call and forwards only Neon session cookies", async () => {
+    vi.stubEnv("NEON_AUTH_BASE_URL", "https://example.neonauth.dev/auth");
+    vi.stubEnv("NEON_AUTH_COOKIE_SECRET", "x".repeat(32));
+    const upstream = vi
+      .fn()
+      .mockResolvedValue(Response.json({ success: true, message: "User deleted" }));
+    vi.stubGlobal("fetch", upstream);
+
+    await expect(
+      deleteCurrentAuthUser({
+        requestHeaders: new Headers({
+          cookie: "__Secure-neon-auth.session_token=owned-session; other=private",
+          origin: "https://app.uredan.example"
+        })
+      })
+    ).resolves.toBeUndefined();
+
+    const [url, init] = upstream.mock.calls[0]!;
+    expect(url).toBe("https://example.neonauth.dev/auth/delete-user");
+    expect(init).toMatchObject({ method: "POST", body: "{}", redirect: "manual" });
+    expect(init.headers.get("cookie")).toBe("__Secure-neon-auth.session_token=owned-session");
+    expect(init.headers.get("origin")).toBe("https://app.uredan.example");
+  });
+
+  it.each([
+    { success: true, message: "Verification email sent" },
+    { success: false, message: "User deleted" },
+    { success: true },
+    null
+  ])("rejects an unconfirmed deletion acknowledgement %j", async (result) => {
+    vi.stubEnv("NEON_AUTH_BASE_URL", "https://example.neonauth.dev/auth");
+    vi.stubEnv("NEON_AUTH_COOKIE_SECRET", "x".repeat(32));
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json(result)));
+
+    await expect(deleteCurrentAuthUser()).rejects.toThrow("deletion was not confirmed");
+  });
+
+  it.each([400, 401, 403, 500, 503])("propagates an Auth deletion failure (%s)", async (status) => {
+    vi.stubEnv("NEON_AUTH_BASE_URL", "https://example.neonauth.dev/auth");
+    vi.stubEnv("NEON_AUTH_COOKIE_SECRET", "x".repeat(32));
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(null, { status })));
+
+    await expect(deleteCurrentAuthUser()).rejects.toThrow(`user deletion failed (${status})`);
   });
 
   it("proxies OAuth cookies without a cross-site Strict policy", async () => {

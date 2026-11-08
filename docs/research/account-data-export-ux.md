@@ -209,3 +209,67 @@ overflow, and cancellation focus return at 1280 px and 375 px. Both rendered
 screenshots were inspected. The UIER boundary was stubbed; no external feedback
 or account mutation was sent. This native fixture proves the local block, not
 hosted Auth/provider deletion.
+
+## Account deletion boundary proof (2026-11-08)
+
+### User outcome and frequency
+
+The owner can export before the existing, rare account deletion action and gets
+a success result only after the identity provider confirms deletion. ADR 0053
+removes billing and cancellation from this journey; retained v1 subscription
+export fields are historical records, not a payment dependency.
+
+### Existing journey and current pattern evidence
+
+Revalidated the accepted Account pattern above and the account-cleanup brief in
+[Linear research](./linear-integration-ux.md#linear-account-deletion-cleanup-ux-impact-2026-10-09)
+against Settings, the account route, Auth proxy, attachment outbox and tests.
+The current journey is Settings -> Account -> Delete my account -> Delete
+permanently; Keep account cancels and returns focus to the initiating control.
+The generic Auth proxy also exposes provider deletion endpoints that skip the
+canonical cleanup. The unused Auth client deletion method targets that bypass.
+This is a boundary repair of the accepted workflow, so another product's UI
+would not change the integration decision. Local mock deletion cannot prove
+Neon or database behavior.
+
+### Options and recommended integration
+
+Keep deletion in the existing Account confirmation and canonical DELETE route.
+Reject proxying provider delete-user (including verification callbacks) or
+admin/remove-user: those cannot perform Uredan's owner/session validation and
+cleanup. Remove the unused browser Auth shortcut. Keep the private server
+provider call, and require its explicit completed-deletion acknowledgement; an
+HTTP 200 that only sends verification mail is not completion. The
+[provider's deletion contract](https://github.com/better-auth/better-auth/blob/main/packages/better-auth/src/api/routes/update-user.ts)
+distinguishes those outcomes (reviewed 2026-11-08).
+
+### State, responsive, accessibility and data contract
+
+The ordinary Planner and Account flows gain zero steps. The existing dialog,
+keyboard focus, touch targets, 375 px layout, pending lock, reduced motion,
+error and online-recovery behavior stay unchanged; brand guide, UI guide,
+logo assets and tokens remain applicable. There is no new shared component.
+Export remains a read with loading, empty, error and read-only coverage above.
+Deletion has no Undo. Missing/changed sessions, invalid input and foreign
+origins stop before cleanup. A local cleanup failure stops before Auth deletion
+and releases the fence. An Auth rejection preserves the identity and canonical
+planner records; provider connections may already have been removed and must
+be reconnected. Prepared attachment cleanup is not drainable while the profile
+still exists. If Auth commits but its response is lost, deletion is unconfirmed
+and cannot be described as a rollback; the existing online recovery message
+applies. After identity deletion the durable attachment outbox survives for
+retry. A second signed-in attempt safely repeats cleanup.
+
+### Whole-journey verification plan
+
+Prove blocked proxy deletion never contacts upstream, while canonical server
+deletion does. Cover rejected, malformed, verification-only and confirmed Auth
+responses; inject account-route Auth failure and retry, plus authentication,
+origin and session-token failures. In disposable PostgreSQL apply the actual
+migration chain, seed two owners, remove one synthetic Auth row and verify
+profile, tasks, legacy subscription and related product rows cascade while
+the other owner survives. Inject a database deletion failure and verify
+transaction rollback and safe retry. Verify the attachment cleanup outbox
+survives successful identity deletion and remains dormant on failure. Hosted
+Neon/Google proof remains a separate acceptance step with an explicitly chosen
+disposable identity; no customer or operator account is a test fixture.

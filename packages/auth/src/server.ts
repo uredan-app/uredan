@@ -164,6 +164,32 @@ async function proxyAuthRequest(request: Request, context?: RouteContext): Promi
     return Response.json({ error: "Invalid auth path." }, { status: 400 });
   }
 
+  // Identity deletion must pass through Uredan's account coordinator, which
+  // validates the session-bound intent and prepares durable product cleanup.
+  // Decode aliases conservatively so an encoded provider path cannot bypass it.
+  let normalizedPath = path;
+  try {
+    for (let depth = 0; normalizedPath.includes("%") && depth < 8; depth += 1) {
+      normalizedPath = decodeURIComponent(normalizedPath);
+    }
+    if (
+      normalizedPath.includes("%") ||
+      normalizedPath.includes("\\") ||
+      normalizedPath.split("/").some((segment) => segment === "." || segment === "..")
+    ) {
+      throw new Error("Invalid auth path.");
+    }
+  } catch {
+    return Response.json({ error: "Invalid auth path." }, { status: 400 });
+  }
+  const segments = normalizedPath.toLowerCase().split("/").filter(Boolean);
+  if (segments[0] === "delete-user" || (segments[0] === "admin" && segments[1] === "remove-user")) {
+    return Response.json(
+      { error: "Delete your account from Settings -> Account." },
+      { status: 403, headers: { "Cache-Control": "no-store" } }
+    );
+  }
+
   const originalUrl = new URL(request.url);
   const upstreamUrl = new URL(`${configuration.baseUrl.replace(/\/$/, "")}/${path}`);
   upstreamUrl.search = originalUrl.search;
@@ -337,10 +363,22 @@ export function getNeonAuth(): NeonAuthServer {
       const response = await fetchAuthEndpoint("delete-user", requestHeaders, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: "{}"
+        body: "{}",
+        redirect: "manual"
       });
       if (!response.ok) {
         throw new Error(`Neon Auth user deletion failed (${response.status}).`);
+      }
+      const result: unknown = await response.json();
+      if (
+        typeof result !== "object" ||
+        result === null ||
+        !("success" in result) ||
+        result.success !== true ||
+        !("message" in result) ||
+        result.message !== "User deleted"
+      ) {
+        throw new Error("Neon Auth user deletion was not confirmed.");
       }
     },
 

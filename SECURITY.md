@@ -34,25 +34,26 @@ receives security fixes.
 - Production and nonproduction WorkOS resources, clients, grants, and secrets
   are isolated. Partial MCP configuration fails closed.
 
-### Billing
+### Account lifecycle
 
-- Stripe secret keys and webhook secrets are server-only.
-- Only server-defined plan keys can select a price.
-- Verify the signature against the unmodified webhook body before parsing or
-  processing it.
-- Store each event ID once and make processing safe to replay.
-- Checkout redirects never grant an entitlement.
-- Trial and subscription write access is enforced at every server mutation.
-- Account deletion confirms renewable-subscription cancellation and connected
-  MCP-client revocation before deleting product or identity data.
+- Free alpha access has no payment or cancellation dependency under ADR 0053.
+  Dormant billing schema and versioned export fields cannot enable charging.
+- Account deletion validates same-origin, owner/session-bound intent, revokes
+  connected authority, and prepares durable attachment cleanup before asking
+  Neon Auth to remove the identity. Generic Auth proxy deletion paths are
+  blocked. Only an explicit completed-deletion acknowledgement is success.
+- Auth rejection preserves identity and canonical planner records; connections
+  already removed are not restored. A lost response is unconfirmed, not proof
+  of rollback. See [account deletion proof](docs/account-deletion.md).
 
 ### Application and data
 
 - Validate untrusted input at server boundaries and use parameterized database
   access.
-- Task notes are plain text in the MVP; never render them as untrusted HTML.
+- Render task Markdown through the constrained product renderer; never render
+  task content as untrusted HTML.
 - Apply CSRF and same-origin protections to state-changing browser requests.
-- Rate-limit sign-in, task mutation, checkout, webhook, account deletion, and
+- Rate-limit sign-in, task mutation, provider webhook, account deletion, and
   cron endpoints appropriately. MCP additionally limits unauthenticated source
   traffic and independent owner-plus-client read, write, and delete budgets
   through privacy-preserving Postgres keys.

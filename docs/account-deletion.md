@@ -1,0 +1,125 @@
+# Account deletion and portability proof
+
+Reviewed 2026-11-08 for [issue #23](https://github.com/uredan-app/uredan/issues/23).
+
+## Current contract
+
+Uredan is free alpha with no time limit under ADR 0053. Account deletion has no
+payment-provider or renewable-billing cancellation dependency. Historical
+subscription records remain in the additive database schema and the frozen
+[version 1 data export](./account-data-export.md), and cascade with the owner.
+They do not activate charging or control current access.
+
+The owner may first download their export at **Settings -> Account -> Download
+data export**. It is the same owner-scoped, rate-limited application capability
+available through MCP; the file contains planner preferences, tasks, ordering,
+completion and legacy subscription metadata, with explicit secret exclusions.
+An export already saved to a device cannot be recalled after deletion.
+
+**Delete my account -> Delete permanently** is the only browser deletion
+journey. The server accepts only a same-origin request with a validated Neon
+session and the current owner/session-bound scope token. Ownership is never
+accepted from request input. The route rate-limits before acquiring a durable
+owner deletion claim; a concurrent attempt receives a conflict instead of
+starting a second cleanup. Account administration remains available for a
+read-only owner. It uses the account-administration MCP exemption accepted by
+ADR 0012; deletion is not an assistant task tool.
+
+## Sequence and failure recovery
+
+1. Fence connection mutation for this owner. Remove this owner's local Calendar,
+   Gmail, GitHub, Linear and Slack connection/source authority, and revoke
+   connected MCP access. Required local purge or MCP revocation failure stops
+   before identity deletion. Provider cleanup is idempotent. Unconfirmed remote
+   provider revocation may proceed after local credentials have been purged;
+   review or revoke Uredan in the provider's account settings if necessary.
+2. Prepare private attachment deletion in the durable outbox. Queue entries
+   remain inactive while the owner's profile exists. Preparation failure stops
+   before identity deletion.
+3. Call Neon Auth's authenticated deletion endpoint from the server. Require
+   its explicit completed-deletion acknowledgement. HTTP 200 alone, including
+   a verification-email acknowledgement, is insufficient. The generic browser
+   Auth proxy rejects deletion and deletion-verification callback paths, plus
+   the admin user-removal path, so those cannot skip this coordinator. The
+   browser Auth client exposes no direct identity deletion shortcut.
+4. Auth identity deletion cascades through the profile foreign key and owned
+   product rows. The attachment outbox deliberately has no cascading owner
+   foreign key; activate it after deletion. Its worker also recognizes a missing
+   profile, so losing the activation response cannot strand prepared cleanup.
+
+An Auth rejection leaves identity, profile and canonical tasks intact; already
+removed connections, source projections or grants are not rolled back. Reopen
+Planner online to restore the cleared device replica and reconnect providers
+as needed. A retry with the current signed-in session safely repeats cleanup.
+If the session is too old for Neon deletion, sign out, sign in with Google and
+retry. Never weaken provider freshness requirements to make a test pass.
+
+A timeout or lost Auth response is an **unconfirmed** outcome, not proof that
+identity and data survived. If Auth committed, cascades have already happened
+and old sessions cannot retry. Reconnect to establish current state; an
+operator must inspect the minimal private identity/deletion evidence before
+claiming either success or preservation. Attachment queue activation failure
+also occurs after identity deletion and is recovered by the worker's missing-
+profile predicate. The route does not recreate a deleted identity or product
+records as an error rollback.
+
+## Retention and identity verification
+
+Deletion removes active owned database records, not data from an independent
+provider's account. External GitHub issues, calendar events, Gmail messages,
+Linear issues and Slack messages remain authoritative at their providers.
+Private blobs are removed asynchronously through the retryable cleanup worker;
+failed objects remain queued. Shared provider installation state can outlive one
+owner when it serves other independently authorized users. Privacy-preserving
+rate-limit hashes and bounded operational logs follow their separate retention
+policy rather than the profile cascade.
+
+Neon point-in-time history can retain deleted records until the configured
+production history window expires. There is no per-user erasure of historical
+restore points. Recovery branches are production-class data, must be torn down,
+and must never republish deleted identities or product data without reconciling
+deletions. [Recovery and backup limits](./recovery.md#backup-deletion-limits)
+apply; downloaded exports, browser data on other devices, support correspondence
+and provider-owned records are separate copies. Do not promise instant deletion
+of every copy or a fixed backup period without checking hosted retention.
+
+Prefer authenticated self-service export and deletion as identity verification.
+For an access-loss or other privacy request, contact the public support route
+and establish control of the affected Google identity through a private,
+account-specific verification process before disclosing or deleting data. An
+email address, task title or public profile alone is not authority. Never ask
+for a password, OAuth code, session cookie, token, payment credential or full
+task contents. Keep only a private request reference, verified scope, action,
+result and retention deadline; do not put user evidence in GitHub or telemetry.
+The support/privacy operations runbook owns assignment and request tracking.
+
+## Evidence and remaining hosted acceptance
+
+Automated evidence uses synthetic data only:
+
+- Auth boundary tests block direct deletion/callback aliases without contacting
+  the provider, preserve canonical server deletion, and distinguish completed
+  deletion, verification-only responses and provider errors.
+- Account route tests cover cleanup ordering, owner/session/origin checks,
+  local cleanup failures, Auth rejection followed by retry, and failure after
+  identity deletion without an unsafe rollback.
+- The existing PostgreSQL export integration suite also seeds two owners with
+  tasks, Lists, labels, due/checklist/Trash metadata, work sessions, provenance,
+  private attachment metadata, planning progress and legacy subscriptions. It
+  deletes one synthetic managed-Auth fixture row through the complete migration
+  chain, checks all migrated owner columns for leftovers, preserves the second
+  owner's complete export, and verifies the attachment outbox can drain.
+  A database-side deletion rejection proves rollback, dormant blob cleanup and
+  retry. This suite runs in the required PostgreSQL CI lane.
+
+Local mock auth has no hosted identity or server-side planner data. A mock
+browser success, unit mocks and a PostgreSQL Auth-table fixture do **not** prove
+live Neon/Google deletion. Complete hosted acceptance only with an explicitly
+chosen disposable Google/Neon identity in the synthetic development project:
+verify export before deletion, then identity/session invalidation, all owned
+row absence, attachment cleanup and a second unaffected synthetic owner.
+Inject failures only in isolated test code or a disposable environment, never
+against another person's account or a shared production Auth service. Record
+commit/deployment, environment class, date, scenario outcomes and teardown in
+content-free evidence; keep identity details private. Until that run is
+recorded, issue #23's live acceptance remains open.

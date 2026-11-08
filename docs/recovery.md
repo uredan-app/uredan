@@ -239,15 +239,19 @@ alongside the ledger before declaring an incident recovery complete.
   deleted, or drop the queue row for an object deleted after the restore point,
   leaving it orphaned. Reconcile the private store after any production
   restore.
-- **Stripe, Neon Auth, and push subscriptions have their own authorities.** A
-  signed Stripe webhook remains the authority for entitlements, so restored
-  subscription rows must be reconciled rather than trusted; while
-  `UREDAN_BILLING_MODE=disabled` there are no paid entitlements to lose. Push
+- **Neon Auth and push subscriptions have their own authorities.** ADR 0053
+  removes payments and billing runtime; restored historical subscription rows
+  cannot activate charging or restrict free alpha access. Push
   subscriptions created after the restore point are gone and the device must
   subscribe again. The drill confirms the `neon_auth` managed schema survived
   and that every profile still resolves to an auth user; whether identities
   created after the restore point survive is a property of Neon Auth, so record
   what the drill observed instead of assuming it.
+- **Account deletion does not erase historical restore points.** Deleted data
+  can remain until the configured history window expires. Before exposing a
+  restored branch, reconcile completed privacy deletions so recovery does not
+  restore deleted identities or planner records to active use. See the
+  [account deletion contract](./account-deletion.md).
 - **Restoring is not rolling back a release.** Application rollback and
   forward-fix stay in
   [docs/deployment.md](./deployment.md#automatic-production-release). Expand-only
