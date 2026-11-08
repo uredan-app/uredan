@@ -4,6 +4,64 @@ Status: implementation gate
 
 Reviewed: 2026-07-28
 
+## 2026-11-07 sync resilience and version-skew recovery
+
+- **Outcome and frequency:** after a deploy, an open tab or cached offline shell
+  keeps syncing when the server adds a field. If the tab's code really is too
+  old, the owner sees one calm **Update available** notice with **Reload**, not
+  a generic failure or a blocked queue. One invalid queued change no longer
+  holds back the others. After a database restore, a stale device rebuilds its
+  copy without losing queued work. This happens rarely, around deploys and
+  incidents. The standard flow gains zero steps.
+- **Existing journey and regression surface:** traced the existing sync notice
+  (`planner-sync-notice.tsx`), its conflict/error/offline precedence, the queue
+  review highlight (`lastFailedMutationId`), the replica transport, and
+  `/api/sync`, using code, unit tests, and the PostgreSQL route integration test.
+  Before this change, a new response field or enum value made every open tab fail
+  with a validation error until a manual reload. One invalid mutation answered the
+  whole batch with 400, and a cursor ahead of the server stayed stuck. The
+  authenticated app was not run in a browser for this change. Mock mode never
+  calls `/api/sync` (LF-40), so the live states are covered by replica
+  fault-injection and route tests instead.
+- **Current pattern evidence (reviewed 2026-11-07, help documentation only):**
+  [Todoist](https://www.todoist.com/help/articles/update-todoist-to-the-latest-version-G8Oa5yeHV)
+  shows a quiet "New version available" notice with an indicator on the avatar.
+  Choosing it reloads the web app. [Rainbow](https://help.openrainbow.com/hc/en-us/articles/30629513000594)
+  shows a dismissible banner that suggests reloading to switch to a new web
+  release. Both keep work in place and let the person choose when to reload. The
+  Todoist, Linear, and Notion offline evidence above still governs
+  degraded-state treatment. The live product UI was not inspected.
+- **Options and integration:** reuse the single existing sync notification
+  (selected). It replaces a generic "could not sync" error in place when this
+  code is too old, and otherwise appears only while sync is healthy. Rejected:
+  automatic reload, which could interrupt typing or an open dialog; a modal; a
+  persistent header badge, because ADR 0010 keeps healthy sync silent apart from
+  its activity glyph; and clearing the replica, which would risk queued work.
+  A poison mutation now becomes the existing "needs attention" review item
+  instead of a blocked queue. An older server that still refuses whole batches
+  keeps the existing queue-review highlight.
+- **States and input:** the notice keeps its precedence. Open review and
+  conflicts come first, then unsafe storage, then a required update, then sync
+  errors, then offline guidance. An optional update hint shows only while sync is
+  idle or running, and stays closed once dismissed in that tab. A required
+  update, persistent, says how many changes are saved on this device. Reload is
+  the notice's existing action button, so keyboard, touch, focus, 375 px mobile,
+  and reduced-motion behavior are the toaster's and are unchanged. Loading and
+  empty states do not change. Read-only entitlement remains server-authoritative,
+  and an unknown entitlement label falls back from `canWrite`. Nothing is
+  destroyed: the outbox and conflicts survive reloads and cursor resets.
+  Automatic retries back off, and a user gesture or Retry may try sooner, except
+  during a server `Retry-After` window.
+- **Verification:** `planner-replica-sync-faults.test.ts` covers poison
+  mutations, whole-batch isolation, cursor reset and anchors, unknown fields and
+  enums, incompatible responses, captive-portal bodies, 429/503 `Retry-After`,
+  attempts, backoff, and placement anchors.
+  `planner-sync-notice*.test.tsx` covers notice precedence, copy, the Reload
+  action, and dismissal. The protocol, server, route, and PostgreSQL integration
+  tests cover per-item receipts, canonical/legacy replay, and typed resets. The
+  existing sync, queue-recovery, offline Quick Add, and notice suites still pass.
+  A live-mode browser pass is part of LF-40.
+
 ## 2026-10-09 completed-history minute sync recovery
 
 - **Outcome and frequency:** completed-history corrections and following task

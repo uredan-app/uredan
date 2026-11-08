@@ -1,0 +1,1 @@
+ALTER TABLE "sync_mutation_receipts" ADD COLUMN "canonical_request_hash" text;

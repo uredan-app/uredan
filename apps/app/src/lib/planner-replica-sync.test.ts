@@ -406,7 +406,12 @@ describe("planner browser replica synchronization and conflicts", () => {
     );
     await first.initialize();
 
-    await expect(first.sync()).rejects.toThrow("Page two unavailable");
+    // A transport failure is classified, and the original failure stays as its cause.
+    await expect(first.sync()).rejects.toMatchObject({
+      name: "PlannerSyncTransientError",
+      message: "Planner sync could not reach the server.",
+      cause: expect.objectContaining({ message: "Page two unavailable" })
+    });
     expect(first.getSnapshot()).toMatchObject({
       tasks: [],
       syncTasks: []

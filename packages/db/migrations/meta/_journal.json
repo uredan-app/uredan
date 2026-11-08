@@ -407,6 +407,13 @@
       "when": 1793716505240,
       "tag": "0057_azure_devops_task_capture",
       "breakpoints": true
+    },
+    {
+      "idx": 58,
+      "version": "7",
+      "when": 1794090947840,
+      "tag": "0058_sync_receipt_canonical_hash",
+      "breakpoints": true
     }
   ]
 }

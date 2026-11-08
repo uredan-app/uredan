@@ -45,7 +45,7 @@ vi.mock("@/lib/runtime", async (importOriginal) => {
 });
 
 import { RateLimitExceededError } from "@/lib/rate-limit";
-import { PlannerSyncExecutionError } from "@/lib/planner-sync-server";
+import { PlannerSyncCursorError, PlannerSyncExecutionError } from "@/lib/planner-sync-server";
 import { createPlannerSyncScopeToken } from "@/lib/planner-sync-scope";
 
 import { POST } from "./route";
@@ -103,6 +103,10 @@ function setLabelsMutation() {
   };
 }
 
+function syncOutcome(response: unknown, cursorAnchor: string | null = null) {
+  return { response, cursorAnchor };
+}
+
 describe("planner sync route", () => {
   afterEach(() => {
     vi.restoreAllMocks();
@@ -137,20 +141,22 @@ describe("planner sync route", () => {
       },
       now
     });
-    routeMocks.syncPlanner.mockResolvedValue({
-      schemaVersion: 1,
-      results: [],
-      changes: [],
-      cursor: "8",
-      continuation: null,
-      hasMore: false,
-      serverNow: now.toISOString(),
-      entitlement: {
-        state: "read_only",
-        canWrite: false,
-        writeEndsAt: now.toISOString()
-      }
-    });
+    routeMocks.syncPlanner.mockResolvedValue(
+      syncOutcome({
+        schemaVersion: 1,
+        results: [],
+        changes: [],
+        cursor: "8",
+        continuation: null,
+        hasMore: false,
+        serverNow: now.toISOString(),
+        entitlement: {
+          state: "read_only",
+          canWrite: false,
+          writeEndsAt: now.toISOString()
+        }
+      })
+    );
   });
 
   it("keeps an empty pull readable in read-only mode without consuming mutation quota", async () => {
@@ -167,9 +173,54 @@ describe("planner sync route", () => {
           canWrite: false,
           writeEndsAt: now.toISOString()
         },
-        now
+        now,
+        cursorAnchor: null,
+        clientRevision: 1
       },
       { schemaVersion: 1, scopeToken, cursor: "7", continuation: null, mutations: [] }
+    );
+  });
+
+  it("passes a well-formed cursor anchor through and returns the new one as a header", async () => {
+    const anchor = "0123456789abcdef0123456789abcdef";
+    routeMocks.syncPlanner.mockResolvedValue(
+      syncOutcome(
+        {
+          schemaVersion: 1,
+          results: [],
+          changes: [],
+          cursor: "8",
+          continuation: null,
+          hasMore: false,
+          serverNow: now.toISOString(),
+          entitlement: { state: "read_only", canWrite: false, writeEndsAt: now.toISOString() }
+        },
+        "fedcba9876543210fedcba9876543210"
+      )
+    );
+    const request = syncRequest({ cursor: "7", mutations: [] });
+    request.headers.set("x-uredan-sync-cursor-anchor", anchor);
+    const malformed = syncRequest({ cursor: "7", mutations: [] });
+    malformed.headers.set("x-uredan-sync-cursor-anchor", "not-an-anchor");
+
+    const response = await POST(request);
+    await POST(malformed);
+
+    expect(response.headers.get("x-uredan-sync-cursor-anchor")).toBe(
+      "fedcba9876543210fedcba9876543210"
+    );
+    expect(response.headers.get("x-uredan-sync-server")).toBe("2");
+    // Anchors travel in headers so revision-1 strict response parsers never see them.
+    expect(await response.json()).not.toHaveProperty("cursorAnchor");
+    expect(routeMocks.syncPlanner).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({ cursorAnchor: anchor }),
+      expect.anything()
+    );
+    expect(routeMocks.syncPlanner).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({ cursorAnchor: null }),
+      expect.anything()
     );
   });
 
@@ -212,16 +263,121 @@ describe("planner sync route", () => {
     );
 
     expect(response.status).toBe(200);
+    // The route forwards the item as sent; `syncPlanner` normalizes and hashes it.
     expect(routeMocks.syncPlanner).toHaveBeenCalledWith(
       expect.anything(),
       expect.objectContaining({
         mutations: [
           expect.objectContaining({
             values: { plannedStartMinutes: 545 },
-            expected: { plannedStartMinutes: null }
+            expected: {}
           })
         ]
       })
+    );
+    expect(console.warn).not.toHaveBeenCalledWith(
+      "planner_sync_mutation_invalid",
+      expect.anything()
+    );
+  });
+
+  it("forwards an unknown newer mutation kind for a per-item rejection", async () => {
+    routeMocks.enforceRateLimit.mockResolvedValue(undefined);
+    const info = vi.mocked(console.info);
+    const response = await POST(
+      syncRequest({
+        cursor: "1",
+        mutations: [
+          patchMutation(),
+          {
+            ...patchMutation(),
+            mutationId: "66666666-6666-4666-8666-666666666666",
+            kind: "restore-from-trash"
+          }
+        ]
+      })
+    );
+
+    expect(response.status).toBe(200);
+    expect(routeMocks.syncPlanner).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        mutations: [
+          expect.objectContaining({ kind: "patch" }),
+          expect.objectContaining({ kind: "restore-from-trash" })
+        ]
+      })
+    );
+    expect(info).toHaveBeenCalledWith(
+      "planner_sync_completed",
+      expect.objectContaining({ mutationKinds: { patch: 1, unknown: 1 } })
+    );
+  });
+
+  it("tells sync the client's protocol revision and logs mutations left unsettled", async () => {
+    routeMocks.enforceRateLimit.mockResolvedValue(undefined);
+    const newer = {
+      ...patchMutation(),
+      mutationId: "66666666-6666-4666-8666-666666666666",
+      kind: "restore-from-trash"
+    };
+    routeMocks.syncPlanner.mockResolvedValue(
+      syncOutcome({
+        schemaVersion: 1,
+        results: [{ mutationId: patchMutation().mutationId, status: "applied", revision: "2" }],
+        changes: [],
+        cursor: "2",
+        continuation: null,
+        hasMore: false,
+        serverNow: now.toISOString(),
+        entitlement: { state: "active", canWrite: true, writeEndsAt: null }
+      })
+    );
+    const request = syncRequest({ cursor: "1", mutations: [patchMutation(), newer] });
+    request.headers.set("x-uredan-sync-client", "3");
+
+    const response = await POST(request);
+
+    expect(response.status).toBe(200);
+    expect(routeMocks.syncPlanner).toHaveBeenCalledWith(
+      expect.objectContaining({ clientRevision: 3 }),
+      expect.anything()
+    );
+    expect(console.info).toHaveBeenCalledWith(
+      "planner_sync_completed",
+      expect.objectContaining({ clientRevision: 3, deferredMutationCount: 1 })
+    );
+  });
+
+  it("still refuses a mutation without an addressable mutation ID", async () => {
+    const response = await POST(
+      syncRequest({
+        cursor: "1",
+        mutations: [{ ...patchMutation(), mutationId: "not-a-uuid" }]
+      })
+    );
+
+    expect(response.status).toBe(400);
+    expect(routeMocks.syncPlanner).not.toHaveBeenCalled();
+  });
+
+  it("answers an unknown cursor with a typed reset and the server protocol revision", async () => {
+    routeMocks.syncPlanner.mockRejectedValue(new PlannerSyncCursorError());
+    const request = syncRequest({ cursor: "99", mutations: [] });
+    request.headers.set("x-uredan-sync-client", "2");
+
+    const response = await POST(request);
+
+    expect(response.status).toBe(409);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(response.headers.get("x-uredan-sync-server")).toBe("2");
+    expect(await response.json()).toEqual({
+      error: "The synchronization cursor is not valid for this planner.",
+      code: "cursor-reset"
+    });
+    expect(console.info).toHaveBeenCalledWith(
+      "planner_sync_cursor_reset",
+      expect.objectContaining({ event: "planner_sync_cursor_reset", clientRevision: 2 })
     );
   });
 
@@ -318,7 +474,8 @@ describe("planner sync route", () => {
     expect(routeMocks.syncPlanner).not.toHaveBeenCalled();
   });
 
-  it("logs validation codes and paths without the rejected mutation values", async () => {
+  it("settles an invalid mutation per item and logs only its validation codes and paths", async () => {
+    routeMocks.enforceRateLimit.mockResolvedValue(undefined);
     const warn = vi.mocked(console.warn);
     const privateInvalidTitle = `Private invalid title ${"x".repeat(500)}`;
     const response = await POST(
@@ -333,14 +490,16 @@ describe("planner sync route", () => {
       })
     );
 
-    expect(response.status).toBe(400);
-    expect(warn).toHaveBeenCalledWith("planner_sync_validation_failed", {
-      event: "planner_sync_validation_failed",
+    expect(response.status).toBe(200);
+    expect(routeMocks.syncPlanner).toHaveBeenCalledTimes(1);
+    expect(warn).toHaveBeenCalledWith("planner_sync_mutation_invalid", {
+      event: "planner_sync_mutation_invalid",
       requestId: null,
-      phase: "parse",
-      durationMs: expect.any(Number),
-      mutationCount: null,
-      mutationKinds: {},
+      phase: "mutation",
+      clientRevision: 1,
+      mutationCount: 1,
+      mutationKinds: { patch: 1 },
+      invalidMutationIndexes: [0],
       validationIssueCount: 1,
       validationIssueCodes: { too_big: 1 },
       validationIssuePaths: ["mutations.0.values.title"]
@@ -350,36 +509,55 @@ describe("planner sync route", () => {
     expect(serializedLog).not.toContain(taskId);
     expect(serializedLog).not.toContain(ownerId);
     expect(serializedLog).not.toContain(scopeToken);
+  });
+
+  it("still logs request-envelope validation without the rejected values", async () => {
+    const warn = vi.mocked(console.warn);
+    const response = await POST(
+      syncRequest({ cursor: "not-a-revision", mutations: [patchMutation()] })
+    );
+
+    expect(response.status).toBe(400);
+    expect(warn).toHaveBeenCalledWith(
+      "planner_sync_validation_failed",
+      expect.objectContaining({
+        phase: "parse",
+        validationIssuePaths: ["cursor"]
+      })
+    );
+    expect(JSON.stringify(warn.mock.calls)).not.toContain("not-a-revision");
     expect(routeMocks.syncPlanner).not.toHaveBeenCalled();
   });
 
   it("logs aggregate mutation outcomes without task or account data", async () => {
     const info = vi.mocked(console.info);
-    routeMocks.syncPlanner.mockResolvedValue({
-      schemaVersion: 1,
-      results: [
-        {
-          mutationId: "33333333-3333-4333-8333-333333333333",
-          status: "conflict",
-          reason: "changed-field",
-          fields: ["title"],
-          serverTask: {
-            id: taskId,
-            title: "Private server title"
+    routeMocks.syncPlanner.mockResolvedValue(
+      syncOutcome({
+        schemaVersion: 1,
+        results: [
+          {
+            mutationId: "33333333-3333-4333-8333-333333333333",
+            status: "conflict",
+            reason: "changed-field",
+            fields: ["title"],
+            serverTask: {
+              id: taskId,
+              title: "Private server title"
+            }
           }
+        ],
+        changes: [],
+        cursor: "8",
+        continuation: null,
+        hasMore: false,
+        serverNow: now.toISOString(),
+        entitlement: {
+          state: "read_only",
+          canWrite: false,
+          writeEndsAt: now.toISOString()
         }
-      ],
-      changes: [],
-      cursor: "8",
-      continuation: null,
-      hasMore: false,
-      serverNow: now.toISOString(),
-      entitlement: {
-        state: "read_only",
-        canWrite: false,
-        writeEndsAt: now.toISOString()
-      }
-    });
+      })
+    );
 
     const response = await POST(
       syncRequest({
@@ -393,8 +571,10 @@ describe("planner sync route", () => {
       event: "planner_sync_completed",
       requestId: null,
       durationMs: expect.any(Number),
+      clientRevision: 1,
       mutationCount: 1,
       mutationKinds: { "set-labels": 1 },
+      deferredMutationCount: 0,
       resultStatuses: { conflict: 1 },
       resultReasons: { "changed-field": 1 },
       changeCount: 0,
@@ -443,6 +623,7 @@ describe("planner sync route", () => {
       requestId: null,
       phase: "sync",
       durationMs: expect.any(Number),
+      clientRevision: 1,
       mutationCount: 1,
       mutationKinds: { "set-labels": 1 },
       status: 500,
