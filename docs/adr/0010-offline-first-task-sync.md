@@ -376,16 +376,19 @@ Accepted engineering direction from the local-first audit (LF-31, LF-32). It
 changes no user-visible behaviour and no protocol shape: schema version 1, the
 continuation object, the cursor format and both client revisions stay as they
 are, and the browser replica needs no change. Migration `0059` only creates two
-tables.
+tables, and `0060` adds one nullable column to one of them.
 
 - **Reconciliation leaves the request path.** Rollout step 5 anticipated this
   once no writer depends on it, and the evidence is now recorded. The change log
   has existed since 2026-07-29 (#67, migration `0003`), so every deployment a
   rollback can reach records its own changes. `task-change-log-contract.test.ts`
-  no longer accepts reconciliation as a change-log writer. It scans
-  `packages/db/src` and `apps/app/src`, and every `tasks` writer records its
-  own change; the only exceptions are two sync-server position adjustments that
-  share the canonical write's revision, and the test counts them. It also
+  no longer accepts reconciliation as a change-log writer. It scans every
+  workspace `src` tree and script directory for writes to `tasks` and
+  `task_trash`: Drizzle writes to the table, to `schema.tasks`, or to an
+  import alias, and raw SQL writes with a literal or interpolated table. Every
+  such writer records its own change. The only exceptions are two sync-server
+  position adjustments that share the canonical write's revision, and the test
+  counts them. It also
   forbids `reconcileOwnerTaskChanges` anywhere except the sync server's snapshot
   bootstrap. Every application and database PostgreSQL suite passes with it
   retired. Writers, uploads, polls and rollover now take only the owner advisory
@@ -394,10 +397,14 @@ tables.
   and the other devices receive the repair through an ordinary pull. This
   replaces "Pulls perform the same reconciliation before reading their cursor"
   above. Legacy columns and endpoints stay, as step 5 requires.
-- **Pulls.** A pull takes no owner lock. Revisions commit in allocation order
-  behind that lock, so each READ COMMITTED statement sees a gap-free prefix of
-  the history. A row committed after the page's first statement has a revision
-  above the page cursor and arrives with the next pull. An up-to-date poll (the
+- **Pulls.** A pull takes no owner lock, including while it serializes task
+  metadata. Status metadata uses a read that takes no lock, creates no default
+  catalog, and skips a task hard-deleted since the pull read its row. Revisions
+  commit in allocation order behind the owner lock, so each READ COMMITTED
+  statement sees a gap-free prefix of the history. A row committed after the
+  page's first statement has a revision above the page cursor. When such a row
+  is visible past a full page, the page reports `hasMore`, and the final page
+  of a snapshot reads the head again before answering. An up-to-date poll (the
   cursor equals the head and there is no continuation) reads the head, the
   horizon and the cursor anchor, and nothing else. A change that a later change
   of the same task supersedes is skipped in SQL, because a pull already served
@@ -407,23 +414,32 @@ tables.
   already-claimed day with one lock-free read, and the request context reads the
   profile instead of rewriting it on every call. A request without mutations
   consumes the Postgres-backed `task-sync-pull` limit of 240 per minute per
-  owner (ADR 0006); an upload keeps `task-mutation`. Per-mutation transactions,
+  owner (ADR 0006) only when the pull does more than answer an up-to-date
+  cursor. Every open tab sends a poll after each local write, and those cheap
+  polls stay free. An upload keeps `task-mutation`. Per-mutation transactions,
   results, receipts, conflicts, READ COMMITTED, and owner-lock serialization of
   writers are unchanged.
 - **Snapshot bootstrap.** A pull with a null or `"0"` cursor and no continuation
   first reconciles. It then serves the owner's active tasks in task-ID order as
   one revision group at the current head `H`. Every page except the last returns
-  cursor `"0"`, `hasMore: true`, and the continuation `{ revision: H,
-afterTaskId }`. The last page returns cursor `H` with `H`'s anchor, and
-  `hasMore` when the head moved meanwhile. Each upsert carries its task's own
+  cursor `"0"`, `hasMore: true`, and the continuation
+  `{ revision: 2^62 + H, afterTaskId }`. The last page returns cursor `H` with
+  `H`'s anchor, and `hasMore` when the head moved meanwhile. Each upsert carries its task's own
   revision. The snapshot sends no tombstones. On a fresh device, after a cursor
   reset, and after a projection refresh, the replica marks its server tasks and
   removes those absent from a completed snapshot (`initialSnapshotTaskIds`).
   Every change after `H`, including a deletion during paging, arrives through
-  the next forward pull. A continuation that a pre-amendment server issued while
-  replaying from cursor 0 is answered as a snapshot of the same revision, which
-  is equivalent. A pre-amendment server answers a snapshot continuation with
-  `cursor-reset`. `planner-replica-snapshot-bootstrap.test.ts` drives the
+  the next forward pull. The offset marks the continuation as a snapshot. A
+  pre-amendment server validates a continuation as a revision group no newer
+  than the owner head, so it answers this one with `cursor-reset`. It never
+  accepts the continuation as a group: that would serve only one revision's rows
+  and complete the replica's initial snapshot, which would then drop every
+  other task. An unmarked continuation at cursor `"0"` is a pre-amendment
+  replay page, and the server answers it with `cursor-reset` too. A marked
+  continuation with any other cursor is invalid. Running the pre-amendment
+  `pullChanges` against both shapes confirmed the reset for the marked
+  continuation and the hazard for an unmarked one.
+  `planner-replica-snapshot-bootstrap.test.ts` drives the
   unchanged replica against this shape, including a failed page that resumes
   from its stored continuation.
 - **Change retention horizon.** `task_sync_retention` keeps, per owner, a
@@ -453,13 +469,21 @@ afterTaskId }`. The last page returns cursor `H` with `H`'s anchor, and
   rollback build replays the same answer. A stale `place`, `set-completion`,
   `delete`, or ABA-prone `patch` is therefore never applied twice. This holds
   because a replica creates its client ID with its partition and only increases
-  the sequence, and the outbox uploads oldest first. The guard reads the receipt
-  and then the horizon under the owner lock, which the pruner also holds. Two
-  cases give a recoverable false rejection; neither loses data. One is a replica
-  restored from a device backup older than the TTL, which reuses lower
-  sequences for new work. The other is a mutation that a rollback server
-  deferred without a receipt and that the client then did not retry for 90
-  days.
+  the sequence, and the outbox uploads oldest first. Sequences can still have
+  gaps: discarding an unsynced local capture deletes its queued mutations, and
+  queue review can set a change aside before it uploads and restore it with its
+  original sequence later. When the horizon advances, every sequence at or
+  below it without a receipt is recorded in `unreceived_sequences` (migration
+  `0060`; the newest 512 per client). An upload with such a sequence applies
+  normally, and its new receipt removes it from that list. The guard reads the
+  receipt and then the horizon under the owner lock, which the pruner also
+  holds. Three cases give a recoverable false rejection; none loses data:
+  - a replica restored from a device backup older than the TTL, which reuses
+    lower sequences for new work;
+  - a never-uploaded change older than its client's newest 512 gaps, restored
+    after its horizon passed it;
+  - a mutation that a rollback server deferred without a receipt and that the
+    client did not retry for 90 days.
 - **Pruning job.** `GET /api/cron/purge-sync-history` runs hourly with
   `withRouteTelemetry`. It claims due owners 25 at a time with
   `for update skip locked`, stops claiming after 40 seconds, and deletes at most
@@ -473,8 +497,8 @@ afterTaskId }`. The last page returns cursor `H` with `H`'s anchor, and
   head, or with a mismatched anchor, reset. Work lost by the restore has
   sequences above the restored client horizon, so it applies again when its
   outbox uploads it. Recovery facts and the drill are unchanged.
-- **Deploy and rollback.** The automatic release applies migration `0059` before
-  either application is promoted. The previous application ignores the new
+- **Deploy and rollback.** The automatic release applies migrations `0059` and
+  `0060` before either application is promoted. The previous application ignores the new
   tables and stays compatible. After a rollback, per-request reconciliation
   returns; it is harmless and finds nothing to repair. A snapshot continuation
   in flight resets once. A replay of a pruned receipt is applied only if it
@@ -487,12 +511,12 @@ PostgreSQL 16. One owner had 2,000 active tasks, 200 trashed tasks, and 22,000
 change rows. Each call goes through the route, including authentication context,
 rollover, and rate limiting.
 
-| Call                             | Before                                                                  | After                                                       |
-| -------------------------------- | ----------------------------------------------------------------------- | ----------------------------------------------------------- |
-| Up-to-date poll                  | 24 ms, 18 statements, 2 owner scans locking 4,000 rows, 2 history scans | 1.7 ms, 8 statements, no lock, no row lock, no history scan |
-| Upload of 25 mutations           | 814 ms, 662 statements, 52 history scans, 104,026 rows locked           | 117 ms, 553 statements, no history scan, 26 rows locked     |
-| New-device bootstrap to the head | 221 requests, 20.9 s, 29,514 statements, 884,201 rows locked            | 20 requests, 0.18 s, 506 statements, 2,020 rows locked      |
+| Call                             | Before                                                                  | After                                                                 |
+| -------------------------------- | ----------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| Up-to-date poll                  | 24 ms, 18 statements, 2 owner scans locking 4,000 rows, 2 history scans | 1.5 ms, 7 statements, no lock, no row lock, no history scan, no write |
+| Upload of 25 mutations           | 814 ms, 662 statements, 52 history scans, 104,026 rows locked           | 116 ms, 546 statements, no history scan, 25 rows locked               |
+| New-device bootstrap to the head | 221 requests, 20.9 s, 29,514 statements, 884,201 rows locked            | 20 requests, 0.16 s, 387 statements, 2,000 rows locked                |
 
-At 200 active tasks the poll fell from 10.4 ms to 1.8 ms, the upload from
-418 ms to 114 ms, and the bootstrap from 23 requests in 2.5 s to 2 requests in
-21 ms. Upload and poll cost no longer grows with the owner's tasks or history.
+At 200 active tasks the poll fell from 10.4 ms to 1.5 ms, the upload from
+418 ms to 115 ms, and the bootstrap from 23 requests in 2.5 s to 2 requests in
+18 ms. Upload and poll cost no longer grows with the owner's tasks or history.

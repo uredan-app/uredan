@@ -1739,7 +1739,9 @@ implements the retention rules of the
   than 30 days to the change horizon, deletes at most 1,000 `task_changes` rows
   below the horizon that a later change of the same task supersedes, and
   deletes at most 1,000 `sync_mutation_receipts` older than 90 days while
-  raising that client's pruned-sequence horizon;
+  raising that client's pruned-sequence horizon and recording the sequences
+  below it that never had a receipt (the newest 512), so a change set aside
+  before upload still applies when it is restored;
 - an owner that filled a batch runs again in the same invocation or the next
   one; otherwise it is revisited a day later. A failed owner is retried an
   hour later and makes the response `503`.

@@ -240,16 +240,22 @@ export async function POST(request: Request): Promise<Response> {
     if (!validPlannerSyncScopeToken(session.user.id, session.session.id, input.scopeToken)) {
       return errorResponse("The planner account changed. Reload before synchronizing.", 409);
     }
-    phase = "rate-limit";
-    // Every request pulls; one that also uploads counts against the mutation limit instead.
-    await enforceRateLimit({
-      request,
-      policy:
-        input.mutations.length > 0
-          ? rateLimitPolicies.taskMutation
-          : rateLimitPolicies.taskSyncPull,
-      ownerId: session.user.id
-    });
+    if (input.mutations.length > 0) {
+      phase = "rate-limit";
+      await enforceRateLimit({
+        request,
+        policy: rateLimitPolicies.taskMutation,
+        ownerId: session.user.id
+      });
+    }
+    // A mutation-free request counts against the pull limit only when the pull
+    // does real work. An up-to-date poll stays free: every open tab sends one
+    // after each local write, and it reads only the head and the anchor.
+    const ownerId = session.user.id;
+    const admitCostlyPull =
+      input.mutations.length > 0
+        ? undefined
+        : () => enforceRateLimit({ request, policy: rateLimitPolicies.taskSyncPull, ownerId });
 
     phase = "context";
     const context = await getReadablePlannerContext(request.headers);
@@ -263,7 +269,8 @@ export async function POST(request: Request): Promise<Response> {
         cursorAnchor: parsePlannerSyncCursorAnchor(
           request.headers.get(PLANNER_SYNC_CURSOR_ANCHOR_HEADER)
         ),
-        clientRevision
+        clientRevision,
+        admitCostlyPull
       },
       input
     );

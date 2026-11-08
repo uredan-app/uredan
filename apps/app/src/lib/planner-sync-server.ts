@@ -129,6 +129,11 @@ export interface PlannerSyncPersistence {
     cursorAnchor?: string | null;
     continuation: SyncContinuation | null;
     recurrencePreviewToday: string;
+    /**
+     * Runs before any pull that does more than answer an up-to-date cursor, so
+     * only costly pulls count against a limit. A rejection propagates as is.
+     */
+    admitCostlyPull?: () => Promise<void>;
   }): Promise<{
     changes: SyncChange[];
     cursor: string;
@@ -173,6 +178,29 @@ export interface PlannerSyncContext {
   cursorAnchor?: string | null;
   /** The client's `x-uredan-sync-client` protocol revision; 1 when absent. */
   clientRevision?: number;
+  /** Admission check for a pull that is not an up-to-date poll, such as a rate limit. */
+  admitCostlyPull?: () => Promise<void>;
+}
+
+/** Wraps an admission rejection so the route sees the original error, not a pull failure. */
+class PlannerSyncAdmissionError extends Error {
+  constructor(cause: unknown) {
+    super("The synchronization pull was not admitted.", { cause });
+    this.name = "PlannerSyncAdmissionError";
+  }
+}
+
+/**
+ * Snapshot continuations carry their revision offset by 2^62. A pre-amendment
+ * server validates a continuation as a revision group no newer than the owner
+ * head, so it answers this one with `cursor-reset` instead of completing the
+ * replica's initial snapshot from one revision's rows. Real revisions stay far
+ * below the offset, and offset plus revision stays within BIGINT.
+ */
+export const PLANNER_SYNC_SNAPSHOT_CONTINUATION_OFFSET = 1n << 62n;
+
+export function snapshotContinuationRevision(revision: bigint): string {
+  return (PLANNER_SYNC_SNAPSHOT_CONTINUATION_OFFSET + revision).toString();
 }
 
 export class PlannerSyncCursorError extends Error {
@@ -567,17 +595,23 @@ async function loadActiveTask(
 }
 
 /**
- * True when this client's receipts were pruned through the mutation's
- * sequence. Client sequences only grow for one client ID, and receipts are
- * pruned oldest first, so the mutation was received and settled earlier.
+ * Where the mutation's sequence sits against its client's receipt horizon:
+ * `pruned` means a receipt for it existed and expired, so the mutation was
+ * settled once already; `unreceived` means the sequence is below the horizon
+ * but never had a receipt (for example a change set aside before upload and
+ * restored now), so it applies normally; `open` means it is above the horizon.
  */
-async function receiptWasPruned(
+async function receiptHorizonState(
   transaction: TaskRepositoryDatabase,
   ownerId: string,
   mutation: Pick<SyncMutation, "clientId" | "clientSequence">
-): Promise<boolean> {
+): Promise<"open" | "pruned" | "unreceived"> {
+  const sequence = BigInt(mutation.clientSequence);
   const [horizon] = await transaction
-    .select({ prunedThroughSequence: syncClientReceiptHorizons.prunedThroughSequence })
+    .select({
+      prunedThroughSequence: syncClientReceiptHorizons.prunedThroughSequence,
+      unreceived: sql<boolean>`coalesce(${sequence.toString()}::bigint = any(${syncClientReceiptHorizons.unreceivedSequences}), false)`
+    })
     .from(syncClientReceiptHorizons)
     .where(
       and(
@@ -586,7 +620,29 @@ async function receiptWasPruned(
       )
     )
     .limit(1);
-  return horizon !== undefined && BigInt(mutation.clientSequence) <= horizon.prunedThroughSequence;
+  if (!horizon || sequence > horizon.prunedThroughSequence) return "open";
+  return horizon.unreceived ? "unreceived" : "pruned";
+}
+
+/** A sequence that now has a receipt is no longer a never-received gap. */
+async function forgetUnreceivedSequence(
+  transaction: TaskRepositoryDatabase,
+  ownerId: string,
+  clientId: string,
+  clientSequence: string
+): Promise<void> {
+  await transaction
+    .update(syncClientReceiptHorizons)
+    .set({
+      unreceivedSequences: sql`array_remove(${syncClientReceiptHorizons.unreceivedSequences}, ${clientSequence}::bigint)`
+    })
+    .where(
+      and(
+        eq(syncClientReceiptHorizons.ownerId, ownerId),
+        eq(syncClientReceiptHorizons.clientId, clientId),
+        sql`${clientSequence}::bigint = any(${syncClientReceiptHorizons.unreceivedSequences})`
+      )
+    );
 }
 
 function createPostgresSyncPersistence(database: Database = getDb()): PlannerSyncPersistence {
@@ -655,21 +711,29 @@ function createPostgresSyncPersistence(database: Database = getDb()): PlannerSyn
           return resultFromReceipt(receipt, mutation.mutationId, await loadTask());
         }
 
+        // Receipts expire. A mutation at or below this client's pruned
+        // sequence was settled once already, so applying it again could repeat
+        // a stale effect such as an old placement or completion. The lookup
+        // follows the receipt lookup under the owner lock, which the pruner
+        // also holds, so it cannot miss both a receipt and its horizon.
+        const horizonState = await receiptHorizonState(transaction, ownerId, mutation);
         const storeResult = async (
           result: PersistedMutationResult
         ): Promise<SyncMutationResult> => {
           await transaction
             .insert(syncMutationReceipts)
             .values(receiptValues(ownerId, mutation, hashes, result, now));
+          if (horizonState === "unreceived") {
+            await forgetUnreceivedSequence(
+              transaction,
+              ownerId,
+              mutation.clientId,
+              mutation.clientSequence
+            );
+          }
           return result;
         };
-
-        // Receipts expire. A mutation at or below this client's pruned
-        // sequence was settled once already, so applying it again could repeat
-        // a stale effect such as an old placement or completion. The lookup
-        // follows the receipt lookup under the owner lock, which the pruner
-        // also holds, so it cannot miss both a receipt and its horizon.
-        if (await receiptWasPruned(transaction, ownerId, mutation)) {
+        if (horizonState === "pruned") {
           return storeResult(rejectedResult(mutation.mutationId, "invalid"));
         }
 
@@ -1159,6 +1223,12 @@ function createPostgresSyncPersistence(database: Database = getDb()): PlannerSyn
           appliedRevision: null,
           createdAt: now
         });
+        await forgetUnreceivedSequence(
+          transaction,
+          ownerId,
+          identity.data.clientId,
+          identity.data.clientSequence
+        );
         return result;
       },
       {
@@ -1198,9 +1268,20 @@ function createPostgresSyncPersistence(database: Database = getDb()): PlannerSyn
       cursor,
       cursorAnchor = null,
       continuation,
-      recurrencePreviewToday
+      recurrencePreviewToday,
+      admitCostlyPull
     }) {
       const afterRevision = BigInt(cursor ?? "0");
+      const continuationRevision = continuation ? BigInt(continuation.revision) : null;
+      const snapshotContinuation =
+        continuationRevision !== null &&
+        continuationRevision >= PLANNER_SYNC_SNAPSHOT_CONTINUATION_OFFSET;
+      // At cursor zero only a marked snapshot continuation is valid. An
+      // unmarked one is a pre-amendment replay page; the client rebuilds.
+      if (continuation !== null && (afterRevision === 0n) !== snapshotContinuation) {
+        throw new PlannerSyncCursorError();
+      }
+      if (afterRevision === 0n) await admitCostlyPull?.();
       if (afterRevision === 0n && continuation === null) {
         // A device without a cursor starts a snapshot bootstrap. This is the
         // only remaining reconciliation: it repairs any write that skipped the
@@ -1245,6 +1326,7 @@ function createPostgresSyncPersistence(database: Database = getDb()): PlannerSyn
           }
 
           const taskRepository = createTaskRepository(transaction);
+          const statusRepository = createTaskStatusRepository(transaction);
           const serialize = (currentTasks: TaskView[]) =>
             serializeSyncTasksWithMetadata(
               ownerId,
@@ -1255,7 +1337,9 @@ function createPostgresSyncPersistence(database: Database = getDb()): PlannerSyn
                 recurrence: createTaskRecurrenceRepository(transaction),
                 reminders: createTaskReminderRepository(transaction),
                 attachments: createTaskAttachmentRepository(transaction),
-                statuses: createTaskStatusRepository(transaction),
+                // The pull holds no owner lock; read statuses without one too, and
+                // tolerate a task hard-deleted since its row was read.
+                statuses: { getForTasks: statusRepository.readForTasks },
                 workSessions: createTaskWorkSessionRepository(transaction)
               },
               { recurrencePreviewToday }
@@ -1285,7 +1369,7 @@ function createPostgresSyncPersistence(database: Database = getDb()): PlannerSyn
             let snapshotRevision = ownerHeadRevision;
             let afterTaskId: string | null = null;
             if (continuation) {
-              snapshotRevision = BigInt(continuation.revision);
+              snapshotRevision = continuationRevision! - PLANNER_SYNC_SNAPSHOT_CONTINUATION_OFFSET;
               afterTaskId = continuation.afterTaskId;
               if (
                 snapshotRevision === 0n ||
@@ -1329,18 +1413,21 @@ function createPostgresSyncPersistence(database: Database = getDb()): PlannerSyn
                 cursor: "0",
                 cursorAnchor: null,
                 continuation: {
-                  revision: snapshotRevision.toString(),
+                  revision: snapshotContinuationRevision(snapshotRevision),
                   afterTaskId: ids.at(-1)!
                 },
                 hasMore: true
               };
             }
+            // Writes may have committed since the head was read; this page's
+            // statements could already see them, so read the head again.
+            const latest = await readOwnerTaskSyncPosition(transaction, ownerId);
             return {
               changes,
               cursor: snapshotRevision.toString(),
               cursorAnchor: await anchorAt(snapshotRevision),
               continuation: null,
-              hasMore: snapshotRevision < ownerHeadRevision
+              hasMore: snapshotRevision < (latest?.headRevision ?? ownerHeadRevision)
             };
           }
 
@@ -1360,6 +1447,7 @@ function createPostgresSyncPersistence(database: Database = getDb()): PlannerSyn
               hasMore: false
             };
           }
+          await admitCostlyPull?.();
 
           let groupRevision: bigint | null = null;
           let afterTaskId: string | null = null;
@@ -1498,7 +1586,10 @@ function createPostgresSyncPersistence(database: Database = getDb()): PlannerSyn
             cursor: pageCursor.toString(),
             cursorAnchor: pageCursor === afterRevision ? requestAnchor : await anchorAt(pageCursor),
             continuation: nextContinuation,
-            hasMore: nextContinuation !== null || pageCursor < ownerHeadRevision
+            // A row past this page may belong to a commit made after the head
+            // was read; it is still unread.
+            hasMore:
+              nextContinuation !== null || overflow !== undefined || pageCursor < ownerHeadRevision
           };
         },
         {
@@ -1559,15 +1650,26 @@ export async function syncPlanner(
 
   let pull: Awaited<ReturnType<PlannerSyncPersistence["pullChanges"]>>;
   try {
+    const admit = context.admitCostlyPull;
     pull = await persistence.pullChanges({
       ownerId: context.ownerId,
       cursor: request.cursor,
       cursorAnchor: request.cursor === null ? null : (context.cursorAnchor ?? null),
       continuation: request.continuation,
-      recurrencePreviewToday: context.localToday
+      recurrencePreviewToday: context.localToday,
+      admitCostlyPull: admit
+        ? async () => {
+            try {
+              await admit();
+            } catch (error) {
+              throw new PlannerSyncAdmissionError(error);
+            }
+          }
+        : undefined
     });
   } catch (cause) {
     if (cause instanceof PlannerSyncCursorError) throw cause;
+    if (cause instanceof PlannerSyncAdmissionError) throw cause.cause;
     throw new PlannerSyncExecutionError({ cause, phase: "pull" });
   }
 

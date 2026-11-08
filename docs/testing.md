@@ -228,15 +228,24 @@ are also the authoritative proof for:
   unchanged no-op pulls, and owner isolation;
 - one shared reconciliation revision for a prior-version multi-row write;
 - a paged snapshot bootstrap at the head revision without tombstones, followed
-  by a forward pull of every change made while it was paged;
-- an up-to-date poll that takes no owner lock, row lock, or history scan, and
+  by a forward pull of every change made while it was paged, with marked
+  snapshot continuations that an unmarked or misplaced continuation cannot
+  imitate;
+- an up-to-date poll that takes no owner lock, row lock, history scan, or
+  write (not even the pull rate limit), a costly pull that consumes it, and
   uploads that lock only the tasks they change;
+- task pages with status metadata served while a writer holds the owner lock,
+  and a status read that skips a task deleted meanwhile;
+- `hasMore` when rows committed after the head read remain unread, on an
+  incremental page and on a snapshot's last page;
 - full incremental pages past superseded changes, including a continued group
   whose remaining changes were superseded between pages;
 - bounded pruning of superseded changes below the retention horizon that keeps
   every task's latest change, with a typed cursor reset below the horizon;
 - expired receipts whose mutations are settled as `rejected/invalid`, never
-  re-applied, while retained receipts still replay as duplicates;
+  re-applied, while retained receipts still replay as duplicates, and a
+  never-uploaded sequence below the receipt horizon that still applies, with
+  the gap list bounded to the newest 512;
 - pruning serialized with writers by the owner lock while polls proceed, and
   overlapping retention runs that never claim an owner twice;
 - different-field merge and same-field conflict behavior;

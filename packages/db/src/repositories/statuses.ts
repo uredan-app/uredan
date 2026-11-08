@@ -242,6 +242,152 @@ async function effectiveCatalog<TQueryResult extends PgQueryResultHKT>(
   };
 }
 
+const statusTaskIdsSchema = z
+  .array(advancedEntityIdSchema)
+  .min(1)
+  .max(10_000)
+  .refine((values) => new Set(values).size === values.length);
+
+type EffectiveStatusCatalog = {
+  catalog: TaskStatusCatalog;
+  privateCatalog: TaskStatusCatalog | null;
+  definitions: TaskStatusDefinition[];
+  inherited: boolean;
+  enabled: boolean;
+  assignByDefault: boolean;
+};
+
+/**
+ * The effective catalog as `effectiveCatalog` resolves it, read without locks
+ * and without creating anything. A List that disappeared resolves like a List
+ * without its own catalog.
+ */
+async function readEffectiveCatalog<TQueryResult extends PgQueryResultHKT>(
+  database: TaskRepositoryDatabase<TQueryResult>,
+  ownerId: string,
+  listId: string | null,
+  global: TaskStatusCatalog
+): Promise<EffectiveStatusCatalog> {
+  const privateCatalog = listId === null ? global : await loadOwnCatalog(database, ownerId, listId);
+  if (listId !== null && (!privateCatalog || privateCatalog.inherited)) {
+    return {
+      catalog: global,
+      privateCatalog,
+      definitions: await listDefinitions(database, ownerId, global.id),
+      inherited: true,
+      enabled: privateCatalog?.enabled ?? false,
+      assignByDefault: privateCatalog?.assignByDefault ?? false
+    };
+  }
+  const catalog = privateCatalog ?? global;
+  return {
+    catalog,
+    privateCatalog: catalog,
+    definitions: await listDefinitions(database, ownerId, catalog.id),
+    inherited: false,
+    enabled: catalog.enabled ?? false,
+    assignByDefault: catalog.assignByDefault ?? false
+  };
+}
+
+async function statusTaskRows<TQueryResult extends PgQueryResultHKT>(
+  database: TaskRepositoryDatabase<TQueryResult>,
+  ownerId: string,
+  taskIds: readonly string[]
+) {
+  return database
+    .select({
+      id: tasks.id,
+      completedAt: tasks.completedAt,
+      version: tasks.version,
+      listId: taskOrganization.listId
+    })
+    .from(tasks)
+    .leftJoin(
+      taskOrganization,
+      and(eq(taskOrganization.ownerId, tasks.ownerId), eq(taskOrganization.taskId, tasks.id))
+    )
+    .where(and(eq(tasks.ownerId, ownerId), inArray(tasks.id, [...taskIds])));
+}
+
+/** Resolves each found task's status; tasks missing from `rows` are skipped. */
+async function projectTaskStatuses<TQueryResult extends PgQueryResultHKT>(
+  database: TaskRepositoryDatabase<TQueryResult>,
+  ownerId: string,
+  taskIds: readonly string[],
+  rows: Awaited<ReturnType<typeof statusTaskRows<TQueryResult>>>,
+  catalogFor: (listId: string | null) => Promise<EffectiveStatusCatalog>
+) {
+  const tasksById = new Map(rows.map((task) => [task.id, task]));
+  const effectiveByList = new Map<string, EffectiveStatusCatalog>();
+  for (const listId of new Set(rows.map(({ listId }) => listId ?? ""))) {
+    effectiveByList.set(listId, await catalogFor(listId || null));
+  }
+  const storedSelections =
+    rows.length === 0
+      ? []
+      : await database
+          .select({
+            taskId: taskStatusSelections.taskId,
+            catalogId: taskStatusSelections.catalogId,
+            statusId: taskStatusSelections.statusId,
+            lastNonCompleteStatusId: taskStatusSelections.lastNonCompleteStatusId
+          })
+          .from(taskStatusSelections)
+          .where(
+            and(
+              eq(taskStatusSelections.ownerId, ownerId),
+              inArray(
+                taskStatusSelections.taskId,
+                rows.map(({ id }) => id)
+              )
+            )
+          );
+  const selectionsByTaskCatalog = new Map(
+    storedSelections.map((selection) => [`${selection.taskId}:${selection.catalogId}`, selection])
+  );
+  const result = [];
+  for (const taskId of taskIds) {
+    const task = tasksById.get(taskId);
+    if (!task) continue;
+    const effective = effectiveByList.get(task.listId ?? "")!;
+    if (!effective.enabled) continue;
+    const stored = selectionsByTaskCatalog.get(`${task.id}:${effective.catalog.id}`);
+    const completed = task.completedAt !== null;
+    const selectedId =
+      !completed &&
+      effective.definitions.find(({ id }) => id === stored?.statusId)?.category === "complete"
+        ? stored?.lastNonCompleteStatusId
+        : stored?.statusId;
+    const selected = effective.definitions.find(({ id }) => id === selectedId);
+    const status = selected
+      ? (selected.category === "complete") === completed
+        ? selected
+        : defaultDefinition(effective.definitions, completed)
+      : effective.assignByDefault
+        ? defaultDefinition(effective.definitions, completed)
+        : null;
+    result.push({
+      taskId: task.id,
+      taskVersion: taskVersion(task),
+      catalog: {
+        id: effective.catalog.id,
+        listId: task.listId ?? null,
+        inherited: effective.inherited,
+        enabled: effective.enabled,
+        assignByDefault: effective.assignByDefault,
+        version: effective.inherited
+          ? (effective.privateCatalog?.version ?? effective.catalog.version)
+          : effective.catalog.version,
+        privateVersion: effective.privateCatalog?.version ?? null,
+        statuses: effective.definitions
+      },
+      status
+    });
+  }
+  return result;
+}
+
 async function taskListId<TQueryResult extends PgQueryResultHKT>(
   database: TaskRepositoryDatabase<TQueryResult>,
   ownerId: string,
@@ -631,96 +777,32 @@ export function createTaskStatusRepository<
     },
 
     async getForTasks(ownerId: string, taskIdsValue: unknown) {
-      const taskIds = z
-        .array(advancedEntityIdSchema)
-        .min(1)
-        .max(10_000)
-        .refine((values) => new Set(values).size === values.length)
-        .parse(taskIdsValue);
+      const taskIds = statusTaskIdsSchema.parse(taskIdsValue);
       return runTaskTransaction(database, async (transaction) => {
         await lockTaskOwner(transaction, ownerId);
-        const rows = await transaction
-          .select({
-            id: tasks.id,
-            completedAt: tasks.completedAt,
-            version: tasks.version,
-            listId: taskOrganization.listId
-          })
-          .from(tasks)
-          .leftJoin(
-            taskOrganization,
-            and(eq(taskOrganization.ownerId, tasks.ownerId), eq(taskOrganization.taskId, tasks.id))
-          )
-          .where(and(eq(tasks.ownerId, ownerId), inArray(tasks.id, taskIds)));
+        const rows = await statusTaskRows(transaction, ownerId, taskIds);
         if (rows.length !== taskIds.length) throw new AdvancedEntityNotFoundError("task");
-        const tasksById = new Map(rows.map((task) => [task.id, task]));
-        const effectiveByList = new Map<
-          string,
-          Awaited<ReturnType<typeof effectiveCatalog<TQueryResult>>>
-        >();
-        for (const listId of new Set(rows.map(({ listId }) => listId ?? ""))) {
-          effectiveByList.set(listId, await effectiveCatalog(transaction, ownerId, listId || null));
-        }
-        const storedSelections = await transaction
-          .select({
-            taskId: taskStatusSelections.taskId,
-            catalogId: taskStatusSelections.catalogId,
-            statusId: taskStatusSelections.statusId,
-            lastNonCompleteStatusId: taskStatusSelections.lastNonCompleteStatusId
-          })
-          .from(taskStatusSelections)
-          .where(
-            and(
-              eq(taskStatusSelections.ownerId, ownerId),
-              inArray(taskStatusSelections.taskId, taskIds)
-            )
-          );
-        const selectionsByTaskCatalog = new Map(
-          storedSelections.map((selection) => [
-            `${selection.taskId}:${selection.catalogId}`,
-            selection
-          ])
+        return projectTaskStatuses(transaction, ownerId, taskIds, rows, (listId) =>
+          effectiveCatalog(transaction, ownerId, listId)
         );
-        const result = [];
-        for (const taskId of taskIds) {
-          const task = tasksById.get(taskId)!;
-          const effective = effectiveByList.get(task.listId ?? "")!;
-          if (!effective.enabled) continue;
-          const stored = selectionsByTaskCatalog.get(`${task.id}:${effective.catalog.id}`);
-          const completed = task.completedAt !== null;
-          const selectedId =
-            !completed &&
-            effective.definitions.find(({ id }) => id === stored?.statusId)?.category === "complete"
-              ? stored?.lastNonCompleteStatusId
-              : stored?.statusId;
-          const selected = effective.definitions.find(({ id }) => id === selectedId);
-          const status = selected
-            ? (selected.category === "complete") === completed
-              ? selected
-              : defaultDefinition(effective.definitions, completed)
-            : effective.assignByDefault
-              ? defaultDefinition(effective.definitions, completed)
-              : null;
-          result.push({
-            taskId: task.id,
-            taskVersion: taskVersion(task),
-            catalog: {
-              id: effective.catalog.id,
-              listId: task.listId ?? null,
-              inherited: effective.inherited,
-              enabled: effective.enabled,
-              assignByDefault: effective.assignByDefault,
-              version: effective.inherited
-                ? (effective.privateCatalog?.version ?? effective.catalog.version)
-                : effective.catalog.version,
-              privateVersion: effective.privateCatalog?.version ?? null,
-              statuses: effective.definitions
-            },
-            status
-          });
-        }
-        return result;
       });
+    },
+
+    /**
+     * Status metadata for serializing tasks a caller already read without the
+     * owner lock, such as a sync pull. It takes no lock, creates no default
+     * catalog, and omits tasks that no longer exist instead of failing, so a
+     * concurrent hard delete cannot fail the read. Without a global catalog
+     * statuses were never enabled, so it returns nothing.
+     */
+    async readForTasks(ownerId: string, taskIdsValue: unknown) {
+      const taskIds = statusTaskIdsSchema.parse(taskIdsValue);
+      const global = await loadOwnCatalog(database, ownerId, null);
+      if (!global) return [];
+      const rows = await statusTaskRows(database, ownerId, taskIds);
+      return projectTaskStatuses(database, ownerId, taskIds, rows, (listId) =>
+        readEffectiveCatalog(database, ownerId, listId, global)
+      );
     },
 
     async assign(ownerId: string, taskId: string, statusId: string, expectedTaskVersion: number) {

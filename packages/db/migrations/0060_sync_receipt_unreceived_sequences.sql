@@ -1,0 +1,1 @@
+ALTER TABLE "sync_client_receipt_horizons" ADD COLUMN "unreceived_sequences" bigint[];

@@ -18,6 +18,7 @@ import { TEST_NOW_HEADER } from "@/lib/clock";
 import { TEST_SESSION_HEADER, TEST_SESSION_SIGNATURE_HEADER } from "@/lib/runtime";
 import { createPlannerSyncScopeToken } from "@/lib/planner-sync-scope";
 import { PLANNER_SYNC_CHANGE_LIMIT, plannerSyncResponseSchema } from "@/lib/planner-sync-protocol";
+import { PLANNER_SYNC_SNAPSHOT_CONTINUATION_OFFSET } from "@/lib/planner-sync-server";
 
 import { POST } from "./route";
 
@@ -1674,14 +1675,18 @@ describePostgres("planner sync route with disposable PostgreSQL", () => {
     }
 
     const first = pages[0]!;
-    const reconciliationRevision = first.continuation?.revision;
-    if (!reconciliationRevision) {
+    const snapshotContinuation = first.continuation?.revision;
+    if (!snapshotContinuation) {
       throw new Error("The reconciliation revision did not require continuation.");
     }
+    // Snapshot continuations carry the revision offset by 2^62 (ADR 0010, 2026-11-08).
+    const reconciliationRevision = (
+      BigInt(snapshotContinuation) - PLANNER_SYNC_SNAPSHOT_CONTINUATION_OFFSET
+    ).toString();
     expect(first).toMatchObject({
       cursor: "0",
       continuation: {
-        revision: reconciliationRevision,
+        revision: snapshotContinuation,
         afterTaskId: expect.any(String)
       },
       hasMore: true
@@ -1736,7 +1741,7 @@ describePostgres("planner sync route with disposable PostgreSQL", () => {
       expect(page).toMatchObject({
         cursor: "0",
         continuation: {
-          revision: reconciliationRevision,
+          revision: snapshotContinuation,
           afterTaskId: expect.any(String)
         },
         hasMore: true

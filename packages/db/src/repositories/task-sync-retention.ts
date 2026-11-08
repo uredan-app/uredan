@@ -25,6 +25,12 @@ export const TASK_SYNC_RETENTION_INTERVAL_MS = DAY_MS;
 const CLAIM_LEASE_MS = 15 * 60 * 1000;
 const FAILURE_RETRY_MS = 60 * 60 * 1000;
 const PENDING_OWNER_COUNT_LIMIT = 1000;
+/**
+ * Never-received sequences kept per client below its receipt horizon. An
+ * older gap that is restored and uploaded later is refused into review.
+ */
+export const SYNC_UNRECEIVED_SEQUENCE_LIMIT = 512;
+const UNRECEIVED_SEQUENCE_LIMIT = SYNC_UNRECEIVED_SEQUENCE_LIMIT;
 
 export interface TaskSyncRetentionRunOptions {
   now?: Date;
@@ -97,6 +103,11 @@ export function createTaskSyncRetentionRepository(database: Database = getDb()) 
     return database.transaction(
       async (transaction) => {
         await lockTaskSyncOwner(transaction, ownerId);
+        // An owner without retention state starts with a checkpoint now.
+        await transaction
+          .insert(taskSyncRetention)
+          .values({ ownerId, nextRunAt: now, updatedAt: now })
+          .onConflictDoNothing();
         const [state] = await transaction
           .select()
           .from(taskSyncRetention)
@@ -189,18 +200,60 @@ export function createTaskSyncRetentionRepository(database: Database = getDb()) 
                 and target.mutation_id = doomed.mutation_id
               returning target.client_id, target.client_sequence
             ),
-            horizons as (
-              insert into sync_client_receipt_horizons as horizon
-                (owner_id, client_id, pruned_through_sequence, updated_at)
-              select ${ownerId}::uuid, deleted.client_id, max(deleted.client_sequence),
-                ${now.toISOString()}::timestamptz
+            pruned as (
+              select deleted.client_id, max(deleted.client_sequence) as through
               from deleted
               group by deleted.client_id
+            ),
+            -- Sequences up to the new horizon that have no receipt, even
+            -- counting the rows deleted here (this statement still sees them),
+            -- were never received: a discarded local capture or a change set
+            -- aside before upload. Restoring a set-aside change uploads its
+            -- original sequence, which must then apply. Earlier gaps that
+            -- gained a receipt drop out; the newest 512 are kept.
+            merged as (
+              select
+                pruned.client_id,
+                pruned.through,
+                array(
+                  select candidate.sequence
+                  from (
+                    select unnest(coalesce(previous.unreceived_sequences, '{}'::bigint[]))
+                      as sequence
+                    union
+                    select generate_series(
+                      coalesce(previous.pruned_through_sequence, 0) + 1,
+                      pruned.through
+                    )
+                  ) candidate
+                  where not exists (
+                    select 1
+                    from sync_mutation_receipts receipt
+                    where receipt.owner_id = ${ownerId}
+                      and receipt.client_id = pruned.client_id
+                      and receipt.client_sequence = candidate.sequence
+                  )
+                  order by candidate.sequence desc
+                  limit ${UNRECEIVED_SEQUENCE_LIMIT}
+                ) as unreceived
+              from pruned
+              left join sync_client_receipt_horizons previous
+                on previous.owner_id = ${ownerId}
+                and previous.client_id = pruned.client_id
+            ),
+            horizons as (
+              insert into sync_client_receipt_horizons as horizon
+                (owner_id, client_id, pruned_through_sequence, unreceived_sequences, updated_at)
+              select ${ownerId}::uuid, merged.client_id, merged.through,
+                array(select value from unnest(merged.unreceived) as value order by value),
+                ${now.toISOString()}::timestamptz
+              from merged
               on conflict (owner_id, client_id) do update
                 set pruned_through_sequence = greatest(
                       horizon.pruned_through_sequence,
                       excluded.pruned_through_sequence
                     ),
+                    unreceived_sequences = excluded.unreceived_sequences,
                     updated_at = excluded.updated_at
               returning 1
             )

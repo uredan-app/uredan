@@ -446,7 +446,10 @@ export const taskSyncRetention = pgTable(
 /**
  * Highest client sequence whose receipt was pruned, per owner and sync client.
  * A mutation without a receipt at or below this sequence was already settled
- * once, so the server answers `rejected/invalid` instead of applying it again.
+ * once, so the server answers `rejected/invalid` instead of applying it again,
+ * unless its sequence is in `unreceivedSequences`: sequences at or below the
+ * horizon that never had a receipt when it advanced (a discarded local capture
+ * or a change set aside before upload). That list keeps the newest 512.
  */
 export const syncClientReceiptHorizons = pgTable(
   "sync_client_receipt_horizons",
@@ -456,6 +459,7 @@ export const syncClientReceiptHorizons = pgTable(
       .references(() => profiles.userId, { onDelete: "cascade" }),
     clientId: uuid("client_id").notNull(),
     prunedThroughSequence: bigint("pruned_through_sequence", { mode: "bigint" }).notNull(),
+    unreceivedSequences: bigint("unreceived_sequences", { mode: "bigint" }).array(),
     updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" }).notNull().defaultNow()
   },
   (table) => [

@@ -164,13 +164,9 @@ describe("planner sync route", () => {
 
     expect(response.status).toBe(200);
     expect(response.headers.get("cache-control")).toBe("no-store");
-    expect(routeMocks.enforceRateLimit).toHaveBeenCalledTimes(1);
-    expect(routeMocks.enforceRateLimit).toHaveBeenCalledWith(
-      expect.objectContaining({
-        ownerId,
-        policy: expect.objectContaining({ scope: "task-sync-pull" })
-      })
-    );
+    // The pull limit is only consumed if the pull does real work; the mocked
+    // sync answered without asking.
+    expect(routeMocks.enforceRateLimit).not.toHaveBeenCalled();
     expect(routeMocks.syncPlanner).toHaveBeenCalledWith(
       {
         ownerId,
@@ -181,7 +177,8 @@ describe("planner sync route", () => {
         },
         now,
         cursorAnchor: null,
-        clientRevision: 1
+        clientRevision: 1,
+        admitCostlyPull: expect.any(Function)
       },
       { schemaVersion: 1, scopeToken, cursor: "7", continuation: null, mutations: [] }
     );
@@ -253,22 +250,41 @@ describe("planner sync route", () => {
     expect(routeMocks.syncPlanner).not.toHaveBeenCalled();
   });
 
-  it("rate-limits a runaway pull loop by the authenticated owner", async () => {
+  it("rate-limits costly pulls, not up-to-date polls, by the authenticated owner", async () => {
     routeMocks.enforceRateLimit.mockRejectedValue(new RateLimitExceededError(9));
+    // The sync server asks for admission only when the pull does real work.
+    routeMocks.syncPlanner.mockImplementationOnce(
+      async (context: { admitCostlyPull?: () => Promise<void> }) => {
+        await context.admitCostlyPull?.();
+        throw new Error("The admission check should have rejected this pull.");
+      }
+    );
 
     const response = await POST(syncRequest({ cursor: "7", mutations: [] }));
 
     expect(response.status).toBe(429);
     expect(response.headers.get("retry-after")).toBe("9");
     expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(routeMocks.enforceRateLimit).toHaveBeenCalledTimes(1);
     expect(routeMocks.enforceRateLimit).toHaveBeenCalledWith(
       expect.objectContaining({
         ownerId,
         policy: expect.objectContaining({ scope: "task-sync-pull", limit: 240 })
       })
     );
-    expect(routeMocks.getReadablePlannerContext).not.toHaveBeenCalled();
-    expect(routeMocks.syncPlanner).not.toHaveBeenCalled();
+  });
+
+  it("does not ask an upload to pass the pull limit as well", async () => {
+    routeMocks.enforceRateLimit.mockResolvedValue(undefined);
+    await POST(syncRequest({ cursor: "7", mutations: [patchMutation()] }));
+    expect(routeMocks.syncPlanner).toHaveBeenCalledWith(
+      expect.objectContaining({ admitCostlyPull: undefined }),
+      expect.anything()
+    );
+    expect(routeMocks.enforceRateLimit).toHaveBeenCalledTimes(1);
+    expect(routeMocks.enforceRateLimit).toHaveBeenCalledWith(
+      expect.objectContaining({ policy: expect.objectContaining({ scope: "task-mutation" }) })
+    );
   });
 
   it("accepts a timeline mutation queued by a pre-timeline browser replica", async () => {

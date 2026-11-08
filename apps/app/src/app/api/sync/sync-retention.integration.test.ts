@@ -1,22 +1,30 @@
 import { createHmac, randomUUID } from "node:crypto";
 
 import {
+  AdvancedEntityNotFoundError,
   createProfileRepository,
   createTaskRepository,
+  createTaskStatusRepository,
   createTaskSyncRetentionRepository,
   lockTaskSyncOwner,
   positionKeyFromLegacySortKey,
   SYNC_RECEIPT_RETENTION_MS,
+  SYNC_UNRECEIVED_SEQUENCE_LIMIT,
   TASK_SYNC_CHANGE_RETENTION_MS,
   taskChanges,
   tasks,
   taskTrash
 } from "@uredan/db";
+import { desc, eq } from "drizzle-orm";
 import { createPostgresTestHarness, type PostgresTestHarness } from "@uredan/db/testing";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { TEST_NOW_HEADER } from "@/lib/clock";
-import { plannerSyncCursorAnchor } from "@/lib/planner-sync-server";
+import {
+  PLANNER_SYNC_SNAPSHOT_CONTINUATION_OFFSET,
+  plannerSyncCursorAnchor,
+  snapshotContinuationRevision
+} from "@/lib/planner-sync-server";
 import { createPlannerSyncScopeToken } from "@/lib/planner-sync-scope";
 import { TEST_SESSION_HEADER, TEST_SESSION_SIGNATURE_HEADER } from "@/lib/runtime";
 
@@ -56,6 +64,8 @@ let harness: PostgresTestHarness;
 let recording = false;
 let statements: Statement[] = [];
 let restoreQuery: (() => void) | null = null;
+/** Runs once, after the next statement matching `pattern` returns and before its caller resumes. */
+let afterStatement: { pattern: RegExp; run: () => Promise<void> } | null = null;
 
 function headers(anchor: string | null = null): Headers {
   const payload = Buffer.from(
@@ -239,7 +249,20 @@ describePostgres("sync server cost and retention with disposable PostgreSQL", ()
           : typeof config === "object" && config !== null && "text" in config
             ? String((config as { text: unknown }).text)
             : "";
-      const result = original.apply(this, args);
+      let result = original.apply(this, args);
+      const hook = afterStatement;
+      if (
+        hook &&
+        hook.pattern.test(text) &&
+        result &&
+        typeof (result as Promise<unknown>).then === "function"
+      ) {
+        afterStatement = null;
+        result = (result as Promise<unknown>).then(async (value) => {
+          await hook.run();
+          return value;
+        });
+      }
       if (recording && text) {
         const statement: Statement = { text, rows: null };
         statements.push(statement);
@@ -289,7 +312,7 @@ describePostgres("sync server cost and retention with disposable PostgreSQL", ()
     const first = await sync({ cursor: null });
     expect(first.body).toMatchObject({
       cursor: "0",
-      continuation: { revision: head },
+      continuation: { revision: snapshotContinuationRevision(seeded.head) },
       hasMore: true
     });
     expect(first.anchor).toBeNull();
@@ -375,6 +398,15 @@ describePostgres("sync server cost and retention with disposable PostgreSQL", ()
       });
     }
 
+    const rateLimitRequests = async () =>
+      (
+        await harness.queryRows<{ requests: number }>(
+          `select coalesce(sum(request_count), 0)::int as requests from rate_limits`
+        )
+      )[0]!.requests;
+    // Snapshot pages are costly pulls, so the bootstrap consumed the pull limit.
+    const countedBefore = await rateLimitRequests();
+    expect(countedBefore).toBeGreaterThan(0);
     const { value: poll, recorded } = await record(() =>
       sync({ cursor: page.body.cursor, anchor: page.anchor })
     );
@@ -383,13 +415,13 @@ describePostgres("sync server cost and retention with disposable PostgreSQL", ()
     expect(matching(recorded, /pg_advisory_xact_lock/i)).toEqual([]);
     expect(matching(recorded, /\bfor update\b/i)).toEqual([]);
     expect(matching(recorded, /distinct on/i)).toEqual([]);
-    // The only write is the Postgres-backed pull rate limit.
-    expect(
-      matching(recorded, /^\s*(insert|update|delete)\b/i).map(
-        ({ text }) => text.match(/"?(\w+)"?\s*\(/)?.[1] ?? text.slice(0, 40)
-      )
-    ).toEqual(["rate_limits"]);
-    expect(recorded.length).toBeLessThanOrEqual(10);
+    // No write at all: an up-to-date poll does not even consume the pull limit.
+    expect(matching(recorded, /^\s*(insert|update|delete)\b/i)).toEqual([]);
+    expect(recorded.length).toBeLessThanOrEqual(8);
+    expect(await rateLimitRequests()).toBe(countedBefore);
+    // A pull that does real work is counted.
+    await sync({ cursor: "1" });
+    expect(await rateLimitRequests()).toBe(countedBefore + 1);
 
     // Uploads lock only the tasks they change and never rescan the owner.
     const taskIds = (
@@ -787,5 +819,318 @@ describePostgres("sync server cost and retention with disposable PostgreSQL", ()
         [now]
       )
     ).resolves.toEqual([{ due: 0 }]);
+  });
+
+  it("marks snapshot continuations so a pre-amendment server resets instead of completing them", async () => {
+    // One revision group touching every task, like a large rollover: a
+    // continuation row (H, afterTaskId) exists, which an unmarked snapshot
+    // continuation would let an older server accept as a group continuation.
+    const repository = createTaskRepository(harness.database);
+    const ids = Array.from({ length: 150 }, () => randomUUID()).sort();
+    await harness.database.transaction(async (transaction) => {
+      await lockTaskSyncOwner(transaction, ownerId);
+      await transaction.insert(tasks).values(
+        ids.map((id, index) => ({
+          id,
+          ownerId,
+          title: `Rolled task ${index}`,
+          plannedDate: "2026-11-08",
+          sortKey: (index + 1) * 1024,
+          positionKey: positionKeyFromLegacySortKey((index + 1) * 1024),
+          revision: 1n,
+          version: 1,
+          createdAt: now,
+          updatedAt: now
+        }))
+      );
+      await transaction.insert(taskChanges).values(
+        ids.map((taskId) => ({
+          ownerId,
+          revision: 1n,
+          taskId,
+          changeKind: "upsert",
+          changedAt: now
+        }))
+      );
+    });
+    await repository.create(ownerId, {
+      title: "Later task",
+      plannedDate: "2026-11-08",
+      backlogWeekStart: null,
+      sortKey: 1
+    });
+
+    const first = await sync({ cursor: null });
+    const marked = first.body.continuation!;
+    const head = (
+      await harness.queryRows<{ head: string }>(
+        `select max(revision)::text as head from task_changes where owner_id = $1`,
+        [ownerId]
+      )
+    )[0]!.head;
+    expect(marked.revision).toBe(snapshotContinuationRevision(BigInt(head)));
+    // A pre-amendment server rejects a continuation above the owner head with
+    // cursor-reset, and no change row exists at the marked revision.
+    expect(BigInt(marked.revision)).toBeGreaterThan(BigInt(head));
+    expect(BigInt(marked.revision)).toBeGreaterThanOrEqual(
+      PLANNER_SYNC_SNAPSHOT_CONTINUATION_OFFSET
+    );
+    await expect(
+      harness.queryRows(`select 1 from task_changes where owner_id = $1 and revision = $2`, [
+        ownerId,
+        marked.revision
+      ])
+    ).resolves.toEqual([]);
+
+    // An unmarked continuation at cursor zero is a pre-amendment replay page,
+    // even when its group row exists: the replica rebuilds instead.
+    const unmarked = await post({
+      cursor: "0",
+      continuation: { revision: "1", afterTaskId: ids[99]! }
+    });
+    expect(unmarked.status).toBe(409);
+    await expect(unmarked.json()).resolves.toMatchObject({ code: "cursor-reset" });
+    // A marked continuation is only valid at cursor zero.
+    const misplaced = await post({ cursor: "1", continuation: marked });
+    expect(misplaced.status).toBe(409);
+    await expect(misplaced.json()).resolves.toMatchObject({ code: "cursor-reset" });
+
+    const rest = await sync({ cursor: first.body.cursor, continuation: marked });
+    expect(rest.body).toMatchObject({ cursor: head, continuation: null, hasMore: false });
+    expect(first.body.changes.length + rest.body.changes.length).toBe(151);
+  });
+
+  it("serializes statuses without the owner lock and tolerates a task deleted meanwhile", async () => {
+    const statuses = createTaskStatusRepository(harness.database);
+    const repository = createTaskRepository(harness.database);
+    const global = await statuses.listCatalog(ownerId);
+    await statuses.setListSettings(
+      ownerId,
+      null,
+      { enabled: true, assignByDefault: true },
+      global.version
+    );
+    // Today's first request claims rollover under the owner lock; claim it now.
+    await sync({ cursor: null });
+    const base = await repository.create(ownerId, {
+      title: "Synced before",
+      plannedDate: "2026-11-08",
+      backlogWeekStart: null,
+      sortKey: 1
+    });
+    const changed = await repository.create(ownerId, {
+      title: "Has a status",
+      plannedDate: "2026-11-08",
+      backlogWeekStart: null,
+      sortKey: 2
+    });
+    const cursor = base.revision!.toString();
+    const cursorAnchor = await anchorFor(cursor);
+
+    let release!: () => void;
+    const hold = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let signalHeld!: () => void;
+    const held = new Promise<void>((resolve) => {
+      signalHeld = resolve;
+    });
+    const writer = harness.database.transaction(async (transaction) => {
+      await lockTaskSyncOwner(transaction, ownerId);
+      signalHeld();
+      await hold;
+    });
+    try {
+      await held;
+      const { value: pull, recorded } = await record(() =>
+        Promise.race([
+          sync({ cursor, anchor: cursorAnchor }),
+          new Promise<never>((_, reject) =>
+            setTimeout(() => reject(new Error("The pull waited for the owner lock.")), 2_000)
+          )
+        ])
+      );
+      expect(pull.body.changes).toEqual([
+        expect.objectContaining({
+          kind: "upsert",
+          task: expect.objectContaining({ id: changed.id, status: expect.objectContaining({}) })
+        })
+      ]);
+      expect(matching(recorded, /pg_advisory_xact_lock/i)).toEqual([]);
+      expect(matching(recorded, /\bfor update\b/i)).toEqual([]);
+    } finally {
+      release();
+      await writer;
+    }
+
+    // A task hard-deleted between the pull's task read and its status read is
+    // skipped, where the locking read fails the whole call.
+    const missing = randomUUID();
+    await expect(statuses.readForTasks(ownerId, [changed.id, missing])).resolves.toEqual([
+      expect.objectContaining({ taskId: changed.id })
+    ]);
+    await expect(statuses.getForTasks(ownerId, [changed.id, missing])).rejects.toBeInstanceOf(
+      AdvancedEntityNotFoundError
+    );
+  });
+
+  it("reports more when rows committed after the head read remain unread", async () => {
+    const repository = createTaskRepository(harness.database);
+    const synced = await repository.create(ownerId, {
+      title: "Synced",
+      plannedDate: "2026-11-08",
+      backlogWeekStart: null,
+      sortKey: 1
+    });
+    const cursor = synced.revision!.toString();
+    const anchor = await anchorFor(cursor);
+    const commitAfterHeadRead = (count: number) => async () => {
+      await harness.database.transaction(async (transaction) => {
+        await lockTaskSyncOwner(transaction, ownerId);
+        const [head] = await transaction
+          .select({ revision: taskChanges.revision })
+          .from(taskChanges)
+          .where(eq(taskChanges.ownerId, ownerId))
+          .orderBy(desc(taskChanges.revision))
+          .limit(1);
+        const ids = Array.from({ length: count }, () => randomUUID());
+        await transaction.insert(tasks).values(
+          ids.map((id, index) => ({
+            id,
+            ownerId,
+            title: `Committed meanwhile ${index}`,
+            plannedDate: "2026-11-08",
+            sortKey: 2048 + index,
+            positionKey: positionKeyFromLegacySortKey(2048 + index),
+            revision: head!.revision + BigInt(index + 1),
+            version: 1,
+            createdAt: now,
+            updatedAt: now
+          }))
+        );
+        await transaction.insert(taskChanges).values(
+          ids.map((taskId, index) => ({
+            ownerId,
+            revision: head!.revision + BigInt(index + 1),
+            taskId,
+            changeKind: "upsert",
+            changedAt: now
+          }))
+        );
+      });
+    };
+
+    // The head is read first; 150 single-task revisions commit before the rows
+    // query, which then sees a full page plus an overflow row past the head.
+    await repository.create(ownerId, {
+      title: "One new change",
+      plannedDate: "2026-11-08",
+      backlogWeekStart: null,
+      sortKey: 3
+    });
+    afterStatement = {
+      pattern: /"task_sync_retention"/i,
+      run: commitAfterHeadRead(150)
+    };
+    const raced = await sync({ cursor, anchor });
+    expect(afterStatement).toBeNull();
+    expect(raced.body.changes).toHaveLength(100);
+    expect(raced.body).toMatchObject({ continuation: null, hasMore: true });
+    const drained = await sync({ cursor: raced.body.cursor, anchor: raced.anchor });
+    expect(drained.body.changes).toHaveLength(51);
+    expect(drained.body.hasMore).toBe(false);
+
+    // A snapshot's last page re-reads the head: here a write commits right
+    // after that page reads the head, which still equals the snapshot revision.
+    const firstPage = await sync({ cursor: null });
+    expect(firstPage.body.continuation).not.toBeNull();
+    afterStatement = { pattern: /"task_sync_retention"/i, run: commitAfterHeadRead(1) };
+    const lastPage = await sync({
+      cursor: firstPage.body.cursor,
+      continuation: firstPage.body.continuation
+    });
+    expect(afterStatement).toBeNull();
+    expect(lastPage.body.continuation).toBeNull();
+    expect(lastPage.body.hasMore).toBe(true);
+  });
+
+  it("applies a never-uploaded sequence below the receipt horizon but refuses pruned replays", async () => {
+    const taskId = randomUUID();
+    const patch = (sequence: number, title: string, expected: string) =>
+      mutation("patch", taskId, sequence, { values: { title }, expected: { title: expected } });
+    const create = mutation("create", taskId, 1, {
+      task: {
+        id: taskId,
+        title: "Gap",
+        notes: null,
+        plannedMinutes: null,
+        priority: "none",
+        plannedDate: "2026-11-08",
+        backlogWeekStart: null,
+        positionKey: positionKeyFromLegacySortKey(1024)
+      }
+    });
+    // Sequence 2 is set aside on the device before upload; 3 and 4 upload.
+    const setAside = mutation("set-completion", taskId, 2, { completed: true });
+    const third = patch(3, "Third", "Gap");
+    const fourth = patch(4, "Fourth", "Third");
+    let cursor: string | null = null;
+    for (const item of [create, third, fourth]) {
+      const page = await sync({ cursor, mutations: [item] });
+      expect(page.body.results).toEqual([expect.objectContaining({ status: "applied" })]);
+      cursor = page.body.cursor;
+    }
+    const age = (sequences: string) =>
+      harness.queryRows(
+        `update sync_mutation_receipts set created_at = $2
+         where owner_id = $1 and client_sequence = any($3::bigint[])`,
+        [ownerId, new Date(now.getTime() - SYNC_RECEIPT_RETENTION_MS - DAY_MS), sequences]
+      );
+    const horizon = async () =>
+      (
+        await harness.queryRows<{ through: string; unreceived: string[] | null }>(
+          `select pruned_through_sequence::text as through,
+                  array(select value::text from unnest(unreceived_sequences) as value) as unreceived
+           from sync_client_receipt_horizons where owner_id = $1 and client_id = $2`,
+          [ownerId, clientId]
+        )
+      )[0];
+    const retention = createTaskSyncRetentionRepository(harness.database);
+    await age("{1,3,4}");
+    await retention.pruneOwner(ownerId, { now });
+    await expect(horizon()).resolves.toEqual({ through: "4", unreceived: ["2"] });
+
+    // Restoring the set-aside change uploads its original sequence: it applies.
+    const restored = await sync({ cursor, mutations: [setAside, third] });
+    expect(restored.body.results).toEqual([
+      expect.objectContaining({ mutationId: setAside.mutationId, status: "applied" }),
+      { mutationId: third.mutationId, status: "rejected", reason: "invalid" }
+    ]);
+    await expect(horizon()).resolves.toEqual({ through: "4", unreceived: [] });
+    // Once its own receipt expires too, a late replay of it is refused.
+    await age("{2}");
+    await retention.pruneOwner(ownerId, { now });
+    const replay = await sync({ cursor: restored.body.cursor, mutations: [setAside] });
+    expect(replay.body.results).toEqual([
+      { mutationId: setAside.mutationId, status: "rejected", reason: "invalid" }
+    ]);
+
+    // Gaps are bounded: only the newest 512 never-received sequences are kept.
+    const far = patch(2000, "Far ahead", "Fourth");
+    expect((await sync({ cursor: replay.body.cursor, mutations: [far] })).body.results).toEqual([
+      expect.objectContaining({ status: "applied" })
+    ]);
+    await age("{2000}");
+    await retention.pruneOwner(ownerId, { now });
+    const bounded = await horizon();
+    expect(bounded?.through).toBe("2000");
+    expect(bounded?.unreceived).toHaveLength(SYNC_UNRECEIVED_SEQUENCE_LIMIT);
+    expect(bounded?.unreceived?.at(0)).toBe(String(2000 - SYNC_UNRECEIVED_SEQUENCE_LIMIT));
+    expect(bounded?.unreceived?.at(-1)).toBe("1999");
+    const late = await sync({
+      cursor: null,
+      mutations: [patch(1999, "Restored late", "Far ahead"), patch(100, "Too old", "Far ahead")]
+    });
+    expect(late.body.results.map(({ status }) => status)).toEqual(["applied", "rejected"]);
   });
 });
