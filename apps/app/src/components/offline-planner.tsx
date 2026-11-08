@@ -1,5 +1,6 @@
 "use client";
 
+import { OFFLINE_SHELL_SIGN_IN_PATH, checkOfflineShellSession } from "@/lib/offline-shell-session";
 import { dateInTimeZone } from "@/lib/zoned-date";
 import {
   loadLatestPlannerReplicaBootstrap,
@@ -38,10 +39,17 @@ export function OfflinePlanner() {
   useEffect(() => {
     let cancelled = false;
     void loadLatestPlannerReplicaBootstrap()
-      .then((snapshot) => {
-        if (!cancelled) {
-          setState(snapshot ? { phase: "ready", snapshot } : { phase: "unavailable" });
+      .then(async (snapshot) => {
+        if (!snapshot) {
+          if (!cancelled) setState({ phase: "unavailable" });
+          return;
         }
+        // Online, the replica owner must still be the signed-in account.
+        if ((await checkOfflineShellSession(snapshot.ownerId)) === "signed-out") {
+          if (!cancelled) window.location.replace(OFFLINE_SHELL_SIGN_IN_PATH);
+          return;
+        }
+        if (!cancelled) setState({ phase: "ready", snapshot });
       })
       .catch(() => {
         if (!cancelled) setState({ phase: "unavailable" });

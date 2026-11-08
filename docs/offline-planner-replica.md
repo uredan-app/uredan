@@ -211,11 +211,14 @@ brief are in [docs/pwa.md](./pwa.md#local-first-durability-and-update-extension-
   `commitWrite`. A `QuotaExceededError`, closed database, or other IndexedDB failure commits
   nothing. It is rethrown as a `PlannerReplicaStorageError` and published as
   `snapshot.storageError`, which the existing recovery notice renders. Domain errors such as
-  "Task not found." pass through unchanged. The next successful write clears the state. While
-  the state is set, `refresh()` also probes recovery by rewriting the owner's metadata record
-  in one transaction. Derived caches (`attachmentThumbnails`, `calendarEventRanges`) release
-  their rows when a write hits the quota, without setting the unsafe-storage state.
-  `replica.ts` may call the protected `recordStorageWriteFailure` for sync writes.
+  "Task not found." pass through unchanged.
+  - Only a `VersionError`, or a write after a `versionchange`, maps to code `closed`. A closed
+    connection or `InvalidStateError` is transient: Dexie reopens the database, so it maps to
+    code `storage`.
+  - Any successful write clears the state. While a transient state is set, `refresh()` also
+    probes recovery by rewriting the owner's metadata record in one transaction. Derived caches (`attachmentThumbnails`, `calendarEventRanges`) release
+    their rows when a write hits the quota, without setting the unsafe-storage state.
+    `replica.ts` may call the protected `recordStorageWriteFailure` for sync writes.
 - **Persistence and diagnostics.** After the first completed bootstrap (`fullySynced` or
   `lastSyncedAt`) or whenever the outbox is not empty, the replica calls
   `requestPersistentStorage` once per page. It then records `persisted`, the request result, and
@@ -225,7 +228,8 @@ brief are in [docs/pwa.md](./pwa.md#local-first-durability-and-update-extension-
   than three days old and storage is not persisted.
 - **`versionchange`.** The replica closes its connection with Dexie's auto-reopen disabled and
   sets `storageError` to a reload message. Committed records stay in IndexedDB, and later writes
-  throw `PlannerReplicaStorageError` code `closed`.
+  throw `PlannerReplicaStorageError` code `closed`. This is the only permanent storage state;
+  it lasts until the page reloads.
 - **`blocked`.** While another connection blocks this tab's upgrade, `storageError` explains that
   older tabs must close. The message clears when the database opens.
 - **Projection version.** `assertActiveSession` is the guard for every write, including

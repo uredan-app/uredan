@@ -36,9 +36,13 @@ export class PlannerReplicaStorageError extends Error {
 }
 
 const QUOTA_ERROR_NAMES = new Set(["QuotaExceededError", "NS_ERROR_DOM_QUOTA_REACHED"]);
-const CLOSED_ERROR_NAMES = new Set(["DatabaseClosedError", "InvalidStateError", "VersionError"]);
+// Only a real schema version change means "reload". A closed connection or invalid
+// state is usually transient: Dexie reopens it, and the next write succeeds.
+const CLOSED_ERROR_NAMES = new Set(["VersionError"]);
 const STORAGE_ERROR_NAMES = new Set([
   "AbortError",
+  "DatabaseClosedError",
+  "InvalidStateError",
   "DataCloneError",
   "NotReadableError",
   "OpenFailedError",

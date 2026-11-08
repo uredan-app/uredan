@@ -1,0 +1,389 @@
+import { readFileSync } from "node:fs";
+import { createContext, runInContext } from "node:vm";
+
+import { IDBFactory } from "fake-indexeddb";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+/**
+ * Runs the real `public/sw.js` in an isolated context with fake Cache Storage,
+ * fetch, clients, IndexedDB, and timers, so its install, activation, and
+ * navigation decisions can be tested without a browser.
+ */
+const ORIGIN = "http://localhost:3000";
+const BUILD = "test-build";
+const CACHE_NAME = `uredan-offline-v4-${BUILD}`;
+const workerSource = readFileSync(new URL("../../public/sw.js", import.meta.url), "utf8");
+
+type Deferred<T> = { promise: Promise<T>; resolve(value: T): void; reject(error: unknown): void };
+
+function deferred<T>(): Deferred<T> {
+  let resolve!: (value: T) => void;
+  let reject!: (error: unknown) => void;
+  const promise = new Promise<T>((done, fail) => {
+    resolve = done;
+    reject = fail;
+  });
+  return { promise, resolve, reject };
+}
+
+function absolute(input: RequestInfo | URL | { url: string }): string {
+  if (typeof input === "string") return new URL(input, ORIGIN).href;
+  if (input instanceof URL) return input.href;
+  return input.url;
+}
+
+class FakeCache {
+  readonly entries = new Map<string, Response>();
+  beforeMatch: (() => Promise<void>) | null = null;
+
+  async match(request: RequestInfo | URL) {
+    if (this.beforeMatch) await this.beforeMatch();
+    return this.entries.get(absolute(request))?.clone();
+  }
+
+  async put(request: RequestInfo | URL, response: Response) {
+    this.entries.set(absolute(request), response);
+  }
+}
+
+class FakeCacheStorage {
+  readonly caches = new Map<string, FakeCache>();
+
+  async open(name: string) {
+    let cache = this.caches.get(name);
+    if (!cache) {
+      cache = new FakeCache();
+      this.caches.set(name, cache);
+    }
+    return cache;
+  }
+
+  async has(name: string) {
+    return this.caches.has(name);
+  }
+
+  async delete(name: string) {
+    return this.caches.delete(name);
+  }
+
+  async keys() {
+    return [...this.caches.keys()];
+  }
+
+  async match(request: RequestInfo | URL) {
+    for (const cache of this.caches.values()) {
+      const response = await cache.match(request);
+      if (response) return response;
+    }
+    return undefined;
+  }
+}
+
+class WorkerRequest extends Request {
+  constructor(input: RequestInfo | URL, init?: RequestInit) {
+    super(typeof input === "string" ? new URL(input, ORIGIN).href : input, init);
+  }
+}
+
+type WorkerHarness = ReturnType<typeof loadWorker>;
+
+function loadWorker(
+  options: {
+    fetch?: (request: { url: string }) => Promise<Response>;
+    indexedDB?: IDBFactory;
+    activeBuild?: string | null;
+  } = {}
+) {
+  const handlers = new Map<string, (event: unknown) => void>();
+  const cacheStorage = new FakeCacheStorage();
+  const client = { id: "client-1", url: `${ORIGIN}/planner`, postMessage: vi.fn() };
+  const self = {
+    location: new URL(`${ORIGIN}/sw.js?build=${BUILD}`),
+    addEventListener: (type: string, handler: (event: unknown) => void) => {
+      handlers.set(type, handler);
+    },
+    skipWaiting: vi.fn(async () => undefined),
+    registration: {
+      active: options.activeBuild
+        ? { scriptURL: `${ORIGIN}/sw.js?build=${options.activeBuild}` }
+        : null
+    },
+    clients: {
+      claim: vi.fn(async () => undefined),
+      get: vi.fn(async (id: string) => (id === client.id ? client : undefined)),
+      matchAll: vi.fn(async () => [client])
+    }
+  };
+  const fetcher = vi.fn(
+    options.fetch ?? (async () => new Response("<html></html>", { status: 200 }))
+  );
+  const context = createContext({
+    self,
+    caches: cacheStorage,
+    fetch: (request: { url: string }) => fetcher(request),
+    indexedDB: options.indexedDB ?? new IDBFactory(),
+    Request: WorkerRequest,
+    Response,
+    URL,
+    setTimeout: (...args: Parameters<typeof setTimeout>) => setTimeout(...args),
+    clearTimeout: (id: ReturnType<typeof setTimeout>) => clearTimeout(id),
+    console
+  });
+  runInContext(workerSource, context);
+
+  function dispatchLifecycle(type: "install" | "activate") {
+    const waits: Promise<unknown>[] = [];
+    handlers.get(type)!({ waitUntil: (promise: Promise<unknown>) => waits.push(promise) });
+    return Promise.all(waits);
+  }
+
+  function navigate(path: string) {
+    let response: Promise<Response> | null = null;
+    const waits: Promise<unknown>[] = [];
+    handlers.get("fetch")!({
+      request: { method: "GET", url: `${ORIGIN}${path}`, mode: "navigate" },
+      resultingClientId: client.id,
+      clientId: "",
+      respondWith: (value: Promise<Response>) => {
+        response = Promise.resolve(value);
+      },
+      waitUntil: (promise: Promise<unknown>) => waits.push(promise)
+    });
+    let settled = false;
+    const tracked = response!.then((value) => {
+      settled = true;
+      return value;
+    });
+    return { response: tracked, settled: () => settled, waits: () => Promise.all(waits) };
+  }
+
+  return { cacheStorage, client, dispatchLifecycle, fetcher, navigate, self };
+}
+
+async function seedShell(worker: WorkerHarness) {
+  const cache = await worker.cacheStorage.open(CACHE_NAME);
+  await cache.put("/offline", new Response("generic offline"));
+  await cache.put("/offline/planner", new Response("planner shell"));
+  await cache.put("/offline/tasks", new Response("tasks shell"));
+  return cache;
+}
+
+async function writeActiveBuild(factory: IDBFactory, build: string) {
+  await new Promise<void>((resolve, reject) => {
+    const request = factory.open("uredan-service-worker", 1);
+    request.onupgradeneeded = () => request.result.createObjectStore("state", { keyPath: "key" });
+    request.onerror = () => reject(request.error);
+    request.onsuccess = () => {
+      const database = request.result;
+      const transaction = database.transaction("state", "readwrite");
+      transaction.objectStore("state").put({ key: "activeBuild", value: build });
+      transaction.oncomplete = () => {
+        database.close();
+        resolve();
+      };
+      transaction.onerror = () => reject(transaction.error);
+    };
+  });
+}
+
+async function readActiveBuild(factory: IDBFactory): Promise<string | null> {
+  return await new Promise((resolve, reject) => {
+    const request = factory.open("uredan-service-worker", 1);
+    request.onerror = () => reject(request.error);
+    request.onsuccess = () => {
+      const database = request.result;
+      const read = database
+        .transaction("state", "readonly")
+        .objectStore("state")
+        .get("activeBuild");
+      read.onsuccess = () => {
+        database.close();
+        resolve((read.result as { value?: string } | undefined)?.value ?? null);
+      };
+      read.onerror = () => reject(read.error);
+    };
+  });
+}
+
+describe("service worker navigation fallback", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("serves the planner shell after the timeout and reports the late response", async () => {
+    const network = deferred<Response>();
+    const worker = loadWorker({ fetch: async () => network.promise });
+    await seedShell(worker);
+
+    const navigation = worker.navigate("/planner?start=2026-07-27");
+    await vi.advanceTimersByTimeAsync(3_999);
+    expect(navigation.settled()).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    await expect((await navigation.response).text()).resolves.toBe("planner shell");
+
+    network.resolve(new Response("live planner"));
+    await navigation.waits();
+    expect(worker.client.postMessage).toHaveBeenCalledWith({
+      type: "uredan:navigation-recovered",
+      path: "/planner"
+    });
+  });
+
+  it("returns a response that arrives during the shell lookup instead of the shell", async () => {
+    const network = deferred<Response>();
+    const worker = loadWorker({ fetch: async () => network.promise });
+    const cache = await seedShell(worker);
+    const lookup = deferred<void>();
+    cache.beforeMatch = () => lookup.promise;
+
+    const navigation = worker.navigate("/planner");
+    await vi.advanceTimersByTimeAsync(4_000);
+    network.resolve(new Response("live planner"));
+    await vi.advanceTimersByTimeAsync(0);
+    lookup.resolve();
+
+    await expect((await navigation.response).text()).resolves.toBe("live planner");
+    await navigation.waits();
+    expect(worker.client.postMessage).not.toHaveBeenCalled();
+  });
+
+  it("waits for the network after a recovery instead of timing out again", async () => {
+    const first = deferred<Response>();
+    const second = deferred<Response>();
+    const responses = [first.promise, second.promise];
+    const worker = loadWorker({ fetch: async () => responses.shift()! });
+    await seedShell(worker);
+
+    const stalled = worker.navigate("/planner");
+    await vi.advanceTimersByTimeAsync(4_000);
+    await stalled.response;
+    first.resolve(new Response("late planner"));
+    await stalled.waits();
+
+    const retry = worker.navigate("/planner");
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(retry.settled()).toBe(false);
+    second.resolve(new Response("live planner"));
+    await expect((await retry.response).text()).resolves.toBe("live planner");
+  });
+
+  it("never times out Tasks navigations, but falls back when the network fails", async () => {
+    const network = deferred<Response>();
+    const worker = loadWorker({ fetch: async () => network.promise });
+    await seedShell(worker);
+
+    const navigation = worker.navigate("/tasks/reminder/00000000-0000-4000-8000-000000000001");
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(navigation.settled()).toBe(false);
+
+    network.reject(new TypeError("Failed to fetch"));
+    await expect((await navigation.response).text()).resolves.toBe("tasks shell");
+    await navigation.waits();
+    expect(worker.client.postMessage).not.toHaveBeenCalled();
+  });
+
+  it("falls back to the generic page only on failure for other routes", async () => {
+    const worker = loadWorker({
+      fetch: async () => {
+        throw new TypeError("Failed to fetch");
+      }
+    });
+    await seedShell(worker);
+
+    const navigation = worker.navigate("/settings/profile");
+    await expect((await navigation.response).text()).resolves.toBe("generic offline");
+  });
+});
+
+describe("service worker install and activation", () => {
+  it("deletes the partial cache a failed install created", async () => {
+    const worker = loadWorker({
+      fetch: async (request) =>
+        new Response("<html></html>", {
+          status: request.url.endsWith("/offline/tasks") ? 500 : 200
+        })
+    });
+
+    await expect(worker.dispatchLifecycle("install")).rejects.toThrow("/offline/tasks");
+    expect(await worker.cacheStorage.has(CACHE_NAME)).toBe(false);
+    expect(worker.self.skipWaiting).not.toHaveBeenCalled();
+  });
+
+  it("keeps an existing cache for this build when a reinstall fails", async () => {
+    const worker = loadWorker({ fetch: async () => new Response("", { status: 503 }) });
+    await seedShell(worker);
+
+    await expect(worker.dispatchLifecycle("install")).rejects.toThrow();
+    expect(await worker.cacheStorage.has(CACHE_NAME)).toBe(true);
+  });
+
+  it("precaches every offline document on install", async () => {
+    const worker = loadWorker();
+    await worker.dispatchLifecycle("install");
+    const cache = await worker.cacheStorage.open(CACHE_NAME);
+    expect([...cache.entries.keys()].map((url) => new URL(url).pathname).sort()).toEqual([
+      "/offline",
+      "/offline/planner",
+      "/offline/tasks"
+    ]);
+    expect(worker.self.skipWaiting).toHaveBeenCalled();
+  });
+
+  it("keeps the build clients ran at install, not the newest cache or a lagging record", async () => {
+    const factory = new IDBFactory();
+    // The record lags: build-c took control, but a newer worker can terminate it
+    // before its activate handler records itself.
+    await writeActiveBuild(factory, "build-a");
+    const worker = loadWorker({ indexedDB: factory, activeBuild: "build-c" });
+    for (const name of [
+      "uredan-offline-v4-build-a",
+      "uredan-offline-v4-build-c",
+      "uredan-offline-v4-build-d",
+      "uredan-offline-v3",
+      "nunc-offline-v2"
+    ]) {
+      await worker.cacheStorage.open(name);
+    }
+
+    await worker.dispatchLifecycle("install");
+    await worker.dispatchLifecycle("activate");
+
+    expect(await worker.cacheStorage.keys()).toEqual(["uredan-offline-v4-build-c", CACHE_NAME]);
+    expect(await readActiveBuild(factory)).toBe(BUILD);
+    expect(worker.self.clients.claim).toHaveBeenCalled();
+  });
+
+  it("falls back to the recorded active build after a restart between install and activate", async () => {
+    const factory = new IDBFactory();
+    await writeActiveBuild(factory, "build-a");
+    // A fresh worker instance that never saw its install event.
+    const worker = loadWorker({ indexedDB: factory, activeBuild: "build-ignored" });
+    for (const name of ["uredan-offline-v4-build-a", "uredan-offline-v4-build-b", CACHE_NAME]) {
+      await worker.cacheStorage.open(name);
+    }
+
+    await worker.dispatchLifecycle("activate");
+
+    expect(await worker.cacheStorage.keys()).toEqual(["uredan-offline-v4-build-a", CACHE_NAME]);
+    expect(await readActiveBuild(factory)).toBe(BUILD);
+  });
+
+  it("keeps only its own cache when no build was active at install", async () => {
+    const factory = new IDBFactory();
+    await writeActiveBuild(factory, "build-a");
+    const worker = loadWorker({ indexedDB: factory, activeBuild: null });
+    for (const name of ["uredan-offline-v3", "uredan-offline-v4-build-a"]) {
+      await worker.cacheStorage.open(name);
+    }
+
+    await worker.dispatchLifecycle("install");
+    await worker.dispatchLifecycle("activate");
+
+    expect(await worker.cacheStorage.keys()).toEqual([CACHE_NAME]);
+    expect(await readActiveBuild(factory)).toBe(BUILD);
+  });
+});

@@ -248,10 +248,12 @@ configuration:
 3. **Apply-when-idle reload (chosen).** The new worker activates at once. A tab
    whose code is older than the active worker reloads itself only when it is
    idle: either hidden, or visible with no input for 60 seconds, and in both
-   cases with no focused editable field and no open modal dialog. Non-modal
-   popups do not block the reload, because hover popovers such as a day's
-   progress breakdown can stay open indefinitely. Committed work is safe
-   because the outbox lives in IndexedDB.
+   cases with no focused editable field and no open modal dialog. Base UI
+   Dialog, Sheet, Drawer, and `role="alertdialog"` content render without
+   `aria-modal`, so the guard treats their open `role="dialog"` and
+   `role="alertdialog"` popups as modal. Popovers do not block the reload,
+   because hover popovers such as a day's progress breakdown can stay open
+   indefinitely. Committed work is safe because the outbox lives in IndexedDB.
 4. **Rename the worker file per build.** Rejected. A cached page could keep
    registering an old script URL. A query-stamped script URL
    (`/sw.js?build=<id>`) keeps one registration and one scope.
@@ -262,7 +264,8 @@ configuration:
    unsafe-storage recovery notice through `snapshot.storageError`.
 7. **Falling back to a cached shell for every route after a timeout.**
    Rejected. Settings, billing, and sign-in need live server state, so only the
-   Planner and Tasks shells use the timeout.
+   Planner shell uses the timeout. Tasks uses it once the Tasks client keeps an
+   online-served shell fully offline (see the interim note below).
 
 ### Recommended integration and before/after steps
 
@@ -271,7 +274,7 @@ configuration:
   deployment ID (falling back to the commit SHA, then `local`). The worker
   names its cache `uredan-offline-v4-<id>`, precaches `/offline`,
   `/offline/planner`, `/offline/tasks`, and their assets at install, and keeps
-  only the current and the most recent previous build cache. An open tab learns
+  only the current and the previously active build cache. An open tab learns
   about a deploy in two ways: when another tab registers the new build, or from
   a throttled `HEAD /sw.js` check of the `X-Uredan-Build` header on focus,
   visibility, or `online`. It then applies the reload when idle. The standard
@@ -282,11 +285,27 @@ configuration:
   appearance mirror, the unavailable-state card, the offline lease, and
   reconnect handling.
 - **Navigation timeout.** Before, a stalled connection kept the window blank.
-  After four seconds without a response, Planner and Tasks navigations open the
-  cached shell. If the late response then arrives, the worker tells the shell,
-  which reloads to the live page when idle. That reload happens at most once
-  every two minutes, and the worker skips the timeout for that path for two
-  minutes so the retry can finish.
+  After four seconds without a response, Planner navigations open the cached
+  shell. If the late response then arrives, the worker tells the shell, which
+  reloads to the live page when idle. That reload happens at most once every
+  two minutes, and the worker skips the timeout for that path for two minutes
+  so the retry can finish. A response that arrives while the worker is still
+  reading the cached shell wins over the shell.
+- **Interim: Tasks has no timeout yet.** Tasks navigations fall back to the
+  Tasks shell only when the network fails. A Tasks shell served while the
+  browser is online still drains Quick Add, attempts sync, and calls server
+  APIs, because `tasks-client.tsx` has no equivalent of the planner's forced
+  offline replica. The timeout returns for Tasks together with that gating.
+- **Session check before replica data.** Before this change, a shell appeared
+  only after a network failure. A timeout now means the server may be
+  reachable, so whenever a shell opens while the browser reports itself online,
+  it first asks `GET /offline/session` who is signed in. The check is bounded to
+  three seconds.
+  - If the replica's owner is not the signed-in account, or there is no
+    session, the shell goes to `/sign-in` without rendering replica data.
+  - If the check fails or times out, the shell behaves as offline.
+  - The route returns only the caller's own ID with `Cache-Control: no-store`,
+    and the worker never caches it.
 - **Storage durability.** After the first successful bootstrap, and whenever
   the outbox is not empty, the replica asks for persistent storage. Firefox
   shows a permission prompt for this, so Uredan asks there only when the
@@ -306,9 +325,12 @@ configuration:
 - **Empty or unavailable.** A device without a completed bootstrap sees "Your
   saved tasks aren't available." with a Try again link, matching the planner
   shell.
-- **Error and unsafe storage.** Quota, closed-database, blocked-upgrade, and
+- **Error and unsafe storage.** Quota, version-change, blocked-upgrade, and
   other storage failures use the existing recovery notice. Its copy names the
   cause and says that changes already saved on the device are kept.
+  - Only a real `versionchange` or `VersionError` asks for a reload.
+  - A transient closed connection or invalid state reports a generic storage
+    failure, which clears after the next successful write or refresh.
 - **Old unsynced work.** When the oldest queued change is more than three days
   old and storage is not persisted, the snapshot exposes
   `durabilityWarning`. Showing it in the existing notice needs a one-line
@@ -341,13 +363,26 @@ Automated coverage that exists in the repository:
   - cold offline Tasks and the reminder deep link;
   - a simulated new build: install, cache pruning to two builds, and an
     idle reload of the open tab;
-  - a stalled navigation that opens the cached shell within the timeout.
+  - a stalled navigation that opens the cached shell within the timeout;
+  - a stalled navigation whose session check reports a revoked session, which
+    goes to sign-in without showing replica data.
 - Unit tests in `apps/app/src/lib`:
+  - `service-worker.test.ts` runs the real `public/sw.js` in a harness. It
+    covers the planner timeout, the recovery message, a response that arrives
+    during the shell lookup, the recovery grace period, the Tasks
+    failure-only fallback, deletion of a failed install's partial cache, and
+    keeping the previously active build rather than the newest cache;
   - `planner-replica-durability.test.ts`: quota and storage-failure mapping,
-    atomic rollback, recovery, `versionchange`, a blocked upgrade, the
-    projection-version probe, stale-outbox warnings, and persistence requests;
+    atomic rollback, transient-state recovery, `versionchange`, a blocked
+    upgrade, the projection-version probe, stale-outbox warnings, and
+    persistence requests;
   - `storage-durability.test.ts`: the persistence policy and estimate rounding;
-  - `idle-reload.test.ts`: the idle predicate and its scheduling.
+  - `offline-shell-session.test.ts`: the bounded session check;
+  - `idle-reload.test.ts`: the idle predicate and its scheduling;
+  - `idle-reload.dom.test.tsx`: the guard against the real `@uredan/ui`
+    Dialog, alert dialog, Sheet, and Popover.
+- `apps/app/src/app/offline/session/route.test.ts`: the session route returns
+  only the caller's owner ID, uncached, or 401.
 - Re-run document-overflow coverage at 375, 768, 1280, and 1440 px in Chromium
   and WebKit.
 - Build the app, website, and Storybook; run formatting, architecture, lint,
@@ -389,10 +424,13 @@ Store or Play Store package by themselves.
 
 The service worker is deliberately narrow:
 
-- navigations remain network-first. Planner (`/planner*`) and Tasks
-  (`/tasks*`) navigations fall back to their cached shells when the network
-  fails or does not answer within four seconds. Every other navigation falls
-  back to `/offline` only when the network fails;
+- navigations remain network-first:
+  - Planner (`/planner*`) navigations fall back to the planner shell when the
+    network fails or does not answer within four seconds.
+  - Tasks (`/tasks*`) navigations fall back to the tasks shell only when the
+    network fails. This is the interim guard described above.
+  - Every other navigation falls back to `/offline` only when the network
+    fails;
 - the static `/offline` explanation, the data-free `/offline/planner` and
   `/offline/tasks` shells, and their content-hashed Next.js assets are cached;
 - those cached documents resolve live non-sensitive appearance mirror cookies
@@ -433,9 +471,19 @@ The worker then:
 1. **Install:** precaches the three offline documents and their assets into
    `uredan-offline-v4-<id>` with `cache: "reload"`, then calls `skipWaiting()`.
    A failed precache discards the new worker, so the previous one keeps serving.
-2. **Activate:** deletes `nunc-offline*` caches and every other
-   `uredan-offline*` cache except the most recently created previous build,
-   then claims open clients.
+   It also deletes the partial cache, if this install created it.
+2. **Activate:**
+   - The previously active build is the build that clients ran when this worker
+     installed. The install handler reads it from `registration.active`.
+     - With `skipWaiting()`, the controller switches before the activate
+       handler finishes. A newer worker can then terminate the older one
+       before it records anything.
+     - If the worker restarted between install and activate, it falls back to
+       its data-free IndexedDB record (`uredan-service-worker`, key
+       `activeBuild`).
+   - It deletes `nunc-offline*` caches and every `uredan-offline*` cache except
+     this build's and the previously active build's.
+   - It records itself as the active build and claims open clients.
 3. **Static assets:** serves `/_next/static` from any retained build cache
    first, so an older tab can still load chunks it precached. A miss goes to
    the network and is stored in the current build's cache.
@@ -450,7 +498,8 @@ On the page, `pwa-registration.tsx`:
   when idle.
 
 Idle means either of these, and in both cases the browser is online, no
-editable field has focus, and no modal dialog is open:
+editable field has focus, and no modal dialog is open. Open Base UI dialog,
+Sheet, Drawer, and alert-dialog popups count as modal; popovers do not:
 
 - the document is hidden;
 - the document is visible and has had no pointer, key, wheel, touch, or input
@@ -491,9 +540,11 @@ The replica therefore:
   permission is already granted, so it never causes a prompt;
 - records rounded `estimate()` usage and quota, and the persisted state, in
   the in-memory `storageDiagnostics` snapshot field;
-- maps `QuotaExceededError`, closed or blocked databases, and other IndexedDB
-  write failures to the unsafe-storage state. Each write commits atomically,
-  so a failed write never leaves a partial task or outbox record;
+- maps `QuotaExceededError`, version changes, blocked upgrades, and other
+  IndexedDB write failures to the unsafe-storage state. Each write commits
+  atomically, so a failed write never leaves a partial task or outbox record.
+  Transient failures clear after the next successful write or refresh. Only a
+  real `versionchange` or `VersionError` keeps asking for a reload;
 - exposes `durabilityWarning` when the oldest queued change is more than three
   days old and storage is not persisted.
 

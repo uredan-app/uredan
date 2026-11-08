@@ -1284,6 +1284,59 @@ test("opens the saved planner when a navigation stalls and returns once it recov
   }
 });
 
+test("sends a revoked session to sign-in instead of the saved planner after a stall", async ({
+  context,
+  page
+}, testInfo) => {
+  test.skip(
+    testInfo.project.name !== "chromium-mobile-375",
+    "The PWA contract needs one production Chromium reference."
+  );
+
+  await installOfflineShell(page);
+  await page.goto("about:blank");
+  let releaseNavigation: () => void = () => undefined;
+  const navigationReleased = new Promise<void>((resolve) => {
+    releaseNavigation = resolve;
+  });
+  const sessionChecks: string[] = [];
+  await context.route(
+    (url) => url.pathname === "/planner" && !url.searchParams.has("_rsc"),
+    async (route) => {
+      await navigationReleased;
+      await route.continue().catch(() => undefined);
+    }
+  );
+  // The server answers the session check: this browser's session was revoked.
+  await context.route(
+    (url) => url.pathname === "/offline/session",
+    async (route) => {
+      sessionChecks.push(route.request().url());
+      await route.fulfill({
+        status: 401,
+        contentType: "application/json",
+        body: JSON.stringify({ ownerId: null })
+      });
+    }
+  );
+  await context.route(
+    (url) => url.pathname === "/sign-in",
+    (route) => route.fulfill({ status: 200, contentType: "text/html", body: "<h1>Sign in</h1>" })
+  );
+  try {
+    await page.goto(`${APP_URL}${PLANNER_PATH}`, { waitUntil: "commit", timeout: 15_000 });
+    await page.waitForURL(`${APP_URL}/sign-in`, { timeout: 15_000 });
+    expect(sessionChecks).toHaveLength(1);
+    await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "View details for Shape the day before it shapes you" })
+    ).toHaveCount(0);
+  } finally {
+    releaseNavigation();
+    await context.unrouteAll({ behavior: "ignoreErrors" });
+  }
+});
+
 test("keeps long titles, dense days, and empty days usable within the planner layout", async ({
   page
 }, testInfo) => {

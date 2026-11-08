@@ -99,7 +99,10 @@ describe("planner replica storage failure classification", () => {
         inner: { name: "QuotaExceededError" }
       })
     ).toBe("quota");
-    expect(classifyPlannerReplicaStorageFailure({ name: "DatabaseClosedError" })).toBe("closed");
+    expect(classifyPlannerReplicaStorageFailure({ name: "VersionError" })).toBe("closed");
+    // A closed connection or invalid state is transient: Dexie reopens it.
+    expect(classifyPlannerReplicaStorageFailure({ name: "DatabaseClosedError" })).toBe("storage");
+    expect(classifyPlannerReplicaStorageFailure({ name: "InvalidStateError" })).toBe("storage");
     expect(classifyPlannerReplicaStorageFailure({ name: "UnknownError" })).toBe("storage");
     expect(classifyPlannerReplicaStorageFailure(new Error("Task not found."))).toBeNull();
     expect(classifyPlannerReplicaStorageFailure(new PlannerReplicaStorageError("superseded"))).toBe(
@@ -181,6 +184,46 @@ describe("planner replica storage durability", () => {
     });
     outbox.put = put;
 
+    await replica.sync();
+    expect(replica.getSnapshot()).toMatchObject({ pendingCount: 1, storageError: null });
+    replica.close();
+  });
+
+  it("clears a transient closed-connection failure once a write succeeds", async () => {
+    const databaseName = `replica-transient-closed-${crypto.randomUUID()}`;
+    const replica = await offlineReplicaWithPendingPatch(databaseName);
+    const outbox = databaseOf(replica).outbox;
+    const put = outbox.put.bind(outbox);
+    outbox.put = (() => {
+      throw Object.assign(new Error("Database has been closed"), { name: "DatabaseClosedError" });
+    }) as unknown as typeof outbox.put;
+
+    await expect(replica.patch(task().id, { title: "While closed" })).rejects.toMatchObject({
+      code: "storage"
+    });
+    expect(replica.getSnapshot().storageError).toBe(PLANNER_REPLICA_STORAGE_MESSAGES.storage);
+
+    outbox.put = put;
+    await replica.patch(task().id, { title: "Reopened" });
+    expect(replica.getSnapshot()).toMatchObject({ pendingCount: 2, storageError: null });
+    replica.close();
+  });
+
+  it("clears a VersionError reload request once writes succeed again", async () => {
+    const databaseName = `replica-version-error-${crypto.randomUUID()}`;
+    const replica = await offlineReplicaWithPendingPatch(databaseName);
+    const outbox = databaseOf(replica).outbox;
+    const put = outbox.put.bind(outbox);
+    outbox.put = (() => {
+      throw Object.assign(new Error("Version mismatch"), { name: "VersionError" });
+    }) as unknown as typeof outbox.put;
+
+    await expect(replica.patch(task().id, { title: "Mismatch" })).rejects.toMatchObject({
+      code: "closed"
+    });
+    expect(replica.getSnapshot().storageError).toBe(PLANNER_REPLICA_STORAGE_MESSAGES.closed);
+
+    outbox.put = put;
     await replica.sync();
     expect(replica.getSnapshot()).toMatchObject({ pendingCount: 1, storageError: null });
     replica.close();

@@ -1,5 +1,6 @@
 "use client";
 
+import { OFFLINE_SHELL_SIGN_IN_PATH, checkOfflineShellSession } from "@/lib/offline-shell-session";
 import type { PlannerTask } from "@/lib/planner";
 import { dateInTimeZone } from "@/lib/zoned-date";
 import {
@@ -23,11 +24,16 @@ import { TasksLoadingSkeleton } from "./tasks-loading-skeleton";
 type OfflineTasksState =
   | { phase: "loading" }
   | { phase: "unavailable" }
+  | { phase: "signed-out" }
   | { phase: "ready"; snapshot: PlannerReplicaBootstrapSnapshot; initialTasks: PlannerTask[] };
 
 async function loadOfflineTasksState(): Promise<OfflineTasksState> {
   const snapshot = await loadLatestPlannerReplicaBootstrap();
   if (!snapshot) return { phase: "unavailable" };
+  // Online, the replica owner must still be the signed-in account.
+  if ((await checkOfflineShellSession(snapshot.ownerId)) === "signed-out") {
+    return { phase: "signed-out" };
+  }
   // Live Tasks project the shared replica themselves. The mock client reads only
   // its initial tasks, so seed it from the same device-local replica.
   if (snapshot.bootstrap.mode !== "mock") return { phase: "ready", snapshot, initialTasks: [] };
@@ -65,7 +71,12 @@ export function OfflineTasks() {
     let cancelled = false;
     void loadOfflineTasksState()
       .then((next) => {
-        if (!cancelled) setState(next);
+        if (cancelled) return;
+        if (next.phase === "signed-out") {
+          window.location.replace(OFFLINE_SHELL_SIGN_IN_PATH);
+          return;
+        }
+        setState(next);
       })
       .catch(() => {
         if (!cancelled) setState({ phase: "unavailable" });
@@ -100,7 +111,7 @@ export function OfflineTasks() {
   }, [offlineAccessEndsAt]);
 
   let content: ReactNode;
-  if (state.phase === "loading") {
+  if (state.phase === "loading" || state.phase === "signed-out") {
     content = <TasksLoadingSkeleton />;
   } else if (state.phase === "unavailable") {
     content = (

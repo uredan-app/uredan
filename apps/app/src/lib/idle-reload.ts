@@ -7,8 +7,13 @@
  * hidden or has had no input for a while, and never fires while an editable field
  * has focus or a modal dialog is open.
  *
- * Non-modal popups are not a guard: hover popovers such as a day's progress
- * breakdown can stay open indefinitely, and an idle or hidden tab is not using them.
+ * Base UI Dialog, AlertDialog-style `DialogContent role="alertdialog"`, Sheet, and
+ * Drawer popups render `role="dialog"` or `role="alertdialog"` without
+ * `aria-modal`, so those roles count as modal. Popovers also use `role="dialog"`,
+ * but every popover goes through `@uredan/ui` `PopoverContent`
+ * (`data-slot="popover-content"`), and they are not a guard: hover popovers such as
+ * a day's progress breakdown can stay open indefinitely, and an idle or hidden tab
+ * is not using them.
  */
 export const IDLE_RELOAD_INACTIVITY_MS = 60_000;
 export const IDLE_RELOAD_CHECK_INTERVAL_MS = 5_000;
@@ -23,7 +28,13 @@ const ACTIVITY_EVENTS = [
   "scroll"
 ] as const;
 
-const BLOCKING_SURFACE_SELECTOR = '[aria-modal="true"], dialog[open]';
+const OPEN_POPUP = ":not([data-closed]):not([hidden])";
+const BLOCKING_SURFACE_SELECTOR = [
+  '[aria-modal="true"]',
+  "dialog[open]",
+  `[role="alertdialog"]${OPEN_POPUP}`,
+  `[role="dialog"]${OPEN_POPUP}:not([data-slot="popover-content"])`
+].join(", ");
 
 export type IdleReloadState = {
   visibility: DocumentVisibilityState;

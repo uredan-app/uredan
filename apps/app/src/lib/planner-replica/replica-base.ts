@@ -82,8 +82,13 @@ export abstract class PlannerReplicaBase {
   protected purged = false;
   protected syncing = false;
   protected syncPromise: Promise<PlannerReplicaSnapshot> | null = null;
-  /** A failed write, closed database, or superseded projection; cleared by a successful write. */
+  /**
+   * A failed write, closed database, or superseded projection. Transient failures
+   * clear after a successful write or refresh; only a versionchange is permanent.
+   */
   private storageFailure: PlannerReplicaStorageError | null = null;
+  /** Set by versionchange: the connection is closed for good and needs a reload. */
+  private databaseVersionChanged = false;
   private upgradeBlocked = false;
   private oldestPendingCreatedAt: string | null = null;
   private storageDiagnostics: PlannerReplicaStorageDiagnostics | null = null;
@@ -141,6 +146,7 @@ export abstract class PlannerReplicaBase {
   }
 
   private readonly handleVersionChange = () => {
+    this.databaseVersionChanged = true;
     this.db.close({ disableAutoOpen: true });
     this.publishStorageFailure(new PlannerReplicaStorageError("closed"));
     // Returning false skips Dexie's default handler, which would reopen later.
@@ -466,15 +472,20 @@ export abstract class PlannerReplicaBase {
    * QuotaExceededError, or the original domain error unchanged.
    */
   protected recordStorageWriteFailure(error: unknown): unknown {
-    const failure = toPlannerReplicaStorageError(error);
+    let failure = toPlannerReplicaStorageError(error);
     if (!failure) return error;
+    // After a versionchange the connection never reopens; keep asking for a reload
+    // rather than reporting the resulting DatabaseClosedError as transient.
+    if (this.databaseVersionChanged && failure.code !== "closed") {
+      failure = new PlannerReplicaStorageError("closed", { cause: error });
+    }
     this.publishStorageFailure(failure);
     return failure;
   }
 
-  /** A committed write proves storage works again, unless the database was closed. */
+  /** A committed write proves storage works again, whatever failed before. */
   protected recordStorageWriteSuccess() {
-    if (!this.storageFailure || this.storageFailure.code === "closed") return;
+    if (!this.storageFailure) return;
     this.storageFailure = null;
     this.publishStorageState();
   }
@@ -866,7 +877,13 @@ export abstract class PlannerReplicaBase {
       this.emit();
       return this.snapshot;
     }
-    if (this.storageFailure?.code === "quota" || this.storageFailure?.code === "storage") {
+    if (
+      this.storageFailure?.code === "superseded" &&
+      storedProjectionVersion(meta) <= TASK_PROJECTION_VERSION
+    ) {
+      this.storageFailure = null;
+    }
+    if (this.storageFailure && this.storageFailure.code !== "superseded") {
       await this.probeStorageRecovery();
     }
     this.oldestPendingCreatedAt = outbox.reduce<string | null>(
@@ -966,6 +983,7 @@ export abstract class PlannerReplicaBase {
    * notice can clear without waiting for the next task change.
    */
   private async probeStorageRecovery() {
+    if (this.databaseVersionChanged) return;
     try {
       await this.db.transaction("rw", this.db.meta, async () => {
         const current = await this.db.meta.get(this.options.ownerId);
