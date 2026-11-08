@@ -119,6 +119,21 @@ interaction sample was collected, so INP remains unmeasured. The
 [Core Web Vitals definitions and field thresholds](https://web.dev/articles/vitals)
 remain the acceptance reference.
 
+After the normal protected release of `19895387` (run `42428503736`), a fresh
+Chromium observation repeated the same lab setup with the UIER toolbar loaded:
+
+| Viewport | LCP     | CLS     | FAQ click to next animation frame |
+| -------- | ------- | ------- | --------------------------------- |
+| 1280×800 | 1088 ms | 0.00377 | 34.5 ms                           |
+| 375×812  | 172 ms  | 0.00340 | 36.4 ms                           |
+
+Requests reached only `uredan.com` and `uier.io` in those page-load/FAQ samples,
+with no failed requests or browser-console errors. No feedback submission was
+made; this does not inventory the additional upload/frame paths used after
+explicit feedback interaction. The frame timing is a lab interaction sample,
+not INP. Both retired payment routes now returned 404, and icon/social PNGs
+returned 200. The legal and skip-link fixes still require their later release.
+
 The separately added UIER feedback toolbar is an actual third-party browser
 request and belongs in the privacy inventory even though it is not a pageview
 analytics SDK. Its processing and user guidance are covered by
