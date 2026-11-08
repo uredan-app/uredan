@@ -37,7 +37,11 @@ accept only integers from 0 to 400; `pendingOwners` accepts 0 to 1,000;
 boolean. Strings, nulls, fractions and out-of-bound values are redacted even
 when their key is allowed. These fields never carry identities or content.
 The hourly Slack OAuth purge reuses the same bounded `expiredOAuthTransactions`
-counter with `provider: slack`.
+counter with `provider: slack`. The hourly sync history retention job
+(`job: purge-sync-history`) reports `prunedTaskChanges` and
+`prunedSyncReceipts`, integers from 0 to 2,000,000, beside the shared
+`attempted`, `processed`, `failed`, `healthy`, `pendingOwners` and
+`backlogLimited` fields.
 
 ## Record shape
 
@@ -253,7 +257,11 @@ browser received.
 4. `deliver-reminders` runs every minute and is the most time-sensitive job; a
    gap delays reminders but never loses them, because delivery is due-scan
    based.
-5. If a job returns `503` while its records keep arriving, the job is running
+5. `purge-sync-history` runs hourly. A gap only delays pruning of superseded
+   sync changes and expired receipts; it never affects synchronization. A
+   `503` means at least one owner failed and is retried an hour later; see
+   [sync history retention](./deployment.md#sync-history-retention).
+6. If a job returns `503` while its records keep arriving, the job is running
    and reporting degraded work. Use that job's runbook; Linear retention may
    report local failures or an overdue backlog without contacting a provider.
 

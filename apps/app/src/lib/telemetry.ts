@@ -64,6 +64,8 @@ export const TELEMETRY_DETAIL_KEYS = [
   "phase",
   "processed",
   "provider",
+  "prunedSyncReceipts",
+  "prunedTaskChanges",
   "reason",
   "scope",
   "skipped",
@@ -142,7 +144,9 @@ const MAINTENANCE_COUNTER_MAXIMUM: Readonly<Record<string, number>> = {
   pendingConnections: 1000,
   oldestSyncSeconds: 2147483647,
   oldestReconciliationSeconds: 2147483647,
-  oldestPendingSeconds: 2147483647
+  oldestPendingSeconds: 2147483647,
+  prunedTaskChanges: 2_000_000,
+  prunedSyncReceipts: 2_000_000
 };
 
 const DETAIL_KEYS = new Set<string>(TELEMETRY_DETAIL_KEYS);

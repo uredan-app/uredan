@@ -215,16 +215,30 @@ creation disappears from its previous position. Both pass on `da1c438`, the
 merge of [PR #606](https://github.com/uredan-app/uredan/pull/606), and current
 `main`. Historical production source was not patched during these runs.
 
-The live PostgreSQL route suite is also the authoritative proof for:
+The live PostgreSQL route suites (`apps/app/src/app/api/sync/*.integration.test.ts`)
+are also the authoritative proof for:
 
 - immutable mutation receipt replay after a lost response;
 - commit-ordered, owner-filtered cursors without skipped commits, including
   concurrent writers serialized by the owner transaction lock;
 - atomic continuation of a revision containing more than one pull page;
 - one shared revision for upgraded reorder and rollover writes;
-- initial and repeated reconciliation of nullable prior-version rows, explicit
-  deletion tombstones, unchanged no-op pulls, and owner isolation;
+- reconciliation of nullable prior-version rows and writes that skipped the
+  change log at a snapshot bootstrap only, explicit deletion tombstones,
+  unchanged no-op pulls, and owner isolation;
 - one shared reconciliation revision for a prior-version multi-row write;
+- a paged snapshot bootstrap at the head revision without tombstones, followed
+  by a forward pull of every change made while it was paged;
+- an up-to-date poll that takes no owner lock, row lock, or history scan, and
+  uploads that lock only the tasks they change;
+- full incremental pages past superseded changes, including a continued group
+  whose remaining changes were superseded between pages;
+- bounded pruning of superseded changes below the retention horizon that keeps
+  every task's latest change, with a typed cursor reset below the horizon;
+- expired receipts whose mutations are settled as `rejected/invalid`, never
+  re-applied, while retained receipts still replay as duplicates;
+- pruning serialized with writers by the owner lock while polls proceed, and
+  overlapping retention runs that never claim an owner twice;
 - different-field merge and same-field conflict behavior;
 - deletion tombstones and rollover-originated pull changes;
 - read-only entitlement rejection without losing pull access.

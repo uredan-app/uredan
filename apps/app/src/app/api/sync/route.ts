@@ -240,14 +240,16 @@ export async function POST(request: Request): Promise<Response> {
     if (!validPlannerSyncScopeToken(session.user.id, session.session.id, input.scopeToken)) {
       return errorResponse("The planner account changed. Reload before synchronizing.", 409);
     }
-    if (input.mutations.length > 0) {
-      phase = "rate-limit";
-      await enforceRateLimit({
-        request,
-        policy: rateLimitPolicies.taskMutation,
-        ownerId: session.user.id
-      });
-    }
+    phase = "rate-limit";
+    // Every request pulls; one that also uploads counts against the mutation limit instead.
+    await enforceRateLimit({
+      request,
+      policy:
+        input.mutations.length > 0
+          ? rateLimitPolicies.taskMutation
+          : rateLimitPolicies.taskSyncPull,
+      ownerId: session.user.id
+    });
 
     phase = "context";
     const context = await getReadablePlannerContext(request.headers);

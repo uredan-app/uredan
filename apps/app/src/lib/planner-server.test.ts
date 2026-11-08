@@ -7,6 +7,7 @@ import type * as RuntimeModule from "./runtime";
 
 const repositoryMocks = vi.hoisted(() => ({
   ensure: vi.fn(),
+  getProfile: vi.fn(),
   getPlannerRangePage: vi.fn(),
   getChecklistParents: vi.fn(),
   getChecklistProgress: vi.fn(),
@@ -34,6 +35,7 @@ vi.mock("@uredan/db", async (importOriginal) => {
     ...original,
     createProfileRepository: () => ({
       ensure: repositoryMocks.ensure,
+      get: repositoryMocks.getProfile,
       rolloverIncompleteTasks: repositoryMocks.rolloverIncompleteTasks
     }),
     createSubscriptionRepository: () => ({
@@ -174,6 +176,8 @@ beforeEach(() => {
     }
   });
   repositoryMocks.ensure.mockImplementation(async () => profile);
+  // A first request has no profile yet, so ensure creates it.
+  repositoryMocks.getProfile.mockResolvedValue(null);
   repositoryMocks.rolloverIncompleteTasks.mockResolvedValue(0);
   repositoryMocks.getSubscription.mockImplementation(async () => subscription);
   repositoryMocks.getChecklistProgress.mockResolvedValue([]);
@@ -586,6 +590,17 @@ describe("planner entitlement clock", () => {
 
     const sessionBound = await loadPlanner(requestHeaders(trialStartedAt), "2026-07-27");
     expect(sessionBound.offlineAccessEndsAt).toBe(sessionExpiry.toISOString());
+  });
+
+  it("reads an existing profile without rewriting it on every request", async () => {
+    setTrial(trialStartedAt, trialEndsAt);
+    repositoryMocks.getProfile.mockImplementation(async () => profile);
+    repositoryMocks.ensure.mockClear();
+
+    await expect(getReadablePlannerContext(requestHeaders(trialEndsAt))).resolves.toMatchObject({
+      profile: { userId: ownerId }
+    });
+    expect(repositoryMocks.ensure).not.toHaveBeenCalled();
   });
 
   it("continues rollover after a retained trial boundary", async () => {

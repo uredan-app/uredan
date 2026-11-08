@@ -7,17 +7,32 @@ import { describe, expect, it } from "vitest";
 /**
  * ADR 0010: every task write takes the owner revision and records a
  * `task_changes` row in the same transaction, or replicas never observe it.
- * This contract scans repository sources for raw writes to `tasks` and requires
- * the enclosing function to call a change-log writer.
+ * This contract scans repository and application server sources for raw
+ * writes to `tasks` and requires the enclosing function to call a change-log
+ * writer.
+ *
+ * Legacy reconciliation is not a change-log writer here. The 2026-11-08
+ * amendment retired it from per-request paths, so a writer that relied on it
+ * to record its own write would now leave replicas behind.
  */
 const sourceRoot = fileURLToPath(new URL("../src", import.meta.url));
+const applicationSourceRoot = fileURLToPath(new URL("../../../apps/app/src", import.meta.url));
 
 const TASK_WRITE = /\.(?:update|insert|delete)\(tasks\)/;
-const CHANGE_LOG_WRITERS = [
-  "recordOwnerTaskChanges",
-  "bumpOwnedTaskVersion",
-  "reconcileOwnerTaskChanges"
-];
+const CHANGE_LOG_WRITERS = ["recordOwnerTaskChanges", "bumpOwnedTaskVersion"];
+/**
+ * Application writes that only adjust a task inside the transaction of a
+ * canonical write, which already recorded that task at the same revision. A
+ * pull serves the task's current row for that revision, so the adjustment is
+ * observed. Each entry fixes the count, so a new unrecorded write still fails.
+ */
+const SAME_REVISION_ADJUSTMENTS: Record<string, { count: number; reason: string }> = {
+  "lib/planner-sync-server.ts": {
+    count: 2,
+    reason:
+      "create and place copy the client's position key onto the task the canonical write just recorded."
+  }
+};
 /** File-local wrappers that delegate to a change-log writer. Each needs a reason. */
 const CHANGE_LOG_ALIASES: Record<string, { names: string[]; reason: string }> = {
   "repositories/task-lists.ts": {
@@ -101,10 +116,14 @@ function sourceFiles(directory: string): string[] {
   });
 }
 
+function relativeSource(root: string, path: string): string {
+  return relative(root, path).split("\\").join("/");
+}
+
 describe("task change-log contract", () => {
   it("records a task change wherever a repository writes the tasks table", () => {
     const writes = sourceFiles(sourceRoot).flatMap((path) =>
-      findTaskWrites(relative(sourceRoot, path).split("\\").join("/"), readFileSync(path, "utf8"))
+      findTaskWrites(relativeSource(sourceRoot, path), readFileSync(path, "utf8"))
     );
 
     // The scan must keep seeing the known writers, or it has stopped guarding them.
@@ -118,6 +137,43 @@ describe("task change-log contract", () => {
       ])
     );
     expect(writes.filter(({ recorded }) => !recorded)).toEqual([]);
+  });
+
+  it("records a task change wherever application server code writes the tasks table", () => {
+    const writes = sourceFiles(applicationSourceRoot).flatMap((path) => {
+      const file = relativeSource(applicationSourceRoot, path);
+      return findTaskWrites(file, readFileSync(path, "utf8"));
+    });
+
+    expect(writes.map(({ file }) => file)).toEqual(
+      expect.arrayContaining(["lib/advanced-task-persistence.ts", "lib/planner-sync-server.ts"])
+    );
+    const unrecorded = writes.filter(({ recorded }) => !recorded);
+    const unexplained = unrecorded.filter(({ file }) => !SAME_REVISION_ADJUSTMENTS[file]);
+    expect(unexplained).toEqual([]);
+    for (const [file, { count }] of Object.entries(SAME_REVISION_ADJUSTMENTS)) {
+      expect(unrecorded.filter((write) => write.file === file)).toHaveLength(count);
+    }
+  });
+
+  it("keeps legacy reconciliation out of every writer except the sync bootstrap", () => {
+    const callers = [
+      ...sourceFiles(sourceRoot).map((path) => ({
+        file: `packages/db/src/${relativeSource(sourceRoot, path)}`,
+        source: readFileSync(path, "utf8")
+      })),
+      ...sourceFiles(applicationSourceRoot).map((path) => ({
+        file: `apps/app/src/${relativeSource(applicationSourceRoot, path)}`,
+        source: readFileSync(path, "utf8")
+      }))
+    ]
+      .filter(({ source }) => /\breconcileOwnerTaskChanges\(/.test(source))
+      .map(({ file }) => file);
+
+    // Only the sync server calls it, once when a device bootstraps from a
+    // snapshot (cursor null), never per mutation or poll. task-sync.ts
+    // declares it generically, so its declaration is not a call here.
+    expect(callers).toEqual(["apps/app/src/lib/planner-sync-server.ts"]);
   });
 
   it("flags a task write whose function never records a change", () => {

@@ -13,11 +13,7 @@ import {
   tasks,
   type Profile
 } from "../schema";
-import {
-  allocateOwnerTaskRevision,
-  reconcileOwnerTaskChanges,
-  recordOwnerTaskChanges
-} from "../task-sync";
+import { allocateOwnerTaskRevision, lockTaskSyncOwner, recordOwnerTaskChanges } from "../task-sync";
 import { backlogWeekStartSchema } from "../task-inputs";
 import { ianaTimezoneSchema } from "../timezone";
 import { bumpOwnedTaskVersion } from "./advanced-task-helpers";
@@ -453,15 +449,28 @@ export function createProfileRepository(database: Database = getDb()) {
     /**
      * Atomically claims the owner's local date and rolls every overdue,
      * incomplete task forward. Concurrent requests can only claim a date once.
+     *
+     * Every planner request calls this, and the date is almost always claimed
+     * already, so a lock-free read answers that case before any transaction.
+     * The checkpoint only moves forward, so a stale read can only send a
+     * request into the locked claim below, which stays authoritative.
      */
     async rolloverIncompleteTasks(
       userId: string,
       today: string,
       now = new Date()
     ): Promise<number> {
+      const [checkpoint] = await database
+        .select({ rolloverCheckpoint: profiles.rolloverCheckpoint })
+        .from(profiles)
+        .where(eq(profiles.userId, userId))
+        .limit(1);
+      if (checkpoint?.rolloverCheckpoint && checkpoint.rolloverCheckpoint >= today) return 0;
+
       return database.transaction(
         async (transaction) => {
-          await reconcileOwnerTaskChanges(transaction, userId, now);
+          // The owner lock orders this claim with every task writer (ADR 0010).
+          await lockTaskSyncOwner(transaction, userId);
           const [claimedProfile] = await transaction
             .update(profiles)
             .set({

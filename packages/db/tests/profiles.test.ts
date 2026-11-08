@@ -237,7 +237,7 @@ describe("profile preferences", () => {
 });
 
 describe("profile task rollover", () => {
-  it("logs legacy order drift before recording the rollover revision", async () => {
+  it("records the rollover revision without reconciling unrelated legacy drift", async () => {
     const now = new Date("2026-07-29T08:00:00.000Z");
     const overdueTask: Task = {
       id: "11111111-1111-4111-8111-111111111111",
@@ -314,6 +314,7 @@ describe("profile task rollover", () => {
       }))
     };
     const database = {
+      select: vi.fn(() => queryChain([{ rolloverCheckpoint: "2026-07-28" }])),
       transaction: vi.fn(async (callback: (taskDatabase: typeof transaction) => Promise<unknown>) =>
         callback(transaction)
       )
@@ -327,7 +328,11 @@ describe("profile task rollover", () => {
       )
     ).resolves.toBe(1);
 
+    // Only the owner lock: per-request reconciliation is retired, so the
+    // stale legacy marker (changedAt before updatedAt) is left for the next
+    // snapshot bootstrap instead of costing every rollover an owner scan.
     expect(execute).toHaveBeenCalledTimes(1);
+    expect(transaction.selectDistinctOn).not.toHaveBeenCalled();
     expect(profileUpdate).toEqual(
       expect.objectContaining({
         rolloverCheckpoint: "2026-07-29",
@@ -336,16 +341,12 @@ describe("profile task rollover", () => {
     );
     expect(taskUpdates).toEqual([
       {
-        positionKey: positionKeyFromLegacySortKey(1024),
-        revision: 9n
-      },
-      {
         backlogWeekStart: null,
         plannedStartMinutes: null,
         rolloverCount: 3,
         plannedDate: "2026-07-29",
         positionKey: positionKeyFromLegacySortKey(0),
-        revision: 10n,
+        revision: 9n,
         sortKey: 0,
         updatedAt: now
       }
@@ -356,15 +357,34 @@ describe("profile task rollover", () => {
         revision: 9n,
         taskId: overdueTask.id,
         changeKind: "upsert",
-        changedAt: overdueTask.updatedAt
-      },
-      {
-        ownerId: existingProfile.userId,
-        revision: 10n,
-        taskId: overdueTask.id,
-        changeKind: "upsert",
         changedAt: now
       }
     ]);
+  });
+
+  it("answers an already-claimed day without a transaction or the owner lock", async () => {
+    const transaction = vi.fn();
+    const database = {
+      select: vi.fn(() => queryChain([{ rolloverCheckpoint: "2026-07-29" }])),
+      transaction
+    } as unknown as Database;
+
+    await expect(
+      createProfileRepository(database).rolloverIncompleteTasks(
+        existingProfile.userId,
+        "2026-07-29",
+        new Date("2026-07-29T08:00:00.000Z")
+      )
+    ).resolves.toBe(0);
+    // A local date earlier than the checkpoint (a westward timezone change)
+    // never claims a second rollover either.
+    await expect(
+      createProfileRepository(database).rolloverIncompleteTasks(
+        existingProfile.userId,
+        "2026-07-28",
+        new Date("2026-07-29T08:00:00.000Z")
+      )
+    ).resolves.toBe(0);
+    expect(transaction).not.toHaveBeenCalled();
   });
 });

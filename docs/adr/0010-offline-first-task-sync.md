@@ -369,3 +369,130 @@ existing sync notice.
 - **Placement retry.** Retrying a conflicted placement re-places the task next
   to its original neighbour when that task is still in the destination, then at
   the original edge, then at the end.
+
+## 2026-11-08 sync server cost and retention amendment
+
+Accepted engineering direction from the local-first audit (LF-31, LF-32). It
+changes no user-visible behaviour and no protocol shape: schema version 1, the
+continuation object, the cursor format and both client revisions stay as they
+are, and the browser replica needs no change. Migration `0059` only creates two
+tables.
+
+- **Reconciliation leaves the request path.** Rollout step 5 anticipated this
+  once no writer depends on it, and the evidence is now recorded. The change log
+  has existed since 2026-07-29 (#67, migration `0003`), so every deployment a
+  rollback can reach records its own changes. `task-change-log-contract.test.ts`
+  no longer accepts reconciliation as a change-log writer. It scans
+  `packages/db/src` and `apps/app/src`, and every `tasks` writer records its
+  own change; the only exceptions are two sync-server position adjustments that
+  share the canonical write's revision, and the test counts them. It also
+  forbids `reconcileOwnerTaskChanges` anywhere except the sync server's snapshot
+  bootstrap. Every application and database PostgreSQL suite passes with it
+  retired. Writers, uploads, polls and rollover now take only the owner advisory
+  lock. Reconciliation still runs once at the start of a snapshot bootstrap, so a
+  write that skipped the log is repaired the next time any device bootstraps,
+  and the other devices receive the repair through an ordinary pull. This
+  replaces "Pulls perform the same reconciliation before reading their cursor"
+  above. Legacy columns and endpoints stay, as step 5 requires.
+- **Pulls.** A pull takes no owner lock. Revisions commit in allocation order
+  behind that lock, so each READ COMMITTED statement sees a gap-free prefix of
+  the history. A row committed after the page's first statement has a revision
+  above the page cursor and arrives with the next pull. An up-to-date poll (the
+  cursor equals the head and there is no continuation) reads the head, the
+  horizon and the cursor anchor, and nothing else. A change that a later change
+  of the same task supersedes is skipped in SQL, because a pull already served
+  only each task's current row. Pages are therefore full, and a continued group
+  whose remaining changes were all superseded ends with an empty page at the
+  group revision. A page loads its tasks in one query. Rollover answers an
+  already-claimed day with one lock-free read, and the request context reads the
+  profile instead of rewriting it on every call. A request without mutations
+  consumes the Postgres-backed `task-sync-pull` limit of 240 per minute per
+  owner (ADR 0006); an upload keeps `task-mutation`. Per-mutation transactions,
+  results, receipts, conflicts, READ COMMITTED, and owner-lock serialization of
+  writers are unchanged.
+- **Snapshot bootstrap.** A pull with a null or `"0"` cursor and no continuation
+  first reconciles. It then serves the owner's active tasks in task-ID order as
+  one revision group at the current head `H`. Every page except the last returns
+  cursor `"0"`, `hasMore: true`, and the continuation `{ revision: H,
+afterTaskId }`. The last page returns cursor `H` with `H`'s anchor, and
+  `hasMore` when the head moved meanwhile. Each upsert carries its task's own
+  revision. The snapshot sends no tombstones. On a fresh device, after a cursor
+  reset, and after a projection refresh, the replica marks its server tasks and
+  removes those absent from a completed snapshot (`initialSnapshotTaskIds`).
+  Every change after `H`, including a deletion during paging, arrives through
+  the next forward pull. A continuation that a pre-amendment server issued while
+  replaying from cursor 0 is answered as a snapshot of the same revision, which
+  is equivalent. A pre-amendment server answers a snapshot continuation with
+  `cursor-reset`. `planner-replica-snapshot-bootstrap.test.ts` drives the
+  unchanged replica against this shape, including a failed page that resumes
+  from its stored continuation.
+- **Change retention horizon.** `task_sync_retention` keeps, per owner, a
+  `change_horizon_revision` and one pending checkpoint (a head revision and the
+  time it was observed). The retention job visits each owner about daily. Once
+  the checkpoint is older than 30 days it becomes the horizon, clamped to the
+  head, and the current head becomes the next checkpoint. The horizon is
+  therefore the head as it was 30 to 61 days earlier, so a browser that synced
+  within the last 30 days is never below it. The job deletes only change rows
+  below the horizon that a later change of the same task supersedes. The latest
+  change of every task, including deletion tombstones, is kept. A pull whose
+  cursor is above zero and below the horizon receives the typed `cursor-reset`,
+  and the replica rebuilds from a snapshot with its outbox intact. A horizon
+  above the head, which only a restore can produce, is clamped. Because the
+  latest changes survive, a forward pull from any cursor still yields every
+  task's final state. A rollback build without the horizon check therefore stays
+  correct, and at worst resets through an anchor mismatch. Tombstones are
+  retained deliberately: they bound the log by tasks ever created, keep
+  `deleted` conflicts precise, and stop a late `create` from resurrecting a
+  purged task.
+- **Receipt TTL and replay guard.** Receipts older than 90 days are deleted.
+  In the same owner-locked statement,
+  `sync_client_receipt_horizons.pruned_through_sequence` rises to the highest
+  pruned sequence of each client ID. An upload with no receipt, at or below its
+  client's horizon, was settled once already. It is settled as `rejected/invalid`
+  with a new durable receipt, so it stays recoverable in queue review and a
+  rollback build replays the same answer. A stale `place`, `set-completion`,
+  `delete`, or ABA-prone `patch` is therefore never applied twice. This holds
+  because a replica creates its client ID with its partition and only increases
+  the sequence, and the outbox uploads oldest first. The guard reads the receipt
+  and then the horizon under the owner lock, which the pruner also holds. Two
+  cases give a recoverable false rejection; neither loses data. One is a replica
+  restored from a device backup older than the TTL, which reuses lower
+  sequences for new work. The other is a mutation that a rollback server
+  deferred without a receipt and that the client then did not retry for 90
+  days.
+- **Pruning job.** `GET /api/cron/purge-sync-history` runs hourly with
+  `withRouteTelemetry`. It claims due owners 25 at a time with
+  `for update skip locked`, stops claiming after 40 seconds, and deletes at most
+  1,000 change rows and 1,000 receipts per owner visit. Every statement carries
+  an owner predicate. An owner that filled a batch is due again at once, and a
+  failed owner is retried an hour later and makes the run `503`. Telemetry adds
+  only the bounded counters `prunedTaskChanges` and `prunedSyncReceipts` to the
+  allowlist. The existing missed-run alert covers the job.
+- **Recovery (ADR 0045).** A restore rewinds the horizon, checkpoint, receipts
+  and client horizons together with the history. Browsers ahead of the restored
+  head, or with a mismatched anchor, reset. Work lost by the restore has
+  sequences above the restored client horizon, so it applies again when its
+  outbox uploads it. Recovery facts and the drill are unchanged.
+- **Deploy and rollback.** The automatic release applies migration `0059` before
+  either application is promoted. The previous application ignores the new
+  tables and stays compatible. After a rollback, per-request reconciliation
+  returns; it is harmless and finds nothing to repair. A snapshot continuation
+  in flight resets once. A replay of a pruned receipt is applied only if it
+  reaches the rollback build, which needs a mutation older than 90 days to be
+  re-uploaded during the rollback window. Prefer a forward fix.
+
+Measured with the opt-in benchmark
+`apps/app/src/app/api/sync/sync-cost.integration.test.ts` on local
+PostgreSQL 16. One owner had 2,000 active tasks, 200 trashed tasks, and 22,000
+change rows. Each call goes through the route, including authentication context,
+rollover, and rate limiting.
+
+| Call                             | Before                                                                  | After                                                       |
+| -------------------------------- | ----------------------------------------------------------------------- | ----------------------------------------------------------- |
+| Up-to-date poll                  | 24 ms, 18 statements, 2 owner scans locking 4,000 rows, 2 history scans | 1.7 ms, 8 statements, no lock, no row lock, no history scan |
+| Upload of 25 mutations           | 814 ms, 662 statements, 52 history scans, 104,026 rows locked           | 117 ms, 553 statements, no history scan, 26 rows locked     |
+| New-device bootstrap to the head | 221 requests, 20.9 s, 29,514 statements, 884,201 rows locked            | 20 requests, 0.18 s, 506 statements, 2,020 rows locked      |
+
+At 200 active tasks the poll fell from 10.4 ms to 1.8 ms, the upload from
+418 ms to 114 ms, and the bootstrap from 23 requests in 2.5 s to 2 requests in
+21 ms. Upload and poll cost no longer grows with the owner's tasks or history.

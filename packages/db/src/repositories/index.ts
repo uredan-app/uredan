@@ -31,6 +31,7 @@ export * from "./reminders";
 export * from "./saved-views";
 export * from "./statuses";
 export * from "./task-lists";
+export * from "./task-sync-retention";
 export * from "./tasks";
 export * from "./work-sessions";
 export * from "./work-sources";

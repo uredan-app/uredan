@@ -72,11 +72,7 @@ import {
   type TaskMutationOptions,
   type TaskVersionsOptions
 } from "../task-system-inputs";
-import {
-  allocateOwnerTaskRevision,
-  reconcileOwnerTaskChanges,
-  recordOwnerTaskChanges
-} from "../task-sync";
+import { allocateOwnerTaskRevision, lockTaskSyncOwner, recordOwnerTaskChanges } from "../task-sync";
 import {
   createTaskInputSchema,
   moveTaskInputSchema,
@@ -96,6 +92,7 @@ import {
   getActiveTaskView,
   getActiveTaskViews,
   getTrashedTaskView,
+  listActiveTaskIdsAfter,
   nextTaskVersion,
   requireCurrentTaskVersion,
   SORT_KEY_STEP,
@@ -1484,7 +1481,7 @@ export function createTaskRepository<TQueryResult extends PgQueryResultHKT = PgQ
   ): Promise<TaskView> {
     const parsedOptions = taskMutationOptionsSchema.parse(options);
     return runTaskTransaction(database, async (taskDatabase) => {
-      await reconcileOwnerTaskChanges(taskDatabase, ownerId);
+      await lockTaskSyncOwner(taskDatabase, ownerId);
       const current = await requireCurrentTaskVersion(
         taskDatabase,
         ownerId,
@@ -1628,7 +1625,7 @@ export function createTaskRepository<TQueryResult extends PgQueryResultHKT = PgQ
     // v3 hashes as v2 for Gmail/Linear links so a v2 receipt replays under v3.
     const requestHash = stableMutationHash(version === 1 ? input : { version: 2, ...input });
     return runTaskTransaction(database, async (taskDatabase) => {
-      await reconcileOwnerTaskChanges(taskDatabase, ownerId);
+      await lockTaskSyncOwner(taskDatabase, ownerId);
       const [receipt] = await taskDatabase
         .select()
         .from(integrationSourceMutationReceipts)
@@ -1912,6 +1909,20 @@ export function createTaskRepository<TQueryResult extends PgQueryResultHKT = PgQ
       return getActiveTaskView(database, ownerId, taskId);
     },
 
+    /** Active tasks among `taskIds`, in no particular order; trashed and missing IDs are omitted. */
+    async getManyByIds(ownerId: string, taskIds: readonly string[]): Promise<TaskView[]> {
+      return getActiveTaskViews(database, ownerId, taskIds);
+    },
+
+    /** One page of active task IDs after `afterTaskId` in UUID order. */
+    async listActiveIdsAfter(
+      ownerId: string,
+      afterTaskId: string | null,
+      limit: number
+    ): Promise<string[]> {
+      return listActiveTaskIdsAfter(database, ownerId, afterTaskId, limit);
+    },
+
     async getByIdIncludingTrash(
       ownerId: string,
       taskId: string
@@ -1927,7 +1938,7 @@ export function createTaskRepository<TQueryResult extends PgQueryResultHKT = PgQ
       operation: (taskDatabase: TaskRepositoryDatabase<TQueryResult>) => Promise<TResult>
     ): Promise<TResult> {
       return runTaskTransaction(database, async (taskDatabase) => {
-        await reconcileOwnerTaskChanges(taskDatabase, ownerId);
+        await lockTaskSyncOwner(taskDatabase, ownerId);
         return operation(taskDatabase);
       });
     },
@@ -1938,7 +1949,7 @@ export function createTaskRepository<TQueryResult extends PgQueryResultHKT = PgQ
     ): Promise<TaskView[]> {
       const input = touchTaskRelationshipMetadataInputSchema.parse(inputValue);
       return runTaskTransaction(database, async (taskDatabase) => {
-        await reconcileOwnerTaskChanges(taskDatabase, ownerId);
+        await lockTaskSyncOwner(taskDatabase, ownerId);
         for (const taskId of input.taskIds) {
           await requireCurrentTaskVersion(
             taskDatabase,
@@ -1995,7 +2006,7 @@ export function createTaskRepository<TQueryResult extends PgQueryResultHKT = PgQ
 
     async create(ownerId: string, input: CreateTaskInput): Promise<TaskView> {
       return runTaskTransaction(database, async (taskDatabase) => {
-        await reconcileOwnerTaskChanges(taskDatabase, ownerId);
+        await lockTaskSyncOwner(taskDatabase, ownerId);
         return createTaskRecord(taskDatabase, ownerId, input, {
           listId: null,
           dueDate: null,
@@ -2012,7 +2023,7 @@ export function createTaskRepository<TQueryResult extends PgQueryResultHKT = PgQ
       const originEventId = z.uuid().parse(originEventIdInput);
       const originUrl = z.string().url().max(4_096).nullable().parse(originUrlInput);
       return runTaskTransaction(database, async (taskDatabase) => {
-        await reconcileOwnerTaskChanges(taskDatabase, ownerId);
+        await lockTaskSyncOwner(taskDatabase, ownerId);
         return createTaskRecord(taskDatabase, ownerId, taskInput, {
           listId: null,
           dueDate: null,
@@ -2034,7 +2045,7 @@ export function createTaskRepository<TQueryResult extends PgQueryResultHKT = PgQ
         labelIds: [...input.labelIds].sort()
       });
       return runTaskTransaction(database, async (taskDatabase) => {
-        await reconcileOwnerTaskChanges(taskDatabase, ownerId);
+        await lockTaskSyncOwner(taskDatabase, ownerId);
         const [receipt] = await taskDatabase
           .select()
           .from(workSourceMutationReceipts)
@@ -2524,7 +2535,7 @@ export function createTaskRepository<TQueryResult extends PgQueryResultHKT = PgQ
             result: "already_linked"
           };
         }
-        await reconcileOwnerTaskChanges(taskDatabase, ownerId);
+        await lockTaskSyncOwner(taskDatabase, ownerId);
         if (input.labelIds.length > 0) {
           const labels = await taskDatabase
             .select({ id: taskLabels.id })
@@ -2763,7 +2774,7 @@ export function createTaskRepository<TQueryResult extends PgQueryResultHKT = PgQ
           input.allowedItemKinds
         );
         if (!candidate) throw unavailable();
-        await reconcileOwnerTaskChanges(taskDatabase, ownerId);
+        await lockTaskSyncOwner(taskDatabase, ownerId);
         if (input.labelIds.length > 0) {
           const labels = await taskDatabase
             .select({ id: taskLabels.id })
@@ -2882,7 +2893,7 @@ export function createTaskRepository<TQueryResult extends PgQueryResultHKT = PgQ
       const input = gmailCurrentMessageTaskInputSchema.parse(inputValue);
       const requestDigest = input.requestDigest;
       return runTaskTransaction(database, async (taskDatabase) => {
-        await reconcileOwnerTaskChanges(taskDatabase, ownerId);
+        await lockTaskSyncOwner(taskDatabase, ownerId);
         const [receipt] = await taskDatabase
           .select()
           .from(gmailCaptureReceipts)
@@ -3443,7 +3454,7 @@ export function createTaskRepository<TQueryResult extends PgQueryResultHKT = PgQ
       const input = unlinkExternalWorkItemInputSchema.parse(inputValue);
       const requestHash = stableMutationHash(input);
       return runTaskTransaction(database, async (taskDatabase) => {
-        await reconcileOwnerTaskChanges(taskDatabase, ownerId);
+        await lockTaskSyncOwner(taskDatabase, ownerId);
         const [receipt] = await taskDatabase
           .select()
           .from(workSourceMutationReceipts)
@@ -3558,7 +3569,7 @@ export function createTaskRepository<TQueryResult extends PgQueryResultHKT = PgQ
       const dueDate = z.string().nullable().optional().parse(input.dueDate) ?? null;
       const dueTime = z.string().nullable().optional().parse(input.dueTime) ?? null;
       return runTaskTransaction(database, async (taskDatabase) => {
-        await reconcileOwnerTaskChanges(taskDatabase, ownerId);
+        await lockTaskSyncOwner(taskDatabase, ownerId);
         return createTaskRecord(
           taskDatabase,
           ownerId,
@@ -3590,7 +3601,7 @@ export function createTaskRepository<TQueryResult extends PgQueryResultHKT = PgQ
     ): Promise<{ items: Array<typeof taskChecklistItems.$inferSelect>; taskVersion: number }> {
       const input = promoteLegacyChecklistItemsInputSchema.parse(inputValue);
       return runTaskTransaction(database, async (taskDatabase) => {
-        await reconcileOwnerTaskChanges(taskDatabase, ownerId);
+        await lockTaskSyncOwner(taskDatabase, ownerId);
         const parent = await requireCurrentTaskVersion(
           taskDatabase,
           ownerId,
@@ -3717,7 +3728,7 @@ export function createTaskRepository<TQueryResult extends PgQueryResultHKT = PgQ
       const parsed = updateTaskInputSchema.parse(input);
       const parsedOptions = taskMutationOptionsSchema.parse(options);
       return runTaskTransaction(database, async (taskDatabase) => {
-        await reconcileOwnerTaskChanges(taskDatabase, ownerId);
+        await lockTaskSyncOwner(taskDatabase, ownerId);
         const existing = await requireCurrentTaskVersion(
           taskDatabase,
           ownerId,
@@ -3803,7 +3814,7 @@ export function createTaskRepository<TQueryResult extends PgQueryResultHKT = PgQ
     ): Promise<TaskView> {
       const parsedOptions = taskMutationOptionsSchema.parse(options);
       return runTaskTransaction(database, async (taskDatabase) => {
-        await reconcileOwnerTaskChanges(taskDatabase, ownerId);
+        await lockTaskSyncOwner(taskDatabase, ownerId);
         const existing = await requireCurrentTaskVersion(
           taskDatabase,
           ownerId,
@@ -3867,7 +3878,7 @@ export function createTaskRepository<TQueryResult extends PgQueryResultHKT = PgQ
       const parsed = moveTaskInputSchema.parse(input);
       const parsedOptions = taskMutationOptionsSchema.parse(options);
       return runTaskTransaction(database, async (taskDatabase) => {
-        await reconcileOwnerTaskChanges(taskDatabase, ownerId);
+        await lockTaskSyncOwner(taskDatabase, ownerId);
         const current = await requireCurrentTaskVersion(
           taskDatabase,
           ownerId,
@@ -3932,7 +3943,7 @@ export function createTaskRepository<TQueryResult extends PgQueryResultHKT = PgQ
       return runTaskTransaction(
         database,
         async (taskDatabase) => {
-          await reconcileOwnerTaskChanges(taskDatabase, ownerId);
+          await lockTaskSyncOwner(taskDatabase, ownerId);
           const currentTasks = await taskDatabase
             .select()
             .from(tasks)
@@ -4017,7 +4028,7 @@ export function createTaskRepository<TQueryResult extends PgQueryResultHKT = PgQ
     ): Promise<TaskView> {
       const parsedOptions = taskMutationOptionsSchema.parse(options);
       return runTaskTransaction(database, async (taskDatabase) => {
-        await reconcileOwnerTaskChanges(taskDatabase, ownerId);
+        await lockTaskSyncOwner(taskDatabase, ownerId);
         const current = await requireCurrentTaskVersion(
           taskDatabase,
           ownerId,
@@ -4080,7 +4091,7 @@ export function createTaskRepository<TQueryResult extends PgQueryResultHKT = PgQ
         .parse(input);
       const parsedOptions = taskMutationOptionsSchema.parse(options);
       return runTaskTransaction(database, async (taskDatabase) => {
-        await reconcileOwnerTaskChanges(taskDatabase, ownerId);
+        await lockTaskSyncOwner(taskDatabase, ownerId);
         const current = await requireCurrentTaskVersion(
           taskDatabase,
           ownerId,
@@ -4143,7 +4154,7 @@ export function createTaskRepository<TQueryResult extends PgQueryResultHKT = PgQ
       const parsed = setTaskDueInputSchema.parse(input);
       const parsedOptions = taskMutationOptionsSchema.parse(options);
       return runTaskTransaction(database, async (taskDatabase) => {
-        await reconcileOwnerTaskChanges(taskDatabase, ownerId);
+        await lockTaskSyncOwner(taskDatabase, ownerId);
         const current = await requireCurrentTaskVersion(
           taskDatabase,
           ownerId,
@@ -4192,7 +4203,7 @@ export function createTaskRepository<TQueryResult extends PgQueryResultHKT = PgQ
     ): Promise<TaskView> {
       const parsedOptions = taskMutationOptionsSchema.parse(options);
       return runTaskTransaction(database, async (taskDatabase) => {
-        await reconcileOwnerTaskChanges(taskDatabase, ownerId);
+        await lockTaskSyncOwner(taskDatabase, ownerId);
         const current = await requireCurrentTaskVersion(
           taskDatabase,
           ownerId,
@@ -4224,7 +4235,7 @@ export function createTaskRepository<TQueryResult extends PgQueryResultHKT = PgQ
     ): Promise<TaskView> {
       const parsedOptions = taskMutationOptionsSchema.parse(options);
       return runTaskTransaction(database, async (taskDatabase) => {
-        await reconcileOwnerTaskChanges(taskDatabase, ownerId);
+        await lockTaskSyncOwner(taskDatabase, ownerId);
         const current = await requireCurrentTaskVersion(
           taskDatabase,
           ownerId,
@@ -4284,7 +4295,7 @@ export function createTaskRepository<TQueryResult extends PgQueryResultHKT = PgQ
     ): Promise<void> {
       const parsedOptions = taskMutationOptionsSchema.parse(options);
       await runTaskTransaction(database, async (taskDatabase) => {
-        await reconcileOwnerTaskChanges(taskDatabase, ownerId);
+        await lockTaskSyncOwner(taskDatabase, ownerId);
         const current = await requireCurrentTaskVersion(
           taskDatabase,
           ownerId,
@@ -4385,7 +4396,7 @@ export function createTaskRepository<TQueryResult extends PgQueryResultHKT = PgQ
         );
       }
       await runTaskTransaction(database, async (taskDatabase) => {
-        await reconcileOwnerTaskChanges(taskDatabase, ownerId);
+        await lockTaskSyncOwner(taskDatabase, ownerId);
         await requireCurrentTaskVersion(
           taskDatabase,
           ownerId,

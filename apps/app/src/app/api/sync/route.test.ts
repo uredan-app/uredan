@@ -164,7 +164,13 @@ describe("planner sync route", () => {
 
     expect(response.status).toBe(200);
     expect(response.headers.get("cache-control")).toBe("no-store");
-    expect(routeMocks.enforceRateLimit).not.toHaveBeenCalled();
+    expect(routeMocks.enforceRateLimit).toHaveBeenCalledTimes(1);
+    expect(routeMocks.enforceRateLimit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        ownerId,
+        policy: expect.objectContaining({ scope: "task-sync-pull" })
+      })
+    );
     expect(routeMocks.syncPlanner).toHaveBeenCalledWith(
       {
         ownerId,
@@ -241,6 +247,24 @@ describe("planner sync route", () => {
       expect.objectContaining({
         ownerId,
         policy: expect.objectContaining({ scope: "task-mutation" })
+      })
+    );
+    expect(routeMocks.getReadablePlannerContext).not.toHaveBeenCalled();
+    expect(routeMocks.syncPlanner).not.toHaveBeenCalled();
+  });
+
+  it("rate-limits a runaway pull loop by the authenticated owner", async () => {
+    routeMocks.enforceRateLimit.mockRejectedValue(new RateLimitExceededError(9));
+
+    const response = await POST(syncRequest({ cursor: "7", mutations: [] }));
+
+    expect(response.status).toBe(429);
+    expect(response.headers.get("retry-after")).toBe("9");
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(routeMocks.enforceRateLimit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        ownerId,
+        policy: expect.objectContaining({ scope: "task-sync-pull", limit: 240 })
       })
     );
     expect(routeMocks.getReadablePlannerContext).not.toHaveBeenCalled();

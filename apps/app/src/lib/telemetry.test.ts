@@ -364,6 +364,46 @@ it("retention fields cannot carry safe-looking tokens or out-of-bound values", (
   ).toEqual({ detail: {}, redactedFieldCount: 6 });
 });
 
+describe("sync retention telemetry privacy", () => {
+  it("accepts bounded aggregate prune counters", () => {
+    expect(
+      sanitizeTelemetryDetail({
+        prunedTaskChanges: 1200,
+        prunedSyncReceipts: 0,
+        pendingOwners: 12,
+        backlogLimited: true
+      })
+    ).toEqual({
+      detail: {
+        prunedTaskChanges: 1200,
+        prunedSyncReceipts: 0,
+        pendingOwners: 12,
+        backlogLimited: true
+      },
+      redactedFieldCount: 0
+    });
+  });
+
+  it("drops identities, tokens, fractions and out-of-bound prune counts", () => {
+    expect(
+      sanitizeTelemetryDetail({
+        prunedTaskChanges: "91000000-0000-4000-8000-000000000001",
+        prunedSyncReceipts: "SecretTokenABC"
+      })
+    ).toEqual({ detail: {}, redactedFieldCount: 2 });
+    expect(
+      sanitizeTelemetryDetail({
+        prunedTaskChanges: 2_000_001,
+        prunedSyncReceipts: -1
+      })
+    ).toEqual({ detail: {}, redactedFieldCount: 2 });
+    expect(sanitizeTelemetryDetail({ prunedTaskChanges: 1.5 })).toEqual({
+      detail: {},
+      redactedFieldCount: 1
+    });
+  });
+});
+
 describe("Linear reconciliation telemetry privacy", () => {
   it("allows bounded numeric freshness signals", () => {
     expect(

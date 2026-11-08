@@ -408,6 +408,65 @@ export const taskChanges = pgTable(
   ]
 );
 
+/**
+ * Per-owner sync retention state (ADR 0010, 2026-11-08 amendment). A pull
+ * whose cursor is above zero but below `changeHorizonRevision` receives a
+ * typed cursor reset, because superseded change rows below it may be pruned.
+ * The pending checkpoint records the owner head at one instant; once it is
+ * older than the retention window it becomes the next horizon.
+ */
+export const taskSyncRetention = pgTable(
+  "task_sync_retention",
+  {
+    ownerId: uuid("owner_id")
+      .primaryKey()
+      .references(() => profiles.userId, { onDelete: "cascade" }),
+    changeHorizonRevision: bigint("change_horizon_revision", { mode: "bigint" })
+      .notNull()
+      .default(sql`0`),
+    checkpointRevision: bigint("checkpoint_revision", { mode: "bigint" }),
+    checkpointAt: timestamp("checkpoint_at", { withTimezone: true, mode: "date" }),
+    nextRunAt: timestamp("next_run_at", { withTimezone: true, mode: "date" })
+      .notNull()
+      .defaultNow(),
+    changesPrunedAt: timestamp("changes_pruned_at", { withTimezone: true, mode: "date" }),
+    receiptsPrunedAt: timestamp("receipts_pruned_at", { withTimezone: true, mode: "date" }),
+    updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" }).notNull().defaultNow()
+  },
+  (table) => [
+    index("task_sync_retention_next_run_idx").on(table.nextRunAt, table.ownerId),
+    check("task_sync_retention_horizon_valid", sql`${table.changeHorizonRevision} >= 0`),
+    check(
+      "task_sync_retention_checkpoint_valid",
+      sql`(${table.checkpointRevision} is null) = (${table.checkpointAt} is null) and (${table.checkpointRevision} is null or ${table.checkpointRevision} >= 0)`
+    )
+  ]
+);
+
+/**
+ * Highest client sequence whose receipt was pruned, per owner and sync client.
+ * A mutation without a receipt at or below this sequence was already settled
+ * once, so the server answers `rejected/invalid` instead of applying it again.
+ */
+export const syncClientReceiptHorizons = pgTable(
+  "sync_client_receipt_horizons",
+  {
+    ownerId: uuid("owner_id")
+      .notNull()
+      .references(() => profiles.userId, { onDelete: "cascade" }),
+    clientId: uuid("client_id").notNull(),
+    prunedThroughSequence: bigint("pruned_through_sequence", { mode: "bigint" }).notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" }).notNull().defaultNow()
+  },
+  (table) => [
+    primaryKey({
+      columns: [table.ownerId, table.clientId],
+      name: "sync_client_receipt_horizons_owner_client_pk"
+    }),
+    check("sync_client_receipt_horizons_sequence_valid", sql`${table.prunedThroughSequence} >= 0`)
+  ]
+);
+
 export const taskLists = pgTable(
   "task_lists",
   {
