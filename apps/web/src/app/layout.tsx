@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { cacheLife } from "next/cache";
 import Link from "next/link";
+import Script from "next/script";
 import type { ReactNode } from "react";
 
 import "@fontsource-variable/figtree";
@@ -183,6 +184,11 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
 
           <WebsiteFooter appUrl={appUrl} copyrightYear={copyrightYear} />
         </WebsiteThemeRuntime>
+        <Script
+          src="https://uier.io/toolbar.js"
+          data-uier-project="NeT04bGmMYI3zzkaEG5_L"
+          strategy="afterInteractive"
+        />
       </body>
     </html>
   );

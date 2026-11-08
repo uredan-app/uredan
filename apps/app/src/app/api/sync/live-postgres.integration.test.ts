@@ -556,6 +556,203 @@ describePostgres("planner sync route with disposable PostgreSQL", () => {
     }
   );
 
+  it("settles poison mutations per item with receipts and replays them by canonical or legacy hash", async () => {
+    const createMutation = {
+      ...mutationBase("40000000-0000-4000-8000-000000000014", "1", null),
+      kind: "create",
+      task: {
+        id: taskId,
+        title: "Original",
+        notes: null,
+        plannedMinutes: null,
+        priority: "none",
+        plannedDate: "2026-07-28",
+        backlogWeekStart: null,
+        positionKey
+      }
+    };
+    const invalidPatch = {
+      ...mutationBase("50000000-0000-4000-8000-000000000015", "2", "1"),
+      kind: "patch",
+      values: { title: "" },
+      expected: { title: "Original" }
+    };
+    const newerKind = {
+      ...mutationBase("60000000-0000-4000-8000-000000000016", "3", "1"),
+      kind: "restore-from-trash"
+    };
+    const batch = [createMutation, invalidPatch, newerKind];
+    const revisionTwo = new Headers({ "x-uredan-sync-client": "2" });
+    const withHeaders = (value: Request, headers: Headers) => {
+      for (const [key, header] of headers) value.headers.set(key, header);
+      return value;
+    };
+
+    const first = await POST(request({ cursor: null, mutations: batch }));
+    expect(first.status).toBe(200);
+    const firstBody = plannerSyncResponseSchema.parse(await first.json());
+    expect(firstBody.results).toEqual([
+      expect.objectContaining({ mutationId: createMutation.mutationId, status: "applied" }),
+      { mutationId: invalidPatch.mutationId, status: "rejected", reason: "invalid" },
+      { mutationId: newerKind.mutationId, status: "rejected", reason: "invalid" }
+    ]);
+    expect(firstBody.changes).toEqual([
+      expect.objectContaining({
+        kind: "upsert",
+        task: expect.objectContaining({ title: "Original" })
+      })
+    ]);
+
+    const receipts = await harness.queryRows<{
+      mutationId: string;
+      status: string;
+      reason: string | null;
+      mutationKind: string;
+      protocolMutationKind: string | null;
+      requestHash: string;
+      canonicalRequestHash: string | null;
+    }>(
+      `select mutation_id as "mutationId", status, reason, mutation_kind as "mutationKind",
+              protocol_mutation_kind as "protocolMutationKind", request_hash as "requestHash",
+              canonical_request_hash as "canonicalRequestHash"
+         from sync_mutation_receipts where owner_id = $1::uuid order by client_sequence`,
+      [ownerId]
+    );
+    expect(receipts).toEqual([
+      expect.objectContaining({
+        mutationId: createMutation.mutationId,
+        status: "applied",
+        canonicalRequestHash: expect.stringMatching(/^[a-f0-9]{64}$/)
+      }),
+      expect.objectContaining({
+        mutationId: invalidPatch.mutationId,
+        status: "rejected",
+        reason: "invalid",
+        mutationKind: "patch",
+        protocolMutationKind: "patch"
+      }),
+      expect.objectContaining({
+        mutationId: newerKind.mutationId,
+        status: "rejected",
+        reason: "invalid",
+        mutationKind: "patch",
+        protocolMutationKind: "restore-from-trash"
+      })
+    ]);
+    // The applied receipt keeps the legacy hash for a rollback-compatible server.
+    expect(receipts[0]!.requestHash).not.toBe(receipts[0]!.canonicalRequestHash);
+    expect(receipts[1]!.requestHash).toBe(receipts[1]!.canonicalRequestHash);
+
+    const replay = await POST(request({ cursor: firstBody.cursor, mutations: batch }));
+    await expect(replay.json()).resolves.toMatchObject({
+      results: [
+        { status: "duplicate", revision: (firstBody.results[0] as { revision: string }).revision },
+        { status: "rejected", reason: "invalid" },
+        { status: "rejected", reason: "invalid" }
+      ],
+      changes: []
+    });
+
+    // A receipt written before canonical hashing still recognizes its duplicate.
+    await harness.queryRows(
+      "update sync_mutation_receipts set canonical_request_hash = null where owner_id = $1::uuid and mutation_id = $2::uuid",
+      [ownerId, createMutation.mutationId]
+    );
+    const legacyReplay = await POST(
+      request({ cursor: firstBody.cursor, mutations: [createMutation] })
+    );
+    await expect(legacyReplay.json()).resolves.toMatchObject({
+      results: [{ status: "duplicate" }]
+    });
+
+    // Once canonical, a changed parse (simulated by a different legacy hash) still matches.
+    await harness.queryRows(
+      `update sync_mutation_receipts
+          set canonical_request_hash = $3, request_hash = repeat('0', 64)
+        where owner_id = $1::uuid and mutation_id = $2::uuid`,
+      [ownerId, createMutation.mutationId, receipts[0]!.canonicalRequestHash]
+    );
+    const canonicalReplay = await POST(
+      request({
+        cursor: firstBody.cursor,
+        // Key order is not part of a request's identity.
+        mutations: [Object.fromEntries(Object.entries(createMutation).reverse())]
+      })
+    );
+    await expect(canonicalReplay.json()).resolves.toMatchObject({
+      results: [{ status: "duplicate" }]
+    });
+
+    // Reusing a mutation ID for different content is never a duplicate.
+    const reused = await POST(
+      request({
+        cursor: firstBody.cursor,
+        mutations: [{ ...createMutation, task: { ...createMutation.task, title: "Different" } }]
+      })
+    );
+    await expect(reused.json()).resolves.toMatchObject({
+      results: [{ status: "rejected", reason: "invalid" }]
+    });
+
+    // An anchored cursor pulls normally and returns its anchor.
+    const anchored = await POST(
+      withHeaders(request({ cursor: firstBody.cursor, mutations: [] }), revisionTwo)
+    );
+    expect(anchored.status).toBe(200);
+    const anchor = anchored.headers.get("x-uredan-sync-cursor-anchor");
+    expect(anchor).toMatch(/^[a-f0-9]{32}$/);
+    const confirmed = await POST(
+      withHeaders(
+        request({ cursor: firstBody.cursor, mutations: [] }),
+        new Headers({ "x-uredan-sync-client": "2", "x-uredan-sync-cursor-anchor": anchor! })
+      )
+    );
+    expect(confirmed.status).toBe(200);
+    expect(confirmed.headers.get("x-uredan-sync-cursor-anchor")).toBe(anchor);
+
+    // The same revision number from another history, or a cursor past the head, resets.
+    for (const [cursor, cursorAnchor] of [
+      [firstBody.cursor, "f".repeat(32)],
+      [String(BigInt(firstBody.cursor) + 50n), null]
+    ] as const) {
+      const headers = new Headers({ "x-uredan-sync-client": "2" });
+      if (cursorAnchor) headers.set("x-uredan-sync-cursor-anchor", cursorAnchor);
+      const reset = await POST(withHeaders(request({ cursor, mutations: [] }), headers));
+      expect(reset.status).toBe(409);
+      await expect(reset.json()).resolves.toMatchObject({ code: "cursor-reset" });
+    }
+  });
+
+  it("leaves a newer client's unreadable mutation unsettled, without a receipt", async () => {
+    const newerKind = {
+      ...mutationBase("60000000-0000-4000-8000-000000000026", "1", "1"),
+      kind: "restore-from-trash"
+    };
+    const receiptCount = async () =>
+      (
+        await harness.queryRows<{ count: string }>(
+          "select count(*)::text as count from sync_mutation_receipts where owner_id = $1::uuid and mutation_id = $2::uuid",
+          [ownerId, newerKind.mutationId]
+        )
+      )[0]!.count;
+
+    const fromNewerClient = request({ cursor: null, mutations: [newerKind] });
+    fromNewerClient.headers.set("x-uredan-sync-client", "3");
+    const deferred = await POST(fromNewerClient);
+    expect(deferred.status).toBe(200);
+    await expect(deferred.json()).resolves.toMatchObject({ results: [] });
+    expect(await receiptCount()).toBe("0");
+
+    // A client at the server's revision gets the permanent per-item rejection.
+    const fromCurrentClient = request({ cursor: null, mutations: [newerKind] });
+    fromCurrentClient.headers.set("x-uredan-sync-client", "2");
+    const rejected = await POST(fromCurrentClient);
+    await expect(rejected.json()).resolves.toMatchObject({
+      results: [{ mutationId: newerKind.mutationId, status: "rejected", reason: "invalid" }]
+    });
+    expect(await receiptCount()).toBe("1");
+  });
+
   it("persists extended label and List mutation kinds through sync receipts", async () => {
     const createMutation = {
       ...mutationBase("91000000-0000-4000-8000-000000000001", "1", null),

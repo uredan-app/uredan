@@ -19,6 +19,7 @@ import {
   InboxIcon,
   ListTodoIcon,
   LogOutIcon,
+  MessageSquareIcon,
   PlusIcon,
   SettingsIcon
 } from "lucide-react";
@@ -36,6 +37,8 @@ import {
   useState
 } from "react";
 import { createPortal } from "react-dom";
+
+import { openUierFeedback } from "@/lib/uier-feedback";
 
 import { useThemeRuntime } from "./theme-runtime";
 
@@ -226,6 +229,7 @@ export function AuthenticatedProductShell({ children }: { children: ReactNode })
   const [quickAddAction, setQuickAddAction] = useState<ProductShellQuickAddAction | null>(null);
   const [accountAction, setAccountAction] = useState<ProductShellAccountAction | null>(null);
   const braindumpToggleRef = useRef<HTMLButtonElement>(null);
+  const feedbackRequestedRef = useRef(false);
   const focusBraindumpToggle = useCallback(
     () => requestAnimationFrame(() => braindumpToggleRef.current?.focus()),
     []
@@ -380,7 +384,14 @@ export function AuthenticatedProductShell({ children }: { children: ReactNode })
                 </Button>
               ) : null}
               {accountAction ? (
-                <DropdownMenu>
+                <DropdownMenu
+                  onOpenChangeComplete={(open) => {
+                    if (!open && feedbackRequestedRef.current) {
+                      feedbackRequestedRef.current = false;
+                      openUierFeedback();
+                    }
+                  }}
+                >
                   <DropdownMenuTrigger
                     data-product-shell-account-trigger
                     disabled={!accountActionCurrent}
@@ -404,6 +415,14 @@ export function AuthenticatedProductShell({ children }: { children: ReactNode })
                     <DropdownMenuItem onClick={accountAction.openSettings}>
                       <SettingsIcon />
                       Settings
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
+                      onClick={() => {
+                        feedbackRequestedRef.current = true;
+                      }}
+                    >
+                      <MessageSquareIcon />
+                      Give feedback
                     </DropdownMenuItem>
                     <DropdownMenuSeparator />
                     <DropdownMenuItem onClick={accountAction.signOut}>

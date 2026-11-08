@@ -10,9 +10,19 @@ import {
   syncPlanner
 } from "@/lib/planner-sync-server";
 import {
+  PLANNER_SYNC_CLIENT_REVISION,
+  PLANNER_SYNC_CLIENT_REVISION_HEADER,
+  PLANNER_SYNC_CURSOR_ANCHOR_HEADER,
+  PLANNER_SYNC_ERROR_CODES,
   PLANNER_SYNC_MAX_REQUEST_BYTES,
-  plannerSyncRequestSchema,
-  type PlannerSyncRequest,
+  PLANNER_SYNC_MINIMUM_CLIENT_REVISION,
+  PLANNER_SYNC_SERVER_REVISION_HEADER,
+  parsePlannerSyncCursorAnchor,
+  parsePlannerSyncProtocolRevision,
+  plannerSyncRequestEnvelopeSchema,
+  SYNC_MUTATION_KINDS,
+  syncMutationSchema,
+  type PlannerSyncRequestEnvelope,
   type PlannerSyncResponse
 } from "@/lib/planner-sync-protocol";
 import { validPlannerSyncScopeToken } from "@/lib/planner-sync-scope";
@@ -41,17 +51,26 @@ function requestId(request: Request): string | null {
   return value && /^[A-Za-z0-9_.:-]{1,128}$/.test(value) ? value : null;
 }
 
-function requestMetadata(input: PlannerSyncRequest | null) {
-  return input
-    ? {
-        mutationCount: input.mutations.length,
-        mutationKinds: countValues(input.mutations.map(({ kind }) => kind))
-      }
-    : { mutationCount: null, mutationKinds: {} };
+function loggedMutationKind(kind: unknown): string {
+  return typeof kind === "string" && (SYNC_MUTATION_KINDS as readonly string[]).includes(kind)
+    ? kind
+    : "unknown";
 }
 
-function responseMetadata(response: PlannerSyncResponse) {
+function requestMetadata(input: PlannerSyncRequestEnvelope | null, clientRevision: number) {
+  return input
+    ? {
+        clientRevision,
+        mutationCount: input.mutations.length,
+        mutationKinds: countValues(input.mutations.map(({ kind }) => loggedMutationKind(kind)))
+      }
+    : { clientRevision, mutationCount: null, mutationKinds: {} };
+}
+
+function responseMetadata(response: PlannerSyncResponse, input: PlannerSyncRequestEnvelope) {
   return {
+    // Mutations a newer client sent that this server left for a later server.
+    deferredMutationCount: Math.max(0, input.mutations.length - response.results.length),
     resultStatuses: countValues(response.results.map(({ status }) => status)),
     resultReasons: countValues(
       response.results.flatMap((result) => ("reason" in result ? [result.reason] : []))
@@ -110,7 +129,10 @@ function validationMetadata(error: unknown) {
   if (!(error instanceof Error) || error.name !== "ZodError" || !("issues" in error)) {
     return { validationIssueCount: null, validationIssueCodes: {}, validationIssuePaths: [] };
   }
-  const issues = Array.isArray(error.issues) ? error.issues : [];
+  return validationIssueMetadata(Array.isArray(error.issues) ? error.issues : []);
+}
+
+function validationIssueMetadata(issues: unknown[]) {
   const codes = issues.flatMap((issue) =>
     typeof issue === "object" && issue !== null && "code" in issue
       ? [safeErrorToken(issue.code, /^[a-z][a-z0-9_]{0,39}$/) ?? "unknown"]
@@ -144,18 +166,36 @@ function validationMetadata(error: unknown) {
   };
 }
 
-function noStore(response: Response): Response {
+/** Diagnostics for items settled as `rejected/invalid`; never their values. */
+function invalidMutationMetadata(input: PlannerSyncRequestEnvelope) {
+  const invalid = input.mutations.flatMap((item, index) => {
+    const parsed = syncMutationSchema.safeParse(item);
+    return parsed.success ? [] : [{ index, issues: parsed.error.issues }];
+  });
+  if (invalid.length === 0) return null;
+  return {
+    invalidMutationIndexes: invalid.map(({ index }) => index),
+    ...validationIssueMetadata(
+      invalid.flatMap(({ index, issues }) =>
+        issues.map((issue) => ({ ...issue, path: ["mutations", index, ...issue.path] }))
+      )
+    )
+  };
+}
+
+function protocolHeaders(response: Response): Response {
   response.headers.set("Cache-Control", "no-store");
+  response.headers.set(PLANNER_SYNC_SERVER_REVISION_HEADER, String(PLANNER_SYNC_CLIENT_REVISION));
   return response;
 }
 
-function errorResponse(message: string, status: number): Response {
-  return Response.json(
-    { error: message },
-    {
-      status,
-      headers: { "Cache-Control": "no-store" }
-    }
+function noStore(response: Response): Response {
+  return protocolHeaders(response);
+}
+
+function errorResponse(message: string, status: number, code?: string): Response {
+  return protocolHeaders(
+    Response.json(code ? { error: message, code } : { error: message }, { status })
   );
 }
 
@@ -163,7 +203,10 @@ export async function POST(request: Request): Promise<Response> {
   const startedAt = Date.now();
   const correlationId = requestId(request);
   let phase: SyncRoutePhase = "origin";
-  let input: PlannerSyncRequest | null = null;
+  let input: PlannerSyncRequestEnvelope | null = null;
+  const clientRevision = parsePlannerSyncProtocolRevision(
+    request.headers.get(PLANNER_SYNC_CLIENT_REVISION_HEADER)
+  );
   try {
     assertSameOrigin(request);
     if (isMockAuthMode()) {
@@ -173,6 +216,14 @@ export async function POST(request: Request): Promise<Response> {
     phase = "authentication";
     const session = await getViewerSession(request.headers);
     if (!session) throw new PlannerAuthenticationError();
+    if (clientRevision < PLANNER_SYNC_MINIMUM_CLIENT_REVISION) {
+      // The durable browser outbox survives the reload that this asks for.
+      return errorResponse(
+        "This version of Uredan needs to reload before synchronizing.",
+        409,
+        PLANNER_SYNC_ERROR_CODES.clientUpdateRequired
+      );
+    }
 
     phase = "size";
     const contentLength = Number(request.headers.get("content-length") ?? "0");
@@ -184,7 +235,7 @@ export async function POST(request: Request): Promise<Response> {
       return errorResponse("The synchronization request was too large.", 413);
     }
     phase = "parse";
-    input = plannerSyncRequestSchema.parse(JSON.parse(rawBody));
+    input = plannerSyncRequestEnvelopeSchema.parse(JSON.parse(rawBody));
     phase = "scope";
     if (!validPlannerSyncScopeToken(session.user.id, session.session.id, input.scopeToken)) {
       return errorResponse("The planner account changed. Reload before synchronizing.", 409);
@@ -201,36 +252,50 @@ export async function POST(request: Request): Promise<Response> {
     phase = "context";
     const context = await getReadablePlannerContext(request.headers);
     phase = "sync";
-    const response = await syncPlanner(
+    const { response, cursorAnchor } = await syncPlanner(
       {
         ownerId: context.session.user.id,
         entitlement: serializeSyncEntitlement(context.entitlement),
         now: context.now,
-        localToday: context.today
+        localToday: context.today,
+        cursorAnchor: parsePlannerSyncCursorAnchor(
+          request.headers.get(PLANNER_SYNC_CURSOR_ANCHOR_HEADER)
+        ),
+        clientRevision
       },
       input
     );
 
     if (input.mutations.length > 0) {
+      const invalid = invalidMutationMetadata(input);
+      if (invalid) {
+        console.warn("planner_sync_mutation_invalid", {
+          event: "planner_sync_mutation_invalid",
+          requestId: correlationId,
+          phase: "mutation",
+          ...requestMetadata(input, clientRevision),
+          ...invalid
+        });
+      }
       console.info("planner_sync_completed", {
         event: "planner_sync_completed",
         requestId: correlationId,
         durationMs: Date.now() - startedAt,
-        ...requestMetadata(input),
-        ...responseMetadata(response)
+        ...requestMetadata(input, clientRevision),
+        ...responseMetadata(response, input)
       });
     }
 
     phase = "response";
-    return Response.json(response, {
-      headers: { "Cache-Control": "no-store" }
-    });
+    const success = protocolHeaders(Response.json(response));
+    if (cursorAnchor) success.headers.set(PLANNER_SYNC_CURSOR_ANCHOR_HEADER, cursorAnchor);
+    return success;
   } catch (error) {
     const metadata = {
       requestId: correlationId,
       phase,
       durationMs: Date.now() - startedAt,
-      ...requestMetadata(input)
+      ...requestMetadata(input, clientRevision)
     };
     if (error instanceof SyntaxError) {
       console.warn("planner_sync_validation_failed", {
@@ -241,7 +306,12 @@ export async function POST(request: Request): Promise<Response> {
       return errorResponse("The request was not valid.", 400);
     }
     if (error instanceof PlannerSyncCursorError) {
-      return errorResponse(error.message, 409);
+      // Revision-2 browsers keep their outbox and pull a fresh snapshot.
+      console.info("planner_sync_cursor_reset", {
+        event: "planner_sync_cursor_reset",
+        ...metadata
+      });
+      return errorResponse(error.message, 409, PLANNER_SYNC_ERROR_CODES.cursorReset);
     }
     const response = noStore(routeError(error, { logUnexpected: false }));
     if (response.status === 400) {
@@ -263,15 +333,17 @@ export async function POST(request: Request): Promise<Response> {
         error.mutationIndex !== null &&
         input?.mutations[error.mutationIndex]
       ) {
-        return Response.json(
-          {
-            error: "Planner sync could not complete.",
-            failure: {
-              phase: "mutation",
-              mutationId: input.mutations[error.mutationIndex]!.mutationId
-            }
-          },
-          { status: response.status, headers: { "Cache-Control": "no-store" } }
+        return protocolHeaders(
+          Response.json(
+            {
+              error: "Planner sync could not complete.",
+              failure: {
+                phase: "mutation",
+                mutationId: input.mutations[error.mutationIndex]!.mutationId
+              }
+            },
+            { status: response.status }
+          )
         );
       }
     } else if (response.status === 429) {

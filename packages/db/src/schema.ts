@@ -331,6 +331,11 @@ export const syncMutationReceipts = pgTable(
     mutationKind: text("mutation_kind").notNull(),
     protocolMutationKind: text("protocol_mutation_kind"),
     requestHash: text("request_hash").notNull(),
+    /**
+     * SHA-256 of the client-sent mutation with sorted keys, computed before
+     * schema defaults. Null on receipts written before canonical hashing.
+     */
+    canonicalRequestHash: text("canonical_request_hash"),
     status: text("status").notNull(),
     reason: text("reason"),
     conflictFields: text("conflict_fields")

@@ -16,6 +16,7 @@ import {
   createTaskStatusRepository,
   createTaskWorkSessionRepository,
   getDb,
+  lockTaskSyncOwner,
   profiles,
   reconcileOwnerTaskChanges,
   syncMutationReceipts,
@@ -31,10 +32,14 @@ import { and, asc, desc, eq, gt, sql } from "drizzle-orm";
 
 import {
   PLANNER_SYNC_CHANGE_LIMIT,
+  PLANNER_SYNC_CLIENT_REVISION,
   PLANNER_SYNC_SCHEMA_VERSION,
   plannerSyncResponseSchema,
+  SYNC_MUTATION_KINDS,
+  syncMutationReceiptIdentitySchema,
   syncMutationResultSchema,
-  type PlannerSyncRequest,
+  syncMutationSchema,
+  type PlannerSyncRequestEnvelope,
   type PlannerSyncResponse,
   type SyncChange,
   type SyncContinuation,
@@ -96,21 +101,46 @@ export interface PlannerSyncPersistence {
   applyMutation(input: {
     ownerId: string;
     mutation: SyncMutation;
+    /** The item exactly as the client sent it, before schema defaults. */
+    rawMutation: unknown;
     canWrite: boolean;
     now: Date;
   }): Promise<SyncMutationResult>;
+  /**
+   * Settles one uploaded mutation that this server cannot validate. A true
+   * duplicate of an earlier receipt replays that receipt. Otherwise the item
+   * receives a durable `rejected/invalid` receipt without touching tasks, or,
+   * with `deferWithoutReceipt`, stays unsettled (`null`) and stores nothing.
+   */
+  settleInvalidMutation(input: {
+    ownerId: string;
+    rawMutation: { mutationId: string };
+    now: Date;
+    /** The client is newer than this server, so the item may be valid later. */
+    deferWithoutReceipt?: boolean;
+  }): Promise<SyncMutationResult | null>;
   pullChanges(input: {
     ownerId: string;
     cursor: string | null;
+    /** The client's anchor for `cursor`; a mismatch means another history. */
+    cursorAnchor?: string | null;
     continuation: SyncContinuation | null;
     recurrencePreviewToday: string;
   }): Promise<{
     changes: SyncChange[];
     cursor: string;
+    /** Anchor of the returned cursor, or null at revision zero. */
+    cursorAnchor?: string | null;
     continuation: SyncContinuation | null;
     hasMore: boolean;
   }>;
 }
+
+export type PlannerSyncOutcome = {
+  response: PlannerSyncResponse;
+  /** Sent as a header so that strict revision-1 response parsers never see it. */
+  cursorAnchor: string | null;
+};
 
 export class PlannerSyncExecutionError extends Error {
   readonly phase: "mutation" | "pull" | "response";
@@ -121,7 +151,7 @@ export class PlannerSyncExecutionError extends Error {
     cause: unknown;
     phase: "mutation" | "pull" | "response";
     mutationIndex?: number;
-    mutationKind?: SyncMutation["kind"];
+    mutationKind?: SyncMutation["kind"] | null;
   }) {
     super("Planner synchronization failed.", { cause: input.cause });
     this.name = "PlannerSyncExecutionError";
@@ -136,6 +166,10 @@ export interface PlannerSyncContext {
   entitlement: SyncEntitlementView;
   now: Date;
   localToday: string;
+  /** Validated anchor of the request cursor, when the client sent one. */
+  cursorAnchor?: string | null;
+  /** The client's `x-uredan-sync-client` protocol revision; 1 when absent. */
+  clientRevision?: number;
 }
 
 export class PlannerSyncCursorError extends Error {
@@ -152,8 +186,81 @@ function errorCode(error: unknown): string | undefined {
   return undefined;
 }
 
-function requestHash(mutation: SyncMutation): string {
-  return createHash("sha256").update(JSON.stringify(mutation)).digest("hex");
+function sha256(value: string): string {
+  return createHash("sha256").update(value).digest("hex");
+}
+
+/** Deterministic JSON with sorted object keys; `undefined` members are omitted like JSON. */
+function canonicalJson(value: unknown): string {
+  if (value === null || typeof value !== "object") {
+    return JSON.stringify(value) ?? "null";
+  }
+  if (Array.isArray(value)) {
+    return `[${value.map((item) => (item === undefined ? "null" : canonicalJson(item))).join(",")}]`;
+  }
+  const entries = Object.keys(value)
+    .filter((key) => (value as Record<string, unknown>)[key] !== undefined)
+    .sort()
+    .map(
+      (key) => `${JSON.stringify(key)}:${canonicalJson((value as Record<string, unknown>)[key])}`
+    );
+  return `{${entries.join(",")}}`;
+}
+
+/**
+ * Receipt identity of what the client sent. It is computed before parsing, so
+ * a later schema default, preprocessing step, or validation change cannot turn
+ * a true duplicate into a different request.
+ */
+export function canonicalMutationRequestHash(rawMutation: unknown): string {
+  return sha256(`uredan-sync-mutation:v1:${canonicalJson(rawMutation)}`);
+}
+
+/** The pre-canonical receipt hash: the parsed mutation under this build's schema. */
+export function legacyMutationRequestHash(mutation: SyncMutation): string {
+  return sha256(JSON.stringify(mutation));
+}
+
+type MutationRequestHashes = { canonical: string; legacy: string | null };
+
+/**
+ * A replay is the same request when either identity matches. The canonical
+ * hash survives a later schema change; an equal legacy hash means an identical
+ * parsed effect, even if a later build changed the request's wire form. Older
+ * receipts carry only the legacy hash. The two hashes use different inputs,
+ * so one can never equal the other by accident.
+ */
+export function receiptMatchesRequest(
+  receipt: Pick<StoredReceipt, "requestHash" | "canonicalRequestHash">,
+  hashes: MutationRequestHashes
+): boolean {
+  if (receipt.canonicalRequestHash && receipt.canonicalRequestHash === hashes.canonical) {
+    return true;
+  }
+  return hashes.legacy !== null && receipt.requestHash === hashes.legacy;
+}
+
+const RECEIPT_KIND_TOKEN = /^[a-z][a-z0-9-]{0,39}$/;
+
+function knownMutationKind(value: unknown): SyncMutation["kind"] | null {
+  return typeof value === "string" && (SYNC_MUTATION_KINDS as readonly string[]).includes(value)
+    ? (value as SyncMutation["kind"])
+    : null;
+}
+
+/**
+ * Identity of the first change recorded at a revision. Change rows are
+ * immutable, so the same revision in the same history always has this anchor.
+ */
+export function plannerSyncCursorAnchor(change: {
+  revision: bigint;
+  taskId: string;
+  changeKind: string;
+  changedAt: Date;
+}): string {
+  return sha256(
+    `uredan-sync-cursor:v1:${change.revision}:${change.taskId}:${change.changeKind}:${change.changedAt.toISOString()}`
+  ).slice(0, 32);
 }
 
 function legacySortKey(positionKey: string): number {
@@ -377,7 +484,7 @@ function metadataConflictResult(
 function receiptValues(
   ownerId: string,
   mutation: SyncMutation,
-  hash: string,
+  hashes: MutationRequestHashes,
   result: PersistedMutationResult,
   now: Date
 ): typeof syncMutationReceipts.$inferInsert {
@@ -389,7 +496,9 @@ function receiptValues(
     taskId: mutation.taskId,
     mutationKind: LEGACY_RECEIPT_MUTATION_KIND[mutation.kind],
     protocolMutationKind: mutation.kind,
-    requestHash: hash,
+    // A rollback-compatible server compares the legacy hash.
+    requestHash: hashes.legacy ?? hashes.canonical,
+    canonicalRequestHash: hashes.canonical,
     status: result.status,
     reason: result.status === "applied" ? null : result.reason,
     conflictFields: result.status === "conflict" ? result.fields : [],
@@ -401,12 +510,12 @@ function receiptValues(
 
 function resultFromReceipt(
   receipt: StoredReceipt,
-  mutation: SyncMutation,
+  mutationId: string,
   serverTask: Task | null
 ): SyncMutationResult {
   if (receipt.status === "applied") {
     return syncMutationResultSchema.parse({
-      mutationId: mutation.mutationId,
+      mutationId,
       status: "duplicate",
       revision: receipt.appliedRevision?.toString() ?? null
     });
@@ -414,7 +523,7 @@ function resultFromReceipt(
 
   if (receipt.status === "conflict") {
     return syncMutationResultSchema.parse({
-      mutationId: mutation.mutationId,
+      mutationId,
       status: "conflict",
       reason: receipt.reason,
       fields: receipt.conflictFields,
@@ -423,25 +532,55 @@ function resultFromReceipt(
   }
 
   return syncMutationResultSchema.parse({
-    mutationId: mutation.mutationId,
+    mutationId,
     status: "rejected",
     reason: receipt.reason
   });
+}
+
+async function loadActiveTask(
+  transaction: TaskRepositoryDatabase,
+  ownerId: string,
+  taskId: string,
+  lock = false
+): Promise<Task | null> {
+  const query = transaction
+    .select()
+    .from(tasks)
+    .where(
+      and(
+        eq(tasks.ownerId, ownerId),
+        eq(tasks.id, taskId),
+        sql`not exists (
+          select 1
+          from ${taskTrash}
+          where ${taskTrash.taskId} = ${tasks.id}
+            and ${taskTrash.ownerId} = ${ownerId}
+        )`
+      )
+    );
+  const [task] = lock ? await query.for("update").limit(1) : await query.limit(1);
+  return task ?? null;
 }
 
 function createPostgresSyncPersistence(database: Database = getDb()): PlannerSyncPersistence {
   async function applyMutationOnce({
     ownerId,
     mutation,
+    rawMutation,
     canWrite,
     now
   }: {
     ownerId: string;
     mutation: SyncMutation;
+    rawMutation: unknown;
     canWrite: boolean;
     now: Date;
   }): Promise<SyncMutationResult> {
-    const hash = requestHash(mutation);
+    const hashes: MutationRequestHashes = {
+      canonical: canonicalMutationRequestHash(rawMutation),
+      legacy: legacyMutationRequestHash(mutation)
+    };
 
     // The owner advisory lock is the serialization boundary. READ COMMITTED
     // lets a waiter observe the predecessor after that lock is released.
@@ -457,25 +596,8 @@ function createPostgresSyncPersistence(database: Database = getDb()): PlannerSyn
           throw new Error("The authenticated planner profile was not found.");
         }
 
-        const loadTask = async (lock = false): Promise<Task | null> => {
-          const query = transaction
-            .select()
-            .from(tasks)
-            .where(
-              and(
-                eq(tasks.ownerId, ownerId),
-                eq(tasks.id, mutation.taskId),
-                sql`not exists (
-                  select 1
-                  from ${taskTrash}
-                  where ${taskTrash.taskId} = ${tasks.id}
-                    and ${taskTrash.ownerId} = ${ownerId}
-                )`
-              )
-            );
-          const [task] = lock ? await query.for("update").limit(1) : await query.limit(1);
-          return task ?? null;
-        };
+        const loadTask = async (lock = false): Promise<Task | null> =>
+          loadActiveTask(transaction, ownerId, mutation.taskId, lock);
 
         const latestTaskChange = async (): Promise<StoredTaskChange | null> => {
           const [change] = await transaction
@@ -499,10 +621,10 @@ function createPostgresSyncPersistence(database: Database = getDb()): PlannerSyn
           .limit(1);
 
         if (receipt) {
-          if (receipt.requestHash !== hash) {
+          if (!receiptMatchesRequest(receipt, hashes)) {
             return rejectedResult(mutation.mutationId, "invalid");
           }
-          return resultFromReceipt(receipt, mutation, await loadTask());
+          return resultFromReceipt(receipt, mutation.mutationId, await loadTask());
         }
 
         const storeResult = async (
@@ -510,7 +632,7 @@ function createPostgresSyncPersistence(database: Database = getDb()): PlannerSyn
         ): Promise<SyncMutationResult> => {
           await transaction
             .insert(syncMutationReceipts)
-            .values(receiptValues(ownerId, mutation, hash, result, now));
+            .values(receiptValues(ownerId, mutation, hashes, result, now));
           return result;
         };
 
@@ -936,24 +1058,111 @@ function createPostgresSyncPersistence(database: Database = getDb()): PlannerSyn
     );
   }
 
-  return {
-    async applyMutation(input) {
-      for (let attempt = 0; attempt < TRANSACTION_RETRY_LIMIT; attempt += 1) {
-        try {
-          return await applyMutationOnce(input);
-        } catch (error) {
-          if (
-            !TRANSACTION_CONFLICT_CODES.has(errorCode(error) ?? "") ||
-            attempt === TRANSACTION_RETRY_LIMIT - 1
-          ) {
-            throw error;
+  async function settleInvalidMutationOnce({
+    ownerId,
+    rawMutation,
+    now,
+    deferWithoutReceipt = false
+  }: {
+    ownerId: string;
+    rawMutation: { mutationId: string };
+    now: Date;
+    deferWithoutReceipt?: boolean;
+  }): Promise<SyncMutationResult | null> {
+    const mutationId = rawMutation.mutationId;
+    const canonical = canonicalMutationRequestHash(rawMutation);
+    const identity = syncMutationReceiptIdentitySchema.safeParse(rawMutation);
+    const kind = (rawMutation as { kind?: unknown }).kind;
+    return database.transaction(
+      async (transaction) => {
+        // The owner lock serializes this receipt with a concurrent apply of the same ID.
+        await lockTaskSyncOwner(transaction, ownerId);
+        const [receipt] = await transaction
+          .select()
+          .from(syncMutationReceipts)
+          .where(
+            and(
+              eq(syncMutationReceipts.ownerId, ownerId),
+              eq(syncMutationReceipts.mutationId, mutationId)
+            )
+          )
+          .limit(1);
+        if (receipt) {
+          // An earlier build applied this exact intent; replay that outcome.
+          if (!receiptMatchesRequest(receipt, { canonical, legacy: null })) {
+            return rejectedResult(mutationId, "invalid");
           }
+          return resultFromReceipt(
+            receipt,
+            mutationId,
+            await loadActiveTask(transaction, ownerId, receipt.taskId)
+          );
+        }
+        // During a rollback, a newer client's mutation may become valid again
+        // once this server rolls forward; a permanent receipt would lose it.
+        if (deferWithoutReceipt) return null;
+        const result = rejectedResult(mutationId, "invalid");
+        // Without receipt identity the outcome is still returned, just not stored.
+        if (!identity.success) return result;
+        const knownKind = knownMutationKind(kind);
+        await transaction.insert(syncMutationReceipts).values({
+          ownerId,
+          mutationId,
+          clientId: identity.data.clientId,
+          clientSequence: BigInt(identity.data.clientSequence),
+          taskId: identity.data.taskId,
+          mutationKind: knownKind ? LEGACY_RECEIPT_MUTATION_KIND[knownKind] : "patch",
+          protocolMutationKind:
+            typeof kind === "string" && RECEIPT_KIND_TOKEN.test(kind) ? kind : null,
+          requestHash: canonical,
+          canonicalRequestHash: canonical,
+          status: result.status,
+          reason: result.reason,
+          conflictFields: [],
+          appliedRevision: null,
+          createdAt: now
+        });
+        return result;
+      },
+      {
+        isolationLevel: "read committed",
+        accessMode: "read write"
+      }
+    );
+  }
+
+  async function withTransactionRetry<Result>(operation: () => Promise<Result>): Promise<Result> {
+    for (let attempt = 0; attempt < TRANSACTION_RETRY_LIMIT; attempt += 1) {
+      try {
+        return await operation();
+      } catch (error) {
+        if (
+          !TRANSACTION_CONFLICT_CODES.has(errorCode(error) ?? "") ||
+          attempt === TRANSACTION_RETRY_LIMIT - 1
+        ) {
+          throw error;
         }
       }
-      throw new Error("The synchronization transaction could not be completed.");
+    }
+    throw new Error("The synchronization transaction could not be completed.");
+  }
+
+  return {
+    async applyMutation(input) {
+      return withTransactionRetry(() => applyMutationOnce(input));
     },
 
-    async pullChanges({ ownerId, cursor, continuation, recurrencePreviewToday }) {
+    async settleInvalidMutation(input) {
+      return withTransactionRetry(() => settleInvalidMutationOnce(input));
+    },
+
+    async pullChanges({
+      ownerId,
+      cursor,
+      cursorAnchor = null,
+      continuation,
+      recurrencePreviewToday
+    }) {
       return database.transaction(
         async (transaction) => {
           await reconcileOwnerTaskChanges(transaction, ownerId);
@@ -975,6 +1184,27 @@ function createPostgresSyncPersistence(database: Database = getDb()): PlannerSyn
           const ownerHeadRevision = head?.revision ?? 0n;
           const afterRevision = BigInt(cursor ?? "0");
           if (afterRevision > ownerHeadRevision) throw new PlannerSyncCursorError();
+          const anchorAt = async (revision: bigint): Promise<string | null> => {
+            if (revision === 0n) return null;
+            const [change] = await transaction
+              .select({
+                revision: taskChanges.revision,
+                taskId: taskChanges.taskId,
+                changeKind: taskChanges.changeKind,
+                changedAt: taskChanges.changedAt
+              })
+              .from(taskChanges)
+              .where(and(eq(taskChanges.ownerId, ownerId), eq(taskChanges.revision, revision)))
+              .orderBy(asc(taskChanges.taskId))
+              .limit(1);
+            return change ? plannerSyncCursorAnchor(change) : null;
+          };
+          const requestAnchor = afterRevision > 0n ? await anchorAt(afterRevision) : null;
+          // After a point-in-time restore, a later write can reuse this revision
+          // number for a different change. The client must then pull again.
+          if (cursorAnchor !== null && afterRevision > 0n && requestAnchor !== cursorAnchor) {
+            throw new PlannerSyncCursorError();
+          }
 
           let groupRevision: bigint | null = null;
           let afterTaskId: string | null = null;
@@ -1024,6 +1254,10 @@ function createPostgresSyncPersistence(database: Database = getDb()): PlannerSyn
             return {
               changes: [],
               cursor: ownerHeadRevision.toString(),
+              cursorAnchor:
+                ownerHeadRevision === afterRevision
+                  ? requestAnchor
+                  : await anchorAt(ownerHeadRevision),
               continuation: null,
               hasMore: false
             };
@@ -1106,6 +1340,7 @@ function createPostgresSyncPersistence(database: Database = getDb()): PlannerSyn
           return {
             changes,
             cursor: pageCursor.toString(),
+            cursorAnchor: pageCursor === afterRevision ? requestAnchor : await anchorAt(pageCursor),
             continuation: nextContinuation,
             hasMore: nextContinuation !== null || pageCursor < ownerHeadRevision
           };
@@ -1121,26 +1356,47 @@ function createPostgresSyncPersistence(database: Database = getDb()): PlannerSyn
 
 export async function syncPlanner(
   context: PlannerSyncContext,
-  request: PlannerSyncRequest,
+  request: PlannerSyncRequestEnvelope,
   persistence: PlannerSyncPersistence = createPostgresSyncPersistence()
-): Promise<PlannerSyncResponse> {
+): Promise<PlannerSyncOutcome> {
   const results: SyncMutationResult[] = [];
-  for (const [mutationIndex, mutation] of request.mutations.entries()) {
+  // A client newer than this server (for example during a rollback) may send
+  // mutations this build cannot read yet. They stay unsettled without a
+  // receipt, and so does each later mutation of the same task, keeping that
+  // task's queue in order until a server that understands them answers.
+  const clientIsNewer = (context.clientRevision ?? 1) > PLANNER_SYNC_CLIENT_REVISION;
+  const deferredTaskIds = new Set<string>();
+  for (const [mutationIndex, rawMutation] of request.mutations.entries()) {
+    const taskId = typeof rawMutation.taskId === "string" ? rawMutation.taskId : null;
+    if (taskId !== null && deferredTaskIds.has(taskId)) continue;
+    // Each mutation is validated on its own so one poison item cannot block the batch.
+    const parsed = syncMutationSchema.safeParse(rawMutation);
     try {
-      results.push(
-        await persistence.applyMutation({
-          ownerId: context.ownerId,
-          mutation,
-          canWrite: context.entitlement.canWrite,
-          now: context.now
-        })
-      );
+      const result = parsed.success
+        ? await persistence.applyMutation({
+            ownerId: context.ownerId,
+            mutation: parsed.data,
+            rawMutation,
+            canWrite: context.entitlement.canWrite,
+            now: context.now
+          })
+        : await persistence.settleInvalidMutation({
+            ownerId: context.ownerId,
+            rawMutation,
+            now: context.now,
+            deferWithoutReceipt: clientIsNewer
+          });
+      if (result === null) {
+        if (taskId !== null) deferredTaskIds.add(taskId);
+        continue;
+      }
+      results.push(result);
     } catch (cause) {
       throw new PlannerSyncExecutionError({
         cause,
         phase: "mutation",
         mutationIndex,
-        mutationKind: mutation.kind
+        mutationKind: parsed.success ? parsed.data.kind : null
       });
     }
   }
@@ -1150,6 +1406,7 @@ export async function syncPlanner(
     pull = await persistence.pullChanges({
       ownerId: context.ownerId,
       cursor: request.cursor,
+      cursorAnchor: request.cursor === null ? null : (context.cursorAnchor ?? null),
       continuation: request.continuation,
       recurrencePreviewToday: context.localToday
     });
@@ -1159,16 +1416,19 @@ export async function syncPlanner(
   }
 
   try {
-    return plannerSyncResponseSchema.parse({
-      schemaVersion: PLANNER_SYNC_SCHEMA_VERSION,
-      results,
-      changes: pull.changes,
-      cursor: pull.cursor,
-      continuation: pull.continuation,
-      hasMore: pull.hasMore,
-      serverNow: context.now.toISOString(),
-      entitlement: context.entitlement
-    });
+    return {
+      response: plannerSyncResponseSchema.parse({
+        schemaVersion: PLANNER_SYNC_SCHEMA_VERSION,
+        results,
+        changes: pull.changes,
+        cursor: pull.cursor,
+        continuation: pull.continuation,
+        hasMore: pull.hasMore,
+        serverNow: context.now.toISOString(),
+        entitlement: context.entitlement
+      }),
+      cursorAnchor: pull.cursorAnchor ?? null
+    };
   } catch (cause) {
     throw new PlannerSyncExecutionError({ cause, phase: "response" });
   }

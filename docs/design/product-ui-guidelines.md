@@ -12,6 +12,16 @@ Use whitespace and alignment before color or decoration. The flat day surface
 may use restrained elevation to distinguish individual task actions without
 turning the planner into a stack of ornamental cards.
 
+## Product feedback
+
+The authenticated profile dropdown places **Give feedback** after Settings and
+before the separated Sign out action. Reuse the ordinary neutral menu item and
+Lucide message icon. Close the menu before opening UIER's in-page toolbar/form;
+do not navigate away or add a planning step. Both app and public website load
+their own UIER review script after hydration. UIER owns review permissions,
+submission, and toolbar close controls. See the
+[UX impact brief](../research/uier-feedback-ux.md) for state and regression checks.
+
 ## Daily capacity and optional guided planning
 
 Daily capacity is a saved owner preference in Settings -> Planning and a calm

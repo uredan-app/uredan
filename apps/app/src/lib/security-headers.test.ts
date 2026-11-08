@@ -17,4 +17,16 @@ describe("content security policy", () => {
     expect(contentSecurityPolicy).not.toContain("form-action *");
     expect(contentSecurityPolicy).not.toContain("form-action https:");
   });
+
+  it("allows UIER's scripts, API, frames, styles and fonts on their exact origins", () => {
+    for (const directive of ["script-src", "style-src", "font-src", "connect-src", "frame-src"]) {
+      const value = contentSecurityPolicy.split("; ").find((entry) => entry.startsWith(directive));
+      expect(value).toContain("https://uier.io");
+      expect(value).not.toContain("*");
+    }
+    expect(contentSecurityPolicy).toContain("wss://uier.io");
+    expect(contentSecurityPolicy).toContain("https://uierimages95586b273e.blob.core.windows.net");
+    expect(contentSecurityPolicy).toContain("frame-ancestors 'none'");
+    expect(contentSecurityPolicy).toContain("default-src 'self'");
+  });
 });
