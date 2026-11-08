@@ -1,6 +1,6 @@
 import { ImageResponse } from "next/og";
 
-import { Logo } from "@uredan/brand";
+import { getThemeFaviconDataUrl } from "@uredan/brand";
 
 export const size = {
   width: 64,
@@ -21,7 +21,7 @@ export default function Icon() {
         width: "100%"
       }}
     >
-      <Logo appearance="day" size={64} variant="mark" />
+      <img src={getThemeFaviconDataUrl("neutral", "day")} width={64} height={64} alt="" />
     </div>,
     size
   );

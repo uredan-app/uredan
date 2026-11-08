@@ -1,6 +1,6 @@
 import { ImageResponse } from "next/og";
 
-import { Logo } from "@uredan/brand";
+import { getThemeFaviconDataUrl } from "@uredan/brand";
 
 export const alt = "Uredan — Make today fit. Keep everything else close.";
 export const size = {
@@ -47,7 +47,7 @@ export default function OpenGraphImage() {
             letterSpacing: "-1px"
           }}
         >
-          <Logo appearance="sunset" size={68} variant="mark" />
+          <img src={getThemeFaviconDataUrl("neutral", "sunset")} width={68} height={68} alt="" />
           uredan
         </div>
         <div
