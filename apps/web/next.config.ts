@@ -2,13 +2,14 @@ import type { NextConfig } from "next";
 
 const isProduction = process.env.NODE_ENV === "production";
 const isVercelProduction = process.env.VERCEL_ENV === "production";
-const contentSecurityPolicy = [
+export const contentSecurityPolicy = [
   "default-src 'self'",
-  `script-src 'self' 'unsafe-inline'${isProduction ? "" : " 'unsafe-eval'"}`,
-  "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data:",
-  "font-src 'self' data:",
-  "connect-src 'self'",
+  `script-src 'self' 'unsafe-inline' https://uier.io${isProduction ? "" : " 'unsafe-eval'"}`,
+  "style-src 'self' 'unsafe-inline' https://uier.io",
+  "img-src 'self' data: blob: https://uier.io https://uierimages95586b273e.blob.core.windows.net",
+  "font-src 'self' data: https://uier.io",
+  "connect-src 'self' https://uier.io wss://uier.io https://uierimages95586b273e.blob.core.windows.net",
+  "frame-src https://uier.io",
   "frame-ancestors 'none'",
   "base-uri 'self'",
   "form-action 'self'",

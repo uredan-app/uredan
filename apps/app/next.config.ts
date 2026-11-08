@@ -24,12 +24,12 @@ export function resolveServiceWorkerBuildId(environment: NodeJS.ProcessEnv): str
 export const serviceWorkerBuildId = resolveServiceWorkerBuildId(process.env);
 export const contentSecurityPolicy = [
   "default-src 'self'",
-  `script-src 'self' 'unsafe-inline'${isProduction ? "" : " 'unsafe-eval'"}`,
-  "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data: https:",
-  "font-src 'self' data:",
-  "connect-src 'self' https://vercel.com",
-  "frame-src 'none'",
+  `script-src 'self' 'unsafe-inline' https://uier.io${isProduction ? "" : " 'unsafe-eval'"}`,
+  "style-src 'self' 'unsafe-inline' https://uier.io",
+  "img-src 'self' data: blob: https:",
+  "font-src 'self' data: https://uier.io",
+  "connect-src 'self' https://vercel.com https://uier.io wss://uier.io https://uierimages95586b273e.blob.core.windows.net",
+  "frame-src https://uier.io",
   "frame-ancestors 'none'",
   "base-uri 'self'",
   "form-action 'self' https://accounts.google.com https://github.com",

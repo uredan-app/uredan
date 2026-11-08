@@ -45,6 +45,18 @@ or Vercel credentials in this repository or an issue.
 
 ## Vercel projects
 
+Both product root layouts embed `https://uier.io/toolbar.js` with
+`afterInteractive`. The app uses project `8WJzlra5SC8zR3J_vliGb`; the public
+website uses `NeT04bGmMYI3zzkaEG5_L`. These are public project identifiers, not
+credentials. The checked-in CSP allows UIER's exact HTTPS origin for the
+embed/API/frame/style/font and `wss://uier.io` for realtime. UIER
+screenshots use the exact deployed storage origin
+`https://uierimages95586b273e.blob.core.windows.net` (image/API access), and
+both products permit `blob:` preview images. UIER project
+permissions remain independently enforced by UIER. The app profile menu can
+open its toolbar without navigation; no environment configuration is needed.
+Rollback reverts these embeds, the menu action, and their CSP sources together.
+
 Create two Next.js projects from the same repository.
 
 | Project      | Root directory | Runtime |

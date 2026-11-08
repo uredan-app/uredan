@@ -6,6 +6,7 @@ import favicon from "@uredan/brand/assets/favicon.svg";
 import { AlphaNoticeBootScript } from "@uredan/ui";
 import type { Metadata, Viewport } from "next";
 import { cookies } from "next/headers";
+import Script from "next/script";
 import { Suspense, type ReactNode } from "react";
 
 import { AppNotificationToaster } from "@/components/app-notification-toaster";
@@ -125,6 +126,11 @@ export default function RootLayout({ children }: Readonly<{ children: ReactNode 
           <AuthenticatedProductShell>{children}</AuthenticatedProductShell>
           <AppNotificationToaster audible />
         </ThemeRuntime>
+        <Script
+          src="https://uier.io/toolbar.js"
+          data-uier-project="8WJzlra5SC8zR3J_vliGb"
+          strategy="afterInteractive"
+        />
       </body>
     </html>
   );
