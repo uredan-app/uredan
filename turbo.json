@@ -38,7 +38,10 @@
         "WEB_PUSH_VAPID_SUBJECT",
         "WORKOS_API_KEY",
         "WORKOS_AUTHKIT_DOMAIN",
-        "VERCEL_ENV"
+        "VERCEL_ENV",
+        "VERCEL_DEPLOYMENT_ID",
+        "VERCEL_GIT_COMMIT_SHA",
+        "GITHUB_SHA"
       ],
       "outputs": [".next/**", "!.next/cache/**"]
     },

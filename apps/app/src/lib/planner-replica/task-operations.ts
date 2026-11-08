@@ -32,6 +32,20 @@ import {
 } from "./task-materialization";
 
 export abstract class PlannerReplicaTaskOperations extends PlannerReplicaBase {
+  /**
+   * Commits one atomic task, outbox, and metadata transaction. A storage failure
+   * such as QuotaExceededError commits nothing and is reported through the
+   * unsafe-storage state; domain errors are rethrown unchanged.
+   */
+  private async commitWrite(scope: () => Promise<void>): Promise<void> {
+    try {
+      await this.db.transaction("rw", this.db.tasks, this.db.outbox, this.db.meta, scope);
+    } catch (error) {
+      throw this.recordStorageWriteFailure(error);
+    }
+    this.recordStorageWriteSuccess();
+  }
+
   private async append(
     build: (
       meta: ReplicaMetaRecord,
@@ -57,7 +71,7 @@ export abstract class PlannerReplicaTaskOperations extends PlannerReplicaBase {
     }
   ): Promise<SyncTask | null> {
     let projected: SyncTask | null = null;
-    await this.db.transaction("rw", this.db.tasks, this.db.outbox, this.db.meta, async () => {
+    await this.commitWrite(async () => {
       const meta = await this.meta();
       const active = await this.db.meta.get(ACTIVE_REPLICA_META_KEY);
       this.assertActiveSession(meta, active);
@@ -325,7 +339,7 @@ export abstract class PlannerReplicaTaskOperations extends PlannerReplicaBase {
     input: ReplicaPlacement & { index: number }
   ): Promise<PlannerTask> {
     let projected: SyncTask | null = null;
-    await this.db.transaction("rw", this.db.tasks, this.db.outbox, this.db.meta, async () => {
+    await this.commitWrite(async () => {
       const meta = await this.meta();
       const active = await this.db.meta.get(ACTIVE_REPLICA_META_KEY);
       this.assertActiveSession(meta, active);
@@ -425,7 +439,7 @@ export abstract class PlannerReplicaTaskOperations extends PlannerReplicaBase {
   async discardPendingCreate(taskId: string): Promise<PlannerReplicaCreateInput | null> {
     const discard = async () => {
       let discarded: PlannerReplicaCreateInput | null = null;
-      await this.db.transaction("rw", this.db.tasks, this.db.outbox, this.db.meta, async () => {
+      await this.commitWrite(async () => {
         const meta = await this.meta();
         const active = await this.db.meta.get(ACTIVE_REPLICA_META_KEY);
         this.assertActiveSession(meta, active);

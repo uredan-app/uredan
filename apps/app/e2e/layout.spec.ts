@@ -1,4 +1,4 @@
-import { expect, test, type Locator, type Request } from "@playwright/test";
+import { expect, test, type Locator, type Page, type Request } from "@playwright/test";
 
 import {
   APP_URL,
@@ -852,7 +852,9 @@ test("app exposes an installable manifest and a private offline planner shell", 
   expect(workerResponse.ok()).toBe(true);
   expect(workerResponse.headers()["cache-control"]).toBe("no-cache, no-store, must-revalidate");
   expect(workerResponse.headers()["service-worker-allowed"]).toBe("/");
-  expect(await workerResponse.text()).toContain("uredan-offline-v3");
+  const build = workerResponse.headers()["x-uredan-build"];
+  expect(build).toMatch(/^[A-Za-z0-9._-]{1,80}$/);
+  expect(await workerResponse.text()).toContain("uredan-offline");
 
   await expect
     .poll(
@@ -864,6 +866,12 @@ test("app exposes an installable manifest and a private offline planner shell", 
       { timeout: 15_000 }
     )
     .toBe("activated");
+  expect(
+    await page.evaluate(async () => {
+      const registration = await navigator.serviceWorker.getRegistration("/");
+      return new URL(registration?.active?.scriptURL ?? "").search;
+    })
+  ).toBe(`?build=${build}`);
   await page.reload();
   await expect
     .poll(() => page.evaluate(() => Boolean(navigator.serviceWorker.controller)))
@@ -882,7 +890,8 @@ test("app exposes an installable manifest and a private offline planner shell", 
         return entries.flat().map((entry) => new URL(entry.url).pathname);
       })
     )
-    .toEqual(expect.arrayContaining(["/offline", "/offline/planner"]));
+    .toEqual(expect.arrayContaining(["/offline", "/offline/planner", "/offline/tasks"]));
+  expect(await page.evaluate(() => caches.keys())).toEqual([`uredan-offline-v4-${build}`]);
 
   const syncRequests: string[] = [];
   const recordSyncRequest = (browserRequest: Request) => {
@@ -1023,6 +1032,7 @@ test("app exposes an installable manifest and a private offline planner shell", 
       expect(
         url.pathname === "/offline" ||
           url.pathname === "/offline/planner" ||
+          url.pathname === "/offline/tasks" ||
           url.pathname.startsWith("/_next/static/"),
         `${entry.cacheName} unexpectedly cached ${url.pathname}`
       ).toBe(true);
@@ -1040,6 +1050,290 @@ test("app exposes an installable manifest and a private offline planner shell", 
   } finally {
     page.off("request", recordSyncRequest);
     await context.setOffline(false);
+  }
+});
+
+async function registeredWorkerBuild(page: Page): Promise<string | null> {
+  return await page.evaluate(async () => {
+    const registration = await navigator.serviceWorker.getRegistration("/");
+    const scriptUrl = registration?.active?.scriptURL;
+    return scriptUrl ? new URL(scriptUrl).searchParams.get("build") : null;
+  });
+}
+
+async function controllingWorkerBuild(page: Page): Promise<string | null> {
+  return await page.evaluate(() => {
+    const scriptUrl = navigator.serviceWorker.controller?.scriptURL;
+    return scriptUrl ? new URL(scriptUrl).searchParams.get("build") : null;
+  });
+}
+
+async function offlineCacheNames(page: Page): Promise<string[]> {
+  return await page.evaluate(() => caches.keys());
+}
+
+async function installOfflineShell(page: Page): Promise<string> {
+  await gotoPlanner(page);
+  await expect
+    .poll(
+      () =>
+        page.evaluate(async () => {
+          const registration = await navigator.serviceWorker.getRegistration("/");
+          return registration?.active?.state ?? "missing";
+        }),
+      { timeout: 15_000 }
+    )
+    .toBe("activated");
+  await page.reload();
+  await expect
+    .poll(() => page.evaluate(() => Boolean(navigator.serviceWorker.controller)))
+    .toBe(true);
+  await expect
+    .poll(() =>
+      page.evaluate(async () => {
+        const entries = await Promise.all(
+          (await caches.keys()).map(async (name) => (await caches.open(name)).keys())
+        );
+        return entries.flat().map((entry) => new URL(entry.url).pathname);
+      })
+    )
+    .toEqual(expect.arrayContaining(["/offline", "/offline/planner", "/offline/tasks"]));
+  const build = await registeredWorkerBuild(page);
+  expect(build).toMatch(/^[A-Za-z0-9._-]{1,80}$/);
+  return build!;
+}
+
+/** Makes the page report itself as hidden, as a backgrounded tab would. */
+async function hidePage(page: Page) {
+  await page.evaluate(() => {
+    Object.defineProperty(document, "visibilityState", {
+      configurable: true,
+      get: () => "hidden"
+    });
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+}
+
+async function selectMondayOnMobile(page: Page) {
+  await page
+    .getByRole("navigation", { name: "Choose a planning list" })
+    .getByRole("button", { name: "Monday, July 27, 2026" })
+    .click();
+}
+
+test("opens saved Tasks and reminder links from a cold offline start", async ({
+  context,
+  page
+}, testInfo) => {
+  test.skip(
+    testInfo.project.name !== "chromium-mobile-375",
+    "The PWA contract needs one production Chromium reference."
+  );
+
+  await installOfflineShell(page);
+  await page.goto("about:blank");
+  await context.setOffline(true);
+  try {
+    await page.goto(`${APP_URL}/tasks/all`);
+    await expect(page.locator("html")).toHaveAttribute("data-uredan-offline-shell", "true");
+    await expect(page.locator('[data-tasks-ready="true"]')).toBeVisible();
+    await expect(page.getByRole("heading", { name: "All tasks", exact: true })).toBeVisible();
+    await expect(
+      page.getByRole("button", {
+        name: "View details for Shape the day before it shapes you",
+        exact: true
+      })
+    ).toBeVisible();
+    await expect(page.getByRole("heading", { name: "You’re offline." })).toHaveCount(0);
+
+    // A reminder notification opens /tasks/reminder/<id>; offline it lands in Tasks.
+    await page.goto(`${APP_URL}/tasks/reminder/00000000-0000-4000-8000-000000000001`);
+    await expect(page.locator('[data-tasks-ready="true"]')).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Today", exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "You’re offline." })).toHaveCount(0);
+  } finally {
+    await context.setOffline(false);
+  }
+});
+
+test("installs each new build's worker, prunes old shells, and reloads an idle tab", async ({
+  page
+}, testInfo) => {
+  test.skip(
+    testInfo.project.name !== "chromium-mobile-375",
+    "The PWA contract needs one production Chromium reference."
+  );
+  const localTitle = "Survives a worker update";
+
+  const build = await installOfflineShell(page);
+  expect(await offlineCacheNames(page)).toEqual([`uredan-offline-v4-${build}`]);
+
+  await selectMondayOnMobile(page);
+  const capture = plannerComposer(page, "2026-07-27").getByRole("textbox", {
+    name: "Add task to Monday"
+  });
+  await capture.fill(localTitle);
+  await capture.press("Enter");
+  await expect(
+    page.getByRole("button", { name: `View details for ${localTitle}`, exact: true })
+  ).toBeVisible();
+  await page.evaluate(() => {
+    (window as Window & { __beforeWorkerUpdate?: boolean }).__beforeWorkerUpdate = true;
+  });
+
+  // Another tab loading a newer deploy registers that build's worker.
+  const registerBuild = (next: string) =>
+    page.evaluate(async (buildId) => {
+      await navigator.serviceWorker.register(`/sw.js?build=${buildId}`, {
+        scope: "/",
+        updateViaCache: "none"
+      });
+    }, next);
+  await registerBuild("e2e-next-1");
+  await expect.poll(() => controllingWorkerBuild(page), { timeout: 15_000 }).toBe("e2e-next-1");
+  await expect
+    .poll(() => offlineCacheNames(page))
+    .toEqual([`uredan-offline-v4-${build}`, "uredan-offline-v4-e2e-next-1"]);
+
+  await registerBuild("e2e-next-2");
+  await expect.poll(() => controllingWorkerBuild(page), { timeout: 15_000 }).toBe("e2e-next-2");
+  await expect
+    .poll(() => offlineCacheNames(page))
+    .toEqual(["uredan-offline-v4-e2e-next-1", "uredan-offline-v4-e2e-next-2"]);
+
+  // The tab's code is now older than the active worker, but it never reloads
+  // while the user is typing, even when hidden.
+  await capture.fill("Unsent draft");
+  await hidePage(page);
+  await page.waitForTimeout(6_000);
+  expect(
+    await page.evaluate(
+      () => (window as Window & { __beforeWorkerUpdate?: boolean }).__beforeWorkerUpdate
+    )
+  ).toBe(true);
+
+  const reloaded = page.waitForEvent("load", { timeout: 20_000 });
+  await capture.fill("");
+  await capture.blur();
+  await reloaded;
+
+  // The reloaded page re-registers its own build, keeping one previous shell.
+  await expect.poll(() => controllingWorkerBuild(page), { timeout: 15_000 }).toBe(build);
+  await expect
+    .poll(() => offlineCacheNames(page))
+    .toEqual(["uredan-offline-v4-e2e-next-2", `uredan-offline-v4-${build}`]);
+  await selectMondayOnMobile(page);
+  await expect(
+    page.getByRole("button", { name: `View details for ${localTitle}`, exact: true })
+  ).toBeVisible();
+});
+
+test("opens the saved planner when a navigation stalls and returns once it recovers", async ({
+  context,
+  page
+}, testInfo) => {
+  test.skip(
+    testInfo.project.name !== "chromium-mobile-375",
+    "The PWA contract needs one production Chromium reference."
+  );
+
+  await installOfflineShell(page);
+  await page.goto("about:blank");
+  let releaseNavigation: () => void = () => undefined;
+  const navigationReleased = new Promise<void>((resolve) => {
+    releaseNavigation = resolve;
+  });
+  // The connection reports online, but planner documents do not answer.
+  await context.route(
+    (url) => url.pathname === "/planner" && !url.searchParams.has("_rsc"),
+    async (route) => {
+      await navigationReleased;
+      await route.continue().catch(() => undefined);
+    }
+  );
+  try {
+    const startedAt = Date.now();
+    await page.goto(`${APP_URL}${PLANNER_PATH}`, { waitUntil: "commit", timeout: 15_000 });
+    await expect(page.locator("html")).toHaveAttribute("data-uredan-offline-shell", "true");
+    expect(Date.now() - startedAt).toBeLessThan(10_000);
+    await selectMondayOnMobile(page);
+    await expect(
+      page.getByRole("button", {
+        name: "View details for Shape the day before it shapes you",
+        exact: true
+      })
+    ).toBeVisible();
+
+    // The late response reaches the worker, which tells the shell; the shell
+    // returns to the live page once idle, without timing out a second time.
+    await hidePage(page);
+    const reloaded = page.waitForEvent("load", { timeout: 20_000 });
+    releaseNavigation();
+    await reloaded;
+    await expect(page.locator("html")).not.toHaveAttribute("data-uredan-offline-shell", "true");
+    await selectMondayOnMobile(page);
+    await expect(
+      page.getByRole("button", {
+        name: "View details for Shape the day before it shapes you",
+        exact: true
+      })
+    ).toBeVisible();
+  } finally {
+    releaseNavigation();
+    await context.unrouteAll({ behavior: "ignoreErrors" });
+  }
+});
+
+test("sends a revoked session to sign-in instead of the saved planner after a stall", async ({
+  context,
+  page
+}, testInfo) => {
+  test.skip(
+    testInfo.project.name !== "chromium-mobile-375",
+    "The PWA contract needs one production Chromium reference."
+  );
+
+  await installOfflineShell(page);
+  await page.goto("about:blank");
+  let releaseNavigation: () => void = () => undefined;
+  const navigationReleased = new Promise<void>((resolve) => {
+    releaseNavigation = resolve;
+  });
+  const sessionChecks: string[] = [];
+  await context.route(
+    (url) => url.pathname === "/planner" && !url.searchParams.has("_rsc"),
+    async (route) => {
+      await navigationReleased;
+      await route.continue().catch(() => undefined);
+    }
+  );
+  // The server answers the session check: this browser's session was revoked.
+  await context.route(
+    (url) => url.pathname === "/offline/session",
+    async (route) => {
+      sessionChecks.push(route.request().url());
+      await route.fulfill({
+        status: 401,
+        contentType: "application/json",
+        body: JSON.stringify({ ownerId: null })
+      });
+    }
+  );
+  await context.route(
+    (url) => url.pathname === "/sign-in",
+    (route) => route.fulfill({ status: 200, contentType: "text/html", body: "<h1>Sign in</h1>" })
+  );
+  try {
+    await page.goto(`${APP_URL}${PLANNER_PATH}`, { waitUntil: "commit", timeout: 15_000 });
+    await page.waitForURL(`${APP_URL}/sign-in`, { timeout: 15_000 });
+    expect(sessionChecks).toHaveLength(1);
+    await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "View details for Shape the day before it shapes you" })
+    ).toHaveCount(0);
+  } finally {
+    releaseNavigation();
+    await context.unrouteAll({ behavior: "ignoreErrors" });
   }
 });
 

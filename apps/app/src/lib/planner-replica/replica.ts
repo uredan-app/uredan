@@ -241,6 +241,16 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
   }
 
   private async rebase(response: PlannerSyncResponse, cursorAnchor: string | null = null) {
+    try {
+      await this.commitRebase(response, cursorAnchor);
+    } catch (error) {
+      // QuotaExceededError and other IndexedDB write failures commit nothing and
+      // surface through the unsafe-storage state; other errors pass through.
+      throw this.recordStorageWriteFailure(error);
+    }
+  }
+
+  private async commitRebase(response: PlannerSyncResponse, cursorAnchor: string | null) {
     await this.db.transaction(
       "rw",
       this.db.tasks,

@@ -5,6 +5,10 @@
  * organized by storage, namespace, projection, calendar, session, and replica-controller
  * responsibilities below `./planner-replica/`.
  */
+export {
+  PlannerReplicaStorageError,
+  type PlannerReplicaStorageFailureCode
+} from "./planner-replica/durability";
 export { migratePlannerReplicaNamespace } from "./planner-replica/namespace";
 export { createPlannerReplica, PlannerReplica } from "./planner-replica/replica";
 export {
@@ -41,6 +45,7 @@ export type {
   PlannerReplicaSessionEndOptions,
   PlannerReplicaSessionEndResult,
   PlannerReplicaSnapshot,
+  PlannerReplicaStorageDiagnostics,
   PlannerReplicaTaskCreationDraftRecord,
   PlannerReplicaTaskMetadataCatalog,
   PlannerReplicaTaskMetadataCatalogUpdate,
