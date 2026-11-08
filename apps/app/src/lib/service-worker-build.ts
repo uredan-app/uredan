@@ -7,6 +7,7 @@ export const SERVICE_WORKER_BUILD_ID: string = process.env.uredanServiceWorkerBu
 export const SERVICE_WORKER_BUILD_HEADER = "x-uredan-build";
 export const NAVIGATION_RECOVERED_MESSAGE = "uredan:navigation-recovered";
 export const NAVIGATION_STATUS_MESSAGE = "uredan:navigation-status";
+export const NAVIGATION_PROBE_MESSAGE = "uredan:navigation-probe";
 
 const BUILD_ID_PATTERN = /^[A-Za-z0-9._-]{1,80}$/;
 

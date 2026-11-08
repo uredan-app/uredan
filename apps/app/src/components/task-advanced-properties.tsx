@@ -950,7 +950,8 @@ function TaskAdvancedProperties({
   ]);
 
   useEffect(() => {
-    if (mode === "mock" || display !== "all") return;
+    // Offline, including an offline shell, there is no server to ask; reminders stay editable.
+    if (mode === "mock" || display !== "all" || !online) return;
     const controller = new AbortController();
     void fetch("/api/push-subscriptions", {
       cache: "no-store",
@@ -967,7 +968,7 @@ function TaskAdvancedProperties({
       })
       .catch(() => undefined);
     return () => controller.abort();
-  }, [display, mode]);
+  }, [display, mode, online]);
 
   async function applyChecklist(command: Record<string, unknown>) {
     if (!beginSectionMutation("checklist")) return;

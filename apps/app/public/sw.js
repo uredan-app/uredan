@@ -20,6 +20,10 @@ const NAVIGATION_TIMEOUT_MS = 4_000;
 const NAVIGATION_RECOVERY_GRACE_MS = 2 * 60_000;
 const NAVIGATION_RECOVERED_MESSAGE = "uredan:navigation-recovered";
 const NAVIGATION_STATUS_MESSAGE = "uredan:navigation-status";
+// A shell served while the browser is online asks the worker to retry its page in
+// the background, so a late failure does not leave it offline until a manual reload.
+const NAVIGATION_PROBE_MESSAGE = "uredan:navigation-probe";
+const NAVIGATION_PROBE_TIMEOUT_MS = 10_000;
 // Fallback record of the last build that finished activating, used only when this
 // worker restarted between install and activate and lost its install-time value.
 const WORKER_STATE_DATABASE = "uredan-service-worker";
@@ -175,17 +179,23 @@ function unavailableResponse() {
   });
 }
 
+// Both shells stay fully offline even when the browser is online, so either may
+// replace a stalled navigation after the timeout. The Tasks shell renders a view,
+// so only view routes time out: a reminder or import page served from it would
+// lose its context while the server may still answer.
 function offlineShellFor(pathname) {
   if (pathname === "/planner" || pathname.startsWith("/planner/")) {
     return { url: OFFLINE_PLANNER_URL, timeout: true };
   }
-  // Interim guard: the Tasks client does not yet keep a shell that is served while
-  // the browser is online fully offline, so Tasks falls back only when the network
-  // fails, never on the timeout.
   if (pathname === "/tasks" || pathname.startsWith("/tasks/")) {
-    return { url: OFFLINE_TASKS_URL, timeout: false };
+    return { url: OFFLINE_TASKS_URL, timeout: isTasksViewPath(pathname) };
   }
   return null;
+}
+
+function isTasksViewPath(pathname) {
+  const segments = pathname.split("/").filter(Boolean);
+  return segments.length === 1 || (segments.length === 2 && segments[1] !== "import");
 }
 
 function navigationRecovered(pathname) {
@@ -196,8 +206,16 @@ function navigationRecovered(pathname) {
   return false;
 }
 
-async function notifyNavigationRecovered(event, pathname) {
+function recordNavigationRecovered(pathname) {
   recoveredNavigations.set(pathname, Date.now() + NAVIGATION_RECOVERY_GRACE_MS);
+}
+
+function isLiveDocumentResponse(response) {
+  return response.ok || response.type === "opaqueredirect";
+}
+
+async function notifyNavigationRecovered(event, pathname) {
+  recordNavigationRecovered(pathname);
   const message = { type: NAVIGATION_RECOVERED_MESSAGE, path: pathname };
   const clientId = event.resultingClientId || event.clientId;
   const client = clientId ? await self.clients.get(clientId) : undefined;
@@ -209,6 +227,34 @@ async function notifyNavigationRecovered(event, pathname) {
   for (const windowClient of windowClients) {
     if (new URL(windowClient.url).pathname === pathname) windowClient.postMessage(message);
   }
+}
+
+/**
+ * Fetches a shell path once, bounded, without serving it. A live answer starts the
+ * same recovery as a late navigation response: the next load waits for the network.
+ */
+async function probeNavigation(pathname, client) {
+  if (!navigationRecovered(pathname)) {
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), NAVIGATION_PROBE_TIMEOUT_MS);
+    try {
+      const response = await fetch(new URL(pathname, self.location.origin).href, {
+        cache: "no-store",
+        credentials: "same-origin",
+        redirect: "manual",
+        signal: controller.signal
+      });
+      await response.body?.cancel().catch(() => undefined);
+      if (!isLiveDocumentResponse(response)) return;
+      recordNavigationRecovered(pathname);
+    } catch {
+      // Still unreachable: the shell asks again after its next delay.
+      return;
+    } finally {
+      clearTimeout(timeoutId);
+    }
+  }
+  client.postMessage({ type: NAVIGATION_RECOVERED_MESSAGE, path: pathname });
 }
 
 async function respondToShellNavigation(networkResponse, shell, pathname, navigation) {
@@ -319,9 +365,22 @@ self.addEventListener("activate", (event) => {
 
 self.addEventListener("message", (event) => {
   const data = event.data;
-  if (!data || data.type !== NAVIGATION_STATUS_MESSAGE || typeof data.path !== "string") return;
-  if (!event.source || !navigationRecovered(data.path)) return;
-  event.source.postMessage({ type: NAVIGATION_RECOVERED_MESSAGE, path: data.path });
+  if (!data || typeof data.path !== "string" || !event.source) return;
+  if (data.type === NAVIGATION_STATUS_MESSAGE) {
+    if (navigationRecovered(data.path)) {
+      event.source.postMessage({ type: NAVIGATION_RECOVERED_MESSAGE, path: data.path });
+    }
+    return;
+  }
+  // Only same-origin shell paths may be probed.
+  if (
+    data.type === NAVIGATION_PROBE_MESSAGE &&
+    data.path.startsWith("/") &&
+    !data.path.startsWith("//") &&
+    offlineShellFor(data.path)
+  ) {
+    event.waitUntil(probeNavigation(data.path, event.source));
+  }
 });
 
 self.addEventListener("fetch", (event) => {
@@ -368,7 +427,7 @@ self.addEventListener("fetch", (event) => {
   event.waitUntil(
     networkResponse
       .then((response) =>
-        navigation.servedShellAfterTimeout && (response.ok || response.type === "opaqueredirect")
+        navigation.servedShellAfterTimeout && isLiveDocumentResponse(response)
           ? notifyNavigationRecovered(event, requestUrl.pathname)
           : undefined
       )

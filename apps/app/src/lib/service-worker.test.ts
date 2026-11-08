@@ -89,7 +89,7 @@ type WorkerHarness = ReturnType<typeof loadWorker>;
 
 function loadWorker(
   options: {
-    fetch?: (request: { url: string }) => Promise<Response>;
+    fetch?: (request: { url: string } | string, init?: RequestInit) => Promise<Response>;
     indexedDB?: IDBFactory;
     activeBuild?: string | null;
   } = {}
@@ -120,13 +120,14 @@ function loadWorker(
   const context = createContext({
     self,
     caches: cacheStorage,
-    fetch: (request: { url: string }) => fetcher(request),
+    fetch: (request: { url: string } | string, init?: RequestInit) => fetcher(request, init),
     indexedDB: options.indexedDB ?? new IDBFactory(),
     Request: WorkerRequest,
     Response,
     URL,
     setTimeout: (...args: Parameters<typeof setTimeout>) => setTimeout(...args),
     clearTimeout: (id: ReturnType<typeof setTimeout>) => clearTimeout(id),
+    AbortController,
     console
   });
   runInContext(workerSource, context);
@@ -157,7 +158,17 @@ function loadWorker(
     return { response: tracked, settled: () => settled, waits: () => Promise.all(waits) };
   }
 
-  return { cacheStorage, client, dispatchLifecycle, fetcher, navigate, self };
+  function message(data: unknown) {
+    const waits: Promise<unknown>[] = [];
+    handlers.get("message")!({
+      data,
+      source: client,
+      waitUntil: (promise: Promise<unknown>) => waits.push(promise)
+    });
+    return Promise.all(waits);
+  }
+
+  return { cacheStorage, client, dispatchLifecycle, fetcher, message, navigate, self };
 }
 
 async function seedShell(worker: WorkerHarness) {
@@ -271,16 +282,102 @@ describe("service worker navigation fallback", () => {
     await expect((await retry.response).text()).resolves.toBe("live planner");
   });
 
-  it("never times out Tasks navigations, but falls back when the network fails", async () => {
+  it("serves the Tasks shell after the timeout and reports the late response", async () => {
     const network = deferred<Response>();
     const worker = loadWorker({ fetch: async () => network.promise });
     await seedShell(worker);
 
-    const navigation = worker.navigate("/tasks/reminder/00000000-0000-4000-8000-000000000001");
-    await vi.advanceTimersByTimeAsync(10_000);
+    const navigation = worker.navigate("/tasks/list%3A00000000-0000-4000-8000-000000000001");
+    await vi.advanceTimersByTimeAsync(3_999);
     expect(navigation.settled()).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    await expect((await navigation.response).text()).resolves.toBe("tasks shell");
 
-    network.reject(new TypeError("Failed to fetch"));
+    network.resolve(new Response("live tasks"));
+    await navigation.waits();
+    expect(worker.client.postMessage).toHaveBeenCalledWith({
+      type: "uredan:navigation-recovered",
+      path: "/tasks/list%3A00000000-0000-4000-8000-000000000001"
+    });
+  });
+
+  it("never times out reminder or import links, which the Tasks shell cannot show", async () => {
+    for (const path of ["/tasks/reminder/00000000-0000-4000-8000-000000000001", "/tasks/import"]) {
+      const network = deferred<Response>();
+      const worker = loadWorker({ fetch: async () => network.promise });
+      await seedShell(worker);
+
+      const navigation = worker.navigate(path);
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(navigation.settled()).toBe(false);
+      network.reject(new TypeError("Failed to fetch"));
+      await expect((await navigation.response).text()).resolves.toBe("tasks shell");
+    }
+  });
+
+  it("probes a shell path in the background and reports a live answer", async () => {
+    const responses = [new Response("Bad gateway", { status: 502 }), new Response("live tasks")];
+    const worker = loadWorker({ fetch: async () => responses.shift()! });
+    await seedShell(worker);
+    const probe = { type: "uredan:navigation-probe", path: "/tasks/today" };
+
+    await worker.message(probe);
+    expect(worker.client.postMessage).not.toHaveBeenCalled();
+    await worker.message(probe);
+    expect(worker.fetcher.mock.lastCall?.[0]).toBe(`${ORIGIN}/tasks/today`);
+    expect(worker.fetcher.mock.lastCall?.[1]).toMatchObject({
+      cache: "no-store",
+      redirect: "manual"
+    });
+    expect(worker.client.postMessage).toHaveBeenCalledWith({
+      type: "uredan:navigation-recovered",
+      path: "/tasks/today"
+    });
+
+    // The reload that follows waits for the network instead of timing out again.
+    const network = deferred<Response>();
+    worker.fetcher.mockImplementation(async () => network.promise);
+    const reload = worker.navigate("/tasks/today");
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(reload.settled()).toBe(false);
+    network.resolve(new Response("live tasks"));
+    await expect((await reload.response).text()).resolves.toBe("live tasks");
+  });
+
+  it("keeps a probe bounded and quiet while the page is unreachable", async () => {
+    const worker = loadWorker({
+      // A stalled request that rejects only when the probe aborts it, as browsers do.
+      fetch: (_request, init) =>
+        new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener("abort", () =>
+            reject(new DOMException("Aborted", "AbortError"))
+          );
+        })
+    });
+    const probe = worker.message({ type: "uredan:navigation-probe", path: "/planner" });
+    await vi.advanceTimersByTimeAsync(10_000);
+    await probe;
+    expect(worker.client.postMessage).not.toHaveBeenCalled();
+  });
+
+  it("probes only same-origin shell paths", async () => {
+    const worker = loadWorker();
+    for (const path of ["/settings/profile", "//example.com/tasks", "tasks/today"]) {
+      await worker.message({ type: "uredan:navigation-probe", path });
+    }
+    expect(worker.fetcher).not.toHaveBeenCalled();
+    expect(worker.client.postMessage).not.toHaveBeenCalled();
+  });
+
+  it("falls back to the Tasks shell at once when the network fails", async () => {
+    const worker = loadWorker({
+      fetch: async () => {
+        throw new TypeError("Failed to fetch");
+      }
+    });
+    await seedShell(worker);
+
+    const navigation = worker.navigate("/tasks/today");
     await expect((await navigation.response).text()).resolves.toBe("tasks shell");
     await navigation.waits();
     expect(worker.client.postMessage).not.toHaveBeenCalled();
@@ -304,7 +401,9 @@ describe("service worker install and activation", () => {
     const worker = loadWorker({
       fetch: async (request) =>
         new Response("<html></html>", {
-          status: request.url.endsWith("/offline/tasks") ? 500 : 200
+          status: (typeof request === "string" ? request : request.url).endsWith("/offline/tasks")
+            ? 500
+            : 200
         })
     });
 

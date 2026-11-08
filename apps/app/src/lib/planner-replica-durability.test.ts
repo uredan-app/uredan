@@ -346,6 +346,46 @@ describe("planner replica storage durability", () => {
     });
     replica.close();
   });
+
+  it("waits for the persistence check before warning, and never warns for persisted storage", async () => {
+    for (const persistedStorage of [false, true]) {
+      const databaseName = `replica-stale-pending-check-${crypto.randomUUID()}`;
+      let now = new Date(instant);
+      let answerPersistenceCheck!: () => void;
+      const persistenceChecked = new Promise<void>((resolve) => {
+        answerPersistenceCheck = resolve;
+      });
+      const storageDurability: StorageDurabilityEnvironment = {
+        storage: {
+          persist: vi.fn(async () => false),
+          persisted: vi.fn(async () => {
+            await persistenceChecked;
+            return persistedStorage;
+          }),
+          estimate: vi.fn(async () => ({ usage: 1, quota: 2 }))
+        },
+        userAgent: "Mozilla/5.0 Chrome/140.0"
+      };
+      const replica = await offlineReplicaWithPendingPatch(databaseName, {
+        now: () => now,
+        storageDurability
+      });
+      now = new Date(Date.parse(instant) + 4 * 24 * 60 * 60_000);
+      await replica.sync();
+      // The queued change is old, but persistence is not known yet: no flash.
+      expect(replica.getSnapshot()).toMatchObject({
+        storageDiagnostics: null,
+        durabilityWarning: null
+      });
+
+      answerPersistenceCheck();
+      await vi.waitFor(() => expect(replica.getSnapshot().storageDiagnostics).toBeTruthy());
+      expect(replica.getSnapshot().durabilityWarning).toBe(
+        persistedStorage ? null : STALE_OUTBOX_WARNING_MESSAGE
+      );
+      replica.close();
+    }
+  });
 });
 
 describe("planner replica tabs on different projection versions", () => {
