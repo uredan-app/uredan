@@ -11,7 +11,9 @@ export const PRODUCTION_WEB_ORIGIN = "https://uredan.com";
 export const DEPLOYED_TARGETS = Object.freeze(["production", "preview"]);
 export const ALL_TARGETS = Object.freeze(["production", "preview", "development"]);
 
-// Management credentials are CI-only and must never join APP_VARIABLES.
+// ADR 0054 permits only the dedicated, project-bound account-deletion key in
+// application runtime. CI and human operations retain separately authorized
+// credentials; actual recovery actions remain human-only.
 export const PREVIEW_CLEANUP_ENVIRONMENT = Object.freeze({
   name: "preview-cleanup",
   secret: "NEON_PREVIEW_CLEANUP_API_KEY"
@@ -76,6 +78,22 @@ const APP_VARIABLES = Object.freeze([
     provisioning: "integration",
     requiredIn: ["production"],
     format: "https-url"
+  }),
+  variable("UREDAN_ACCOUNT_DELETION_NEON_PROJECT_ID", {
+    isolation: "environment-specific",
+    requiredIn: DEPLOYED_TARGETS,
+    pinned: {
+      production: "lively-firefly-04728120",
+      preview: "frosty-sunset-76415945",
+      development: "frosty-sunset-76415945"
+    }
+  }),
+  variable("UREDAN_ACCOUNT_DELETION_NEON_API_KEY", {
+    isolation: "environment-specific",
+    requiredIn: DEPLOYED_TARGETS,
+    distinct: "required",
+    minimumLength: MINIMUM_SECRET_LENGTH,
+    secret: true
   }),
   variable("NEON_AUTH_COOKIE_SECRET", {
     isolation: "environment-specific",

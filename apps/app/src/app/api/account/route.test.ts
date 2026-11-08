@@ -14,6 +14,7 @@ const accountMocks = vi.hoisted(() => ({
   beginCalendarConnectionsForAccountDeletion: vi.fn(),
   clearCalendarConnectionsForAccountDeletion: vi.fn(),
   deleteCurrentAuthUser: vi.fn(),
+  prepareCurrentAuthUserDeletion: vi.fn(),
   enforceRateLimit: vi.fn(),
   finalizeTaskAttachmentAccountDeletion: vi.fn(),
   getReadablePlannerContext: vi.fn(),
@@ -33,7 +34,8 @@ vi.mock("@uredan/auth/server", async (importOriginal) => {
   const original = await importOriginal<typeof AuthServerModule>();
   return {
     ...original,
-    deleteCurrentAuthUser: accountMocks.deleteCurrentAuthUser
+    deleteCurrentAuthUser: accountMocks.deleteCurrentAuthUser,
+    prepareCurrentAuthUserDeletion: accountMocks.prepareCurrentAuthUserDeletion
   };
 });
 
@@ -153,10 +155,11 @@ function deletionRequest(): Request {
   });
 }
 
-describe("account deletion MCP cleanup", () => {
+describe("account deletion safety and connected access cleanup", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     accountMocks.isMockAuthMode.mockReturnValue(false);
+    accountMocks.prepareCurrentAuthUserDeletion.mockResolvedValue({ deleteCurrentUser: vi.fn() });
     accountMocks.prepareTaskAttachmentAccountDeletion.mockResolvedValue(undefined);
     accountMocks.finalizeTaskAttachmentAccountDeletion.mockResolvedValue(undefined);
     accountMocks.getViewerSession.mockResolvedValue({
@@ -170,9 +173,7 @@ describe("account deletion MCP cleanup", () => {
     });
     accountMocks.validPlannerSyncScopeToken.mockReturnValue(true);
     accountMocks.enforceRateLimit.mockResolvedValue(undefined);
-    accountMocks.getReadablePlannerContext.mockResolvedValue({
-      subscription: { stripeSubscriptionId: "sub_123" }
-    });
+    accountMocks.getReadablePlannerContext.mockResolvedValue({});
     accountMocks.beginCalendarConnectionsForAccountDeletion.mockResolvedValue({
       claimToken: deletionClaimToken,
       claimExpiresAt: new Date("2026-08-09T15:05:00.000Z"),
@@ -298,6 +299,100 @@ describe("account deletion MCP cleanup", () => {
       deletionClaimToken
     );
   });
+
+  it("preserves recovery after Auth rejection and safely retries the same signed-in intent", async () => {
+    accountMocks.deleteCurrentAuthUser.mockRejectedValueOnce(new Error("Auth deletion rejected"));
+
+    expect((await DELETE(deletionRequest())).status).toBe(500);
+    expect(accountMocks.finalizeTaskAttachmentAccountDeletion).not.toHaveBeenCalled();
+    expect(accountMocks.clearCalendarConnectionsForAccountDeletion).toHaveBeenCalledWith(
+      ownerId,
+      deletionClaimToken
+    );
+
+    expect((await DELETE(deletionRequest())).status).toBe(204);
+    expect(accountMocks.deleteCurrentAuthUser).toHaveBeenCalledTimes(2);
+    expect(accountMocks.prepareTaskAttachmentAccountDeletion).toHaveBeenCalledTimes(2);
+    expect(accountMocks.finalizeTaskAttachmentAccountDeletion).toHaveBeenCalledOnce();
+    expect(accountMocks.clearCalendarConnectionsForAccountDeletion).toHaveBeenCalledOnce();
+  });
+
+  it("does not attempt to undo identity deletion after attachment finalization fails", async () => {
+    accountMocks.finalizeTaskAttachmentAccountDeletion.mockRejectedValueOnce(
+      new Error("queue unavailable")
+    );
+
+    expect((await DELETE(deletionRequest())).status).toBe(500);
+    expect(accountMocks.deleteCurrentAuthUser).toHaveBeenCalledOnce();
+    expect(accountMocks.prepareTaskAttachmentAccountDeletion).toHaveBeenCalledWith(ownerId);
+    expect(accountMocks.clearCalendarConnectionsForAccountDeletion).not.toHaveBeenCalled();
+  });
+
+  it("rejects a missing session before any cleanup", async () => {
+    accountMocks.getViewerSession.mockResolvedValue(null);
+
+    expect((await DELETE(deletionRequest())).status).toBe(401);
+    expect(accountMocks.beginCalendarConnectionsForAccountDeletion).not.toHaveBeenCalled();
+    expect(accountMocks.deleteCurrentAuthUser).not.toHaveBeenCalled();
+  });
+
+  it("rejects an account or session switch before any cleanup", async () => {
+    accountMocks.validPlannerSyncScopeToken.mockReturnValue(false);
+
+    expect((await DELETE(deletionRequest())).status).toBe(409);
+    expect(accountMocks.beginCalendarConnectionsForAccountDeletion).not.toHaveBeenCalled();
+    expect(accountMocks.deleteCurrentAuthUser).not.toHaveBeenCalled();
+  });
+
+  it("rejects a foreign origin before looking up an account", async () => {
+    const request = deletionRequest();
+    request.headers.set("origin", "https://other.example");
+
+    expect((await DELETE(request)).status).toBe(403);
+    expect(accountMocks.getViewerSession).not.toHaveBeenCalled();
+    expect(accountMocks.deleteCurrentAuthUser).not.toHaveBeenCalled();
+  });
+
+  it("does not accept client-supplied ownership", async () => {
+    const request = new Request(deletionRequest(), {
+      body: JSON.stringify({ scopeToken: "a".repeat(64), ownerId })
+    });
+
+    expect((await DELETE(request)).status).toBe(400);
+    expect(accountMocks.beginCalendarConnectionsForAccountDeletion).not.toHaveBeenCalled();
+    expect(accountMocks.deleteCurrentAuthUser).not.toHaveBeenCalled();
+  });
+
+  it("reports an uncertain identity mutation without claiming safe retry or rollback", async () => {
+    const { AccountDeletionUnconfirmedError } = await import("@uredan/auth/server");
+    accountMocks.deleteCurrentAuthUser.mockRejectedValueOnce(new AccountDeletionUnconfirmedError());
+    const response = await DELETE(deletionRequest());
+    expect(response.status).toBe(503);
+    expect(await response.json()).toEqual({
+      error:
+        "Account deletion could not be confirmed. Reconnect and check your account before trying again."
+    });
+    expect(accountMocks.finalizeTaskAttachmentAccountDeletion).not.toHaveBeenCalled();
+  });
+
+  it.each(["configuration", "freshness"])(
+    "stops %s preflight before local cleanup",
+    async (failure) => {
+      const { AccountDeletionUnavailableError, AccountDeletionSessionError } =
+        await import("@uredan/auth/server");
+      accountMocks.prepareCurrentAuthUserDeletion.mockRejectedValueOnce(
+        failure === "freshness"
+          ? new AccountDeletionSessionError()
+          : new AccountDeletionUnavailableError()
+      );
+      const response = await DELETE(deletionRequest());
+      expect(response.status).toBe(failure === "freshness" ? 403 : 503);
+      expect(accountMocks.beginCalendarConnectionsForAccountDeletion).not.toHaveBeenCalled();
+      expect(accountMocks.revokeCalendarConnectionsForAccountDeletion).not.toHaveBeenCalled();
+      expect(accountMocks.deleteCurrentAuthUser).not.toHaveBeenCalled();
+      expect(accountMocks.prepareTaskAttachmentAccountDeletion).not.toHaveBeenCalled();
+    }
+  );
 
   it("does not launch a second cleanup when another account deletion owns the fence", async () => {
     accountMocks.beginCalendarConnectionsForAccountDeletion.mockResolvedValue(null);

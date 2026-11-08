@@ -34,25 +34,32 @@ receives security fixes.
 - Production and nonproduction WorkOS resources, clients, grants, and secrets
   are isolated. Partial MCP configuration fails closed.
 
-### Billing
+### Account lifecycle
 
-- Stripe secret keys and webhook secrets are server-only.
-- Only server-defined plan keys can select a price.
-- Verify the signature against the unmodified webhook body before parsing or
-  processing it.
-- Store each event ID once and make processing safe to replay.
-- Checkout redirects never grant an entitlement.
-- Trial and subscription write access is enforced at every server mutation.
-- Account deletion confirms renewable-subscription cancellation and connected
-  MCP-client revocation before deleting product or identity data.
+- Free alpha access has no payment or cancellation dependency under ADR 0053.
+  Dormant billing schema and versioned export fields cannot enable charging.
+- Account deletion validates same-origin, owner/session-bound intent, revokes
+  connected authority, and prepares durable attachment cleanup before asking
+  Neon Auth to remove the identity. Generic Auth proxy deletion paths are
+  blocked. ADR 0054 accepts one dedicated project-scoped Neon Editor key per
+  environment for this exact adapter. The owner explicitly approved its
+  broader standing branch, database-role and restore authority on 2026-11-08.
+  The application allowlist is not a provider permission restriction. Actual
+  restores/drills remain human-only, with ephemeral database roles and no
+  recovery data-plane routing. Only verified deletion completion is success;
+  no browser can select a target or invoke broader management operations.
+- Auth rejection preserves identity and canonical planner records; connections
+  already removed are not restored. A lost response is unconfirmed, not proof
+  of rollback. See [account deletion proof](docs/account-deletion.md).
 
 ### Application and data
 
 - Validate untrusted input at server boundaries and use parameterized database
   access.
-- Task notes are plain text in the MVP; never render them as untrusted HTML.
+- Render task Markdown through the constrained product renderer; never render
+  task content as untrusted HTML.
 - Apply CSRF and same-origin protections to state-changing browser requests.
-- Rate-limit sign-in, task mutation, checkout, webhook, account deletion, and
+- Rate-limit sign-in, task mutation, provider webhook, account deletion, and
   cron endpoints appropriately. MCP additionally limits unauthenticated source
   traffic and independent owner-plus-client read, write, and delete budgets
   through privacy-preserving Postgres keys.
@@ -64,9 +71,12 @@ receives security fixes.
 - Never edit Neon Auth's managed schema from a product migration.
 - Rehearse production recovery under the contract in
   [docs/recovery.md](docs/recovery.md). A restore holds production data, so a
-  drill creates a recovery branch from history that no deployment can reach,
-  never restores the production branch in place, uses an ephemeral role revoked
-  at teardown, and ends in rotation. Commit only a drill date, restore point,
+  drill creates a recovery branch from history that no hosted database/Auth
+  configuration or app data-plane route may reach, never restores the production
+  branch in place, uses an ephemeral database role revoked at teardown, and ends
+  in rotation. ADR 0054's dedicated production Editor key can reach recovery
+  branches through the provider control plane; it does not authorize use of
+  those broader powers. Commit only a drill date, restore point,
   evidence version, digest, verdict, and teardown state; never a connection
   string, endpoint id, row count, owner id, or task content.
 - An MCP request may omit `Origin` for a native client. A present origin must

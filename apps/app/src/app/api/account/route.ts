@@ -1,4 +1,9 @@
-import { deleteCurrentAuthUser } from "@uredan/auth/server";
+import {
+  AccountDeletionSessionError,
+  AccountDeletionUnavailableError,
+  deleteCurrentAuthUser,
+  prepareCurrentAuthUserDeletion
+} from "@uredan/auth/server";
 import { McpProviderError } from "@uredan/mcp";
 import { z } from "zod";
 
@@ -97,6 +102,10 @@ export async function DELETE(request: Request): Promise<Response> {
       ownerId: session.user.id
     });
     await getReadablePlannerContext(request.headers);
+    const identityDeletion = await prepareCurrentAuthUserDeletion({
+      requestHeaders: request.headers,
+      expectedSession: session
+    });
     const calendarDeletionClaim = await beginCalendarConnectionsForAccountDeletion(session.user.id);
     if (!calendarDeletionClaim) {
       return Response.json(
@@ -116,7 +125,7 @@ export async function DELETE(request: Request): Promise<Response> {
     await revokeSlackBindingsForAccountDeletion(session.user.id);
     await revokeMcpAccessForAccountDeletion(session.user.id);
     await prepareTaskAttachmentAccountDeletion(session.user.id);
-    await deleteCurrentAuthUser({ requestHeaders: request.headers });
+    await deleteCurrentAuthUser({ provider: identityDeletion });
     identityDeleted = true;
     await finalizeTaskAttachmentAccountDeletion(session.user.id);
 
@@ -131,6 +140,18 @@ export async function DELETE(request: Request): Promise<Response> {
       } catch (clearError) {
         return routeError(clearError);
       }
+    }
+    if (
+      error instanceof AccountDeletionSessionError ||
+      error instanceof AccountDeletionUnavailableError
+    ) {
+      return Response.json(
+        { error: error.message },
+        {
+          status: error instanceof AccountDeletionSessionError ? 403 : 503,
+          headers: { "Cache-Control": "no-store" }
+        }
+      );
     }
     if (error instanceof McpProviderError || error instanceof McpSettingsUnavailableError) {
       return mcpCleanupUnavailableResponse();
