@@ -139,12 +139,18 @@ test("public pages remain usable by keyboard and on narrow screens in both appea
   );
   test.setTimeout(180_000);
   await page.emulateMedia({ reducedMotion: "reduce" });
+  const visitedPaths = new Set<string>();
   for (const colorScheme of ["light", "dark"] as const) {
     await page.emulateMedia({ colorScheme });
     for (const pathname of representativePaths) {
-      expect(
-        (await page.goto(`${webUrl}${pathname}`, { waitUntil: "domcontentloaded" }))?.status()
-      ).toBe(200);
+      const response = await page.goto(`${webUrl}${pathname}`, { waitUntil: "domcontentloaded" });
+      if (visitedPaths.has(pathname)) {
+        // WebKit exposes a valid 304 when revalidating an already rendered document.
+        expect([200, 304]).toContain(response?.status());
+      } else {
+        expect(response?.status()).toBe(200);
+      }
+      visitedPaths.add(pathname);
       // Safari's default link-navigation setting uses Option+Tab for links.
       await page.keyboard.press(testInfo.project.name.startsWith("webkit-") ? "Alt+Tab" : "Tab");
       await expect(page.getByRole("link", { name: "Skip to content" })).toBeFocused();
