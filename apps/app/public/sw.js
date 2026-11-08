@@ -175,16 +175,11 @@ function unavailableResponse() {
   });
 }
 
+// Both shells stay fully offline even when the browser is online, so either may
+// replace a stalled navigation after the timeout.
 function offlineShellFor(pathname) {
-  if (pathname === "/planner" || pathname.startsWith("/planner/")) {
-    return { url: OFFLINE_PLANNER_URL, timeout: true };
-  }
-  // Interim guard: the Tasks client does not yet keep a shell that is served while
-  // the browser is online fully offline, so Tasks falls back only when the network
-  // fails, never on the timeout.
-  if (pathname === "/tasks" || pathname.startsWith("/tasks/")) {
-    return { url: OFFLINE_TASKS_URL, timeout: false };
-  }
+  if (pathname === "/planner" || pathname.startsWith("/planner/")) return OFFLINE_PLANNER_URL;
+  if (pathname === "/tasks" || pathname.startsWith("/tasks/")) return OFFLINE_TASKS_URL;
   return null;
 }
 
@@ -211,12 +206,12 @@ async function notifyNavigationRecovered(event, pathname) {
   }
 }
 
-async function respondToShellNavigation(networkResponse, shell, pathname, navigation) {
+async function respondToShellNavigation(networkResponse, shellUrl, pathname, navigation) {
   const fallback = async () =>
-    (await cachedDocument(shell.url)) ??
+    (await cachedDocument(shellUrl)) ??
     (await cachedDocument(OFFLINE_URL)) ??
     unavailableResponse();
-  if (!shell.timeout || navigationRecovered(pathname)) return networkResponse.catch(fallback);
+  if (navigationRecovered(pathname)) return networkResponse.catch(fallback);
 
   let settled = null;
   const networkOutcome = networkResponse.then(
@@ -233,7 +228,7 @@ async function respondToShellNavigation(networkResponse, shell, pathname, naviga
   if (outcome.response) return outcome.response;
   if (outcome.failed) return fallback();
 
-  const cachedShell = await cachedDocument(shell.url);
+  const cachedShell = await cachedDocument(shellUrl);
   // The response may have arrived during the cache lookup. Serving the shell then
   // would leave the user offline with no recovery message, so prefer it.
   if (settled?.response) return settled.response;
@@ -351,8 +346,8 @@ self.addEventListener("fetch", (event) => {
   if (event.request.mode !== "navigate") return;
 
   const networkResponse = fetch(event.request);
-  const shell = offlineShellFor(requestUrl.pathname);
-  if (!shell) {
+  const shellUrl = offlineShellFor(requestUrl.pathname);
+  if (!shellUrl) {
     event.respondWith(
       networkResponse.catch(
         async () => (await cachedDocument(OFFLINE_URL)) ?? unavailableResponse()
@@ -363,7 +358,7 @@ self.addEventListener("fetch", (event) => {
 
   const navigation = { servedShellAfterTimeout: false };
   event.respondWith(
-    respondToShellNavigation(networkResponse, shell, requestUrl.pathname, navigation)
+    respondToShellNavigation(networkResponse, shellUrl, requestUrl.pathname, navigation)
   );
   event.waitUntil(
     networkResponse

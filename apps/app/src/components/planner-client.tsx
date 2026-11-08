@@ -7194,6 +7194,7 @@ export function PlannerClient({
                 replicaSnapshot.conflicts.filter((item) => item.status !== "paused").length
               }
               storageError={replicaSnapshot.storageError}
+              durabilityWarning={replicaSnapshot.durabilityWarning}
               onRetry={retryReplicaSync}
               onReview={reviewReplicaConflicts}
               reviewOpen={syncReviewOpen}

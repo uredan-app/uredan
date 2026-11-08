@@ -3,7 +3,7 @@
 import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { TaskCardProps, TaskComposerProps } from "@uredan/ui";
+import { notifications, type TaskCardProps, type TaskComposerProps } from "@uredan/ui";
 import type { PlannerReplica, PlannerReplicaOptions } from "@/lib/planner-replica";
 import {
   entitlement,
@@ -357,5 +357,103 @@ describe("Task Library server pages with a live replica outbox", () => {
     ]);
     expect(visibleIds()).toEqual([second.id, created.id]);
     expect(container.textContent).toContain("Server renamed creation");
+  });
+});
+
+describe("the offline Tasks shell served while the browser is online", () => {
+  const saved = task({ title: "Saved on this device", createdAt: "2026-07-27T12:00:00.000Z" });
+
+  it("reads only the device replica and never syncs or records a shared sync error", async () => {
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    vi.stubGlobal("indexedDB", indexedDB);
+    vi.stubGlobal("IDBKeyRange", IDBKeyRange);
+    // The service worker served the shell after a slow navigation: the browser is online.
+    vi.spyOn(navigator, "onLine", "get").mockReturnValue(true);
+    vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
+    window.history.replaceState({}, "", "/tasks/all");
+    const errorToast = vi.spyOn(notifications, "error");
+    const databaseName = `task-library-shell-${crypto.randomUUID()}`;
+    const { createPlannerReplica } =
+      await vi.importActual<typeof import("@/lib/planner-replica")>("@/lib/planner-replica");
+
+    // An earlier online session left a synced replica on this device.
+    const seed = createPlannerReplica(
+      options(databaseName, {
+        fetch: vi.fn(async () =>
+          jsonResponse(response({ changes: [{ kind: "upsert", revision: "1", task: saved }] }))
+        ) as typeof fetch
+      })
+    );
+    await seed.initialize();
+    await seed.sync();
+    seed.close();
+
+    // A failing server would record `lastError` if the shell ever synced.
+    const shellSync = vi.fn(async () => new Response("Unauthorized", { status: 401 }));
+    const { online: _online, ...shellOptions } = options(databaseName, {
+      fetch: shellSync as typeof fetch
+    });
+    injected.replicas = [];
+    injected.replicaOptions = shellOptions;
+    const serverRead = vi.fn(async () => {
+      throw new Error("The offline shell must not reach the server.");
+    });
+    vi.stubGlobal("fetch", serverRead);
+
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    try {
+      await act(async () => {
+        root.render(
+          <TasksClient
+            initialTasks={[]}
+            initialView="all"
+            initialCompletion="active"
+            today="2026-07-28"
+            timeZone="Europe/Zagreb"
+            mode="live"
+            entitlement={entitlement}
+            user={{ id: ownerId, name: "Test owner", email: "owner@example.test" }}
+            offlineReplicaOwnerId={ownerId}
+            offlineRestore
+          />
+        );
+      });
+      const replica = injected.replicas[0]!;
+      await vi.waitFor(async () => {
+        await act(async () => undefined);
+        expect(container.textContent).toContain(saved.title);
+      });
+
+      const create = container.querySelector<HTMLButtonElement>("[data-test-create-task]");
+      expect(create?.disabled).toBe(false);
+      await act(async () => create!.click());
+      await vi.waitFor(() => expect(replica.getSnapshot().pendingCount).toBe(1));
+
+      // Reconnect-style events that drain a normal page change nothing here.
+      await act(async () => {
+        window.dispatchEvent(new Event("focus"));
+        document.dispatchEvent(new Event("visibilitychange"));
+      });
+      await act(async () => replica.sync());
+
+      expect(replica.getSnapshot()).toMatchObject({
+        phase: "offline",
+        pendingCount: 1,
+        syncError: null
+      });
+      expect(shellSync).not.toHaveBeenCalled();
+      expect(serverRead).not.toHaveBeenCalled();
+      expect(errorToast).not.toHaveBeenCalled();
+    } finally {
+      await act(async () => {
+        for (const replica of injected.replicas) await replica.purge();
+        root.unmount();
+      });
+      container.remove();
+      vi.unstubAllGlobals();
+      vi.restoreAllMocks();
+    }
   });
 });

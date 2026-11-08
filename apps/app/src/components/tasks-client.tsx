@@ -546,6 +546,20 @@ export function sameDayReplicaPlacement(
   };
 }
 
+const OFFLINE_SHELL_SERVER_MESSAGE =
+  "Connect to load this view. Tasks saved on this device are still available.";
+
+/** Resolves the global at call time, so a stable reference still follows a replaced `fetch`. */
+const networkFetch: typeof fetch = (input, init) => fetch(input, init);
+
+/**
+ * The offline Tasks shell reads only this device (ADR 0010). Its automatic server reads fail
+ * before they reach the network, as they do with no connection, so each loader keeps its
+ * offline behavior and the shell sends no request even when the browser is online.
+ */
+const offlineShellFetch: typeof fetch = () =>
+  Promise.reject(new TypeError(OFFLINE_SHELL_SERVER_MESSAGE));
+
 const MAX_CUSTOM_ICON_BYTES = 128 * 1024;
 const CUSTOM_ICON_TYPES = new Set(["image/png", "image/jpeg", "image/webp"]);
 const CUSTOM_ICON_REJECTED_MESSAGE = "Use a PNG, JPEG, or WebP icon no larger than 128 KB.";
@@ -625,6 +639,8 @@ export function TasksClient({
   offlineRestore = false
 }: TasksClientProps) {
   const router = useRouter();
+  // Every automatic server read goes through this; mutations already wait for `online`.
+  const serverFetch = offlineRestore ? offlineShellFetch : networkFetch;
   const productShell = useAuthenticatedProductShell();
   const {
     braindumpCollapsed,
@@ -1277,14 +1293,17 @@ export function TasksClient({
         mode: offlineCaptureEnabled ? "live" : "mock",
         initialTasks,
         entitlement,
-        syncScopeToken: offlineCaptureEnabled ? offlineReplicaSessionBinding : null
+        syncScopeToken: offlineCaptureEnabled ? offlineReplicaSessionBinding : null,
+        // The shell never syncs, so it never records a sync failure that live tabs would read.
+        online: offlineRestore ? () => false : undefined
       }),
     [
       entitlement,
       initialTasks,
       offlineCaptureEnabled,
       offlineReplicaOwnerId,
-      offlineReplicaSessionBinding
+      offlineReplicaSessionBinding,
+      offlineRestore
     ]
   );
   const localReplicaSnapshot = useSyncExternalStore(
@@ -1310,6 +1329,7 @@ export function TasksClient({
     replica: quickAddReplica,
     authenticatedOnlineBefore: offlineCaptureEnabled,
     canWrite: offlineCaptureEnabled && entitlement.canWrite,
+    forceOffline: offlineRestore,
     onSyncedTask: mergeSyncedOfflineTask
   });
   const quickAddOffline = mode === "live" && !offlineQuickAdd.online;
@@ -1870,7 +1890,7 @@ export function TasksClient({
             const pageWindow = await loadTaskPageWindow(
               parameters,
               loadedTaskPageCountRef.current,
-              fetch,
+              serverFetch,
               controller.signal
             );
             loadedTasks = pageWindow.tasks;
@@ -1881,7 +1901,7 @@ export function TasksClient({
             const pageWindow = await loadTaskPageWindow(
               parameters,
               options.pageCount ?? requestedTaskPageCountRef.current,
-              fetch,
+              serverFetch,
               controller.signal
             );
             loadedTasks = pageWindow.tasks;
@@ -1890,14 +1910,14 @@ export function TasksClient({
             loadedPageCount = pageWindow.loadedPageCount;
           } else {
             const payload = await readJson<TaskPagePayload>(
-              await fetch(`/api/task-system/tasks?${parameters}`, {
+              await serverFetch(`/api/task-system/tasks?${parameters}`, {
                 cache: "no-store",
                 signal: controller.signal
               })
             );
             loadedTasks = await enrichPlannerTasksWithStatuses(
               payload.tasks.map(taskSystemTaskToPlannerTask),
-              fetch
+              serverFetch
             );
             loadedNextCursor = payload.nextCursor;
             loadedTotal = payload.total;
@@ -1990,6 +2010,7 @@ export function TasksClient({
       priorityFilters,
       query,
       selectedView,
+      serverFetch,
       sort,
       today
     ]
@@ -2035,7 +2056,7 @@ export function TasksClient({
           attachments: ClientTaskAttachment[];
           nextCursor: string | null;
           total: number;
-        }>(await fetch(`/api/task-attachments?${parameters}`, { cache: "no-store" }));
+        }>(await serverFetch(`/api/task-attachments?${parameters}`, { cache: "no-store" }));
         setFileItems((current) =>
           options.append
             ? [
@@ -2058,7 +2079,7 @@ export function TasksClient({
         setTaskViewLoadResolved(true);
       }
     },
-    [fileCategory, mode, query, selectedView]
+    [fileCategory, mode, query, selectedView, serverFetch]
   );
 
   useEffect(() => {
@@ -2098,7 +2119,7 @@ export function TasksClient({
       if (cancelled) return;
       void loadEveryTaskPage(
         new URLSearchParams({ view: "all", placement: "unscheduled", completion: "active" }),
-        (input, init) => fetch(input, { ...init, signal: controller.signal })
+        (input, init) => serverFetch(input, { ...init, signal: controller.signal })
       )
         .then((loaded) => {
           if (controller.signal.aborted) return;
@@ -2129,7 +2150,13 @@ export function TasksClient({
       cancelled = true;
       controller.abort();
     };
-  }, [braindumpRefreshRevision, localReplicaSnapshot.initialized, mode, refreshRevision]);
+  }, [
+    braindumpRefreshRevision,
+    localReplicaSnapshot.initialized,
+    mode,
+    refreshRevision,
+    serverFetch
+  ]);
 
   useEffect(() => {
     void tasks;
@@ -2146,7 +2173,8 @@ export function TasksClient({
   /**
    * Report a failed catalog refresh only when it changes what the owner can do: with a catalog
    * saved on this device, an offline failure is silent and an online one says the saved catalog
-   * is in use (LF-26).
+   * is in use (LF-26). The offline shell has no server to refresh from, so it never reports one:
+   * its saved tasks stay visible even when no catalog was saved.
    */
   const reportCatalogRefreshFailure = useCallback(
     (
@@ -2161,6 +2189,7 @@ export function TasksClient({
         .catch(() => null)
         .then((catalog) => {
           onCatalog?.(catalog);
+          if (offlineRestore) return;
           const message = catalogRefreshFailureNotice({
             cached: catalog !== null,
             offline,
@@ -2170,7 +2199,7 @@ export function TasksClient({
           if (message) setError(message);
         });
     },
-    [quickAddReplica]
+    [offlineRestore, quickAddReplica]
   );
 
   useEffect(() => {
@@ -2185,7 +2214,7 @@ export function TasksClient({
     });
     void Promise.all(
       ["false", "true"].map((archived) =>
-        fetch(`/api/task-system/lists?archived=${archived}`, {
+        serverFetch(`/api/task-system/lists?archived=${archived}`, {
           cache: "no-store",
           signal: controller.signal
         }).then((response) => readJson<{ lists: TaskLibraryList[] }>(response))
@@ -2231,7 +2260,14 @@ export function TasksClient({
       cancelled = true;
       controller.abort();
     };
-  }, [mode, quickAddReplica, refreshRevision, reportCatalogRefreshFailure, selectedView]);
+  }, [
+    mode,
+    quickAddReplica,
+    refreshRevision,
+    reportCatalogRefreshFailure,
+    selectedView,
+    serverFetch
+  ]);
 
   useEffect(() => {
     void refreshRevision;
@@ -2243,7 +2279,7 @@ export function TasksClient({
     const controller = new AbortController();
     void Promise.all(
       activeLists.map((list) =>
-        fetch(`/api/task-system/lists/${encodeURIComponent(list.id)}/labels?archived=false`, {
+        serverFetch(`/api/task-system/lists/${encodeURIComponent(list.id)}/labels?archived=false`, {
           cache: "no-store",
           signal: controller.signal
         }).then((response) => readJson<{ labels: TaskLibraryLabel[] }>(response))
@@ -2271,7 +2307,14 @@ export function TasksClient({
         );
       });
     return () => controller.abort();
-  }, [activeLists, mode, quickAddReplica, refreshRevision, reportCatalogRefreshFailure]);
+  }, [
+    activeLists,
+    mode,
+    quickAddReplica,
+    refreshRevision,
+    reportCatalogRefreshFailure,
+    serverFetch
+  ]);
 
   useEffect(() => {
     if (mode === "mock") {
@@ -2297,7 +2340,7 @@ export function TasksClient({
     const controller = new AbortController();
     if (refreshRevision === 0) setMetadataLoading(true);
     const request = (path: string) =>
-      fetch(path, {
+      serverFetch(path, {
         cache: "no-store",
         signal: controller.signal
       });
@@ -2337,7 +2380,7 @@ export function TasksClient({
       })
       .finally(() => setMetadataLoading(false));
     return () => controller.abort();
-  }, [mode, quickAddReplica, refreshRevision, reportCatalogRefreshFailure]);
+  }, [mode, quickAddReplica, refreshRevision, reportCatalogRefreshFailure, serverFetch]);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: navigation setters returned by the focused hook are stable.
   useEffect(() => {

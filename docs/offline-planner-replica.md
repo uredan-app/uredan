@@ -243,7 +243,8 @@ brief are in [docs/pwa.md](./pwa.md#local-first-durability-and-update-extension-
   `estimate()` usage and quota, rounded up to 64 KiB, in the in-memory
   `snapshot.storageDiagnostics`.
 - **Stale outbox.** `snapshot.durabilityWarning` is set when the oldest queued change is more
-  than three days old and storage is not persisted.
+  than three days old and storage is not persisted. The Planner sync notice shows it as a
+  persistent warning until those changes sync.
 - **`versionchange`.** The replica closes its connection with Dexie's auto-reopen disabled and
   sets `storageError` to a reload message. Committed records stay in IndexedDB, and later writes
   throw `PlannerReplicaStorageError` code `closed`. This is the only permanent storage state;

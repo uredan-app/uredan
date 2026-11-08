@@ -1,4 +1,11 @@
-import { expect, test, type Locator, type Page, type Request } from "@playwright/test";
+import {
+  expect,
+  test,
+  type BrowserContext,
+  type Locator,
+  type Page,
+  type Request
+} from "@playwright/test";
 
 import {
   APP_URL,
@@ -16,6 +23,7 @@ import {
   plannerComposer,
   runsQualityReferenceChecks
 } from "./helpers";
+import { WEEKLY_REVIEW_MOCK_COOKIE_NAME } from "../src/lib/weekly-review";
 
 const MOCK_USER_ID = "uredan-local-user";
 const MOCK_USER_EMAIL = "hello@uredan.local";
@@ -1331,6 +1339,176 @@ test("sends a revoked session to sign-in instead of the saved planner after a st
     await expect(
       page.getByRole("button", { name: "View details for Shape the day before it shapes you" })
     ).toHaveCount(0);
+  } finally {
+    releaseNavigation();
+    await context.unrouteAll({ behavior: "ignoreErrors" });
+  }
+});
+
+type LiveSyncFixture = {
+  /** Titles the fixture server has accepted, in upload order. */
+  accepted: string[];
+};
+
+/**
+ * Serves the mock planner with its live replica adapter enabled and answers its
+ * session and sync requests, as the synchronized planner of a signed-in owner.
+ * Context routes also see the service worker's navigation fetches in Chromium.
+ */
+async function serveLivePlannerSync(context: BrowserContext): Promise<LiveSyncFixture> {
+  const fixture: LiveSyncFixture = { accepted: [] };
+  await context.route(
+    (url) => url.pathname === "/planner" && !url.searchParams.has("_rsc"),
+    async (route) => {
+      const response = await route.fetch();
+      const body = (await response.text())
+        .replaceAll('\\"mode\\":\\"mock\\"', '\\"mode\\":\\"live\\"')
+        .replaceAll('\\"syncScopeToken\\":null', `\\"syncScopeToken\\":\\"${"a".repeat(64)}\\"`);
+      await route.fulfill({ response, body });
+    }
+  );
+  await context.route("**/api/sync/session", (route) =>
+    route.fulfill({ json: { ownerId: MOCK_USER_ID } })
+  );
+  let revision = 0;
+  await context.route("**/api/sync", async (route) => {
+    const request = route.request().postDataJSON() as {
+      mutations: Array<{ mutationId: string; kind: string; task?: { title: string } }>;
+    };
+    const results = request.mutations.map((item) => {
+      revision += 1;
+      if (item.kind === "create" && item.task) fixture.accepted.push(item.task.title);
+      return { mutationId: item.mutationId, status: "applied", revision: String(revision) };
+    });
+    await route.fulfill({
+      json: {
+        schemaVersion: 1,
+        results,
+        changes: [],
+        cursor: String(revision),
+        continuation: null,
+        hasMore: false,
+        serverNow: new Date().toISOString(),
+        entitlement: { state: "active", canWrite: true, writeEndsAt: null }
+      }
+    });
+  });
+  return fixture;
+}
+
+/** Every planner replica's recorded sync error on this origin. */
+async function storedSyncErrors(page: Page): Promise<unknown[]> {
+  return await page.evaluate(async () => {
+    const errors: unknown[] = [];
+    for (const { name } of await indexedDB.databases()) {
+      if (!name) continue;
+      const database = await new Promise<IDBDatabase>((resolve, reject) => {
+        const request = indexedDB.open(name);
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+      });
+      try {
+        if (!database.objectStoreNames.contains("meta")) continue;
+        const records = await new Promise<Array<Record<string, unknown>>>((resolve, reject) => {
+          const request = database.transaction("meta").objectStore("meta").getAll();
+          request.onsuccess = () => resolve(request.result as Array<Record<string, unknown>>);
+          request.onerror = () => reject(request.error);
+        });
+        for (const record of records) if (record.lastError) errors.push(record.lastError);
+      } finally {
+        database.close();
+      }
+    }
+    return errors;
+  });
+}
+
+test("keeps a Tasks shell served after a stalled navigation offline and silent", async ({
+  context,
+  page
+}, testInfo) => {
+  test.skip(
+    testInfo.project.name !== "chromium-desktop-1280",
+    "The live replica shell needs one production Chromium reference."
+  );
+
+  const sync = await serveLivePlannerSync(context);
+  await context.addCookies([
+    { name: WEEKLY_REVIEW_MOCK_COOKIE_NAME, value: "2026-07-27", url: APP_URL }
+  ]);
+  await page.goto(`${APP_URL}${PLANNER_PATH}`);
+  await expect(page.locator('[data-planner-ready="true"]')).toBeVisible();
+  await expect(page.getByRole("button", { name: "Sync details", exact: true })).toBeVisible();
+  await expect
+    .poll(
+      () =>
+        page.evaluate(async () => {
+          const registration = await navigator.serviceWorker.getRegistration("/");
+          return registration?.active?.state ?? "missing";
+        }),
+      { timeout: 15_000 }
+    )
+    .toBe("activated");
+  await expect
+    .poll(() =>
+      page.evaluate(async () => {
+        const entries = await Promise.all(
+          (await caches.keys()).map(async (name) => (await caches.open(name)).keys())
+        );
+        return entries.flat().map((entry) => new URL(entry.url).pathname);
+      })
+    )
+    .toContain("/offline/tasks");
+
+  let releaseNavigation: () => void = () => undefined;
+  const navigationReleased = new Promise<void>((resolve) => {
+    releaseNavigation = resolve;
+  });
+  // The connection reports online, but Tasks documents do not answer.
+  await context.route(
+    (url) => url.pathname.startsWith("/tasks") && !url.searchParams.has("_rsc"),
+    async (route) => {
+      await navigationReleased;
+      await route.continue().catch(() => undefined);
+    }
+  );
+  const shell = await context.newPage();
+  const shellApiRequests: string[] = [];
+  shell.on("request", (request: Request) => {
+    const { pathname } = new URL(request.url());
+    if (pathname.startsWith("/api/")) shellApiRequests.push(`${request.method()} ${pathname}`);
+  });
+  // A sync from the shell would fail and record its error for every tab.
+  await shell.route("**/api/sync", (route) =>
+    route.fulfill({ status: 401, json: { error: "Unauthorized" } })
+  );
+  try {
+    await shell.goto(`${APP_URL}/tasks/today`, { waitUntil: "commit", timeout: 15_000 });
+    await expect(shell.locator("html")).toHaveAttribute("data-uredan-offline-shell", "true");
+    await expect(shell.locator('[data-tasks-ready="true"]')).toBeVisible();
+    await expect(shell.getByRole("heading", { name: "Today", exact: true })).toBeVisible();
+
+    const composer = shell.getByRole("textbox", { name: "Add task to Today", exact: true });
+    await composer.fill("Captured in the slow-network shell");
+    await composer.press("Enter");
+    await expect(
+      shell.getByRole("button", {
+        name: "View details for Captured in the slow-network shell",
+        exact: true
+      })
+    ).toBeVisible();
+
+    // Focus and visibility changes drain a normal page; the shell stays local.
+    await shell.evaluate(() => {
+      window.dispatchEvent(new Event("focus"));
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    // The live tab uploads the shell's capture with its own verified session.
+    await expect.poll(() => sync.accepted).toContain("Captured in the slow-network shell");
+    expect(shellApiRequests).toEqual([]);
+    await expect(shell.locator('[data-sonner-toast][data-type="error"]')).toHaveCount(0);
+    await expect(page.locator('[data-sonner-toast][data-type="error"]')).toHaveCount(0);
+    expect(await storedSyncErrors(page)).toEqual([]);
   } finally {
     releaseNavigation();
     await context.unrouteAll({ behavior: "ignoreErrors" });

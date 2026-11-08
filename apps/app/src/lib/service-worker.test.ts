@@ -271,16 +271,34 @@ describe("service worker navigation fallback", () => {
     await expect((await retry.response).text()).resolves.toBe("live planner");
   });
 
-  it("never times out Tasks navigations, but falls back when the network fails", async () => {
+  it("serves the Tasks shell after the timeout and reports the late response", async () => {
     const network = deferred<Response>();
     const worker = loadWorker({ fetch: async () => network.promise });
     await seedShell(worker);
 
     const navigation = worker.navigate("/tasks/reminder/00000000-0000-4000-8000-000000000001");
-    await vi.advanceTimersByTimeAsync(10_000);
+    await vi.advanceTimersByTimeAsync(3_999);
     expect(navigation.settled()).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    await expect((await navigation.response).text()).resolves.toBe("tasks shell");
 
-    network.reject(new TypeError("Failed to fetch"));
+    network.resolve(new Response("live tasks"));
+    await navigation.waits();
+    expect(worker.client.postMessage).toHaveBeenCalledWith({
+      type: "uredan:navigation-recovered",
+      path: "/tasks/reminder/00000000-0000-4000-8000-000000000001"
+    });
+  });
+
+  it("falls back to the Tasks shell at once when the network fails", async () => {
+    const worker = loadWorker({
+      fetch: async () => {
+        throw new TypeError("Failed to fetch");
+      }
+    });
+    await seedShell(worker);
+
+    const navigation = worker.navigate("/tasks/today");
     await expect((await navigation.response).text()).resolves.toBe("tasks shell");
     await navigation.waits();
     expect(worker.client.postMessage).not.toHaveBeenCalled();

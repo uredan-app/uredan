@@ -17,6 +17,8 @@ type PlannerSyncNoticeProps = {
   pendingCount: number;
   conflictCount: number;
   storageError?: string | null;
+  /** Unsynced changes are old enough that browser eviction could lose them (LF-04). */
+  durabilityWarning?: string | null;
   onRetry: () => void;
   onReview: () => void;
   /** Reloads onto current code; the durable outbox survives it. */
@@ -27,7 +29,7 @@ type PlannerSyncNoticeProps = {
 const PLANNER_SYNC_NOTIFICATION_ID = "planner-sync-status";
 
 type PlannerSyncNotification = {
-  tone: "error" | "info";
+  tone: "error" | "warning" | "info";
   message: string;
   description?: string;
   action?: "retry" | "review" | "reload";
@@ -82,11 +84,12 @@ export function getPlannerSyncNotification({
   pendingCount,
   conflictCount,
   storageError,
+  durabilityWarning,
   reviewOpen = false,
   updateState = "current"
 }: Pick<
   PlannerSyncNoticeProps,
-  "phase" | "pendingCount" | "conflictCount" | "storageError" | "reviewOpen"
+  "phase" | "pendingCount" | "conflictCount" | "storageError" | "durabilityWarning" | "reviewOpen"
 > & { updateState?: PlannerSyncUpdateState }): PlannerSyncNotification | null {
   if (reviewOpen) return null;
   if (conflictCount > 0) {
@@ -111,8 +114,22 @@ export function getPlannerSyncNotification({
         pendingCount > 0
           ? `${changeLabel(pendingCount)} could not sync yet`
           : "Planner changes could not be checked",
-      description: safeStorageDescription(storageError),
+      description: safeStorageDescription(storageError ?? durabilityWarning),
       action: pendingCount > 0 && !storageError ? "review" : "retry",
+      persistent: true
+    };
+  }
+
+  // Old unsynced changes outrank routine status: eviction could lose them.
+  if (durabilityWarning) {
+    return {
+      tone: "warning",
+      message:
+        pendingCount > 0
+          ? `${changeLabel(pendingCount)} waiting to sync`
+          : "Changes waiting to sync",
+      description: safeStorageDescription(durabilityWarning),
+      ...(phase === "offline" ? {} : { action: "retry" as const }),
       persistent: true
     };
   }
@@ -136,6 +153,7 @@ export function PlannerSyncNotice({
   pendingCount,
   conflictCount,
   storageError,
+  durabilityWarning,
   onRetry,
   onReview,
   onReload = reloadPage,
@@ -167,6 +185,7 @@ export function PlannerSyncNotice({
         pendingCount,
         conflictCount,
         storageError,
+        durabilityWarning,
         reviewOpen,
         updateState: visibleUpdateState
       });
@@ -194,7 +213,15 @@ export function PlannerSyncNotice({
     };
 
     publish();
-  }, [conflictCount, pendingCount, phase, storageError, reviewOpen, visibleUpdateState]);
+  }, [
+    conflictCount,
+    durabilityWarning,
+    pendingCount,
+    phase,
+    storageError,
+    reviewOpen,
+    visibleUpdateState
+  ]);
 
   useEffect(
     () => () => {
