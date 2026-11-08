@@ -32,7 +32,7 @@ test("comparison hub, group, and representative guides reflect the current produ
     })
   ).toBeVisible();
   await expect(page.getByRole("heading", { level: 3, name: "Plan the day" })).toBeVisible();
-  await expect(page.getByText(/Uredan product details updated August 9, 2026/)).toBeVisible();
+  await expect(page.getByText(/Uredan product details updated November 8, 2026/)).toBeVisible();
   await expectNoDocumentOverflow(page);
   await expectNoAxeViolations(page);
 
@@ -52,7 +52,7 @@ test("comparison hub, group, and representative guides reflect the current produ
       /recurrence, timezone-aware reminders with opt-in background browser notifications, checklists/
     )
   ).toBeVisible();
-  await expect(page.getByText("Uredan updated August 9, 2026")).toBeVisible();
+  await expect(page.getByText("Uredan updated November 8, 2026")).toBeVisible();
   await expect(page.getByText(/There is no time limit/i)).toBeVisible();
   await expectNoDocumentOverflow(page);
   await expectNoAxeViolations(page);

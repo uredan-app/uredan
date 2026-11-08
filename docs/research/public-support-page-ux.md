@@ -2,6 +2,69 @@
 
 Date: 2026-08-25
 
+## Support and privacy operations extension — 2026-11-08
+
+The existing static support pattern still fits occasional account-access,
+privacy, and security requests. Revalidated the [Todoist public contact
+path](https://www.todoist.com/contact) and [Linear support
+page](https://linear.app/contact/support) on November 8: both retain help without
+requiring an authenticated product journey. Uredan's existing footer, legal
+shell, visible email address, and `mailto:` handoff remain the insertion point.
+No form, new destination, confirmation, or recurring step is needed. Ordinary
+planning still has a zero-step delta. Contact still takes footer → Support →
+email; a category-specific subject merely helps the recipient triage it.
+
+Code and existing render tests confirm the signed-out path is independent of
+planner authentication. Production route evidence in
+[`plugin-marketplaces.md`](../plugin-marketplaces.md) records the active
+`support@uredan.com` route in August; this is historical delivery evidence,
+not proof of a new response-time service level. On November 8 the operator
+confirmed that the address forwards to his working mailbox and that he handles
+these requests; the private forwarding address is not published.
+[`privacy-operations.md`](../privacy-operations.md) separates those operational
+checks and qualified legal review from implementation evidence. Legal operator
+identity and postal address were supplied directly by Aleksandar Toplek on
+November 8. Reviewed the supplied reference, Signalco's [privacy
+policy](https://www.signalco.io/legal/privacy-policy) and [terms of
+service](https://www.signalco.io/legal/terms-of-service): its service-specific
+processor list, payment provisions, and children policy are not Uredan evidence.
+Retain Uredan's existing legal-capacity rule; use the reference's Croatian-law
+choice with an explicit mandatory-consumer-rights safeguard. Qualified review
+and processor/transfer/retention signoff remain separate evidence gates; the
+implementation must not invent them.
+
+Keep one mailbox and add clearly labelled account-access, privacy-request,
+and security-report email links with fixed subjects. Reject creating unverified
+`privacy@` or `security@` aliases or requiring a support account. Preserve the
+same visible, copyable address and general contact action. Privacy requests
+explain proportionate identity verification without asking for credentials or
+identity documents in ordinary email. Export/deletion self-service stays in
+Settings → Account; signed-out people retain email recovery.
+
+The notice also needs to disclose the already installed UIER feedback loader
+and explicit feedback/page captures, current US-East processing, and delayed
+attachment deletion separately from account-record removal. Revalidated
+[UIER's toolbar documentation](https://github.com/signalco-io/uier/blob/main/packages/toolbar/README.md):
+ordinary visits fetch a loader/background account check; review and feedback
+can load the fuller UI. Do not describe the third-party integration as making
+no requests until submission. Brand guide, logo, Figtree, Stone tokens, native
+links, and existing information-shell spacing remain appropriate and unchanged.
+
+All new actions are native links with ordinary keyboard focus, touch, browser
+Back, and mail-client cancellation behavior. Nothing moves focus automatically.
+There is no fetch/mutation, loading, empty, disabled/read-only, optimistic
+rollback, destructive action, or motion to add. No shared primitive or MCP
+capability is introduced. The privacy guidance warns against confidential task
+content in email or page captures; no export is automatically attached.
+
+Verify the complete footer → Support → category email paths and Terms/Privacy
+links; assert subjects, visible address, free-alpha statements, sensitive-data
+warning, identity verification, infrastructure/feedback disclosures, and backup
+limits in render tests. Inspect desktop and 375 px light/dark layouts, keyboard
+focus and overflow against the existing shell. A local rendering proves layout,
+not actual email delivery, monitoring, legal review, or provider agreement
+coverage. Keep these separate in the PR and issue evidence.
+
 ## User outcome and frequency
 
 People need one public, unauthenticated place to ask for help with Uredan, including account access,

@@ -109,6 +109,14 @@ preferences and empty collections, matching the other mock routes.
 
 ## Limitations
 
+- An account export includes server-held records, not unsynchronized changes
+  waiting in this device's outbox or conflict review. Account deletion blocks
+  while those device changes remain, preserving local records and sending no
+  deletion request. Open Planner's sync Review to retry or explicitly resolve
+  pending changes; Offline capture also offers Retry and Copy for captured
+  titles. Copying alone does not resolve the queue, and a title copy does not
+  include every pending edit or note. See the
+  [pending-work UX brief](./research/account-data-export-ux.md#pending-device-work-before-account-deletion--2026-11-08).
 - Account deletion does not recall an export file already saved to a device.
 - Deleted data remains in the database provider's point-in-time restore
   history until that window passes; see

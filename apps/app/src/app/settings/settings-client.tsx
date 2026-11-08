@@ -499,10 +499,17 @@ export function SettingsClient({
     let localReplicaPurged = false;
     try {
       const result = await preparePlannerReplicaForSessionEnd(user.id, {
-        discardPending: true,
+        discardPending: false,
         sessionBinding: replicaSessionBinding
       });
-      localReplicaPurged = result.status === "cleared" && (result.hadReplica || result.fenced);
+      if (result.status === "blocked") {
+        setDeleteError(
+          "Open Planner or Offline capture to sync, review, or copy saved device changes before deleting your account."
+        );
+        setDeleting(false);
+        return;
+      }
+      localReplicaPurged = result.hadReplica || result.fenced;
       const response = await fetch("/api/account", {
         method: "DELETE",
         headers: replicaSessionBinding ? { "content-type": "application/json" } : undefined,

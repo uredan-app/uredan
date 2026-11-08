@@ -1,13 +1,13 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 
-export const metadata: Metadata = {
+import { buildSeoMetadata } from "@/lib/seo";
+
+export const metadata: Metadata = buildSeoMetadata({
   title: "Privacy notice",
   description: "How Uredan collects, uses, and protects personal information.",
-  alternates: {
-    canonical: "/privacy"
-  }
-};
+  pathname: "/privacy"
+});
 
 export default function PrivacyPage() {
   return (
@@ -15,7 +15,7 @@ export default function PrivacyPage() {
       <header>
         <p className="section-kicker">Legal</p>
         <h1>Privacy notice</h1>
-        <p className="legal-updated">Last updated November 3, 2026</p>
+        <p className="legal-updated">Last updated November 8, 2026</p>
       </header>
 
       <div className="legal-summary">
@@ -32,7 +32,16 @@ export default function PrivacyPage() {
 
       <section>
         <h2>1. Who controls your information</h2>
-        <p>Uredan is responsible for the personal information used to operate the planner.</p>
+        <p>
+          Aleksandar Toplek operates Uredan and is the controller responsible for the personal
+          information used to operate the planner. Postal address: Ulica Julija Knifera 3, 10000
+          Zagreb, Croatia. You can contact the operator through{" "}
+          <Link href="/support">Uredan support</Link> or email{" "}
+          <a href="mailto:support@uredan.com?subject=Uredan%20privacy%20request">
+            support@uredan.com
+          </a>
+          .
+        </p>
       </section>
 
       <section>
@@ -49,6 +58,14 @@ export default function PrivacyPage() {
           <li>
             <strong>Technical information:</strong> security logs, device and browser information,
             IP address, and service errors needed to protect and operate Uredan.
+          </li>
+          <li>
+            <strong>Support and feedback:</strong> your contact information, request, and any
+            context you choose to share. The website and app load UIER's feedback toolbar, which
+            receives ordinary connection information when its scripts or account checks load. When
+            you use feedback or review, UIER can process your submitted text, page context, and any
+            screenshot or page capture you share. Review captures before submission and avoid
+            sensitive task content, credentials, tokens, and payment details.
           </li>
           <li>
             <strong>Notification information:</strong> if you enable browser reminders, we store
@@ -114,7 +131,7 @@ export default function PrivacyPage() {
           <li>Deliver browser reminders that you explicitly enable.</li>
           <li>Administer alpha access and customer support.</li>
           <li>Secure, debug, and improve service reliability.</li>
-          <li>Meet legal, tax, accounting, and fraud-prevention obligations.</li>
+          <li>Respond to information-rights requests and meet applicable legal obligations.</li>
         </ul>
         <p>
           Depending on your location and the activity, our legal basis is performance of our
@@ -351,6 +368,13 @@ export default function PrivacyPage() {
           instructions, depending on their role.
         </p>
         <p>
+          Vercel Blob stores uploaded task attachments. UIER provides the feedback and review tool;
+          its screenshot storage uses Azure Blob. Support email and feedback records are handled
+          separately from your planner account; Google processes the operator's support email. Do
+          not use those channels to share Google Calendar or Gmail data, secrets, or sensitive task
+          content.
+        </p>
+        <p>
           Only the recipients and limited circumstances identified in section 4 receive Google user
           data. Browser push services do not receive Google user data from Uredan.
         </p>
@@ -360,12 +384,21 @@ export default function PrivacyPage() {
         <h2>6. Retention</h2>
         <p>
           Planner data is kept while your account remains open. When you delete the account, we
-          delete or de-identify product data within a reasonable operational period, subject to
-          backups and records we must retain for security, dispute resolution, tax, accounting, or
-          other legal obligations. Our database provider keeps point-in-time restore history for a
-          limited window, currently at least seven days, so deleted planner data remains in that
-          restore history until the window passes. A data export you download is your own copy;
-          deleting your account does not remove a file already saved to your device.
+          remove the account's product records through the account-deletion process. Physical
+          attachment-file cleanup runs separately and retries failures; an outage or cleanup backlog
+          can delay removal from storage. Limited records needed for security, handling a request,
+          dispute resolution, or another applicable legal obligation may be retained separately for
+          that purpose. Our database provider keeps point-in-time restore history for a limited
+          window, currently at least seven days, so deleted planner data remains in that restore
+          history until the window passes. A data export you download is your own copy; deleting
+          your account does not remove a file already saved to your device.
+        </p>
+        <p>
+          Support correspondence and feedback submissions are kept separately for as long as needed
+          to investigate and resolve the request and meet applicable obligations. Deleting a planner
+          account does not automatically erase a separate email thread or UIER feedback submission.
+          Include those records in a privacy request if you want us to review their deletion, and we
+          will explain any applicable retention requirement.
         </p>
         <p>
           Google Calendar event projections are limited to the planning window around today. An
@@ -445,9 +478,10 @@ export default function PrivacyPage() {
       <section>
         <h2>7. International transfers</h2>
         <p>
-          Our providers may process information in countries outside your own. Where required, we
-          and our providers use recognized safeguards for those transfers, such as adequacy
-          decisions or standard contractual clauses.
+          The current production database and application server functions run in US East. Our
+          providers may also process information in other countries outside your own. Contact{" "}
+          <Link href="/support">Uredan support</Link> to ask about the providers, processing
+          locations, and transfer safeguards applicable to your information.
         </p>
       </section>
 
@@ -480,6 +514,15 @@ export default function PrivacyPage() {
           default and can be disabled in Planning settings. You can disable browser reminders in
           Uredan settings and in your browser or operating system. Use{" "}
           <Link href="/support">Uredan support</Link> for another privacy request.
+        </p>
+        <p>
+          You do not need to sign in to contact us. Before disclosing personal information or
+          changing an account on request, we verify ownership using proportionate information; we do
+          not ask for your password or sign-in tokens. Where the GDPR applies, we respond without
+          undue delay and within one month of receiving a rights request. If complexity or the
+          number of requests requires up to two further months, we explain the extension within the
+          first month. If we cannot act on your request, we explain the reason and your options to
+          complain to a supervisory authority or seek a judicial remedy.
         </p>
       </section>
 

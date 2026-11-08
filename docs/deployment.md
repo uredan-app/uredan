@@ -86,6 +86,40 @@ Vercel GitHub App, verify the repository owner, repository name, commit SHA,
 project root, and the app's branch-per-Preview Neon isolation on a live pull
 request before relying on the external build.
 
+### Service-worker build stamp and Skew Protection
+
+`apps/app/next.config.ts` derives a service-worker build ID from platform values. It uses the
+first valid one of `VERCEL_DEPLOYMENT_ID`, `VERCEL_GIT_COMMIT_SHA`, and `GITHUB_SHA`, and
+falls back to `local`. These are not provisioned Uredan variables, so they are absent from
+`.env.example` and the environment contract. `turbo.json` passes them to `@uredan/app#build`.
+
+The ID is used in three places:
+
+- it is inlined into the client;
+- `/sw.js` returns it as `X-Uredan-Build`;
+- the page registers the worker as `/sw.js?build=<id>`.
+
+Each deploy therefore installs a new worker and a build-specific offline-shell cache. Open tabs
+reload when idle. [docs/pwa.md](./pwa.md#update-behavior) describes the client behavior.
+
+A staged ADR 0035 Production build keeps its deployment ID through promotion. A Vercel rollback
+to an earlier deployment serves that deployment's ID again, so the worker follows the rollback
+too.
+
+Vercel Skew Protection was evaluated with this change and is recommended but not yet required:
+
+- **Enable it in the `uredan-app` project settings** (Pro or Enterprise). Keep a maximum age of
+  at least one day, and no longer than the project's deployment retention.
+- **Do not hard-code `deploymentId`** in `next.config.ts`. With Skew Protection on, Vercel
+  injects `NEXT_DEPLOYMENT_ID` at build time. Next.js then tags assets with `?dpl=`, sends
+  `x-deployment-id` on client navigations, and hard-reloads on a mismatch. A different
+  hard-coded value fails the build.
+- **What it adds.** An old tab can still load lazy chunks and call Server Functions from its own
+  deployment until it reloads. Without it, those requests reach the promoted deployment and can 404.
+- **Production controller.** The ADR 0035 controller does not yet verify this setting. Treat it
+  as project configuration until the controller does. The worker build stamp works with or
+  without it.
+
 ### Function regions
 
 #### User outcome and frequency
@@ -172,19 +206,17 @@ domains. Pre-rebrand aliases may remain temporarily for inbound-link
 compatibility, but Vercel aliases are implementation details and must not be
 written into new public configuration or content.
 
-`uredan.com` uses Cloudflare DNS. Until the registrar-side change is applied,
-Vercel reports the domain as invalid. Configure the apex record with Cloudflare
-proxying disabled:
+`uredan.com` uses Cloudflare DNS. Authenticated project-domain and DNS reads on
+2026-11-08 confirmed verified app, apex and `www` attachments, with no DNS
+misconfiguration or conflicts. `www.uredan.com` redirects permanently to the
+apex. See [public-surface evidence and repeatable checks](./public-surface-validation.md).
 
-```text
-Type: CNAME
-Name: @
-Value: 1c47721b9474af7b.vercel-dns-017.com.
-Proxy: Disabled
-```
-
-Then refresh the domain in Vercel and require **Valid Configuration** before
-using the custom domain as production evidence.
+For future DNS repairs, read the project's current recommended record from
+Vercel rather than copying a historical target. Keep Cloudflare proxying
+disabled, preserve unrelated records, and require verified ownership plus
+**Valid Configuration** and a successful HTTPS request before using the custom
+domain as production evidence. External Cloudflare nameservers are expected;
+they do not need to match Vercel nameservers.
 
 The `app` subdomain also uses Cloudflare DNS with proxying disabled. Point its
 CNAME to the target Vercel provides for the app project, publish Vercel's TXT

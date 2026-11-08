@@ -95,7 +95,7 @@ export const calendarPlannerCompetitors = [
       },
       {
         topic: "Calendar",
-        uredan: "No external calendar connection or event management.",
+        uredan: "Optional read-only Google Calendar context, without event management.",
         competitor: "Multiple calendars and bidirectional event management are central."
       },
       {
@@ -153,7 +153,7 @@ export const calendarPlannerCompetitors = [
       },
       {
         topic: "Calendar",
-        uredan: "External calendar integrations are not offered.",
+        uredan: "Optional read-only Google Calendar events; no calendar publishing.",
         competitor: "Multiple calendars are consolidated and managed together."
       },
       {
@@ -274,7 +274,7 @@ export const calendarPlannerCompetitors = [
       },
       {
         topic: "Calendar access",
-        uredan: "No external calendar is connected.",
+        uredan: "Optional read-only Google Calendar access; the planner also works without it.",
         competitor: "Google or Outlook calendar data is fundamental to scheduling."
       },
       {
