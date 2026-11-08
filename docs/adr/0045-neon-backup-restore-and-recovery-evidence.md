@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-08-26
+- Amended: 2026-11-08 — owner-approved account-deletion credential exception
 
 ## Context
 
@@ -54,14 +55,40 @@ record with a digest over its canonical form.
 the recovery endpoint host against every hosted database and Auth URL in both
 Vercel projects, and by rejecting any hosted variable named `UREDAN_RECOVERY_*`.
 An entry it cannot read is a failure rather than an assumption.
+This is a data-plane configuration check; it does not prove that a management
+credential lacks control-plane access to the recovery branch.
 
 A drill restores into a new recovery branch created from history, never over
 the production branch, and uses an ephemeral role. The recovery branch lives in
-the production project, which no Preview deployment can reach: previews receive
-branch-per-deployment resources from the separate development project. Every
+the production project. No deployment database/Auth configuration or
+application data-plane route may target it; previews receive branch-per-deployment
+resources and a separate project-scoped key from the synthetic development project. Every
 drill ends in teardown and rotation. Only the `uredan-operations` role runs
 them, and only the evidence digest is committed; the full record with its row
 counts stays in the operator's private incident record.
+
+### Owner-approved standing-key exception — 2026-11-08
+
+The owner explicitly approved the scoped-key exception in
+[ADR 0054](./0054-neon-management-account-deletion.md) for tested automatic
+owner-requested account deletion. One dedicated project-scoped Neon Editor
+key per environment may remain in the authenticated app's matching server
+environment. Its provider-side powers include project branches, database
+roles and restore operations, including recovery branches in that project.
+There is therefore standing production recovery control-plane authority while
+this key is configured. The adapter's fixed API origin, exact endpoint
+allowlist and live database/Auth/session binding constrain the application,
+not the provider credential; compromise could exceed identity deletion.
+
+This is the only runtime management-key exception. It does not authorize the
+adapter, automated workflows or an agent to perform restores or drill
+operations. Actual recovery actions remain human-only under
+`uredan-operations`, and drill database roles remain ephemeral, read-only and
+revoked at teardown. No recovery endpoint or drill credential enters hosted
+database/Auth configuration. Production and nonproduction projects and keys
+remain separate. The accountable secret owner records key IDs and scope
+privately, rotates and revokes them under ADR 0054, and replaces them with a
+narrower provider-supported credential when available.
 
 ## Consequences
 
@@ -72,8 +99,10 @@ counts stays in the operator's private incident record.
   unproven. The repository states the truth instead of implying coverage.
 - Changing what the drill measures means raising `RECOVERY_EVIDENCE_VERSION`,
   which marks every earlier drill as historical rather than current evidence.
-- No automated workflow holds a production restore credential. Drills need a
-  person, which is slower but leaves no standing access between drills.
+- Drills need a person and an ephemeral database role. Apart from ADR 0054's
+  explicit standing project Editor exception, no runtime credential or
+  automated workflow receives production recovery authority. Provider-side
+  recovery authority on that exception is broader than its permitted use.
 - The evidence digest is a tamper-evident receipt, not something CI can
   recompute. It binds a recorded drill to the exact record the operator saw.
 - Project deletion, damage older than the history window, Vercel Blob objects,
@@ -94,3 +123,11 @@ Neon now documents a separate seven-day recovery period for eligible deleted
 projects. The runbook records the current provider limits and integration
 reconfiguration requirements. Neither that provider mechanism nor an
 independent export is covered by the accepted isolated-branch drill.
+
+The account-deletion key exception changes the recovery threat model, not the
+database verifier's measurements, evidence fields, canonical digest or hosted
+endpoint comparison. `RECOVERY_EVIDENCE_VERSION` remains `1`; the recorded
+drills still prove their measured database integrity and data-plane
+configuration isolation. They do not prove absence of control-plane authority
+or approval of a newly configured key, which requires its separate scoped-key
+readback and guarded rollout evidence.

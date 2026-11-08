@@ -322,10 +322,24 @@ Neon Auth is isolated by environment:
 
 Production recovery has its own contract in
 [docs/recovery.md](./docs/recovery.md), accepted by ADR 0045. A restore drill
-creates a recovery branch from history that no deployment can reach, never
-restores the production branch in place, uses an ephemeral credential revoked
-at teardown, and commits only a date, restore point, evidence version, digest,
-verdict, and teardown state.
+creates a recovery branch from history that no application database/Auth
+configuration or data-plane route may reach, never restores the production
+branch in place, uses an ephemeral database role revoked at teardown, and
+commits only a date, restore point, evidence version, digest, verdict, and
+teardown state. Actual restore and drill operations remain human-only.
+
+[ADR 0054](./docs/adr/0054-neon-management-account-deletion.md), explicitly
+approved by the owner on 2026-11-08, accepts one standing control-plane
+credential exception for automatic owner-requested account deletion: a
+dedicated project-scoped Neon Editor key per environment. Its provider-side
+branch, role and restore authority includes recovery branches in that project;
+the adapter's exact deletion endpoint allowlist is application enforcement,
+not a provider permission restriction. This exception does not authorize
+automated restores, drill operations, recovery data-plane routing, broader
+runtime administration, or sharing production keys with nonproduction. No
+other management credential may be configured in application runtime. CI and
+human operations retain their separately authorized credentials; actual
+recovery actions remain human-only.
 
 ## Database and migration safety
 

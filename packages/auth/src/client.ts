@@ -8,7 +8,6 @@ export interface GoogleSignInOptions {
 export interface AuthClient {
   signInWithGoogle(options: GoogleSignInOptions): Promise<void>;
   signOut(): Promise<void>;
-  deleteUser(): Promise<void>;
 }
 
 async function authRequest(path: string, body: object): Promise<Response> {
@@ -45,11 +44,6 @@ export function getAuthClient(): AuthClient {
     async signOut() {
       const response = await authRequest("sign-out", {});
       if (!response.ok) throw new Error("Sign out failed.");
-    },
-
-    async deleteUser() {
-      const response = await authRequest("delete-user", {});
-      if (!response.ok) throw new Error("Account deletion failed.");
     }
   };
 

@@ -1,3 +1,9 @@
+import { AccountDeletionUnavailableError, prepareNeonAccountDeletion } from "./account-deletion";
+export {
+  AccountDeletionSessionError,
+  AccountDeletionUnavailableError,
+  AccountDeletionUnconfirmedError
+} from "./account-deletion";
 import { readNeonAuthConfiguration, type NeonAuthConfiguration } from "./config";
 import { createDevelopmentAuthProvider } from "./mock";
 import {
@@ -164,6 +170,32 @@ async function proxyAuthRequest(request: Request, context?: RouteContext): Promi
     return Response.json({ error: "Invalid auth path." }, { status: 400 });
   }
 
+  // Identity deletion must pass through Uredan's account coordinator, which
+  // validates the session-bound intent and prepares durable product cleanup.
+  // Decode aliases conservatively so an encoded provider path cannot bypass it.
+  let normalizedPath = path;
+  try {
+    for (let depth = 0; normalizedPath.includes("%") && depth < 8; depth += 1) {
+      normalizedPath = decodeURIComponent(normalizedPath);
+    }
+    if (
+      normalizedPath.includes("%") ||
+      normalizedPath.includes("\\") ||
+      normalizedPath.split("/").some((segment) => segment === "." || segment === "..")
+    ) {
+      throw new Error("Invalid auth path.");
+    }
+  } catch {
+    return Response.json({ error: "Invalid auth path." }, { status: 400 });
+  }
+  const segments = normalizedPath.toLowerCase().split("/").filter(Boolean);
+  if (segments[0] === "delete-user" || (segments[0] === "admin" && segments[1] === "remove-user")) {
+    return Response.json(
+      { error: "Delete your account from Settings -> Account." },
+      { status: 403, headers: { "Cache-Control": "no-store" } }
+    );
+  }
+
   const originalUrl = new URL(request.url);
   const upstreamUrl = new URL(`${configuration.baseUrl.replace(/\/$/, "")}/${path}`);
   upstreamUrl.search = originalUrl.search;
@@ -243,7 +275,8 @@ function normalizeSession(value: unknown): AuthSession | null {
         emailVerified?: unknown;
       }
     | undefined;
-  const session = payload.session as { id?: unknown; expiresAt?: unknown } | undefined;
+  const session = payload.session as
+    { id?: unknown; expiresAt?: unknown; createdAt?: unknown } | undefined;
 
   if (
     typeof user?.id !== "string" ||
@@ -263,7 +296,8 @@ function normalizeSession(value: unknown): AuthSession | null {
     },
     session: {
       id: session.id,
-      expiresAt: toDate(session.expiresAt)
+      expiresAt: toDate(session.expiresAt),
+      ...(session.createdAt !== undefined ? { createdAt: toDate(session.createdAt) } : {})
     }
   };
 }
@@ -334,14 +368,8 @@ export function getNeonAuth(): NeonAuthServer {
     },
 
     async deleteUser(requestHeaders = new Headers()) {
-      const response = await fetchAuthEndpoint("delete-user", requestHeaders, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: "{}"
-      });
-      if (!response.ok) {
-        throw new Error(`Neon Auth user deletion failed (${response.status}).`);
-      }
+      const deletion = await prepareCurrentAuthUserDeletion({ requestHeaders });
+      await deletion.deleteCurrentUser();
     },
 
     middleware(options = {}) {
@@ -395,6 +423,32 @@ export async function requireAuthSession(
   const session = await getAuthSession(options);
   if (!session) throw new AuthenticationRequiredError();
   return session;
+}
+
+export async function prepareCurrentAuthUserDeletion(
+  options: { requestHeaders?: Headers; expectedSession?: AuthSession } = {}
+): Promise<AuthUserDeletionProvider> {
+  const requestHeaders = new Headers(options.requestHeaders);
+  return prepareNeonAccountDeletion({
+    expectedSession: options.expectedSession,
+    async lookupSession() {
+      const response = await fetchAuthEndpoint(
+        "get-session?disableCookieCache=true",
+        requestHeaders,
+        {
+          method: "GET",
+          redirect: "manual",
+          cache: "no-store",
+          signal: AbortSignal.timeout(10_000)
+        }
+      );
+      if (response.status === 401) return null;
+      if (response.status !== 200) {
+        throw new AccountDeletionUnavailableError();
+      }
+      return normalizeSession(await response.json());
+    }
+  });
 }
 
 export async function deleteCurrentAuthUser(
