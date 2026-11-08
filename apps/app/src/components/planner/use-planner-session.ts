@@ -28,6 +28,25 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { PlannerUser } from "../planner-types";
 import { LOCAL_STORAGE_VERSION, isStoredTask } from "./planner-core";
 
+/**
+ * Run a user-requested sync and report whether it completed. `retry()` resolves with the
+ * snapshot taken inside the sync, before it settles, so the outcome is read from the replica's
+ * settled snapshot afterwards: no error left, not offline, not still syncing. A deferred sync
+ * keeps its last error, so it reports false.
+ */
+export async function retryPlannerReplicaSync(
+  replica: Pick<PlannerReplica, "retry" | "getSnapshot">
+): Promise<boolean> {
+  try {
+    await replica.retry();
+  } catch {
+    // The replica publishes a durable error state for the failed sync.
+    return false;
+  }
+  const settled = replica.getSnapshot();
+  return settled.syncError === null && settled.phase === "idle";
+}
+
 type SetPlannerMutationState = (
   next: PlannerMutationState | ((current: PlannerMutationState) => PlannerMutationState)
 ) => void;
@@ -155,12 +174,7 @@ export function usePlannerSession({
   const retryReplica = useCallback(async (): Promise<boolean> => {
     const replica = replicaRef.current;
     if (!replica) return false;
-    try {
-      const snapshot = await replica.retry();
-      return snapshot.phase === "idle";
-    } catch {
-      return false;
-    }
+    return retryPlannerReplicaSync(replica);
   }, []);
 
   useEffect(() => () => quickAddReplica.close(), [quickAddReplica]);
