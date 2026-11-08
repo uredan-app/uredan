@@ -81,7 +81,7 @@ describe("comparison catalog", () => {
   });
 
   it("keeps the current Uredan profile separate from the competitor review snapshot", () => {
-    expect(UREDAN_PRODUCT_UPDATED_AT).toBe("2026-08-09");
+    expect(UREDAN_PRODUCT_UPDATED_AT).toBe("2026-11-08");
     expect(UREDAN_PRODUCT_UPDATED_AT).not.toBe(COMPARISON_REVIEWED_AT);
     expect(uredanCurrentCapabilities).toHaveLength(4);
 
@@ -102,7 +102,26 @@ describe("comparison catalog", () => {
     expect(currentProfile).toMatch(/Todoist CSV import/i);
     expect(currentProfile).toMatch(/private attachments/i);
     expect(currentProfile).toMatch(/when enabled/i);
-    expect(UREDAN_CURRENT_LIMITS).toMatch(/no external calendar integration/i);
+    expect(UREDAN_CURRENT_LIMITS).toMatch(/Google Calendar access is read-only/i);
     expect(UREDAN_CURRENT_LIMITS).toMatch(/single-user and web-first/i);
+    expect(currentProfile).toMatch(/selected linked GitHub work/i);
+    expect(currentProfile).toMatch(/approved ChatGPT and Codex owner cohort/i);
+    expect(currentProfile).toMatch(/public connection setup remains unavailable/i);
+  });
+
+  it("does not deny the bounded calendar capability in Uredan's comparison claims", () => {
+    const claims = [
+      UREDAN_CURRENT_LIMITS,
+      ...competitors.flatMap(({ differences }) => differences.map(({ uredan }) => uredan)),
+      ...comparisonGroups.flatMap(({ introduction, faq }) => [
+        introduction,
+        ...faq.map(({ answer }) => answer)
+      ])
+    ];
+    for (const claim of claims) {
+      expect(claim).not.toMatch(
+        /no external calendar|does not connect or import external calendars|external calendar integrations are not offered/i
+      );
+    }
   });
 });

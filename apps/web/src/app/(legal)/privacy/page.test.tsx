@@ -4,6 +4,33 @@ import { describe, expect, it } from "vitest";
 import PrivacyPage from "./page";
 
 describe("Privacy notice", () => {
+  it("distinguishes support and feedback records from planner deletion and discloses US processing", () => {
+    const html = renderToStaticMarkup(<PrivacyPage />);
+
+    expect(html).toContain("UIER&#x27;s feedback toolbar");
+    expect(html).toContain("ordinary connection information");
+    expect(html).toContain("page context");
+    expect(html).toContain("screenshot or page capture");
+    expect(html).toContain("Azure Blob");
+    expect(html).toContain("Google processes the operator&#x27;s support email");
+    expect(html).toContain("does not automatically erase a separate email thread or UIER");
+    expect(html).toContain("attachment-file cleanup runs separately and retries failures");
+    expect(html).toContain("application server functions run in US East");
+    expect(html).toContain("transfer safeguards applicable to your information");
+  });
+
+  it("keeps rights requests accessible and explains proportionate verification and response limits", () => {
+    const html = renderToStaticMarkup(<PrivacyPage />);
+
+    expect(html).toContain("You do not need to sign in to contact us");
+    expect(html).toContain("verify ownership using proportionate information");
+    expect(html).toContain("we do not ask for your password or sign-in tokens");
+    expect(html).toContain("within one month of receiving a rights request");
+    expect(html).toContain("up to two further months");
+    expect(html).toContain("within the first month");
+    expect(html).toContain("complain to a supervisory authority or seek a judicial remedy");
+  });
+
   it("discloses the bounded Google Calendar data lifecycle and Limited Use commitment", () => {
     const html = renderToStaticMarkup(<PrivacyPage />);
 
@@ -116,7 +143,7 @@ describe("Privacy notice", () => {
     const googleSection = html.slice(html.indexOf("<h2>4."), html.indexOf("<h2>5."));
     const retentionSection = html.slice(html.indexOf("<h2>6."), html.indexOf("<h2>7."));
 
-    expect(html).toContain("Last updated November 3, 2026");
+    expect(html).toContain("Last updated November 8, 2026");
     expect(html).toContain(
       "Gmail connection, current-message capture, and reviewed-draft information"
     );

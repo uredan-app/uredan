@@ -134,3 +134,78 @@ mentions that the owner can export first, without blocking deletion.
   existing Sign out and Delete account controls remain present.
 - Manual: desktop and 375 px rendering, keyboard-only activation, and the
   delete dialog regression path.
+
+## Pending device work before account deletion — 2026-11-08
+
+### User outcome and frequency
+
+An owner who rarely deletes an account must not lose unsynchronized device
+changes if the server later refuses deletion. The existing confirmation is
+the insertion point; ordinary capture/planning and fully synced deletion gain
+zero steps.
+
+### Existing journey and regression surface
+
+Settings → Account → Delete my account → Delete permanently currently passes
+`discardPending: true` to the replica session-end transaction. That can erase
+device-only outbox/conflict records before any server request. The same
+transaction already supports blocking without modifying records, as used by
+ordinary sign-out. Revalidate [ADR 0010](../adr/0010-offline-first-task-storage-and-synchronization.md):
+sign-out/account deletion check pending work, and a data-free fence protects
+the later clear from other tabs. Preserve that fence and existing verified
+session recovery for synced data after a server failure.
+
+### Current pattern evidence and options
+
+The accepted [sync queue recovery research](./sync-queue-recovery-ux.md)
+and current `PlannerSyncConflictDialog`, `PlannerSyncNotice`, shared
+`SyncStatus`, and `OfflineCaptureStatus` match this exact recovery pattern.
+Planner exposes Review/Review queued changes, Retry sync, attempted changes,
+and explicit conflict decisions. Offline capture exposes Retry and Copy for
+the captured title. Those controls were checked in current code and tests;
+copying a title is not a complete archive of an arbitrary pending note/edit.
+Additional competitor research would not change this narrow repair of an
+accepted transaction boundary.
+
+Choose the existing transactional `discardPending: false` check and an inline
+error inside the existing confirmation. Reject another modal, automatic
+discard, automatic export, or reconstructing records after an uncertain
+deletion. A server export contains server-held records and cannot back up
+unsynced changes on this device. Copying by itself does not resolve a queue;
+the owner must synchronize or explicitly resolve the retained work before
+deletion can proceed.
+
+### Integration, states, and accessibility
+
+If blocked, preserve every IndexedDB record and the active session. Send no
+DELETE, install no fence, run no cleared-replica recovery, and do not navigate.
+An `InlineError` points to Planner or Offline capture to sync, review, or copy
+the work. Keep account closes the existing dialog and returns focus to Delete
+my account; Delete permanently remains available for a later retry. With no
+pending work, retain the clear/fence-before-network sequence, disabled pending
+controls, success navigation, and server-failure recovery.
+
+The existing Base UI dialog, native buttons, semantic alert, Figtree/Stone
+tokens, logo, and motion policy remain appropriate. Desktop, 375 px, keyboard,
+touch, reduced motion, and read-only paths use the same dialog; pending work
+blocks even in read-only/offline states. Empty/synced replicas continue through
+the existing flow. No new shared component, canonical capability, Auth
+provider, server operation, credential, schema, or recovery policy is added.
+
+### Whole-journey verification
+
+Exercise Settings → Account → confirmation with actual ReplicaDatabase/session
+logic backed by fake-indexeddb: outbox-only and conflict-only fixtures must
+survive byte-for-byte, without DELETE, navigation, fence, or recovery. Verify
+cancellation focus return, synced clear/fence before DELETE, success navigation,
+and verified recovery after a definite server rejection. Run the existing
+replica-session, sync Review and offline-capture tests/stories as adjacent
+coverage; check the rendered blocked dialog at desktop/375 px when practical.
+Mocked provider responses and in-process IndexedDB tests do not prove hosted
+account deletion. A separate Chromium check against the local mock app seeded
+synthetic pending records in native IndexedDB, opened the actual Settings
+dialog by keyboard, and confirmed unchanged records, no DELETE, no horizontal
+overflow, and cancellation focus return at 1280 px and 375 px. Both rendered
+screenshots were inspected. The UIER boundary was stubbed; no external feedback
+or account mutation was sent. This native fixture proves the local block, not
+hosted Auth/provider deletion.

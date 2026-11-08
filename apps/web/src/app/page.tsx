@@ -317,7 +317,7 @@ const faqs = [
 
 export default function HomePage() {
   return (
-    <main id="main-content">
+    <main id="main-content" tabIndex={-1}>
       <section className="hero">
         <div className="site-shell hero__inner">
           <div className="eyebrow">

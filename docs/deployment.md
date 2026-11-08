@@ -206,19 +206,17 @@ domains. Pre-rebrand aliases may remain temporarily for inbound-link
 compatibility, but Vercel aliases are implementation details and must not be
 written into new public configuration or content.
 
-`uredan.com` uses Cloudflare DNS. Until the registrar-side change is applied,
-Vercel reports the domain as invalid. Configure the apex record with Cloudflare
-proxying disabled:
+`uredan.com` uses Cloudflare DNS. Authenticated project-domain and DNS reads on
+2026-11-08 confirmed verified app, apex and `www` attachments, with no DNS
+misconfiguration or conflicts. `www.uredan.com` redirects permanently to the
+apex. See [public-surface evidence and repeatable checks](./public-surface-validation.md).
 
-```text
-Type: CNAME
-Name: @
-Value: 1c47721b9474af7b.vercel-dns-017.com.
-Proxy: Disabled
-```
-
-Then refresh the domain in Vercel and require **Valid Configuration** before
-using the custom domain as production evidence.
+For future DNS repairs, read the project's current recommended record from
+Vercel rather than copying a historical target. Keep Cloudflare proxying
+disabled, preserve unrelated records, and require verified ownership plus
+**Valid Configuration** and a successful HTTPS request before using the custom
+domain as production evidence. External Cloudflare nameservers are expected;
+they do not need to match Vercel nameservers.
 
 The `app` subdomain also uses Cloudflare DNS with proxying disabled. Point its
 CNAME to the target Vercel provides for the app project, publish Vercel's TXT
