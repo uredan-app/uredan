@@ -488,6 +488,7 @@ export const TASKS_NOTIFICATION_IDS = [
   "tasks-offline-delete-undo",
   "tasks-task-trash-undo",
   "tasks-task-duplicate",
+  "tasks-task-duplicate-details",
   "tasks-task-busy",
   "tasks-list-archive-undo",
   "tasks-list-remove-undo",
@@ -1475,6 +1476,18 @@ export function taskLibraryTaskChangeBlockedReason(
     return `${task.title} is in a List that is still saving. Try again when it finishes.`;
   }
   return null;
+}
+
+/**
+ * Why the selected tasks cannot be assigned to a List together, or null. A checklist task takes
+ * its List from its parent, so the toolbar is gated exactly like the task menus are.
+ */
+export function bulkListAssignmentBlockedReason(
+  tasks: readonly Pick<PlannerTask, "parentTaskId">[]
+): string | null {
+  return tasks.some(({ parentTaskId }) => Boolean(parentTaskId))
+    ? "Checklist tasks take their List from their parent task."
+    : null;
 }
 
 export function taskLibraryTaskReadOnly(

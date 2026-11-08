@@ -36,6 +36,12 @@ import {
   catalogRefreshFailureNotice,
   isOfflineCatalogFailure
 } from "./task-client/task-client-catalog";
+import {
+  applyLocalTaskDetails,
+  createLocallyOrOnServer,
+  LocalTaskCreateUnavailableError,
+  localTaskDetailFailureMessage
+} from "./task-client/task-client-local-details";
 
 export type RouteQuickAddProps = {
   offlineReplicaOwnerId: string | null;
@@ -150,7 +156,9 @@ export function RouteQuickAdd({
     onSyncedTask
   });
   const offline = mode === "live" && !offlineQuickAdd.online;
-  const readOnly = !canWrite || (offline && !offlineCaptureEnabled);
+  // Offline capture needs working local storage; online, Quick Add can still use the server.
+  const readOnly =
+    !canWrite || (offline && (!offlineCaptureEnabled || offlineQuickAdd.storageError !== null));
   const taskCreationDrafts = useTaskCreationDrafts({
     ownerId: offlineReplicaOwnerId,
     sessionBinding: offlineReplicaSessionBinding,
@@ -318,22 +326,31 @@ export function RouteQuickAdd({
       return label && !label.listId ? [{ id: label.id, name: label.name }] : [];
     });
     const placement = placementForGroup(value.plannedDestination ?? BRAINDUMP_GROUP);
-    await offlineReplica.initialize();
-    let created = await offlineReplica.create({
-      title: value.title,
-      plannedMinutes: value.plannedMinutes,
-      priority: value.priority,
-      plannedDate: placement.plannedDate,
-      backlogWeekStart: placement.backlogWeekStart,
-      dueDate: value.dueDate,
-      dueTime: value.dueDate ? value.dueTime : null
+    let created: PlannerTask;
+    try {
+      await offlineReplica.initialize();
+      created = await offlineReplica.create({
+        title: value.title,
+        plannedMinutes: value.plannedMinutes,
+        priority: value.priority,
+        plannedDate: placement.plannedDate,
+        backlogWeekStart: placement.backlogWeekStart,
+        dueDate: value.dueDate,
+        dueTime: value.dueDate ? value.dueTime : null
+      });
+    } catch (error) {
+      // Nothing was written locally; the caller may still create the task on the server.
+      throw new LocalTaskCreateUnavailableError(error);
+    }
+    // The List and labels are separate replica transactions. One that fails leaves the task in
+    // place, and the follow-up's retry finishes it instead of creating another task.
+    const details = await applyLocalTaskDetails(offlineReplica, created.id, {
+      listId: value.listId,
+      listVersion: () =>
+        value.listId ? (listVersionsRef.current.get(value.listId) ?? listVersion ?? null) : null,
+      globalLabels: selectedLabels
     });
-    if (value.listId && listVersion !== undefined) {
-      created = await offlineReplica.assignList(created.id, value.listId, listVersion);
-    }
-    if (selectedLabels.length > 0) {
-      created = await offlineReplica.setLabels(created.id, selectedLabels);
-    }
+    created = details.task ?? created;
     setError(null);
     setAnnouncement(
       offline
@@ -348,7 +365,25 @@ export function RouteQuickAdd({
         })
       )
     );
-    if (attachments.length === 0) return;
+    let detailsFollowUp: QuickAddFollowUp | null = null;
+    if (details.retry) {
+      let pendingRetry = details.retry;
+      const title = created.title;
+      detailsFollowUp = {
+        id: `quick-add-details:${created.id}`,
+        message: localTaskDetailFailureMessage(title, details.failures),
+        retry: async () => {
+          const result = await pendingRetry();
+          if (result.retry) {
+            pendingRetry = result.retry;
+            throw new Error(localTaskDetailFailureMessage(title, result.failures));
+          }
+          void offlineQuickAdd.drain();
+        }
+      };
+    }
+    if (attachments.length === 0)
+      return detailsFollowUp ? { followUp: detailsFollowUp } : undefined;
 
     const taskId = created.id;
     let pendingAttachments = [...attachments];
@@ -369,7 +404,18 @@ export function RouteQuickAdd({
       message: `${created.title} was created, but its attachments still need to be uploaded.`,
       retry: attachFiles
     };
-    if (offline) return { followUp };
+    if (offline || detailsFollowUp) {
+      // Attachments wait for the task to sync; a details follow-up is shown first.
+      if (detailsFollowUp) {
+        void drained.then(attachFiles).catch(() => {
+          setFollowUps((current) =>
+            current.some(({ id }) => id === followUp.id) ? current : [...current, followUp]
+          );
+        });
+        return { followUp: detailsFollowUp };
+      }
+      return { followUp };
+    }
     void drained.then(attachFiles).catch(() => {
       setFollowUps((current) =>
         current.some(({ id }) => id === followUp.id) ? current : [...current, followUp]
@@ -385,7 +431,12 @@ export function RouteQuickAdd({
   ): Promise<QuickAddSubmitResult> {
     if (mode === "live" && offlineCaptureEnabled) {
       try {
-        return await createReplicaQuickTask(value, attachments);
+        // Without a usable replica, an online Quick Add still creates the task on the server.
+        return await createLocallyOrOnServer({
+          createLocally: () => createReplicaQuickTask(value, attachments),
+          createOnServer: () => createServerQuickTask(value, operationKeys, attachments),
+          online: () => !offline && (typeof navigator === "undefined" || navigator.onLine)
+        });
       } catch (replicaError) {
         if (replicaError instanceof Error) setError(replicaError.message);
         throw replicaError;
@@ -409,6 +460,14 @@ export function RouteQuickAdd({
       return;
     }
 
+    return createServerQuickTask(value, operationKeys, attachments);
+  }
+
+  async function createServerQuickTask(
+    value: QuickAddValue,
+    operationKeys: QuickAddOperationKeys,
+    attachments: TaskAttachmentDraft[]
+  ): Promise<QuickAddSubmitResult> {
     const placement = placementForGroup(value.plannedDestination ?? BRAINDUMP_GROUP);
     const payload = await readJson<{ task: TaskSystemTaskPayload }>(
       await fetch("/api/task-system/tasks", {

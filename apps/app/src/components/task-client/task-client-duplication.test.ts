@@ -179,7 +179,7 @@ describe("shared task duplication", () => {
       replica,
       id: "copy",
       globalLabels: [{ id: "global", name: "Focus" }],
-      listVersion: 7
+      listVersion: () => 7
     });
 
     expect(replica.create).toHaveBeenCalledWith({
@@ -212,11 +212,43 @@ describe("shared task duplication", () => {
       replica,
       id: "copy",
       globalLabels: [],
-      listVersion: null
+      listVersion: () => null
     });
     expect(replica.assignList).not.toHaveBeenCalled();
     expect(replica.setLabels).not.toHaveBeenCalled();
     expect(result.metadataFailures).toEqual(["List"]);
+    expect(result.retryDetails).not.toBeNull();
+  });
+
+  it("keeps a committed copy when a later local step fails and retries only that step on it", async () => {
+    const replica = {
+      create: vi.fn(async (input: { id?: string }) => ({ ...source, id: input.id!, version: 1 })),
+      assignList: vi.fn(async (taskId: string, listId: string | null) => ({
+        ...source,
+        id: taskId,
+        listId,
+        version: 2
+      })),
+      setLabels: vi
+        .fn()
+        .mockRejectedValueOnce(new Error("Storage failed"))
+        .mockImplementation(async (taskId: string) => ({ ...source, id: taskId, version: 3 }))
+    };
+    const result = await duplicateTaskLocally({
+      source,
+      replica,
+      id: "copy",
+      globalLabels: [{ id: "global", name: "Focus" }],
+      listVersion: () => 7
+    });
+    expect(result.task).toMatchObject({ id: "copy", version: 2 });
+    expect(result.metadataFailures).toEqual(["global labels"]);
+
+    const retried = await result.retryDetails!();
+    expect(replica.create).toHaveBeenCalledOnce();
+    expect(replica.assignList).toHaveBeenCalledOnce();
+    expect(replica.setLabels).toHaveBeenLastCalledWith("copy", [{ id: "global", name: "Focus" }]);
+    expect(retried).toMatchObject({ task: { id: "copy", version: 3 }, failures: [], retry: null });
   });
 
   it("keeps List-scoped and unclassified labels out of the replica's global label write", () => {

@@ -319,8 +319,15 @@ import {
   isOfflineCatalogFailure
 } from "./task-client/task-client-catalog";
 import {
+  applyLocalTaskDetails,
+  localTaskDetailFailureMessage,
+  type LocalTaskDetailFailure,
+  type LocalTaskDetailsResult
+} from "./task-client/task-client-local-details";
+import {
   copyDuplicateServerDetails,
   duplicateCanonicalTask,
+  duplicateDetailFailures,
   duplicateFailureDescription,
   duplicateNeedsServerDetails,
   duplicateOfflineDescription,
@@ -2867,6 +2874,15 @@ export function PlannerClient({
       >;
       /** Global labels to write to the replica as given, instead of resolving `labelIds`. */
       replicaLabels?: readonly PlannerReplicaLabel[];
+      /**
+       * Called when the task was created locally but its List or labels did not commit. The retry
+       * re-applies only those steps to the same task. Without it, a notice explains what is
+       * missing.
+       */
+      onDetailsIncomplete?: (
+        failures: readonly LocalTaskDetailFailure[],
+        retry: () => Promise<LocalTaskDetailsResult>
+      ) => void;
     } = {}
   ): Promise<PlannerTask | undefined> {
     if (!ensureWritable()) return;
@@ -2908,33 +2924,33 @@ export function PlannerClient({
     const automaticDurationExpected =
       automaticDurationPendingEnabled && optimisticTask.plannedMinutes == null;
     if (automaticDurationExpected) automaticDurationProgress.begin(optimisticTask.id);
+    let incompleteDetails: LocalTaskDetailsResult | null = null;
 
     try {
       const saved = await enqueueMutationRef.current(keys, async () => {
         if (usesReplica) {
-          createdInReplica = true;
-          let localTask = await currentReplica().create({ ...input, id: optimisticTask.id });
-          if (options.projection?.listId) {
-            const targetList = quickAddLists.find(({ id }) => id === options.projection?.listId);
-            if (!targetList) throw new Error("The selected List is no longer available.");
-            localTask = await currentReplica().assignList(
-              localTask.id,
-              options.projection.listId,
-              targetList.version
-            );
+          const listId = options.projection?.listId ?? null;
+          // An unavailable List fails before anything is written, so nothing is half-created.
+          if (listId && !quickAddLists.some(({ id }) => id === listId)) {
+            throw new Error("The selected List is no longer available.");
           }
-          if (options.replicaLabels?.length) {
-            localTask = await currentReplica().setLabels(localTask.id, options.replicaLabels);
-          } else if (options.projection?.labelIds?.length) {
-            localTask = await currentReplica().setLabels(
-              localTask.id,
-              options.projection.labelIds.flatMap((labelId) => {
+          createdInReplica = true;
+          const replica = currentReplica();
+          const localTask = await replica.create({ ...input, id: optimisticTask.id });
+          // The List and labels are separate replica transactions after the create. One that
+          // fails leaves the task in place and is reported with a retry for the same task.
+          const details = await applyLocalTaskDetails(replica, localTask.id, {
+            listId,
+            listVersion: () => quickAddLists.find(({ id }) => id === listId)?.version ?? null,
+            globalLabels:
+              options.replicaLabels ??
+              (options.projection?.labelIds ?? []).flatMap((labelId) => {
                 const label = quickAddLabelsById.get(labelId);
                 return label ? [{ id: label.id, name: label.name }] : [];
               })
-            );
-          }
-          return localTask;
+          });
+          if (details.retry) incompleteDetails = details;
+          return details.task ?? localTask;
         }
         return mutations?.onCreateTask
           ? mutations.onCreateTask(input)
@@ -3011,6 +3027,14 @@ export function PlannerClient({
       }
       confirmMutation(mutationId, [authoritativeTask]);
       if (usesReplica && !(createdInReplica && options.attachments?.length)) void syncReplica();
+      const incomplete = incompleteDetails as LocalTaskDetailsResult | null;
+      if (incomplete?.retry) {
+        if (options.onDetailsIncomplete) {
+          options.onDetailsIncomplete(incomplete.failures, incomplete.retry);
+        } else {
+          setNotice(localTaskDetailFailureMessage(input.title, incomplete.failures));
+        }
+      }
       setActionAnnouncement(
         attachmentUploadFailed
           ? `Created ${input.title} in ${taskGroupLabel(group)}, but its attachments still need to be added.`
@@ -3158,6 +3182,7 @@ export function PlannerClient({
       const listLabels = selectedListId
         ? selectedLabels.filter((label) => label.listId === selectedListId)
         : [];
+      let detailsFollowUp: QuickAddFollowUp | null = null;
       const createdTask = await createTask(
         {
           title: value.title,
@@ -3175,10 +3200,28 @@ export function PlannerClient({
             listId: value.listId,
             labelIds: globalLabels.map(({ id }) => id),
             labels: globalLabels.map(({ name }) => name)
+          },
+          // The task exists; retrying finishes its List or labels instead of creating another.
+          onDetailsIncomplete: (failures, retry) => {
+            let pendingRetry = retry;
+            detailsFollowUp = {
+              id: `quick-add-details:${value.title}:${Date.now()}`,
+              message: localTaskDetailFailureMessage(value.title, failures),
+              retry: async () => {
+                const result = await pendingRetry();
+                if (result.retry) {
+                  pendingRetry = result.retry;
+                  throw new Error(localTaskDetailFailureMessage(value.title, result.failures));
+                }
+                void syncReplica();
+              }
+            };
           }
         }
       );
       setNotice(null);
+      const incompleteFollowUp = detailsFollowUp as QuickAddFollowUp | null;
+      if (incompleteFollowUp) return { followUp: incompleteFollowUp };
       if (createdTask && selectedListId && listLabels.length > 0) {
         const applyListLabels = async () => {
           const replica = currentReplica();
@@ -3457,11 +3500,43 @@ export function PlannerClient({
    * to the replica first. The checklist and List-scoped labels, which the replica cannot express
    * yet, follow online once the copy's create is acknowledged and never block it (LF-10).
    */
+  function offerDuplicateDetailRetry(
+    title: string,
+    failures: readonly DuplicateMetadataFailure[],
+    retry: () => Promise<LocalTaskDetailsResult>
+  ) {
+    showPlannerNotification(() => {
+      notifications.action("Task duplicated with fewer details", {
+        id: "planner-task-duplicate",
+        description: duplicateFailureDescription(failures),
+        action: {
+          label: "Retry",
+          onClick: () => {
+            notifications.dismiss("planner-task-duplicate");
+            void retry().then((result) => {
+              if (result.retry) {
+                offerDuplicateDetailRetry(
+                  title,
+                  duplicateDetailFailures(result.failures),
+                  result.retry
+                );
+                return;
+              }
+              setActionAnnouncement(`Applied the remaining details to ${title}.`);
+              void syncReplica();
+            });
+          }
+        }
+      });
+    });
+  }
+
   async function duplicateTaskLocally(source: PlannerTask, placement: string): Promise<void> {
+    // A separate id keeps these from replacing the Retry offered for local details.
     const showDuplicateWarning = (description: string) =>
       showPlannerNotification(() => {
         notifications.warning("Task duplicated with fewer details", {
-          id: "planner-task-duplicate",
+          id: "planner-task-duplicate-details",
           description
         });
       });
@@ -3504,7 +3579,10 @@ export function PlannerClient({
             labelIds: globalLabels.map(({ id }) => id),
             labels: globalLabels.map(({ name }) => name)
           },
-          replicaLabels: globalLabels
+          replicaLabels: globalLabels,
+          // The copy exists; retrying finishes its List or labels instead of duplicating again.
+          onDetailsIncomplete: (failures, retry) =>
+            offerDuplicateDetailRetry(source.title, duplicateDetailFailures(failures), retry)
         }
       );
     } catch {

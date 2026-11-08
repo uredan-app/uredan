@@ -1027,10 +1027,16 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
         index: placementRetryIndex(destination, beforeId, afterId)
       });
     } else if (conflict.mutation.kind === "assign-list") {
+      // A stale List version is the usual cause of this conflict, so a retry uses the version
+      // this device last read for the List instead of resending the rejected one.
+      const listId = conflict.mutation.listId;
+      const catalogVersion = listId
+        ? (await this.loadTaskMetadataCatalog())?.lists.find(({ id }) => id === listId)?.version
+        : undefined;
       await this.assignList(
         conflict.taskId,
-        conflict.mutation.listId,
-        conflict.mutation.expectedListVersion
+        listId,
+        listId === null ? undefined : (catalogVersion ?? conflict.mutation.expectedListVersion)
       );
     } else if (conflict.mutation.kind === "set-labels") {
       await this.setLabels(conflict.taskId, conflict.mutation.labels);

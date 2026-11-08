@@ -362,6 +362,7 @@ export const PLANNER_NOTIFICATION_IDS = [
   "planner-date-loading",
   "planner-task-toggle",
   "planner-task-duplicate",
+  "planner-task-duplicate-details",
   "planner-task-placement",
   "planner-task-trash-undo",
   "planner-task-trash-undo-failure",

@@ -1,12 +1,18 @@
 import type { PlannerTask } from "@/lib/planner";
 import type { PlannerReplica, PlannerReplicaLabel } from "@/lib/planner-replica";
 import { assignQuickAddLabels, assignQuickAddListLabels } from "@/lib/quick-add-labels";
+
 import {
   duplicateIncompleteChecklistItems,
   duplicateTaskCreatePayload
 } from "@/lib/task-duplication";
 import { taskSystemTaskToPlannerTask, type TaskSystemTaskPayload } from "@/lib/task-system-client";
 
+import {
+  applyLocalTaskDetails,
+  type LocalTaskDetailFailure,
+  type LocalTaskDetailsResult
+} from "./task-client-local-details";
 import { readTaskLibraryJson } from "./task-client-request";
 
 type DuplicateChecklistPayload = {
@@ -171,21 +177,34 @@ export type DuplicateTaskLocallyInput = {
   /** Global labels to copy. List-scoped labels are not replica fields yet. */
   globalLabels: readonly PlannerReplicaLabel[];
   /**
-   * The current version of the source's List. The protocol requires it for List assignment, so
-   * an unknown version leaves the copy outside the List and reports that detail as not copied.
+   * Reads the current version of the source's List. The protocol requires it for List
+   * assignment, so an unknown version leaves the copy outside the List and reports it.
    */
-  listVersion: number | null;
+  listVersion: () => number | null | Promise<number | null>;
 };
 
 export type DuplicateTaskLocallyResult = {
   task: PlannerTask;
   metadataFailures: DuplicateMetadataFailure[];
+  /**
+   * Re-applies the List or labels that did not commit, on the same copy, so a retry never
+   * creates a second duplicate. Null when every local detail committed.
+   */
+  retryDetails: (() => Promise<LocalTaskDetailsResult>) | null;
 };
+
+export function duplicateDetailFailures(
+  failures: readonly LocalTaskDetailFailure[]
+): DuplicateMetadataFailure[] {
+  return failures.map((failure) => (failure === "List" ? "List" : "global labels"));
+}
 
 /**
  * Duplicate a task as one local command (ADR 0025): the copy, its List, and its global labels
- * commit to the replica and its outbox before any network work. Details the replica cannot
- * express yet follow through {@link copyDuplicateServerDetails} once the copy exists.
+ * commit to the replica and its outbox before any network work. The create commits first; a
+ * List or label step that fails afterwards is reported with a retry for the same copy instead of
+ * failing the whole duplicate. Details the replica cannot express yet follow through
+ * {@link copyDuplicateServerDetails} once the copy exists.
  */
 export async function duplicateTaskLocally({
   source,
@@ -194,7 +213,7 @@ export async function duplicateTaskLocally({
   globalLabels,
   listVersion
 }: DuplicateTaskLocallyInput): Promise<DuplicateTaskLocallyResult> {
-  let task = await replica.create({
+  const created = await replica.create({
     id,
     title: source.title,
     notes: source.notes ?? null,
@@ -205,18 +224,16 @@ export async function duplicateTaskLocally({
     dueDate: source.dueDate ?? null,
     dueTime: source.dueDate ? (source.dueTime ?? null) : null
   });
-  const metadataFailures: DuplicateMetadataFailure[] = [];
-  if (source.listId) {
-    if (listVersion === null) metadataFailures.push("List");
-    else task = await replica.assignList(task.id, source.listId, listVersion);
-  }
-  if (globalLabels.length > 0) {
-    task = await replica.setLabels(
-      task.id,
-      globalLabels.map(({ id: labelId, name }) => ({ id: labelId, name }))
-    );
-  }
-  return { task, metadataFailures };
+  const details = await applyLocalTaskDetails(replica, created.id, {
+    listId: source.listId ?? null,
+    listVersion,
+    globalLabels
+  });
+  return {
+    task: details.task ?? created,
+    metadataFailures: duplicateDetailFailures(details.failures),
+    retryDetails: details.retry
+  };
 }
 
 /**

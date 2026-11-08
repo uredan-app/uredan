@@ -288,9 +288,16 @@ import {
   duplicateOfflineDescription,
   duplicateTaskLocally,
   duplicateTaskProjection,
+  duplicateDetailFailures,
   partitionDuplicateLabels,
   type DuplicateMetadataFailure
 } from "./task-client/task-client-duplication";
+import {
+  applyLocalTaskDetails,
+  localTaskDetailFailureMessage,
+  type LocalTaskDetailsResult
+} from "./task-client/task-client-local-details";
+import { afterReplicaSync, partialBulkChangeMessage } from "./task-client/task-client-sync";
 import {
   catalogRefreshFailureNotice,
   isOfflineCatalogFailure
@@ -360,6 +367,7 @@ import {
   taskDueLabel,
   taskLibraryGroups,
   taskLibraryQueryParameters,
+  bulkListAssignmentBlockedReason,
   taskLibraryTaskChangeBlockedReason,
   taskLibraryTaskReadOnly,
   taskLibraryUrl,
@@ -506,6 +514,24 @@ export function plannerDayListsForVisibleOrder(
  * list can also contain visible tasks the replica does not hold (checklist children), so the
  * index counts only replica rows before the moved task.
  */
+/** Whether a same-day reorder changes a persisted planned-day order. */
+export function sameDayReorderPersists(
+  dayLists: ReturnType<typeof plannerDayListsForVisibleOrder>,
+  taskId: string
+): boolean {
+  return dayLists.some((list) => list.taskIds.includes(taskId));
+}
+
+/** The newer of two task versions, so a view never takes an older replica version. */
+export function newerVersion(
+  current: Pick<PlannerTask, "version">,
+  next: Pick<PlannerTask, "version">
+): number | undefined {
+  if (current.version === undefined) return next.version;
+  if (next.version === undefined) return current.version;
+  return Math.max(current.version, next.version);
+}
+
 export function sameDayReplicaPlacement(
   dayLists: ReturnType<typeof plannerDayListsForVisibleOrder>,
   taskId: string,
@@ -1332,6 +1358,13 @@ export function TasksClient({
     enabled: localReplicaSnapshot.initialized
   });
   const destructiveChangesDisabled = taskViewReadOnly || batchSaving || listSaving;
+  const selectionIncludesChecklistTask =
+    bulkListAssignmentBlockedReason(
+      [...selectedTaskIds].flatMap((id) => {
+        const selected = currentTasksById.get(id);
+        return selected ? [selected] : [];
+      })
+    ) !== null;
   /**
    * Why a single task's completion or Move to Trash must wait, or null. A saving bulk action or
    * List change blocks only the tasks it covers, and the caller announces the reason instead of
@@ -4199,10 +4232,33 @@ export function TasksClient({
     });
   }
 
+  /**
+   * After List assignments upload, read the moved tasks' statuses for their new List. Skipped
+   * when the sync is deferred or offline, so the old List's statuses never stick to moved tasks.
+   */
+  function refreshListStatusesAfterSync(assigned: readonly PlannerTask[], listId: string | null) {
+    void afterReplicaSync(quickAddReplica, async () => {
+      const enriched = await enrichPlannerTasksWithStatuses([...assigned]);
+      for (const task of enriched) {
+        const latest =
+          tasksRef.current.find((candidate) => candidate.id === task.id) ??
+          braindumpTasksRef.current.find((candidate) => candidate.id === task.id);
+        if ((latest?.listId ?? null) === listId) mergeTaskLocally(task);
+      }
+    })
+      .catch(() => undefined)
+      .finally(() => setRefreshRevision((current) => current + 1));
+  }
+
   async function assignSelectedTasks(listId: string | null) {
     if (batchSaving || taskViewReadOnly || selectedView === "trash") return;
     const selectedTasks = selectedTasksInVisibleOrder();
     if (selectedTasks.length === 0) return;
+    const blockedReason = bulkListAssignmentBlockedReason(selectedTasks);
+    if (blockedReason) {
+      setError(blockedReason);
+      return;
+    }
     const targetList = listId ? activeLists.find((list) => list.id === listId) : null;
     if (listId && !targetList) {
       setError("That List is no longer available. Refresh and try again.");
@@ -4216,8 +4272,9 @@ export function TasksClient({
         selectedTaskIds.has(task.id) ? { ...task, listId, version: (task.version ?? 0) + 1 } : task
       )
     );
+    // Assignments that already committed, so a later failure reports partial success truthfully.
+    let assignedTasks: PlannerTask[] = [];
     try {
-      let assignedTasks: PlannerTask[];
       if (mode === "mock") {
         mockTasksRef.current = mockTasksRef.current.map((task) =>
           selectedTaskIds.has(task.id)
@@ -4234,7 +4291,6 @@ export function TasksClient({
         if (canonicalTasks.length > 0 && !offlineQuickAdd.online) {
           throw new Error("Checklist tasks need a connection to change their List.");
         }
-        assignedTasks = [];
         // The canonical part runs first, so a failed request leaves nothing committed locally
         // and the rollback below describes the outcome truthfully.
         if (canonicalTasks.length > 0) {
@@ -4271,27 +4327,26 @@ export function TasksClient({
         } to ${targetList?.name ?? "No list"}.`
       );
       if (mode === "live") {
-        const localAssignments = assignedTasks;
-        void offlineQuickAdd
-          .drain()
-          .then(async () => {
-            const enriched = await enrichPlannerTasksWithStatuses(localAssignments);
-            for (const task of enriched) {
-              const latest =
-                tasksRef.current.find((candidate) => candidate.id === task.id) ??
-                braindumpTasksRef.current.find((candidate) => candidate.id === task.id);
-              if ((latest?.listId ?? null) === listId) mergeTaskLocally(task);
-            }
-          })
-          .catch(() => undefined)
-          .finally(() => setRefreshRevision((current) => current + 1));
+        refreshListStatusesAfterSync(assignedTasks, listId);
       } else {
         setRefreshRevision((current) => current + 1);
       }
     } catch (assignError) {
       mockTasksRef.current = previousMockTasks;
       setTasks(previousTasks);
-      if (!reconcileTaskSystemConflict(assignError)) {
+      if (assignedTasks.length > 0) {
+        // Earlier assignments are already in the outbox and will sync; keep them visible.
+        for (const assignedTask of assignedTasks) mergeTaskLocally(assignedTask);
+        setError(
+          partialBulkChangeMessage(
+            assignedTasks.length,
+            selectedTasks.length,
+            (count) => `Moved ${count} to ${targetList?.name ?? "No list"}.`,
+            assignError instanceof Error ? assignError.message : "A task could not be moved."
+          )
+        );
+        if (mode === "live") refreshListStatusesAfterSync(assignedTasks, listId);
+      } else if (!reconcileTaskSystemConflict(assignError)) {
         setError(
           assignError instanceof Error
             ? `${assignError.message} No visible task assignment was kept.`
@@ -4375,6 +4430,8 @@ export function TasksClient({
           : task
       )
     );
+    // Labels that already committed, so a later failure reports partial success truthfully.
+    const committedLabeled: PlannerTask[] = [];
     try {
       let labeledTasks: PlannerTask[];
       if (mode === "mock") {
@@ -4445,7 +4502,9 @@ export function TasksClient({
           (result): result is PromiseRejectedResult => result.status === "rejected"
         );
         if (failure) throw failure.reason;
-        const locallyLabeled: PlannerTask[] = [];
+        committedLabeled.push(
+          ...results.map((result) => (result as PromiseFulfilledResult<PlannerTask>).value)
+        );
         for (const task of selectedTasks) {
           const globalLabels = replicaGlobalLabels(replicaTasksById.get(task.id));
           if (!globalLabels || globalLabels.some(({ id }) => id === labelId)) continue;
@@ -4454,7 +4513,7 @@ export function TasksClient({
             { id: label.id, name: label.name }
           ]);
           const projectedIds = [...(task.labelIds ?? []), labelId];
-          locallyLabeled.push({
+          committedLabeled.push({
             ...task,
             version: saved.version ?? task.version,
             labelIds: projectedIds,
@@ -4463,10 +4522,7 @@ export function TasksClient({
             )
           });
         }
-        labeledTasks = [
-          ...locallyLabeled,
-          ...results.map((result) => (result as PromiseFulfilledResult<PlannerTask>).value)
-        ];
+        labeledTasks = committedLabeled;
         void offlineQuickAdd.drain();
       }
       for (const labeledTask of labeledTasks) mergeTaskLocally(labeledTask);
@@ -4481,7 +4537,20 @@ export function TasksClient({
     } catch (labelError) {
       mockTasksRef.current = previousMockTasks;
       setTasks(previousTasks);
-      if (!reconcileTaskSystemConflict(labelError)) {
+      if (committedLabeled.length > 0) {
+        // Earlier labels are already saved (locally or on the server); keep them visible.
+        for (const labeledTask of committedLabeled) mergeTaskLocally(labeledTask);
+        setError(
+          partialBulkChangeMessage(
+            committedLabeled.length,
+            selectedTasks.length,
+            (count) => `Added ${label.name} to ${count}.`,
+            labelError instanceof Error ? labelError.message : "A task could not be labeled."
+          )
+        );
+        if (mode === "live") void offlineQuickAdd.drain();
+        setRefreshRevision((current) => current + 1);
+      } else if (!reconcileTaskSystemConflict(labelError)) {
         setError(
           labelError instanceof Error
             ? `${labelError.message} Some server changes may have completed; refreshing authoritative task labels.`
@@ -5571,6 +5640,10 @@ export function TasksClient({
       const listLabels = selectedListId
         ? selectedLabels.filter((label) => label.listId === selectedListId)
         : [];
+      // An unavailable List fails before anything is written, so nothing is half-created.
+      if (value.listId && !activeLists.some(({ id }) => id === value.listId)) {
+        throw new Error("The selected List is no longer available.");
+      }
       let created = await quickAddReplica.create({
         title: value.title,
         plannedMinutes: value.plannedMinutes,
@@ -5580,16 +5653,34 @@ export function TasksClient({
         dueDate: value.dueDate,
         dueTime: value.dueTime
       });
-      if (value.listId) {
-        const targetList = activeLists.find(({ id }) => id === value.listId);
-        if (!targetList) throw new Error("The selected List is no longer available.");
-        created = await quickAddReplica.assignList(created.id, value.listId, targetList.version);
-      }
-      if (globalLabels.length > 0) {
-        created = await quickAddReplica.setLabels(
-          created.id,
-          globalLabels.map(({ id, name }) => ({ id, name }))
-        );
+      // The List and labels are separate replica transactions. One that fails leaves the task in
+      // place, and the follow-up's retry finishes it instead of creating another task.
+      const details = await applyLocalTaskDetails(quickAddReplica, created.id, {
+        listId: value.listId,
+        listVersion: () => replicaListVersion(value.listId),
+        globalLabels: globalLabels.map(({ id, name }) => ({ id, name }))
+      });
+      created = details.task ?? created;
+      let detailsFollowUp: QuickAddFollowUp | null = null;
+      if (details.retry) {
+        let pendingRetry = details.retry;
+        const title = created.title;
+        detailsFollowUp = {
+          id: `quick-add-details:${created.id}`,
+          message: localTaskDetailFailureMessage(title, details.failures),
+          retry: async () => {
+            const result = await pendingRetry();
+            if (result.task) {
+              mergeBraindumpTaskLocally(result.task);
+              mergeTaskLocally(result.task);
+            }
+            if (result.retry) {
+              pendingRetry = result.retry;
+              throw new Error(localTaskDetailFailureMessage(title, result.failures));
+            }
+            void offlineQuickAdd.drain();
+          }
+        };
       }
       mergeBraindumpTaskLocally(created);
       mergeTaskLocally(created);
@@ -5630,7 +5721,8 @@ export function TasksClient({
       } else {
         void drain;
       }
-      if (selectedListId && listLabels.length > 0) {
+      // List labels need the List itself; a pending details retry is offered first.
+      if (selectedListId && listLabels.length > 0 && !detailsFollowUp) {
         const applyListLabels = async (pendingDrain = offlineQuickAdd.drain()) => {
           await pendingDrain;
           const snapshot = await waitForPlannerReplicaCreateAcknowledgement(
@@ -5660,7 +5752,7 @@ export function TasksClient({
           };
         }
       }
-      return;
+      return detailsFollowUp ? { followUp: detailsFollowUp } : undefined;
     }
     if (quickAddOffline) {
       if (!offlineCaptureEnabled) {
@@ -6339,21 +6431,7 @@ export function TasksClient({
             };
       mergeTaskLocally(updated);
       setError(null);
-      if (mode === "live") {
-        void offlineQuickAdd
-          .drain()
-          .then(async () => {
-            const [enriched] = await enrichPlannerTasksWithStatuses([updated]);
-            const latest =
-              tasksRef.current.find((candidate) => candidate.id === task.id) ??
-              braindumpTasksRef.current.find((candidate) => candidate.id === task.id);
-            if (enriched && (latest?.listId ?? null) === listId) mergeTaskLocally(enriched);
-            setRefreshRevision((current) => current + 1);
-          })
-          .catch(() => {
-            setRefreshRevision((current) => current + 1);
-          });
-      }
+      if (mode === "live") refreshListStatusesAfterSync([updated], listId);
     } catch (error) {
       reconcileTaskSystemConflict(error, { draftPreserved: true });
       throw error;
@@ -6775,6 +6853,51 @@ export function TasksClient({
     );
   }
 
+  /** The List version this device last read, for a replica List assignment. */
+  async function replicaListVersion(listId: string | null): Promise<number | null> {
+    if (!listId) return null;
+    const known = activeLists.find(({ id }) => id === listId)?.version;
+    if (known !== undefined) return known;
+    const catalog = await quickAddReplica.loadTaskMetadataCatalog().catch(() => null);
+    return catalog?.lists.find(({ id }) => id === listId)?.version ?? null;
+  }
+
+  /**
+   * Offer to re-apply a duplicate's List or labels that did not commit locally. The retry acts
+   * on the same copy, so it never creates another duplicate.
+   */
+  function offerDuplicateDetailRetry(
+    title: string,
+    failures: readonly DuplicateMetadataFailure[],
+    retry: () => Promise<LocalTaskDetailsResult>
+  ) {
+    showTasksNotification(() => {
+      notifications.action("Task duplicated with fewer details", {
+        id: "tasks-task-duplicate",
+        description: duplicateFailureDescription(failures),
+        action: {
+          label: "Retry",
+          onClick: () => {
+            notifications.dismiss("tasks-task-duplicate");
+            void retry().then((result) => {
+              if (result.task) mergeTaskLocally(result.task);
+              if (result.retry) {
+                offerDuplicateDetailRetry(
+                  title,
+                  duplicateDetailFailures(result.failures),
+                  result.retry
+                );
+                return;
+              }
+              setStatusMessage(`Applied the remaining details to ${title}.`);
+              void offlineQuickAdd.drain();
+            });
+          }
+        }
+      });
+    });
+  }
+
   async function duplicateTask(task: PlannerTask): Promise<void> {
     if (taskViewReadOnly || pendingTaskId === task.id || batchSavingTaskIds.has(task.id)) return;
 
@@ -6808,15 +6931,16 @@ export function TasksClient({
         quickAddReplica.getSnapshot().tasks.find(({ id }) => id === task.id) ?? null,
         allLabelsById
       );
-      const listVersion = task.listId
-        ? (activeLists.find(({ id }) => id === task.listId)?.version ?? null)
-        : null;
-      const { task: duplicated, metadataFailures: localFailures } = await duplicateTaskLocally({
+      const {
+        task: duplicated,
+        metadataFailures: localFailures,
+        retryDetails
+      } = await duplicateTaskLocally({
         source: task,
         replica: quickAddReplica,
         id: createMutationId(),
         globalLabels,
-        listVersion
+        listVersion: () => replicaListVersion(task.listId ?? null)
       });
       const metadataFailures: DuplicateMetadataFailure[] =
         unknownLabelIds.length > 0 ? [...localFailures, "labels"] : localFailures;
@@ -6828,14 +6952,18 @@ export function TasksClient({
       setError(null);
       setStatusMessage(`Duplicated ${task.title}.`);
       const drained = offlineQuickAdd.drain().catch(() => undefined);
+      // A separate id keeps these from replacing the Retry offered for local details.
       const warn = (description: string) =>
         showTasksNotification(() => {
           notifications.warning("Task duplicated with fewer details", {
-            id: "tasks-task-duplicate",
+            id: "tasks-task-duplicate-details",
             description
           });
         });
+      // The copy exists; a List or label step that did not commit can be retried on this copy.
+      if (retryDetails) offerDuplicateDetailRetry(duplicated.title, localFailures, retryDetails);
       if (!offlineQuickAdd.online) {
+        if (retryDetails) return;
         if (metadataFailures.length > 0) warn(duplicateFailureDescription(metadataFailures));
         else if (duplicateNeedsServerDetails(task, listLabelIds)) {
           warn(duplicateOfflineDescription());
@@ -6856,7 +6984,7 @@ export function TasksClient({
           })
         )
         .then((failures) => {
-          const allFailures = [...metadataFailures, ...failures];
+          const allFailures = [...(retryDetails ? [] : metadataFailures), ...failures];
           if (duplicateNeedsServerDetails(task, listLabelIds)) {
             setRefreshRevision((current) => current + 1);
           }
@@ -7124,7 +7252,9 @@ export function TasksClient({
       );
       optimisticApplied = true;
       const dayLists = plannerDayListsForVisibleOrder(canonical, visibleReordered);
-      if (dayLists.length === 0) {
+      // Only planned days have a persisted order. Moving a Braindump or backlog task among them
+      // changes no day's order, so there is nothing to save, offline or online.
+      if (!sameDayReorderPersists(dayLists, task.id)) {
         setStatusMessage(`Moved ${task.title} within this view.`);
         return true;
       }
@@ -7144,12 +7274,11 @@ export function TasksClient({
           version: (candidate.version ?? 0) + 1
         }));
       } else if (replicaPlacement) {
-        // A single-task replica projection carries no day-relative sort key, so the view keeps
-        // its optimistic slot and takes only the new version.
+        // Only the moved task changed. A single-task replica projection carries no day-relative
+        // sort key, so the view keeps its optimistic slot and takes only the new version.
         const placed = await quickAddReplica.place(task.id, replicaPlacement);
-        authoritative = affected.map((candidate) =>
-          candidate.id === task.id ? { ...candidate, version: placed.version } : candidate
-        );
+        const moved = optimisticById.get(task.id) ?? task;
+        authoritative = [{ ...moved, version: placed.version }];
       } else {
         authoritative = await reorderTaskLists(dayLists, affected);
       }
@@ -7160,8 +7289,9 @@ export function TasksClient({
         current
           .map((candidate) => {
             const next = authoritativeById.get(candidate.id);
+            // Never move a view version backwards; later canonical calls send it as expected.
             return next
-              ? { ...candidate, sortKey: next.sortKey, version: next.version }
+              ? { ...candidate, sortKey: next.sortKey, version: newerVersion(candidate, next) }
               : candidate;
           })
           .toSorted(
@@ -8233,7 +8363,11 @@ export function TasksClient({
             <Select
               value="__choose__"
               disabled={
-                batchSaving || selectingAllFiltered || selectedTaskIds.size === 0 || readOnly
+                batchSaving ||
+                selectingAllFiltered ||
+                selectedTaskIds.size === 0 ||
+                readOnly ||
+                selectionIncludesChecklistTask
               }
               onValueChange={(value) => {
                 if (!value || value === "__choose__") return;
@@ -10820,6 +10954,7 @@ export {
   synchronizeTaskLibraryCanonicalTask,
   taskLibraryGroups,
   taskLibraryQueryParameters,
+  bulkListAssignmentBlockedReason,
   taskLibraryTaskChangeBlockedReason,
   taskLibraryTaskReadOnly,
   taskLibraryUrl,

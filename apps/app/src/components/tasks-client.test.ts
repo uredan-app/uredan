@@ -28,11 +28,14 @@ import {
   reorderListTaskLane,
   applyVisibleOrderToPlannerDays,
   plannerDayListsForVisibleOrder,
+  newerVersion,
+  sameDayReorderPersists,
   sameDayReplicaPlacement,
   savedViewDefinition,
   synchronizeTaskLibraryCanonicalTask,
   taskLibraryGroups,
   taskLibraryQueryParameters,
+  bulkListAssignmentBlockedReason,
   taskLibraryTaskChangeBlockedReason,
   taskLibraryTaskReadOnly,
   taskLibraryUrl,
@@ -250,6 +253,13 @@ describe("Tasks List manual ordering", () => {
       sameDayReplicaPlacement(dayLists, "completed", new Set(["second", "completed"]))?.index
     ).toBe(1);
     expect(sameDayReplicaPlacement(dayLists, "missing", replicaIds)).toBeNull();
+    // An unplanned task moved among planned ones changes no persisted day order.
+    expect(sameDayReorderPersists(dayLists, "second")).toBe(true);
+    expect(sameDayReorderPersists(dayLists, "braindump-task")).toBe(false);
+    // The view never takes an older replica version for a task it already holds newer.
+    expect(newerVersion({ version: 5 }, { version: 3 })).toBe(5);
+    expect(newerVersion({ version: 2 }, { version: 3 })).toBe(3);
+    expect(newerVersion({ version: undefined }, { version: 3 })).toBe(3);
   });
 
   it("reorders one completion lane while retaining every task's planned day", () => {
@@ -770,6 +780,13 @@ describe("Task Library lifecycle helpers", () => {
         { id: secondLabelId, version: 9 }
       ])
     ).toEqual({ [firstLabelId]: 4, [secondLabelId]: 9 });
+  });
+
+  it("gates bulk List assignment on checklist tasks like the task menus", () => {
+    expect(bulkListAssignmentBlockedReason([task("one"), task("two")])).toBeNull();
+    expect(
+      bulkListAssignmentBlockedReason([task("one"), task("child", { parentTaskId: "one" })])
+    ).toBe("Checklist tasks take their List from their parent task.");
   });
 
   it("blocks completion or Trash only for tasks covered by a save in progress", () => {
