@@ -53,7 +53,8 @@ import { assignQuickAddLabels, assignQuickAddListLabels } from "@/lib/quick-add-
 import { createPlannerReplica, type PlannerReplica } from "@/lib/planner-replica";
 import {
   createPlannerMutationQueue,
-  mergePlannerReplicaSnapshotTask
+  mergePlannerReplicaSnapshotTask,
+  waitForPlannerReplicaCreateAcknowledgement
 } from "@/lib/planner-mutations";
 import {
   taskLibraryPageCount,
@@ -487,6 +488,8 @@ export const TASKS_NOTIFICATION_IDS = [
   "tasks-offline-delete-undo",
   "tasks-task-trash-undo",
   "tasks-task-duplicate",
+  "tasks-task-duplicate-details",
+  "tasks-task-busy",
   "tasks-list-archive-undo",
   "tasks-list-remove-undo",
   "tasks-label-undo",
@@ -1431,14 +1434,16 @@ export function removeLabelAssignmentFromTask(task: PlannerTask, labelId: string
   };
 }
 
+/**
+ * Bring the replica up to date immediately before a canonical (online) task call. A task whose
+ * create is still uploading is waited for, with bounded fresh synchronization attempts, instead
+ * of failing with "still being saved" (ADR 0025).
+ */
 export async function synchronizeTaskLibraryCanonicalTask(
   task: PlannerTask,
-  replica: Pick<PlannerReplica, "sync">
+  replica: Pick<PlannerReplica, "sync" | "getSnapshot" | "subscribe">
 ): Promise<PlannerTask> {
-  const snapshot = await replica.sync();
-  if (snapshot.pendingCreates.some(({ taskId }) => taskId === task.id)) {
-    throw new Error("This task is still being saved. Try again when synchronization finishes.");
-  }
+  const snapshot = await waitForPlannerReplicaCreateAcknowledgement(replica, task.id);
   const syncedTask = snapshot.tasks.find(({ id }) => id === task.id);
   if (!syncedTask) {
     throw new Error("This task could not be prepared for the recurring change.");
@@ -1453,6 +1458,36 @@ export function archivedLabelFocusAfterRemoval(
   const removedIndex = visibleLabelIds.indexOf(removedLabelId);
   if (removedIndex < 0) return null;
   return visibleLabelIds[removedIndex + 1] ?? visibleLabelIds[removedIndex - 1] ?? null;
+}
+
+/**
+ * Why completing or trashing one task must wait for a save in progress, or null. A bulk action
+ * blocks only the tasks it covers and a List change only the tasks in that List, so unrelated
+ * tasks stay interactive and a blocked command is announced instead of ignored (LF-22).
+ */
+export function taskLibraryTaskChangeBlockedReason(
+  task: Pick<PlannerTask, "id" | "title" | "listId">,
+  saving: { batchSavingTaskIds: ReadonlySet<string>; savingListId: string | null }
+): string | null {
+  if (saving.batchSavingTaskIds.has(task.id)) {
+    return `${task.title} is still saving a bulk change. Try again when it finishes.`;
+  }
+  if (saving.savingListId && task.listId === saving.savingListId) {
+    return `${task.title} is in a List that is still saving. Try again when it finishes.`;
+  }
+  return null;
+}
+
+/**
+ * Why the selected tasks cannot be assigned to a List together, or null. A checklist task takes
+ * its List from its parent, so the toolbar is gated exactly like the task menus are.
+ */
+export function bulkListAssignmentBlockedReason(
+  tasks: readonly Pick<PlannerTask, "parentTaskId">[]
+): string | null {
+  return tasks.some(({ parentTaskId }) => Boolean(parentTaskId))
+    ? "Checklist tasks take their List from their parent task."
+    : null;
 }
 
 export function taskLibraryTaskReadOnly(

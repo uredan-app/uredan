@@ -541,6 +541,35 @@ test("duplicates one task from its desktop context menu", async ({ page }, testI
   await expect(plannerTask(page, "demo-focus", "2026-07-27")).toBeVisible();
 });
 
+test("duplicates a task as a local command while offline", async ({ page, context }, testInfo) => {
+  test.skip(
+    testInfo.project.name !== "chromium-desktop-1280",
+    "The fine-pointer context-menu reference covers local duplication."
+  );
+  await gotoPlanner(page);
+  await context.setOffline(true);
+  await expect(
+    page.getByText("Offline · Your saved tasks are available on this device.")
+  ).toBeVisible();
+
+  const title = "Shape the day before it shapes you";
+  const day = page.locator('[data-task-group="2026-07-27"]');
+  await plannerTaskDetails(page, "demo-focus", title, "2026-07-27").click({ button: "right" });
+  const menu = page.getByRole("menu", { name: `Actions for ${title}` });
+  const duplicate = menu.getByRole("menuitem", { name: "Duplicate task" });
+  await expect(duplicate).toBeEnabled();
+  await duplicate.click();
+
+  await expect(day.locator("[data-task-id]").filter({ hasText: title })).toHaveCount(2);
+  await expect(plannerActionStatus(page)).toContainText(`Duplicated ${title}`);
+
+  await context.setOffline(false);
+  await page.reload();
+  await expect(
+    page.locator('[data-task-group="2026-07-27"] [data-task-id]').filter({ hasText: title })
+  ).toHaveCount(2);
+});
+
 test("uses the same reversible label state in the Planner task menu", async ({
   page
 }, testInfo) => {

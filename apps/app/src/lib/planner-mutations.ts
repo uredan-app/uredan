@@ -490,7 +490,7 @@ export function preparePlannerTaskFromReplicaSnapshot(
   missingMessage = "This task could not be prepared for the property change."
 ): PlannerTask {
   if (snapshot.pendingCreates.some(({ taskId }) => taskId === task.id)) {
-    throw new Error("This task is still being saved. Try again when synchronization finishes.");
+    throw new Error(PLANNER_TASK_STILL_SAVING_MESSAGE);
   }
   const syncedTask = snapshot.tasks.find(({ id }) => id === task.id);
   if (!syncedTask) {
@@ -526,10 +526,20 @@ export function mergePlannerReplicaSnapshotTask(
   };
 }
 
-export function createPlannerMutationQueue() {
+export type PlannerMutationQueue = {
+  <T>(keys: string[], operation: () => Promise<T>): Promise<T>;
+  /**
+   * Resolve once every operation already queued under `keys` has settled, without adding an
+   * entry to the queue. A canonical (online) call uses this to observe the local commands that
+   * precede it while leaving later local commands free to run during its network work.
+   */
+  whenSettled(keys: string[]): Promise<void>;
+};
+
+export function createPlannerMutationQueue(): PlannerMutationQueue {
   const tails = new Map<string, Promise<unknown>>();
 
-  return function enqueue<T>(keys: string[], operation: () => Promise<T>): Promise<T> {
+  function enqueue<T>(keys: string[], operation: () => Promise<T>): Promise<T> {
     const uniqueKeys = Array.from(new Set(keys));
     const blockers = Array.from(
       new Set(uniqueKeys.flatMap((key) => (tails.get(key) ? [tails.get(key)!] : [])))
@@ -545,5 +555,159 @@ export function createPlannerMutationQueue() {
     void queued.then(cleanup, cleanup);
 
     return queued;
+  }
+
+  async function whenSettled(keys: string[]): Promise<void> {
+    const blockers = Array.from(
+      new Set(Array.from(new Set(keys)).flatMap((key) => (tails.get(key) ? [tails.get(key)!] : [])))
+    );
+    await Promise.allSettled(blockers);
+  }
+
+  return Object.assign(enqueue, { whenSettled });
+}
+
+/**
+ * Why a task is being prepared for a canonical (online) call: `read` loads server-backed panel
+ * data and needs only a server-acknowledged task; `write` changes a server-backed property and
+ * first synchronizes the replica.
+ */
+export type TaskPreparationIntent = "read" | "write";
+
+export const PLANNER_TASK_STILL_SAVING_MESSAGE =
+  "This task is still being saved. Try again when synchronization finishes.";
+export const PLANNER_TASK_CREATE_NEEDS_ATTENTION_MESSAGE =
+  "This task could not be saved yet. Review it in the sync queue, then try again.";
+
+type PlannerReplicaCreateAcknowledgementSnapshot = {
+  tasks: readonly PlannerTask[];
+  pendingCreates: readonly { taskId: string; status?: string }[];
+  conflicts?: readonly { taskId: string; status?: string; mutation?: { kind?: string } }[];
+};
+
+export type PlannerReplicaCreateAcknowledgementSource<
+  Snapshot extends PlannerReplicaCreateAcknowledgementSnapshot
+> = {
+  sync(): Promise<Snapshot>;
+  /**
+   * Says whether the server was reached. When present it is used instead of `sync()`, so a sync
+   * deferred by backoff or a server `Retry-After` is waited out rather than treated as done.
+   */
+  attemptSync?(): Promise<{ status: string; snapshot: Snapshot; retryInMs?: number }>;
+  getSnapshot(): Snapshot;
+  subscribe(listener: () => void): () => void;
+};
+
+export type PlannerReplicaCreateAcknowledgementOptions = {
+  /**
+   * Delays between follow-up synchronization attempts while the create is still queued. Their
+   * total is the time budget: a server-backed property change waits no longer than that before
+   * it reports the task as still saving, including while a sync is deferred.
+   */
+  retryDelaysMs?: readonly number[];
+  online?: () => boolean;
+};
+
+const CREATE_ACKNOWLEDGEMENT_RETRY_DELAYS_MS = [250, 750, 1500, 3000, 5000] as const;
+
+function createIsPending(snapshot: PlannerReplicaCreateAcknowledgementSnapshot, taskId: string) {
+  return snapshot.pendingCreates.find((create) => create.taskId === taskId) ?? null;
+}
+
+function createNeedsAttention(
+  snapshot: PlannerReplicaCreateAcknowledgementSnapshot,
+  taskId: string
+): boolean {
+  if (createIsPending(snapshot, taskId)?.status === "needs_attention") return true;
+  return Boolean(
+    snapshot.conflicts?.some(
+      (conflict) =>
+        conflict.taskId === taskId &&
+        conflict.status !== "paused" &&
+        conflict.mutation?.kind === "create"
+    )
+  );
+}
+
+/**
+ * Wait until the server acknowledges a task created through the replica, so a server-backed
+ * property (status, checklist, reminder, recurrence, List labels, attachments) can be applied to
+ * it instead of failing with "still being saved".
+ *
+ * `replica.sync()` joins any synchronization already in flight, and that one may have started
+ * before the create entered the outbox. A still-pending create therefore triggers fresh
+ * synchronization attempts, bounded by `retryDelaysMs`, and resolves early when another tab's
+ * synchronization acknowledges it. A create that needs attention, or one still queued while
+ * offline, fails immediately with the existing message.
+ */
+export async function waitForPlannerReplicaCreateAcknowledgement<
+  Snapshot extends PlannerReplicaCreateAcknowledgementSnapshot
+>(
+  replica: PlannerReplicaCreateAcknowledgementSource<Snapshot>,
+  taskId: string,
+  options: PlannerReplicaCreateAcknowledgementOptions = {}
+): Promise<Snapshot> {
+  const online =
+    options.online ?? (() => typeof navigator === "undefined" || navigator.onLine !== false);
+  const retryDelays = options.retryDelaysMs ?? CREATE_ACKNOWLEDGEMENT_RETRY_DELAYS_MS;
+  const budgetMs = retryDelays.reduce((total, delay) => total + delay, 0);
+  const syncOnce = async (): Promise<{
+    status: string;
+    snapshot: Snapshot;
+    retryInMs?: number;
+  }> => {
+    try {
+      if (replica.attemptSync) return await replica.attemptSync();
+      return { status: "synced", snapshot: await replica.sync() };
+    } catch {
+      // The replica publishes its durable error state; the bounded wait decides the outcome.
+      return { status: "failed", snapshot: replica.getSnapshot() };
+    }
   };
+
+  let result = await syncOnce();
+  let waitedMs = 0;
+  for (let attempt = 0; ; attempt += 1) {
+    const snapshot = result.snapshot;
+    if (!createIsPending(snapshot, taskId)) return snapshot;
+    if (createNeedsAttention(snapshot, taskId)) {
+      throw new Error(PLANNER_TASK_CREATE_NEEDS_ATTENTION_MESSAGE);
+    }
+    const retryDelay = retryDelays[attempt];
+    if (
+      retryDelay === undefined ||
+      result.status === "offline" ||
+      result.status === "unavailable" ||
+      !online()
+    ) {
+      throw new Error(PLANNER_TASK_STILL_SAVING_MESSAGE);
+    }
+    // A deferred sync cannot reach the server before its window ends; wait for that instead of
+    // treating the deferred attempt as done, but never beyond the overall budget.
+    const delay =
+      result.status === "deferred" ? Math.max(retryDelay, result.retryInMs ?? 0) : retryDelay;
+    if (waitedMs + delay > budgetMs) throw new Error(PLANNER_TASK_STILL_SAVING_MESSAGE);
+    waitedMs += delay;
+
+    await new Promise<void>((resolve) => {
+      let unsubscribe = () => {};
+      const timeoutId = setTimeout(() => {
+        unsubscribe();
+        resolve();
+      }, delay);
+      const resolveWhenAcknowledged = () => {
+        if (createIsPending(replica.getSnapshot(), taskId)) return;
+        clearTimeout(timeoutId);
+        unsubscribe();
+        resolve();
+      };
+      unsubscribe = replica.subscribe(resolveWhenAcknowledged);
+      // An acknowledgement published before the listener subscribed is not missed.
+      resolveWhenAcknowledged();
+    });
+    const latest = replica.getSnapshot();
+    result = createIsPending(latest, taskId)
+      ? await syncOnce()
+      : { status: "synced", snapshot: latest };
+  }
 }

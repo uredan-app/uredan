@@ -20,6 +20,10 @@ import {
   response,
   jsonResponse
 } from "./planner-replica-test-support";
+import {
+  isRetryablePlannerReplicaActivationError,
+  plannerReplicaActivationRetryDelay
+} from "./planner-replica";
 
 describe("planner browser replica sessions and ownership", () => {
   it("persists unfinished task creation values only for the active owner and session", async () => {
@@ -522,5 +526,103 @@ describe("planner browser replica sessions and ownership", () => {
     });
     await recovered.purge();
     recovered.close();
+  });
+
+  it("keeps the cold offline shell through a transient session-verification failure", async () => {
+    const databaseName = `replica-transient-activation-${crypto.randomUUID()}`;
+    const launchMetadata = bootstrap(ownerId, { mode: "live" });
+    const storage = { databaseName, indexedDB, IDBKeyRange, now: () => new Date(instant) };
+    const verified = createPlannerReplica(
+      options(databaseName, {
+        initialTasks: [task()],
+        bootstrap: launchMetadata,
+        fetch: vi.fn(async () => jsonResponse(response())) as typeof fetch
+      })
+    );
+    await verified.initialize();
+    await verified.sync();
+    verified.close();
+    await expect(loadLatestPlannerReplicaBootstrap(storage)).resolves.toMatchObject({ ownerId });
+
+    for (const failure of [
+      async () => {
+        throw new TypeError("Failed to fetch");
+      },
+      async () => new Response(null, { status: 503 }),
+      async () => new Response(null, { status: 429 })
+    ]) {
+      const replica = createPlannerReplica(
+        options(databaseName, {
+          bootstrap: launchMetadata,
+          sessionVerificationFetch: vi.fn(failure) as typeof fetch
+        })
+      );
+      const activation = replica.initialize();
+      await expect(activation).rejects.toThrow(
+        "The authenticated planner session could not be verified. Uredan will retry automatically."
+      );
+      expect(isRetryablePlannerReplicaActivationError(await activation.catch((e) => e))).toBe(true);
+      replica.close();
+      await expect(loadLatestPlannerReplicaBootstrap(storage)).resolves.toMatchObject({ ownerId });
+    }
+
+    let attempts = 0;
+    const recovering = createPlannerReplica(
+      options(databaseName, {
+        bootstrap: launchMetadata,
+        sessionVerificationFetch: vi.fn(async () => {
+          attempts += 1;
+          return attempts === 1 ? new Response(null, { status: 502 }) : jsonResponse({ ownerId });
+        }) as typeof fetch
+      })
+    );
+    await expect(recovering.initialize()).rejects.toThrow("Uredan will retry automatically.");
+    await expect(recovering.initialize()).resolves.toMatchObject({
+      initialized: true,
+      storageError: null
+    });
+    recovering.close();
+
+    const rejected = createPlannerReplica(
+      options(databaseName, {
+        bootstrap: launchMetadata,
+        sessionVerificationFetch: vi.fn(
+          async () => new Response(null, { status: 401 })
+        ) as typeof fetch
+      })
+    );
+    const rejection = rejected.initialize();
+    await expect(rejection).rejects.toThrow(
+      "The authenticated planner session could not be verified."
+    );
+    expect(isRetryablePlannerReplicaActivationError(await rejection.catch((e) => e))).toBe(false);
+    rejected.close();
+    await expect(loadLatestPlannerReplicaBootstrap(storage)).resolves.toBeNull();
+
+    // A later transient failure for the same session must not erase the recorded rejection.
+    const afterRejection = createPlannerReplica(
+      options(databaseName, {
+        bootstrap: launchMetadata,
+        sessionVerificationFetch: vi.fn(async () => {
+          throw new TypeError("Failed to fetch");
+        }) as typeof fetch
+      })
+    );
+    await expect(afterRejection.initialize()).rejects.toThrow("Uredan will retry automatically.");
+    afterRejection.close();
+    await expect(loadLatestPlannerReplicaBootstrap(storage)).resolves.toBeNull();
+
+    const cleanup = createPlannerReplica(options(databaseName));
+    await cleanup.initialize();
+    await cleanup.purge();
+    cleanup.close();
+  });
+
+  it("backs activation retries off exponentially with bounded jitter", () => {
+    expect(plannerReplicaActivationRetryDelay(0, () => 0.5)).toBe(1_000);
+    expect(plannerReplicaActivationRetryDelay(3, () => 0.5)).toBe(8_000);
+    expect(plannerReplicaActivationRetryDelay(20, () => 0.5)).toBe(60_000);
+    expect(plannerReplicaActivationRetryDelay(0, () => 0)).toBe(800);
+    expect(plannerReplicaActivationRetryDelay(0, () => 1)).toBe(1_200);
   });
 });

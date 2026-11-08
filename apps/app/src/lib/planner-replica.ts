@@ -14,13 +14,16 @@ export { createPlannerReplica, PlannerReplica } from "./planner-replica/replica"
 export {
   activatePlannerReplicaSession,
   getPlannerReplicaStatus,
+  isRetryablePlannerReplicaActivationError,
   loadLatestPlannerReplicaBootstrap,
   loadPlannerReplicaTaskCreationDrafts,
+  plannerReplicaActivationRetryDelay,
   preparePlannerReplicaForSessionEnd,
   purgePlannerReplica,
   purgePlannerReplicaCalendarEventRanges,
   reconcilePlannerReplicaCalendarProjectionEpoch,
   recoverPlannerReplicaSession,
+  PlannerReplicaSessionVerificationError,
   savePlannerReplicaTaskCreationDraft,
   type PlannerReplicaStatus
 } from "./planner-replica/session";

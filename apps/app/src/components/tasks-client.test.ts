@@ -28,10 +28,15 @@ import {
   reorderListTaskLane,
   applyVisibleOrderToPlannerDays,
   plannerDayListsForVisibleOrder,
+  newerVersion,
+  sameDayReorderPersists,
+  sameDayReplicaPlacement,
   savedViewDefinition,
   synchronizeTaskLibraryCanonicalTask,
   taskLibraryGroups,
   taskLibraryQueryParameters,
+  bulkListAssignmentBlockedReason,
+  taskLibraryTaskChangeBlockedReason,
   taskLibraryTaskReadOnly,
   taskLibraryUrl,
   taskViewComposerConfiguration,
@@ -226,6 +231,35 @@ describe("Tasks List manual ordering", () => {
     expect(listReorderTarget(tasks, "first", 1)).toBe("other-day");
     expect(listReorderTarget(tasks, "second", -1)).toBe("other-day");
     expect(listReorderTarget(tasks, "completed", -1)).toBeNull();
+  });
+
+  it("places a same-day reorder through the replica at the task's index in its day", () => {
+    const visible = reorderListTaskLane(tasks, "second", "first")!;
+    const dayLists = plannerDayListsForVisibleOrder(tasks, visible);
+    expect(dayLists.find(({ plannedDate }) => plannedDate === "2026-08-19")?.taskIds).toEqual([
+      "second",
+      "first",
+      "completed"
+    ]);
+    const replicaIds = new Set(["first", "second", "completed"]);
+    expect(sameDayReplicaPlacement(dayLists, "second", replicaIds)).toEqual({
+      plannedDate: "2026-08-19",
+      backlogWeekStart: null,
+      index: 0
+    });
+    expect(sameDayReplicaPlacement(dayLists, "completed", replicaIds)?.index).toBe(2);
+    // A visible checklist child the replica does not hold is not counted by `place`.
+    expect(
+      sameDayReplicaPlacement(dayLists, "completed", new Set(["second", "completed"]))?.index
+    ).toBe(1);
+    expect(sameDayReplicaPlacement(dayLists, "missing", replicaIds)).toBeNull();
+    // An unplanned task moved among planned ones changes no persisted day order.
+    expect(sameDayReorderPersists(dayLists, "second")).toBe(true);
+    expect(sameDayReorderPersists(dayLists, "braindump-task")).toBe(false);
+    // The view never takes an older replica version for a task it already holds newer.
+    expect(newerVersion({ version: 5 }, { version: 3 })).toBe(5);
+    expect(newerVersion({ version: 2 }, { version: 3 })).toBe(3);
+    expect(newerVersion({ version: undefined }, { version: 3 })).toBe(3);
   });
 
   it("reorders one completion lane while retaining every task's planned day", () => {
@@ -681,7 +715,13 @@ describe("Task Library lifecycle helpers", () => {
     );
 
     let settled = false;
-    const prepared = synchronizeTaskLibraryCanonicalTask(original, { sync }).then((value) => {
+    const prepared = synchronizeTaskLibraryCanonicalTask(original, {
+      sync,
+      getSnapshot: () => {
+        throw new Error("The settled synchronization result is authoritative.");
+      },
+      subscribe: () => () => undefined
+    }).then((value) => {
       settled = true;
       return value;
     });
@@ -740,6 +780,29 @@ describe("Task Library lifecycle helpers", () => {
         { id: secondLabelId, version: 9 }
       ])
     ).toEqual({ [firstLabelId]: 4, [secondLabelId]: 9 });
+  });
+
+  it("gates bulk List assignment on checklist tasks like the task menus", () => {
+    expect(bulkListAssignmentBlockedReason([task("one"), task("two")])).toBeNull();
+    expect(
+      bulkListAssignmentBlockedReason([task("one"), task("child", { parentTaskId: "one" })])
+    ).toBe("Checklist tasks take their List from their parent task.");
+  });
+
+  it("blocks completion or Trash only for tasks covered by a save in progress", () => {
+    const covered = task("covered", { title: "Covered", listId: firstLabelId });
+    const unrelated = task("unrelated", { title: "Unrelated", listId: secondLabelId });
+    const bulk = { batchSavingTaskIds: new Set(["covered"]), savingListId: null };
+    expect(taskLibraryTaskChangeBlockedReason(covered, bulk)).toBe(
+      "Covered is still saving a bulk change. Try again when it finishes."
+    );
+    expect(taskLibraryTaskChangeBlockedReason(unrelated, bulk)).toBeNull();
+
+    const listSave = { batchSavingTaskIds: new Set<string>(), savingListId: firstLabelId };
+    expect(taskLibraryTaskChangeBlockedReason(covered, listSave)).toBe(
+      "Covered is in a List that is still saving. Try again when it finishes."
+    );
+    expect(taskLibraryTaskChangeBlockedReason(unrelated, listSave)).toBeNull();
   });
 
   it("keeps archived List projections task-read-only without disabling ordinary Lists", () => {

@@ -2,7 +2,7 @@
 
 import { plannerRecurrencePreviewTemplate, type PlannerTask } from "@/lib/planner";
 import { runOptimisticMutation } from "@/lib/optimistic-mutation";
-import { createPlannerMutationQueue } from "@/lib/planner-mutations";
+import { createPlannerMutationQueue, type TaskPreparationIntent } from "@/lib/planner-mutations";
 import { checklistItemsAsMarkdown } from "@/lib/task-copy";
 import { taskListIdentityProps } from "@/lib/task-list-presentation";
 import { taskSystemTaskToPlannerTask, type TaskSystemTaskPayload } from "@/lib/task-system-client";
@@ -119,7 +119,11 @@ type TaskAdvancedPropertiesProps = {
   online: boolean;
   display?: "all" | "recurrence" | "checklist";
   recurrenceInitiallyEditing?: boolean;
-  prepareTask?: (task: PlannerTask) => Promise<PlannerTask>;
+  /**
+   * Prepare the task for a canonical call. Opening a panel passes `read`; changing a server-backed
+   * property passes `write`, which synchronizes the replica immediately before the call.
+   */
+  prepareTask?: (task: PlannerTask, intent?: TaskPreparationIntent) => Promise<PlannerTask>;
   list?: QuickAddListOption | null;
   planningOptions?: TaskDayOption[];
   dueOptions?: TaskDayOption[];
@@ -410,6 +414,7 @@ function TaskAdvancedProperties({
   const taskRef = useRef(task);
   const prepareTaskRef = useRef(prepareTask);
   const preparationRef = useRef<Promise<PlannerTask> | null>(null);
+  const readPreparationRef = useRef<Promise<PlannerTask> | null>(null);
   const taskVersionRef = useRef(task.version ?? 1);
   const checklistRef = useRef<TaskChecklistItem[]>(task.checklistItems ?? []);
   const taskLabelsRef = useRef<TaskLabelOption[]>(initialTaskLabels);
@@ -741,27 +746,34 @@ function TaskAdvancedProperties({
     return Math.max(taskVersionRef.current, task.version ?? 1);
   }
 
-  const ensureTaskPrepared = useCallback(async (): Promise<PlannerTask> => {
-    const currentTask = taskRef.current;
-    const prepare = prepareTaskRef.current;
-    if (mode === "mock" || !prepare) return currentTask;
-    if (preparationRef.current) return preparationRef.current;
+  const ensureTaskPrepared = useCallback(
+    async (intent: TaskPreparationIntent = "write"): Promise<PlannerTask> => {
+      const currentTask = taskRef.current;
+      const prepare = prepareTaskRef.current;
+      if (mode === "mock" || !prepare) return currentTask;
+      if (preparationRef.current) return preparationRef.current;
+      // Opening a panel only needs a server-acknowledged task; it never synchronizes or queues
+      // ahead of local edits. The first server-backed change prepares with `write`.
+      const cacheRef = intent === "read" ? readPreparationRef : preparationRef;
+      if (cacheRef.current) return cacheRef.current;
 
-    const request = prepare(currentTask)
-      .then((preparedTask) => {
-        taskVersionRef.current = Math.max(
-          taskVersionRef.current,
-          preparedTask.version ?? taskVersionRef.current
-        );
-        return preparedTask;
-      })
-      .catch((error: unknown) => {
-        if (preparationRef.current === request) preparationRef.current = null;
-        throw error;
-      });
-    preparationRef.current = request;
-    return request;
-  }, [mode]);
+      const request = prepare(currentTask, intent)
+        .then((preparedTask) => {
+          taskVersionRef.current = Math.max(
+            taskVersionRef.current,
+            preparedTask.version ?? taskVersionRef.current
+          );
+          return preparedTask;
+        })
+        .catch((error: unknown) => {
+          if (cacheRef.current === request) cacheRef.current = null;
+          throw error;
+        });
+      cacheRef.current = request;
+      return request;
+    },
+    [mode]
+  );
 
   async function reconcileAdvancedConflict(
     section: AdvancedSection,
@@ -858,7 +870,7 @@ function TaskAdvancedProperties({
           if (!controller.signal.aborted) setSectionLoading(section, false);
         });
 
-    void ensureTaskPrepared()
+    void ensureTaskPrepared("read")
       .then(() => {
         const checklistRequest = () =>
           request<ChecklistPayload>(

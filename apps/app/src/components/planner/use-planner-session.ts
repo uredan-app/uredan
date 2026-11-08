@@ -18,6 +18,8 @@ import {
 } from "@/lib/planner-mutations";
 import {
   createPlannerReplica,
+  isRetryablePlannerReplicaActivationError,
+  plannerReplicaActivationRetryDelay,
   type PlannerReplica,
   type PlannerReplicaSnapshot
 } from "@/lib/planner-replica";
@@ -25,6 +27,25 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import type { PlannerUser } from "../planner-types";
 import { LOCAL_STORAGE_VERSION, isStoredTask } from "./planner-core";
+
+/**
+ * Run a user-requested sync and report whether it completed. `retry()` resolves with the
+ * snapshot taken inside the sync, before it settles, so the outcome is read from the replica's
+ * settled snapshot afterwards: no error left, not offline, not still syncing. A deferred sync
+ * keeps its last error, so it reports false.
+ */
+export async function retryPlannerReplicaSync(
+  replica: Pick<PlannerReplica, "retry" | "getSnapshot">
+): Promise<boolean> {
+  try {
+    await replica.retry();
+  } catch {
+    // The replica publishes a durable error state for the failed sync.
+    return false;
+  }
+  const settled = replica.getSnapshot();
+  return settled.syncError === null && settled.phase === "idle";
+}
 
 type SetPlannerMutationState = (
   next: PlannerMutationState | ((current: PlannerMutationState) => PlannerMutationState)
@@ -128,17 +149,32 @@ export function usePlannerSession({
     ]
   );
 
+  /**
+   * Request an automatic sync. Resolves true only when the server was reached (or, for the local
+   * preview replica, when there is no server): a sync deferred by backoff or `Retry-After`, an
+   * offline device, or an unavailable replica resolves false.
+   */
   const syncReplica = useCallback(async (): Promise<boolean> => {
     const replica = replicaRef.current;
     if (!replica) return false;
     try {
-      await replica.sync();
-      return true;
+      const attempt = await replica.attemptSync();
+      return attempt.status === "synced" || attempt.status === "local";
     } catch {
       // The replica publishes a durable error state. Keeping this rejection
       // local prevents connectivity failures from becoming unhandled promises.
       return false;
     }
+  }, []);
+
+  /**
+   * A user-requested sync (Retry): skips the client backoff but still honours a server
+   * `Retry-After`. Resolves true only when the sync completed without leaving an error.
+   */
+  const retryReplica = useCallback(async (): Promise<boolean> => {
+    const replica = replicaRef.current;
+    if (!replica) return false;
+    return retryPlannerReplicaSync(replica);
   }, []);
 
   useEffect(() => () => quickAddReplica.close(), [quickAddReplica]);
@@ -213,25 +249,72 @@ export function usePlannerSession({
     const unsubscribeCalendarEventPurges = replica.subscribeCalendarEventPurges(() => {
       if (!cancelled) setCalendarEventPurgeRevision((current) => current + 1);
     });
+
+    // A transient session-verification failure (network, timeout, rate limit, server error)
+    // retries activation automatically with backoff, and immediately on reconnect or focus,
+    // instead of leaving the planner read-only until a manual Retry (LF-28).
+    let activationRetryTimer: number | null = null;
+    let activationRetryAttempt = 0;
+    let activationRetryPending = false;
+    let activationInFlight: Promise<void> | null = null;
+    const clearActivationRetry = () => {
+      if (activationRetryTimer !== null) window.clearTimeout(activationRetryTimer);
+      activationRetryTimer = null;
+    };
+    const activate = (): Promise<void> => {
+      if (activationInFlight) return activationInFlight;
+      const retrying = activationRetryPending;
+      activationInFlight = replica
+        .initialize()
+        .then(() => {
+          activationRetryPending = false;
+          activationRetryAttempt = 0;
+          if (cancelled) return;
+          setReplicaStartupReady(true);
+          if (retrying) void syncReplica();
+        })
+        .catch((error: unknown) => {
+          applySnapshot();
+          if (cancelled) return;
+          setReplicaStartupReady(true);
+          if (offlineRestore || !isRetryablePlannerReplicaActivationError(error)) {
+            // The server rejected this session: stop retrying it.
+            activationRetryPending = false;
+            clearActivationRetry();
+            return;
+          }
+          activationRetryPending = true;
+          clearActivationRetry();
+          activationRetryTimer = window.setTimeout(() => {
+            activationRetryTimer = null;
+            if (!cancelled) void activate();
+          }, plannerReplicaActivationRetryDelay(activationRetryAttempt++));
+        })
+        .finally(() => {
+          activationInFlight = null;
+        });
+      return activationInFlight;
+    };
     const requestSync = () => {
       if (replicaInitializedRef.current) void syncReplica();
+      // An uninitialized replica waits for its scheduled activation retry; focus, visibility,
+      // and the interval never bypass the backoff.
+    };
+    const retryActivationOnReconnect = () => {
+      if (replicaInitializedRef.current || !activationRetryPending) return;
+      clearActivationRetry();
+      activationRetryAttempt = 0;
+      void activate();
     };
     const requestVisibleSync = () => {
       if (document.visibilityState === "visible") requestSync();
     };
 
-    void replica
-      .initialize()
-      .then(() => {
-        if (!cancelled) setReplicaStartupReady(true);
-      })
-      .catch(() => {
-        applySnapshot();
-        if (!cancelled) setReplicaStartupReady(true);
-      });
+    void activate();
 
     if (!offlineRestore) {
       window.addEventListener("online", requestSync);
+      window.addEventListener("online", retryActivationOnReconnect);
       window.addEventListener("offline", requestSync);
       window.addEventListener("focus", requestSync);
       document.addEventListener("visibilitychange", requestVisibleSync);
@@ -240,10 +323,12 @@ export function usePlannerSession({
 
     return () => {
       cancelled = true;
+      clearActivationRetry();
       unsubscribe();
       unsubscribeCalendarEventPurges();
       if (!offlineRestore) {
         window.removeEventListener("online", requestSync);
+        window.removeEventListener("online", retryActivationOnReconnect);
         window.removeEventListener("offline", requestSync);
         window.removeEventListener("focus", requestSync);
         document.removeEventListener("visibilitychange", requestVisibleSync);
@@ -409,6 +494,7 @@ export function usePlannerSession({
     replicaRef,
     replicaSnapshot,
     replicaStartupReady,
+    retryReplica,
     signOutInProgressRef,
     storageReady,
     syncReplica

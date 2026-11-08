@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import {
   BRAINDUMP_GROUP,
@@ -24,7 +24,10 @@ import {
   plannerTaskKey,
   preparePlannerTaskFromReplicaSnapshot,
   resolvePlannerTaskId,
-  resolvePlannerTaskReference
+  resolvePlannerTaskReference,
+  waitForPlannerReplicaCreateAcknowledgement,
+  PLANNER_TASK_CREATE_NEEDS_ATTENTION_MESSAGE,
+  PLANNER_TASK_STILL_SAVING_MESSAGE
 } from "./planner-mutations";
 
 const dates = ["2026-07-27", "2026-07-28"];
@@ -721,6 +724,40 @@ describe("planner mutation queue", () => {
     await create;
   });
 
+  it("waits for queued work without holding later commands behind the waiter", async () => {
+    const enqueue = createPlannerMutationQueue();
+    const events: string[] = [];
+    let releaseLocal!: () => void;
+    const localGate = new Promise<void>((resolve) => {
+      releaseLocal = resolve;
+    });
+    let releaseNetwork!: () => void;
+    const networkGate = new Promise<void>((resolve) => {
+      releaseNetwork = resolve;
+    });
+
+    const local = enqueue([plannerTaskKey("task")], async () => {
+      await localGate;
+      events.push("local edit");
+    });
+    const canonical = enqueue.whenSettled([plannerTaskKey("task")]).then(async () => {
+      events.push("canonical sync started");
+      await networkGate;
+      events.push("canonical sync finished");
+    });
+    releaseLocal();
+    await local;
+    await vi.waitFor(() => expect(events).toContain("canonical sync started"));
+
+    await enqueue([plannerTaskKey("task")], async () => {
+      events.push("later local edit");
+    });
+    expect(events).toEqual(["local edit", "canonical sync started", "later local edit"]);
+    releaseNetwork();
+    await canonical;
+    await expect(enqueue.whenSettled(["task:idle"])).resolves.toBeUndefined();
+  });
+
   it("normalizes a supplied task group fixture", () => {
     const state = {
       authoritative: groupTasks([task("one", dates[0]!)], dates),
@@ -761,5 +798,166 @@ describe("preparePlannerTaskFromReplicaSnapshot", () => {
         pendingCreates: []
       })
     ).toThrow("This task could not be prepared for the property change.");
+  });
+});
+
+describe("waitForPlannerReplicaCreateAcknowledgement", () => {
+  type Snapshot = {
+    tasks: PlannerTask[];
+    pendingCreates: Array<{ taskId: string; status?: string }>;
+    conflicts: Array<{ taskId: string; status?: string; mutation?: { kind?: string } }>;
+  };
+  const created = task("created", dates[0]!, "Created offline");
+  const pending: Snapshot = {
+    tasks: [created],
+    pendingCreates: [{ taskId: created.id, status: "waiting" }],
+    conflicts: []
+  };
+  const acknowledged: Snapshot = { tasks: [created], pendingCreates: [], conflicts: [] };
+
+  function replicaWith(results: Snapshot[], initial: Snapshot = results[0]!) {
+    let current = initial;
+    const listeners = new Set<() => void>();
+    const sync = vi.fn(async () => {
+      current = results.shift() ?? current;
+      return current;
+    });
+    return {
+      sync,
+      getSnapshot: () => current,
+      subscribe(listener: () => void) {
+        listeners.add(listener);
+        return () => listeners.delete(listener);
+      },
+      publish(next: Snapshot) {
+        current = next;
+        for (const listener of listeners) listener();
+      }
+    };
+  }
+
+  it("returns the synchronized snapshot when the create is already acknowledged", async () => {
+    const replica = replicaWith([acknowledged]);
+    await expect(
+      waitForPlannerReplicaCreateAcknowledgement(replica, created.id, { retryDelaysMs: [0] })
+    ).resolves.toBe(acknowledged);
+    expect(replica.sync).toHaveBeenCalledOnce();
+  });
+
+  it("starts a fresh synchronization when a joined one predates the create", async () => {
+    const replica = replicaWith([pending, acknowledged]);
+    await expect(
+      waitForPlannerReplicaCreateAcknowledgement(replica, created.id, {
+        retryDelaysMs: [0, 0],
+        online: () => true
+      })
+    ).resolves.toBe(acknowledged);
+    expect(replica.sync).toHaveBeenCalledTimes(2);
+  });
+
+  it("continues as soon as another tab acknowledges the create", async () => {
+    const replica = replicaWith([pending]);
+    const waiting = waitForPlannerReplicaCreateAcknowledgement(replica, created.id, {
+      retryDelaysMs: [60_000],
+      online: () => true
+    });
+    await vi.waitFor(() => expect(replica.sync).toHaveBeenCalledOnce());
+    replica.publish(acknowledged);
+    await expect(waiting).resolves.toBe(acknowledged);
+    expect(replica.sync).toHaveBeenCalledOnce();
+  });
+
+  it("fails without waiting when the create needs attention or the device is offline", async () => {
+    await expect(
+      waitForPlannerReplicaCreateAcknowledgement(
+        replicaWith([
+          { ...pending, pendingCreates: [{ taskId: created.id, status: "needs_attention" }] }
+        ]),
+        created.id,
+        { retryDelaysMs: [0], online: () => true }
+      )
+    ).rejects.toThrow(PLANNER_TASK_CREATE_NEEDS_ATTENTION_MESSAGE);
+    await expect(
+      waitForPlannerReplicaCreateAcknowledgement(
+        replicaWith([
+          {
+            ...pending,
+            conflicts: [{ taskId: created.id, status: "rejected", mutation: { kind: "create" } }]
+          }
+        ]),
+        created.id,
+        { retryDelaysMs: [0], online: () => true }
+      )
+    ).rejects.toThrow(PLANNER_TASK_CREATE_NEEDS_ATTENTION_MESSAGE);
+    const offline = replicaWith([pending]);
+    await expect(
+      waitForPlannerReplicaCreateAcknowledgement(offline, created.id, {
+        retryDelaysMs: [0],
+        online: () => false
+      })
+    ).rejects.toThrow(PLANNER_TASK_STILL_SAVING_MESSAGE);
+    expect(offline.sync).toHaveBeenCalledOnce();
+  });
+
+  it("reports the task as still saving after the bounded retries", async () => {
+    const replica = replicaWith([pending, pending, pending]);
+    await expect(
+      waitForPlannerReplicaCreateAcknowledgement(replica, created.id, {
+        retryDelaysMs: [0, 0],
+        online: () => true
+      })
+    ).rejects.toThrow(PLANNER_TASK_STILL_SAVING_MESSAGE);
+    expect(replica.sync).toHaveBeenCalledTimes(3);
+  });
+
+  it("waits out a deferred sync instead of treating it as done", async () => {
+    const replica = replicaWith([pending]);
+    const attempts = [
+      { status: "deferred", snapshot: pending, retryInMs: 30 },
+      { status: "synced", snapshot: acknowledged }
+    ];
+    const attemptSync = vi.fn(async () => attempts.shift()!);
+    const started = Date.now();
+    await expect(
+      waitForPlannerReplicaCreateAcknowledgement({ ...replica, attemptSync }, created.id, {
+        retryDelaysMs: [0, 60],
+        online: () => true
+      })
+    ).resolves.toBe(acknowledged);
+    expect(attemptSync).toHaveBeenCalledTimes(2);
+    expect(replica.sync).not.toHaveBeenCalled();
+    expect(Date.now() - started).toBeGreaterThanOrEqual(25);
+  });
+
+  it("reports still saving when a deferral outlasts the wait budget or the device is offline", async () => {
+    const replica = replicaWith([pending]);
+    await expect(
+      waitForPlannerReplicaCreateAcknowledgement(
+        {
+          ...replica,
+          attemptSync: async () => ({ status: "deferred", snapshot: pending, retryInMs: 60_000 })
+        },
+        created.id,
+        { retryDelaysMs: [0, 100], online: () => true }
+      )
+    ).rejects.toThrow(PLANNER_TASK_STILL_SAVING_MESSAGE);
+    await expect(
+      waitForPlannerReplicaCreateAcknowledgement(
+        { ...replica, attemptSync: async () => ({ status: "offline", snapshot: pending }) },
+        created.id,
+        { retryDelaysMs: [0, 100], online: () => true }
+      )
+    ).rejects.toThrow(PLANNER_TASK_STILL_SAVING_MESSAGE);
+  });
+
+  it("keeps waiting through a failed synchronization attempt", async () => {
+    const replica = replicaWith([acknowledged], pending);
+    replica.sync.mockRejectedValueOnce(new Error("offline"));
+    await expect(
+      waitForPlannerReplicaCreateAcknowledgement(replica, created.id, {
+        retryDelaysMs: [0],
+        online: () => true
+      })
+    ).resolves.toEqual(acknowledged);
   });
 });
