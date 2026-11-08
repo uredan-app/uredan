@@ -18,7 +18,8 @@ import {
   calendarExternalIdHash,
   createCalendarIntegrationRepository,
   createProfileRepository,
-  createTaskRepository
+  createTaskRepository,
+  reconcileOwnerTaskChanges
 } from "../src";
 import { createPostgresTestHarness, type PostgresTestHarness } from "../src/testing";
 
@@ -635,6 +636,106 @@ describePostgres("calendar integration persistence", () => {
       plannerDisposition: "task_created"
     });
     expect(recreatedAfterUnlink.taskId).not.toBe(linkedAgainTask.id);
+  });
+
+  it("records a sync revision when it backfills a legacy event link onto its task", async () => {
+    const repository = createCalendarTestRepository();
+    await repository.confirmConnection(ownerId, {
+      id: firstConnectionId,
+      provider: "google",
+      providerSubjectHash: "c1".repeat(32),
+      accountLabel: "work@example.com",
+      grantedScopes: ["openid", "email"],
+      secret,
+      now
+    });
+    await repository.replaceCalendars(
+      ownerId,
+      firstConnectionId,
+      [
+        {
+          externalCalendarId: "work@example.com",
+          label: "Work",
+          timezone: "Europe/Zagreb",
+          accessRole: "owner",
+          primary: true
+        }
+      ],
+      now
+    );
+    await repository.beginSyncCohort(ownerId, firstConnectionId, "work@example.com", {
+      cohortId: firstCohortId,
+      queryFingerprint: "c2".repeat(32),
+      full: true,
+      now
+    });
+    await repository.upsertObservationPage(
+      ownerId,
+      firstConnectionId,
+      "work@example.com",
+      firstCohortId,
+      [{ ...event("legacy-event", "Legacy link", now), availability: "busy" as const }],
+      now
+    );
+    await repository.completeSyncCohort(ownerId, firstConnectionId, "work@example.com", {
+      cohortId: firstCohortId,
+      syncToken: "sync-legacy-link",
+      lastConfirmedAt: now
+    });
+    const [legacyEvent] = (
+      await repository.listEvents(ownerId, { startDate: "2026-08-10", endDate: "2026-08-10", now })
+    ).events;
+    const created = await repository.createTaskFromEvent(
+      ownerId,
+      legacyEvent!.id,
+      "2026-08-10",
+      now
+    );
+    // A task linked before `origin_event_id` existed carries only the Planner state link.
+    await harness.queryRows(
+      "update tasks set origin_event_id = null where owner_id = $1::uuid and id = $2::uuid",
+      [ownerId, created.taskId]
+    );
+    const [before] = await harness.queryRows<{ revision: string }>(
+      "select max(revision)::text as revision from task_changes where owner_id = $1::uuid",
+      [ownerId]
+    );
+
+    await expect(
+      repository.createTaskFromEvent(ownerId, legacyEvent!.id, "2026-08-10", now)
+    ).resolves.toEqual(created);
+
+    const [task] = await harness.queryRows<{
+      originEventId: string | null;
+      revision: string;
+      updatedAt: Date;
+    }>(
+      `select origin_event_id as "originEventId", revision::text as revision, updated_at as "updatedAt"
+         from tasks where owner_id = $1::uuid and id = $2::uuid`,
+      [ownerId, created.taskId]
+    );
+    expect(task).toMatchObject({ originEventId: legacyEvent!.id });
+    expect(BigInt(task!.revision)).toBe(BigInt(before!.revision) + 1n);
+    const changes = await harness.queryRows<{ changeKind: string; changedAt: Date }>(
+      `select change_kind as "changeKind", changed_at as "changedAt"
+         from task_changes
+        where owner_id = $1::uuid and task_id = $2::uuid and revision = $3::bigint`,
+      [ownerId, created.taskId, task!.revision]
+    );
+    // The upsert marker matches the task, so pull-time reconciliation has nothing to repair.
+    expect(changes).toEqual([{ changeKind: "upsert", changedAt: task!.updatedAt }]);
+    const [{ revision: afterReconcile }] = await harness.queryRows<{ revision: string }>(
+      "select max(revision)::text as revision from task_changes where owner_id = $1::uuid",
+      [ownerId]
+    );
+    await harness.database.transaction(async (transaction) => {
+      await expect(reconcileOwnerTaskChanges(transaction as never, ownerId, now)).resolves.toEqual({
+        revision: null,
+        upsertedTaskIds: [],
+        deletedTaskIds: []
+      });
+    });
+    expect(afterReconcile).toBe(task!.revision);
   });
 
   it("takes over an expired pending cohort and rejects its stale page writer", async () => {

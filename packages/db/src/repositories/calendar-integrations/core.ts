@@ -44,8 +44,13 @@ import {
   type CalendarProviderSubjectQuarantine,
   type CalendarWatchChannel
 } from "../../schema";
-import { lockTaskSyncOwner } from "../../task-sync";
+import {
+  allocateOwnerTaskRevision,
+  lockTaskSyncOwner,
+  recordOwnerTaskChanges
+} from "../../task-sync";
 import { ianaTimezoneSchema } from "../../timezone";
+import { activeTaskCondition } from "../task-helpers";
 import { createTaskRepository } from "../tasks";
 import { aggregateSelectedCalendarHealth, normalizeCalendarAccess } from "./connections-logic";
 import { normalizeProviderIdentityHashes, normalizeScopes } from "./oauth-logic";
@@ -4480,16 +4485,32 @@ export function createCalendarIntegrationCoreRepository(
           .for("update")
           .limit(1);
         if (current?.taskId) {
-          await transaction
+          // A legacy link backfill is still a task write: it takes the next
+          // owner revision and records it, so replicas and reconciliation see it.
+          const revision = await allocateOwnerTaskRevision(transaction as never, ownerId);
+          const [backfilled] = await transaction
             .update(tasks)
-            .set({ originEventId: eventId })
+            .set({ originEventId: eventId, revision })
             .where(
               and(
                 eq(tasks.ownerId, ownerId),
                 eq(tasks.id, current.taskId),
                 isNull(tasks.originEventId)
               )
-            );
+            )
+            .returning({ id: tasks.id, updatedAt: tasks.updatedAt });
+          if (backfilled) {
+            const [active] = await transaction
+              .select({ id: tasks.id })
+              .from(tasks)
+              .where(and(activeTaskCondition(ownerId), eq(tasks.id, backfilled.id)))
+              .limit(1);
+            await recordOwnerTaskChanges(transaction as never, ownerId, revision, [
+              active
+                ? { taskId: backfilled.id, changeKind: "upsert", changedAt: backfilled.updatedAt }
+                : { taskId: backfilled.id, changeKind: "delete", changedAt: now }
+            ]);
+          }
         }
         const activeLinkedTaskId = await findActiveLinkedCalendarTaskId(
           transaction as unknown as Database,
