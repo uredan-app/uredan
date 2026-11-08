@@ -117,3 +117,88 @@ migration repairs defects without dropping the new column.
   before offering or displaying List labels.
 - The previous ADR 0014 statement that every label is global is superseded only
   by this bounded one-List scope; labels remain flat and owner-only.
+
+## 2026-11-08 proposed amendment: offline List label assignment
+
+- Status: Proposed. It is not accepted. Until the owner accepts it, the
+  paragraph above that keeps List-label creation and assignment online-only
+  stays in force.
+- Backlog item: LF-14. Framework:
+  [ADR 0055](./0055-multi-entity-offline-replica-and-outbox.md) (Proposed).
+- UX brief:
+  [Offline status and List label assignment](../research/offline-status-and-list-label-assignment-ux.md).
+
+### Context
+
+The replica `set-labels` mutation carries global labels only, and it must not
+carry a List label: the server then fails the batch. The List-label picker is
+disabled offline. Quick Add with List labels creates the task in the replica,
+then waits for the create acknowledgement, reads the server version, sends
+`PUT /api/task-system/tasks/:taskId/list-labels`, and syncs again. Offline that
+path fails, and online it adds a round trip after capture.
+
+### Decision
+
+List-label assignment becomes an ordinary replica command. List-label
+creation, rename, colour, icon, archive, restore, and move become offline
+commands through ADR 0055's `label` entity kind with a non-null `listId`.
+Permanent List-label removal stays online, as ADR 0055 decides for all
+removals.
+
+- **Mutation.** Add a task-addressed `set-list-labels` kind with:
+  - `listId`, the List the client believes the task belongs to;
+  - `labels`, the List labels to assign, as `{ id, name }`;
+  - `previousLabelIds`, the task's assignments from that List as the client
+    last saw them.
+
+  `set-labels` keeps its global-only meaning, matching the global `labels.*`
+  contracts. A command that changes both kinds appends both mutations in one
+  replica transaction.
+
+- **Local projection.** The task row's label array is partitioned by scope. Each
+  mutation replaces only its own partition. When a task moves to another List,
+  the replica keeps the List labels it last saw for the old List as local
+  presentation data and hides them. Moving the task back shows them again
+  before the next pull. The server's dormant assignments stay the authority.
+- **Server checks**, under the owner lock:
+  1. The task's current List must be `listId`. Otherwise the mutation is a
+     `changed-field` conflict on `listId`. Assignment authority still requires
+     current membership.
+  2. Every label must belong to that List and be active. A removed label is a
+     `deleted` conflict. An archived label is a `changed-field` conflict on
+     `listLabels`.
+  3. A current assignment set already equal to the target is applied as a
+     no-op.
+  4. A current set that differs from `previousLabelIds` is a `changed-field`
+     conflict on `listLabels`.
+  5. Otherwise the canonical assignment runs. A read-only entitlement settles
+     the mutation as `rejected/read-only`.
+- **Quick Add.** Capture with a List and List labels commits `create`,
+  `assign-list`, `set-labels`, and `set-list-labels` in one atomic
+  multi-mutation replica write (the Wave 2 method referenced by ADR 0055). It
+  no longer waits for the create acknowledgement. The server applies the
+  mutations in order. A List label created in the same capture is a
+  `label-create` that the assignment depends on, so the assignment waits if the
+  create is left unsettled.
+- **Dependencies.** A queued `set-list-labels` that references a label whose
+  create needs attention is held back and shown under that create in Review, as
+  ADR 0055 defines.
+
+**Parity.** Add `list_labels.assign_v2`, which accepts optional expected
+`listId` and `previousLabelIds`, and ship its MCP tool `list_labels_assign_v2`
+with `tasks:write` in the same change. The sync adapter calls it with the
+current task version read under the lock. `list_labels.assign` stays
+unchanged.
+
+**Rollout and rollback.** `set-list-labels` is advertised separately under
+ADR 0055's feature switch. While it is not advertised, the picker and Quick Add
+keep today's online path. Turning it off leaves queued assignments unsettled
+until it returns. This amendment adds no column. The data-compatibility
+barrier for rollback described above is unchanged.
+
+### Decision for acceptance
+
+- **L1 Offline List labels.** Recommended: a separate `set-list-labels`
+  mutation that requires the task's current List to match. Alternative: widen
+  `set-labels` to carry both scopes, which changes its global-only contract and
+  breaks older servers that receive a List label in it.

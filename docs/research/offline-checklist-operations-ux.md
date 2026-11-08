@@ -1,0 +1,151 @@
+# Offline checklist operations UX impact
+
+Status: design gate for the 2026-11-08 Proposed amendment to
+[ADR 0034](../adr/0034-canonical-checklist-tasks-and-expandable-cards.md)
+
+Reviewed: 2026-11-08
+
+Backlog items: LF-16 and LF-17.
+
+## User outcome and frequency
+
+Offline, an owner can work with checklists as they do online:
+
+- add checklist items;
+- reorder them;
+- remove one and undo the removal;
+- split a task's estimate into two tasks;
+- group selected tasks as a checklist.
+
+Completing, renaming, and editing a linked child already works offline,
+because each child is an ordinary task. Adding and checking items is
+daily work. Splitting and grouping are occasional planning actions.
+
+Success has two parts. None of these controls is disabled only because the
+device is offline. And no checklist command ever writes to a task the replica
+does not hold, which today can drop a change with "Task not found".
+
+## Existing journey and regression surface
+
+Traced in code on 2026-11-08. The app was not run for this design; mock auth
+does not exercise `/api/sync` (LF-40).
+
+- **Checklist commands.** The expanded parent card and task details share
+  them. Each is one request to the checklist route, carrying the parent version,
+  an item count for add and restore, and an index for reorder. All are disabled
+  offline. The details panel falls back to the cached children for reading.
+- **Removing a child** moves it to Trash. Its Undo restores and relinks it
+  within the undo window.
+- **Split** follows **task details → Split task → review two durations →
+  Split** (ADR 0036). It is disabled offline.
+- **Group as checklist** comes from multi-select in Planner and Tasks, through
+  the context menu or the bulk bar. It is disabled offline.
+- **Reaching a child before the replica holds it.** A child that the canonical
+  route just created can be visible before the next pull brings it into the
+  replica. Planner guards some paths with `replicaHasTask`; others write
+  without the check.
+
+Adjacent journeys that must not regress:
+
+- the expand/collapse disclosure and its `aria-expanded` state;
+- child-card controls that reuse ordinary card anatomy;
+- the reorder handle with pointer, touch, and keyboard, and Move up/down;
+- the parent List cascade;
+- scheduled children appearing in Planner days;
+- legacy title-only items and their promotion;
+- Duplicate's checklist warning (LF-10);
+- conflict Review.
+
+## Current pattern evidence
+
+The interaction is the accepted one in
+[Checklist task cards UX](./checklist-task-cards-ux.md),
+[Checklist task continuity UX](./checklist-task-continuity-ux.md), and, for
+Split, [Planner and task library flow refinements](./planner-task-library-flow-refinements-ux.md).
+Grouping's multi-select entry is in
+[Task context menu and multi-select UX](./task-context-menu-multi-select-ux.md).
+The offline treatment is the accepted pattern in
+[offline sync UX](./offline-sync-ux.md). The 2026-11-08 revalidation of Todoist
+and Linear documentation found nothing about checklist or subtask behavior
+offline beyond general local completion. This changes availability only, so
+further research would not change it.
+
+## Options and rejected alternatives
+
+- **Selected:** one semantic mutation per operation, applied atomically by the
+  server. Grouping is all-or-nothing. Legacy promotion and conversion stay
+  online.
+- **Rejected: replay the existing index and count commands offline.** One
+  concurrent add elsewhere turns every queued add and reorder into a conflict.
+- **Rejected: decompose grouping into many task mutations.** A partial failure
+  would leave some sources moved into a parent and others not, which the
+  owner never asked for.
+- **Alternative kept for acceptance: keep grouping online.** It checks up to
+  100 tasks. The recommendation instead matches bulk List and label changes,
+  which already work offline.
+- **Rejected: hide checklist controls offline.** It hides capability and
+  invites a different mental model offline.
+
+## Recommended integration and before/after steps
+
+| Journey                   | Before (offline) | After                                                    | Step delta                |
+| ------------------------- | ---------------- | -------------------------------------------------------- | ------------------------- |
+| Add checklist items       | Disabled         | Type and press Enter, as online                          | from unavailable to 1     |
+| Reorder children          | Disabled         | The same handle, keyboard, or Move up/down               | from unavailable to 1     |
+| Remove a child, then Undo | Disabled         | Remove; Undo in the toast                                | from unavailable to 1     |
+| Split task                | Disabled         | Details, Split task, review, Split                       | from unavailable to 4     |
+| Group as checklist        | Disabled         | The same multi-select steps as online                    | from unavailable, 0 extra |
+| Promote legacy items      | Not possible     | Still needs a connection; runs automatically when online | 0                         |
+
+Online step counts are unchanged.
+
+## State, responsive, accessibility, and data contract
+
+- **Offline.** The controls are enabled once the server has advertised their
+  mutation kind. New children appear inside the expanded parent at once and
+  count toward its progress. A grouped parent appears where the shared placement
+  was, and its sources move inside it.
+- **Legacy items.** Offline, a legacy title-only item is shown read-only with
+  the existing "needs a connection" reason. Promotion runs on the next online
+  open.
+- **A task the replica does not hold.** While online, the command pulls first.
+  While offline, it shows "needs a connection" and changes nothing.
+- **Conflict.** Review shows one item per operation:
+  - "Group as checklist couldn't be applied: a selected task changed", with
+    **Group again**, which re-runs it with current tasks, and **Discard**;
+  - "Split couldn't be applied: the estimate changed";
+  - "Restore couldn't relink: the item was deleted".
+
+  Server state is shown on the cards after the pull.
+
+- **Error.** A local write failure rolls back the whole operation's projection,
+  and the existing storage notice appears.
+- **Read-only.** Entitlement read-only disables these commands as today.
+- **Destructive.** Removing a child stays recoverable through Trash and Undo.
+  Nothing new is permanent.
+- **Keyboard, touch, focus.** Unchanged. Focus after adding, Undo, Group, and
+  Split follows the online behavior exactly; the offline path only changes
+  where the result is saved.
+- **Narrow viewport and reduced motion.** No layout change. Expansion animation
+  follows the existing reduced-motion rule.
+- **Data.** The server applies each operation in one owner-locked transaction
+  at one revision. Its result is authoritative. The replica uses the same rules
+  through a shared pure module.
+
+## Verification plan
+
+- **Unit:** materialization of each operation; List inheritance and cascade;
+  placement transfer; split adjacency and fixed start; local Undo cancel;
+  `affectedTaskIds` ordering; refusing to write to a task that is not in the
+  replica.
+- **Server integration:** each conflict rule; group all-or-nothing when one
+  source changed its List, placement, or recurrence, or was trashed; split with
+  a changed estimate; add overflow at 100; `checklists.apply_v3`,
+  `tasks.split_duration_v2`, and `tasks.group_as_checklist_v4` browser and MCP
+  contract parity.
+- **Playwright, one worker, live mode:** offline, add three items, reorder them
+  by keyboard, remove one and undo, split a task, and group two tasks; reload
+  and reconnect, then check server state. Repeat at 375 px touch and in WebKit.
+- **Regression:** checklist card Storybook interactions, Planner scheduled
+  children, the List cascade, Duplicate with a checklist, and the conflict
+  Review suites.

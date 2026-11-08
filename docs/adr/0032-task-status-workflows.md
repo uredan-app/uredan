@@ -120,3 +120,95 @@ available to a forward fix.
   records.
 - Status definitions use the existing bounded recognition palette; this does
   not authorize arbitrary colors or color-only state.
+
+## 2026-11-08 proposed amendment: offline status assignment
+
+- Status: Proposed. It is not accepted. Until the owner accepts it, the
+  sentence above that keeps task status assignment online-only stays in force.
+- Backlog item: LF-13. Framework:
+  [ADR 0055](./0055-multi-entity-offline-replica-and-outbox.md) (Proposed).
+- UX brief:
+  [Offline status and List label assignment](../research/offline-status-and-list-label-assignment-ux.md).
+
+### Context
+
+Today the Status picker calls `PUT /api/task-system/tasks/:taskId/status`
+directly. Planner and Tasks both throw "Connect to the internet to change
+status." offline, and the shared picker is disabled while offline. Each
+synchronized task already carries its effective `status` and `statusOptions`,
+so a cached task can render its picker. A task created offline has neither.
+
+### Decision
+
+Status assignment becomes an ordinary replica command. Status catalog editing
+in Settings stays online, as ADR 0025 keeps Settings server-authoritative.
+
+- **Mutation.** Add a task-addressed `set-status` kind with:
+  - `catalogId`, the catalog the client resolved for the task;
+  - `statusId`, the chosen definition;
+  - `previousStatusId`, the task's selection in that catalog as the client last
+    saw it, or null;
+  - `expectedCategory`, the chosen definition's progress category as the
+    client knows it.
+- **Local projection.** The replica sets `status` from the cached catalog. A
+  Complete-category choice also sets `completedAt`, and a non-complete choice
+  on a completed task clears it, exactly as `set-completion` does locally. The
+  server still runs the canonical completion transition, including recurrence,
+  reminder cancellation, and completed projections. The Complete and Reopen
+  actions keep using `set-completion`; the server picks the effective default
+  status, and the replica shows that default from the cached catalog.
+- **Catalog cache.** Add a read-only `status-catalog` entity kind under
+  ADR 0055: the global catalog and each List catalog, with scope enablement,
+  automatic assignment, definitions, defaults, and the catalog version. Every
+  writer of catalogs, definitions, and scope settings records an entity change.
+  The picker for a task, including one created offline, reads the catalog that
+  applies to the task's current List. Automatic assignment for a task created
+  offline is still decided by the server when the create synchronizes, as
+  today.
+- **Server checks**, under the owner lock, in this order:
+  1. The task's current effective catalog must be `catalogId`. A task that
+     moved to another List, a scope that was disabled, or a List that switched
+     between global inheritance and its own catalog is a `changed-field`
+     conflict on `status`.
+  2. A current selection already equal to `statusId` is applied as a no-op.
+  3. A current selection that differs from `previousStatusId` is a
+     `changed-field` conflict on `status`.
+  4. A definition that no longer exists is a `changed-field` conflict on
+     `status`.
+  5. A definition whose category is no longer `expectedCategory` is a
+     `changed-field` conflict on `status`, because the lifecycle effect would
+     differ from what the owner chose.
+  6. Otherwise the canonical assignment runs. A read-only entitlement settles
+     the mutation as `rejected/read-only`.
+
+**Concurrent catalog changes.** Identity is the definition ID. A rename, colour
+change, reorder, or new default does not conflict: the assignment applies and
+the next pull shows the new text and colour. A change that alters what the
+choice means conflicts: removing the definition, changing its category,
+disabling the scope, or replacing the catalog through inheritance changes. The
+conflict keeps the attempted status recoverable in Review, and server state
+stays canonical. Mapping the attempted status to a same-named definition in the
+new catalog was rejected, because this ADR forbids silently remapping workflow
+meaning.
+
+**Parity.** Add `statuses.assign_v4`, which accepts the optional expected
+`catalogId`, `previousStatusId`, and `category`, and ship its MCP tool
+`statuses_assign_v4` with `tasks:write` in the same change. The sync adapter
+calls it with the current task version read under the lock. `statuses.assign_v3`
+and earlier stay unchanged.
+
+**Rollout and rollback.** The `status-catalog` kind and `set-status` are
+advertised separately under ADR 0055's feature switch. While `set-status` is not
+advertised, the picker keeps today's online behavior and offline state. Turning
+it off leaves queued assignments unsettled until it returns. No schema change
+is needed beyond ADR 0055's change table.
+
+### Decision for acceptance
+
+- **S1 Concurrent catalog change.** Recommended: apply on cosmetic changes
+  (rename, colour, order, default), conflict when the definition, its category,
+  the scope, or the catalog identity changed. Alternative: conflict whenever the
+  catalog version changed since the client's read.
+- **S2 Offline status catalog.** Recommended: a read-only `status-catalog`
+  entity kind, so tasks created offline get a picker. Alternative: offer Status
+  offline only on tasks that already carry `statusOptions`.

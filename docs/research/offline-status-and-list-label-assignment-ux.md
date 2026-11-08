@@ -1,0 +1,146 @@
+# Offline status and List label assignment UX impact
+
+Status: design gate for the 2026-11-08 Proposed amendments to
+[ADR 0032](../adr/0032-task-status-workflows.md) and
+[ADR 0026](../adr/0026-list-scoped-task-labels.md)
+
+Reviewed: 2026-11-08
+
+Backlog items: LF-13 and LF-14.
+
+## User outcome and frequency
+
+An owner can set a task's Status, and add or remove its List labels, without a
+connection. That includes a task created offline. Quick Add with List labels
+finishes as soon as the task is saved on the device. Both are frequent in Lists
+that use Status or List labels: several times a day during triage.
+
+Success has three parts:
+
+- the Status picker and the List-label group are never disabled only because
+  the device is offline;
+- Quick Add never waits on the network;
+- a concurrent change elsewhere never silently replaces the owner's choice.
+
+## Existing journey and regression surface
+
+Traced in code on 2026-11-08. The app was not run for this design; mock auth
+does not exercise `/api/sync` (LF-40).
+
+- **Status.** The compact property row and task details share one anchored
+  Status picker (ADR 0032). It saves a discrete choice immediately and returns
+  focus to its trigger. Offline it is disabled. Planner and Tasks both throw
+  "Connect to the internet to change status." if reached, and the Planner
+  context menu disables Status.
+- **List labels.** The searchable Labels picker shows **Global labels**, then
+  the current List's labels (ADR 0026). Offline the List group is disabled and
+  creating a List label is blocked.
+- **Quick Add with List labels.** The task is created locally. Then the client
+  waits for the create acknowledgement, reads the server version, sends the
+  List-label request, and syncs again. Offline the List labels are dropped or
+  the capture fails. Route Quick Add filters List labels out.
+
+Adjacent journeys that must not regress:
+
+- Complete and Reopen, with recurrence and reminder cancellation;
+- automatic Status assignment;
+- global label assignment, including bulk Add label;
+- moving a task between Lists, with dormant assignments;
+- Quick Add focus and draft retention;
+- conflict Review;
+- read-only entitlement.
+
+## Current pattern evidence
+
+The interactions are the accepted ones in
+[Task statuses UX](./task-statuses-ux.md) and
+[List-scoped labels UX](./list-scoped-labels-ux.md). The offline treatment is
+the accepted pattern in [offline sync UX](./offline-sync-ux.md) and
+[offline Quick Add UX](./offline-quick-add-ux.md). Revalidated on 2026-11-08:
+Todoist and Linear complete property edits locally and reconcile later (see
+[offline catalog and Trash UX](./offline-catalog-and-trash-ux.md#current-pattern-evidence)).
+Neither documents how a concurrent workflow-definition change is reconciled.
+Uredan's explicit conflict rule follows ADR 0032's existing ban on silently
+remapping workflow meaning. No new workflow is introduced, so further research
+would not change the decision.
+
+## Options and rejected alternatives
+
+- **Selected:** enable the existing pickers offline through `set-status` and
+  `set-list-labels`, with conflicts in Review.
+- **Rejected: map a status to a same-named definition** when the catalog
+  changed. It silently changes workflow meaning, which ADR 0032 forbids.
+- **Rejected: conflict on any catalog version change.** Renaming "Doing" to "In
+  progress" on another device would send every offline assignment to Review for
+  a purely cosmetic change. ADR 0032 decision S1 records it as the alternative.
+- **Rejected: widen `set-labels` to List labels.** It breaks the global-only
+  contract and fails older servers.
+- **Rejected: keep the Quick Add acknowledgement wait** and show progress. It
+  still blocks offline and adds a round trip online.
+
+## Recommended integration and before/after steps
+
+| Journey                           | Before (offline)                                  | After                                    | Step delta                |
+| --------------------------------- | ------------------------------------------------- | ---------------------------------------- | ------------------------- |
+| Set Status                        | Picker disabled                                   | Status action, choose; the picker closes | from unavailable to 2     |
+| Set Status on a task made offline | No picker                                         | Same two steps, from the cached catalog  | from unavailable to 2     |
+| Add or remove a List label        | List group disabled                               | Labels action, checkbox                  | from unavailable to 2     |
+| Create a List label inline        | Blocked                                           | Same inline form with **Only in _List_** | from unavailable, 0 extra |
+| Quick Add with List labels        | Labels dropped or the capture fails; online waits | One Enter; done                          | 0, and no wait online     |
+
+Online step counts are unchanged.
+
+## State, responsive, accessibility, and data contract
+
+- **Offline.** The pickers work once the server has advertised the mutation
+  kind. They read the cached `status-catalog` and List-label catalog. A scope
+  with Status disabled shows no Status, as today.
+- **Before advertisement.** The current online behavior and disabled offline
+  state remain.
+- **Completion coupling.** Choosing a Complete status completes the card at
+  once, with the existing completion treatment. Reduced motion suppresses the
+  celebration as today. Choosing a non-complete status on a completed task
+  reopens it.
+- **Conflict.** The card shows the server's Status or labels after the pull.
+  Review shows the attempted value with a reason:
+  - "Status changed on another device";
+  - "This status no longer exists";
+  - "This status now means something else", for a category change;
+  - "The task moved to another List".
+
+  Renames and colour changes never create Review items.
+
+- **Moving between Lists.** The old List's labels disappear from the card at
+  once and reappear on return, from local presentation data, before any pull.
+- **Error and rollback.** A local write failure rolls back only the Status and
+  completion fields, or only the List-label partition. ADR 0032's field-scoped
+  failure reopens an actionable error, as today.
+- **Read-only.** Entitlement read-only disables both pickers as today. Status
+  stays visible.
+- **Keyboard, touch, focus.** Picker keyboard navigation, grouping by progress
+  category, focus return, and 44 px touch targets are unchanged. Offline adds no
+  control.
+- **Narrow viewport.** The anchored picker's 375 px behavior is unchanged.
+- **Data.** The server checks the task's current List, catalog identity,
+  definition, category, label scope, and expected base under the owner lock.
+  Settings catalog editing stays online.
+
+## Verification plan
+
+- **Unit:** `set-status` and `set-list-labels` materialization; completion
+  coupling; label partitioning by scope; restoring dormant labels locally; the
+  Quick Add multi-mutation write.
+- **Server integration:** each conflict rule in both amendments; rename and
+  colour changes applying cleanly; a category change, removal, scope disable,
+  and inheritance switch conflicting; a List move conflicting a List-label
+  assignment; read-only rejection; `statuses.assign_v4` and
+  `list_labels.assign_v2` browser and MCP contract parity.
+- **Playwright, one worker, live mode:** offline, set Status on an existing task
+  and on a task captured offline, assign a List label, and Quick Add with a List
+  label; reload and reconnect, then check server state. Repeat at 375 px touch
+  and in WebKit.
+- **Two tabs:** rename a status in one tab while the other assigns it offline,
+  which must apply; change its category, which must conflict.
+- **Regression:** Status picker and labels picker Storybook interactions, Quick
+  Add, Complete/Reopen with recurrence, bulk labels, and the conflict Review
+  suites.
