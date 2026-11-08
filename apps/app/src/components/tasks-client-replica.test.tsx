@@ -438,6 +438,27 @@ describe("the offline Tasks shell served while the browser is online", () => {
       });
       await act(async () => replica.sync());
 
+      // List writes go straight to the server, so the shell offers them as offline.
+      const createList = container.querySelector<HTMLButtonElement>(
+        'button[aria-label="Create a List"]'
+      );
+      expect(createList?.disabled).toBe(true);
+      expect(createList?.title).toBe("Connect to the internet to change Lists.");
+
+      // Select all uses the replica, which still holds the pending capture.
+      const buttons = () => [...container.querySelectorAll<HTMLButtonElement>("button")];
+      await act(async () =>
+        buttons()
+          .find((button) => button.textContent === "Select")!
+          .click()
+      );
+      await act(async () =>
+        buttons()
+          .find((button) => button.textContent === "Select all filtered")!
+          .click()
+      );
+      await vi.waitFor(() => expect(container.textContent).toContain("2 selected"));
+
       expect(replica.getSnapshot()).toMatchObject({
         phase: "offline",
         pendingCount: 1,

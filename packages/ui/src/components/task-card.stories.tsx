@@ -739,6 +739,34 @@ export const OfflineImageAttachmentFallback: Story = {
   }
 };
 
+export const OfflineShellImageAttachmentFallback: Story = {
+  args: {
+    offline: true,
+    task: {
+      ...task,
+      attachmentPreview: {
+        id: "11111111-1111-4111-8111-111111111111",
+        filename: "garden.jpg",
+        contentType: "image/jpeg"
+      }
+    }
+  },
+  play: async ({ canvasElement }) => {
+    // The browser reports online, but an offline shell must not request the thumbnail.
+    const fallback = await waitFor(() => {
+      const element = canvasElement.querySelector<HTMLElement>(
+        '[data-slot="task-card-attachment-fallback"]'
+      );
+      expect(element).toBeInTheDocument();
+      return element!;
+    });
+    await expect(fallback).toHaveAttribute("data-offline", "true");
+    await expect(
+      canvasElement.querySelector('[data-slot="task-card-attachment-preview"]')
+    ).not.toBeInTheDocument();
+  }
+};
+
 export const PersonalTaskMetadata: Story = {
   args: {
     task: {

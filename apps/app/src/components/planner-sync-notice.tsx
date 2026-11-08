@@ -120,14 +120,12 @@ export function getPlannerSyncNotification({
     };
   }
 
-  // Old unsynced changes outrank routine status: eviction could lose them.
+  // Old unsynced changes outrank routine status: eviction could lose them. The
+  // message carries no count, so another offline edit does not announce it again.
   if (durabilityWarning) {
     return {
       tone: "warning",
-      message:
-        pendingCount > 0
-          ? `${changeLabel(pendingCount)} waiting to sync`
-          : "Changes waiting to sync",
+      message: "Changes waiting to sync",
       description: safeStorageDescription(durabilityWarning),
       ...(phase === "offline" ? {} : { action: "retry" as const }),
       persistent: true
@@ -169,6 +167,8 @@ export function PlannerSyncNotice({
   );
   // The optional reload hint stays closed once dismissed; a required reload returns.
   const [optionalUpdateDismissed, setOptionalUpdateDismissed] = useState(false);
+  // What is on screen, so an unchanged state never announces (or sounds) again.
+  const shownRef = useRef<{ key: string; tone: PlannerSyncNotification["tone"] } | null>(null);
   const visibleUpdateState =
     updateState === "available" && optionalUpdateDismissed ? "current" : updateState;
 
@@ -189,10 +189,24 @@ export function PlannerSyncNotice({
         reviewOpen,
         updateState: visibleUpdateState
       });
+      const shown = shownRef.current;
+      // A retry in flight keeps an error or warning on screen; otherwise a failing
+      // sync would dismiss and announce it again on every backoff attempt.
+      if (phase === "syncing" && !reviewOpen && shown && shown.tone !== "info") return;
       if (!notification) {
+        shownRef.current = null;
         notifications.dismiss(PLANNER_SYNC_NOTIFICATION_ID);
         return;
       }
+      const key = JSON.stringify([
+        notification.tone,
+        notification.message,
+        notification.description ?? null,
+        notification.action ?? null,
+        notification.persistent
+      ]);
+      if (shown?.key === key) return;
+      shownRef.current = { key, tone: notification.tone };
 
       const options = {
         id: PLANNER_SYNC_NOTIFICATION_ID,
@@ -225,6 +239,7 @@ export function PlannerSyncNotice({
 
   useEffect(
     () => () => {
+      shownRef.current = null;
       notifications.dismiss(PLANNER_SYNC_NOTIFICATION_ID);
     },
     []

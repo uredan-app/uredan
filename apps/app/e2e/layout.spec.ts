@@ -1475,8 +1475,11 @@ test("keeps a Tasks shell served after a stalled navigation offline and silent",
   const shell = await context.newPage();
   const shellApiRequests: string[] = [];
   shell.on("request", (request: Request) => {
-    const { pathname } = new URL(request.url());
-    if (pathname.startsWith("/api/")) shellApiRequests.push(`${request.method()} ${pathname}`);
+    // Only Uredan's own API; third-party scripts such as the feedback toolbar are not Uredan data.
+    const url = new URL(request.url());
+    if (url.origin === new URL(APP_URL).origin && url.pathname.startsWith("/api/")) {
+      shellApiRequests.push(`${request.method()} ${url.pathname}`);
+    }
   });
   // A sync from the shell would fail and record its error for every tab.
   await shell.route("**/api/sync", (route) =>
@@ -1497,6 +1500,22 @@ test("keeps a Tasks shell served after a stalled navigation offline and silent",
         exact: true
       })
     ).toBeVisible();
+
+    // List writes need the server, so the shell shows them as offline.
+    const createList = shell.getByRole("button", { name: "Create a List" }).first();
+    await expect(createList).toBeDisabled();
+    await expect(createList).toHaveAttribute("title", "Connect to the internet to change Lists.");
+
+    // Select all and the Completed Braindump read the replica, pending capture included.
+    await shell.getByRole("button", { name: "Select", exact: true }).click();
+    await shell.getByRole("button", { name: "Select all filtered" }).click();
+    await expect(shell.getByRole("button", { name: "Clear all" })).toBeVisible();
+    const completedBraindump = shell
+      .getByRole("region", { name: "Completed Braindump tasks" })
+      .getByRole("button", { name: /^Completed/ });
+    await completedBraindump.click();
+    await expect(completedBraindump).toHaveText(/^Completed, \d+$/);
+    await expect(shell.getByText("Completed thoughts could not be loaded.")).toHaveCount(0);
 
     // Focus and visibility changes drain a normal page; the shell stays local.
     await shell.evaluate(() => {

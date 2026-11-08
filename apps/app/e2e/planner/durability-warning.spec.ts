@@ -115,7 +115,7 @@ test("warns when unsynced changes are old enough for the browser to evict them",
   // Any replica refresh rereads the queue; the offline listener requests one.
   await page.evaluate(() => window.dispatchEvent(new Event("offline")));
   const warning = page.locator("[data-sonner-toast]").filter({ hasText: "waiting to sync" });
-  await expect(warning).toContainText("1 change waiting to sync");
+  await expect(warning).toContainText("Changes waiting to sync");
   await expect(warning).toContainText("Some changes have waited more than 3 days on this device.");
   await expect(warning).toHaveAttribute("data-type", "warning");
   await expect(page.getByText("Offline · 1 change saved on this device.")).toHaveCount(0);

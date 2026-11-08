@@ -144,6 +144,11 @@ export type TaskCardProps = {
   deemphasized?: boolean;
   selected?: boolean;
   readOnly?: boolean;
+  /**
+   * Shows only cached attachment thumbnails, as when the browser is offline. An
+   * offline shell sets it while the browser may still report itself online.
+   */
+  offline?: boolean;
   className?: string;
 };
 
@@ -152,12 +157,15 @@ const taskAttachmentThumbnailClassName =
 
 function TaskAttachmentThumbnail({
   attachment,
-  onGenerated
+  onGenerated,
+  offline = false
 }: {
   attachment: NonNullable<TaskCardTask["attachmentPreview"]>;
   onGenerated?: TaskCardProps["onAttachmentThumbnailGenerated"];
+  offline?: boolean;
 }) {
-  const [online, setOnline] = React.useState(true);
+  const [browserOnline, setOnline] = React.useState(true);
+  const online = browserOnline && !offline;
   const [remoteFailed, setRemoteFailed] = React.useState(false);
   const [failedCachedSource, setFailedCachedSource] = React.useState<string | null>(null);
   const generatedAttachmentIdRef = React.useRef<string | null>(null);
@@ -534,6 +542,7 @@ function TaskCard({
   deemphasized = false,
   selected = false,
   readOnly = false,
+  offline = false,
   className
 }: TaskCardProps) {
   const checklistRegionId = React.useId();
@@ -655,6 +664,7 @@ function TaskCard({
                 key={task.attachmentPreview.id}
                 attachment={task.attachmentPreview}
                 onGenerated={onAttachmentThumbnailGenerated}
+                offline={offline}
               />
             ) : null}
             <span className="pointer-events-none relative z-10 flex min-w-0 flex-1 flex-col">

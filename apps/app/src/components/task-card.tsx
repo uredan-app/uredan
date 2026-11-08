@@ -14,6 +14,8 @@ import {
 
 type TaskThumbnailCacheContextValue = {
   enabled: boolean;
+  /** An offline shell: cards show only cached thumbnails, even while the browser is online. */
+  offline: boolean;
   replica: PlannerReplica;
 };
 
@@ -22,13 +24,15 @@ const TaskThumbnailCacheContext = createContext<TaskThumbnailCacheContextValue |
 export function TaskThumbnailCacheProvider({
   children,
   enabled,
+  offline = false,
   replica
 }: {
   children: ReactNode;
   enabled: boolean;
+  offline?: boolean;
   replica: PlannerReplica;
 }) {
-  const value = useMemo(() => ({ enabled, replica }), [enabled, replica]);
+  const value = useMemo(() => ({ enabled, offline, replica }), [enabled, offline, replica]);
   return (
     <TaskThumbnailCacheContext.Provider value={value}>
       {children}
@@ -97,6 +101,7 @@ export function TaskCard(props: TaskCardProps) {
     <SharedTaskCard
       {...props}
       task={task}
+      offline={props.offline || cache?.offline === true}
       onAttachmentThumbnailGenerated={handleThumbnailGenerated}
     />
   );

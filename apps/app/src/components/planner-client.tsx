@@ -1238,6 +1238,8 @@ export function PlannerClient({
     replica: quickAddReplica,
     authenticatedOnlineBefore: offlineCaptureEnabled,
     canWrite: offlineCaptureEnabled && entitlement.canWrite,
+    // The shell behaves as offline even while the browser reports online.
+    forceOffline: offlineRestore,
     onSyncedTask: mergeSyncedOfflineTask
   });
   const quickAddOffline = (mode === "live" || offlineCaptureEnabled) && !offlineQuickAdd.online;
@@ -1644,7 +1646,9 @@ export function PlannerClient({
                   name,
                   icon,
                   colorToken,
-                  customIconUrl: hasCustomIcon ? listCustomIconUrl(id, version) : null,
+                  // Custom icons are server images; the shell shows the built-in icon.
+                  customIconUrl:
+                    hasCustomIcon && !offlineRestore ? listCustomIconUrl(id, version) : null,
                   version
                 }))
         );
@@ -1660,7 +1664,7 @@ export function PlannerClient({
     return () => {
       cancelled = true;
     };
-  }, [mode, replicaRef, storageReady]);
+  }, [mode, offlineRestore, replicaRef, storageReady]);
 
   /**
    * Report a failed catalog refresh only when it changes what the owner can do: with a catalog
@@ -8022,7 +8026,11 @@ export function PlannerClient({
   );
 
   return (
-    <TaskThumbnailCacheProvider enabled={storageReady} replica={quickAddReplica}>
+    <TaskThumbnailCacheProvider
+      enabled={storageReady}
+      offline={offlineRestore}
+      replica={quickAddReplica}
+    >
       {plannerContent}
     </TaskThumbnailCacheProvider>
   );

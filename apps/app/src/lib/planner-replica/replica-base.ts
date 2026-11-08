@@ -443,11 +443,12 @@ export abstract class PlannerReplicaBase {
   }
 
   private durabilityWarning(): string | null {
-    if (!this.oldestPendingCreatedAt) return null;
+    // Until the persistence check resolves, a persisted device would flash the warning.
+    if (!this.oldestPendingCreatedAt || !this.storageDiagnostics) return null;
     return staleOutboxWarning(
       [{ createdAt: this.oldestPendingCreatedAt }],
       new Date(this.now()),
-      this.storageDiagnostics?.persisted ?? null
+      this.storageDiagnostics.persisted
     );
   }
 
@@ -529,7 +530,18 @@ export abstract class PlannerReplicaBase {
       };
       if (this.initialized && !this.purged) this.publishStorageState();
     })()
-      .catch(() => undefined)
+      .catch(() => {
+        // An unknown persistence state still lets the stale-outbox warning appear.
+        if (this.storageDiagnostics) return;
+        this.storageDiagnostics = {
+          persisted: null,
+          persistence: "unsupported",
+          usageBytes: null,
+          quotaBytes: null,
+          checkedAt: this.now()
+        };
+        if (this.initialized && !this.purged) this.publishStorageState();
+      })
       .finally(() => {
         this.storageDurabilityCheck = null;
       });

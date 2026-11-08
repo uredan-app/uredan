@@ -265,8 +265,10 @@ configuration:
    unsynced changes use the same notice with a warning tone.
 7. **Falling back to a cached shell for every route after a timeout.**
    Rejected. Settings, billing, and sign-in need live server state, so only the
-   Planner and Tasks shells use the timeout. Both keep a shell served while the
-   browser is online fully offline.
+   Planner and Tasks view routes use the timeout. Both shells stay fully
+   offline while the browser is online. Reminder and import links keep the
+   failure-only fallback, because the Tasks shell renders a view and would lose
+   their context while the server may still answer.
 
 ### Recommended integration and before/after steps
 
@@ -286,23 +288,46 @@ configuration:
   appearance mirror, the unavailable-state card, the offline lease, and
   reconnect handling.
 - **Navigation timeout.** Before, a stalled connection kept the window blank.
-  After four seconds without a response, Planner and Tasks navigations open
-  their cached shell. If the late response then arrives, the worker tells the shell, which
-  reloads to the live page when idle. That reload happens at most once every
-  two minutes, and the worker skips the timeout for that path for two minutes
-  so the retry can finish. A response that arrives while the worker is still
-  reading the cached shell wins over the shell.
+  After four seconds without a response, `/planner*`, `/tasks`, and
+  `/tasks/<view>` navigations open their cached shell.
+  - `/tasks/reminder/<id>` and `/tasks/import` fall back to the shell only when
+    the network fails.
+  - If the late response then arrives, the worker tells the shell, which
+    reloads to the live page when idle. That reload happens at most once every
+    two minutes, and the worker skips the timeout for that path for two minutes
+    so the retry can finish.
+  - A response that arrives while the worker is still reading the cached shell
+    wins over the shell.
+  - A late failure or error response sends nothing. So while the browser
+    reports online, the shell asks the worker to retry its page after 15 s,
+    30 s, 1, 2, and 5 minutes, then three more times at 5 minutes. Each retry
+    is bounded to 10 seconds. An OK or redirect answer starts the same idle
+    reload and grace period. After the last retry, a manual reload or the
+    `online` event is the way back.
 - **Both shells stay offline while the browser is online.** A shell served
   after a timeout reads only this device, as the planner shell already did.
   - In `TasksClient`, `offlineRestore` forces the replica and Quick Add
     offline. The shell never drains or syncs, so a failed sync can never write
     `lastError` into the meta record that live tabs read.
-  - Its automatic server reads for task pages, Braindump, Lists, labels, saved
-    views, and Files fail before they reach the network, exactly as they do with
-    no connection. Mutations already wait for a connection. The shell sends no
-    `/api` request.
+  - Every server request in `TasksClient` except sign-out goes through one
+    `serverFetch`. In the shell it fails before reaching the network, exactly
+    as it does with no connection, so each caller keeps its offline behavior.
+    Sign-out stays a direct request, because it must reach the server to end
+    the session.
+  - List writes now wait for a connection, as label and saved-view writes
+    already did. Create, edit, reorder, nest, archive, restore, undo, and
+    delete are disabled offline, and in the shell, with "Connect to the
+    internet to change Lists."
+  - Select all filtered and the desktop Braindump's Completed section use the
+    replica offline. A server page would drop changes still waiting to sync.
   - Saved catalogs fill Lists and labels. A missing catalog is not reported,
-    because it must not hide the saved tasks.
+    because it must not hide the saved tasks. A failed Braindump refresh while
+    offline is also silent, because the replica already supplied it.
+  - The shells request no server images. Attachment cards show only cached
+    thumbnails through the shared `TaskCard` `offline` prop, and custom List
+    and label icons fall back to their built-in icons. Task details skip the
+    push-subscription check while offline. Planner's shell forces Quick Add
+    offline too, so the same gates apply there.
   - A capture in the shell waits in the shared outbox. Any live tab uploads it
     with its own verified session.
   - Healthy states stay silent. Trash and Files, which have no device copy, say
@@ -344,9 +369,15 @@ configuration:
     failure, which clears after the next successful write or refresh.
 - **Old unsynced work.** When the oldest queued change is more than three days
   old and storage is not persisted, the snapshot exposes `durabilityWarning`.
-  - The Planner sync notice shows it as a persistent warning, for example
-    "2 changes waiting to sync", with the eviction guidance as its
-    description. It offers Retry unless the device is offline.
+  - The Planner sync notice shows it as a persistent warning, "Changes waiting
+    to sync", with the eviction guidance as its description. It offers Retry
+    unless the device is offline.
+  - The replica exposes the warning only after the persistence check resolves,
+    so a device with persisted storage never sees it flash on load.
+  - The notice announces each state once. It republishes only when tone, copy,
+    or action changes. The message carries no count, so further offline edits
+    stay quiet. A retry in flight keeps an error or warning on screen instead of
+    dismissing it and announcing it again after every backoff attempt.
   - Conflicts, a required reload, a sync failure, and unsafe storage keep
     priority. A failing sync uses the warning as its description, because it
     explains why the failure matters.
@@ -385,21 +416,25 @@ Automated coverage that exists in the repository:
   - a stalled navigation whose session check reports a revoked session, which
     goes to sign-in without showing replica data;
   - at 1280 px, a stalled Tasks navigation in a live replica session. The
-    shell makes no `/api` request and shows no error toast. A capture there is
-    uploaded by the live Planner tab, and no tab records a sync error.
+    shell captures a task, selects all filtered tasks, opens the Completed
+    Braindump, and finds List creation and the List actions offline. It makes
+    no `/api` request and shows no error toast. The live Planner tab uploads
+    the capture, and no tab records a sync error.
 - `apps/app/e2e/planner/durability-warning.spec.ts`, Chromium 1280 px: an
   offline change aged past three days without persisted storage shows the
   warning, and it clears after the change syncs.
 - Unit tests in `apps/app/src/lib`:
   - `service-worker.test.ts` runs the real `public/sw.js` in a harness. It
     covers the planner timeout, the recovery message, a response that arrives
-    during the shell lookup, the recovery grace period, the Tasks timeout and
-    failure fallbacks, deletion of a failed install's partial cache, and
-    keeping the previously active build rather than the newest cache;
+    during the shell lookup, the recovery grace period, the Tasks view timeout
+    and failure fallbacks, failure-only reminder and import links, the bounded
+    background probe and its path allowlist, deletion of a failed install's
+    partial cache, and keeping the previously active build rather than the
+    newest cache;
   - `planner-replica-durability.test.ts`: quota and storage-failure mapping,
     atomic rollback, transient-state recovery, `versionchange`, a blocked
-    upgrade, the projection-version probe, stale-outbox warnings, and
-    persistence requests;
+    upgrade, the projection-version probe, stale-outbox warnings that wait for
+    the persistence check, and persistence requests;
   - `storage-durability.test.ts`: the persistence policy and estimate rounding;
   - `offline-shell-session.test.ts`: the bounded session check;
   - `idle-reload.test.ts`: the idle predicate and its scheduling;
@@ -409,11 +444,17 @@ Automated coverage that exists in the repository:
   only the caller's owner ID, uncached, or 401.
 - `apps/app/src/components/tasks-client-replica.test.tsx`: a Tasks shell
   rendered while the browser is online shows the replica's tasks and keeps a
-  capture local. It sends no server read or sync request and records no sync
-  error.
+  capture local. List creation is offline, and Select all uses the replica. It
+  sends no server read or sync request and records no sync error.
 - `apps/app/src/components/planner-sync-notice.test.tsx`: where the durability
   warning ranks against conflicts, failures, required reloads, and routine
   notices.
+- `apps/app/src/components/planner-sync-notice.dom.test.tsx`: the warning is
+  announced once across offline edits, a failing sync keeps one notice through
+  its retries, and success still clears it.
+- `apps/app/src/components/offline-shell.dom.test.tsx`: the shell's bounded
+  probe schedule, stopping once the worker reports the live page, and no probes
+  while offline.
 - Re-run document-overflow coverage at 375, 768, 1280, and 1440 px in Chromium
   and WebKit.
 - Build the app, website, and Storybook; run formatting, architecture, lint,
@@ -456,8 +497,13 @@ Store or Play Store package by themselves.
 The service worker is deliberately narrow:
 
 - navigations remain network-first:
-  - Planner (`/planner*`) and Tasks (`/tasks*`) navigations fall back to their
-    shell when the network fails or does not answer within four seconds.
+  - Planner (`/planner*`) and Tasks view (`/tasks`, `/tasks/<view>`)
+    navigations fall back to their shell when the network fails or does not
+    answer within four seconds;
+  - Tasks reminder and import navigations fall back to the tasks shell only
+    when the network fails;
+  - a shell open while the browser reports online may ask the worker for a
+    bounded, uncached probe of its own path, never of another route;
   - Every other navigation falls back to `/offline` only when the network
     fails;
 - the static `/offline` explanation, the data-free `/offline/planner` and

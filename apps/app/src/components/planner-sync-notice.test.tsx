@@ -180,7 +180,7 @@ describe("planner sync notification", () => {
       })
     ).toEqual({
       tone: "warning",
-      message: "2 changes waiting to sync",
+      message: "Changes waiting to sync",
       description: durabilityWarning,
       persistent: true
     });
@@ -192,7 +192,7 @@ describe("planner sync notification", () => {
         durabilityWarning,
         updateState: "available"
       })
-    ).toMatchObject({ tone: "warning", message: "1 change waiting to sync", action: "retry" });
+    ).toMatchObject({ tone: "warning", message: "Changes waiting to sync", action: "retry" });
   });
 
   it("keeps conflicts, failures, and required reloads ahead of the durability warning", () => {

@@ -3,6 +3,7 @@
 import { scheduleIdleReload } from "@/lib/idle-reload";
 import { PREFERENCE_COOKIE_NAMES } from "@/lib/preference-cookies";
 import {
+  NAVIGATION_PROBE_MESSAGE,
   NAVIGATION_RECOVERED_MESSAGE,
   NAVIGATION_STATUS_MESSAGE
 } from "@/lib/service-worker-build";
@@ -233,10 +234,21 @@ function claimRecoveryReload(path: string): boolean {
 }
 
 /**
+ * Delays between background checks of the live page while a shell is open and the
+ * browser reports online. Bounded: after the last one, a reload or `online` event
+ * is the way back.
+ */
+export const OFFLINE_SHELL_PROBE_DELAYS_MS = [
+  15_000, 30_000, 60_000, 120_000, 300_000, 300_000, 300_000, 300_000
+] as const;
+
+/**
  * The worker answers a stalled Planner or Tasks navigation with this shell. When
  * the late network response arrives, it tells the shell, which returns to the live
- * page once the user is idle. A shell opened while truly offline never receives
- * that message; reconnecting is handled by the `online` listeners.
+ * page once the user is idle. A late failure sends nothing, so while the browser
+ * reports online the shell also asks the worker to retry the page on a bounded
+ * schedule; a live answer sends the same message. A shell opened while truly
+ * offline waits for the `online` listeners instead.
  */
 export function useOfflineShellRecovery(): void {
   useEffect(() => {
@@ -244,6 +256,24 @@ export function useOfflineShellRecovery(): void {
     const container = navigator.serviceWorker;
     const path = window.location.pathname;
     let scheduled = false;
+    let probeAttempt = 0;
+    let probeTimer: number | null = null;
+    const stopProbing = () => {
+      if (probeTimer !== null) window.clearTimeout(probeTimer);
+      probeTimer = null;
+    };
+    const scheduleProbe = () => {
+      stopProbing();
+      const delay = OFFLINE_SHELL_PROBE_DELAYS_MS[probeAttempt];
+      // Offline, the `online` listeners return to the live page instead.
+      if (scheduled || delay === undefined || !navigator.onLine) return;
+      probeTimer = window.setTimeout(() => {
+        probeTimer = null;
+        probeAttempt += 1;
+        container.controller?.postMessage({ type: NAVIGATION_PROBE_MESSAGE, path });
+        scheduleProbe();
+      }, delay);
+    };
     const handleMessage = (event: MessageEvent) => {
       const data: unknown = event.data;
       if (
@@ -257,11 +287,16 @@ export function useOfflineShellRecovery(): void {
       }
       if (!claimRecoveryReload(path)) return;
       scheduled = true;
+      stopProbing();
       scheduleIdleReload();
     };
     container.addEventListener("message", handleMessage);
     // The late response may arrive before this listener exists, so ask the worker.
     container.controller?.postMessage({ type: NAVIGATION_STATUS_MESSAGE, path });
-    return () => container.removeEventListener("message", handleMessage);
+    scheduleProbe();
+    return () => {
+      stopProbing();
+      container.removeEventListener("message", handleMessage);
+    };
   }, []);
 }
