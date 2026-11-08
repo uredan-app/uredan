@@ -130,15 +130,35 @@ export function usePlannerSession({
     ]
   );
 
+  /**
+   * Request an automatic sync. Resolves true only when the server was reached (or, for the local
+   * preview replica, when there is no server): a sync deferred by backoff or `Retry-After`, an
+   * offline device, or an unavailable replica resolves false.
+   */
   const syncReplica = useCallback(async (): Promise<boolean> => {
     const replica = replicaRef.current;
     if (!replica) return false;
     try {
-      await replica.sync();
-      return true;
+      const attempt = await replica.attemptSync();
+      return attempt.status === "synced" || attempt.status === "local";
     } catch {
       // The replica publishes a durable error state. Keeping this rejection
       // local prevents connectivity failures from becoming unhandled promises.
+      return false;
+    }
+  }, []);
+
+  /**
+   * A user-requested sync (Retry): skips the client backoff but still honours a server
+   * `Retry-After`. Resolves true only when the sync completed without leaving an error.
+   */
+  const retryReplica = useCallback(async (): Promise<boolean> => {
+    const replica = replicaRef.current;
+    if (!replica) return false;
+    try {
+      const snapshot = await replica.retry();
+      return snapshot.phase === "idle";
+    } catch {
       return false;
     }
   }, []);
@@ -460,6 +480,7 @@ export function usePlannerSession({
     replicaRef,
     replicaSnapshot,
     replicaStartupReady,
+    retryReplica,
     signOutInProgressRef,
     storageReady,
     syncReplica

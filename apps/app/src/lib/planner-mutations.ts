@@ -589,15 +589,20 @@ export type PlannerReplicaCreateAcknowledgementSource<
   Snapshot extends PlannerReplicaCreateAcknowledgementSnapshot
 > = {
   sync(): Promise<Snapshot>;
+  /**
+   * Says whether the server was reached. When present it is used instead of `sync()`, so a sync
+   * deferred by backoff or a server `Retry-After` is waited out rather than treated as done.
+   */
+  attemptSync?(): Promise<{ status: string; snapshot: Snapshot; retryInMs?: number }>;
   getSnapshot(): Snapshot;
   subscribe(listener: () => void): () => void;
 };
 
 export type PlannerReplicaCreateAcknowledgementOptions = {
   /**
-   * Delays between follow-up synchronization attempts while the create is still queued. The
-   * total bounds how long a server-backed property change waits before it reports the task as
-   * still saving.
+   * Delays between follow-up synchronization attempts while the create is still queued. Their
+   * total is the time budget: a server-backed property change waits no longer than that before
+   * it reports the task as still saving, including while a sync is deferred.
    */
   retryDelaysMs?: readonly number[];
   online?: () => boolean;
@@ -645,23 +650,44 @@ export async function waitForPlannerReplicaCreateAcknowledgement<
   const online =
     options.online ?? (() => typeof navigator === "undefined" || navigator.onLine !== false);
   const retryDelays = options.retryDelaysMs ?? CREATE_ACKNOWLEDGEMENT_RETRY_DELAYS_MS;
-  const syncOnce = async (): Promise<Snapshot> => {
+  const budgetMs = retryDelays.reduce((total, delay) => total + delay, 0);
+  const syncOnce = async (): Promise<{
+    status: string;
+    snapshot: Snapshot;
+    retryInMs?: number;
+  }> => {
     try {
-      return await replica.sync();
+      if (replica.attemptSync) return await replica.attemptSync();
+      return { status: "synced", snapshot: await replica.sync() };
     } catch {
       // The replica publishes its durable error state; the bounded wait decides the outcome.
-      return replica.getSnapshot();
+      return { status: "failed", snapshot: replica.getSnapshot() };
     }
   };
 
-  let snapshot = await syncOnce();
+  let result = await syncOnce();
+  let waitedMs = 0;
   for (let attempt = 0; ; attempt += 1) {
+    const snapshot = result.snapshot;
     if (!createIsPending(snapshot, taskId)) return snapshot;
     if (createNeedsAttention(snapshot, taskId)) {
       throw new Error(PLANNER_TASK_CREATE_NEEDS_ATTENTION_MESSAGE);
     }
-    const delay = retryDelays[attempt];
-    if (delay === undefined || !online()) throw new Error(PLANNER_TASK_STILL_SAVING_MESSAGE);
+    const retryDelay = retryDelays[attempt];
+    if (
+      retryDelay === undefined ||
+      result.status === "offline" ||
+      result.status === "unavailable" ||
+      !online()
+    ) {
+      throw new Error(PLANNER_TASK_STILL_SAVING_MESSAGE);
+    }
+    // A deferred sync cannot reach the server before its window ends; wait for that instead of
+    // treating the deferred attempt as done, but never beyond the overall budget.
+    const delay =
+      result.status === "deferred" ? Math.max(retryDelay, result.retryInMs ?? 0) : retryDelay;
+    if (waitedMs + delay > budgetMs) throw new Error(PLANNER_TASK_STILL_SAVING_MESSAGE);
+    waitedMs += delay;
 
     await new Promise<void>((resolve) => {
       let unsubscribe = () => {};
@@ -680,6 +706,8 @@ export async function waitForPlannerReplicaCreateAcknowledgement<
       resolveWhenAcknowledged();
     });
     const latest = replica.getSnapshot();
-    snapshot = createIsPending(latest, taskId) ? await syncOnce() : latest;
+    result = createIsPending(latest, taskId)
+      ? await syncOnce()
+      : { status: "synced", snapshot: latest };
   }
 }

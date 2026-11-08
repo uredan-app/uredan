@@ -715,6 +715,7 @@ export function PlannerClient({
     replicaRef,
     replicaSnapshot,
     replicaStartupReady,
+    retryReplica,
     signOutInProgressRef,
     storageReady,
     syncReplica
@@ -5505,11 +5506,12 @@ export function PlannerClient({
   ): Promise<void> {
     const resolved = await currentReplica().resolveConflict(conflict.mutationId, action);
     if (!resolved) throw new Error("The conflict could not be resolved.");
-    if (action === "retry") await syncReplica();
+    if (action === "retry") await retryReplica();
   }
 
+  /** Retry is a user gesture, so it skips the client backoff (`replica.retry()`). */
   function retryReplicaSync() {
-    void syncReplica();
+    void retryReplica();
   }
 
   function reviewReplicaConflicts() {
@@ -7912,7 +7914,7 @@ export function PlannerClient({
                   : null
           }
           onSyncRetry={async () => {
-            if (!(await syncReplica()))
+            if (!(await retryReplica()))
               throw new PlannerQueueRecoveryError(
                 "Sync could not complete. Your changes are still saved on this device."
               );

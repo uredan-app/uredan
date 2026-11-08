@@ -910,6 +910,46 @@ describe("waitForPlannerReplicaCreateAcknowledgement", () => {
     expect(replica.sync).toHaveBeenCalledTimes(3);
   });
 
+  it("waits out a deferred sync instead of treating it as done", async () => {
+    const replica = replicaWith([pending]);
+    const attempts = [
+      { status: "deferred", snapshot: pending, retryInMs: 30 },
+      { status: "synced", snapshot: acknowledged }
+    ];
+    const attemptSync = vi.fn(async () => attempts.shift()!);
+    const started = Date.now();
+    await expect(
+      waitForPlannerReplicaCreateAcknowledgement({ ...replica, attemptSync }, created.id, {
+        retryDelaysMs: [0, 60],
+        online: () => true
+      })
+    ).resolves.toBe(acknowledged);
+    expect(attemptSync).toHaveBeenCalledTimes(2);
+    expect(replica.sync).not.toHaveBeenCalled();
+    expect(Date.now() - started).toBeGreaterThanOrEqual(25);
+  });
+
+  it("reports still saving when a deferral outlasts the wait budget or the device is offline", async () => {
+    const replica = replicaWith([pending]);
+    await expect(
+      waitForPlannerReplicaCreateAcknowledgement(
+        {
+          ...replica,
+          attemptSync: async () => ({ status: "deferred", snapshot: pending, retryInMs: 60_000 })
+        },
+        created.id,
+        { retryDelaysMs: [0, 100], online: () => true }
+      )
+    ).rejects.toThrow(PLANNER_TASK_STILL_SAVING_MESSAGE);
+    await expect(
+      waitForPlannerReplicaCreateAcknowledgement(
+        { ...replica, attemptSync: async () => ({ status: "offline", snapshot: pending }) },
+        created.id,
+        { retryDelaysMs: [0, 100], online: () => true }
+      )
+    ).rejects.toThrow(PLANNER_TASK_STILL_SAVING_MESSAGE);
+  });
+
   it("keeps waiting through a failed synchronization attempt", async () => {
     const replica = replicaWith([acknowledged], pending);
     replica.sync.mockRejectedValueOnce(new Error("offline"));
