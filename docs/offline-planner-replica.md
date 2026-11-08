@@ -232,9 +232,11 @@ brief are in [docs/pwa.md](./pwa.md#local-first-durability-and-update-extension-
     connection or `InvalidStateError` is transient: Dexie reopens the database, so it maps to
     code `storage`.
   - Any successful write clears the state. While a transient state is set, `refresh()` also
-    probes recovery by rewriting the owner's metadata record in one transaction. Derived caches (`attachmentThumbnails`, `calendarEventRanges`) release
-    their rows when a write hits the quota, without setting the unsafe-storage state.
-    `replica.ts` may call the protected `recordStorageWriteFailure` for sync writes.
+    probes recovery by rewriting the owner's metadata record in one transaction.
+  - Derived caches (`attachmentThumbnails`, `calendarEventRanges`) release their rows when a
+    write hits the quota, without setting the unsafe-storage state.
+  - `replica.ts` maps a failed `rebase()` transaction during sync through the protected
+    `recordStorageWriteFailure`, so a full device during sync shows the same notice.
 - **Persistence and diagnostics.** After the first completed bootstrap (`fullySynced` or
   `lastSyncedAt`) or whenever the outbox is not empty, the replica calls
   `requestPersistentStorage` once per page. It then records `persisted`, the request result, and

@@ -21,8 +21,10 @@ import {
   indexedDB,
   instant,
   it,
+  jsonResponse,
   options,
   ownerId,
+  response,
   task,
   vi
 } from "./planner-replica-test-support";
@@ -168,6 +170,29 @@ describe("planner replica storage durability", () => {
       storageError: null,
       tasks: [{ title: "Fits again" }]
     });
+    replica.close();
+  });
+
+  it("reports a full device while a sync rebases server changes", async () => {
+    const databaseName = `replica-quota-rebase-${crypto.randomUUID()}`;
+    const fetcher = vi.fn(async () => jsonResponse(response({ cursor: "2" })));
+    const replica = createPlannerReplica(
+      options(databaseName, { initialTasks: [task()], fetch: fetcher as typeof fetch })
+    );
+    await replica.initialize();
+    const meta = databaseOf(replica).meta;
+    const put = meta.put.bind(meta);
+    meta.put = (() => {
+      throw quotaError();
+    }) as unknown as typeof meta.put;
+
+    await expect(replica.sync()).rejects.toMatchObject({ code: "quota" });
+    expect(fetcher).toHaveBeenCalled();
+    expect(replica.getSnapshot().storageError).toBe(PLANNER_REPLICA_STORAGE_MESSAGES.quota);
+
+    meta.put = put;
+    await replica.sync();
+    expect(replica.getSnapshot().storageError).toBeNull();
     replica.close();
   });
 
