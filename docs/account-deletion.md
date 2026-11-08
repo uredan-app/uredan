@@ -2,6 +2,16 @@
 
 Reviewed 2026-11-08 for [issue #23](https://github.com/uredan-app/uredan/issues/23).
 
+**Draft server proposal; awaiting owner decision.** The management adapter in
+unmerged PR #763 requires a project Editor key whose branch, role and restore
+authority conflicts with ADR 0045's no-standing-access recovery contract.
+[Proposed ADR 0054](./adr/0054-neon-management-account-deletion.md) does not
+authorize an exception. Both newly created purpose keys were revoked, and all
+four new Production/Preview API-key and project-ID environment entries were
+removed. None are currently configured. The hosted results below are historical
+evidence, not a current rollout or recovery-contract approval. No production
+identity or planner data was mutated.
+
 ## Current contract
 
 Uredan is free alpha with no time limit under ADR 0053. Account deletion has no
@@ -25,7 +35,7 @@ starting a second cleanup. Account administration remains available for a
 read-only owner. It uses the account-administration MCP exemption accepted by
 ADR 0012; deletion is not an assistant task tool.
 
-## Sequence and failure recovery
+## Proposed server sequence and failure recovery
 
 Before sending DELETE, the browser transaction checks pending outbox and
 conflict records without discarding them. Pending device work blocks deletion
@@ -34,7 +44,9 @@ Planner or Offline capture. Records and the active session remain intact; no
 purge, fence or network deletion occurs. With no pending work, the existing
 privacy-preserving local clear/fence happens before the network request.
 
-The [ADR 0054](./adr/0054-neon-management-account-deletion.md) adapter first
+The independently merged pending-device guard above remains in effect. The
+remaining server sequence is a proposal subject to the blocking decision in
+[ADR 0054](./adr/0054-neon-management-account-deletion.md). Its adapter first
 preflights a nonexpired, uncached provider session created within 24 hours and
 matches the owner/session already validated by the route. It resolves the
 current Auth endpoint inside the environment's pinned project, verifies its
@@ -57,7 +69,7 @@ integration-provisioned endpoint, never a shared configured branch ID.
 3. Revalidate the same uncached, fresh owner/session, then call only the
    supported branch-scoped Neon management user-deletion endpoint. The adapter
    uses a dedicated server-only project-scoped key (broader project Editor
-   authority, constrained by ADR 0054). Only its OpenAPI and live-verified 204
+   authority, proposed in ADR 0054). Only its OpenAPI and live-verified 204
    completion response is success; no redirect, unverified 200 or missing-user
    response substitutes for proof. The generic browser Auth proxy rejects
    deletion, verification callbacks and admin-removal paths. The browser Auth
@@ -115,7 +127,7 @@ The support/privacy operations runbook owns assignment and request tracking.
 
 ## Verification evidence
 
-Automated evidence uses synthetic data only:
+The following historical automated and hosted evidence uses synthetic data only:
 
 - Auth boundary tests block direct deletion/callback aliases without contacting
   the provider and bind management calls to the actual database/Auth branch.
@@ -166,12 +178,17 @@ successful rerun above. The test uses supported email/password signup only
 on the already configured synthetic Preview; it does not prove Google OAuth
 acceptance (issue #13), connected-provider live revocation, or deletion of a
 production account. On the same date, a separate dedicated production-scoped
-key was stored only in Production and verified read-only: own-project metadata
+key was temporarily stored only in Production and verified read-only: own-project metadata
 200, nonproduction-project denial 404, and exact Auth/actual database/unpooled/
-endpoint/project/branch binding. The Preview pair was preserved. The strict
+endpoint/project/branch binding. At that time the Preview pair was preserved. The strict
 hosted audit passed with 14 required isolation proofs; 29 existing optional
 unreadable values remained reported separately, without relaxing required
-checks. Both transient key files were erased after secure storage and audit.
-Final deployment still follows the normal guarded release. Never inject a
+checks. These setup and audit results are historical: both purpose keys were
+subsequently revoked, each token returned 401, and all four new environment
+entries were removed. Preexisting keys and configuration were preserved. All
+transient fixture and key files were erased. No further provisioning or
+promotion of this management adapter is authorized while the recovery-contract
+decision is pending.
+Any accepted future rollout must follow the normal guarded release. Never inject a
 failure into shared production Auth or delete another person's account for
 acceptance testing.

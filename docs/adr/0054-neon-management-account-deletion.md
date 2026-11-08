@@ -1,9 +1,9 @@
 # ADR 0054: Bound Neon management access for account deletion
 
-- Status: Accepted
+- Status: Proposed — awaiting explicit recovery-rule decision
 - Date: 2026-11-08
 - Scope: the owner-requested account deletion outcome in issue #23
-- Related: ADR 0012, ADR 0003 and ADR 0053
+- Related: ADR 0012, ADR 0003, ADR 0045 and ADR 0053
 
 ## Context
 
@@ -15,21 +15,37 @@ was verified during exact-fixture teardown. The provider currently exposes no
 supported self-service-deletion enablement setting. Do not edit its managed
 schema or use a personal CLI OAuth token in the application.
 
-## Decision
+## Blocking recovery-contract decision
+
+The proposed production project-scoped key has provider-side Editor authority
+over branches, roles and restore operations. Standing access to those
+operations conflicts with ADR 0045's no-standing-access-between-drills rule
+and the repository recovery-isolation contract. An application endpoint
+allowlist does not restrict the credential's provider-side authority. This ADR
+does not authorize an exception or weaken either existing rule.
+
+Draft PR #763 remains unmerged pending an explicit owner decision or a
+genuinely narrower supported Auth credential. Both newly created purpose keys
+were revoked after testing, and all four new Production/Preview key and
+project-ID environment entries were removed. Neither key is currently
+configured. Production identity and planner data were never mutated.
+
+## Proposed design
 
 Use a narrowly allowlisted server-only management adapter inside the existing
 account-administration journey. Browser requests still require same-origin,
 rate limiting, a validated owner/session-bound intent and a deletion fence.
 There is no assistant deletion tool and no new product flow.
 
-Provision a dedicated project-scoped organization API key for production and
-a different dedicated key for the synthetic nonproduction project. Neither is
+If the recovery-contract decision permits this design, provision a dedicated
+project-scoped organization API key for production and a different dedicated
+key for the synthetic nonproduction project. Neither would be
 the CI preview-cleanup key. Project-scoped keys have Editor authority over one
 project, which is broader than user deletion; Neon offers no requestable
 branch/Auth-management-only credential. This broader provider authority is an
-explicit tradeoff, constrained by separate projects, isolated secrets and an
-exact adapter endpoint allowlist. All other management credentials remain
-CI-only.
+unaccepted tradeoff. Separate projects, isolated secrets and an exact adapter
+endpoint allowlist limit application use but do not remove that provider-side
+authority. All other management credentials remain CI-only.
 
 Before any local connection purge, the adapter must:
 
@@ -66,9 +82,9 @@ environment's project. The Vercel team owner owns provisioning, rotation and
 revocation. Validate nonproduction with new disposable identities, including
 another unaffected owner, before production provisioning or promotion.
 
-## Consequences
+## Consequences if accepted
 
-Self-service deletion no longer depends on an unavailable provider endpoint.
+Self-service deletion would no longer depend on an unavailable provider endpoint.
 Portability stays on the existing browser/MCP application capability. Local
 cleanup still precedes identity deletion, and database cascades plus the
 attachment outbox remain unchanged. No schema change is required. Missing or

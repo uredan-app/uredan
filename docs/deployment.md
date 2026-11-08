@@ -240,28 +240,41 @@ product is being prepared. Before production, configure a Uredan-owned Google
 OAuth client on the production Neon project and verify its exact callback and
 trusted domains.
 
-### Account deletion management access
+### Proposed account deletion management access
 
-[ADR 0054](./adr/0054-neon-management-account-deletion.md) permits one narrow
-runtime management credential for the supported Neon identity-deletion API.
-Use a dedicated **project-scoped** organization key for `lively-firefly-04728120`
-only in Production, and a different dedicated key for `frosty-sunset-76415945`
-in Preview/Development. This key has project Editor authority, broader than
-user deletion; it is never a personal/organization-wide key, the preview-cleanup
-key, or a CLI OAuth token. All other management credentials stay CI-only.
+[ADR 0054](./adr/0054-neon-management-account-deletion.md) is **Proposed**, and
+draft PR #763 is awaiting an explicit owner decision or a genuinely narrower
+supported Auth credential. A project-scoped organization key has Editor
+authority over branches, roles and restore operations, conflicting with the
+existing no-standing-access recovery rule. An adapter endpoint allowlist
+limits application behavior, not provider-side authority. No exception has
+been accepted; do not provision the proposed variables while this decision is
+pending.
 
-Configure `UREDAN_ACCOUNT_DELETION_NEON_PROJECT_ID` and the server-only
+The proposed design uses a dedicated **project-scoped** organization key for
+`lively-firefly-04728120` only in Production, and a different dedicated key for
+`frosty-sunset-76415945` in Preview/Development. It excludes personal or
+organization-wide keys, the preview-cleanup key and CLI OAuth tokens. All
+other management credentials stay CI-only. The proposed variables are
+`UREDAN_ACCOUNT_DELETION_NEON_PROJECT_ID` and the server-only
 `UREDAN_ACCOUNT_DELETION_NEON_API_KEY`. The environment contract pins the
 project per target and requires distinct readable production/nonproduction
 secret digests. Store the key using Vercel's encrypted value type so the
 private hosted audit can compare digests; an unreadable sensitive value fails
 that audit and must not weaken it. Never print the value or put it in a public
-variable. For the initial ADR 0054 conformance rollout, configure only Preview
-first and leave production unchanged; the older release controller deliberately
-fails closed on these unknown names. After isolated Preview proof, land the new
-contract and distinct Production setup before the final normal promotion. Never
-bypass the unknown-variable guard. Subsequent rotation uses the registered
-contract.
+variable.
+
+Historical conformance setup on 2026-11-08 configured Preview first, allowing
+older release controllers to fail closed on the unknown names. Disposable
+Preview proof then passed, followed by read-only Production binding and strict
+hosted-isolation verification. After the recovery-contract conflict was found,
+both newly created purpose keys were revoked and all four new Production and
+Preview API-key/project-ID entries were removed. Neither key is currently
+configured; preexisting keys and configuration were preserved. No production
+identity or planner data was mutated. That historical proof does not approve
+the broader authority. Any future provisioning requires the outstanding owner
+decision, an accepted contract and the normal guarded release; never bypass
+the unknown-variable or recovery guards.
 
 No branch ID is configured. Before cleanup, the adapter resolves the exact
 integration-provisioned Auth endpoint inside the pinned project, matches its
@@ -271,7 +284,7 @@ within 24 hours before deleting exactly that user. A mismatch or missing
 configuration fails before disconnection; stale sessions receive an inline
 sign-out/Google-sign-in instruction. See [deletion and uncertainty recovery](./account-deletion.md).
 
-Provision through Neon's organization API-key interface with `project_id`
+If accepted, provision through Neon's organization API-key interface with `project_id`
 explicitly set. Keep the one-time token private. Validate metadata access and
 an attempted read of the opposite project (must be denied), then test new
 synthetic owners in the disposable Preview. Production provisioning follows
@@ -299,6 +312,10 @@ teardown, so no standing production-restore access exists between drills.
 ## Environment map
 
 `uredan-app`:
+
+The two `UREDAN_ACCOUNT_DELETION_NEON_*` rows describe the unmerged ADR 0054
+proposal. They are not currently configured and must remain absent pending
+the recovery-contract decision above.
 
 | Variable                                     | Production                      | Preview/Development                   |
 | -------------------------------------------- | ------------------------------- | ------------------------------------- |
@@ -476,23 +493,23 @@ then applied to the matching Vercel scope; never rotate by editing only one
 copy. Run `pnpm env:audit:hosted` after any rotation to prove isolation
 survived it.
 
-| Secret group                                 | System of record           | Rotation trigger                                                                                          |
-| -------------------------------------------- | -------------------------- | --------------------------------------------------------------------------------------------------------- |
-| Neon connection and Auth variables           | Neon project               | Neon credential reset, project move, or suspected leak                                                    |
-| `UREDAN_ACCOUNT_DELETION_NEON_API_KEY`       | Neon organization API keys | Rotation, project move, scope change, retirement or suspected exposure                                    |
-| `NEON_AUTH_COOKIE_SECRET`                    | Vercel environment         | Suspected session-cookie exposure                                                                         |
-| `RATE_LIMIT_SECRET`                          | Vercel environment         | Suspected exposure, under the dual-key plan above                                                         |
-| `CRON_SECRET`                                | Vercel environment         | Suspected exposure or cron endpoint abuse                                                                 |
-| `BLOB_READ_WRITE_TOKEN`                      | Vercel Blob store          | Store replacement or suspected exposure                                                                   |
-| Web Push VAPID key pair                      | `pnpm push:keys`           | Suspected private-key exposure; invalidates subscriptions                                                 |
-| Google Calendar OAuth credentials            | Google Cloud console       | Client rotation or verification change                                                                    |
-| Gmail OAuth credentials                      | Google Cloud console       | Client-secret rotation, verification change, or suspected exposure                                        |
-| GitHub App credentials and webhook secret    | GitHub App settings        | App rotation or suspected exposure                                                                        |
-| Calendar and work-source keyrings            | Vercel environment         | Scheduled key retirement; keep historical keys until the authenticated retirement inventory reports ready |
-| Gmail credential and provider-identity rings | Vercel environment         | Scheduled key retirement; keep historical keys until the manual blocking inventory below is ready         |
-| WorkOS API key and introspection client      | WorkOS dashboard           | MCP rollout, client rotation, or suspected exposure                                                       |
-| `UREDAN_TASK_SUGGESTIONS_AI_GATEWAY_API_KEY` | Vercel AI Gateway          | Suggestion rollout or suspected exposure                                                                  |
-| `VERCEL_TOKEN`                               | Vercel account tokens      | Release automation change or suspected exposure                                                           |
+| Secret group                                 | System of record         | Rotation trigger                                                                                          |
+| -------------------------------------------- | ------------------------ | --------------------------------------------------------------------------------------------------------- |
+| Neon connection and Auth variables           | Neon project             | Neon credential reset, project move, or suspected leak                                                    |
+| `UREDAN_ACCOUNT_DELETION_NEON_API_KEY`       | Proposed; not configured | If accepted: rotation, project move, scope change, retirement or suspected exposure                       |
+| `NEON_AUTH_COOKIE_SECRET`                    | Vercel environment       | Suspected session-cookie exposure                                                                         |
+| `RATE_LIMIT_SECRET`                          | Vercel environment       | Suspected exposure, under the dual-key plan above                                                         |
+| `CRON_SECRET`                                | Vercel environment       | Suspected exposure or cron endpoint abuse                                                                 |
+| `BLOB_READ_WRITE_TOKEN`                      | Vercel Blob store        | Store replacement or suspected exposure                                                                   |
+| Web Push VAPID key pair                      | `pnpm push:keys`         | Suspected private-key exposure; invalidates subscriptions                                                 |
+| Google Calendar OAuth credentials            | Google Cloud console     | Client rotation or verification change                                                                    |
+| Gmail OAuth credentials                      | Google Cloud console     | Client-secret rotation, verification change, or suspected exposure                                        |
+| GitHub App credentials and webhook secret    | GitHub App settings      | App rotation or suspected exposure                                                                        |
+| Calendar and work-source keyrings            | Vercel environment       | Scheduled key retirement; keep historical keys until the authenticated retirement inventory reports ready |
+| Gmail credential and provider-identity rings | Vercel environment       | Scheduled key retirement; keep historical keys until the manual blocking inventory below is ready         |
+| WorkOS API key and introspection client      | WorkOS dashboard         | MCP rollout, client rotation, or suspected exposure                                                       |
+| `UREDAN_TASK_SUGGESTIONS_AI_GATEWAY_API_KEY` | Vercel AI Gateway        | Suggestion rollout or suspected exposure                                                                  |
+| `VERCEL_TOKEN`                               | Vercel account tokens    | Release automation change or suspected exposure                                                           |
 
 Rotate immediately, outside any schedule, when a credential reaches source
 control, build output, logs, screenshots, support content, or a preview
