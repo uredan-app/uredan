@@ -1,7 +1,8 @@
 # ADR 0054: Bound Neon management access for account deletion
 
-- Status: Proposed — awaiting explicit recovery-rule decision
+- Status: Accepted
 - Date: 2026-11-08
+- Owner decision: 2026-11-08 — scoped-key exception explicitly approved
 - Scope: the owner-requested account deletion outcome in issue #23
 - Related: ADR 0012, ADR 0003, ADR 0045 and ADR 0053
 
@@ -15,37 +16,49 @@ was verified during exact-fixture teardown. The provider currently exposes no
 supported self-service-deletion enablement setting. Do not edit its managed
 schema or use a personal CLI OAuth token in the application.
 
-## Blocking recovery-contract decision
+## Approved recovery-contract exception
 
-The proposed production project-scoped key has provider-side Editor authority
-over branches, roles and restore operations. Standing access to those
-operations conflicts with ADR 0045's no-standing-access-between-drills rule
-and the repository recovery-isolation contract. An application endpoint
-allowlist does not restrict the credential's provider-side authority. This ADR
-does not authorize an exception or weaken either existing rule.
+The owner explicitly approved the scoped-key exception for tested automatic
+account deletion on 2026-11-08. This amends ADR 0045 and the repository recovery
+contract: one dedicated project-scoped Neon Editor key per environment may
+remain in the app's matching server environment for owner-requested deletion.
+Its provider-side branch, database-role and restore powers include recovery
+branches within that project. There is standing production recovery
+control-plane authority while the production key is configured, and compromise
+could exceed identity deletion. An application endpoint allowlist does not
+restrict the credential's provider-side authority.
 
-Draft PR #763 remains unmerged pending an explicit owner decision or a
-genuinely narrower supported Auth credential. Both newly created purpose keys
-were revoked after testing, and all four new Production/Preview key and
-project-ID environment entries were removed. Neither key is currently
-configured. Production identity and planner data were never mutated.
+The exception does not authorize actual restores, drill operations, broader
+runtime administration or automated recovery. Those operations remain
+human-only under `uredan-operations`; ephemeral read-only drill database roles
+are still revoked at teardown. No application database/Auth URL or data-plane
+route may reach a recovery branch. Separate production and synthetic
+nonproduction projects and credentials remain mandatory. All other management
+credentials remain CI-only or human drill-time credentials. Move to a narrower
+provider-supported Auth credential when one becomes available.
 
-## Proposed design
+The two initial purpose keys were revoked after testing, and all four new
+Production/Preview key and project-ID environment entries were removed. They
+remain retired. Fresh replacement provisioning requires review of this
+contract and its exact scoped setup; the historical proof below is not evidence
+that replacements are configured. No production identity or planner data was
+mutated during testing or configuration readback.
+
+## Decision
 
 Use a narrowly allowlisted server-only management adapter inside the existing
 account-administration journey. Browser requests still require same-origin,
 rate limiting, a validated owner/session-bound intent and a deletion fence.
 There is no assistant deletion tool and no new product flow.
 
-If the recovery-contract decision permits this design, provision a dedicated
-project-scoped organization API key for production and a different dedicated
-key for the synthetic nonproduction project. Neither would be
+Provision a dedicated project-scoped organization API key for production and
+a different dedicated key for the synthetic nonproduction project. Neither is
 the CI preview-cleanup key. Project-scoped keys have Editor authority over one
 project, which is broader than user deletion; Neon offers no requestable
 branch/Auth-management-only credential. This broader provider authority is an
-unaccepted tradeoff. Separate projects, isolated secrets and an exact adapter
+accepted tradeoff. Separate projects, isolated secrets and an exact adapter
 endpoint allowlist limit application use but do not remove that provider-side
-authority. All other management credentials remain CI-only.
+authority.
 
 Before any local connection purge, the adapter must:
 
@@ -82,9 +95,36 @@ environment's project. The Vercel team owner owns provisioning, rotation and
 revocation. Validate nonproduction with new disposable identities, including
 another unaffected owner, before production provisioning or promotion.
 
-## Consequences if accepted
+## Credential lifecycle
 
-Self-service deletion would no longer depend on an unavailable provider endpoint.
+The Vercel team owner records each dedicated key's name, ID, creation date,
+exact project scope and next rotation date in the private operations record.
+Neon project-scoped API keys do not expire automatically; do not claim a TTL
+or rely on provider rotation. Rotate at least every 90 days, after a production
+restore, on project/scope/secret-owner changes, or when the adapter is retired.
+Retirement revokes without replacement. Suspected exposure requires immediate
+revocation, inspection of branch/role/restore and Auth operations, and the
+human incident/recovery procedure; do not wait for the scheduled rotation.
+
+Provision only with an explicit `project_id`; reject unexpected project/name
+readback. Verify own-project metadata access and opposite-project denial.
+Store only the matching key/project-ID pair in the app's corresponding Vercel
+scope, encrypted and privately readable for required digest comparison, never
+in a client/public variable or in web/Storybook. Keep the provisioning
+operator's CLI/OAuth credentials out of runtime. Redact provider responses and
+erase transient tokens after secure storage and validation. A failed setup
+revokes only its newly created key and removes only its newly added entries.
+
+Rotation creates a replacement scoped key, validates scope, updates only its
+matching Vercel environment, checks exact database/Auth binding and strict
+hosted isolation, then revokes the old key and verifies it can no longer
+authorize. The endpoint/session allowlist remains unchanged. Review hosted
+recovery data-plane isolation independently: key scope checks cannot prove it,
+and endpoint digests cannot prove absence of control-plane key authority.
+
+## Consequences
+
+Self-service deletion no longer depends on an unavailable provider endpoint.
 Portability stays on the existing browser/MCP application capability. Local
 cleanup still precedes identity deletion, and database cascades plus the
 attachment outbox remain unchanged. No schema change is required. Missing or
@@ -92,12 +132,14 @@ mismatched configuration stops before local cleanup. Auth or management
 failure preserves canonical planner data when deletion was rejected; already
 revoked connections are not rolled back.
 
-Rotation creates a replacement scoped key, updates only its matching Vercel
-environment, validates the adapter, then revokes the old key. On exposure,
-revoke first. An application revert is compatible but can restore the provider
-404 failure; prefer a forward fix. Revoke a scoped key if the feature is
-retired. The dedicated management keys must never become a generic proxy,
+An application revert is compatible but can restore the provider 404 failure;
+prefer a forward fix. The dedicated management keys must never become a generic proxy,
 provider administration surface, or general automation credential.
+
+Recovery evidence version remains `1`: no verifier measurement, field or
+digest changes. Prior drills remain evidence of their measured integrity and
+data-plane configuration isolation, not proof of restricted control-plane key
+authority. This exception is a separately recorded threat-model decision.
 
 Primary evidence, reviewed 2026-11-08:
 [Neon API key scope](https://neon.com/docs/manage/api-keys),

@@ -2,14 +2,15 @@
 
 Reviewed 2026-11-08 for [issue #23](https://github.com/uredan-app/uredan/issues/23).
 
-**Draft server proposal; awaiting owner decision.** The management adapter in
-unmerged PR #763 requires a project Editor key whose branch, role and restore
-authority conflicts with ADR 0045's no-standing-access recovery contract.
-[Proposed ADR 0054](./adr/0054-neon-management-account-deletion.md) does not
-authorize an exception. Both newly created purpose keys were revoked, and all
-four new Production/Preview API-key and project-ID environment entries were
-removed. None are currently configured. The hosted results below are historical
-evidence, not a current rollout or recovery-contract approval. No production
+**Accepted scoped-key exception; rollout pending.** The owner explicitly
+approved the dedicated project Editor exception on 2026-11-08 in
+[ADR 0054](./adr/0054-neon-management-account-deletion.md), amending ADR 0045.
+Its broader standing branch, role and restore authority is provider-side;
+the adapter's endpoint allowlist limits application behavior. Actual recovery
+operations remain human-only, with ephemeral drill database roles and no
+recovery data-plane routing. The initial two purpose keys remain revoked and
+their four Production/Preview entries removed; fresh replacements are not yet
+configured. The hosted results below are historical evidence. No production
 identity or planner data was mutated.
 
 ## Current contract
@@ -35,7 +36,7 @@ starting a second cleanup. Account administration remains available for a
 read-only owner. It uses the account-administration MCP exemption accepted by
 ADR 0012; deletion is not an assistant task tool.
 
-## Proposed server sequence and failure recovery
+## Server sequence and failure recovery
 
 Before sending DELETE, the browser transaction checks pending outbox and
 conflict records without discarding them. Pending device work blocks deletion
@@ -45,8 +46,7 @@ purge, fence or network deletion occurs. With no pending work, the existing
 privacy-preserving local clear/fence happens before the network request.
 
 The independently merged pending-device guard above remains in effect. The
-remaining server sequence is a proposal subject to the blocking decision in
-[ADR 0054](./adr/0054-neon-management-account-deletion.md). Its adapter first
+[ADR 0054](./adr/0054-neon-management-account-deletion.md) adapter first
 preflights a nonexpired, uncached provider session created within 24 hours and
 matches the owner/session already validated by the route. It resolves the
 current Auth endpoint inside the environment's pinned project, verifies its
@@ -69,7 +69,7 @@ integration-provisioned endpoint, never a shared configured branch ID.
 3. Revalidate the same uncached, fresh owner/session, then call only the
    supported branch-scoped Neon management user-deletion endpoint. The adapter
    uses a dedicated server-only project-scoped key (broader project Editor
-   authority, proposed in ADR 0054). Only its OpenAPI and live-verified 204
+   authority, explicitly accepted in ADR 0054). Only its OpenAPI and live-verified 204
    completion response is success; no redirect, unverified 200 or missing-user
    response substitutes for proof. The generic browser Auth proxy rejects
    deletion, verification callbacks and admin-removal paths. The browser Auth
@@ -186,9 +186,10 @@ unreadable values remained reported separately, without relaxing required
 checks. These setup and audit results are historical: both purpose keys were
 subsequently revoked, each token returned 401, and all four new environment
 entries were removed. Preexisting keys and configuration were preserved. All
-transient fixture and key files were erased. No further provisioning or
-promotion of this management adapter is authorized while the recovery-contract
-decision is pending.
-Any accepted future rollout must follow the normal guarded release. Never inject a
+transient fixture and key files were erased. The owner subsequently approved
+the explicit scoped-key exception in ADR 0054; fresh replacements still require
+reviewed provisioning, exact scope/binding readback and strict hosted audit
+before the normal guarded release. Historical audit results do not establish
+that a replacement key is configured or validated. Never inject a
 failure into shared production Auth or delete another person's account for
 acceptance testing.

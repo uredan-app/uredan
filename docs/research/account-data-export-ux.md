@@ -277,16 +277,18 @@ disposable identity; no customer or operator account is a test fixture.
 ### Supported management adapter amendment
 
 The isolated 2026-11-08 hosted run proved export and failure preservation but
-found provider self-service DELETE unavailable (404). Proposed ADR 0054
+found provider self-service DELETE unavailable (404). Accepted ADR 0054
 describes a server-only, exact-project/branch management adapter to complete
-the same confirmed Account journey. It remains unmerged pending an explicit
-recovery-rule decision or a genuinely narrower supported credential: the
-project Editor key also grants branch, role and restore authority, which the
-application allowlist cannot restrict. Both purpose keys were revoked and all
-four new Production/Preview configuration entries removed. No production
+the same confirmed Account journey. The owner explicitly approved the
+recovery-rule exception on 2026-11-08: the project Editor key also grants
+standing branch, role and restore authority, which the application allowlist
+cannot restrict. Actual recovery operations remain human-only, with ephemeral
+drill database roles and no recovery data-plane routing. Both initial purpose
+keys remain revoked and their four Production/Preview entries removed; fresh
+replacement rollout still requires review and guarded validation. No production
 identity or planner data was mutated.
 
-The proposed adapter would preflight configuration, endpoint binding and a
+The adapter preflights configuration, endpoint binding and a
 fresh provider session before removing any connections; revalidate the same
 owner/session before deleting identity. A session older than 24 hours uses the
 existing inline error with a sign-out/Google-sign-in instruction. Missing
@@ -297,7 +299,7 @@ read-only, pending, cancellation and online-recovery behavior above. The
 historical isolated rerun proved canonical 204, session rejection, cascade
 readback, an unaffected control owner and exact-fixture teardown without
 provider configuration changes or production data. This evidence does not
-resolve the outstanding credential-authority decision.
+prove the scope or current configuration of future replacement credentials.
 
 The independently merged client-only repair and its complete verification are
 recorded in [Pending device work before account deletion](#pending-device-work-before-account-deletion--2026-11-08).

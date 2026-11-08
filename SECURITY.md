@@ -41,13 +41,13 @@ receives security fixes.
 - Account deletion validates same-origin, owner/session-bound intent, revokes
   connected authority, and prepares durable attachment cleanup before asking
   Neon Auth to remove the identity. Generic Auth proxy deletion paths are
-  blocked in draft PR #763. Proposed ADR 0054's management adapter remains
-  unmerged: a project Editor key also grants branch, role and restore authority,
-  conflicting with the recovery contract. Its application allowlist cannot
-  restrict provider-side key authority. Both newly created purpose keys were revoked
-  and their new Production/Preview configuration removed; no recovery exception
-  is accepted. The proposed adapter accepts only a verified completion response
-  and never a browser-selected target.
+  blocked. ADR 0054 accepts one dedicated project-scoped Neon Editor key per
+  environment for this exact adapter. The owner explicitly approved its
+  broader standing branch, database-role and restore authority on 2026-11-08.
+  The application allowlist is not a provider permission restriction. Actual
+  restores/drills remain human-only, with ephemeral database roles and no
+  recovery data-plane routing. Only verified deletion completion is success;
+  no browser can select a target or invoke broader management operations.
 - Auth rejection preserves identity and canonical planner records; connections
   already removed are not restored. A lost response is unconfirmed, not proof
   of rollback. See [account deletion proof](docs/account-deletion.md).
@@ -71,9 +71,12 @@ receives security fixes.
 - Never edit Neon Auth's managed schema from a product migration.
 - Rehearse production recovery under the contract in
   [docs/recovery.md](docs/recovery.md). A restore holds production data, so a
-  drill creates a recovery branch from history that no deployment can reach,
-  never restores the production branch in place, uses an ephemeral role revoked
-  at teardown, and ends in rotation. Commit only a drill date, restore point,
+  drill creates a recovery branch from history that no hosted database/Auth
+  configuration or app data-plane route may reach, never restores the production
+  branch in place, uses an ephemeral database role revoked at teardown, and ends
+  in rotation. ADR 0054's dedicated production Editor key can reach recovery
+  branches through the provider control plane; it does not authorize use of
+  those broader powers. Commit only a drill date, restore point,
   evidence version, digest, verdict, and teardown state; never a connection
   string, endpoint id, row count, owner id, or task content.
 - An MCP request may omit `Origin` for a native client. A present origin must

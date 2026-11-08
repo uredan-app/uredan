@@ -15,8 +15,11 @@ pnpm recovery:audit:hosted
 `pnpm recovery:check` runs offline in CI. It proves that this document, the
 pinned Postgres major version, the drill script, and the recorded drill ledger
 still agree. `pnpm recovery:audit:hosted` reads the Vercel environment
-inventory and proves that no hosted variable in either project resolves to the
-recovery endpoint used by a drill. Neither command prints a configured value.
+inventory and proves that no hosted database/Auth URL in either project
+resolves to the recovery endpoint used by a drill and that no hosted
+`UREDAN_RECOVERY_*` variable exists. It does not inspect or restrict a Neon
+management key's control-plane permissions. Neither command prints a
+configured value.
 
 ## Recovery facts
 
@@ -53,11 +56,13 @@ resource a drill uses.
 - Create a recovery branch from history. Never restore the production branch in
   place during a drill; an in-place restore replaces live data and is an
   incident action, not a rehearsal.
-- The recovery branch lives in the production project, which no Preview
-  deployment can reach. Previews receive branch-per-deployment resources from
-  the separate development project, so a recovery branch is never a preview
-  parent, and no Vercel environment variable points at it.
-- Drill credentials are ephemeral. Create a dedicated role for the drill, keep
+- The recovery branch lives in the production project. No hosted database/Auth
+  URL or application data-plane route may target it. Previews receive
+  branch-per-deployment resources and a separate project-scoped key from the
+  synthetic development project, so a recovery branch is never a preview
+  parent. The production management-key exception below can reach it through
+  the provider control plane; it is not provider-side branch isolation.
+- Drill database credentials are ephemeral. Create a dedicated role for the drill, keep
   its connection string only in the operator's shell, and revoke it at
   teardown. It never enters `.env*`, a Vercel environment, a GitHub secret, an
   issue, or a pull request.
@@ -71,6 +76,29 @@ resource a drill uses.
   and `NEON_AUTH_BASE_URL` entry in both projects, and rejects any hosted
   variable whose name begins with `UREDAN_RECOVERY_`. A value it cannot read is
   a failure, not an assumption.
+
+### Standing account-deletion key exception
+
+On 2026-11-08 the owner explicitly approved
+[ADR 0054](./adr/0054-neon-management-account-deletion.md): the app may hold one
+dedicated project-scoped Neon Editor key per environment for automatic,
+authenticated owner-requested identity deletion. This is an exception to the
+previous no-standing-recovery-access rule. The production key's provider-side
+branch, role and restore powers include recovery branches in its project;
+those powers persist between drills while the key is configured. A compromised
+key could exceed the adapter's intended identity-deletion use. Its fixed API
+origin, exact endpoint allowlist and database/Auth/session binding are
+application controls, not provider-side permission restrictions.
+
+Actual restores and drill operations remain human-only and owned by
+`uredan-operations`. The exception authorizes neither automated recovery nor
+recovery data-plane routing, and it does not replace or persist a drill's
+read-only database role. No other runtime management key is accepted. Keep
+production and synthetic nonproduction keys distinct and confined to their
+matching app environments; all other management credentials remain CI-only or
+human drill-time credentials. The secret owner must track, review, rotate and
+revoke the dedicated keys under
+[the deployment lifecycle](./deployment.md#account-deletion-management-access).
 
 Restoring into a **separate Neon project** is a different exercise. Neon has no
 cross-project instant restore, so it requires a logical export and load, which
@@ -191,6 +219,13 @@ proof. Keep these failed attempts when recording a later passing drill.
 For a setup rejection before branch creation, the restore-point column is the
 requested point rather than a claim that Neon restored it.
 
+Evidence version `1` remains current after the approved key exception. The
+verifier's schema/constraint/ledger checks, counts, evidence fields, digest and
+hosted database/Auth endpoint comparisons are unchanged. Those measurements
+prove database integrity and configured data-plane isolation; they do not
+prove that no standing control-plane credential exists. Scoped-key authority
+and rollout checks are separate evidence, not new recovery drill measurements.
+
 The full evidence record printed by the drill contains row counts. It is
 operational, not public: keep it in the operator's private incident record and
 commit only its digest. Never paste it, a connection string, an endpoint id, an
@@ -273,6 +308,12 @@ credential, so it ends with rotation, not with a passing test.
   [Secret rotation ownership](./deployment.md#secret-rotation-ownership), then
   run `pnpm env:audit:hosted` to prove Production and nonproduction isolation
   survived.
+- After a production restore, also rotate the dedicated account-deletion
+  project key: create an exact-project replacement, validate scope and binding,
+  update only Production, then revoke the old key and verify denial. Review
+  that the recovery endpoint remains excluded from app database/Auth routing.
+  On suspected exposure revoke first; follow ADR 0054's immediate-revocation
+  and private incident procedure instead of waiting for a schedule.
 - `RATE_LIMIT_SECRET` also signs offline Quick Add binding tokens. Do not
   rotate it as restore hygiene while device-local captures may be pending;
   follow the dual-key plan in
@@ -297,9 +338,12 @@ The role owns, in order:
 5. rotating credentials and proving hosted isolation;
 6. recording the outcome, including a `fail` verdict, in the ledger above.
 
-Only that role may create or delete a recovery branch or a drill credential. No
-automated workflow holds a production restore credential: the drill is run by a
-person with an ephemeral role, so there is no standing access to revoke later.
+Only that human role may perform actual restore operations or create/delete a
+recovery branch or drill credential. The ADR 0054 account-deletion key is the
+explicit standing provider-authority exception, not authorization to use its
+restore powers. Drills still use an ephemeral database role and complete
+teardown. No automated recovery workflow or broader runtime management use is
+authorized.
 
 ## Related
 

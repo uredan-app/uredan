@@ -406,7 +406,7 @@ async function run() {
     console.log(`${report.project}: ${report.compared} hosted endpoints compared.`);
   }
   console.log(
-    "Recovery isolation audit passed: no hosted environment reaches the recovery project."
+    "Recovery data-plane isolation audit passed: no hosted database or Auth URL resolves to the recovery endpoint."
   );
 }
 
