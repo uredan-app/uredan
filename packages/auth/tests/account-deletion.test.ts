@@ -199,6 +199,32 @@ describe("bound Neon management account deletion", () => {
     expect(options.fetchImplementation).toHaveBeenCalledTimes(3);
   });
 
+  it.each([
+    new Response(null, { status: 302, headers: { location: "https://untrusted.test/private" } }),
+    Response.json({ endpoint: [] }),
+    Response.json({ endpoint: { ...endpoint, project_id: "foreign-project" } }),
+    new Response("private provider response is not JSON", { status: 200 })
+  ])("rejects untrusted or malformed control-plane readback before mutation", async (response) => {
+    const options = dependencies();
+    options.fetchImplementation.mockResolvedValueOnce(response);
+    await expect(prepareNeonAccountDeletion(options)).rejects.toThrow(
+      AccountDeletionUnavailableError
+    );
+    expect(options.fetchImplementation).toHaveBeenCalledOnce();
+    expect(options.fetchImplementation.mock.calls[0]?.[1]?.redirect).toBe("manual");
+  });
+
+  it("maps provider-session transport failure to a bounded preflight error", async () => {
+    const options = dependencies();
+    options.lookupSession.mockRejectedValueOnce(
+      new Error("private provider token and session details")
+    );
+    await expect(prepareNeonAccountDeletion(options)).rejects.toThrow(
+      "Account deletion is temporarily unavailable"
+    );
+    expect(options.fetchImplementation).not.toHaveBeenCalled();
+  });
+
   it("fetches uncached fresh provider sessions with only the current Neon cookie", async () => {
     for (const [key, value] of Object.entries(environment)) vi.stubEnv(key, value);
     vi.stubEnv("NEON_AUTH_COOKIE_SECRET", "x".repeat(32));
