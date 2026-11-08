@@ -27,6 +27,13 @@ ADR 0012; deletion is not an assistant task tool.
 
 ## Sequence and failure recovery
 
+Before sending DELETE, the browser transaction checks pending outbox and
+conflict records without discarding them. Pending device work blocks deletion
+in the existing confirmation with instructions to sync, review or copy it from
+Planner or Offline capture. Records and the active session remain intact; no
+purge, fence or network deletion occurs. With no pending work, the existing
+privacy-preserving local clear/fence happens before the network request.
+
 The [ADR 0054](./adr/0054-neon-management-account-deletion.md) adapter first
 preflights a nonexpired, uncached provider session created within 24 hours and
 matches the owner/session already validated by the route. It resolves the
@@ -158,7 +165,13 @@ not counted as canonical success. That finding led to ADR 0054 and the
 successful rerun above. The test uses supported email/password signup only
 on the already configured synthetic Preview; it does not prove Google OAuth
 acceptance (issue #13), connected-provider live revocation, or deletion of a
-production account. Production release additionally requires its own reviewed
-project-scoped credential, exact binding and the strict hosted environment
-audit. Never inject a failure into shared production Auth or delete another
-person's account for acceptance testing.
+production account. On the same date, a separate dedicated production-scoped
+key was stored only in Production and verified read-only: own-project metadata
+200, nonproduction-project denial 404, and exact Auth/actual database/unpooled/
+endpoint/project/branch binding. The Preview pair was preserved. The strict
+hosted audit passed with 14 required isolation proofs; 29 existing optional
+unreadable values remained reported separately, without relaxing required
+checks. Both transient key files were erased after secure storage and audit.
+Final deployment still follows the normal guarded release. Never inject a
+failure into shared production Auth or delete another person's account for
+acceptance testing.

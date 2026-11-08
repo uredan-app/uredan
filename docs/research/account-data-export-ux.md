@@ -290,3 +290,26 @@ read-only, pending, cancellation and online-recovery behavior above. The live
 acceptance rerun must prove canonical 204, session rejection, cascade readback,
 an unaffected control owner and exact-fixture teardown with no provider config
 change or production data.
+
+### Pending device work guard (2026-11-08)
+
+Revalidation of ADR 0010 and the existing sign-out journey found account
+deletion explicitly discarded pending outbox/conflict records before its
+network request. A later Auth failure could therefore lose device-only work.
+Use the same transactional pending-work check as ordinary sign-out, with
+`discardPending: false`. If blocked, retain every IndexedDB record and the
+active session; do not purge, fence, send DELETE, recover a cleared replica or
+navigate. The existing confirmation displays one actionable inline error:
+open Planner or Offline capture to sync, review or copy saved device changes
+before deletion. Keep account still closes and returns focus normally.
+
+This is a narrow safety repair of the accepted local-session boundary. A new
+warning modal or backup/recreation flow is rejected: neither is needed to stop
+before destruction, and recreating data after an uncertain deletion would be
+unsafe. Synced deletion retains its existing clear/fence-before-network order,
+zero additional steps, pending lock and success navigation. Definite server
+failure restores only server-backed data through the existing verified session
+recovery. Keyboard, touch, 375 px, reduced-motion, read-only and focus behavior
+reuse the same dialog and InlineError. Component interaction tests must use a
+real IndexedDB outbox/conflict fixture, prove blocked data survives and no
+DELETE occurs, then cover synced success and existing failure recovery.
