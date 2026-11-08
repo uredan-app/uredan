@@ -49,6 +49,18 @@ The user journey is unchanged: open website, follow an information or app link,
 then use Back or ordinary navigation to return. Standard-flow step delta: zero.
 The change adds executable verification and current operational evidence.
 
+The final content audit also found Uredan-side comparison claims that denied
+all external Calendar access and implied generally available MCP setup. Align
+those existing text fields with read-only Google Calendar, explicitly linked
+GitHub work when enabled for the account, optional guided planning and the
+published protected ChatGPT/Codex cohort boundary. Authenticated allowlisted
+production-flag reads on 2026-11-08 confirmed the Calendar and GitHub platform
+flags enabled; sensitive MCP values could not be read, so the existing `/ai`
+rollout statement remains the authority for that claim. This adds no control,
+destination or flow step. Keep competitor clauses and their historical source
+review date unchanged; refresh only Uredan's product-review date and the legal
+sitemap dates that changed with #764.
+
 The first keyboard audit also found a narrow defect in the existing skip-link
 journey: Home, Compare and the legal shell scroll to `#main-content` but their
 `main` elements cannot receive focus. AI already uses `tabIndex={-1}`. Apply

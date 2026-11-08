@@ -12,7 +12,7 @@ export const dailyPlannerCompetitors = [
     seoDescription:
       "Compare Uredan and Sunsama for daily planning, timeboxing, calendar integrations, guided rituals, simplicity, and realistic workload planning.",
     summary:
-      "Sunsama wraps the workday in a guided planning ritual and brings tasks and calendars into one daily view. Uredan keeps the same core decision—what belongs today—but removes calendar setup, integrations, and ritual steps.",
+      "Sunsama wraps the workday in a guided planning ritual and brings tasks and calendars into one daily view. Uredan keeps the same core decision—what belongs today—with optional guided planning and read-only calendar context rather than required setup or ritual steps.",
     productFocus: "Guided daily planning with calendar timeboxing and task integrations.",
     bestFor:
       "People who want a structured start and end to the workday and who plan directly around meetings.",
@@ -71,7 +71,7 @@ export const dailyPlannerCompetitors = [
     seoDescription:
       "Compare Uredan and Ellie for daily Kanban planning, Braindump capture, task rollover, timeboxing, calendar connections, mobile apps, and simplicity.",
     summary:
-      "Ellie is the closest workflow match: both products center a Braindump and scrollable day columns with rollover, recurrence, and optional time planning. Ellie extends that model with calendar integrations, analytics, and native apps; Uredan keeps it intentionally focused.",
+      "Ellie is the closest workflow match: both products center a Braindump and scrollable day columns with rollover, recurrence, and optional time planning. Ellie also offers calendar integrations, analytics, and native apps; Uredan keeps calendar context read-only and the product web-first.",
     productFocus: "A Braindump plus daily Kanban planner with optional calendar timeboxing.",
     bestFor:
       "People who like day columns but also want calendar integrations, analytics, or native Apple experiences.",
@@ -158,7 +158,7 @@ export const dailyPlannerCompetitors = [
       },
       {
         topic: "Calendar data",
-        uredan: "No external calendar import or sync.",
+        uredan: "Optional read-only Google Calendar events, without event editing or publishing.",
         competitor: "Can import existing calendars into the timeline."
       },
       {

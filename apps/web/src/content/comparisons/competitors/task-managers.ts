@@ -269,7 +269,7 @@ export const taskManagerCompetitors = [
       },
       {
         topic: "Calendar",
-        uredan: "No external calendar integration.",
+        uredan: "Optional read-only Google Calendar context when enabled for your account.",
         competitor: "Calendar context is part of the My Day planning experience."
       },
       {

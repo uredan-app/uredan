@@ -157,6 +157,17 @@ and typecheck, and formatting/architecture/environment/MCP/recovery guards
 passed. Generated `next-env.d.ts` and agent-file heading noise were restored
 after local servers stopped. No schema, task or account record changed.
 
+The final copy audit refreshed Terms/Privacy/Support sitemap dates to
+2026-11-08 and corrected stale Uredan-side comparison claims denying Calendar
+connections. Uredan's profile now distinguishes optional read-only Google
+Calendar and selected linked GitHub work, optional guided planning, and
+protected-cohort MCP access from public connection setup. Allowlisted hosted
+flag reads confirmed Calendar and GitHub enabled; per-account access still
+applies and sensitive MCP flag values were unavailable. Free alpha has no
+time limit and no active pricing or payment destinations. Competitor claims
+and their original review date remain unchanged; only Uredan's review date
+advances. Focused website tests after this refresh: 27 passed.
+
 ## Acceptance limits
 
 The first live audit correctly detected release drift: retired `/refunds`
