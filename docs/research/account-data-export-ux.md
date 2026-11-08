@@ -273,3 +273,20 @@ transaction rollback and safe retry. Verify the attachment cleanup outbox
 survives successful identity deletion and remains dormant on failure. Hosted
 Neon/Google proof remains a separate acceptance step with an explicitly chosen
 disposable identity; no customer or operator account is a test fixture.
+
+### Supported management adapter amendment
+
+The isolated 2026-11-08 hosted run proved export and failure preservation but
+found provider self-service DELETE unavailable (404). ADR 0054 accepts a
+server-only, exact-project/branch management adapter to complete the same
+confirmed Account journey. Preflight configuration, endpoint binding and a
+fresh provider session before removing any connections; revalidate the same
+owner/session before deleting identity. A session older than 24 hours uses the
+existing inline error with a sign-out/Google-sign-in instruction. Missing
+configuration or provider failure uses the existing inline retry/support
+message. No controls, standard-flow steps, modal, focus transition, token or
+Storybook primitive change. Preserve desktop, keyboard, touch, narrow viewport,
+read-only, pending, cancellation and online-recovery behavior above. The live
+acceptance rerun must prove canonical 204, session rejection, cascade readback,
+an unaffected control owner and exact-fixture teardown with no provider config
+change or production data.

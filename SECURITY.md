@@ -41,7 +41,9 @@ receives security fixes.
 - Account deletion validates same-origin, owner/session-bound intent, revokes
   connected authority, and prepares durable attachment cleanup before asking
   Neon Auth to remove the identity. Generic Auth proxy deletion paths are
-  blocked. Only an explicit completed-deletion acknowledgement is success.
+  blocked. ADR 0054 permits a dedicated project-scoped management key only for
+  the fixed, branch-bound provider adapter; all other management keys stay CI-only.
+  Only its verified completion response is success; no browser can select a target.
 - Auth rejection preserves identity and canonical planner records; connections
   already removed are not restored. A lost response is unconfirmed, not proof
   of rollback. See [account deletion proof](docs/account-deletion.md).

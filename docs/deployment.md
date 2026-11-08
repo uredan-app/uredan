@@ -240,6 +240,42 @@ product is being prepared. Before production, configure a Uredan-owned Google
 OAuth client on the production Neon project and verify its exact callback and
 trusted domains.
 
+### Account deletion management access
+
+[ADR 0054](./adr/0054-neon-management-account-deletion.md) permits one narrow
+runtime management credential for the supported Neon identity-deletion API.
+Use a dedicated **project-scoped** organization key for `lively-firefly-04728120`
+only in Production, and a different dedicated key for `frosty-sunset-76415945`
+in Preview/Development. This key has project Editor authority, broader than
+user deletion; it is never a personal/organization-wide key, the preview-cleanup
+key, or a CLI OAuth token. All other management credentials stay CI-only.
+
+Configure `UREDAN_ACCOUNT_DELETION_NEON_PROJECT_ID` and the server-only
+`UREDAN_ACCOUNT_DELETION_NEON_API_KEY`. The environment contract pins the
+project per target and requires distinct readable production/nonproduction
+secret digests. Store the key using Vercel's encrypted value type so the
+private hosted audit can compare digests; an unreadable sensitive value fails
+that audit and must not weaken it. Never print the value or put it in a public
+variable. Configure Preview only after the deployed release controller knows
+these names; older controllers deliberately reject unknown variables.
+
+No branch ID is configured. Before cleanup, the adapter resolves the exact
+integration-provisioned Auth endpoint inside the pinned project, matches its
+compute host to the application database URL and the optional unpooled URL, and verifies that branch's Auth URL
+and database name. It revalidates a nonexpired, uncached owner/session created
+within 24 hours before deleting exactly that user. A mismatch or missing
+configuration fails before disconnection; stale sessions receive an inline
+sign-out/Google-sign-in instruction. See [deletion and uncertainty recovery](./account-deletion.md).
+
+Provision through Neon's organization API-key interface with `project_id`
+explicitly set. Keep the one-time token private. Validate metadata access and
+an attempted read of the opposite project (must be denied), then test new
+synthetic owners in the disposable Preview. Production provisioning follows
+review of that evidence and the exact release configuration. Rotation creates
+a replacement scoped key, updates only its matching environment, validates the
+adapter, then revokes the old key; exposure revokes first. The Vercel team
+owner owns this lifecycle. Retiring the adapter revokes its keys.
+
 ### Backup, restore, and recovery
 
 Production recovery has its own contract in [docs/recovery.md](./recovery.md),
@@ -260,68 +296,70 @@ teardown, so no standing production-restore access exists between drills.
 
 `uredan-app`:
 
-| Variable                                     | Production                | Preview/Development                   |
-| -------------------------------------------- | ------------------------- | ------------------------------------- |
-| Neon connection variables                    | production resource       | development resource or its branch    |
-| `NEON_AUTH_BASE_URL`                         | production Auth           | branchable development Auth           |
-| `NEON_AUTH_COOKIE_SECRET`                    | production-only secret    | separate nonproduction secret         |
-| `RATE_LIMIT_SECRET`                          | production-only secret    | separate nonproduction secret         |
-| `CRON_SECRET`                                | production-only secret    | separate Preview test secret          |
-| `BLOB_READ_WRITE_TOKEN`                      | private production store  | separate private nonproduction store  |
-| `UREDAN_AUTH_MODE`                           | `live`                    | `live` for hosted previews            |
-| `UREDAN_MCP_ENABLED`                         | protected cohort only     | `false` unless isolated smoke enabled |
-| `UREDAN_MCP_ROLLOUT_OWNER_IDS`               | protected owner IDs       | isolated owner IDs only               |
-| `UREDAN_CALENDAR_PLATFORM_ENABLED`           | `false` until rollout     | `false` unless isolated smoke enabled |
-| `UREDAN_GOOGLE_CALENDAR_ENABLED`             | `false` until rollout     | `false` unless isolated smoke enabled |
-| `UREDAN_GOOGLE_CALENDAR_ROLLOUT_OWNER_IDS`   | omit at global release    | isolated owner IDs only               |
-| `UREDAN_GOOGLE_CALENDAR_MODE`                | `live`                    | `live` in hosted environments         |
-| Google Calendar OAuth credentials            | production-only client    | separate nonproduction client         |
-| Calendar credential keyring                  | production-only keys      | separate nonproduction keys           |
-| Calendar provider-identity keyring           | production-only keys      | separate nonproduction keys           |
-| `UREDAN_GMAIL_PLATFORM_ENABLED`              | `false` until rollout     | `false` unless isolated smoke enabled |
-| `UREDAN_GMAIL_ENABLED`                       | protected cohort only     | `false` unless isolated smoke enabled |
-| `UREDAN_GMAIL_CAPTURE_ENABLED`               | protected cohort only     | isolated Apps Script smoke only       |
-| `UREDAN_GMAIL_DRAFT_ENABLED`                 | `false` until review      | isolated reviewed-draft smoke only    |
-| `UREDAN_GMAIL_ROLLOUT_OWNER_IDS`             | protected owner IDs       | isolated owner IDs only               |
-| Gmail OAuth credentials                      | production-only client    | separate nonproduction client         |
-| Gmail Apps Script OAuth client audience      | production-only add-on    | separate nonproduction add-on         |
-| Gmail credential keyring                     | production-only keys      | separate nonproduction keys           |
-| Gmail provider-identity keyring              | production-only keys      | separate nonproduction keys           |
-| `UREDAN_SLACK_PLATFORM_ENABLED`              | `false` until rollout     | `false` unless isolated smoke enabled |
-| `UREDAN_SLACK_ENABLED`                       | `false` until conformance | `false` until isolated verification   |
-| `UREDAN_SLACK_ROLLOUT_OWNER_IDS`             | protected owner IDs       | isolated synthetic owner IDs only     |
-| Slack app ID, client ID, and secrets         | production-only Slack app | separate nonproduction Slack app      |
-| Slack credential keyring                     | production-only keys      | separate nonproduction keys           |
-| Slack provider-identity keyring              | production-only keys      | separate nonproduction keys           |
-| `UREDAN_WORK_SOURCES_ENABLED`                | `false` until rollout     | `false` unless isolated smoke enabled |
-| `UREDAN_LINEAR_ENABLED`                      | `false` until conformance | `false` until isolated verification   |
-| `UREDAN_LINEAR_ISSUE_CREATE_ENABLED`         | `false` until conformance | `false` until isolated verification   |
-| `UREDAN_LINEAR_MODE`                         | `live`                    | `live`                                |
-| `UREDAN_LINEAR_ROLLOUT_OWNER_IDS`            | protected owner IDs       | isolated synthetic owner IDs only     |
-| Linear OAuth client ID and secret            | production-only app       | separate nonproduction OAuth app      |
-| Linear credential keyring                    | production-only keys      | separate nonproduction keys           |
-| Linear provider-identity keyring             | production-only keys      | separate nonproduction keys           |
-| `UREDAN_GITHUB_ENABLED`                      | `false` until rollout     | `false` unless isolated smoke enabled |
-| `UREDAN_GITHUB_ROLLOUT_OWNER_IDS`            | omit after verification   | isolated owner IDs only               |
-| `UREDAN_GITHUB_MODE`                         | `live`                    | `live` in hosted environments         |
-| GitHub App credentials                       | production-only app       | separate nonproduction app            |
-| `UREDAN_AZURE_DEVOPS_ENABLED`                | `false` until rollout     | `false` unless isolated smoke enabled |
-| `UREDAN_AZURE_DEVOPS_BOARDS_ENABLED`         | `false` until runtime     | `false` until runtime parity ships    |
-| `UREDAN_AZURE_DEVOPS_REPOS_ENABLED`          | `false` until runtime     | `false` until runtime parity ships    |
-| `UREDAN_AZURE_DEVOPS_PREPARE_ENABLED`        | `false`                   | `false`                               |
-| `UREDAN_AZURE_DEVOPS_ROLLOUT_OWNER_IDS`      | protected owner IDs       | isolated owner IDs only               |
-| Azure DevOps Entra client ID and secret      | production-only app       | separate nonproduction app            |
-| Work-source credential keyring               | production-only keys      | separate nonproduction keys           |
-| Work-source provider-identity keyring        | production-only keys      | separate nonproduction keys           |
-| `UREDAN_TASK_SUGGESTIONS_AI_GATEWAY_API_KEY` | required dedicated key    | optional separate nonproduction key   |
-| `UREDAN_WEB_PUSH_ENABLED`                    | `true`                    | `true`                                |
-| `UREDAN_REMINDER_DELIVERY_SCHEDULED`         | `true`                    | `false`                               |
-| `UREDAN_REMINDER_DELIVERY_MANUAL`            | `false`                   | `true`                                |
-| `WEB_PUSH_VAPID_PUBLIC_KEY`                  | production key            | separate Preview key                  |
-| `WEB_PUSH_VAPID_PRIVATE_KEY`                 | production-only secret    | separate Preview secret               |
-| `WEB_PUSH_VAPID_SUBJECT`                     | Uredan contact URI        | Uredan contact URI                    |
-| `UREDAN_PREVIEW_DATABASE_ISOLATED`           | omit                      | `true` only after branch verification |
-| both `NEXT_PUBLIC_*_URL`s                    | public canonical URLs     | public canonical URLs                 |
+| Variable                                     | Production                      | Preview/Development                   |
+| -------------------------------------------- | ------------------------------- | ------------------------------------- |
+| Neon connection variables                    | production resource             | development resource or its branch    |
+| `UREDAN_ACCOUNT_DELETION_NEON_PROJECT_ID`    | pinned production project       | pinned synthetic project              |
+| `UREDAN_ACCOUNT_DELETION_NEON_API_KEY`       | dedicated production scoped key | distinct nonproduction scoped key     |
+| `NEON_AUTH_BASE_URL`                         | production Auth                 | branchable development Auth           |
+| `NEON_AUTH_COOKIE_SECRET`                    | production-only secret          | separate nonproduction secret         |
+| `RATE_LIMIT_SECRET`                          | production-only secret          | separate nonproduction secret         |
+| `CRON_SECRET`                                | production-only secret          | separate Preview test secret          |
+| `BLOB_READ_WRITE_TOKEN`                      | private production store        | separate private nonproduction store  |
+| `UREDAN_AUTH_MODE`                           | `live`                          | `live` for hosted previews            |
+| `UREDAN_MCP_ENABLED`                         | protected cohort only           | `false` unless isolated smoke enabled |
+| `UREDAN_MCP_ROLLOUT_OWNER_IDS`               | protected owner IDs             | isolated owner IDs only               |
+| `UREDAN_CALENDAR_PLATFORM_ENABLED`           | `false` until rollout           | `false` unless isolated smoke enabled |
+| `UREDAN_GOOGLE_CALENDAR_ENABLED`             | `false` until rollout           | `false` unless isolated smoke enabled |
+| `UREDAN_GOOGLE_CALENDAR_ROLLOUT_OWNER_IDS`   | omit at global release          | isolated owner IDs only               |
+| `UREDAN_GOOGLE_CALENDAR_MODE`                | `live`                          | `live` in hosted environments         |
+| Google Calendar OAuth credentials            | production-only client          | separate nonproduction client         |
+| Calendar credential keyring                  | production-only keys            | separate nonproduction keys           |
+| Calendar provider-identity keyring           | production-only keys            | separate nonproduction keys           |
+| `UREDAN_GMAIL_PLATFORM_ENABLED`              | `false` until rollout           | `false` unless isolated smoke enabled |
+| `UREDAN_GMAIL_ENABLED`                       | protected cohort only           | `false` unless isolated smoke enabled |
+| `UREDAN_GMAIL_CAPTURE_ENABLED`               | protected cohort only           | isolated Apps Script smoke only       |
+| `UREDAN_GMAIL_DRAFT_ENABLED`                 | `false` until review            | isolated reviewed-draft smoke only    |
+| `UREDAN_GMAIL_ROLLOUT_OWNER_IDS`             | protected owner IDs             | isolated owner IDs only               |
+| Gmail OAuth credentials                      | production-only client          | separate nonproduction client         |
+| Gmail Apps Script OAuth client audience      | production-only add-on          | separate nonproduction add-on         |
+| Gmail credential keyring                     | production-only keys            | separate nonproduction keys           |
+| Gmail provider-identity keyring              | production-only keys            | separate nonproduction keys           |
+| `UREDAN_SLACK_PLATFORM_ENABLED`              | `false` until rollout           | `false` unless isolated smoke enabled |
+| `UREDAN_SLACK_ENABLED`                       | `false` until conformance       | `false` until isolated verification   |
+| `UREDAN_SLACK_ROLLOUT_OWNER_IDS`             | protected owner IDs             | isolated synthetic owner IDs only     |
+| Slack app ID, client ID, and secrets         | production-only Slack app       | separate nonproduction Slack app      |
+| Slack credential keyring                     | production-only keys            | separate nonproduction keys           |
+| Slack provider-identity keyring              | production-only keys            | separate nonproduction keys           |
+| `UREDAN_WORK_SOURCES_ENABLED`                | `false` until rollout           | `false` unless isolated smoke enabled |
+| `UREDAN_LINEAR_ENABLED`                      | `false` until conformance       | `false` until isolated verification   |
+| `UREDAN_LINEAR_ISSUE_CREATE_ENABLED`         | `false` until conformance       | `false` until isolated verification   |
+| `UREDAN_LINEAR_MODE`                         | `live`                          | `live`                                |
+| `UREDAN_LINEAR_ROLLOUT_OWNER_IDS`            | protected owner IDs             | isolated synthetic owner IDs only     |
+| Linear OAuth client ID and secret            | production-only app             | separate nonproduction OAuth app      |
+| Linear credential keyring                    | production-only keys            | separate nonproduction keys           |
+| Linear provider-identity keyring             | production-only keys            | separate nonproduction keys           |
+| `UREDAN_GITHUB_ENABLED`                      | `false` until rollout           | `false` unless isolated smoke enabled |
+| `UREDAN_GITHUB_ROLLOUT_OWNER_IDS`            | omit after verification         | isolated owner IDs only               |
+| `UREDAN_GITHUB_MODE`                         | `live`                          | `live` in hosted environments         |
+| GitHub App credentials                       | production-only app             | separate nonproduction app            |
+| `UREDAN_AZURE_DEVOPS_ENABLED`                | `false` until rollout           | `false` unless isolated smoke enabled |
+| `UREDAN_AZURE_DEVOPS_BOARDS_ENABLED`         | `false` until runtime           | `false` until runtime parity ships    |
+| `UREDAN_AZURE_DEVOPS_REPOS_ENABLED`          | `false` until runtime           | `false` until runtime parity ships    |
+| `UREDAN_AZURE_DEVOPS_PREPARE_ENABLED`        | `false`                         | `false`                               |
+| `UREDAN_AZURE_DEVOPS_ROLLOUT_OWNER_IDS`      | protected owner IDs             | isolated owner IDs only               |
+| Azure DevOps Entra client ID and secret      | production-only app             | separate nonproduction app            |
+| Work-source credential keyring               | production-only keys            | separate nonproduction keys           |
+| Work-source provider-identity keyring        | production-only keys            | separate nonproduction keys           |
+| `UREDAN_TASK_SUGGESTIONS_AI_GATEWAY_API_KEY` | required dedicated key          | optional separate nonproduction key   |
+| `UREDAN_WEB_PUSH_ENABLED`                    | `true`                          | `true`                                |
+| `UREDAN_REMINDER_DELIVERY_SCHEDULED`         | `true`                          | `false`                               |
+| `UREDAN_REMINDER_DELIVERY_MANUAL`            | `false`                         | `true`                                |
+| `WEB_PUSH_VAPID_PUBLIC_KEY`                  | production key                  | separate Preview key                  |
+| `WEB_PUSH_VAPID_PRIVATE_KEY`                 | production-only secret          | separate Preview secret               |
+| `WEB_PUSH_VAPID_SUBJECT`                     | Uredan contact URI              | Uredan contact URI                    |
+| `UREDAN_PREVIEW_DATABASE_ISOLATED`           | omit                            | `true` only after branch verification |
+| both `NEXT_PUBLIC_*_URL`s                    | public canonical URLs           | public canonical URLs                 |
 
 `uredan-web` receives only both public URLs.
 
@@ -434,22 +472,23 @@ then applied to the matching Vercel scope; never rotate by editing only one
 copy. Run `pnpm env:audit:hosted` after any rotation to prove isolation
 survived it.
 
-| Secret group                                 | System of record      | Rotation trigger                                                                                          |
-| -------------------------------------------- | --------------------- | --------------------------------------------------------------------------------------------------------- |
-| Neon connection and Auth variables           | Neon project          | Neon credential reset, project move, or suspected leak                                                    |
-| `NEON_AUTH_COOKIE_SECRET`                    | Vercel environment    | Suspected session-cookie exposure                                                                         |
-| `RATE_LIMIT_SECRET`                          | Vercel environment    | Suspected exposure, under the dual-key plan above                                                         |
-| `CRON_SECRET`                                | Vercel environment    | Suspected exposure or cron endpoint abuse                                                                 |
-| `BLOB_READ_WRITE_TOKEN`                      | Vercel Blob store     | Store replacement or suspected exposure                                                                   |
-| Web Push VAPID key pair                      | `pnpm push:keys`      | Suspected private-key exposure; invalidates subscriptions                                                 |
-| Google Calendar OAuth credentials            | Google Cloud console  | Client rotation or verification change                                                                    |
-| Gmail OAuth credentials                      | Google Cloud console  | Client-secret rotation, verification change, or suspected exposure                                        |
-| GitHub App credentials and webhook secret    | GitHub App settings   | App rotation or suspected exposure                                                                        |
-| Calendar and work-source keyrings            | Vercel environment    | Scheduled key retirement; keep historical keys until the authenticated retirement inventory reports ready |
-| Gmail credential and provider-identity rings | Vercel environment    | Scheduled key retirement; keep historical keys until the manual blocking inventory below is ready         |
-| WorkOS API key and introspection client      | WorkOS dashboard      | MCP rollout, client rotation, or suspected exposure                                                       |
-| `UREDAN_TASK_SUGGESTIONS_AI_GATEWAY_API_KEY` | Vercel AI Gateway     | Suggestion rollout or suspected exposure                                                                  |
-| `VERCEL_TOKEN`                               | Vercel account tokens | Release automation change or suspected exposure                                                           |
+| Secret group                                 | System of record           | Rotation trigger                                                                                          |
+| -------------------------------------------- | -------------------------- | --------------------------------------------------------------------------------------------------------- |
+| Neon connection and Auth variables           | Neon project               | Neon credential reset, project move, or suspected leak                                                    |
+| `UREDAN_ACCOUNT_DELETION_NEON_API_KEY`       | Neon organization API keys | Rotation, project move, scope change, retirement or suspected exposure                                    |
+| `NEON_AUTH_COOKIE_SECRET`                    | Vercel environment         | Suspected session-cookie exposure                                                                         |
+| `RATE_LIMIT_SECRET`                          | Vercel environment         | Suspected exposure, under the dual-key plan above                                                         |
+| `CRON_SECRET`                                | Vercel environment         | Suspected exposure or cron endpoint abuse                                                                 |
+| `BLOB_READ_WRITE_TOKEN`                      | Vercel Blob store          | Store replacement or suspected exposure                                                                   |
+| Web Push VAPID key pair                      | `pnpm push:keys`           | Suspected private-key exposure; invalidates subscriptions                                                 |
+| Google Calendar OAuth credentials            | Google Cloud console       | Client rotation or verification change                                                                    |
+| Gmail OAuth credentials                      | Google Cloud console       | Client-secret rotation, verification change, or suspected exposure                                        |
+| GitHub App credentials and webhook secret    | GitHub App settings        | App rotation or suspected exposure                                                                        |
+| Calendar and work-source keyrings            | Vercel environment         | Scheduled key retirement; keep historical keys until the authenticated retirement inventory reports ready |
+| Gmail credential and provider-identity rings | Vercel environment         | Scheduled key retirement; keep historical keys until the manual blocking inventory below is ready         |
+| WorkOS API key and introspection client      | WorkOS dashboard           | MCP rollout, client rotation, or suspected exposure                                                       |
+| `UREDAN_TASK_SUGGESTIONS_AI_GATEWAY_API_KEY` | Vercel AI Gateway          | Suggestion rollout or suspected exposure                                                                  |
+| `VERCEL_TOKEN`                               | Vercel account tokens      | Release automation change or suspected exposure                                                           |
 
 Rotate immediately, outside any schedule, when a credential reaches source
 control, build output, logs, screenshots, support content, or a preview

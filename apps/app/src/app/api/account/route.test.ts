@@ -14,6 +14,7 @@ const accountMocks = vi.hoisted(() => ({
   beginCalendarConnectionsForAccountDeletion: vi.fn(),
   clearCalendarConnectionsForAccountDeletion: vi.fn(),
   deleteCurrentAuthUser: vi.fn(),
+  prepareCurrentAuthUserDeletion: vi.fn(),
   enforceRateLimit: vi.fn(),
   finalizeTaskAttachmentAccountDeletion: vi.fn(),
   getReadablePlannerContext: vi.fn(),
@@ -33,7 +34,8 @@ vi.mock("@uredan/auth/server", async (importOriginal) => {
   const original = await importOriginal<typeof AuthServerModule>();
   return {
     ...original,
-    deleteCurrentAuthUser: accountMocks.deleteCurrentAuthUser
+    deleteCurrentAuthUser: accountMocks.deleteCurrentAuthUser,
+    prepareCurrentAuthUserDeletion: accountMocks.prepareCurrentAuthUserDeletion
   };
 });
 
@@ -157,6 +159,7 @@ describe("account deletion safety and connected access cleanup", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     accountMocks.isMockAuthMode.mockReturnValue(false);
+    accountMocks.prepareCurrentAuthUserDeletion.mockResolvedValue({ deleteCurrentUser: vi.fn() });
     accountMocks.prepareTaskAttachmentAccountDeletion.mockResolvedValue(undefined);
     accountMocks.finalizeTaskAttachmentAccountDeletion.mockResolvedValue(undefined);
     accountMocks.getViewerSession.mockResolvedValue({
@@ -359,6 +362,37 @@ describe("account deletion safety and connected access cleanup", () => {
     expect(accountMocks.beginCalendarConnectionsForAccountDeletion).not.toHaveBeenCalled();
     expect(accountMocks.deleteCurrentAuthUser).not.toHaveBeenCalled();
   });
+
+  it("reports an uncertain identity mutation without claiming safe retry or rollback", async () => {
+    const { AccountDeletionUnconfirmedError } = await import("@uredan/auth/server");
+    accountMocks.deleteCurrentAuthUser.mockRejectedValueOnce(new AccountDeletionUnconfirmedError());
+    const response = await DELETE(deletionRequest());
+    expect(response.status).toBe(503);
+    expect(await response.json()).toEqual({
+      error:
+        "Account deletion could not be confirmed. Reconnect and check your account before trying again."
+    });
+    expect(accountMocks.finalizeTaskAttachmentAccountDeletion).not.toHaveBeenCalled();
+  });
+
+  it.each(["configuration", "freshness"])(
+    "stops %s preflight before local cleanup",
+    async (failure) => {
+      const { AccountDeletionUnavailableError, AccountDeletionSessionError } =
+        await import("@uredan/auth/server");
+      accountMocks.prepareCurrentAuthUserDeletion.mockRejectedValueOnce(
+        failure === "freshness"
+          ? new AccountDeletionSessionError()
+          : new AccountDeletionUnavailableError()
+      );
+      const response = await DELETE(deletionRequest());
+      expect(response.status).toBe(failure === "freshness" ? 403 : 503);
+      expect(accountMocks.beginCalendarConnectionsForAccountDeletion).not.toHaveBeenCalled();
+      expect(accountMocks.revokeCalendarConnectionsForAccountDeletion).not.toHaveBeenCalled();
+      expect(accountMocks.deleteCurrentAuthUser).not.toHaveBeenCalled();
+      expect(accountMocks.prepareTaskAttachmentAccountDeletion).not.toHaveBeenCalled();
+    }
+  );
 
   it("does not launch a second cleanup when another account deletion owns the fence", async () => {
     accountMocks.beginCalendarConnectionsForAccountDeletion.mockResolvedValue(null);

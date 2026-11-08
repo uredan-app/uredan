@@ -11,6 +11,7 @@ export interface AuthSession {
   session: {
     id: string;
     expiresAt: Date | null;
+    createdAt?: Date | null;
   };
 }
 

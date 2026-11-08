@@ -39,6 +39,9 @@ function compliantApp() {
       DATABASE_URL: "postgresql://app:production@production.neon.tech/uredan",
       DATABASE_URL_UNPOOLED: "postgresql://app:production@production-direct.neon.tech/uredan",
       NEON_AUTH_BASE_URL: "https://production.neonauth.example",
+      UREDAN_ACCOUNT_DELETION_NEON_PROJECT_ID: "lively-firefly-04728120",
+      UREDAN_ACCOUNT_DELETION_NEON_API_KEY: "production-project-scoped-deletion-key-000000",
+
       UREDAN_TASK_SUGGESTIONS_AI_GATEWAY_API_KEY: "ai_gateway_production_task_suggestions",
       NEON_AUTH_COOKIE_SECRET: "production-cookie-secret-000000000000",
       RATE_LIMIT_SECRET: "production-rate-limit-secret-0000000",
@@ -53,6 +56,9 @@ function compliantApp() {
       DATABASE_URL: "postgresql://app:preview@development.neon.tech/uredan",
       DATABASE_URL_UNPOOLED: "postgresql://app:preview@development-direct.neon.tech/uredan",
       NEON_AUTH_BASE_URL: "https://development.neonauth.example",
+      UREDAN_ACCOUNT_DELETION_NEON_PROJECT_ID: "frosty-sunset-76415945",
+      UREDAN_ACCOUNT_DELETION_NEON_API_KEY: "nonproduction-project-scoped-deletion-key-0000",
+
       NEON_AUTH_COOKIE_SECRET: "preview-cookie-secret-00000000000000",
       RATE_LIMIT_SECRET: "preview-rate-limit-secret-00000000000",
       CRON_SECRET: "preview-cron-secret-0000000000000000000",
@@ -163,6 +169,35 @@ describe("secret isolation", () => {
     expect(evaluateApp(inventory).violations).toEqual([
       "NEON_AUTH_COOKIE_SECRET cannot be proven distinct between production and preview; the audit requires a readable value in both."
     ]);
+  });
+
+  it("keeps account deletion credentials readable, distinct and scoped to pinned projects", () => {
+    const inventory = compliantApp();
+    inventory.preview.UREDAN_ACCOUNT_DELETION_NEON_API_KEY =
+      inventory.production.UREDAN_ACCOUNT_DELETION_NEON_API_KEY;
+    inventory.preview.UREDAN_ACCOUNT_DELETION_NEON_PROJECT_ID =
+      inventory.production.UREDAN_ACCOUNT_DELETION_NEON_PROJECT_ID;
+    const report = evaluateApp(inventory);
+    expect(
+      report.violations.some(
+        (message) =>
+          message.includes("UREDAN_ACCOUNT_DELETION_NEON_PROJECT_ID") && message.includes("preview")
+      )
+    ).toBe(true);
+    expect(report.violations).toContain(
+      "UREDAN_ACCOUNT_DELETION_NEON_API_KEY must use separate production and preview values on uredan-app."
+    );
+    expect(JSON.stringify(report)).not.toContain(
+      inventory.production.UREDAN_ACCOUNT_DELETION_NEON_API_KEY
+    );
+    const unreadable = compliantApp();
+    unreadable.production.UREDAN_ACCOUNT_DELETION_NEON_API_KEY = {
+      type: "sensitive",
+      value: undefined
+    };
+    expect(evaluateApp(unreadable).violations).toContain(
+      "UREDAN_ACCOUNT_DELETION_NEON_API_KEY cannot be proven distinct between production and preview; the audit requires a readable value in both."
+    );
   });
 
   it("rejects one entry shared between production and nonproduction targets", () => {

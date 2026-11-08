@@ -27,6 +27,17 @@ ADR 0012; deletion is not an assistant task tool.
 
 ## Sequence and failure recovery
 
+The [ADR 0054](./adr/0054-neon-management-account-deletion.md) adapter first
+preflights a nonexpired, uncached provider session created within 24 hours and
+matches the owner/session already validated by the route. It resolves the
+current Auth endpoint inside the environment's pinned project, verifies its
+compute host against the actual application database URL and optional unpooled
+URL, and requires that exact branch's Auth URL/database name to match. A
+missing credential, branch/database mismatch or stale session stops before
+local connection removal. A stale session gives an inline instruction to sign
+out and sign in with Google again. Preview derives the branch from its
+integration-provisioned endpoint, never a shared configured branch ID.
+
 1. Fence connection mutation for this owner. Remove this owner's local Calendar,
    Gmail, GitHub, Linear and Slack connection/source authority, and revoke
    connected MCP access. Required local purge or MCP revocation failure stops
@@ -36,12 +47,14 @@ ADR 0012; deletion is not an assistant task tool.
 2. Prepare private attachment deletion in the durable outbox. Queue entries
    remain inactive while the owner's profile exists. Preparation failure stops
    before identity deletion.
-3. Call Neon Auth's authenticated deletion endpoint from the server. Require
-   its explicit completed-deletion acknowledgement. HTTP 200 alone, including
-   a verification-email acknowledgement, is insufficient. The generic browser
-   Auth proxy rejects deletion and deletion-verification callback paths, plus
-   the admin user-removal path, so those cannot skip this coordinator. The
-   browser Auth client exposes no direct identity deletion shortcut.
+3. Revalidate the same uncached, fresh owner/session, then call only the
+   supported branch-scoped Neon management user-deletion endpoint. The adapter
+   uses a dedicated server-only project-scoped key (broader project Editor
+   authority, constrained by ADR 0054). Only its OpenAPI and live-verified 204
+   completion response is success; no redirect, unverified 200 or missing-user
+   response substitutes for proof. The generic browser Auth proxy rejects
+   deletion, verification callbacks and admin-removal paths. The browser Auth
+   client has no direct identity deletion shortcut.
 4. Auth identity deletion cascades through the profile foreign key and owned
    product rows. The attachment outbox deliberately has no cascading owner
    foreign key; activate it after deletion. Its worker also recognizes a missing
@@ -98,8 +111,10 @@ The support/privacy operations runbook owns assignment and request tracking.
 Automated evidence uses synthetic data only:
 
 - Auth boundary tests block direct deletion/callback aliases without contacting
-  the provider, preserve canonical server deletion, and distinguish completed
-  deletion, verification-only responses and provider errors.
+  the provider and bind management calls to the actual database/Auth branch.
+  They cover missing configuration, metadata mismatch, freshness, expired and
+  switched sessions, confirmed completion, definite rejection and uncertain
+  mutation results without exposing credentials or provider error bodies.
 - Account route tests cover cleanup ordering, owner/session/origin checks,
   local cleanup failures, Auth rejection followed by retry, and failure after
   identity deletion without an unsafe rollback.
@@ -121,5 +136,7 @@ row absence, attachment cleanup and a second unaffected synthetic owner.
 Inject failures only in isolated test code or a disposable environment, never
 against another person's account or a shared production Auth service. Record
 commit/deployment, environment class, date, scenario outcomes and teardown in
-content-free evidence; keep identity details private. Until that run is
-recorded, issue #23's live acceptance remains open.
+content-free evidence; keep identity details private. The first isolated 2026-11-08 run confirmed portable export and live failure
+preservation, found the provider's self-service deletion endpoint returned 404,
+and removed both test identities through the supported management API. The
+adapter's canonical-success rerun remains the acceptance gate.

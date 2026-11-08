@@ -1,3 +1,9 @@
+import { AccountDeletionUnavailableError, prepareNeonAccountDeletion } from "./account-deletion";
+export {
+  AccountDeletionSessionError,
+  AccountDeletionUnavailableError,
+  AccountDeletionUnconfirmedError
+} from "./account-deletion";
 import { readNeonAuthConfiguration, type NeonAuthConfiguration } from "./config";
 import { createDevelopmentAuthProvider } from "./mock";
 import {
@@ -269,7 +275,8 @@ function normalizeSession(value: unknown): AuthSession | null {
         emailVerified?: unknown;
       }
     | undefined;
-  const session = payload.session as { id?: unknown; expiresAt?: unknown } | undefined;
+  const session = payload.session as
+    { id?: unknown; expiresAt?: unknown; createdAt?: unknown } | undefined;
 
   if (
     typeof user?.id !== "string" ||
@@ -289,7 +296,8 @@ function normalizeSession(value: unknown): AuthSession | null {
     },
     session: {
       id: session.id,
-      expiresAt: toDate(session.expiresAt)
+      expiresAt: toDate(session.expiresAt),
+      ...(session.createdAt !== undefined ? { createdAt: toDate(session.createdAt) } : {})
     }
   };
 }
@@ -360,26 +368,8 @@ export function getNeonAuth(): NeonAuthServer {
     },
 
     async deleteUser(requestHeaders = new Headers()) {
-      const response = await fetchAuthEndpoint("delete-user", requestHeaders, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: "{}",
-        redirect: "manual"
-      });
-      if (!response.ok) {
-        throw new Error(`Neon Auth user deletion failed (${response.status}).`);
-      }
-      const result: unknown = await response.json();
-      if (
-        typeof result !== "object" ||
-        result === null ||
-        !("success" in result) ||
-        result.success !== true ||
-        !("message" in result) ||
-        result.message !== "User deleted"
-      ) {
-        throw new Error("Neon Auth user deletion was not confirmed.");
-      }
+      const deletion = await prepareCurrentAuthUserDeletion({ requestHeaders });
+      await deletion.deleteCurrentUser();
     },
 
     middleware(options = {}) {
@@ -433,6 +423,32 @@ export async function requireAuthSession(
   const session = await getAuthSession(options);
   if (!session) throw new AuthenticationRequiredError();
   return session;
+}
+
+export async function prepareCurrentAuthUserDeletion(
+  options: { requestHeaders?: Headers; expectedSession?: AuthSession } = {}
+): Promise<AuthUserDeletionProvider> {
+  const requestHeaders = new Headers(options.requestHeaders);
+  return prepareNeonAccountDeletion({
+    expectedSession: options.expectedSession,
+    async lookupSession() {
+      const response = await fetchAuthEndpoint(
+        "get-session?disableCookieCache=true",
+        requestHeaders,
+        {
+          method: "GET",
+          redirect: "manual",
+          cache: "no-store",
+          signal: AbortSignal.timeout(10_000)
+        }
+      );
+      if (response.status === 401) return null;
+      if (response.status !== 200) {
+        throw new AccountDeletionUnavailableError();
+      }
+      return normalizeSession(await response.json());
+    }
+  });
 }
 
 export async function deleteCurrentAuthUser(
