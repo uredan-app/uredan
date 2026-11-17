@@ -70,7 +70,7 @@ describe("Privacy notice", () => {
     expect(googleSection).toContain("encrypted Calendar credentials");
     expect(googleSection).toContain("Vercel AI Gateway");
     expect(googleSection).toContain("routes requests only to OpenAI");
-    expect(googleSection).toContain("openai/gpt-6-luna");
+    expect(googleSection).toContain("openai/gpt-6.2-sol");
     expect(googleSection).toContain("A manual or automatic duration request");
     expect(googleSection).toContain("up to four relevant prior task titles");
     expect(googleSection).toContain("Automatic new-task duration is on by default");

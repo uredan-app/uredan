@@ -27,7 +27,7 @@ describe("task AI suggestions", () => {
     vi.restoreAllMocks();
   });
 
-  it("uses Luna through the separate Gateway key with provider-default privacy controls", async () => {
+  it("uses GPT-6.2 Sol through the separate Gateway key with provider-default privacy controls", async () => {
     aiMocks.generateText.mockResolvedValue({ output: { minutes: 45 } });
     const port = createAiTaskSuggestionPort({ listActiveLabels: vi.fn() });
 
@@ -42,11 +42,11 @@ describe("task AI suggestions", () => {
     expect(aiMocks.createGateway).toHaveBeenCalledWith({ apiKey: "task-suggestion-secret" });
     expect(aiMocks.generateText).toHaveBeenCalledWith(
       expect.objectContaining({
-        model: { model: "openai/gpt-6-luna" },
-        maxOutputTokens: 24,
+        model: { model: "openai/gpt-6.2-sol" },
+        maxOutputTokens: 256,
         maxRetries: 0,
-        reasoning: "none",
-        timeout: 2_500,
+        reasoning: "low",
+        timeout: 5_000,
         telemetry: { isEnabled: false },
         providerOptions: {
           gateway: expect.objectContaining({

@@ -229,7 +229,7 @@ export default function PrivacyPage() {
           <li>
             <strong>Vercel AI Gateway and OpenAI:</strong> when optional built-in task suggestions
             are enabled, Vercel AI Gateway is Uredan&apos;s only AI gateway and routes requests only
-            to OpenAI&apos;s <code>openai/gpt-6-luna</code> model. Manual-suggestion content is
+            to OpenAI&apos;s <code>openai/gpt-6.2-sol</code> model. Manual-suggestion content is
             limited to the bounded task title and limited notes, applicable active label names
             represented by request-local references, or the selected task titles needed for the
             requested result. A manual or automatic duration request can also include up to four

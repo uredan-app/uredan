@@ -1623,7 +1623,7 @@ provider certification remain separate LIN-11/LIN-12 work.
 ### AI task-suggestion availability
 
 Manual duration, existing-label, grouping-title, and automatic new-task
-duration suggestions use `openai/gpt-6-luna` through Vercel AI Gateway whenever
+duration suggestions use `openai/gpt-6.2-sol` through Vercel AI Gateway whenever
 the dedicated server-only `UREDAN_TASK_SUGGESTIONS_AI_GATEWAY_API_KEY` is
 configured. Production requires this credential; Development and Preview may
 omit it and retain complete manual controls. Use separate scoped keys, an

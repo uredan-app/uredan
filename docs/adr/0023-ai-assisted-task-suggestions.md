@@ -86,9 +86,9 @@ does not receive IDs, dates, completion state, Lists, labels, or unrelated task
 fields. If no useful lexical match exists, the request uses the new task text
 without history examples.
 
-The duration request uses the existing reviewed Luna model and dedicated key,
-but has a smaller request budget: no reasoning, no retry, a 24-token structured
-output ceiling, a short timeout, and a bounded prompt context. Provider failure,
+The duration request uses the reviewed model and dedicated key with a smaller
+request budget, no retry, a short timeout, and a bounded prompt context. See the
+GPT-6.2 Sol amendment for the current limits. Provider failure,
 timeout, missing configuration, invalid output, or an update conflict never
 fails task creation; the new task remains valid with no planned duration and the
 manual duration control remains complete. Offline creation keeps the local
@@ -133,7 +133,7 @@ schemas.
 
 The application calls an injected task-suggestion port. The production adapter
 uses Vercel AI Gateway with the exact reviewed model ID
-`openai/gpt-6-luna`; deterministic mock adapters serve tests. The model ID,
+`openai/gpt-6.2-sol`; deterministic mock adapters serve tests. The model ID,
 system instruction, schemas, output bounds, provider route, and timeouts are
 server-owned. Changing to another model family or using general chat requires a
 separate reviewed configuration and, when behavior changes materially, a new
@@ -162,6 +162,14 @@ applies: before or immediately after enabling the new model in Production, run
 the structured-output smoke with synthetic task text only. If the OpenAI-only
 GPT-6 Luna route fails, remove the credential in a reviewed rollback or revert this model ID; the manual
 flows remain complete.
+
+#### GPT-6.2 Sol model amendment (2026-11-17)
+
+Use `openai/gpt-6.2-sol` through the existing OpenAI-only route. Sol requires
+reasoning, so requests use low effort and allow up to 256 output tokens for
+duration and 512 for labels and titles, including reasoning tokens. Duration
+requests have a five-second deadline. The existing spending limits and
+synthetic structured-output smoke still apply.
 
 ### Privacy, security, and cost controls
 
@@ -198,7 +206,7 @@ later manual or automatic duration request. The current Calendar origin is not
 a durable classification because unlinking deliberately clears it.
 
 The built-in provider chain is Vercel AI Gateway to OpenAI only, using
-`openai/gpt-6-luna`. No other gateway, downstream model provider,
+`openai/gpt-6.2-sol`. No other gateway, downstream model provider,
 self-hosted model, or offline model is part of this capability. The no-training
 and retention boundary remains the one above: Uredan's team data-sharing
 preference is off, Vercel AI Gateway request-detail logs do not store prompt

@@ -11,7 +11,7 @@ import {
 import { APICallError, generateText, Output } from "ai";
 import { z } from "zod";
 
-const TASK_SUGGESTION_MODEL = "openai/gpt-6-luna";
+const TASK_SUGGESTION_MODEL = "openai/gpt-6.2-sol";
 const DURATION_SCHEMA = z.object({ minutes: z.number().int().min(1).max(1440) }).strict();
 const LABELS_SCHEMA = z
   .object({ labelRefs: z.array(z.string().trim().min(1).max(32)).max(3) })
@@ -81,10 +81,10 @@ export function createAiTaskSuggestionPort(
       model: gateway(TASK_SUGGESTION_MODEL),
       system: systemPrompt(context.kind),
       prompt: `TASK_DATA\n${promptData(context)}`,
-      maxOutputTokens: context.kind === "duration" ? 24 : 128,
-      reasoning: "none" as const,
+      maxOutputTokens: context.kind === "duration" ? 256 : 512,
+      reasoning: "low" as const,
       maxRetries: context.kind === "duration" ? 0 : 1,
-      timeout: context.kind === "duration" ? 2_500 : 8_000,
+      timeout: context.kind === "duration" ? 5_000 : 8_000,
       telemetry: { isEnabled: false },
       providerOptions: {
         gateway: gatewayOptions(ownerId, apiKey, context.kind)
