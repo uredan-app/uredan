@@ -109,6 +109,26 @@ describe("calendar synchronization cron", () => {
     expect(cronMocks.maintenance).not.toHaveBeenCalled();
   });
 
+  it("leaves Postgres idle between sweeps while keeping manual key retirement available", async () => {
+    vi.stubEnv("VERCEL_ENV", "production");
+    vi.stubEnv("UREDAN_EVENT_DRIVEN_SCHEDULES_ENABLED", "true");
+    const response = await GET(
+      new Request(url, {
+        headers: {
+          authorization: "Bearer calendar-cron-secret",
+          "ce-vssscheduledat": "2026-11-22T10:01:00.000Z"
+        }
+      })
+    );
+
+    expect(response.status).toBe(204);
+    expect(cronMocks.enforceRateLimit).not.toHaveBeenCalled();
+    expect(cronMocks.maintenance).not.toHaveBeenCalled();
+
+    expect((await GET(retirementRequest("credential"))).status).toBe(200);
+    expect(cronMocks.keyRetirement).toHaveBeenCalledOnce();
+  });
+
   it("always runs retention but skips provider work behind the kill switch", async () => {
     cronMocks.rollout.mockReturnValue({ enabled: true, available: false });
     const response = await GET(request());

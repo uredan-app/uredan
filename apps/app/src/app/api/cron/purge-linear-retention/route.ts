@@ -4,6 +4,7 @@ import { createTrustedLinearRetentionPrincipal } from "@uredan/application";
 
 import { createLinearRetentionService } from "@/lib/linear-retention-service";
 import { annotateRouteTelemetry, withRouteTelemetry } from "@/lib/route-telemetry";
+import { skipBetweenRecoveryRuns } from "@/lib/scheduled-work";
 
 export const maxDuration = 60;
 function authorized(request: Request): boolean {
@@ -22,6 +23,7 @@ export const GET = withRouteTelemetry(
     if (new URL(request.url).searchParams.size) {
       return Response.json({ error: "This operation accepts no parameters." }, { status: 400 });
     }
+    if (skipBetweenRecoveryRuns(request)) return new Response(null, { status: 204 });
     const result = await createLinearRetentionService().run(
       createTrustedLinearRetentionPrincipal(),
       {}

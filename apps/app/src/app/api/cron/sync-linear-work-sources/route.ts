@@ -2,6 +2,7 @@ import { timingSafeEqual } from "node:crypto";
 import { createTrustedLinearReconciliationPrincipal } from "@uredan/application";
 import { createLinearReconciliationService } from "@/lib/linear-reconciliation-service";
 import { annotateRouteTelemetry, withRouteTelemetry } from "@/lib/route-telemetry";
+import { skipBetweenRecoveryRuns } from "@/lib/scheduled-work";
 
 export const maxDuration = 180;
 export const GET = withRouteTelemetry(
@@ -17,6 +18,7 @@ export const GET = withRouteTelemetry(
       return Response.json({ error: "Unauthorized." }, { status: 401 });
     if (new URL(request.url).searchParams.size)
       return Response.json({ error: "This operation accepts no parameters." }, { status: 400 });
+    if (skipBetweenRecoveryRuns(request)) return new Response(null, { status: 204 });
     const result = await createLinearReconciliationService().run(
       createTrustedLinearReconciliationPrincipal(),
       {}

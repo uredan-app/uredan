@@ -362,6 +362,12 @@ describePostgres("advanced task persistence with disposable PostgreSQL", () => {
         terminalAt: null
       }
     ]);
+    await expect(
+      reminders.listUpcomingDeliveryTimes(
+        new Date("2026-08-11T07:29:00.000Z"),
+        new Date("2026-08-11T07:31:00.000Z")
+      )
+    ).resolves.toEqual([new Date("2026-08-11T07:30:00.000Z")]);
     const [claimedReminder] = await reminders.claimDue(new Date("2026-08-11T07:30:00.000Z"), {
       claimedAt: new Date("2026-08-11T07:30:00.000Z"),
       limit: 1

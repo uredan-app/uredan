@@ -6,54 +6,76 @@
       "main": true
     }
   },
-  "crons": [
-    {
+  "schedules": {
+    "deliver-reminders": {
       "path": "/api/cron/deliver-reminders",
-      "schedule": "* * * * *"
+      "schedule": "* * * * *",
+      "requestMethod": "GET"
     },
-    {
+    "purge-import-previews": {
       "path": "/api/cron/purge-import-previews",
-      "schedule": "0 4 * * *"
+      "schedule": "0 4 * * *",
+      "requestMethod": "GET"
     },
-    {
+    "purge-external-draft-commands": {
       "path": "/api/cron/purge-external-draft-commands",
-      "schedule": "35 * * * *"
+      "schedule": "30 * * * *",
+      "requestMethod": "GET"
     },
-    {
+    "purge-gmail-oauth-transactions": {
       "path": "/api/cron/purge-gmail-oauth-transactions",
-      "schedule": "45 * * * *"
+      "schedule": "40 * * * *",
+      "requestMethod": "GET"
     },
-    {
+    "purge-slack-oauth-transactions": {
       "path": "/api/cron/purge-slack-oauth-transactions",
-      "schedule": "50 * * * *"
+      "schedule": "50 * * * *",
+      "requestMethod": "GET"
     },
-    {
+    "purge-task-attachments": {
       "path": "/api/cron/purge-task-attachments",
-      "schedule": "20 4 * * *"
+      "schedule": "20 4 * * *",
+      "requestMethod": "GET"
     },
-    {
+    "purge-sync-history": {
       "path": "/api/cron/purge-sync-history",
-      "schedule": "25 * * * *"
+      "schedule": "20 * * * *",
+      "requestMethod": "GET"
     },
-    {
+    "sync-calendar-integrations": {
       "path": "/api/cron/sync-calendar-integrations",
-      "schedule": "* * * * *"
+      "schedule": "* * * * *",
+      "requestMethod": "GET"
     },
-    {
+    "sync-github-work-sources": {
       "path": "/api/cron/sync-github-work-sources",
-      "schedule": "*/5 * * * *"
+      "schedule": "*/5 * * * *",
+      "requestMethod": "GET"
     },
-    {
+    "purge-linear-retention": {
       "path": "/api/cron/purge-linear-retention",
-      "schedule": "*/5 * * * *"
+      "schedule": "*/5 * * * *",
+      "requestMethod": "GET"
     },
-    {
+    "sync-linear-work-sources": {
       "path": "/api/cron/sync-linear-work-sources",
-      "schedule": "* * * * *"
+      "schedule": "* * * * *",
+      "requestMethod": "GET"
     },
-    {
+    "sync-azure-devops-work-sources": {
       "path": "/api/cron/sync-azure-devops-work-sources",
-      "schedule": "*/2 * * * *"
+      "schedule": "*/2 * * * *",
+      "requestMethod": "GET"
     }
-  ]
+  },
+  "functions": {
+    "src/app/api/queues/scheduled-work/route.ts": {
+      "experimentalTriggers": [
+        {
+          "type": "queue/v2beta",
+          "topic": "uredan-scheduled-work-v1"
+        }
+      ]
+    }
+  }
 }

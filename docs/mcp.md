@@ -239,7 +239,7 @@ display names and provider slugs never authorize a session update.
 Reminder configuration and state are portable capabilities. Web Push delivery
 is a browser channel rather than an MCP transport: Production uses the
 scheduled delivery mode, while Preview exposes an isolated authorized manual
-smoke because Vercel does not invoke Preview Cron Jobs. MCP reminder mutations
+smoke. Uredan keeps the automatic Preview schedule inactive. MCP reminder mutations
 continue to call the same owner-scoped application capabilities and never gain
 access to Web Push credentials.
 

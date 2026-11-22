@@ -650,7 +650,7 @@ Web Push reminder support is an accepted extension under ADRs 0014 and 0025.
 The service worker handles only privacy-safe generic reminder payloads, keeps a
 bounded delivery-key dedupe store, and opens an owner-scoped current-task view.
 Production uses the scheduled delivery mode; Preview exposes an isolated
-authorized manual smoke because Vercel does not invoke Preview Cron Jobs.
+authorized manual smoke. Uredan keeps the automatic Preview schedule inactive.
 Physical background delivery still requires the checks in `docs/deployment.md`.
 Background task sync, native share targets, and generated store projects remain
 outside the MVP until explicitly scoped.

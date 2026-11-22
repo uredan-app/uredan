@@ -1,8 +1,17 @@
 import { timingSafeEqual } from "node:crypto";
 
-import { deliverDueReminders } from "@/lib/reminder-delivery";
+import {
+  deliverDueReminders,
+  recoverUpcomingReminderDelivery,
+  REMINDER_DELIVERY_BATCH_SIZE
+} from "@/lib/reminder-delivery";
 import { enforceRateLimit, rateLimitPolicies } from "@/lib/rate-limit";
 import { withRouteTelemetry } from "@/lib/route-telemetry";
+import {
+  eventDrivenSchedulesEnabled,
+  skipBetweenRecoveryRuns,
+  wakeForReminderAfterCommit
+} from "@/lib/scheduled-work";
 import { getWebPushAvailability } from "@/lib/web-push-config";
 
 export const maxDuration = 60;
@@ -22,6 +31,7 @@ export const GET = withRouteTelemetry(
     if (!authorized(request)) {
       return Response.json({ error: "Unauthorized." }, { status: 401 });
     }
+    if (skipBetweenRecoveryRuns(request)) return new Response(null, { status: 204 });
     const availability = getWebPushAvailability();
     if (!availability.available) {
       return Response.json(
@@ -34,6 +44,10 @@ export const GET = withRouteTelemetry(
       policy: rateLimitPolicies.reminderDeliveryCron
     });
     const summary = await deliverDueReminders(availability.configuration);
+    if (eventDrivenSchedulesEnabled()) {
+      if (summary.claimed === REMINDER_DELIVERY_BATCH_SIZE) wakeForReminderAfterCommit(new Date());
+      await recoverUpcomingReminderDelivery();
+    }
     return Response.json(summary, {
       status: summary.systemErrors > 0 ? 502 : 200,
       headers: { "Cache-Control": "no-store" }

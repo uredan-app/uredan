@@ -6,6 +6,7 @@ import { routeError } from "@/lib/http";
 import { enforceRateLimit, rateLimitPolicies } from "@/lib/rate-limit";
 import { withRouteTelemetry } from "@/lib/route-telemetry";
 import { resolveWorkSourceRolloutState } from "@/lib/work-source-config";
+import { skipBetweenRecoveryRuns } from "@/lib/scheduled-work";
 
 export const maxDuration = 60;
 
@@ -23,6 +24,7 @@ async function handleRequest(request: Request): Promise<Response> {
     if (!authorized(request)) {
       return noStoreGithubResponse(Response.json({ error: "Unauthorized." }, { status: 401 }));
     }
+    if (skipBetweenRecoveryRuns(request)) return new Response(null, { status: 204 });
     await enforceRateLimit({ request, policy: rateLimitPolicies.workSourceSyncCron });
     const service = createGithubWorkSourceService();
     const maintenance = await service.maintenance();

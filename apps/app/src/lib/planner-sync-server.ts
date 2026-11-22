@@ -10,7 +10,6 @@ import {
   createTaskChecklistRepository,
   createTaskLabelRepository,
   createTaskListRepository,
-  createTaskReminderRepository,
   createTaskRecurrenceRepository,
   createTaskRepository,
   createTaskStatusRepository,
@@ -31,6 +30,7 @@ import {
   type TaskRepositoryDatabase,
   type TaskView
 } from "@uredan/db";
+import { createDispatchingTaskReminderRepository as createTaskReminderRepository } from "./scheduled-work";
 import { and, asc, desc, eq, gt, sql } from "drizzle-orm";
 
 import {

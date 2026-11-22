@@ -77,13 +77,14 @@ Stable error codes are the alert vocabulary: `auth_required`,
 Scheduled routes add `job`, so an absent record is itself the signal for a
 missed run. Health routes add `database`, `auth`, and `healthy`.
 
-Instrumented today: both health routes and liveness, the configured Vercel Cron Jobs,
+Instrumented today: both health routes and liveness, the configured Vercel Schedules,
 the GitHub webhook, the Google Calendar notification
 receiver, and the Neon Auth proxy. Every other route still returns a stable
 mapped status, and `routeError` records a content-free failure for it. New
 route handlers should adopt `withRouteTelemetry`.
 
-The Linear retention job runs every five minutes and reports aggregate deletion
+The Linear retention job performs cleanup every five minutes, or every ten with
+event-driven scheduling enabled, and reports aggregate deletion
 counts and a bounded queue backlog. An owner failure, clipped backlog or
 `oldestPendingSeconds >= 86400` yields `healthy: false` and HTTP 503; a global
 database failure yields a generic 500. Alert on a failed run, two missed ticks,
@@ -230,10 +231,10 @@ browser received.
 
 ### Runbook: Linear retention falling behind
 
-1. Filter production records for `job: purge-linear-retention`. The five-minute
-   schedule requires a record even when there is no due work; two missed ticks
-   indicate a scheduler, authentication or database problem. Preview does not
-   run Vercel Cron Jobs.
+1. Filter production records for `job: purge-linear-retention`. Check for two
+   missed cleanup ticks at the active five- or ten-minute cadence. With
+   event-driven scheduling, intervening 204 responses only confirm scheduler
+   delivery. Preview schedules are inactive by default.
 2. Inspect aggregate `failed`, `skipped`, `pendingOwners`, `backlogLimited` and
    `oldestPendingSeconds`. Twelve hours or clipping requires intervention;
    24 hours breaches the retention objective. Queue age is conservative for
@@ -250,13 +251,14 @@ browser received.
 
 1. Compare the last `route_request` record for each `job` against its schedule
    in [`apps/app/vercel.json`](../apps/app/vercel.json).
-2. Vercel invokes Cron Jobs only for Production deployments. Absent records in
-   Preview are expected and must not page.
+2. Static Vercel Schedules start active in Production and inactive in Preview.
+   Absent records in ordinary Preview are expected and must not page.
 3. A `401` on a cron route means `CRON_SECRET` drifted between Vercel and the
    deployment. Rotate it in Vercel Production and redeploy.
-4. `deliver-reminders` runs every minute and is the most time-sensitive job; a
-   gap delays reminders but never loses them, because delivery is due-scan
-   based.
+4. `deliver-reminders` receives a tick every minute. With event-driven
+   scheduling, check queue `scheduled-work` invocations and the ten-minute
+   recovery runs as well. The due-scan recovers missed queue handoffs while
+   reminders remain eligible for delivery.
 5. `purge-sync-history` runs hourly. A gap only delays pruning of superseded
    sync changes and expired receipts; it never affects synchronization. A
    `503` means at least one owner failed and is retried an hour later; see

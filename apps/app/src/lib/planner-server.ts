@@ -8,7 +8,6 @@ import {
   createTaskAttachmentRepository,
   createTaskChecklistRepository,
   createTaskLabelRepository,
-  createTaskReminderRepository,
   createTaskRecurrenceRepository,
   createTaskRepository,
   createTaskStatusRepository,
@@ -20,6 +19,7 @@ import {
   type TaskView
 } from "@uredan/db";
 
+import { createDispatchingTaskReminderRepository as createTaskReminderRepository } from "./scheduled-work";
 import {
   canonicalReminder,
   canonicalWorkSession,

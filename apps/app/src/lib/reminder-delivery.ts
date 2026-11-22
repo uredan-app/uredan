@@ -4,16 +4,37 @@ import {
   createProfileRepository,
   createPushSubscriptionRepository,
   createReminderPushDeliveryRepository,
-  createTaskReminderRepository,
   createTaskRepository,
   type TaskReminder
 } from "@uredan/db";
 
 import { canonicalReminder, persistedReminder } from "./advanced-task-persistence";
+import {
+  createDispatchingTaskReminderRepository as createTaskReminderRepository,
+  enqueueReminderDelivery,
+  REMINDER_LOOKAHEAD_MS
+} from "./scheduled-work";
 import { sendWebPush, type WebPushConfiguration } from "./web-push";
 
 const DELIVERY_EXPIRY_MS = 60 * 60_000;
 const RETRY_DELAYS_MS = [60_000, 5 * 60_000, 15 * 60_000, 30 * 60_000] as const;
+export const REMINDER_DELIVERY_BATCH_SIZE = 10;
+
+export async function recoverUpcomingReminderDelivery(now = new Date()): Promise<void> {
+  const dueTimes = await createTaskReminderRepository().listUpcomingDeliveryTimes(
+    now,
+    new Date(now.getTime() + REMINDER_LOOKAHEAD_MS)
+  );
+  // Limit concurrent calls to the queue data plane during recovery.
+  let failed = false;
+  for (let start = 0; start < dueTimes.length; start += 10) {
+    const results = await Promise.allSettled(
+      dueTimes.slice(start, start + 10).map(enqueueReminderDelivery)
+    );
+    failed ||= results.some(({ status }) => status === "rejected");
+  }
+  if (failed) throw new Error("Some reminder wakeups could not be registered.");
+}
 
 type DeliverySummary = {
   claimed: number;
@@ -76,7 +97,7 @@ export async function deliverDueReminders(
   const profileRepository = createProfileRepository();
   const reminders = await reminderRepository.claimDue(now, {
     claimedAt: now,
-    limit: options.limit ?? 10
+    limit: options.limit ?? REMINDER_DELIVERY_BATCH_SIZE
   });
   const summary: DeliverySummary = {
     claimed: reminders.length,

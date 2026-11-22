@@ -79,6 +79,13 @@ manually and the Settings UI visibly identifies manual Preview delivery.
 
 ## Consequences
 
+The November 2026 [scheduler migration](../deployment.md#scheduler-promotion-and-neon-idle-time)
+keeps the authenticated minute tick on Vercel Schedules. When the event-driven
+flag is enabled, delayed queue wakeups handle due reminders and the tick
+performs database recovery every ten minutes. Preview keeps the authorized
+manual smoke. The existing claims, receipts and one-hour eligibility window
+apply to both delivery paths.
+
 - Ordinary task, due-date, reminder, and Settings step counts do not change.
   No new prompt, route, navigation item, modal, or browser timer is introduced.
 - One owner receives at least one fair first-pass slot when its oldest due row

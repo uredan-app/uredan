@@ -4,11 +4,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const cronMocks = vi.hoisted(() => ({
   deliverDueReminders: vi.fn(),
   enforceRateLimit: vi.fn(),
-  getWebPushAvailability: vi.fn()
+  getWebPushAvailability: vi.fn(),
+  recoverUpcomingReminderDelivery: vi.fn()
 }));
 
 vi.mock("@/lib/reminder-delivery", () => ({
-  deliverDueReminders: cronMocks.deliverDueReminders
+  deliverDueReminders: cronMocks.deliverDueReminders,
+  recoverUpcomingReminderDelivery: cronMocks.recoverUpcomingReminderDelivery,
+  REMINDER_DELIVERY_BATCH_SIZE: 10
 }));
 
 vi.mock("@/lib/rate-limit", async (importOriginal) => {
@@ -90,6 +93,27 @@ describe("reminder delivery cron route", () => {
     expect(response.status).toBe(503);
     expect(cronMocks.enforceRateLimit).not.toHaveBeenCalled();
     expect(cronMocks.deliverDueReminders).not.toHaveBeenCalled();
+  });
+
+  it("checks no database work between recovery runs and repairs upcoming delivery on a recovery tick", async () => {
+    vi.stubEnv("VERCEL_ENV", "production");
+    vi.stubEnv("UREDAN_EVENT_DRIVEN_SCHEDULES_ENABLED", "true");
+    const scheduledRequest = (minute: string) =>
+      new Request(cronUrl, {
+        headers: {
+          authorization: `Bearer ${cronSecret}`,
+          "ce-vssscheduledat": `2026-11-22T10:${minute}:00.000Z`
+        }
+      });
+
+    expect((await GET(scheduledRequest("01"))).status).toBe(204);
+    expect(cronMocks.enforceRateLimit).not.toHaveBeenCalled();
+    expect(cronMocks.deliverDueReminders).not.toHaveBeenCalled();
+    expect(cronMocks.recoverUpcomingReminderDelivery).not.toHaveBeenCalled();
+
+    expect((await GET(scheduledRequest("10"))).status).toBe(200);
+    expect(cronMocks.deliverDueReminders).toHaveBeenCalledOnce();
+    expect(cronMocks.recoverUpcomingReminderDelivery).toHaveBeenCalledOnce();
   });
 
   it("allows cadence retry headroom and returns a failing status for systemic provider errors", async () => {

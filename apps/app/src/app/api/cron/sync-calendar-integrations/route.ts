@@ -5,6 +5,7 @@ import { createCalendarIntegrationService } from "@/lib/calendar-integration-ser
 import { calendarRouteError, noStoreCalendarResponse } from "@/lib/calendar-integration-route";
 import { withRouteTelemetry } from "@/lib/route-telemetry";
 import { enforceRateLimit, rateLimitPolicies } from "@/lib/rate-limit";
+import { skipBetweenRecoveryRuns } from "@/lib/scheduled-work";
 
 export const maxDuration = 60;
 
@@ -83,6 +84,9 @@ async function handleRequest(request: Request): Promise<Response> {
   try {
     if (!authorized(request)) {
       return noStoreCalendarResponse(Response.json({ error: "Unauthorized." }, { status: 401 }));
+    }
+    if (!new URL(request.url).search && skipBetweenRecoveryRuns(request)) {
+      return noStoreCalendarResponse(new Response(null, { status: 204 }));
     }
     await enforceRateLimit({ request, policy: rateLimitPolicies.calendarSyncCron });
     const retirementValues = new URL(request.url).searchParams.getAll("key-retirement");

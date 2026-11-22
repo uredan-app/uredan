@@ -23,7 +23,6 @@ import {
   createTaskLabelRepository,
   createTaskListRepository,
   createTaskRecurrenceRepository,
-  createTaskReminderRepository,
   createTaskRepository,
   createTaskSavedViewRepository,
   createTaskStatusRepository,
@@ -48,6 +47,11 @@ import {
   type TaskView
 } from "@uredan/db";
 import sharp from "sharp";
+
+import {
+  createDispatchingTaskReminderRepository as createTaskReminderRepository,
+  wakeForReminderAfterCommit
+} from "./scheduled-work";
 
 export type AdvancedRepositories = {
   checklists: ReturnType<typeof createTaskChecklistRepository>;
@@ -1218,12 +1222,14 @@ async function materializeRecurringOccurrence(
       )
     );
     const reminder = expirePastScheduledReminder(transition.reminder, now);
+    const record = persistedReminder(reminder);
     await database.insert(taskReminders).values({
-      ...persistedReminder(reminder),
+      ...record,
       ownerId,
       createdAt: now,
       updatedAt: now
     });
+    if (reminder.status === "scheduled") wakeForReminderAfterCommit(record.resolvedAt);
   }
   await recordOwnerTaskChanges(database, ownerId, revision, [
     { taskId: occurrence.id, changeKind: "upsert", changedAt: now }

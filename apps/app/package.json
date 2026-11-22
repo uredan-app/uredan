@@ -30,6 +30,7 @@
     "@uredan/mcp": "workspace:*",
     "@uredan/ui": "workspace:*",
     "@vercel/blob": "2.8.2",
+    "@vercel/queue": "0.11.0",
     "ai": "7.0.164",
     "class-variance-authority": "0.7.1",
     "clsx": "2.1.1",

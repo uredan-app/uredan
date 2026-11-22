@@ -1,3 +1,4 @@
+import { nextCalendarSyncAt, wakeForCalendarAfterResponse } from "../scheduled-work";
 import { randomBytes, randomUUID } from "node:crypto";
 
 import { z } from "zod";
@@ -266,7 +267,7 @@ export function createCalendarSyncOrchestrator(context: CalendarIntegrationConte
           syncToken: finalSyncToken,
           claimToken: claim.claimToken,
           lastConfirmedAt: confirmedAt,
-          nextSyncAt: new Date(confirmedAt.getTime() + SYNC_INTERVAL_MILLISECONDS),
+          nextSyncAt: nextCalendarSyncAt(confirmedAt, SYNC_INTERVAL_MILLISECONDS),
           now: confirmedAt
         }
       );
@@ -563,6 +564,7 @@ export function createCalendarSyncOrchestrator(context: CalendarIntegrationConte
       channel.externalCalendarHash,
       clock()
     );
+    wakeForCalendarAfterResponse();
     return "accepted";
   }
 

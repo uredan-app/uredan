@@ -1,3 +1,4 @@
+import { wakeForCalendarAfterResponse } from "../scheduled-work";
 import {
   CalendarIntegrationServiceError,
   CalendarSelectionLimitError,
@@ -158,6 +159,7 @@ export function createCalendarSettingsOrchestrator(context: CalendarIntegrationC
     if (!updated) throw new CalendarIntegrationServiceError("not_found", "Calendar not found.");
     if (input.selected) {
       await repository.markCalendarDue(input.ownerId, connectionId, calendarId, clock());
+      wakeForCalendarAfterResponse();
     }
     const state = await accounts(input.ownerId, false);
     const account = state.accounts.find(({ id }) => id === connectionId);
@@ -192,6 +194,7 @@ export function createCalendarSettingsOrchestrator(context: CalendarIntegrationC
         "Calendar synchronization is already in progress."
       );
     }
+    wakeForCalendarAfterResponse();
     const state = await accounts(input.ownerId, false);
     const account = state.accounts.find(({ id }) => id === connectionId);
     if (!account) throw new CalendarIntegrationServiceError("not_found", "Account not found.");

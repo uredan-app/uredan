@@ -2,6 +2,7 @@ import { timingSafeEqual } from "node:crypto";
 import { createTrustedAzureDevOpsWorkSyncPrincipal } from "@uredan/application";
 import { createAzureDevOpsWorkSyncService } from "@/lib/azure-devops-work-sync-service";
 import { annotateRouteTelemetry, withRouteTelemetry } from "@/lib/route-telemetry";
+import { skipBetweenRecoveryRuns } from "@/lib/scheduled-work";
 
 export const maxDuration = 180;
 export const GET = withRouteTelemetry(
@@ -21,6 +22,7 @@ export const GET = withRouteTelemetry(
       return Response.json({ error: "Unauthorized." }, { status: 401 });
     if (new URL(request.url).searchParams.size)
       return Response.json({ error: "This operation accepts no parameters." }, { status: 400 });
+    if (skipBetweenRecoveryRuns(request)) return new Response(null, { status: 204 });
     const result = await createAzureDevOpsWorkSyncService().run(
       createTrustedAzureDevOpsWorkSyncPrincipal(),
       {}

@@ -1,3 +1,4 @@
+import { wakeForCalendarAfterResponse } from "../scheduled-work";
 import { randomBytes, randomUUID } from "node:crypto";
 
 import {
@@ -328,6 +329,7 @@ export function createCalendarAuthorizationOrchestrator(context: CalendarIntegra
           reason: "initial_sync",
           now: clock()
         });
+        wakeForCalendarAfterResponse();
       }
       const alreadyConnected =
         transaction.mode === "connect" && Boolean(existing ?? confirmed.replayed);

@@ -53,7 +53,8 @@ export type ReconcileReadOnlyReminder = (
 export function createTaskReminderRepository<
   TQueryResult extends PgQueryResultHKT = PgQueryResultHKT
 >(
-  database: TaskRepositoryDatabase<TQueryResult> = getDb() as unknown as TaskRepositoryDatabase<TQueryResult>
+  database: TaskRepositoryDatabase<TQueryResult> = getDb() as unknown as TaskRepositoryDatabase<TQueryResult>,
+  { onScheduled }: { onScheduled?: (dueAt: Date) => void } = {}
 ) {
   return {
     async getById(ownerId: string, reminderId: string): Promise<TaskReminder | null> {
@@ -226,7 +227,10 @@ export function createTaskReminderRepository<
             activeOnly: false
           });
           if (past) expired += 1;
-          else resumed += 1;
+          else {
+            resumed += 1;
+            onScheduled?.(next.resolvedAt);
+          }
         }
         const [remaining] = await transaction
           .select({ id: taskReminders.id })
@@ -241,6 +245,28 @@ export function createTaskReminderRepository<
           .limit(1);
         return { resumed, expired, remaining: remaining !== undefined };
       });
+    },
+
+    // Internal cross-owner delivery inventory, with the same scope as claimDue.
+    async listUpcomingDeliveryTimes(after: Date, through: Date): Promise<Date[]> {
+      const dueAt =
+        sql<Date>`greatest(${taskReminders.resolvedAt}, ${taskReminders.nextDeliveryAttemptAt})`.mapWith(
+          taskReminders.resolvedAt
+        );
+      const rows = await database
+        .selectDistinct({ dueAt })
+        .from(taskReminders)
+        .where(
+          and(
+            eq(taskReminders.status, "scheduled"),
+            lte(taskReminders.resolvedAt, through),
+            sql`${dueAt} > ${after.toISOString()}`,
+            sql`${dueAt} <= ${through.toISOString()}`
+          )
+        )
+        .orderBy(dueAt)
+        .limit(100);
+      return rows.map((row) => row.dueAt);
     },
 
     async claimDue(
@@ -385,6 +411,7 @@ export function createTaskReminderRepository<
           )
         )
         .returning({ id: taskReminders.id });
+      if (updated && input.nextAttemptAt) onScheduled?.(input.nextAttemptAt);
       return Boolean(updated);
     },
 
@@ -422,6 +449,7 @@ export function createTaskReminderRepository<
           await bumpOwnedTaskVersion(transaction, ownerId, input.taskId, undefined, {
             activeOnly: false
           });
+          if (created.status === "scheduled") onScheduled?.(created.resolvedAt);
           return reminderView(created);
         }
 
@@ -475,6 +503,7 @@ export function createTaskReminderRepository<
         await bumpOwnedTaskVersion(transaction, ownerId, input.taskId, undefined, {
           activeOnly: false
         });
+        if (updated.status === "scheduled") onScheduled?.(updated.resolvedAt);
         return reminderView(updated);
       });
     },

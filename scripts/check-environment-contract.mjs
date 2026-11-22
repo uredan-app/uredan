@@ -130,6 +130,10 @@ const APP_VARIABLES = Object.freeze([
   variable("UREDAN_WEB_PUSH_ENABLED", { requiredIn: DEPLOYED_TARGETS, format: "flag" }),
   variable("UREDAN_REMINDER_DELIVERY_SCHEDULED", { format: "flag" }),
   variable("UREDAN_REMINDER_DELIVERY_MANUAL", { format: "flag" }),
+  variable("UREDAN_EVENT_DRIVEN_SCHEDULES_ENABLED", {
+    format: "enum",
+    allowed: { production: ["false", "true"], preview: ["false"], development: ["false"] }
+  }),
   variable("WEB_PUSH_VAPID_PUBLIC_KEY", {
     isolation: "environment-specific",
     format: "base64url-key",
@@ -662,7 +666,7 @@ const CROSS_RULES = Object.freeze([
       }
       if (target === "preview" && scheduledOn) {
         report(
-          "UREDAN_REMINDER_DELIVERY_SCHEDULED must stay disabled in preview because Vercel invokes Cron Jobs only for Production."
+          "UREDAN_REMINDER_DELIVERY_SCHEDULED must stay disabled in preview because Uredan uses manual reminder delivery there."
         );
       }
       if (target !== "preview" && manualOn) {

@@ -32,6 +32,7 @@ import { requestNow } from "./clock";
 import { requestedTimezone, PlannerAuthenticationError } from "./planner-server";
 import type { PlannerTask } from "./planner";
 import { getViewerSession } from "./runtime";
+import { wakeForReminderAfterCommit } from "./scheduled-work";
 
 function applicationPlacement(task: Task): TaskPlacement {
   if (task.plannedDate !== null) {
@@ -358,7 +359,8 @@ function createAccountPort(requestHeaders: Headers, requestDate: Date): Applicat
               await profiles.updateTimezoneAndSchedules(
                 ownerId,
                 input.timezone,
-                resolvePreferenceReminderTimezone
+                resolvePreferenceReminderTimezone,
+                wakeForReminderAfterCommit
               )
             ).profile;
       if (

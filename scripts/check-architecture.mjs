@@ -231,61 +231,52 @@ for (const name of ["apps/app/vercel.json", "apps/web/vercel.json"]) {
         `${name}: git.deploymentEnabled.main must remain true so Vercel owns staged Production builds before the protected release runs.`
       );
     }
-    if (
-      name === "apps/app/vercel.json" &&
-      !config.crons?.some(
-        (cron) => cron?.path === "/api/cron/deliver-reminders" && cron?.schedule === "* * * * *"
-      )
-    ) {
-      violations.push(
-        `${name}: reminder delivery must retain its reviewed one-minute Production schedule.`
-      );
-    }
-    if (
-      name === "apps/app/vercel.json" &&
-      !config.crons?.some(
-        (cron) =>
-          cron?.path === "/api/cron/purge-external-draft-commands" &&
-          cron?.schedule === "35 * * * *"
-      )
-    ) {
-      violations.push(
-        `${name}: encrypted external-draft commands must retain their reviewed hourly cleanup schedule.`
-      );
-    }
-    if (
-      name === "apps/app/vercel.json" &&
-      !config.crons?.some(
-        (cron) =>
-          cron?.path === "/api/cron/purge-gmail-oauth-transactions" &&
-          cron?.schedule === "45 * * * *"
-      )
-    ) {
-      violations.push(
-        `${name}: expired Gmail OAuth transactions must retain their reviewed hourly cleanup schedule.`
-      );
-    }
-    if (
-      name === "apps/app/vercel.json" &&
-      !config.crons?.some(
-        (cron) =>
-          cron?.path === "/api/cron/purge-slack-oauth-transactions" &&
-          cron?.schedule === "50 * * * *"
-      )
-    ) {
-      violations.push(
-        `${name}: expired Slack OAuth transactions must retain their reviewed hourly cleanup schedule.`
-      );
-    }
-    if (
-      name === "apps/app/vercel.json" &&
-      !config.crons?.some(
-        (cron) => cron?.path === "/api/cron/purge-sync-history" && cron?.schedule === "25 * * * *"
-      )
-    ) {
-      violations.push(
-        `${name}: sync history retention must retain its reviewed hourly schedule, or task_changes and sync receipts grow without bound.`
-      );
+    if (name === "apps/app/vercel.json") {
+      if (Object.hasOwn(config, "crons")) {
+        violations.push(`${name}: legacy Cron Jobs would duplicate Vercel Schedules.`);
+      }
+      const reviewedSchedules = {
+        "deliver-reminders": "* * * * *",
+        "purge-import-previews": "0 4 * * *",
+        "purge-external-draft-commands": "30 * * * *",
+        "purge-gmail-oauth-transactions": "40 * * * *",
+        "purge-slack-oauth-transactions": "50 * * * *",
+        "purge-task-attachments": "20 4 * * *",
+        "purge-sync-history": "20 * * * *",
+        "sync-calendar-integrations": "* * * * *",
+        "sync-github-work-sources": "*/5 * * * *",
+        "purge-linear-retention": "*/5 * * * *",
+        "sync-linear-work-sources": "* * * * *",
+        "sync-azure-devops-work-sources": "*/2 * * * *"
+      };
+      for (const [job, cadence] of Object.entries(reviewedSchedules)) {
+        const schedule = config.schedules?.[job];
+        if (
+          schedule?.path !== `/api/cron/${job}` ||
+          schedule.requestMethod !== "GET" ||
+          schedule.schedule !== cadence ||
+          (schedule.timezone ?? "UTC") !== "UTC" ||
+          (schedule.jitter ?? 1) !== 1 ||
+          schedule.function !== undefined ||
+          schedule.topic !== undefined
+        ) {
+          violations.push(
+            `${name}: ${job} must run as an authenticated GET schedule at ${cadence} UTC.`
+          );
+        }
+      }
+      if (Object.keys(config.schedules ?? {}).length !== Object.keys(reviewedSchedules).length) {
+        violations.push(`${name}: the static schedule inventory has unreviewed entries.`);
+      }
+      const wakeupTriggers =
+        config.functions?.["src/app/api/queues/scheduled-work/route.ts"]?.experimentalTriggers;
+      if (
+        wakeupTriggers?.length !== 1 ||
+        wakeupTriggers[0].type !== "queue/v2beta" ||
+        wakeupTriggers[0].topic !== "uredan-scheduled-work-v1"
+      ) {
+        violations.push(`${name}: scheduled-work must consume the reviewed wakeup topic.`);
+      }
     }
   } catch {
     violations.push(

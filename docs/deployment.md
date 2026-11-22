@@ -4,12 +4,97 @@
 
 Uredan is intended to become a commercial SaaS. The current deployment runs on
 Vercel Pro with free alpha access. Keep both projects on a plan that supports
-the checked-in release workflow and the app's one-minute reminder Cron Job
+the checked-in release workflow and the app's time-sensitive Vercel Schedules
 before accepting payments, inviting a public paid cohort, or otherwise
 launching commercially.
 
 - Vercel plans: <https://vercel.com/docs/plans>
-- Vercel Cron Jobs: <https://vercel.com/docs/cron-jobs>
+- Vercel Schedules: <https://vercel.com/docs/schedules>
+
+## Scheduled-work UX impact
+
+Reviewed 2026-11-22. Reminder owners expect a device notification near the time
+they save. Calendar users expect selected events to stay current as they plan.
+Both jobs recur in the background, including when the app is closed. Success is
+the existing reminder and Calendar behavior with quiet database intervals when
+there is no work.
+
+The baseline is the existing reminder editor, Browser and MCP reminder writes,
+device opt-in, delivery receipts and retries, and Calendar settings, notifications,
+event projection and stale-state recovery. The production logs show frequent
+scheduled requests and Neon monitoring shows steady allocation outside active
+use. The accepted [reminder rollout](./adr/0025-reminder-delivery-production-rollout.md),
+[Calendar UX research](./research/calendar-integrations-ux.md), and product UI
+and brand guides cover these same interactions. Schedules changes the background
+trigger, so no new interaction pattern is needed.
+
+The migration uses named, authenticated HTTP GET schedules in UTC. A single
+deployment replaces the old definitions at promotion. Private
+functions would require new transport adapters for each existing job, while
+running both schedulers would duplicate invocations. Changing only the schedule
+type preserves the database access pattern. Slowing all jobs uniformly would
+delay time-sensitive reminders and Calendar refresh. Use work-triggered dispatch
+for those jobs, with bounded recovery and synchronized maintenance where its
+retention deadlines allow. Hourly draft, Gmail OAuth and sync-history cleanup
+move five minutes earlier and retain their hourly frequency. See the
+[Vercel migration guide](https://vercel.com/docs/schedules/migrate-from-cron-jobs).
+
+The standard journey adds zero steps. Entry, save, cancellation, focus return,
+and device permissions stay at the existing controls. Desktop, narrow touch,
+keyboard and reduced motion keep the same interactions. Loading, empty states,
+offline edits and rollback, disabled delivery, read-only access, disconnect and
+destructive task changes keep their existing server-authoritative behavior.
+Reminder version and delivery receipts and Calendar owner and connection fences
+continue to govern late or duplicate invocations. The brand, tokens and shared
+components continue to fit the unchanged surfaces.
+
+Verify existing reminder create, reschedule, cancel, no-due, retry and duplicate
+delivery cases and Calendar notification, failover, stale projection and desktop
+and narrow viewport flows. Local mock and synthetic database tests can verify
+these rules. Production push timing and scheduler promotion need hosted
+verification because local mock auth uses manual delivery and synthetic data.
+After promotion, compare the expected scheduler inventory and run timestamps,
+reminder delivery delay, calendar freshness and Neon suspended intervals.
+
+### Scheduler promotion and Neon idle time
+
+1. Use the protected exact-SHA release to promote the application. In the
+   Vercel Schedules inventory verify the 12 named jobs, their authenticated GET
+   targets, and the empty legacy Cron Jobs list. Static schedules start active
+   in Production and inactive on Preview branches. Keep Preview reminders on
+   their existing authorized manual smoke path.
+2. Verify two consecutive production reminder and Calendar runs, their
+   `route_request` outcomes and the absence of overlapping legacy dispatch.
+   A Vercel Pro Schedule can start within one minute of its nominal UTC time.
+3. Exercise the queue trigger and timing on synthetic Vercel infrastructure
+   with separate database, notification and Google credentials before enabling
+   `UREDAN_EVENT_DRIVEN_SCHEDULES_ENABLED=true` in Production. Use the protected
+   release for the environment change. The flag defaults off and requires a
+   Production runtime. Vercel Queues uses the deployment's own OIDC identity.
+4. With the flag on, the frequent jobs perform database work in the same
+   ten-minute slots. Between slots, authenticated invocations return 204 before
+   rate limiting, task lookup or retention. Authorized manual runs still work
+   without schedule metadata. Verify both the 204s and the actual sweep runs.
+5. Reminders scheduled or retried in the next twelve minutes register delayed
+   queue wakeups after the request. Recovery looks ahead twelve minutes in
+   Postgres, registers near-term wakeups for old and new rows, and delivers
+   already-due reminders using the same claim and per-subscription receipts.
+   Postgres remains authoritative for reschedules, task state, entitlements and
+   duplicate delivery. A failed handoff can wait for the next ten-minute sweep.
+   The queue message contains only the work kind. Calendar notifications are
+   verified before they mark a selected calendar due and enqueue a wakeup.
+   Selection and explicit retry also wake the worker. Recovery retains
+   discovery, watch renewal, retention and a fallback poll aligned to the
+   15-minute freshness target. Provider backoff and claim leases still apply.
+6. Compare reminder lateness, Calendar freshness and due backlog, retention
+   age, queue failure events, and Neon suspended intervals during a quiet day.
+   Compare Vercel Schedules and Queues usage with the saved Neon CU-hours.
+   Turn the flag off through a compatible protected release if the queue or
+   timing is unhealthy. This resumes the existing database cadence. In-flight
+   queue deliveries remain subject to the same claim and receipt fences.
+
+Rolling back to the legacy deployment restores its Cron Jobs. Verify the
+active inventory after rollback. There is no database migration for this change.
 
 ## Commercial scope and cost ownership
 
@@ -396,6 +481,7 @@ configured only in Production and Preview; final normal release remains gated.
 | `UREDAN_WEB_PUSH_ENABLED`                    | `true`                          | `true`                                |
 | `UREDAN_REMINDER_DELIVERY_SCHEDULED`         | `true`                          | `false`                               |
 | `UREDAN_REMINDER_DELIVERY_MANUAL`            | `false`                         | `true`                                |
+| `UREDAN_EVENT_DRIVEN_SCHEDULES_ENABLED`      | optional, defaults `false`      | `false` or omitted                    |
 | `WEB_PUSH_VAPID_PUBLIC_KEY`                  | production key                  | separate Preview key                  |
 | `WEB_PUSH_VAPID_PRIVATE_KEY`                 | production-only secret          | separate Preview secret               |
 | `WEB_PUSH_VAPID_SUBJECT`                     | Uredan contact URI              | Uredan contact URI                    |
@@ -810,7 +896,7 @@ local nonproduction process may omit the allowlist. The exact callback is
 `NEXT_PUBLIC_APP_URL`.
 
 OAuth handshakes expire after 15 minutes. Physical deletion is asynchronous:
-`GET /api/cron/purge-gmail-oauth-transactions` runs hourly at minute 45 under
+`GET /api/cron/purge-gmail-oauth-transactions` runs hourly at minute 40 under
 `Authorization: Bearer $CRON_SECRET` and deletes a bounded batch of 100 expired
 Gmail transactions. New authorizations also remove expired Gmail transactions
 for that owner. The route returns one aggregate count and must never log the
@@ -849,7 +935,7 @@ Reviewed fields are held only in an owner-bound AES-GCM command envelope. The
 current replay window is 24 hours and the application rejects any configuration
 above seven days. Expiry ends replay eligibility; physical deletion is
 asynchronous. Each creation opportunistically purges expired owner commands,
-and `GET /api/cron/purge-external-draft-commands` runs hourly at minute 35 under
+and `GET /api/cron/purge-external-draft-commands` runs hourly at minute 30 under
 `Authorization: Bearer $CRON_SECRET`. Each invocation drains oldest-first
 100-row batches across dormant owners, stopping after 5,000 rows or 45 seconds
 so accepted protected-cohort ingress has owner-independent cleanup capacity
@@ -1675,9 +1761,9 @@ The authorized endpoint is `GET /api/cron/deliver-reminders`. In Production,
 reminders and retries failed browser handoffs only within one hour. The
 authenticated scheduler rate limit allows three times the nominal cadence so
 provider retries or overlapping invocations do not block the next minute.
-Vercel does not invoke Cron Jobs for Preview deployments, so Preview delivery
-is an explicit authorized manual smoke and the Settings UI says so. Preview is
-not evidence of automatic background cadence.
+Uredan keeps Preview delivery as an explicit authorized manual smoke. Preview
+static schedules start inactive. Verify automatic delivery separately in a
+Production runtime with the intended scheduler configuration.
 
 The batch remains bounded at ten. Its first pass claims at most one oldest due
 reminder per owner, then fills spare capacity with the remaining globally
@@ -1728,7 +1814,7 @@ content from application code.
 
 `GET /api/cron/purge-sync-history` is a direct internal operation protected by
 `Authorization: Bearer $CRON_SECRET`. `apps/app/vercel.json` registers it
-hourly at minute 25, and `pnpm check:architecture` requires that schedule. It
+hourly at minute 20, and `pnpm check:architecture` requires that schedule. It
 implements the retention rules of the
 [2026-11-08 amendment to ADR 0010](./adr/0010-offline-first-task-sync.md#2026-11-08-sync-server-cost-and-retention-amendment):
 

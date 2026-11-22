@@ -337,7 +337,8 @@ export function createProfileRepository(database: Database = getDb()) {
     async updateTimezoneAndSchedules(
       userId: string,
       timezoneValue: string,
-      resolveReminder: ReminderTimezoneResolver
+      resolveReminder: ReminderTimezoneResolver,
+      onScheduled?: (dueAt: Date) => void
     ): Promise<{
       profile: Profile;
       updatedReminders: number;
@@ -410,6 +411,7 @@ export function createProfileRepository(database: Database = getDb()) {
               activeOnly: false
             });
             updatedReminders += 1;
+            if (reminder.status === "scheduled") onScheduled?.(resolved.instant);
           }
 
           const updatedSeries = await transaction

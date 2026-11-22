@@ -533,7 +533,7 @@ describe("reminder delivery combinations", () => {
 
     expect(evaluateApp(inventory).violations).toEqual([
       "Exactly one of UREDAN_REMINDER_DELIVERY_SCHEDULED and UREDAN_REMINDER_DELIVERY_MANUAL must be enabled in preview.",
-      "UREDAN_REMINDER_DELIVERY_SCHEDULED must stay disabled in preview because Vercel invokes Cron Jobs only for Production."
+      "UREDAN_REMINDER_DELIVERY_SCHEDULED must stay disabled in preview because Uredan uses manual reminder delivery there."
     ]);
   });
 

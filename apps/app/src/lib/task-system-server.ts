@@ -8,7 +8,6 @@ import {
   createTaskLabelRepository,
   createTaskListRepository,
   createTaskRecurrenceRepository,
-  createTaskReminderRepository,
   createTaskRepository,
   dateOnlySchema,
   moveTaskInputSchema,
@@ -30,6 +29,7 @@ import {
   type TaskRepositoryDatabase,
   type TaskView
 } from "@uredan/db";
+import { createDispatchingTaskReminderRepository as createTaskReminderRepository } from "./scheduled-work";
 import {
   TASK_NOTES_MAX_LENGTH,
   TASK_TITLE_MAX_LENGTH,
