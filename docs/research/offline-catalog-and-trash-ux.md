@@ -1,0 +1,202 @@
+# Offline Lists, labels, saved views, List order, and Trash Undo UX impact
+
+Status: design gate for
+[ADR 0055](../adr/0055-multi-entity-offline-replica-and-outbox.md) (Proposed)
+
+Reviewed: 2026-11-08
+
+Backlog items: LF-05, LF-15, LF-19, LF-20.
+
+## User outcome and frequency
+
+An owner who opened Uredan online once can keep organizing without a
+connection:
+
+- create, rename, recolour, re-icon, nest, reorder, archive, and restore Lists,
+  global labels, List labels, and saved views;
+- reorder tasks inside a List view;
+- undo Move to Trash, and restore from the Trash view;
+- see their real daily capacity, working hours, and planning increment in the
+  Planner;
+- browse the Trash view, saved views, and the inspector's checklist, reminder,
+  and recurrence panels.
+
+Each action finishes as soon as it is saved on the device, and survives reload.
+
+Frequency:
+
+- **Trash Undo** follows every Move to Trash.
+- **Reordering inside a List** is a daily action for owners who keep ordered
+  Lists.
+- **Catalog edits** are weekly or rarer, but they cluster around reorganizing
+  sessions, often on a laptop away from a reliable connection.
+
+Success means none of these controls is disabled or failing offline, except
+the ones listed below as staying online.
+
+## Existing journey and regression surface
+
+Traced in code on 2026-11-08 at `a8ceb83d`, with three read-only code surveys of
+the replica, the database schema, and the service worker. The authenticated
+app was not run for this design. Mock auth never calls `/api/sync` (LF-40), so
+the offline paths cannot be exercised end to end until the implementation adds
+live-mode coverage.
+
+| Journey                         | Today                                                                                                                                                                                                            |
+| ------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| List create and edit (Tasks)    | Sidebar **New List**, then Edit List for name, icon, colour, and parent; overflow for Move up/down, Nest under previous, and Move out; sidebar drag for order and nesting. Each is one request, blocked offline. |
+| Label and List-label management | The Labels section and the List's contextual label management. Each command is one request; the List-label picker is disabled offline.                                                                           |
+| Saved views                     | Created from Filters and managed in the Tasks sidebar. The list lives only in React state; changes are blocked offline.                                                                                          |
+| Order inside a List (Tasks)     | Named card actions or drag. One whole-List request; the moved card is read-only and every other direct reorder is disabled until it returns. Blocked offline.                                                    |
+| Trash Undo                      | Undo in the Move to Trash toast. Planner fails offline with "Task wasn't restored"; Tasks blocks it with "Restoring from Trash needs a connection". The two send different versions.                             |
+| Trash view                      | A server query. The replica projection is skipped for it.                                                                                                                                                        |
+| Planner preferences             | Fetched on mount. Offline, the capacity bar and Timeline use defaults (360 minutes, 9:00–17:00, 5-minute increment).                                                                                             |
+| Inspector panels                | Checklist, reminder, and recurrence panels fetch on open. Offline, only the cached checklist renders.                                                                                                            |
+
+Adjacent journeys that must not regress:
+
+- Planner and Tasks drag and drop, including keyboard moves;
+- the List scope control and `includeDescendants` URLs (ADR 0046);
+- the List removal confirmation and its Undo;
+- saved-view execution;
+- the conflict Review dialog and **Remove from queue**;
+- read-only entitlement;
+- sign-out fencing;
+- the 2026-11-07 fixes that keep a cached catalog writable (LF-21, LF-26).
+
+## Current pattern evidence
+
+The accepted pattern is in [offline sync UX](./offline-sync-ux.md). Its
+Todoist, Linear, and Notion evidence was revalidated on 2026-08-27. The
+[local-first shell amendment](./local-first-authenticated-shell-ux.md) applied
+it to the remaining task commands on 2026-11-07. This extends the same pattern
+to more data. It adds no new workflow.
+
+Revalidated on 2026-11-08 from first-party documentation:
+
+- [Todoist's offline help](https://www.todoist.com/help/articles/use-todoist-while-offline-4rbaZw)
+  promises offline add, delete, and edit for tasks. It shows an offline icon
+  and syncs automatically on reconnection. It documents nothing about
+  projects, labels, or filters offline, and warns that logging out before sync
+  loses unsynced work.
+- [Linear's offline documentation](https://linear.app/docs/get-the-app)
+  stores changes locally and retries after reconnection, including across
+  restarts. It shows a "Syncing" count only when many changes queue or sending
+  is slow. It calls offline mode a failsafe, and its edits can overwrite newer
+  teammate changes.
+
+Both support quiet local completion with degraded-state-only visibility. Neither
+documents conflict handling for organizational data. Uredan keeps its explicit
+field-level conflicts so an offline rename never silently overwrites a newer
+one. Further external research would not change the decision: the interaction
+is unchanged, and only its availability changes.
+
+## Options and rejected alternatives
+
+- **Selected:** keep every control where it is and route it through the
+  replica, with conflicts in the existing Review dialog.
+- **Rejected: disable catalog editing offline with better copy.** This is
+  today's behavior. It leaves organizing sessions dependent on the network.
+- **Rejected: queue the existing requests in a service worker.** It has no
+  merge, receipts, or tombstones, and ADR 0010 already rejected response-cache
+  approaches.
+- **Rejected: offline List removal.** Removal is permanent. It unassigns tasks,
+  rewrites recurrence templates, deletes List labels, and refuses when a saved
+  view references the List. Archive covers the offline need. ADR 0055 decision
+  D3 records the alternative.
+- **Rejected: editing planner preferences offline from Settings.** Settings
+  stays server-authoritative under ADR 0025. The values are rarely changed.
+  ADR 0055 decision D4 records the alternative.
+- **Rejected: a separate "Trash (offline)" view.** The existing Trash view reads
+  the new local store instead.
+
+## Recommended integration and before/after steps
+
+| Journey                    | Before (offline)                       | After                                                       | Step delta            |
+| -------------------------- | -------------------------------------- | ----------------------------------------------------------- | --------------------- |
+| Create or edit a List      | Blocked                                | Same steps; completes locally                               | 0                     |
+| Nest or reorder Lists      | Blocked                                | Same drag or overflow action; completes locally             | 0                     |
+| Label and List-label edits | Blocked                                | Same steps                                                  | 0                     |
+| Saved-view edits           | Blocked                                | Same steps                                                  | 0                     |
+| Reorder inside a List      | Blocked; online, the card is read-only | Same action; no read-only card; other reorders stay enabled | 0, and less waiting   |
+| Undo Move to Trash         | Fails or is blocked                    | One step, as online                                         | from unavailable to 1 |
+| Restore from Trash view    | Trash view does not load               | One step                                                    | from unavailable to 1 |
+| Remove a List or label     | Blocked                                | Still blocked, with the existing "needs a connection" state | 0                     |
+
+Online, every step count is unchanged. The only visible difference online is
+that a reorder inside a List no longer locks the card while it saves.
+
+## State, responsive, accessibility, and data contract
+
+- **Offline.** All listed controls stay enabled once their mutation kind is
+  advertised by the server. The existing offline notice counts the queued
+  catalog changes with task changes ("Offline · N changes saved on this
+  device"). Controls that stay online keep their existing disabled reason.
+- **Before advertisement or during a server rollback.** Controls keep today's
+  online path and offline state, so no control appears to work and then fails.
+- **Loading.** A cached catalog renders immediately, as LF-21 requires. Before
+  the first entity snapshot, the existing catalog blob is used. Before any
+  cached preference exists, the Planner uses today's defaults without a
+  spinner.
+- **Empty.** An empty Trash, an empty saved-view list, and an empty List keep
+  their current empty states.
+- **Conflict.** Review lists catalog conflicts beside task conflicts with the
+  existing layout and focus behavior. Two actions are new, and both are
+  ordinary buttons in that dialog:
+  - **Use existing** for a name that already exists. It re-points this
+    device's queued references to the existing label, view, or List.
+  - **Restore as new task** for a Trash Undo whose task was deleted forever on
+    another device.
+
+  A queued change that depends on a create needing attention is listed under
+  it, and **Remove from queue** removes both.
+
+- **Error.** A storage write failure rolls back only that command and uses the
+  existing unsafe-storage notice. A permanent server rejection keeps the
+  attempted value in Review.
+- **Read-only entitlement.** Unchanged. The client stops new writes at the known
+  access end, and the server rejects late uploads into Review.
+- **Destructive.** Move to Trash keeps its Undo. Delete forever, Empty Trash,
+  and List or label removal stay online with their existing confirmations.
+- **Keyboard, touch, focus.** No control, accessible name, or focus target
+  changes. Undo returns focus as today. A List reorder keeps focus on the moved
+  card's handle, and no longer loses it to a read-only state.
+- **Narrow viewport and reduced motion.** No layout change and no new
+  animation. At 375 px the compact List selector and Trash view behave as
+  today.
+- **Data.** The server stays authoritative. IDs are generated on the device.
+  Archived Lists and labels are filtered out of pickers. All new stores are
+  cleared by the session-ending fence.
+
+## Verification plan
+
+- **Unit:**
+  - entity mutation materialization: create, update, move, and archive;
+  - dependency holding and Review grouping;
+  - local cancel of an unsent `delete` on Undo;
+  - the provisional List-order key and the Planner-slot mirror;
+  - entity floors and snapshot staging;
+  - the Dexie version 5 migration from `taskMetadataCatalog`.
+- **Server integration (PostgreSQL):**
+  - union revision allocation and the cursor anchor;
+  - entity change coverage for every catalog writer, enforced by a contract
+    test;
+  - an entity-only revision skipped by a revision-2 client;
+  - snapshots at head;
+  - name collisions, cycle and depth rejections, and delete-wins;
+  - restore after trash, after restore, and after delete forever;
+  - List removal paged in one revision.
+- **Playwright, one worker, live mode (LF-40):** go offline in Tasks, then:
+  - create and nest a List, reorder it, create a label and assign it,
+    reorder tasks inside the List, trash a task and undo, and restore another
+    from the Trash view;
+  - reload offline and confirm everything is still there;
+  - reconnect and confirm server state.
+
+  Repeat on a 375 px touch viewport and in WebKit.
+
+- **Two tabs:** the same rename conflict, and a dependency held behind a
+  conflicted create.
+- **Regression:** re-run the Planner and Tasks drag-and-drop, keyboard move,
+  List hierarchy, saved-view, Trash, conflict Review, sign-out, and read-only
+  suites. Confirm unchanged step counts online at desktop and 375 px.

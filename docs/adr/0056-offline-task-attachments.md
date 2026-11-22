@@ -1,0 +1,224 @@
+# ADR 0056: Offline task attachments
+
+- Status: Proposed
+- Date: 2026-11-08
+- Extends:
+  [ADR 0024](./0024-task-attachments-and-private-files.md),
+  [ADR 0025](./0025-unified-local-first-authenticated-shell.md), and
+  [ADR 0055](./0055-multi-entity-offline-replica-and-outbox.md) (Proposed)
+- Related: [ADR 0010](./0010-offline-first-task-sync.md) and
+  [ADR 0012](./0012-mcp-first-application-access.md)
+- Backlog items: LF-18, with LF-20 for the Files view
+- UX brief: [Offline task attachments](../research/offline-task-attachments-ux.md)
+
+This record is a proposal. ADR 0025 already accepts "locally visible attachment
+descriptors while upload or removal reconciles". This ADR designs that promise
+and records the choices it needs. The decisions that need acceptance are listed
+at the end.
+
+## Context
+
+Attachments are online-only today:
+
+- **Capture.** The shared `TaskComposer` blocks submit while offline when
+  files are staged, and disables its attachment controls.
+- **Upload after capture.** When a task is captured into the replica online,
+  Planner and route Quick Add wait for the create acknowledgement, then upload
+  each file and finalize it. The upload uses `@vercel/blob/client` with a token
+  from `/api/task-attachments/upload`. The token is valid for ten minutes and
+  bound to the owner, task, attachment ID, file name, and content type. The
+  stored path gets a random suffix. Finalizing is
+  `POST /api/task-attachments` (`attachments.add`), which already takes a
+  caller-generated `attachmentId` and inserts the row idempotently.
+- **Inspector.** Adding returns early while offline. Remove checks only
+  read-only state, not connectivity, so offline it fails at the request.
+- **Reads.** The inspector attachment list and the Tasks **Files** view are
+  server reads only. The replica has an `attachmentThumbnails` cache, and each
+  task carries one `attachmentPreview`.
+
+The server stores metadata in `task_attachments`, which has no upload state.
+Content lives in a private Blob store. Objects that never get a metadata row
+are swept through `task_attachment_cleanup`.
+
+## Decision
+
+### Descriptors
+
+Add an `attachment` entity kind under ADR 0055: `id`, `taskId`, `filename`,
+`contentType`, `sizeBytes`, and `createdAt`. An `attachments` replica store
+indexed by `[ownerId+taskId]` holds them. Every writer of `task_attachments`
+records an entity change: add, remove, permanent task deletion, and account
+cleanup. The inspector list and the **Files** view read descriptors from the
+replica, so they work offline. Content that was already uploaded is not cached
+for offline use in this decision. Offline, opening it shows the existing
+"available when online" state; the thumbnail cache still shows previews it
+already holds.
+
+A descriptor has one local state that the server never sees:
+
+- `pending`: the file is stored on this device and not yet uploaded;
+- `uploading`: an upload is in progress;
+- `uploaded`: the object is in Blob storage and the finalize mutation is
+  queued;
+- `synced`: the server acknowledged the attachment, and the local copy is gone;
+- `removing`: removal is queued;
+- `needs-attention`: the server refused it; Review explains why.
+
+### Local file storage
+
+- **Store.** Files waiting to upload live in a new `attachmentBlobs` store,
+  keyed `[ownerId+attachmentId]`, as `Blob` values with their size and
+  SHA-256. They are never written to Cache Storage.
+- **Two-step write.** Writing a file is separate from the task command:
+  1. One transaction writes the blob with state `staged`.
+  2. One transaction writes the descriptor, the outbox record, and the task's
+     preview fields.
+
+  A quota failure in step 1 therefore affects only that file. It shows a
+  field-scoped error, "Not enough space on this device to keep this file until
+  it uploads". It does not set the replica-wide unsafe-storage state, because
+  tasks and the outbox are still safe. A failure in step 2 uses the existing
+  storage-failure mapping. A startup sweep deletes staged blobs that have no
+  descriptor.
+
+- **Budget.** ADR 0024's bounds still apply: 25 MB per file and 20 attachments
+  per task. Files waiting to upload may use at most 200 MB, or 20% of the quota
+  that `navigator.storage.estimate()` reports, whichever is smaller. A file over
+  the budget is refused before it is written, with the same field-scoped error.
+  When `estimate()` is unavailable, the 200 MB cap alone applies.
+- **Durability (LF-04).** Pending files count as unsynced work. The replica
+  requests persistent storage while any are pending, as it does for a non-empty
+  outbox. The oldest pending file also feeds the existing three-day durability
+  warning. Under quota pressure the thumbnail cache is released first, as
+  today. A blob is deleted as soon as its finalize mutation is acknowledged.
+  Browser eviction removes blobs and the outbox together, because they share an
+  origin.
+
+### Upload queue
+
+- **Finalize through sync.** Finalizing becomes a task-addressed outbox
+  mutation, `attachment-add`: `attachmentId`, `filename`, `contentType`,
+  `sizeBytes`, `sha256`, and the uploaded `pathname`. It goes through
+  `/api/sync`, so it gets a receipt, a revision, ordering behind the task's
+  create, and the existing conflict review. The server calls `attachments.add`,
+  which still verifies the object at the expected owner and task path.
+- **Gating.** An `attachment-add` record is held back until its blob has
+  uploaded. Other mutations, including later ones for the same task, are not
+  blocked by a waiting upload; only mutations that reference the attachment
+  wait.
+- **Transfer.** The sync engine runs the uploads, under the same Web Lock as
+  sync, at most two at a time, and only while online. An upload starts only
+  after the task's create is acknowledged, because the token route checks that
+  the task exists. Each transfer requests a fresh token and uploads the local
+  blob, then records the returned `pathname` on the blob record in one
+  transaction. The descriptor moves to `uploaded`.
+- **Retry.** Network failures, 5xx, and 429 retry with the ADR 0010 backoff,
+  and honour `Retry-After`. A transfer interrupted by a reload restarts from the
+  beginning, because the blob is still local. A retry after a lost response
+  uploads a second object; the server's add records only one, and the cleanup
+  sweep removes the other. A 4xx from the token route is permanent and moves
+  the descriptor to `needs-attention`. That covers a deleted task, a refused
+  content type, a full task, and read-only access.
+- **Background Sync** is not used for uploads. ADR 0057 limits the background
+  drain to small mutations.
+
+### Removal
+
+- **Never uploaded.** Removing an attachment that never uploaded cancels it
+  locally. The blob, descriptor, and any queued records go in one transaction,
+  and nothing is sent.
+- **Already uploaded.** Removal is queued as `attachment-remove`
+  (`attachments.remove`, scope `tasks:delete`). The descriptor is hidden at
+  once and becomes `removing`. The inspector's Undo, while the record is unsent,
+  cancels it locally. Once sent, removal is permanent, as ADR 0024 defines.
+  See decision A2.
+- **Task in Trash.** The attachments stay, as ADR 0024 decides. Adding to a
+  trashed task is allowed, and permanent task deletion removes them.
+
+### Conflicts and recovery
+
+| Server outcome                                         | Result                                                                                                      |
+| ------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------- |
+| Task deleted forever before the add                    | `rejected/not-found`. Review keeps the local file and offers **Save file** and **Discard**.                 |
+| Task already has 20 attachments after a concurrent add | `rejected/invalid`. The same Review actions.                                                                |
+| Read-only entitlement                                  | `rejected/read-only`. The file is retained and reviewable; client time never grants access.                 |
+| Object missing or at an unexpected path                | `rejected/invalid`. The blob is still local, so Review offers **Upload again**, which repeats the transfer. |
+| Removal of an attachment already removed elsewhere     | Applied as a no-op.                                                                                         |
+
+Rejected work is never silently dropped. **Save file** downloads the local blob
+through an object URL that is revoked afterwards.
+
+### Remote image URLs
+
+Pasting an HTTPS image URL keeps today's online server ingestion. Offline the
+composer keeps the URL as ordinary text and shows the existing hint that images
+from links are added when online. It does not queue a server fetch, because
+the fetch's safety and content checks need to report at paste time.
+
+### Privacy and the session fence
+
+- **Sign-out.** The pending-work check before sign-out counts pending files with
+  queued changes, for example "3 changes and 2 files are not synced yet". The
+  existing discard-or-cancel decision covers both.
+- **Purge.** The session-ending fence clears `attachmentBlobs`, descriptors, and
+  thumbnails in the same IndexedDB transaction as tasks and the outbox. Account
+  switching quarantines them with the partition.
+- **Object URLs** for local previews are revoked on unmount and when the fence
+  is written.
+- **Logs.** Logs, diagnostics, receipts, and telemetry contain no file names,
+  content types beyond the existing sanitized operational fields, or paths.
+
+### Parity
+
+`attachments.add` already accepts a caller-generated ID and verifies the
+uploaded object, and `attachments.remove` is idempotent, so no new capability
+version is needed. MCP keeps its existing attachment tools. The sync adapter
+calls the same application methods. Client upload mechanics stay browser
+presentation logic under ADR 0024.
+
+### Rollout and rollback
+
+This depends on ADR 0055. Descriptor replication ships first, which makes the
+Files view and inspector list readable offline. `attachment-add` and
+`attachment-remove` then ship behind ADR 0055's feature advertisement.
+
+While they are not advertised, the composer and inspector keep today's online
+behavior. Turning them off leaves pending blobs and queued records on the
+device until they return. No schema change is needed. Production does not
+reverse anything; defects ship as forward fixes.
+
+## Consequences
+
+- Files can be attached during capture or in task details without a
+  connection, and they survive reload.
+- The device holds up to 200 MB of pending files, which the quota budget, the
+  durability warning, and the sign-out check make visible.
+- Uploads add a second queue beside the outbox. It is ordered by the same
+  rules and recovered through the same Review.
+- Already-uploaded content is not available offline. That needs a separate
+  decision about storage cost and privacy.
+
+## Rejected alternatives
+
+- **Upload inside Background Sync or the service worker.** Large transfers
+  outlive the event's time limit, and token requests need the session check.
+- **Keep files in memory until online.** A reload loses them, the failure that
+  ClickUp users report for offline voice notes.
+- **Put blobs in the outbox record.** Every outbox read and sync would carry
+  megabytes, and a quota failure would block task commands.
+- **Cache all attachment content offline.** It uses quota and keeps private
+  files on the device without the owner asking.
+
+## Decisions for acceptance
+
+- **A1 Pending-file budget.** Recommended: 200 MB or 20% of the reported
+  quota, whichever is smaller, refused per file with a field-scoped error.
+  Alternative: no budget beyond ADR 0024's bounds, relying on the
+  unsafe-storage state.
+- **A2 Removing an uploaded attachment offline.** Recommended: queue it with
+  Undo while unsent, as ADR 0025 promised. Alternative: keep removal of an
+  uploaded attachment online, because the deletion is permanent.
+- **A3 Remote image URLs offline.** Recommended: stay online, with the URL kept
+  as text. Alternative: queue the server fetch and report a failure in Review.
+- **A4 Offline content of uploaded files.** Recommended: not cached in this
+  decision. Alternative: cache content the owner opened, within the budget.

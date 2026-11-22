@@ -1,0 +1,160 @@
+# Offline task attachments UX impact
+
+Status: design gate for
+[ADR 0056](../adr/0056-offline-task-attachments.md) (Proposed)
+
+Reviewed: 2026-11-08
+
+Backlog items: LF-18, and LF-20 for the Files view.
+
+## User outcome and frequency
+
+Offline, an owner can attach a pasted or chosen file or image while capturing a
+task, or in task details. The file is kept on the device and uploads by itself
+when the connection returns. Offline the owner can also:
+
+- remove an attachment;
+- see the attachment list in task details;
+- browse the Files view.
+
+Attaching is occasional, and most often happens on mobile capture.
+
+Success has three parts:
+
+- capture never refuses a staged file only because the device is offline;
+- no file is lost across reload;
+- a file the server refuses stays recoverable.
+
+## Existing journey and regression surface
+
+Traced in code on 2026-11-08. The app was not run for this design; mock auth
+does not exercise `/api/sync` (LF-40).
+
+- **Composer.** The shared `TaskComposer` stages clipboard files, images,
+  native selections, and an exact pasted HTTPS image URL (ADR 0024). Offline it
+  blocks submit while files are staged and disables its attachment controls.
+- **Upload.** After a replica create, Planner and route Quick Add wait for the
+  create acknowledgement, then upload and finalize each file.
+- **Task details.** Adding returns early offline. Remove is not gated on
+  connectivity and fails at the request.
+- **Files view.** It lists metadata from the server, so offline it is empty or
+  shows an error.
+- **Previews.** Card thumbnails come from the existing thumbnail cache.
+
+Adjacent journeys that must not regress:
+
+- text-only capture, with the same step count;
+- staged-file removal before submit;
+- the partial-outcome warning when an upload fails after the task exists;
+- the 20-file and 25 MB limits;
+- authenticated content delivery;
+- Trash keeping its attachments;
+- sign-out with pending work.
+
+## Current pattern evidence
+
+The interaction is the accepted one in
+[Task attachments and Files UX](./task-attachments-and-files-ux.md). The
+offline treatment is the accepted pattern in
+[offline sync UX](./offline-sync-ux.md). Reviewed on 2026-11-08 from public
+documentation:
+
+- [UpNote's attachment help](https://help.getupnote.com/write-and-edit/add-content-to-your-notes/attachments)
+  downloads attachments on demand to save storage and bandwidth. A file
+  opened before stays available offline; a file never opened needs a
+  connection. This supports not caching uploaded content by default.
+- A public
+  [ClickUp feedback request](https://feedback.clickup.com/new-mobile-app/p/make-voice-notes-save-and-upload-if-offline-and-quit-clickup-and-re-open-it)
+  reports offline voice notes that fail to upload or are deleted when the app
+  quits, and asks for them to be saved locally until they upload. This is the
+  failure durable local storage must prevent.
+- Linear and Todoist document local queues retried after reconnection and
+  across restarts (see
+  [offline catalog and Trash UX](./offline-catalog-and-trash-ux.md#current-pattern-evidence)),
+  without documenting attachment behavior.
+
+Live product UIs were not inspected.
+
+## Options and rejected alternatives
+
+- **Selected:** files are stored durably on the device. Uploads are queued
+  behind the task's create, and finalize goes through sync with receipts.
+  Descriptors are replicated.
+- **Rejected: keep the staged file in memory.** A reload loses it, the ClickUp
+  failure.
+- **Rejected: upload from Background Sync.** Large transfers outlive the event,
+  and ADR 0057 keeps background work small.
+- **Rejected: cache every attachment's content offline.** It uses quota and
+  keeps private files on the device without the owner asking. ADR 0056 decision
+  A4 records the alternative.
+- **Rejected: queue remote image URL ingestion offline.** The server's safety
+  and type checks must answer at paste time. ADR 0056 decision A3 records the
+  alternative.
+
+## Recommended integration and before/after steps
+
+| Journey                       | Before (offline)     | After                                              | Step delta              |
+| ----------------------------- | -------------------- | -------------------------------------------------- | ----------------------- |
+| Capture with a pasted image   | Submit blocked       | Paste, Enter; uploads later                        | from blocked to 0 extra |
+| Add a file in task details    | Disabled             | Attach, choose file                                | from unavailable to 2   |
+| Remove an attachment          | Fails at the request | Remove; Undo while unsent                          | from failing to 1       |
+| Open the Files view           | Error or empty       | Lists every descriptor; pending files open locally | from unavailable to 1   |
+| Open an uploaded file offline | Fails                | "Available when online"                            | 0                       |
+
+Online step counts are unchanged. The online upload no longer waits in the
+foreground for the create acknowledgement.
+
+## State, responsive, accessibility, and data contract
+
+- **Healthy online.** Uploads stay silent, as ADR 0025 requires: no progress
+  bar or toast.
+- **Offline, or waiting.** A pending file's chip in task details and in the
+  Files view carries the secondary text "Uploads when online". It is text, not
+  colour alone. The existing offline notice counts pending files with changes,
+  for example "Offline · 3 changes and 2 files saved on this device".
+- **Storage.** A file over the pending-file budget, or one the device has no
+  room for, is refused before capture completes with the field-scoped message
+  "Not enough space on this device to keep this file until it uploads". The
+  task text is kept, and the replica-wide unsafe-storage state is not shown.
+  The existing three-day durability warning includes pending files.
+- **Conflict and rejection.** Review lists a refused file with its task title
+  and reason, offering **Save file**, **Discard**, and, where it applies,
+  **Upload again**. Server state is not changed by the device.
+- **Error.** A failed local write rolls back that file only. A failed transfer
+  retries with backoff and never duplicates the attachment.
+- **Read-only entitlement.** The attach controls are disabled, as today.
+  Already-captured pending files are retained and reviewable.
+- **Destructive.** Removing an uploaded file is permanent once sent, as today.
+  Undo works while the removal is unsent. Discarding a pending file is
+  immediate.
+- **Sign-out.** The pending-work question counts files, for example "3 changes
+  and 2 files are not synced yet". Discard clears them with the rest of the
+  replica.
+- **Keyboard, touch, focus.** The existing attach button, file picker, paste
+  handling, chip remove buttons, and their accessible names are unchanged.
+  Focus after removal moves to the next chip, or to the attach button when none
+  is left, as today.
+- **Narrow viewport and reduced motion.** Chips keep their 375 px wrapping. No
+  new animation.
+- **Data.** Blobs stay in IndexedDB, never in Cache Storage. They are deleted
+  after acknowledgement, and are cleared by the session-ending fence. Logs
+  carry no file names.
+
+## Verification plan
+
+- **Unit:**
+  - the two-step blob and outbox write, and quota failure isolation;
+  - the budget arithmetic with and without `estimate()`;
+  - the orphan sweep;
+  - upload gating behind the create;
+  - local cancel of never-uploaded files and Undo of a queued removal;
+  - purging at the session fence.
+- **Server integration:** `attachment-add` and `attachment-remove` receipts and
+  duplicates; a deleted task; the 20-file overflow; read-only; a missing
+  object; orphan cleanup after a retried upload.
+- **Playwright, one worker, live mode:** offline, capture a task with a pasted
+  image and add a file in details; reload offline and confirm both remain;
+  reconnect and confirm upload, thumbnail, and server metadata. Repeat at
+  375 px touch and in WebKit. Also run a quota-limited browser context.
+- **Regression:** composer Storybook interactions, Files view, task details
+  attachments, sign-out with pending work, and the existing attachment suites.
