@@ -369,11 +369,18 @@ Release A stays safe.
   `task_saved_views`, the four planning-preference columns of `profiles`, or
   `task_trash` calls `recordOwnerEntityWrite` in its READ COMMITTED,
   owner-locked transaction.
-  - A write allocates one revision for all of its entity rows.
+  - A write allocates one revision for all of its rows, in both logs
+    (decision D2). `bumpOwnedTaskVersion` accepts that revision, so a write
+    that also bumps tasks keeps them in the same group. Each task can be bumped
+    at most once per revision.
   - Trash, restore, and permanent delete record their `trashed-task` change at
     the revision of their task change.
-  - A List removal records the List delete, its promoted children, and its
-    deleted List labels in one revision.
+  - A metadata bump of a task in Trash also records a `trashed-task` upsert,
+    so the replicated Trash view sees the change.
+  - A List removal is one revision. It covers the List delete, its promoted
+    children, its deleted List labels, and every task it unassigns. A label
+    rename, recolour, icon change, or removal is likewise one revision with
+    the tasks that show the label.
   - `task-change-log-contract.test.ts` enforces this for every workspace
     source.
 - **Negotiation.**
@@ -408,9 +415,15 @@ Release A stays safe.
   - A row missing from a completed snapshot is removed only when its stored
     revision is at or below the floor.
   - While pages remain, `hasMore` stays true.
-- **Switched-off kinds.**
-  - An entity-addressed mutation whose kind is switched off stays unsettled,
-    with no receipt, and so do the later mutations of the same entity.
-  - An enabled kind that has no registered mutation kind yet is settled as
-    `rejected/invalid`. Its receipt is stored under its entity ID, with
+- **Unsettled kinds.**
+  - These stay unsettled, with no receipt, and so do the later mutations of
+    the same record:
+    - an entity-addressed mutation whose entity kind is switched off;
+    - from a client at revision 3 or later, any mutation kind this build does
+      not know. A rollback from a build that added the kind therefore keeps
+      the user's queued intent.
+  - A known kind that fails validation is settled `rejected/invalid`. An
+    entity-addressed one stores its receipt under its entity ID, with
     `entity_kind` set.
+  - Earlier clients only send kinds this build knows, so for them an unknown
+    kind is still `rejected/invalid`.

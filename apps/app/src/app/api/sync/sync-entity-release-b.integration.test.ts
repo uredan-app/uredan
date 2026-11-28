@@ -13,6 +13,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import { TEST_NOW_HEADER } from "@/lib/clock";
 import { SYNC_MUTATION_KINDS } from "@/lib/planner-sync-protocol";
 import { createPlannerSyncScopeToken } from "@/lib/planner-sync-scope";
+import { createPostgresSyncPersistence } from "@/lib/planner-sync-server";
 import { TEST_SESSION_HEADER, TEST_SESSION_SIGNATURE_HEADER } from "@/lib/runtime";
 
 import { POST } from "./route";
@@ -328,6 +329,112 @@ describePostgres("Release B entity changes and snapshots", () => {
     expect(new Set(shared)).toEqual(new Set(trashRows.map(({ revision }) => revision)));
   });
 
+  it("keeps a label rename and a List removal each in one revision, Trash entries included", async () => {
+    vi.stubEnv("UREDAN_SYNC_ENTITY_KINDS", "trashed-task");
+    const tasks = createTaskRepository(harness.database);
+    const lists = createTaskListRepository(harness.database);
+    const labels = createTaskLabelRepository(harness.database);
+    const newTask = (title: string, sortKey: number) =>
+      tasks.create(ownerId, { title, plannedDate: "2026-11-28", backlogWeekStart: null, sortKey });
+    const version = async (taskId: string) =>
+      (
+        await harness.queryRows<{ version: number }>(
+          `select coalesce(version, 0)::int as version from tasks where owner_id = $1 and id = $2`,
+          [ownerId, taskId]
+        )
+      )[0]!.version;
+    const list = await lists.create(ownerId, { name: "Project" });
+    const child = await lists.create(ownerId, { name: "Phase", parentListId: list.id });
+    const scoped = await labels.create(ownerId, {
+      id: randomUUID(),
+      listId: list.id,
+      name: "Scoped",
+      expectedCount: 0
+    });
+    const global = await labels.create(ownerId, {
+      id: randomUUID(),
+      name: "Calls",
+      expectedCount: 0
+    });
+    const active = await newTask("Active", 1024);
+    const trashed = await newTask("Trashed", 2048);
+    await lists.assignTasks(ownerId, { taskIds: [active.id, trashed.id], listId: list.id });
+    for (const task of [active, trashed]) {
+      await labels.setTaskLabels(ownerId, task.id, {
+        expectedTaskVersion: await version(task.id),
+        labelIds: [global.id]
+      });
+    }
+    await tasks.trash(ownerId, trashed.id);
+    const replica = await bootstrap();
+
+    const rowsAfter = async (revision: string) =>
+      harness.queryRows<{ revision: string; row: string }>(
+        `select revision::text as revision, 'task:' || change_kind || ':' || task_id as row
+         from task_changes where owner_id = $1 and revision > $2::bigint
+         union all
+         select revision::text, entity_kind || ':' || change_kind || ':' || entity_id
+         from owner_entity_changes where owner_id = $1 and revision > $2::bigint
+         order by 2`,
+        [ownerId, revision]
+      );
+    const head = async () =>
+      (
+        await harness.queryRows<{ head: string }>(
+          `select greatest(
+             (select max(revision) from task_changes where owner_id = $1),
+             (select max(revision) from owner_entity_changes where owner_id = $1)
+           )::text as head`,
+          [ownerId]
+        )
+      )[0]!.head;
+
+    // A label rename: the label and both tasks that show it, the trashed one
+    // with its Trash entry, in exactly one revision.
+    const beforeRename = await head();
+    await labels.rename(ownerId, global.id, "Phone calls", global.version);
+    const rename = await rowsAfter(beforeRename);
+    expect(new Set(rename.map(({ revision }) => revision)).size).toBe(1);
+    expect(rename.map(({ row }) => row)).toEqual(
+      [
+        `label:upsert:${global.id}`,
+        `task:delete:${trashed.id}`,
+        `task:upsert:${active.id}`,
+        `trashed-task:upsert:${trashed.id}`
+      ].sort()
+    );
+
+    // A List removal: the List, its promoted child, its List label, both
+    // unassigned tasks, and the trashed one's Trash entry, in one revision.
+    const beforeRemoval = await head();
+    await lists.remove(ownerId, list.id, { unassignTasks: true });
+    const removal = await rowsAfter(beforeRemoval);
+    expect(new Set(removal.map(({ revision }) => revision)).size).toBe(1);
+    expect(removal.map(({ row }) => row)).toEqual(
+      [
+        `label:delete:${scoped.id}`,
+        `list:delete:${list.id}`,
+        `list:upsert:${child.id}`,
+        `task:delete:${trashed.id}`,
+        `task:upsert:${active.id}`,
+        `trashed-task:upsert:${trashed.id}`
+      ].sort()
+    );
+
+    // The replicated Trash view sees the trashed task leave the List.
+    const pulled = await sync({
+      cursor: replica.cursor,
+      anchor: replica.anchor,
+      entities: "trashed-task"
+    });
+    const trashEntry = pulled.body.changes.find(
+      ({ kind, entityId }) => kind === "entity-upsert" && entityId === trashed.id
+    );
+    expect(trashEntry?.entity).toMatchObject({
+      task: { id: trashed.id, listId: null, labels: [{ id: global.id, name: "Phone calls" }] }
+    });
+  });
+
   it("serves entity changes only to a revision-3 client that lists a switched-on kind", async () => {
     const replica = await bootstrap();
     const list = await createTaskListRepository(harness.database).create(ownerId, {
@@ -553,57 +660,114 @@ describePostgres("Release B entity changes and snapshots", () => {
     expect(restored.body.changes.map(({ kind }) => kind)).toEqual(["upsert", "entity-delete"]);
   });
 
-  it("leaves a switched-off entity mutation unsettled and receipts an enabled one", async () => {
+  it("leaves a revision-3 client's unknown kinds unsettled and rejects a known invalid one", async () => {
     const replica = await bootstrap();
-    const entityId = randomUUID();
-    const mutation = {
-      schemaVersion: 1,
+    const [seed] = await harness.queryRows<{ id: string }>(
+      `select id::text as id from tasks where owner_id = $1`,
+      [ownerId]
+    );
+    const base = { schemaVersion: 1, clientId };
+    const entityMutation = {
+      ...base,
       mutationId: randomUUID(),
-      clientId,
       clientSequence: "1",
       entityKind: "list",
-      entityId,
+      entityId: randomUUID(),
       baseRevision: null,
       kind: "list-create",
       values: { name: "Offline" }
     };
-
-    const off = await sync({
-      cursor: replica.cursor,
-      anchor: replica.anchor,
-      mutations: [mutation]
-    });
-    expect(off.body.results).toEqual([]);
-    expect(
-      await harness.queryRows(`select 1 from sync_mutation_receipts where owner_id = $1`, [ownerId])
-    ).toEqual([]);
-
-    vi.stubEnv("UREDAN_SYNC_ENTITY_KINDS", "list");
-    // No entity mutation kind is registered yet, so an enabled kind settles it as invalid.
-    const on = await sync({
-      cursor: replica.cursor,
-      anchor: replica.anchor,
-      mutations: [mutation]
-    });
-    expect(on.body.results).toEqual([
-      { mutationId: mutation.mutationId, status: "rejected", reason: "invalid" }
-    ]);
-    expect(
-      await harness.queryRows(
+    // A kind a later build adds, queued before a rollback to this build.
+    const laterTaskKind = {
+      ...base,
+      mutationId: randomUUID(),
+      clientSequence: "2",
+      taskId: seed!.id,
+      baseRevision: replica.cursor,
+      kind: "restore"
+    };
+    const receipts = () =>
+      harness.queryRows<Record<string, unknown>>(
         `select task_id::text as "taskId", entity_kind as "entityKind",
-                mutation_kind as "mutationKind", protocol_mutation_kind as "protocolKind"
-         from sync_mutation_receipts where owner_id = $1`,
+                mutation_kind as "mutationKind", protocol_mutation_kind as "protocolKind",
+                status, reason
+         from sync_mutation_receipts where owner_id = $1
+         order by client_sequence`,
         [ownerId]
-      )
-    ).toEqual([
-      { taskId: entityId, entityKind: "list", mutationKind: "patch", protocolKind: "list-create" }
-    ]);
-    // A replay returns the stored outcome without loading a task.
-    const replay = await sync({
+      );
+
+    // Switched off, then switched on but with no mutation kind registered:
+    // the queued intent stays unsettled either way.
+    for (const kinds of ["", "list"]) {
+      vi.stubEnv("UREDAN_SYNC_ENTITY_KINDS", kinds);
+      const pending = await sync({
+        cursor: replica.cursor,
+        anchor: replica.anchor,
+        mutations: [entityMutation, laterTaskKind]
+      });
+      expect(pending.body.results).toEqual([]);
+    }
+    expect(await receipts()).toEqual([]);
+
+    // A kind this build knows still settles as invalid, with a task receipt.
+    const invalidKnown = {
+      ...base,
+      mutationId: randomUUID(),
+      clientSequence: "3",
+      taskId: seed!.id,
+      baseRevision: replica.cursor,
+      kind: "patch",
+      values: {},
+      expected: {}
+    };
+    const settled = await sync({
       cursor: replica.cursor,
       anchor: replica.anchor,
-      mutations: [mutation]
+      mutations: [invalidKnown]
     });
-    expect(replay.body.results).toEqual(on.body.results);
+    expect(settled.body.results).toEqual([
+      { mutationId: invalidKnown.mutationId, status: "rejected", reason: "invalid" }
+    ]);
+    expect(await receipts()).toEqual([
+      {
+        taskId: seed!.id,
+        entityKind: null,
+        mutationKind: "patch",
+        protocolKind: "patch",
+        status: "rejected",
+        reason: "invalid"
+      }
+    ]);
+
+    // The entity receipt path Track B's kinds will use: an entity mutation
+    // settled without deferral is receipted under its entity ID, and a replay
+    // returns that outcome without loading a task.
+    const persistence = createPostgresSyncPersistence(harness.database);
+    const settledEntityMutation = { ...entityMutation, clientSequence: "4" };
+    const entityOutcome = await persistence.settleInvalidMutation({
+      ownerId,
+      rawMutation: settledEntityMutation,
+      now
+    });
+    expect(entityOutcome).toEqual({
+      mutationId: entityMutation.mutationId,
+      status: "rejected",
+      reason: "invalid"
+    });
+    expect((await receipts()).at(-1)).toEqual({
+      taskId: entityMutation.entityId,
+      entityKind: "list",
+      mutationKind: "patch",
+      protocolKind: "list-create",
+      status: "rejected",
+      reason: "invalid"
+    });
+    await expect(
+      persistence.settleInvalidMutation({
+        ownerId,
+        rawMutation: settledEntityMutation,
+        now
+      })
+    ).resolves.toEqual(entityOutcome);
   });
 });

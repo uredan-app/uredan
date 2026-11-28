@@ -131,39 +131,72 @@ describe("revision-3 synchronization", () => {
     expect(response).not.toHaveProperty("entitySnapshots");
   });
 
-  it("leaves an entity mutation unsettled while its kind is switched off", async () => {
-    const entityMutation = {
-      schemaVersion: 1,
-      mutationId: "33333333-3333-4333-8333-333333333333",
-      clientId: "44444444-4444-4444-8444-444444444444",
-      clientSequence: "1",
-      entityKind: "list",
-      entityId: listId,
-      baseRevision: null,
-      kind: "list-create"
-    };
-    const off = persistence();
-    const offResponse = await syncPlanner(
-      { ...context, clientRevision: 3, enabledEntityKinds: [] },
-      { ...request, mutations: [entityMutation] },
-      off.persistence
-    );
-    expect(off.settleInvalidMutation).toHaveBeenCalledWith(
-      expect.objectContaining({ deferWithoutReceipt: true })
-    );
-    expect(offResponse.response.results).toEqual([]);
+  const taskId = "55555555-5555-4555-8555-555555555555";
+  const base = {
+    schemaVersion: 1,
+    mutationId: "33333333-3333-4333-8333-333333333333",
+    clientId: "44444444-4444-4444-8444-444444444444",
+    clientSequence: "1",
+    baseRevision: "4"
+  };
+  const entityMutation = {
+    ...base,
+    entityKind: "list",
+    entityId: listId,
+    baseRevision: null,
+    kind: "list-create"
+  };
+  // A task-addressed kind a later build adds (ADR 0055, LF-05).
+  const laterTaskKind = { ...base, taskId, kind: "restore" };
+  // A kind this build knows, sent invalid.
+  const invalidKnownKind = { ...base, taskId, kind: "patch", values: {}, expected: {} };
 
-    const on = persistence();
-    const onResponse = await syncPlanner(
-      { ...context, clientRevision: 3, enabledEntityKinds: ["list"] },
-      { ...request, mutations: [entityMutation] },
-      on.persistence
+  async function settle(clientRevision: number, mutation: object, enabledEntityKinds: string[]) {
+    const fake = persistence();
+    const { response } = await syncPlanner(
+      {
+        ...context,
+        clientRevision,
+        enabledEntityKinds: enabledEntityKinds as ["list"]
+      },
+      { ...request, mutations: [mutation as { mutationId: string }] },
+      fake.persistence
     );
-    expect(on.settleInvalidMutation).toHaveBeenCalledWith(
-      expect.objectContaining({ deferWithoutReceipt: false })
-    );
-    expect(onResponse.response.results).toEqual([
-      { mutationId: entityMutation.mutationId, status: "rejected", reason: "invalid" }
-    ]);
+    return {
+      deferred: fake.settleInvalidMutation.mock.calls[0]![0].deferWithoutReceipt,
+      results: response.results
+    };
+  }
+
+  it("leaves an entity mutation unsettled while its kind is switched off", async () => {
+    await expect(settle(3, entityMutation, [])).resolves.toEqual({
+      deferred: true,
+      results: []
+    });
+  });
+
+  it("leaves a revision-3 client's unknown kinds unsettled, also with the entity kind on", async () => {
+    // After a rollback from a build that registered `list-create` or `restore`,
+    // the user's queued intent must survive until that build returns.
+    await expect(settle(3, entityMutation, ["list"])).resolves.toEqual({
+      deferred: true,
+      results: []
+    });
+    await expect(settle(3, laterTaskKind, ["list"])).resolves.toEqual({
+      deferred: true,
+      results: []
+    });
+  });
+
+  it("still rejects a known kind that fails validation, and an earlier client's unknown kind", async () => {
+    const rejected = [{ mutationId: base.mutationId, status: "rejected", reason: "invalid" }];
+    await expect(settle(3, invalidKnownKind, [])).resolves.toEqual({
+      deferred: false,
+      results: rejected
+    });
+    await expect(settle(2, laterTaskKind, [])).resolves.toEqual({
+      deferred: false,
+      results: rejected
+    });
   });
 });

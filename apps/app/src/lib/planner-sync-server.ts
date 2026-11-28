@@ -1177,6 +1177,25 @@ function createPostgresSyncPersistence(database: Database = getDb()): PlannerSyn
 }
 
 /**
+ * A mutation kind this build does not know, from a revision-3 or later
+ * client. A later build may have added it (Track B's `restore` or
+ * `list-create`, say) and the application rolled back to this one, so it
+ * waits unsettled instead of losing the user's intent to a permanent
+ * rejection (ADR 0055, "Rollback"). A known kind that fails validation is
+ * still `rejected/invalid`, and earlier clients, which only send kinds this
+ * build knows, keep that rule for every kind.
+ */
+function unknownKindFromEntityClient(
+  rawMutation: Record<string, unknown>,
+  clientRevision: number
+): boolean {
+  return (
+    clientRevision >= PLANNER_SYNC_ENTITY_CLIENT_REVISION &&
+    knownMutationKind(rawMutation.kind) === null
+  );
+}
+
+/**
  * An entity-addressed mutation (ADR 0055) whose entity kind is not switched on
  * here. It stays unsettled without a receipt, like a newer client's mutation.
  */
@@ -1259,7 +1278,9 @@ export async function syncPlanner(
             rawMutation,
             now: context.now,
             deferWithoutReceipt:
-              clientIsNewer || entityKindSwitchedOff(rawMutation, enabledEntityKinds)
+              clientIsNewer ||
+              entityKindSwitchedOff(rawMutation, enabledEntityKinds) ||
+              unknownKindFromEntityClient(rawMutation, clientRevision)
           });
       if (result === null) {
         if (entityKey !== null) deferredEntityKeys.add(entityKey);

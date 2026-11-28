@@ -40,7 +40,7 @@ import {
   ListHierarchyError,
   type ListHierarchyNode
 } from "../list-hierarchy";
-import { recordOwnerEntityWrite } from "../task-sync";
+import { allocateOwnerRevision, recordOwnerEntityWrite } from "../task-sync";
 import { bumpOwnedTaskVersion } from "./advanced-task-helpers";
 import {
   activeTaskCondition,
@@ -379,10 +379,12 @@ export function createTaskListRepository<TQueryResult extends PgQueryResultHKT =
     ownerId: string,
     taskId: string,
     expectedVersion?: number,
-    includeTrashed = false
+    includeTrashed = false,
+    revision?: bigint
   ): Promise<void> {
     await bumpOwnedTaskVersion(taskDatabase, ownerId, taskId, expectedVersion, {
-      activeOnly: !includeTrashed
+      activeOnly: !includeTrashed,
+      ...(revision === undefined ? {} : { revision })
     });
   }
 
@@ -866,6 +868,9 @@ export function createTaskListRepository<TQueryResult extends PgQueryResultHKT =
           forUpdate: true
         });
         requireListVersion(list, parsed.expectedVersion);
+        // The removal, its promoted children, its List labels, and every task
+        // it unassigns are one revision group (ADR 0055 D2).
+        const revision = await allocateOwnerRevision(taskDatabase, ownerId);
 
         const movedListIds: string[] = [];
         const children = await taskDatabase
@@ -958,7 +963,14 @@ export function createTaskListRepository<TQueryResult extends PgQueryResultHKT =
                 eq(taskOrganization.listId, listId)
               )
             );
-          await bumpTaskVersion(taskDatabase, ownerId, membership.taskId, undefined, true);
+          await bumpTaskVersion(
+            taskDatabase,
+            ownerId,
+            membership.taskId,
+            undefined,
+            true,
+            revision
+          );
           sortKey += SORT_KEY_STEP;
         }
 
@@ -1025,20 +1037,24 @@ export function createTaskListRepository<TQueryResult extends PgQueryResultHKT =
           )
           .returning({ id: taskLists.id });
         if (!removed) throw new TaskListConflictError();
-        // The removal, its promoted children, and its List labels are one revision group.
-        await recordOwnerEntityWrite(taskDatabase, ownerId, [
-          ...movedListIds.map((id) => ({
-            entityKind: "list" as const,
-            entityId: id,
-            changeKind: "upsert" as const
-          })),
-          ...scopedLabels.map(({ id }) => ({
-            entityKind: "label" as const,
-            entityId: id,
-            changeKind: "delete" as const
-          })),
-          { entityKind: "list", entityId: listId, changeKind: "delete" }
-        ]);
+        await recordOwnerEntityWrite(
+          taskDatabase,
+          ownerId,
+          [
+            ...movedListIds.map((id) => ({
+              entityKind: "list" as const,
+              entityId: id,
+              changeKind: "upsert" as const
+            })),
+            ...scopedLabels.map(({ id }) => ({
+              entityKind: "label" as const,
+              entityId: id,
+              changeKind: "delete" as const
+            })),
+            { entityKind: "list", entityId: listId, changeKind: "delete" }
+          ],
+          { revision }
+        );
         return { unassignedTaskCount: memberships.length };
       });
     }
