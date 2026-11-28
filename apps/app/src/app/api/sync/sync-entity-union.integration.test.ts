@@ -3,10 +3,12 @@ import { createHmac, randomUUID } from "node:crypto";
 import {
   allocateOwnerRevision,
   createProfileRepository,
+  createTaskReminderRepository,
   createTaskRepository,
   createTaskSyncRetentionRepository,
   listOwnerChanges,
   lockTaskSyncOwner,
+  OwnerRevisionIsolationError,
   ownerEntityChanges,
   positionKeyFromLegacySortKey,
   readOwnerTaskSyncPosition,
@@ -329,6 +331,118 @@ describePostgres("one owner revision sequence across task and entity changes", (
     expect(sorted).toEqual(Array.from({ length: 16 }, (_, index) => index + 1));
     expect(revisions.filter(({ source }) => source === "entity")).toHaveLength(8);
     expect((await readOwnerTaskSyncPosition(harness.database, ownerId))?.headRevision).toBe(16n);
+  });
+
+  it("refuses to allocate a revision outside READ COMMITTED", async () => {
+    await createTask("Existing");
+    for (const isolationLevel of ["repeatable read", "serializable"] as const) {
+      await expect(
+        harness.database.transaction(
+          async (transaction) => {
+            await lockTaskSyncOwner(transaction, ownerId);
+            return allocateOwnerRevision(transaction, ownerId);
+          },
+          { isolationLevel }
+        )
+      ).rejects.toThrow(OwnerRevisionIsolationError);
+    }
+    expect(
+      await harness.database.transaction(
+        async (transaction) => {
+          await lockTaskSyncOwner(transaction, ownerId);
+          return allocateOwnerRevision(transaction, ownerId);
+        },
+        { isolationLevel: "read committed" }
+      )
+    ).toBe(2n);
+    // The default isolation of an unconfigured transaction is READ COMMITTED.
+    expect(await recordEntities([{ entityKind: "list", entityId: randomUUID() }])).toBe(2n);
+  });
+
+  it("allocates a timezone change's reminder revision above the writer it waited for", async () => {
+    const task = await createTask("Reminder");
+    const reminderId = "41000000-0000-4000-8000-0000000000e1";
+    await createTaskReminderRepository(harness.database).save(
+      ownerId,
+      {
+        id: reminderId,
+        taskId: task.id,
+        version: 1,
+        scheduleVersion: 1,
+        localDate: "2026-11-30",
+        localTime: "09:00",
+        timezone: "UTC",
+        resolvedAt: new Date("2026-11-30T09:00:00.000Z"),
+        resolution: "exact",
+        status: "scheduled",
+        deliveryKey: `${reminderId}:v1`,
+        deliveredAt: null,
+        suspensionReason: null,
+        cancellationReason: null
+      },
+      null
+    );
+    const [before] = await harness.queryRows<{ head: string }>(
+      `select max(revision)::text as head from task_changes where owner_id = $1`,
+      [ownerId]
+    );
+
+    let release!: () => void;
+    const hold = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let signalReady!: () => void;
+    const ready = new Promise<void>((resolve) => {
+      signalReady = resolve;
+    });
+    const entityWriter = harness.database.transaction(async (transaction) => {
+      await lockTaskSyncOwner(transaction, ownerId);
+      const revision = await allocateOwnerRevision(transaction, ownerId);
+      await recordOwnerEntityChanges(
+        transaction,
+        ownerId,
+        revision,
+        [{ entityKind: "list", entityId: randomUUID(), changeKind: "upsert" }],
+        now
+      );
+      signalReady();
+      await hold;
+      return revision;
+    });
+    let timezoneChange: Promise<unknown> | null = null;
+    try {
+      await ready;
+      timezoneChange = createProfileRepository(harness.database).updateTimezoneAndSchedules(
+        ownerId,
+        "Europe/Zagreb",
+        () => ({ instant: new Date("2026-11-30T08:00:00.000Z"), resolution: "exact" })
+      );
+      let waiting = false;
+      for (let attempt = 0; attempt < 100 && !waiting; attempt += 1) {
+        const [state] = await harness.queryRows<{ waiting: boolean }>(
+          `select exists (
+             select 1 from pg_locks where locktype = 'advisory' and not granted
+           ) as waiting`
+        );
+        waiting = state?.waiting ?? false;
+        if (!waiting) await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+      expect(waiting).toBe(true);
+    } finally {
+      release();
+    }
+
+    const entityRevision = await entityWriter;
+    expect(entityRevision).toBe(BigInt(before!.head) + 1n);
+    await timezoneChange;
+    // A SERIALIZABLE snapshot taken before the lock was granted would reuse the
+    // entity writer's revision for the reminder's task.
+    const [after] = await harness.queryRows<{ revision: string }>(
+      `select max(revision)::text as revision from task_changes
+       where owner_id = $1 and task_id = $2`,
+      [ownerId, task.id]
+    );
+    expect(BigInt(after!.revision)).toBe(entityRevision + 1n);
   });
 
   it("moves a revision-2 cursor across entity-only revisions without serving them", async () => {

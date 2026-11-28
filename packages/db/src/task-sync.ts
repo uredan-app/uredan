@@ -69,24 +69,56 @@ function ownerHeadRevisionSql(ownerId: string) {
   )::text`;
 }
 
+/** The only isolation level under which the revision allocator is correct. */
+export const OWNER_REVISION_ISOLATION_LEVEL = "read committed";
+
+/**
+ * Thrown when a revision is allocated outside READ COMMITTED. A REPEATABLE
+ * READ or SERIALIZABLE transaction takes its snapshot before the owner lock is
+ * granted, so its head read can miss the previous lock holder's commit and two
+ * writers could share one revision across the task and entity logs.
+ */
+export class OwnerRevisionIsolationError extends Error {
+  constructor(isolation: unknown) {
+    super(
+      `Owner revisions must be allocated under ${OWNER_REVISION_ISOLATION_LEVEL}, not ${
+        typeof isolation === "string" && isolation.length > 0 ? isolation : "an unknown level"
+      }.`
+    );
+    this.name = "OwnerRevisionIsolationError";
+  }
+}
+
 /**
  * Allocates the next owner-local revision: one more than the greater of the
  * `task_changes` and `owner_entity_changes` maximums, so task and entity
  * writers never reuse each other's revision (ADR 0055 D2). The caller must
  * already hold the owner transaction lock so concurrent writers cannot
  * allocate the same head.
+ *
+ * It is only correct under READ COMMITTED, where each statement takes a fresh
+ * snapshot after the lock is granted, and it throws
+ * `OwnerRevisionIsolationError` under any other level. A profile-less owner
+ * gets revision 1 without the check: no change row can reference it.
  */
 export async function allocateOwnerTaskRevision<TQueryResult extends PgQueryResultHKT>(
   database: TaskSyncDatabase<TQueryResult>,
   ownerId: string
 ): Promise<bigint> {
   const [head] = await database
-    .select({ revision: ownerHeadRevisionSql(ownerId) })
+    .select({
+      revision: ownerHeadRevisionSql(ownerId),
+      isolation: sql<string>`current_setting('transaction_isolation')`
+    })
     .from(profiles)
     .where(eq(profiles.userId, ownerId))
     .limit(1);
 
-  return BigInt(head?.revision ?? "0") + 1n;
+  if (head === undefined) return 1n;
+  if (head.isolation !== OWNER_REVISION_ISOLATION_LEVEL) {
+    throw new OwnerRevisionIsolationError(head.isolation);
+  }
+  return BigInt(head.revision ?? "0") + 1n;
 }
 
 /** The same allocator under the name entity writers use; there is one sequence. */
@@ -323,6 +355,11 @@ export async function ownerChangeExists<TQueryResult extends PgQueryResultHKT>(
   return row !== undefined;
 }
 
+/**
+ * Rows of a raw `execute()` result: an array, or an object with a `rows`
+ * array, depending on the driver. Any other shape throws, because an empty
+ * page would let a pull advance its cursor past changes it never read.
+ */
 function rowsOf(result: unknown): Record<string, unknown>[] {
   if (Array.isArray(result)) return result as Record<string, unknown>[];
   if (
@@ -333,7 +370,7 @@ function rowsOf(result: unknown): Record<string, unknown>[] {
   ) {
     return (result as { rows: Record<string, unknown>[] }).rows;
   }
-  return [];
+  throw new Error("The owner change log query returned an unrecognized result shape.");
 }
 
 function changeKindOf(value: unknown): OwnerChangeKind {

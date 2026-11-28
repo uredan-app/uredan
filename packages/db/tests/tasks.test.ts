@@ -119,7 +119,7 @@ function fakeDatabase(options: {
       const isSortKeySelection =
         selection !== undefined && Object.keys(selection).length === 1 && "sortKey" in selection;
       const isRevisionSelection =
-        selection !== undefined && Object.keys(selection).length === 1 && "revision" in selection;
+        selection !== undefined && "revision" in selection && "isolation" in selection;
       const isReconciliationSelection =
         selection !== undefined &&
         "positionKey" in selection &&
@@ -135,7 +135,7 @@ function fakeDatabase(options: {
             : isRevisionSelection
               ? headRevision === undefined
                 ? []
-                : [{ revision: headRevision }]
+                : [{ revision: headRevision, isolation: "read committed" }]
               : isReconciliationSelection
                 ? reconciliationTasks
                 : selectedTaskViews()

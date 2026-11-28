@@ -78,7 +78,7 @@ function resultRows(result: unknown): Record<string, unknown>[] {
   ) {
     return (result as { rows: Record<string, unknown>[] }).rows;
   }
-  return [];
+  throw new Error("A sync retention query returned an unrecognized result shape.");
 }
 
 function positiveInteger(value: number | undefined, fallback: number, maximum: number): number {
